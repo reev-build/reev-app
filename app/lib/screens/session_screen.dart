@@ -14,6 +14,7 @@ import 'package:reev_tool_cards/reev_tool_cards.dart' as tc;
 import '../l10n/app_localization.dart';
 import 'quota_text.dart';
 import '../router.dart';
+import '../shell/hub_boot.dart';
 import '../shell/db_profile_hub.dart';
 import '../shell/app_state.dart';
 import '../shell/followup_sync.dart';
@@ -114,6 +115,9 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       permOptionLabelFn: (kind, name) =>
           !mounted ? null : permissionOptionLabel(context.r, kind, name),
       showReasoningFn: () => ref.read(showReasoningProvider),
+      // A turn from a previous process is settled to interrupted, never left
+      // painting a live Working bar over an orphaned run.
+      hubBootedAtFn: () => ref.read(hubBootedAtProvider),
       // Composer context ring: the snapshot's `usage` is the only source; it
       // used to be read by nobody, so the ring never had a number or a popover.
       usageFn: (used, size) {

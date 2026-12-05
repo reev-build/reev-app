@@ -10,6 +10,7 @@ import 'shell/connection.dart';
 import 'shell/demo.dart' show kReevDemo;
 import 'shell/connection_store.dart';
 import 'shell/file_kv_store.dart';
+import 'shell/hub_boot.dart';
 import 'shell/hub_native.dart';
 import 'shell/markdown_context.dart';
 import 'shell/runtime_status.dart';
@@ -37,6 +38,7 @@ Future<HubConnection?> startEmbeddedHub(String clientId,
   final r = await (runtime ?? ReevRuntimeChannel()).startAndWaitResult();
   final e = r.endpoint;
   embeddedStartError.value = e == null ? (r.error ?? 'hub start failed') : null;
+  if (e != null) markEmbeddedHubBootedAt();
   return e == null
       ? null
       : HubConnection(uri: e.wsUri, token: e.token, clientId: clientId);
@@ -53,6 +55,7 @@ Future<HubConnection?> _startFfiHub(String clientId) async {
     // Engine init can take a moment; keep it off the UI isolate.
     final info = await Isolate.run(() => HubNative.instance().start(cfg));
     embeddedStartError.value = null;
+    markEmbeddedHubBootedAt();
     return HubConnection(uri: info.wsUri, token: info.token, clientId: clientId);
   } catch (e) {
     embeddedStartError.value = '$e';

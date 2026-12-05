@@ -110,6 +110,7 @@ class StateSessionController implements pane.SessionPaneController {
     this.hookGateEnabled = false,
     this.pendingLedger,
     this.events,
+    this.hubBootedAtFn,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now {
     _evSub = events?.listen(_onHubEvent);
@@ -127,6 +128,14 @@ class StateSessionController implements pane.SessionPaneController {
   /// Hub event stream (WS client events). Engine banners arrive here as
   /// `session.updated` (payload.kind context_cleared | history_context).
   final Stream<({String name, Object? payload})>? events;
+
+  /// When the embedded hub (which also runs the turn) was started in this
+  /// process. A turn cannot outlive it: after a force-stop the engine restores
+  /// the session with `control.canStop` still true for a turn that died with
+  /// the process, which is what painted a live Working bar and a Running tool
+  /// card over an orphaned turn (device, f4f0693). Null for a remote hub,
+  /// where the run really can survive this process.
+  final DateTime? Function()? hubBootedAtFn;
   StreamSubscription<({String name, Object? payload})>? _evSub;
 
   /// Engine payload banners by id (spec: payload.detail.banner
@@ -635,6 +644,16 @@ class StateSessionController implements pane.SessionPaneController {
     final rows = _cleanReminderRows(
             snap?.rows.window ?? const <rs.Row>[])
         .toList();
+    final control = snap?.rest['control'];
+    final rawCanStop = control is Map && control['canStop'] == true;
+    final workStartMs = _firstActiveWorkStart(control);
+    final bootedAt = hubBootedAtFn?.call();
+    // A turn that started before this process's hub cannot still be running.
+    final staleRun = rawCanStop &&
+        bootedAt != null &&
+        workStartMs != null &&
+        workStartMs < bootedAt.millisecondsSinceEpoch;
+    if (staleRun) _settleStaleRun(rows);
     _queueOrder = [
       for (final q in snap?.queueItems ?? const <Map<String, dynamic>>[])
         '${q['queueItemId']}'
@@ -650,9 +669,8 @@ class StateSessionController implements pane.SessionPaneController {
       ..clear()
       ..addEntries(annotated.map((r) => MapEntry('${r['rowId']}', r)));
     _pushUsage(snap);
-    final control = snap?.rest['control'];
-    _activeWorkStartMs = _firstActiveWorkStart(control);
-    final canStop = control is Map && control['canStop'] == true;
+    _activeWorkStartMs = staleRun ? null : workStartMs;
+    final canStop = rawCanStop && !staleRun;
     _state.value = pane.SessionPaneState(
       title: _headerTitle,
       connecting: st.status == rs.ConversationStatus.connecting && snap == null,
@@ -680,8 +698,11 @@ class StateSessionController implements pane.SessionPaneController {
           pane.QueuedInputRow('queue:${q['queueItemId']}',
               text: '${q['text'] ?? ''}'),
       ]),
-      permission: permissionPrompt(snap?.pendingInteractions ?? const []),
-      question: questionPrompt(),
+      // An approval prompt belongs to a live turn; with the run gone there is
+      // nobody to answer it, so it must not sit over a settled turn.
+      permission:
+          staleRun ? null : permissionPrompt(snap?.pendingInteractions ?? const []),
+      question: staleRun ? null : questionPrompt(),
       hookAdmission: _hookAdmission,
       pendingRecoveryCount: _reconcilePendingRecovery(snap),
       // A failed subscription replaces the conversation (reference
@@ -964,6 +985,19 @@ class StateSessionController implements pane.SessionPaneController {
       out.add(pane.TaskItem('${it['id'] ?? 'plan-$i'}', title, status));
     }
     return out;
+  }
+
+  /// Settle rows left running by a turn that died with the process: the pane
+  /// already renders `cancelled` as "interrupted", so the wire statuses are
+  /// rewritten rather than the rows dropped. Rows are copied, never mutated
+  /// (the raw wire map is shared with the host row view).
+  static void _settleStaleRun(List<rs.Row> rows) {
+    for (var i = 0; i < rows.length; i++) {
+      final r = rows[i];
+      final status = '${r['status'] ?? ''}';
+      if (status != 'running' && status != 'pending') continue;
+      rows[i] = Map<String, dynamic>.from(r)..['status'] = 'cancelled';
+    }
   }
 
   static int? _firstActiveWorkStart(Object? control) {

@@ -12,6 +12,7 @@ import 'bidi.dart';
 import 'thought_row.dart';
 import 'cua_group.dart';
 import 'gen_ui_card.dart';
+import 'group_open_memo.dart';
 import 'min_hit_target.dart';
 import 'pane_markdown.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart' as tc;
@@ -499,12 +500,25 @@ class _WorkedForState extends State<_WorkedFor> {
       r.end != WorkedTurnEnd.completed ||
       (!r.answered && r.items.isNotEmpty);
 
+  GroupOpenStore? _memo;
+
   @override
   void initState() {
     super.initState();
     _open = _defaultOpen(widget.row);
+    // A row remounted after scrolling out of the lazy list comes back as the
+    // user left it.
+    _memo = GroupOpenMemo.maybeOf(context);
+    final saved = _memo?.get(widget.row.id);
+    if (saved != null) {
+      _open = saved.open;
+      _userTouched = saved.userTouched;
+    }
     _sync();
   }
+
+  void _remember() =>
+      _memo?.set(widget.row.id, open: _open, userTouched: _userTouched);
 
   @override
   void didUpdateWidget(_WorkedFor old) {
@@ -519,10 +533,12 @@ class _WorkedForState extends State<_WorkedFor> {
       // earlier choice does not keep it shut.
       _open = true;
       _userTouched = false;
+      _remember();
     } else if (!_userTouched) {
       // Exactly one transition: the turn finished. Nothing re-opens the group
       // on its own, so a stray running flip can never fold and re-expand it.
       _open = false;
+      _remember();
     }
   }
 
@@ -573,6 +589,15 @@ class _WorkedForState extends State<_WorkedFor> {
     final rc = RowRenderContext.of(context);
     final s = PaneStrings.of(context);
     final showThoughts = thoughts.isNotEmpty && rc.showReasoning;
+    // Order is the turn's order. An action item (failed call, waiting
+    // approval) used to be pulled out of the body and drawn BELOW the whole
+    // group, so a failure that ran second read as the last thing that ran,
+    // and the ordinary calls on either side of it merged into one run. While
+    // the group is open it now sits where it happened. Only a CLOSED group
+    // lifts it out, so it still cannot hide behind the collapse. With no
+    // header (no ordinary tool, no thought) the block below is all there is.
+    final headerShown = toolItems.isNotEmpty || showThoughts;
+    final attentionInline = headerShown && _open;
     // Chronological body: a reasoning block that ran between two tool calls
     // belongs between them, not hoisted above the whole turn. The reference
     // renders `segment.flowItems` in array order (ConversationTurnGroup.tsx:788)
@@ -587,7 +612,7 @@ class _WorkedForState extends State<_WorkedFor> {
     }
 
     for (final item in row.items) {
-      if (item is ToolCallRow && !item.needsAction) {
+      if (item is ToolCallRow && (!item.needsAction || attentionInline)) {
         run.add(item);
       } else if (item is ReasoningRow && showThoughts) {
         flush();
@@ -601,7 +626,7 @@ class _WorkedForState extends State<_WorkedFor> {
     }
     flush();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (toolItems.isNotEmpty || showThoughts)
+      if (headerShown)
         Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(9, 0, 9, 0),
           // The group is NOT keyed on `running`: that flag flips between two
@@ -624,6 +649,7 @@ class _WorkedForState extends State<_WorkedFor> {
             onOpenChanged: (open) => setState(() {
               _open = open;
               _userTouched = true;
+              _remember();
             }),
             showToolCount: false,
             l10n: tc.ToolStrings(Localizations.localeOf(context).languageCode),
@@ -631,8 +657,8 @@ class _WorkedForState extends State<_WorkedFor> {
                 crossAxisAlignment: CrossAxisAlignment.stretch, children: body),
           ),
         ),
-      // Always visible, collapsed or not.
-      if (attentionTools.isNotEmpty)
+      // Always visible, collapsed or not (inline in the body while open).
+      if (attentionTools.isNotEmpty && !attentionInline)
         Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(9, 0, 9, 0),
           child: _toolItems(context, rc, attentionTools, row.running),

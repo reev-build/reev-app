@@ -6,6 +6,7 @@ import 'package:reev_design/reev_design.dart';
 
 import '../l10n/strings.dart';
 import '../model/rows.dart';
+import 'group_open_memo.dart';
 import 'row_view.dart';
 import 'turn_navigator.dart';
 
@@ -58,6 +59,9 @@ class _TimelineViewState extends State<TimelineView> {
   // Turn navigator (query map): keys per mounted row, the query at the reading
   // position, and a memoised item list.
   final _rowKeys = <String, GlobalKey>{};
+
+  /// Open state of the turn groups; outlives rows the lazy list disposes.
+  final _groupMemo = GroupOpenStore();
   final _viewportKey = GlobalKey();
   int _active = 0;
   bool _activeQueued = false;
@@ -349,7 +353,9 @@ class _TimelineViewState extends State<TimelineView> {
         widget.padding.right + (rtl ? gutter : 0),
         widget.padding.bottom,
       );
-      return Stack(
+      return GroupOpenMemo(
+        memo: _groupMemo,
+        child: Stack(
       children: [
         SelectionArea(
           child: KeyedSubtree(
@@ -461,7 +467,8 @@ class _TimelineViewState extends State<TimelineView> {
             ),
           ),
       ],
-    );
+    ),
+      );
     });
   }
 }

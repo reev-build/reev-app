@@ -999,12 +999,14 @@ class StateSessionController implements pane.SessionPaneController {
   /// after it ends (the projection only carries titles for live children).
   final Map<String, String> _childTitles = {};
 
-  /// Child sessions as timeline rows, one per childSessionId: live ones
-  /// first, then the ones that have ended, so a finished child stays
-  /// reachable (reference: the agent summary row persists after the run).
+  /// Child sessions as timeline rows, one per childSessionId: the ones that
+  /// have ended first (oldest to newest), then the live ones, so the strip
+  /// reads in time order and a finished child stays reachable (reference: the
+  /// agent summary row persists after the run).
   List<pane.SubagentRow> _subagentRows(rs.ConversationSnapshot? snap) {
     if (snap == null) return const [];
     final out = <pane.SubagentRow>[];
+    final live = <pane.SubagentRow>[];
     final running = <String>{};
     for (final a in snap.runningSubagents) {
       final id = '${a['childSessionId'] ?? ''}';
@@ -1012,7 +1014,7 @@ class StateSessionController implements pane.SessionPaneController {
       final title = '${a['title'] ?? a['subagentType'] ?? ''}';
       final label = title.isEmpty ? id : title;
       _childTitles[id] = label;
-      out.add(pane.SubagentRow(
+      live.add(pane.SubagentRow(
         id,
         title: label,
         startedAt: _startedAt(a),
@@ -1027,10 +1029,16 @@ class StateSessionController implements pane.SessionPaneController {
     // Capped so a long session cannot bury the conversation in stale rows.
     final ended = snap.subagentChildSessionIds
         .where((id) => !running.contains(id))
-        .toList()
-        .reversed
-        .take(6);
-    for (final id in ended) {
+        .toList();
+    // The newest six, kept in the order the engine mounted them (oldest
+    // first): the strip reads in time order like the timeline above it, with
+    // the live children, the newest, last. Newest at the bottom is Ahmed's
+    // standing display rule; it beats the old comment above that listed the
+    // live ones first and the ended ones newest-first, so the order ran
+    // backwards.
+    final endedRecent =
+        ended.length > 6 ? ended.sublist(ended.length - 6) : ended;
+    for (final id in endedRecent) {
       // A child whose title was never observed would render as an engine id,
       // which no user should ever see. Suppressed until the projection carries
       // titles for ended children (BE ask filed with Main, delta 185); when it
@@ -1039,7 +1047,7 @@ class StateSessionController implements pane.SessionPaneController {
       if (title == null) continue;
       out.add(pane.SubagentRow(id, title: title, ended: true));
     }
-    return out;
+    return [...out, ...live];
   }
 
   /// `startedAt` on a running child, when the projection carries one. Accepts
@@ -1479,6 +1487,11 @@ class StateSessionController implements pane.SessionPaneController {
   List<pane.ConversationRow> _groupedRows(List<rs.Row> rows,
       {bool live = false}) {
     final out = <pane.ConversationRow>[];
+    // A turn can hold more than one group (a marker, a background prompt or a
+    // user row between two tool rounds ends the first). Two rows with one id
+    // share state and keys in the lazy list, so the Nth group of a turn gets a
+    // numbered id; the first keeps the plain one, so existing ids do not move.
+    final groupIds = <String, int>{};
     var i = 0;
     while (i < rows.length) {
       final r = rows[i];
@@ -1532,7 +1545,8 @@ class StateSessionController implements pane.SessionPaneController {
       // when present (also what the frozen duration is measured from).
       final aw = _activeWorkStartMs;
       if (running && aw != null) _turnStartMs[turn] = aw;
-      out.add(pane.WorkedForRow('worked:$turn',
+      final nth = groupIds[turn] = (groupIds[turn] ?? 0) + 1;
+      out.add(pane.WorkedForRow(nth == 1 ? 'worked:$turn' : 'worked:$turn#$nth',
           seconds: _turnSeconds(turn, running),
           running: running,
           startedAt: running && aw != null

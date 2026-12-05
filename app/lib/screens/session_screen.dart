@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' hide Row;
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart'
-    show ReevToaster, ReevToastKind, ReevTextField, ReevContext, ReevBanner, ReevBannerKind;
+    show ReevToaster, ReevToastKind, ReevBanner, ReevBannerKind;
 import 'package:reev_markdown/reev_markdown.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 import 'package:reev_state/reev_state.dart' as rs;
@@ -40,6 +40,7 @@ import 'active_composer_base.dart';
 import '../shell/no_model_banner.dart';
 import 'home_screen.dart' show composerLabels;
 import 'state_session_controller.dart';
+import 'user_edit_row.dart';
 import 'user_input_card.dart';
 import '../shell/attach.dart';
 import '../shell/client_actions.dart';
@@ -87,6 +88,10 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   /// that scrolled away or sat in a folded group used to come back collapsed
   /// even though the user had opened it.
   final _toolOpen = tc.OpenStateStore();
+
+  /// The user row currently open in the inline editor, if any. Editing replaces
+  /// the bubble in place; there is no dialog.
+  String? _editingRowId;
   MdContext get _md => markdownContextFor(
     Localizations.localeOf(context).languageCode,
     ref.read(tableSaverProvider),
@@ -644,6 +649,16 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   Widget? _row(BuildContext context, ConversationRow row, Widget def) {
     final raw = _c.rawRow(row.id);
     if (raw == null) return null;
+    // Editing replaces the bubble in place (reference ConversationRowView: the
+    // bubble is not rendered while editing).
+    if ('${row.id}' == _editingRowId) {
+      return UserEditRow(
+        key: ValueKey('edit.${row.id}'),
+        initialText: '${raw['text'] ?? ''}',
+        onCancel: () => setState(() => _editingRowId = null),
+        onSend: (text) => _submitEdit('${row.id}', text),
+      );
+    }
     return ReevConversationRowView(
       row: raw,
       // Render-level gate too: a reasoning row that survives the
@@ -855,67 +870,26 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   /// User-row edit (editUserQuery). The original opens an inline editor with
   /// attachments/quotes; on the phone shell this is a pre-filled dialog
   /// (icon-approximation flag). CAS rejection surfaces as a toast.
-  Future<void> _editUserMessage(BuildContext context, String rowId) async {
-    final raw = _c.rawRow(rowId);
-    if (raw == null) return;
-    final r = context.r;
-    final initial = '${raw['text'] ?? ''}';
-    final controller = TextEditingController(text: initial);
-    try {
-    await showDialog<void>(
-      context: context,
-      builder: (dialogCtx) {
-        var busy = false;
-        return StatefulBuilder(
-          builder: (ctx, setState) {
-            Future<void> confirm() async {
-              final v = controller.text.trim();
-              if (busy || v.isEmpty || v == initial.trim()) {
-                Navigator.of(ctx).pop();
-                return;
-              }
-              setState(() => busy = true);
-              try {
-                await _c.editUser(rowId, v);
-                if (ctx.mounted) Navigator.of(ctx).pop();
-              } catch (e) {
-                if (ctx.mounted) {
-                  setState(() => busy = false);
-                  ReevToaster.show(
-                    ctx,
-                    message: hubErrorText(ctx, e,
-                        fallback: r.cmdNotSupportedYet),
-                    kind: ReevToastKind.warning,
-                  );
-                }
-              }
-            }
+  /// Opens the inline editor on a user row. The editor replaces the bubble;
+  /// there is no dialog and no Save - the action is Send, because the host
+  /// truncates the conversation here and reruns from this message.
+  void _editUserMessage(BuildContext context, String rowId) {
+    if (_c.rawRow(rowId) == null) return;
+    setState(() => _editingRowId = rowId);
+  }
 
-            return AlertDialog(
-              backgroundColor: ctx.colors.menu,
-              title: Text(r.chatMessageEdit, style: ctx.typography.lg),
-              content: ReevTextField(
-                controller: controller,
-                maxLines: null,
-                onSubmitted: (_) => confirm(),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: busy ? null : () => Navigator.of(ctx).pop(),
-                  child: Text(r.commonCancel),
-                ),
-                FilledButton(
-                  onPressed: busy ? null : () => confirm(),
-                  child: Text(r.commonSave),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-    } finally {
-      controller.dispose();
+  Future<void> _submitEdit(String rowId, String text) async {
+    final ctx = context;
+    try {
+      await _c.editUser(rowId, text);
+      if (mounted) setState(() => _editingRowId = null);
+    } catch (e) {
+      if (!mounted) return;
+      ReevToaster.show(
+        ctx,
+        message: hubErrorText(ctx, e, fallback: ctx.r.cmdNotSupportedYet),
+        kind: ReevToastKind.warning,
+      );
     }
   }
 

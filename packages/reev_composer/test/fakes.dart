@@ -86,10 +86,27 @@ class FakePort implements ComposerPort {
 
 Future<void> pump() => Future<void>.delayed(Duration.zero);
 
-ConversationSnapshot snapshotWith({bool canStop = false, String mode = 'startNow', List<String> queue = const []}) =>
-    ConversationSnapshot(seq: 1, rest: {
-      'control': {'canStop': canStop},
-      'inputRouting': {'mode': mode},
-    }, queueItems: [
-      for (final q in queue) {'queueItemId': q}
-    ]);
+/// The session's saved model, in the snapshot shape the composer reads
+/// (`settings.model.current.ref`).
+Map<String, dynamic> sessionSettings(String providerId, String modelId) => {
+      'model': {
+        'current': {
+          'ref': {'providerId': providerId, 'modelId': modelId},
+        },
+      },
+    };
+
+ConversationSnapshot snapshotWith(
+    {bool canStop = false,
+    String mode = 'startNow',
+    List<String> queue = const [],
+    Map<String, dynamic>? settings}) {
+  final rest = <String, dynamic>{
+    'control': {'canStop': canStop},
+    'inputRouting': {'mode': mode},
+  };
+  if (settings != null) rest['settings'] = settings;
+  return ConversationSnapshot(seq: 1, rest: rest, queueItems: [
+    for (final q in queue) {'queueItemId': q}
+  ]);
+}

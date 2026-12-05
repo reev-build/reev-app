@@ -99,6 +99,22 @@ Map<String, dynamic>? currentSelectionFromSettings(Object? settings, ModelCatalo
   };
 }
 
+/// `providerId|modelId` of the session's saved model, or null when the
+/// settings have not arrived or name no model. Cheap key for noticing the
+/// session moving underneath a pick the draft is holding.
+String? sessionModelKey(Object? settings) {
+  if (settings is! Map) return null;
+  final model = settings['model'];
+  if (model is! Map) return null;
+  final cur = model['current'];
+  if (cur is! Map) return null;
+  final rf = cur['ref'] is Map ? cur['ref'] as Map : cur;
+  final pid = '${rf['providerId'] ?? ''}';
+  final mid = '${rf['modelId'] ?? ''}';
+  if (pid.isEmpty || mid.isEmpty) return null;
+  return '$pid|$mid';
+}
+
 /// True when the session's saved model is no longer in the catalog (it was
 /// removed in model settings): the picker then asks for another one.
 bool currentModelMissing(Object? settings, ModelCatalog c) {
@@ -403,6 +419,12 @@ extension ComposerSelectionWrite on ComposerDraftNotifier {
   }
 
   void selectModel(ModelCatalog c, ModelOption m) => _write(m.providerId, m);
+
+  /// Take the session's own selection as the draft's. Used when the session
+  /// moved without this composer (a pick in the model sheet, another client):
+  /// the stale draft pick would otherwise win the next send and undo it.
+  void adoptSessionSelection(Map<String, dynamic> selection) => update(
+      (d) => d.copyWith(modelSelection: Map<String, dynamic>.of(selection)));
 
   void selectThought(ToolbarSelection s, int i) => update((d) => d.copyWith(modelSelection: {
         ...?d.modelSelection,

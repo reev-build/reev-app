@@ -190,6 +190,9 @@ class _State extends ConsumerState<ReevComposerView> {
   FocusNode get _focus => widget.focusNode ?? (_ownedFocus ??= FocusNode());
 
   bool _focused = false;
+  /// Last session model this composer saw, so a session that moves
+  /// underneath a draft pick can be noticed (`providerId|modelId`).
+  String? _sessionModelSeen;
   void _onFocus() {
     if (_focused != _focus.hasFocus && mounted) {
       setState(() => _focused = _focus.hasFocus);
@@ -834,6 +837,33 @@ class _State extends ConsumerState<ReevComposerView> {
 
     final sel = resolveSelection(
         catalog, draft.modelSelection ?? currentSelectionFromSettings(settings, catalog));
+
+    // The session's model can move without this composer: the model sheet
+    // commits on the session and writes no draft, and another client can
+    // switch it too. The send reads the draft first (flow.dart,
+    // _effectiveSelection), so a pick left here would win the next send and
+    // silently undo that change. Adopt the session's selection when it moves.
+    final sessionModel = sessionModelKey(settings);
+    if (sessionModel != null) {
+      final was = _sessionModelSeen;
+      _sessionModelSeen = sessionModel;
+      if (was != null && was != sessionModel) {
+        final held = draft.modelSelection;
+        final holding =
+            held == null ? null : '${held['providerId']}|${held['modelId']}';
+        if (holding != sessionModel) {
+          final next = currentSelectionFromSettings(settings, catalog);
+          if (next != null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              ref
+                  .read(composerDraftProvider(_k.scope).notifier)
+                  .adoptSessionSelection(next);
+            });
+          }
+        }
+      }
+    }
     final draftN = ref.read(composerDraftProvider(_k.scope).notifier);
     final usage = _k.sessionId == null
         ? null

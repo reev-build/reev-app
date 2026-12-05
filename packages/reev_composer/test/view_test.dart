@@ -815,4 +815,50 @@ void main() {
       expect(find.byKey(const ValueKey('composer-speech-error')), findsOneWidget);
     });
   });
+
+  testWidgets('a session that moves under a draft pick wins the next send',
+      (tester) async {
+    // The model sheet commits on the session and writes no draft; the send
+    // reads the draft first (flow.dart, _effectiveSelection). A pick left in
+    // the draft would win the next send and silently undo the sheet's commit.
+    final h = H(snap: snapshotWith(settings: sessionSettings('zai', 'glm')));
+    await h.mount(tester);
+    await tester.tap(find.text('GLM-4.6'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OpenAI'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('GPT-5'));
+    await tester.pumpAndSettle();
+    expect(h.c.read(composerDraftProvider(scope)).modelSelection!['modelId'],
+        'g5');
+    // The composer's own commit lands on the session: the draft already holds
+    // it, so nothing is rewritten.
+    void frame(int seq, String providerId, String modelId) =>
+        h.t.onFrame!.call('sub1', ConversationFrame.snapshot(
+            ConversationSnapshot(seq: seq, rest: {
+              'control': {'canStop': false},
+              'inputRouting': {'mode': 'startNow'},
+              'settings': sessionSettings(providerId, modelId),
+            }, queueItems: const []),
+            toSeq: seq));
+    frame(2, 'oa', 'g5');
+    h.clock.flushFrames();
+    await tester.pumpAndSettle();
+    expect(h.c.read(composerDraftProvider(scope)).modelSelection!['modelId'],
+        'g5');
+    // The sheet commits GLM-4.6 on the session: a new snapshot, no draft write.
+    frame(3, 'zai', 'glm');
+    h.clock.flushFrames();
+    await tester.pumpAndSettle();
+    final held = h.c.read(composerDraftProvider(scope)).modelSelection!;
+    expect((held['providerId'], held['modelId']), ('zai', 'glm'));
+    expect(find.text('GLM-4.6'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'go');
+    await tester.pump();
+    await tester.tap(btn('Send'));
+    await tester.pump();
+    await tester.pump();
+    expect(h.port.sent.single.modelSelection!['modelId'], 'glm');
+  });
+
 }

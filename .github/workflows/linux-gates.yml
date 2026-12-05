@@ -6,6 +6,11 @@ name: linux-gates
 # suites on ubuntu-latest with nothing excluded.
 on:
   workflow_dispatch:
+    inputs:
+      build_apks:
+        description: "Build installable APKs (emu-demo-apks, emu-screens). Off by default: no installable artifact is produced unless this is asked for."
+        type: boolean
+        default: false
   push:
     branches: [wip-stack]
 # A push never cancels a gate that is already running: the group is per commit,
@@ -294,6 +299,10 @@ jobs:
   # behaviour and real network stay on the device sweep.
   emu-demo-apks:
     needs: changes
+    # Off unless a dispatch asks for it. Ahmed: no build until the work is
+    # finished, so nothing installable is produced on a routine gate run. The
+    # compile and test jobs still run; this one only makes APKs.
+    if: inputs.build_apks == true
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
@@ -389,6 +398,8 @@ jobs:
 
   emu-screens:
     needs: [changes, emu-demo-apks]
+    # Its input is the APKs from the job above, so it cannot run without them.
+    if: inputs.build_apks == true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:

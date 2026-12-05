@@ -8,10 +8,7 @@ import 'package:reev_design/reev_design.dart';
 
 import '../l10n/app_localization.dart';
 import '../router.dart';
-import 'package:reev_l10n/reev_l10n.dart' show ReevL10n;
-import 'package:reev_session_pane/reev_session_pane.dart' show thoughtLevelLabelId;
 import 'package:reev_state/reev_state.dart' hide Row;
-
 
 /// Chat model switcher, rebuilt to the reference's model menu
 /// (chat-input-toolbar/ComposerModelMenu.tsx) in its phone form:
@@ -130,7 +127,7 @@ class _ModelPickerBodyState extends ConsumerState<ModelPickerBody> {
     final wireLabels = sel?.thoughtLevels ?? const <String>[];
     final thoughtLabels = [
       for (var i = 0; i < wireLabels.length; i++)
-        _levelLabel(r,
+        thoughtLevelWord(r,
             i < thoughtLevels.length ? thoughtLevels[i] : wireLabels[i],
             wireLabels[i]),
     ];
@@ -347,38 +344,6 @@ class _ModelPickerBodyState extends ConsumerState<ModelPickerBody> {
 /// current one, one 4dp stop dot per level, and a 28dp thumb. Tapping anywhere
 /// on the bar picks the nearest stop, so it works as one 44dp target on a
 /// phone without the Material slider's own look.
-/// The word a level is shown as.
-///
-/// Reference: chat-input-toolbar/thoughtLevelLabels.ts maps the wire value
-/// through the shared level table (off/on/minimal/low/medium/high/xhigh/max/
-/// ultra) to a localized word, and shows the provider's own name only when the
-/// table has no entry for it. The catalog's label is the level id itself, so
-/// without this the row would read "medium" where the reference reads
-/// "Medium". `fallback` is that provider name, never blank.
-String _levelLabel(ReevL10n r, String value, String fallback) {
-  switch (thoughtLevelLabelId(value)) {
-    case 'chat.toolbar.thoughtLevel.value.off':
-      return r.chatToolbarThoughtLevelValueOff;
-    case 'chat.toolbar.thoughtLevel.value.on':
-      return r.chatToolbarThoughtLevelValueOn;
-    case 'chat.toolbar.thoughtLevel.value.minimal':
-      return r.chatToolbarThoughtLevelValueMinimal;
-    case 'chat.toolbar.thoughtLevel.value.low':
-      return r.chatToolbarThoughtLevelValueLow;
-    case 'chat.toolbar.thoughtLevel.value.medium':
-      return r.chatToolbarThoughtLevelValueMedium;
-    case 'chat.toolbar.thoughtLevel.value.high':
-      return r.chatToolbarThoughtLevelValueHigh;
-    case 'chat.toolbar.thoughtLevel.value.xhigh':
-      return r.chatToolbarThoughtLevelValueXhigh;
-    case 'chat.toolbar.thoughtLevel.value.max':
-      return r.chatToolbarThoughtLevelValueMax;
-    case 'chat.toolbar.thoughtLevel.value.ultra':
-      return r.chatToolbarThoughtLevelValueUltra;
-    default:
-      return fallback;
-  }
-}
 class ReevEffortTrack extends StatelessWidget {
   const ReevEffortTrack(
       {super.key,

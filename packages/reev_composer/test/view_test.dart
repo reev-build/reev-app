@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
+import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_state/reev_state.dart';
 
 import 'fakes.dart';
@@ -81,7 +82,7 @@ class H {
   int menuOpened = 0;
 
   Future<void> mount(WidgetTester tester,
-      {bool dark = true, TextDirection dir = TextDirection.ltr, double scale = 1, double width = 390, double height = 700, bool usage = false}) async {
+      {bool dark = true, TextDirection dir = TextDirection.ltr, double scale = 1, double width = 390, double height = 700, bool usage = false, List<LocalizationsDelegate<dynamic>>? delegates}) async {
     tester.view.physicalSize = Size(width * 2, height * 2);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
@@ -91,6 +92,7 @@ class H {
       child: MaterialApp(
         theme: dark ? ReevTheme.zaiDark() : ReevTheme.zaiLight(),
         debugShowCheckedModeBanner: false,
+        localizationsDelegates: delegates,
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale), disableAnimations: true),
           child: Directionality(textDirection: dir, child: child!),
@@ -736,11 +738,48 @@ void main() {
     ], [
       ModelOption('zai', 'glm', 'GLM-4.6', thoughtLevels: ['low'], thoughtValues: ['low']),
     ]));
-    await h.mount(tester);
+    await h.mount(tester, delegates: const [ReevL10n.delegate]);
     expect(find.bySemanticsLabel(RegExp('^Thinking')), findsOneWidget);
     await tester.tap(find.bySemanticsLabel(RegExp('^Thinking')));
     await tester.pumpAndSettle();
-    expect(find.text('low'), findsWidgets);
+    // The word table's spelling, not the raw level id the catalog carries.
+    expect(find.text('Low'), findsWidgets);
+  });
+
+  testWidgets('the effort pill names its levels with the word table', (tester) async {
+    // Same defect as the picker row, other surface: the catalog's label is the
+    // level id, so the pill printed "low"/"high" where the reference prints
+    // "Low"/"High" (thoughtLevelLabels.ts, resolved at the control).
+    final h = H(models: const ModelCatalog([
+      ProviderOption('zai', 'Z.ai'),
+    ], [
+      ModelOption('zai', 'glm', 'GLM-4.6',
+          thoughtLevels: ['low', 'medium', 'high'],
+          thoughtValues: ['low', 'medium', 'high'],
+          defaultThought: 'medium'),
+    ]));
+    await h.mount(tester, delegates: const [ReevL10n.delegate]);
+    await tester.tap(find.bySemanticsLabel(RegExp('^Thinking')));
+    await tester.pumpAndSettle();
+    expect(find.text('High'), findsWidgets);
+    expect(find.text('Medium'), findsWidgets);
+    expect(find.text('high'), findsNothing);
+    expect(find.text('medium'), findsNothing);
+  });
+
+  testWidgets('a level the word table does not know keeps its provider name',
+      (tester) async {
+    final h = H(models: const ModelCatalog([
+      ProviderOption('zai', 'Z.ai'),
+    ], [
+      ModelOption('zai', 'glm', 'GLM-4.6',
+          thoughtLevels: ['turbo'], thoughtValues: ['turbo']),
+    ]));
+    await h.mount(tester, delegates: const [ReevL10n.delegate]);
+    await tester.tap(find.bySemanticsLabel(RegExp('^Thinking')));
+    await tester.pumpAndSettle();
+    // Fallback: the provider's own name, never blank and never substituted.
+    expect(find.text('turbo'), findsWidgets);
   });
 
   group('voice input', () {

@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_state/reev_state.dart';
+import 'package:reev_l10n/reev_l10n.dart';
 
 class ProviderOption {
   const ProviderOption(this.id, this.label);
@@ -97,6 +98,54 @@ Map<String, dynamic>? currentSelectionFromSettings(Object? settings, ModelCatalo
     if (i < 0 && m.defaultThought != null && m.thoughtValues.contains(m.defaultThought))
       'thought': m.thoughtValues.indexOf(m.defaultThought!),
   };
+}
+
+/// The word a reasoning level is shown as.
+///
+/// Reference: chat-input-toolbar/thoughtLevelLabels.ts maps a wire level
+/// through the shared word table (off/on/minimal/low/medium/high/xhigh/max/
+/// ultra) and shows the provider's own name only when the table has no entry
+/// for it. Every surface that names a level calls this - the picker's effort
+/// row and the composer's effort pill - so the same level never appears in two
+/// spellings. The catalog's own label is the level id, which is why the word is
+/// resolved here rather than printed. [fallback] is the provider's name, never
+/// blank.
+String thoughtLevelWord(ReevL10n? l, String value, String fallback) {
+  if (l == null) return fallback;
+  switch (value.trim().toLowerCase()) {
+    case 'disabled':
+    case 'false':
+    case 'no':
+    case 'none':
+    case 'nothink':
+    case 'no-think':
+    case 'no_think':
+    case 'off':
+      return l.chatToolbarThoughtLevelValueOff;
+    case 'enable':
+    case 'enabled':
+    case 'on':
+    case 'true':
+      return l.chatToolbarThoughtLevelValueOn;
+    case 'minimal':
+      return l.chatToolbarThoughtLevelValueMinimal;
+    case 'low':
+      return l.chatToolbarThoughtLevelValueLow;
+    case 'medium':
+      return l.chatToolbarThoughtLevelValueMedium;
+    case 'high':
+      return l.chatToolbarThoughtLevelValueHigh;
+    case 'extra-high':
+    case 'extra_high':
+    case 'xhigh':
+      return l.chatToolbarThoughtLevelValueXhigh;
+    case 'max':
+      return l.chatToolbarThoughtLevelValueMax;
+    case 'ultra':
+      return l.chatToolbarThoughtLevelValueUltra;
+    default:
+      return fallback;
+  }
 }
 
 /// `providerId|modelId` of the session's saved model, or null when the

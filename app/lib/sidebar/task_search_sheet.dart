@@ -291,6 +291,7 @@ class _TaskSearchSheetState extends State<_TaskSearchSheet> {
   /// documented, and a wrong time on a search row is worse than none.
   Widget _messageWidget(BuildContext context, MessageHit hit) {
     final colors = context.colors;
+    final s = SearchStrings.of(context);
     final base = context.typography.sm.copyWith(color: colors.foreground);
     final title = sanitizeSessionTitle(hit.sessionTitle);
     return GestureDetector(
@@ -327,9 +328,32 @@ class _TaskSearchSheetState extends State<_TaskSearchSheet> {
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
             ),
+            if (hit.explain.terms.isNotEmpty || hit.explain.inTitle) ...[
+              const SizedBox(height: 4),
+              _evidenceRow(context, hit, s),
+            ],
           ],
         ),
       ),
+    );
+  }
+
+  /// Why this row ranked: the query terms that occur in it and how often, then
+  /// "title" when the session title matches too. The index counts these in the
+  /// same pass that builds the snippet, so the row costs one more line and no
+  /// extra request. A backend that sends no evidence renders exactly as before.
+  Widget _evidenceRow(BuildContext context, MessageHit hit, SearchStrings s) {
+    final style = context.typography.sm
+        .copyWith(color: context.colors.foregroundSubtle);
+    final parts = <String>[
+      ...evidenceParts(hit.explain),
+      if (hit.explain.inTitle) s.evidenceTitle,
+    ];
+    if (parts.isEmpty) return const SizedBox.shrink();
+    return Wrap(
+      spacing: 8,
+      runSpacing: 2,
+      children: <Widget>[for (final p in parts) Text(p, style: style)],
     );
   }
 

@@ -3,7 +3,7 @@
 //! File names for export/import/backup are bare names inside the configured directories: no
 //! separators, no leading dot. Nothing here writes the CLI db.
 use crate::export::{redact_secret_lines, ExportOptions, ImportMode};
-use crate::{FeedOptions, FtsIndex, SearchOptions};
+use crate::{FeedOptions, FtsIndex, MessageHit, SearchOptions};
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,7 +21,7 @@ pub struct MethodSig {
 
 /// All methods accepted by [`Hub::call`]. Details in docs/hub-search-api.md.
 pub const METHODS: &[MethodSig] = &[
-    MethodSig { name: "search.messages", params: "{query:string, sessionId?:string, projectId?:string, role?:string, since?:int, until?:int, limit?:int(1..100, default 20), offset?:int, prefixLast?:bool(default true), bestPerSession?:bool}", result: "{hits:[{messageId,sessionId,sessionTitle,seq,role,ts,score,snippet,highlights:[[start,end]]}]}  (highlights are UTF-16 offsets into snippet)" },
+    MethodSig { name: "search.messages", params: "{query:string, sessionId?:string, projectId?:string, role?:string, since?:int, until?:int, limit?:int(1..100, default 20), offset?:int, prefixLast?:bool(default true), bestPerSession?:bool}", result: "{ranking:{mode:\"relevance\"|\"recent\",scanCap},hits:[{messageId,sessionId,sessionTitle,seq,role,ts,score,snippet,highlights:[[start,end]],explain:{inTitle,terms:[{term,count,prefix,inTitle}]}}]}  (highlights are UTF-16 offsets into snippet; explain counts are occurrences in the whole message and title)" },
     MethodSig { name: "search.sessions", params: "{query:string, limit?:int(1..100, default 20)}", result: "{sessions:[{sessionId,title,projectId,updatedAt,score}]}" },
     MethodSig { name: "search.findInSession", params: "{sessionId:string, query:string, max?:int(1..5000, default 500)}", result: "{matches:[{messageId,seq,index,start,end}], truncated:bool}  (start/end are UTF-16 offsets into the original message text)" },
     MethodSig { name: "search.sync", params: "{prune?:bool(default true)}", result: "{source?:\"engine\",sessionsSeen,sessionsReindexed,sessionsUnchanged,sessionsPruned,messagesIndexed,partsSkippedBadJson,sessionsSkipped?,sessionsTruncated?,truncated?}  (source engine = fed from the engine session store, no CLI db configured)" },
@@ -66,6 +66,21 @@ impl<E: Into<crate::FtsError>> From<E> for HubError {
     }
 }
 type R<T> = Result<T, HubError>;
+
+/// One `search.messages` hit as the hub's JSON shape, ranking evidence included. Shared with the
+/// adaptive path in `reev-hub` so both answer the same shape from one place.
+pub fn hit_json(h: &MessageHit) -> Value {
+    json!({
+        "messageId": h.message_id, "sessionId": h.session_id, "sessionTitle": h.session_title,
+        "seq": h.seq, "role": h.role, "ts": h.ts, "score": h.score, "snippet": h.snippet,
+        "highlights": h.highlights.iter().map(|(a, b)| json!([a, b])).collect::<Vec<_>>(),
+        "explain": {
+            "inTitle": h.explain.in_title,
+            "terms": h.explain.terms.iter().map(|t| json!({
+                "term": t.term, "count": t.count, "prefix": t.prefix, "inTitle": t.in_title })).collect::<Vec<_>>()
+        }
+    })
+}
 
 /// Paths and settings for a [`Hub`].
 pub struct HubConfig {
@@ -192,10 +207,8 @@ impl Hub {
                     scan_cap: p_int(p, "scanCap")?.map(|n| clamp(Some(n), 1, 10_000_000, 100_000)),
                 };
                 let hits = self.ix.search(&p_req(p, "query")?, &o)?;
-                Ok(json!({"hits": hits.iter().map(|h| json!({
-                    "messageId": h.message_id, "sessionId": h.session_id, "sessionTitle": h.session_title,
-                    "seq": h.seq, "role": h.role, "ts": h.ts, "score": h.score, "snippet": h.snippet,
-                    "highlights": h.highlights.iter().map(|(a, b)| json!([a, b])).collect::<Vec<_>>() })).collect::<Vec<_>>()}))
+                let mode = if o.rank == crate::Rank::Recent { "recent" } else { "relevance" };
+                Ok(json!({"ranking": {"mode": mode, "scanCap": o.scan_cap}, "hits": hits.iter().map(hit_json).collect::<Vec<_>>()}))
             }
             "search.sessions" => {
                 let hits = self.ix.search_sessions(&p_req(p, "query")?, clamp(p_int(p, "limit")?, 1, 100, 20))?;

@@ -132,10 +132,8 @@ fn messages_adaptive(hub: &mut Hub, p: &Value) -> Result<Value, Value> {
         .index()
         .search_adaptive(&query, &o, ADAPTIVE_CAP)
         .map_err(|e| json!({"code": "internal", "message": e.to_string()}))?;
-    Ok(json!({"degraded": degraded, "hits": hits.iter().map(|h| json!({
-        "messageId": h.message_id, "sessionId": h.session_id, "sessionTitle": h.session_title,
-        "seq": h.seq, "role": h.role, "ts": h.ts, "score": h.score, "snippet": h.snippet,
-        "highlights": h.highlights.iter().map(|(a, b)| json!([a, b])).collect::<Vec<_>>() })).collect::<Vec<_>>()}))
+    Ok(json!({"degraded": degraded, "ranking": {"mode": if degraded { "recent" } else { "relevance" }},
+              "hits": hits.iter().map(reev_fts::hub::hit_json).collect::<Vec<_>>()}))
 }
 
 pub struct SearchChannel {

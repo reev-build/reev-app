@@ -21,6 +21,7 @@ class SearchStrings {
     required this.degradedNote,
     required this.partialNote,
     required this.retry,
+    required this.evidenceTitle,
   });
 
   final String recentSection;
@@ -37,6 +38,9 @@ class SearchStrings {
   final String partialNote;
   final String retry;
 
+  /// Label on a hit whose session title also matches the query.
+  final String evidenceTitle;
+
   static const SearchStrings english = SearchStrings(
     recentSection: 'Recent',
     sessionsSection: 'Sessions',
@@ -52,6 +56,7 @@ class SearchStrings {
     degradedNote: 'Showing the newest matches.',
     partialNote: 'Some results may be missing.',
     retry: 'Retry',
+    evidenceTitle: 'title',
   );
 
   static const SearchStrings arabic = SearchStrings(
@@ -68,6 +73,7 @@ class SearchStrings {
     degradedNote: 'يتم عرض أحدث النتائج.',
     partialNote: 'قد تكون بعض النتائج مفقودة.',
     retry: 'إعادة المحاولة',
+    evidenceTitle: 'العنوان',
   );
 
   /// Arabic is the app's default locale (see AppL10n.defaultLocale), so

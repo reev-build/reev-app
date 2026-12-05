@@ -12,9 +12,16 @@ import '../shell/host_services.dart' show HostRpc;
 ///                    limit? 1..100 (default 20), offset?, prefixLast?,
 ///                    bestPerSession?}
 ///     -> {degraded: bool,
+///         ranking: {mode: 'relevance'|'recent', scanCap},
 ///         hits: [{messageId, sessionId, sessionTitle, seq, role, ts, score,
-///                 snippet, highlights: [[start,end]]}]}
-///        highlights are UTF-16 offsets into snippet.
+///                 snippet, highlights: [[start,end]],
+///                 explain: {inTitle: bool,
+///                           terms: [{term, count, prefix, inTitle}]}}]}
+///        highlights are UTF-16 offsets into snippet. `explain` counts are
+///        occurrences in the whole message and in the session title, produced by
+///        the index in the same pass that builds the snippet, so a row can say
+///        why it ranked without a second request. An older backend omits both
+///        fields; the models below default to "no evidence, relevance order".
 ///   search.sessions {query, limit? 1..100}
 ///     -> {sessions: [{sessionId, title, projectId, updatedAt, score}]}
 ///   search.status {}
@@ -23,6 +30,63 @@ import '../shell/host_services.dart' show HostRpc;
 ///
 /// Failures come back as `search.<code>` with the JSON error in the message,
 /// which the transport rethrows as TransportError(other, '<code>: <json>').
+
+/// One query term and where the index found it, for one hit.
+class TermEvidence {
+  const TermEvidence({
+    required this.term,
+    required this.count,
+    required this.prefix,
+    required this.inTitle,
+  });
+
+  /// The term as the index sees it (normalized; a quoted phrase stays one term).
+  final String term;
+
+  /// Occurrences in the message text.
+  final int count;
+
+  /// Matched as a word prefix (the last word of a search-as-you-type query).
+  final bool prefix;
+
+  /// Occurrences in the owning session's title.
+  final int inTitle;
+}
+
+/// Why one hit ranked where it did: the query terms that occur in it.
+class HitExplain {
+  const HitExplain({required this.terms, required this.inTitle});
+
+  static const HitExplain empty =
+      HitExplain(terms: <TermEvidence>[], inTitle: false);
+
+  final List<TermEvidence> terms;
+
+  /// The owning session's title also matches the query.
+  final bool inTitle;
+
+  /// Tolerant parse: anything missing or of the wrong shape becomes "no
+  /// evidence", so an older backend or a partial payload never hides a hit.
+  static HitExplain fromJson(Object? v) {
+    if (v is! Map) return empty;
+    final terms = <TermEvidence>[];
+    final raw = v['terms'];
+    if (raw is List) {
+      for (final t in raw) {
+        if (t is! Map) continue;
+        final term = _str(t['term']);
+        if (term.isEmpty) continue;
+        terms.add(TermEvidence(
+          term: term,
+          count: _int(t['count']),
+          prefix: t['prefix'] == true,
+          inTitle: _int(t['inTitle']),
+        ));
+      }
+    }
+    return HitExplain(terms: terms, inTitle: v['inTitle'] == true);
+  }
+}
 
 /// One message hit from `search.messages`.
 class MessageHit {
@@ -36,6 +100,7 @@ class MessageHit {
     required this.score,
     required this.snippet,
     required this.highlights,
+    this.explain = HitExplain.empty,
   });
 
   final String messageId;
@@ -56,6 +121,9 @@ class MessageHit {
   /// [snippet] directly; [normalizeHighlights] clamps them before use.
   final List<(int, int)> highlights;
 
+  /// Per-term evidence for why this hit ranked here. Empty on an older backend.
+  final HitExplain explain;
+
   /// Null when the hit has no session or no snippet: a row with no text to
   /// show is not a result, so it is dropped rather than rendered blank.
   static MessageHit? fromJson(Map<String, dynamic> j) {
@@ -72,6 +140,7 @@ class MessageHit {
       score: _double(j['score']),
       snippet: snippet,
       highlights: _spans(j['highlights']),
+      explain: HitExplain.fromJson(j['explain']),
     );
   }
 }
@@ -132,15 +201,28 @@ class SearchIndexStatus {
       );
 }
 
+/// How the index ordered this answer. [recent] means newest first, not "best
+/// first": a score shown next to such a row would be meaningless, so the sheet
+/// says the order out loud instead.
+enum RankingMode { relevance, recent }
+
 /// `search.messages` result: the hits plus the index's own degraded flag
 /// (true = the query matched more than the adaptive cap, so the newest
 /// matches were served instead of the ranked ones; reev-hub search.rs
 /// ADAPTIVE_CAP).
 class MessageSearchResult {
-  const MessageSearchResult({required this.hits, required this.degraded});
+  const MessageSearchResult({
+    required this.hits,
+    required this.degraded,
+    this.ranking = RankingMode.relevance,
+  });
 
   final List<MessageHit> hits;
   final bool degraded;
+
+  /// The order the backend used. Defaults to relevance when an older backend
+  /// does not say, and follows [degraded] when it does.
+  final RankingMode ranking;
 
   static const MessageSearchResult empty =
       MessageSearchResult(hits: <MessageHit>[], degraded: false);
@@ -213,7 +295,15 @@ class HubSearchBackend implements SearchBackend {
       final hit = MessageHit.fromJson(j);
       if (hit != null) hits.add(hit);
     }
-    return MessageSearchResult(hits: hits, degraded: res['degraded'] == true);
+    final degraded = res['degraded'] == true;
+    final ranking = _map(res['ranking'])['mode'];
+    return MessageSearchResult(
+      hits: hits,
+      degraded: degraded,
+      ranking: ranking == 'recent' || degraded
+          ? RankingMode.recent
+          : RankingMode.relevance,
+    );
   }
 
   @override

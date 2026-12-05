@@ -99,6 +99,15 @@ void main() {
       expect(marked.single.text, 'login');
     });
 
+    test('evidence labels drop terms that do not occur in the message', () {
+      const e = HitExplain(terms: <TermEvidence>[
+        TermEvidence(term: 'payment', count: 3, prefix: false, inTitle: 1),
+        TermEvidence(term: 'retry', count: 0, prefix: true, inTitle: 0),
+      ], inTitle: true);
+      expect(evidenceParts(e), <String>['payment ×3']);
+      expect(evidenceParts(HitExplain.empty), isEmpty);
+    });
+
     test('falls back to one plain span without highlights', () {
       final spans = snippetSpans(
         snippet: 'plain',

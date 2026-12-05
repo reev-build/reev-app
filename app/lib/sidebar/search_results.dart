@@ -102,6 +102,16 @@ SearchResultsView mergeSearchResults({
   );
 }
 
+/// The per-term evidence of one hit as short labels ("payment ×3").
+///
+/// A term with no occurrence in the message is dropped: the index matched the
+/// row, but this word is not in its text, and a label a reader cannot find is
+/// noise. Every label kept is verifiable in the snippet or the conversation.
+List<String> evidenceParts(HitExplain e) => <String>[
+      for (final t in e.terms)
+        if (t.count > 0) '${t.term} ×${t.count}',
+    ];
+
 /// Clamps, drops and merges highlight ranges so they can be sliced out of
 /// [snippet] without throwing. Offsets are UTF-16, like Dart strings.
 List<(int, int)> normalizeHighlights(String snippet, List<(int, int)> raw) {

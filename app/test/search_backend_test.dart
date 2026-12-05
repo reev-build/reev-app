@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_app/shell/host_services.dart';
 import 'package:reev_app/sidebar/search_backend.dart';
+import 'package:reev_app/sidebar/search_results.dart';
 
 /// Records the method and params of every hub call and answers with [reply].
 class _Recorder {
@@ -16,6 +17,78 @@ class _Recorder {
 }
 
 void main() {
+  test('maps the ranking mode and the per-term evidence', () async {
+    final rec = _Recorder()
+      ..reply = (_) => <String, dynamic>{
+            'degraded': false,
+            'ranking': <String, dynamic>{'mode': 'relevance', 'scanCap': null},
+            'hits': <dynamic>[
+              <String, dynamic>{
+                'messageId': 'm1',
+                'sessionId': 's1',
+                'sessionTitle': 'Payment retry plan',
+                'seq': 0,
+                'role': 'user',
+                'ts': 1,
+                'score': 2.5,
+                'snippet': 'the payment sheet hangs',
+                'highlights': <dynamic>[
+                  <dynamic>[4, 11]
+                ],
+                'explain': <String, dynamic>{
+                  'inTitle': true,
+                  'terms': <dynamic>[
+                    <String, dynamic>{
+                      'term': 'payment',
+                      'count': 2,
+                      'prefix': false,
+                      'inTitle': 1
+                    },
+                    <String, dynamic>{
+                      'term': 'paym',
+                      'count': 0,
+                      'prefix': true,
+                      'inTitle': 0
+                    },
+                  ],
+                },
+              },
+            ],
+          };
+    final res = await HubSearchBackend(rec.rpc).messages('payment');
+    expect(res.ranking, RankingMode.relevance);
+    expect(res.hits.single.explain.inTitle, isTrue);
+    final terms = res.hits.single.explain.terms;
+    expect(terms.map((t) => t.term), <String>['payment', 'paym']);
+    expect(terms.first.count, 2);
+    expect(terms.first.inTitle, 1);
+    expect(terms.last.prefix, isTrue);
+    expect(evidenceParts(res.hits.single.explain), <String>['payment ×2']);
+  });
+
+  test('an older backend without explain or ranking still yields hits', () async {
+    final rec = _Recorder()
+      ..reply = (_) => <String, dynamic>{
+            'hits': <dynamic>[
+              <String, dynamic>{
+                'messageId': 'm1',
+                'sessionId': 's1',
+                'sessionTitle': 't',
+                'seq': 0,
+                'role': 'user',
+                'ts': 1,
+                'score': 1.0,
+                'snippet': 'hello',
+                'highlights': <dynamic>[],
+              },
+            ],
+          };
+    final res = await HubSearchBackend(rec.rpc).messages('hello');
+    expect(res.ranking, RankingMode.relevance);
+    expect(res.hits.single.explain.terms, isEmpty);
+    expect(res.hits.single.explain.inTitle, isFalse);
+  });
+
   test('messages calls host/search/messages and maps the documented hits', () async {
     final rec = _Recorder()
       ..reply = (_) => <String, dynamic>{

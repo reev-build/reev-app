@@ -11,7 +11,7 @@ pub mod sync;
 pub use export::{redact_secret_lines, ExportOptions, ExportReport, ImportMode, ImportReport};
 pub use feed::{FeedOptions, FeedReport, FeedState};
 pub use norm::{fold_stream, index_text, norm_key, normalize, strip_clitics, tokens, tokens_with, NormOptions, NORM_VERSION};
-pub use query::{FindMatch, HistoryContext, HistoryContextRequest, MessageHit, Rank, RetrieveReport, SearchOptions, SessionHit, RETRIEVE_HIT_OVERHEAD};
+pub use query::{Explain, FindMatch, HistoryContext, HistoryContextRequest, MessageHit, Rank, RetrieveReport, SearchOptions, SessionHit, TermEvidence, RETRIEVE_HIT_OVERHEAD};
 
 use reev_data::rust_migrations::{Migration, MigrationError, Migrator};
 use rusqlite::{params, Connection, OptionalExtension};

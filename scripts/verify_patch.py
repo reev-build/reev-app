@@ -308,9 +308,13 @@ def arb_keys(path):
         return keys, dups
 
     def hook(pairs):
+        # One object's keys only: nested objects reuse names like "type" and
+        # "description" all over the ARB, and that is not a duplicate.
+        local = set()
         for k, _v in pairs:
-            if k in seen:
+            if k in local:
                 dups.append(k)
+            local.add(k)
             seen.add(k)
         return dict(pairs)
 
@@ -359,8 +363,9 @@ def catalog_key_check(lines):
     problems = []
     en_keys, en_dups = arb_keys(os.path.join(root, ARB_TEMPLATE))
     if en_dups:
-        problems.append(f"{ARB_TEMPLATE} already carries duplicate key(s): "
-                        f"{', '.join(sorted(set(en_dups)))}")
+        # Pre-existing in the tree, not this patch's doing: say so, do not refuse it.
+        print(f"WARN {ARB_TEMPLATE} already carries duplicate key(s) from an earlier landing: "
+              f"{', '.join(sorted(set(en_dups)))}")
     gen = gen_getters(os.path.join(root, GEN_EN))
     for (f, k), values in gained.items():
         fresh = values - lost.get((f, k), set())

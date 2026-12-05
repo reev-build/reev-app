@@ -17605,9 +17605,17 @@
   "@settingsModelProviderReasoningLevelOptionSpecJson": {
     "description": "Source key: settings.modelProvider.reasoningLevelOptionSpecJson"
   },
-  "settingsModelProviderReasoningLevelsOrdered": "Reasoning levels (low to high)",
+  "settingsModelProviderReasoningLevelsOrdered": "Reasoning levels",
   "@settingsModelProviderReasoningLevelsOrdered": {
     "description": "Source key: settings.modelProvider.reasoningLevelsOrdered"
+  },
+  "chatModelReasoningLevelMissing": "This model cannot run the selected reasoning level. Choose a level or another model.",
+  "@chatModelReasoningLevelMissing": {
+    "description": "Banner when the engine rejects a send because the model does not offer the selected reasoning level (reasoning-level-missing)."
+  },
+  "chatModelReasoningLevelNotSupported": "This model does not support reasoning levels. Choose another model.",
+  "@chatModelReasoningLevelNotSupported": {
+    "description": "Banner when the engine rejects a send because the model has no reasoning levels (reasoning-level-not-supported)."
   },
   "settingsModelProviderReasoningLevelAdd": "Add reasoning level",
   "@settingsModelProviderReasoningLevelAdd": {

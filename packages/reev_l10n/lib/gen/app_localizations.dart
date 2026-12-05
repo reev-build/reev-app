@@ -30989,6 +30989,14 @@ abstract class ReevL10n {
   /// **'Choose model'**
   String get chatToolbarModelLabel;
 
+  /// In en, this message translates to:
+  /// **'This model cannot run the selected reasoning level. Choose a level or another model.'**
+  String get chatModelReasoningLevelMissing;
+
+  /// In en, this message translates to:
+  /// **'This model does not support reasoning levels. Choose another model.'**
+  String get chatModelReasoningLevelNotSupported;
+
   /// Source key: chat.toolbar.draftConfigWriteFailed
   ///
   /// In en, this message translates to:

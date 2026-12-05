@@ -28,6 +28,26 @@ void main() {
     await events.close();
   });
 
+  /// A fresh controller on a fresh event stream (the setUp one already
+  /// subscribed to the single-subscription stream).
+  Future<void> restart({
+    String? Function(String code)? levelText,
+    String? Function()? modelLabel,
+  }) async {
+    c.dispose();
+    await events.close();
+    events = StreamController<({String name, Object? payload})>();
+    c = StateSessionController(
+      sessionId: 's1',
+      loadOlderFn: () async {},
+      stopFn: () async {},
+      events: events.stream,
+      modelPickerFn: () => pickerOpened++,
+      modelActionLabelFn: modelLabel,
+      reasoningLevelTextFn: levelText,
+    );
+  }
+
   Map<String, Object?> payload(String kind, Map<String, Object?> banner) =>
       {
         'kind': kind,
@@ -321,5 +341,77 @@ void main() {
         sessionId: 's1', loadOlderFn: () async {}, stopFn: () async {});
     await bare.reconnect();
     bare.dispose();
+  });
+
+  test('a reasoning-level rejection becomes a localized banner, not raw engine text',
+      () async {
+    await restart(
+      levelText: (code) => code == 'reasoning-level-not-supported'
+          ? 'NOT-SUPPORTED'
+          : 'MISSING',
+      modelLabel: () => 'Choose model',
+    );
+    events.add((
+      name: 'session.updated',
+      payload: {
+        'kind': 'model_error',
+        'detail': {
+          'message':
+              "reasoning-level-missing: reasoning level 'enabled' is not available; allowed: disabled, enabled",
+        },
+      }
+    ));
+    await Future<void>.delayed(Duration.zero);
+    final b = c.state.value.banners.single;
+    expect(b.id, 'model_reasoning_level');
+    expect(b.message, 'MISSING');
+    expect(b.isError, isTrue);
+    // The action opens the model editor, same affordance as a config failure.
+    expect(b.modelConfig, isTrue);
+    expect(b.modelActionLabel, 'Choose model');
+    c.dismissBanner('model_reasoning_level');
+  });
+
+  test('the same failure arriving on turn.failed collapses into one banner', () async {
+    await restart(levelText: (code) => 'MISSING');
+    events.add((
+      name: 'session.updated',
+      payload: {
+        'kind': 'model_error',
+        'detail': {'message': 'reasoning-level-missing: no such level'},
+      }
+    ));
+    await Future<void>.delayed(Duration.zero);
+    events.add((
+      name: 'turn.failed',
+      payload: {
+        'error': {
+          'message': 'model error (reasoning-level-missing: no such level)',
+        },
+      }
+    ));
+    await Future<void>.delayed(Duration.zero);
+    expect(c.state.value.banners, hasLength(1));
+    expect(c.state.value.banners.single.id, 'model_reasoning_level');
+    c.dismissBanner('model_reasoning_level');
+  });
+
+  test('reasoning-level-not-supported picks its own copy', () async {
+    await restart(
+      levelText: (code) => code == 'reasoning-level-not-supported'
+          ? 'NOT-SUPPORTED'
+          : 'MISSING',
+    );
+    events.add((
+      name: 'turn.failed',
+      payload: {
+        'error': {
+          'message': 'model error (reasoning-level-not-supported: no levels)',
+        },
+      }
+    ));
+    await Future<void>.delayed(Duration.zero);
+    expect(c.state.value.banners.single.message, 'NOT-SUPPORTED');
+    c.dismissBanner('model_reasoning_level');
   });
 }

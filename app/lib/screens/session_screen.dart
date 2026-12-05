@@ -137,6 +137,14 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       modelPickerFn: () =>
           handleClientAction({'type': 'openModelPicker', 'sessionId': id}),
       modelActionLabelFn: () => mounted ? context.r.chatToolbarModelLabel : null,
+      // A reasoning-level rejection is the model's own limitation: say it in
+      // the user's language and offer the model editor, never echo the
+      // engine's English detail into the transcript.
+      reasoningLevelTextFn: (code) => !mounted
+          ? null
+          : code == 'reasoning-level-not-supported'
+              ? context.r.chatModelReasoningLevelNotSupported
+              : context.r.chatModelReasoningLevelMissing,
       stopFn: () async {
         final sid = rs.resolveSessionId(
             ref.read(rs.sessionIdAliasesProvider), id);

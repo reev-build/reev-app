@@ -17981,6 +17981,14 @@ class ReevL10nAr extends ReevL10n {
   String get chatToolbarModelLabel => 'اختيار النموذج';
 
   @override
+  String get chatModelReasoningLevelMissing =>
+      'هذا الموديل لا يدعم مستوى التفكير المختار. اختر مستوى آخر أو موديلاً آخر.';
+
+  @override
+  String get chatModelReasoningLevelNotSupported =>
+      'هذا الموديل لا يدعم مستويات التفكير. اختر موديلاً آخر.';
+
+  @override
   String get chatToolbarDraftConfigWriteFailed =>
       'فشل تحديث الإعداد. حاول مرة أخرى.';
 

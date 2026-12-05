@@ -102,6 +102,7 @@ class StateSessionController implements pane.SessionPaneController {
     this.reconnectFn,
     this.modelPickerFn,
     this.modelActionLabelFn,
+    this.reasoningLevelTextFn,
     this.quotaTextFn,
     this.quotaActionLabelFn,
     this.quotaActionFn,
@@ -165,6 +166,25 @@ class StateSessionController implements pane.SessionPaneController {
     return m.startsWith(prefix) ? m : null;
   }
 
+  /// Codes for the reasoning-level rejections. The engine names them in the
+  /// message it sends (`model error (reasoning-level-missing: ...)` on
+  /// turn.failed, `reasoning-level-missing: ...` on session.updated kind
+  /// model_error). They are structured tokens, not prose: the banner is
+  /// localized here instead of echoing the engine's English detail (device,
+  /// f4f0693: a raw `reasoning-level-missing: ... allowed: disabled, enabled`
+  /// reached the transcript).
+  static const _levelCodes = <String>[
+    'reasoning-level-missing',
+    'reasoning-level-not-supported',
+  ];
+
+  static String? _levelCode(String raw) {
+    for (final c in _levelCodes) {
+      if (raw.contains(c)) return c;
+    }
+    return null;
+  }
+
   /// "providerId/modelId" of the session's saved model, or null when the
   /// snapshot carries no settings yet.
   String? _currentModelRef() {
@@ -189,7 +209,10 @@ class StateSessionController implements pane.SessionPaneController {
   /// arrived) only records the baseline; it never clears the banner it just
   /// could not compare against.
   void _clearModelConfigOnModelChange() {
-    if (!_engineBanners.containsKey(_modelConfigBannerId)) return;
+    if (!_engineBanners.containsKey(_modelConfigBannerId) &&
+        !_engineBanners.containsKey(_reasoningLevelBannerId)) {
+      return;
+    }
     final now = _currentModelRef();
     if (now == null) return;
     final was = _modelConfigBannerModel;
@@ -199,6 +222,7 @@ class StateSessionController implements pane.SessionPaneController {
     }
     if (now == was) return;
     _engineBanners.remove(_modelConfigBannerId);
+    _engineBanners.remove(_reasoningLevelBannerId);
     _modelConfigBannerModel = null;
   }
 
@@ -216,6 +240,29 @@ class StateSessionController implements pane.SessionPaneController {
     _refresh();
   }
 
+  /// A reasoning-level rejection gets its own banner id: it is fixed by
+  /// changing the level (or the model), and its copy is ours, not the
+  /// engine's English detail.
+  static const _reasoningLevelBannerId = 'model_reasoning_level';
+
+  void _setReasoningLevelBanner(String code) {
+    final text = reasoningLevelTextFn?.call(code);
+    if (text == null || text.isEmpty) return;
+    _modelConfigBannerModel = _currentModelRef();
+    _engineBanners[_reasoningLevelBannerId] = pane.SessionBanner(
+      _reasoningLevelBannerId,
+      text,
+      isError: true,
+      dismissible: true,
+      iconDismiss: true,
+      // Same affordance as the model-config banner: the action opens the
+      // model editor, where the level and the model are both set.
+      modelConfig: true,
+      modelActionLabel: modelActionLabelFn?.call(),
+    );
+    _refresh();
+  }
+
   void _onHubEvent(({String name, Object? payload}) e) {
     if (e.name == 'turn.failed') {
       // The same failure's second event: a turn error whose message carries
@@ -225,7 +272,13 @@ class StateSessionController implements pane.SessionPaneController {
       if (p is! Map) return;
       final err = p['error'];
       if (err is! Map) return;
-      final m = _chooseModelMessage('${err['message'] ?? ''}');
+      final raw = '${err['message'] ?? ''}';
+      final lvl = _levelCode(raw);
+      if (lvl != null) {
+        _setReasoningLevelBanner(lvl);
+        return;
+      }
+      final m = _chooseModelMessage(raw);
       if (m != null) _setModelConfigBanner(m);
       return;
     }
@@ -239,7 +292,13 @@ class StateSessionController implements pane.SessionPaneController {
     final detail = p['detail'];
     if (detail is! Map) return;
     if (p['kind'] == 'model_error') {
-      final m = _chooseModelMessage('${detail['message'] ?? ''}');
+      final raw = '${detail['message'] ?? ''}';
+      final lvl = _levelCode(raw);
+      if (lvl != null) {
+        _setReasoningLevelBanner(lvl);
+        return;
+      }
+      final m = _chooseModelMessage(raw);
       if (m != null) _setModelConfigBanner(m);
       return;
     }
@@ -1497,6 +1556,10 @@ class StateSessionController implements pane.SessionPaneController {
   /// Wording for that action from the host's l10n (the chat's own
   /// "Choose model" label). Null falls back to the pane's short string.
   final String? Function()? modelActionLabelFn;
+
+  /// Localized banner text for a reasoning-level rejection, by code
+  /// (`reasoning-level-missing` | `reasoning-level-not-supported`).
+  final String? Function(String code)? reasoningLevelTextFn;
 
   @override
   Future<List<pane.ComposerChip>> pickAttachments() async =>

@@ -18004,6 +18004,14 @@ class ReevL10nEn extends ReevL10n {
   String get chatToolbarModelLabel => 'Choose model';
 
   @override
+  String get chatModelReasoningLevelMissing =>
+      'This model cannot run the selected reasoning level. Choose a level or another model.';
+
+  @override
+  String get chatModelReasoningLevelNotSupported =>
+      'This model does not support reasoning levels. Choose another model.';
+
+  @override
   String get chatToolbarDraftConfigWriteFailed =>
       'Failed to update configuration. Please try again.';
 

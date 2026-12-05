@@ -47,6 +47,13 @@ git checkout -q -- .
 if python3 "$guard" "$work/good-root.patch" >/dev/null; then ok "accepts a declared patch at the repo root"; else bad "rejected a good root patch"; fi
 if python3 "$guard" "$work/good-backend.patch" >/dev/null; then ok "accepts a declared patch at the backend/ prefix"; else bad "rejected a good backend patch"; fi
 
+# 2b. a two-file patch: each file's hunks must be checked against its own file
+printf 'one\ntwo\nthree\nfour\nfive\nsix\n' > app/x.txt
+printf 'fn a() {}\nfn b() {}\nfn c() {}\n' > backend/crates/thing/src/lib.rs
+git diff | with_decl app/x.txt crates/thing/src/lib.rs > "$work/two-files.patch"
+git checkout -q -- .
+if python3 "$guard" "$work/two-files.patch" >/dev/null; then ok "accepts a two-file patch, each file checked against itself"; else bad "rejected a valid two-file patch"; fi
+
 # 3. same good patch, no declaration
 printf 'one\ntwo\nthree\nfour\nfive\nsix\n' > app/x.txt
 git diff > "$work/undeclared.patch"

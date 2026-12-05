@@ -93,34 +93,48 @@ def diff_files(lines):
     return out
 
 
-def hunks(lines):
-    """[(patch_line_number, old_start, pre_image_lines)] for every hunk."""
-    out = []
+def hunks_by_file(lines):
+    """{diff-header path: [(patch_line_number, old_start, pre_image_lines, is_new)]}.
+
+    Hunks belong to the file above them: a patch with two files must not have its
+    second file's context checked against the first file's hunks.
+    """
+    out = {}
+    cur_file = None
     cur = None
+    is_new = False
     for n, line in enumerate(lines, 1):
+        if line.startswith("diff --git "):
+            if cur and cur_file:
+                out.setdefault(cur_file, []).append(cur)
+            cur = None
+            parts = line.split()
+            cur_file = parts[3][2:] if len(parts) == 4 else None
+            is_new = False
+            continue
+        if line.startswith("new file mode"):
+            is_new = True
+            continue
+        if line.strip() == "--- /dev/null":
+            is_new = True
+            continue
         m = HUNK.match(line)
         if m:
-            if cur:
-                out.append(cur)
-            cur = (n, int(m.group(1)), [])
+            if cur and cur_file:
+                out.setdefault(cur_file, []).append(cur)
+            cur = (n, int(m.group(1)), [], is_new)
             continue
         if cur is None:
             continue
-        if line.startswith("diff --git"):
-            out.append(cur)
-            cur = None
-            continue
         if line[:1] in (" ", "-"):
             cur[2].append(line[1:])
-        elif line[:1] == "+":
-            continue
-        elif line.startswith("\\"):
+        elif line[:1] == "+" or line.startswith("\\"):
             continue
         else:
-            out.append(cur)
+            out.setdefault(cur_file, []).append(cur)
             cur = None
-    if cur:
-        out.append(cur)
+    if cur and cur_file:
+        out.setdefault(cur_file, []).append(cur)
     return out
 
 
@@ -213,11 +227,15 @@ def verify(path):
     # pre-image first: it names the hunk that is wrong, where `git apply` only
     # says the patch does not apply.
     findings = {}
+    per_file = hunks_by_file(lines)
     for label, root_extra in ROOTS:
         bad = []
         drifts = []
-        for patch_file in files:
-            for line_no, old_start, block in hunks(lines):
+        for patch_file, file_hunks in per_file.items():
+            for line_no, old_start, block, is_new in file_hunks:
+                if is_new and not block:
+                    # A new file has no pre-image; there is nothing to match.
+                    continue
                 where, at, matched = check_pre_image(patch_file, block, old_start, root_extra)
                 if where in ("absent", "missing-file"):
                     bad.append((line_no, patch_file, old_start, matched, len(block)))

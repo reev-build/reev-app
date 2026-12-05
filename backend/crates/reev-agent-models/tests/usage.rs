@@ -268,3 +268,22 @@ fn no_offset_falls_back_to_utc() {
     assert_ne!(key(20_000 * DAY_MS - 1), key(20_000 * DAY_MS), "UTC midnight");
     assert_eq!(key(20_000 * DAY_MS - 1), key(20_000 * DAY_MS - 120 * 60_000), "the +02:00 local midnight is still the same UTC day");
 }
+
+/// A cache write is billed and it is half the hit-rate denominator. The recorder used to copy input, output and
+/// cache_read only, so `cacheCreationTokens` was 0 on every row: the page showed the tokens as free, the hit rate read
+/// too high, and the budget never counted them.
+#[test]
+fn cache_write_tokens_reach_the_record() {
+    let store = Arc::new(UsageStore::in_memory().unwrap());
+    store.set_prices(price_table()).unwrap();
+    let one = Usage { input_tokens: 100, output_tokens: 10, cache_read_tokens: 900, cache_creation: 512, ..Default::default() };
+    let fake = Arc::new(Fake { usage: Mutex::new(vec![Some(one)]), fail: false });
+    let c = RecordingClient::new(fake, store.clone());
+    c.stream(&req("s1"), &cancel(), &mut |_| {}).unwrap();
+    let v = store.call("usage.session", &json!({"sessionId":"s1"})).unwrap();
+    assert_eq!(v["cacheCreationTokens"], json!(512), "the write tokens are on the row: {v}");
+    // and they are priced: 100 input at 3.0 + 10 output at 15.0 + 900 read at 0.3 + 512 write at 3.75, per million
+    let cost = (100.0 * 3.0 + 10.0 * 15.0 + 900.0 * 0.3 + 512.0 * 3.75) / 1e6;
+    let shown = v["costUsd"].as_f64().unwrap_or(-1.0);
+    assert!((shown - cost).abs() < 1e-9, "the write is billed at its own rate: shown {shown}, expected {cost}");
+}

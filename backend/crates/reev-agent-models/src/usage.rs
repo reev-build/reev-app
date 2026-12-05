@@ -795,6 +795,10 @@ impl ModelClient for RecordingClient {
         match usage {
             Some(u) => {
                 ev.input_tokens = u.input_tokens as i64; ev.output_tokens = u.output_tokens as i64; ev.cache_read_tokens = u.cache_read_tokens as i64;
+                // Cache writes are billed at 1.25x and they are the denominator's other half: dropping them made the
+                // column always 0, the hit rate too high (0.9 where 0.59 is true), the token total too low and the
+                // budget undercount.
+                ev.cache_creation_tokens = u.cache_creation as i64;
                 ev.reasoning_tokens = u.reasoning_tokens as i64;
             }
             None => { ev.estimated = true; ev.input_tokens = estimate_tokens(up); ev.output_tokens = estimate_tokens(down); }

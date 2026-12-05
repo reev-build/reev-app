@@ -219,13 +219,16 @@ void main() {
     final tr = await _mount(t);
     _seed(tr, revision: 7, current: 'openai/gpt-5');
     await t.pump(const Duration(milliseconds: 100));
-    // 'stale' is neither admitted nor a noop: the host refused the switch.
+    // A stale ack is not a refusal: the pick is re-sent once at the revision
+    // the host decided at. A second stale ends it, so the pick never lands.
+    tr.commandAcks.add(CommandAckResult('cmd', 'stale', 7));
     tr.commandAcks.add(CommandAckResult('cmd', 'stale', 7));
     await _open(t);
     await t.tap(
         find.byKey(const ValueKey('modelPicker.model.openai.gpt-5-codex')));
     await _settle(t);
-    expect(tr.commands, ['switchModelConfig']);
+    expect(tr.commands, ['switchModelConfig', 'switchModelConfig']);
+    expect(tr.lastBaseRevision, 7);
     // Nothing invented for a refusal: no banner, no toast, no error text.
     expect(find.byType(SnackBar), findsNothing);
     expect(find.textContaining('fail'), findsNothing);

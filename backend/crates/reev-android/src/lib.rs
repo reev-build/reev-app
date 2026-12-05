@@ -296,6 +296,45 @@ impl HubRuntime {
         Self::seed_builtin_skills(data_dir);
     }
 
+    /// Reclaim `<files>/rows-spill/<sanitized-session-id>/` directories whose session is gone. The
+    /// publisher creates one per session that ever spilled (rows past the 2000-row resident window)
+    /// and nothing removed it when the session was deleted, so the leak grew with how much the user
+    /// used a session. Runs at start, before the hub and any turn exist, so nothing can be writing.
+    /// A directory is kept when its name matches a session the store still lists, compared in the same
+    /// sanitized form the publisher names directories with, so an id collision keeps rows, never drops
+    /// them. Returns (kept, removed).
+    fn prune_orphan_spills(data_dir: &std::path::Path) -> (usize, usize) {
+        let sanitize = |s: &str| -> String {
+            s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect()
+        };
+        let root = data_dir.join("rows-spill");
+        let Ok(rd) = fs::read_dir(&root) else { return (0, 0) };
+        let mut live: Vec<String> = Vec::new();
+        if let Ok(srd) = fs::read_dir(data_dir.join("agent").join("sessions")) {
+            for e in srd.flatten() {
+                live.push(sanitize(&e.file_name().to_string_lossy()));
+            }
+        }
+        let (mut kept, mut removed) = (0usize, 0usize);
+        for e in rd.flatten() {
+            if !e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                continue;
+            }
+            let name = e.file_name().to_string_lossy().into_owned();
+            if live.iter().any(|id| *id == name) {
+                kept += 1;
+                continue;
+            }
+            if fs::remove_dir_all(e.path()).is_ok() {
+                removed += 1;
+            }
+        }
+        if removed > 0 || kept > 0 {
+            log::info!("REEV_ROWS_SPILL prune kept={kept} removed={removed} root={}", root.display());
+        }
+        (kept, removed)
+    }
+
     /// Background seeds started in this process (a test asserts an update goes off the start path).
     #[cfg(test)]
     fn seed_offload_count() -> usize {
@@ -395,6 +434,7 @@ impl HubRuntime {
         // the snapshot store (files_dir/snapshots) and the review reads agree. Set before any worker thread starts.
         std::env::set_var("ZCODE_DATA_BASE_DIR", &data_dir);
         Self::seed_builtin_skills_on_start(&data_dir);
+        Self::prune_orphan_spills(&data_dir);
         // Default Android workspace root: Kotlin normally passes one; when it does not, fall back
         // to <files>/workspace. The Files panel lists it, so it must exist before the first session.
         let workspace = if cfg.workspace.as_os_str().is_empty() { cfg.files_dir.join("workspace") } else { cfg.workspace.clone() };
@@ -1148,6 +1188,48 @@ mod bundled_skills_tests {
         assert!(dest.join("index.json").is_file(), "the previous tree must be restored, not lost");
         assert!(dest.join("pdf").join("SKILL.md").is_file());
         assert!(!old.exists(), "the recovered tree must not also stay behind");
+    }
+}
+
+#[cfg(test)]
+mod spill_prune_tests {
+    use std::fs;
+
+    /// A spill directory is reclaimed when its session is gone and kept when it is not; a plain file
+    /// in the same root is not ours to delete.
+    #[test]
+    fn orphan_spill_dirs_are_reclaimed_and_live_ones_kept() {
+        let t = tempfile::tempdir().unwrap();
+        let files = t.path().join("files");
+        let live = files.join("agent").join("sessions").join("sess_live");
+        fs::create_dir_all(&live).unwrap();
+        let root = files.join("rows-spill");
+        fs::create_dir_all(root.join("sess_live")).unwrap();
+        fs::write(root.join("sess_live").join("rows-spill.jsonl"), "{\"rowId\":1}\n").unwrap();
+        fs::create_dir_all(root.join("sess_deleted")).unwrap();
+        fs::write(root.join("sess_deleted").join("rows-spill.jsonl"), "{\"rowId\":2}\n").unwrap();
+        fs::write(root.join("notes.txt"), "not ours").unwrap();
+        let (kept, removed) = crate::HubRuntime::prune_orphan_spills(&files);
+        assert_eq!((kept, removed), (1, 1));
+        assert!(root.join("sess_live").join("rows-spill.jsonl").is_file(), "a live session keeps its spilled rows");
+        assert!(!root.join("sess_deleted").exists(), "the deleted session's spill dir must be gone");
+        assert!(root.join("notes.txt").is_file(), "a file this code did not create must survive");
+    }
+
+    /// A sanitized-id collision keeps rows: the directory is kept when ANY live session sanitizes to
+    /// that name, because dropping the wrong session's history is the worse error.
+    #[test]
+    fn a_sanitized_collision_keeps_the_directory() {
+        let t = tempfile::tempdir().unwrap();
+        let files = t.path().join("files");
+        // a real session id can carry ':' (the store names the dir with it); the publisher sanitizes
+        // it to '_', so "s:a" and "s.a" both name the spill dir "s_a"
+        fs::create_dir_all(files.join("agent").join("sessions").join("s:a")).unwrap();
+        let root = files.join("rows-spill");
+        fs::create_dir_all(root.join("s_a")).unwrap();
+        let (kept, removed) = crate::HubRuntime::prune_orphan_spills(&files);
+        assert_eq!((kept, removed), (1, 0));
+        assert!(root.join("s_a").is_dir());
     }
 }
 

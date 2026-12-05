@@ -1048,7 +1048,12 @@ impl ConversationPublisher {
     /// Drop the spill file and state (used on epoch change).
     fn reset_spill(&mut self) {
         if let Some(spill) = self.spill.take() {
-            let _ = std::fs::remove_file(spill.path);
+            let _ = std::fs::remove_file(&spill.path);
+            // The directory exists only to hold this one file. `remove_dir` refuses a non-empty
+            // directory, so a shared or unexpected path is left alone rather than emptied.
+            if let Some(dir) = spill.path.parent() {
+                let _ = std::fs::remove_dir(dir);
+            }
         }
         self.spill_broken = false;
     }

@@ -406,6 +406,14 @@ impl V4Bridge {
             "queue.updated" => {
                 out.push(patch("queue", json!({"items": [], "autoDrain": true, "length": d["length"]})));
             }
+            "usage" => {
+                // o125: the engine's per-step usage event carries the context-window fill the composer
+                // ring reads (snapshot.usage.contextWindow). state.updated replaces the whole `usage`
+                // key, so write the full object: window plus the session cumulative.
+                if let Some(cw) = d.get("contextWindow").filter(|v| v.is_object()) {
+                    out.push(patch("usage", json!({"contextWindow": cw, "cumulative": d.get("cumulative").cloned().unwrap_or_else(|| json!({}))})));
+                }
+            }
             _ => {}
         }
         if out.is_empty() {
@@ -798,5 +806,35 @@ mod source_tests {
         let d = b.map(&ev("turn.started", 1, json!({"input": "hi"})), 1, None).unwrap().1;
         let d: Vec<Delta> = d.into_iter().flatten().collect();
         assert_eq!(appended_source(&d), None);
+    }
+    fn usage_patch(d: &[Delta]) -> Option<Value> {
+        d.iter().find_map(|x| match x { Delta::StateUpdated { patch } if patch.get("usage").is_some() => Some(patch["usage"].clone()), _ => None })
+    }
+    fn run1(b: &V4Bridge, v: Value) -> Vec<Delta> {
+        b.map(&v, 1, None).map(|x| x.1.into_iter().flatten().collect()).unwrap_or_default()
+    }
+    #[test]
+    fn usage_event_becomes_usage_state_patch() {
+        let b = V4Bridge::new();
+        let d = run1(&b, ev("usage", 1, json!({"turnId": "t1", "messageId": "m1", "usage": {"inputTokens": 5000, "outputTokens": 12, "cacheReadTokens": 2000, "cacheCreation": 500},
+            "contextWindow": {"usedTokens": 7500, "maxTokens": 200000, "autoCompactThresholdTokens": null},
+            "cumulative": {"inputTokens": 5000, "outputTokens": 12, "cacheReadTokens": 2000, "cacheWriteTokens": 500}})));
+        let u = usage_patch(&d).expect("usage patch");
+        assert_eq!(u["contextWindow"]["usedTokens"], 7500);
+        assert_eq!(u["contextWindow"]["maxTokens"], 200000);
+        assert_eq!(u["cumulative"]["inputTokens"], 5000);
+        // a model switch changes the window on the next usage event rather than keeping the old one
+        let d = run1(&b, ev("usage", 2, json!({"turnId": "t2", "messageId": "m2", "usage": {"inputTokens": 900},
+            "contextWindow": {"usedTokens": 900, "maxTokens": 8000, "autoCompactThresholdTokens": null},
+            "cumulative": {"inputTokens": 5900, "outputTokens": 12, "cacheReadTokens": 2000, "cacheWriteTokens": 500}})));
+        let u = usage_patch(&d).expect("usage patch after switch");
+        assert_eq!(u["contextWindow"]["maxTokens"], 8000);
+        assert_eq!(u["contextWindow"]["usedTokens"], 900);
+    }
+    #[test]
+    fn usage_event_without_window_is_ignored() {
+        let b = V4Bridge::new();
+        let d = run1(&b, ev("usage", 1, json!({"turnId": "t1", "usage": {"inputTokens": 5}})));
+        assert!(usage_patch(&d).is_none());
     }
 }

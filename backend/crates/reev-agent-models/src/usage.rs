@@ -763,6 +763,7 @@ fn estimate_tokens(bytes: usize) -> i64 { (bytes as i64 + 3) / 4 }
 
 impl ModelClient for RecordingClient {
     fn last_call_timings(&self) -> Option<(u64, u64)> { self.inner.last_call_timings() }
+    fn context_window(&self, model: Option<&str>, selection: Option<&Value>) -> Option<u64> { self.inner.context_window(model, selection) }
     fn stream(&self, req: &ModelRequest, cancel: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         let ctx = (self.ctx)(req);
         if self.enforce_budget { self.check_budget(&ctx.session_id)?; }

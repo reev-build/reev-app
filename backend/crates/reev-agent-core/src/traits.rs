@@ -70,6 +70,10 @@ pub trait ModelClient: Send + Sync {
     ) -> Result<StopReason, ModelError>;
     /// `(connect_ms, ttfb_ms)` of the most recent real call, when the client measures it (feeds the usage recorder).
     fn last_call_timings(&self) -> Option<(u64, u64)> { None }
+    /// Context window (tokens) of the model a request with this model/selection would use, resolved
+    /// live so a mid-session switch reports the new model's window. None = unknown; the engine falls
+    /// back to `EngineConfig.context_window`. Wrappers must delegate so the window survives the stack.
+    fn context_window(&self, model: Option<&str>, selection: Option<&Value>) -> Option<u64> { let _ = (model, selection); None }
 }
 
 #[derive(Debug, Clone, PartialEq)]

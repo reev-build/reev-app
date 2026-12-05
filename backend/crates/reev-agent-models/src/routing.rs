@@ -77,6 +77,8 @@ impl RoutingModelClient {
 }
 impl ModelClient for RoutingModelClient {
     fn last_call_timings(&self) -> Option<(u64, u64)> { self.inner.last_call_timings() }
+    // NOTE: resolves the requested model's window; a cheap-route rewrite can make the actual window smaller.
+    fn context_window(&self, model: Option<&str>, selection: Option<&serde_json::Value>) -> Option<u64> { self.inner.context_window(model, selection) }
     fn stream(&self, req: &ModelRequest, cancel: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         // No cheap model configured: nothing to route, pass through untouched (keeps the user's explicit choice).
         if self.policy.cheap_model.is_none() { return self.inner.stream(req, cancel, emit); }

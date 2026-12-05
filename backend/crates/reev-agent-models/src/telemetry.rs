@@ -141,6 +141,7 @@ pub fn summarize(turns: &[TurnStats]) -> Summary {
 
 impl ModelClient for MeteredClient {
     fn last_call_timings(&self) -> Option<(u64, u64)> { self.inner.last_call_timings() }
+    fn context_window(&self, model: Option<&str>, selection: Option<&Value>) -> Option<u64> { self.inner.context_window(model, selection) }
     fn stream(&self, req: &ModelRequest, cancel: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         let prefix = self.check_prefix(req);
         let start = Instant::now();

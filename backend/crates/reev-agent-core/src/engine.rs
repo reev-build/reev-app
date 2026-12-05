@@ -1486,7 +1486,23 @@ impl Engine {
                             turn_usage.add(&u);
                             step_usage.add(&u);
                             self.brk_usage(s, &turn_usage);
-                            self.emit(s, "usage", json!({"turnId": turn_id, "messageId": step_msg_id, "usage": u}));
+                            // Publish the fill of the context window (o125): provider truth for used
+                            // (what the provider billed as this request's prompt), the live window of
+                            // the current model (so a mid-session switch reports the new window, not the
+                            // build-time one), and the running session cumulative. Values copied out of
+                            // the meta lock before emit; no lock is held across the client call or emit.
+                            let used = u.input_tokens + u.cache_read_tokens + u.cache_creation;
+                            let win = self.0.cfg.model.context_window(meta.model.as_deref(), meta.model_selection.as_ref())
+                                .or_else(|| self.0.cfg.context_window.map(|w| w as u64));
+                            let cum = {
+                                let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+                                let mut c = m.usage.clone();
+                                c.add(&turn_usage);
+                                c
+                            };
+                            self.emit(s, "usage", json!({"turnId": turn_id, "messageId": step_msg_id, "usage": u,
+                                "contextWindow": {"usedTokens": used, "maxTokens": win.unwrap_or(0), "autoCompactThresholdTokens": null},
+                                "cumulative": {"inputTokens": cum.input_tokens, "outputTokens": cum.output_tokens, "cacheReadTokens": cum.cache_read_tokens, "cacheWriteTokens": cum.cache_creation}}));
                         }
                     }
                 };

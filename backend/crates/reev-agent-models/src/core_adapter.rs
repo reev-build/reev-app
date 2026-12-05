@@ -175,6 +175,7 @@ impl CoreModelClient {
 
 impl c::ModelClient for CoreModelClient {
     fn last_call_timings(&self) -> Option<(u64, u64)> { let t = self.last_timings(); Some((t.connect_ms, t.ttfb_ms)) }
+    fn context_window(&self, model: Option<&str>, selection: Option<&Value>) -> Option<u64> { CoreModelClient::context_window(self, model, selection) }
     fn stream(&self, req: &c::ModelRequest, cancel: &Cancel, emit: &mut dyn FnMut(c::ModelEvent)) -> Result<c::StopReason, c::ModelError> {
         self.stream_limited(req, cancel, emit, None)
     }

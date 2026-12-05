@@ -87,6 +87,21 @@ void main() {
       expect(UsageBudget.fromJson({'ok': true}), isNull);
       expect(UsageBudget.fromJson('nope'), isNull);
     });
+    test('only ok|warn|exceeded are accepted; anything else fails the parse, never "ok"', () {
+      for (final bad in ['OK', 'critical', '', null]) {
+        expect(
+          () => UsageBudget.fromJson({'budget': {}, 'status': [{...row('daily', 'usd', 1, 5), 'level': bad}]}),
+          throwsFormatException,
+        );
+      }
+      for (final good in ['ok', 'warn', 'exceeded']) {
+        expect(UsageBudget.fromJson({'budget': {}, 'status': [row('daily', 'usd', 1, 5, level: good)]})!.rows.single.level, good);
+      }
+      // warn is not blocking
+      expect(UsageBudget.fromJson({'budget': {}, 'status': [row('daily', 'usd', 4.5, 5, level: 'warn')]})!.blocking, isFalse);
+      // ratio >= 1 with level ok does not block: level is the only signal
+      expect(UsageBudget.fromJson({'budget': {}, 'status': [row('daily', 'usd', 6, 5, level: 'ok')]})!.blocking, isFalse);
+    });
     test('arg builders', () {
       expect(budgetSetPatch(5), [{'daily': {'usd': 5}}]);
       expect(budgetSetPatch(null), [{'daily': {'usd': null}}]);
@@ -101,12 +116,10 @@ void main() {
       expect(BudgetExceeded.tryParse('budget_exceeded: budget_exceeded'), isNotNull);
       expect(BudgetExceeded.tryParse('reev.error.BUDGET_EXCEEDED'), isNotNull);
       expect(BudgetExceeded.tryParse('daily usd budget reached (5.1 of 5); approve to continue'), isNotNull);
-      expect(BudgetExceeded.tryParse({'error': {'kind': 'budget_exceeded', 'message': 'x'}}), isNotNull);
       expect(BudgetExceeded.tryParse('budget_exceeded')!.limitUsd, isNull);
     });
     test('other errors are not mistaken for it', () {
       expect(BudgetExceeded.tryParse('usage store unavailable'), isNull);
-      expect(BudgetExceeded.tryParse({'error': {'code': 'rate_limited'}}), isNull);
     });
   });
 

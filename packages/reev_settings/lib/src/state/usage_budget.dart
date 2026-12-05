@@ -1,11 +1,12 @@
 /// Budget and cost side of the usage payload (hub `usage` channel).
 ///
 /// Wire shapes below come from the backend read reported by CI (usage.rs),
-/// not from this sandbox. Still UNVERIFIED here: the exact `level` strings
-/// (Level::as_str), see [BudgetRow.exceeded]; and the budget_exceeded error
+/// not from this sandbox. Still UNVERIFIED: the budget_exceeded error
 /// envelope on the wire, see [BudgetExceeded.tryParse]. The cost fields on
 /// summary rows (costUsd, costEstimated, unpricedCalls) are confirmed by the
-/// captured sample in test/usage_real_sample_test.dart.
+/// captured sample in test/usage_real_sample_test.dart. Level strings are
+/// confirmed: backend reev-agent-models/src/usage.rs:198-199, Level { Ok,
+/// Warn, Exceeded } with as_str "ok" | "warn" | "exceeded".
 library;
 
 /// One entry of `budget.get` -> `status[]`:
@@ -18,7 +19,7 @@ class BudgetRow {
     this.used,
     this.limit,
     this.ratio,
-    this.level = '',
+    required this.level,
     this.approved = false,
   });
   final String scope; // 'session' | 'daily' | global
@@ -32,17 +33,24 @@ class BudgetRow {
 
   bool get isUsd => unit == 'usd';
 
-  /// UNVERIFIED level strings: the real values live in the backend's
-  /// Level::as_str. Matches any level containing "exceed" (case-insensitive),
-  /// and falls back to ratio >= 1 so a different spelling still blocks the
-  /// right rows. Replace with an exact compare once as_str is confirmed.
-  bool get exceeded =>
-      level.toLowerCase().contains('exceed') || (ratio != null && ratio! >= 1);
+  /// Exact compare; [level] is validated to ok|warn|exceeded at parse time.
+  bool get exceeded => level == 'exceeded';
 
+  static const levels = {'ok', 'warn', 'exceeded'};
+
+  /// Throws [FormatException] on a row with no unit or an unknown level.
   static BudgetRow? fromJson(Object? raw) {
     if (raw is! Map) return null;
     final unit = raw['unit'];
-    if (unit is! String) return null;
+    if (unit is! String) {
+      throw FormatException('budget status: row without a unit');
+    }
+    final level = raw['level'];
+    if (level is! String || !levels.contains(level)) {
+      // Never default an unknown level to "ok": that would show a blocked
+      // budget as fine. Fail the load so the card shows an error instead.
+      throw FormatException('budget status: unrecognised level "$level"');
+    }
     return BudgetRow(
       scope: '${raw['scope'] ?? ''}',
       key: '${raw['key'] ?? ''}',
@@ -50,7 +58,7 @@ class BudgetRow {
       used: _num(raw['used']),
       limit: _num(raw['limit']),
       ratio: _num(raw['ratio']),
-      level: '${raw['level'] ?? ''}',
+      level: level,
       approved: raw['approved'] == true,
     );
   }
@@ -144,18 +152,13 @@ class BudgetExceeded implements Exception {
 
   /// Recognizes the hard stop by substring in the error text ("code: msg",
   /// `reev.error.BUDGET_EXCEEDED`, or the message "<scope> <unit> budget
-  /// reached (<used> of <limit>); approve to continue") or in a map's
-  /// code/kind/message. The wire envelope was not seen from here, so this
-  /// stays a substring match and never reads amounts from the error.
+  /// reached (<used> of <limit>); approve to continue"). The wire envelope
+  /// (structured amounts or message only) is NOT confirmed from the source
+  /// available here, so this reads the text and nothing else, and amounts
+  /// come only from a budget.get status row ([BudgetExceeded.from]). No
+  /// second path for structured error fields: it could never be verified.
   static BudgetExceeded? tryParse(Object? error) {
     if (error is BudgetExceeded) return error;
-    if (error is Map) {
-      final inner = error['error'] is Map ? error['error'] as Map : error;
-      for (final k in ['code', 'kind', 'message']) {
-        if (_isStop('${inner[k] ?? ''}')) return const BudgetExceeded();
-      }
-      return null;
-    }
     return _isStop('$error') ? const BudgetExceeded() : null;
   }
 

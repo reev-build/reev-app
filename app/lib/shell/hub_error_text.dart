@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_screens/reev_screens.dart';
 import 'package:reev_settings/reev_settings.dart';
 
@@ -11,8 +12,8 @@ String hubErrorText(BuildContext context, Object error,
   final stop = BudgetExceeded.tryParse(error);
   // The error carries no amounts; they come from a budget.get row if given.
   if (stop != null) {
-    return BudgetStrings.of(context)
-        .exceededMessage(budget == null ? stop : BudgetExceeded.from(budget));
+    return budgetExceededText(
+        ReevL10n.of(context), budget == null ? stop : BudgetExceeded.from(budget));
   }
   final raw = error.toString();
   final code = _extractCode(raw);

@@ -3,7 +3,7 @@ import 'package:reev_design/reev_design.dart';
 
 import '../state/settings_state.dart';
 import '../widgets/parts.dart';
-import 'budget_strings.dart';
+import 'budget_text.dart';
 import 'common.dart';
 
 /// Spending budget card, rendered under the Usage stats (same structure as
@@ -80,13 +80,13 @@ class _BudgetSectionState extends State<BudgetSection> {
       return;
     }
     setState(() => _invalid = false);
-    await _run(() => h(v), BudgetStrings.of(context).saved);
+    await _run(() => h(v), widget.scope.l.settingsBudgetSaved);
   }
 
   Future<void> _remove() async {
     final h = _c.onBudgetSet;
     if (h == null) return;
-    final ok = BudgetStrings.of(context).saved;
+    final ok = widget.scope.l.settingsBudgetSaved;
     setState(() => _invalid = false);
     await _run(() => h(null), ok);
     if (mounted && _msgOk) _limit.clear();
@@ -95,7 +95,8 @@ class _BudgetSectionState extends State<BudgetSection> {
   Future<void> _approve() async {
     final h = _c.onBudgetApprove;
     if (h == null) return;
-    final s = BudgetStrings.of(context);
+    final l = widget.scope.l;
+    final loc = BudgetLocal.of(context);
     setState(() {
       _busy = true;
       _msg = null;
@@ -109,13 +110,14 @@ class _BudgetSectionState extends State<BudgetSection> {
       // approved in a fresh budget.get). If that re-read failed (null), fall
       // back to what the warning already told the user before the tap.
       final daily = r.dailyLifted ?? (_c.budget?.approveLiftsDaily ?? false);
-      _msg = r.error ?? (daily ? s.approvedLiftedDaily : s.approved);
+      _msg = r.error ?? (daily ? loc.dailyLifted : l.settingsBudgetApproved);
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final s = BudgetStrings.of(context);
+    final l = widget.scope.l;
+    final loc = BudgetLocal.of(context);
     final c = context.colors;
     final t = context.typography;
     final b = _c.budget;
@@ -124,24 +126,24 @@ class _BudgetSectionState extends State<BudgetSection> {
       return SettingsLoadStateBody(load: _c.budgetLoad);
     }
     if (b == null) {
-      return Text(s.unavailable, style: t.sm.copyWith(color: c.foregroundSubtle));
+      return Text(l.settingsBudgetUnavailable, style: t.sm.copyWith(color: c.foregroundSubtle));
     }
     final spentText = b.spentUsd == null ? '-' : formatUsd(b.spentUsd!);
-    final limitText = b.limitUsd == null ? s.noLimit : formatUsd(b.limitUsd!);
+    final limitText = b.limitUsd == null ? l.settingsBudgetNoLimit : formatUsd(b.limitUsd!);
     return Column(
       key: const ValueKey('budget-section'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SettingsSubheading(title: s.title),
+        SettingsSubheading(title: l.settingsBudgetTitle),
         const SizedBox(height: 8),
-        Text(s.description, style: t.sm.copyWith(color: c.foregroundSubtle, height: 1.4)),
+        Text(l.settingsBudgetDescription, style: t.sm.copyWith(color: c.foregroundSubtle, height: 1.4)),
         const SizedBox(height: 12),
         SettingsGroupCard(
           children: [
             SettingsRow(
               wide: true,
-              label: s.currentLimit,
-              description: '${s.spent}: $spentText',
+              label: l.settingsBudgetCurrentLimit,
+              description: '${l.settingsBudgetSpent}: $spentText',
               control: Text(
                 limitText,
                 key: const ValueKey('budget-limit-text'),
@@ -156,8 +158,8 @@ class _BudgetSectionState extends State<BudgetSection> {
                   children: [
                     Text(
                       b.blocking
-                          ? s.exceededMessage(BudgetExceeded.from(b))
-                          : s.approvedNote,
+                          ? budgetExceededText(l, BudgetExceeded.from(b))
+                          : l.settingsBudgetApprovedNote,
                       key: const ValueKey('budget-status'),
                       style: t.sm.copyWith(
                         color: b.blocking ? c.destructive : c.foregroundSubtle,
@@ -169,7 +171,7 @@ class _BudgetSectionState extends State<BudgetSection> {
                         Padding(
                           padding: const EdgeInsets.only(top: 8),
                           child: Text(
-                            s.approveLiftsDaily,
+                            loc.dailyLiftWarning,
                             key: const ValueKey('budget-approve-warning'),
                             style: t.sm.copyWith(color: c.foreground, height: 1.4),
                           ),
@@ -179,7 +181,7 @@ class _BudgetSectionState extends State<BudgetSection> {
                         alignment: AlignmentDirectional.centerStart,
                         child: SettingsPillButton(
                           key: const ValueKey('budget-approve'),
-                          label: s.approve,
+                          label: l.settingsBudgetApprove,
                           onPressed: _busy ? null : _approve,
                         ),
                       ),
@@ -193,14 +195,14 @@ class _BudgetSectionState extends State<BudgetSection> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(s.limitField, style: t.sm.copyWith(color: c.foregroundSubtle)),
+                    Text(l.settingsBudgetLimitField, style: t.sm.copyWith(color: c.foregroundSubtle)),
                     const SizedBox(height: 6),
                     SettingsTextField(controller: _limit, hint: '10'),
                     if (_invalid)
                       Padding(
                         padding: const EdgeInsets.only(top: 6),
                         child: Text(
-                          s.invalid,
+                          l.settingsBudgetInvalid,
                           key: const ValueKey('budget-invalid'),
                           style: t.sm.copyWith(color: c.destructive),
                         ),
@@ -212,13 +214,13 @@ class _BudgetSectionState extends State<BudgetSection> {
                       children: [
                         SettingsPillButton(
                           key: const ValueKey('budget-save'),
-                          label: s.save,
+                          label: l.settingsBudgetSave,
                           onPressed: _busy ? null : _save,
                         ),
                         if (b.hasLimit)
                           SettingsPillButton(
                             key: const ValueKey('budget-remove'),
-                            label: s.remove,
+                            label: l.settingsBudgetRemove,
                             onPressed: _busy ? null : _remove,
                           ),
                       ],

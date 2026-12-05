@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_settings/reev_settings.dart';
 
 import 'harness.dart';
@@ -7,6 +8,8 @@ import 'harness.dart';
 void main() {
   const lg = Size(1180, 900);
   final now = DateTime.utc(2026, 12, 4, 9);
+  // Catalog strings are read from the live ReevL10n, never retyped here.
+  ReevL10n L(WidgetTester t) => ReevL10n.of(t.element(find.byType(SettingsPage)));
 
   group('cost mapping', () {
     test('sums costUsd over merged day rows, rollup included, raw wins on a duplicate key', () {
@@ -154,7 +157,7 @@ void main() {
       ));
       await t.pumpAndSettle();
       expect(t.widget<Text>(find.byKey(const ValueKey('usage-cost'))).data, '~\$1.50');
-      expect(find.text('3 calls have no price'), findsOneWidget);
+      expect(find.text(L(t).settingsBudgetCostUnpriced(3)), findsOneWidget);
       expect(realException(t), isNull);
     });
 
@@ -188,13 +191,13 @@ void main() {
       final c = ctl(const _b(5, 5.2, level: 'exceeded'), log: log);
       await pumpAt(t, settingsApp(section: SettingsSectionId.usage, controller: c), lg);
       expect(t.widget<Text>(find.byKey(const ValueKey('budget-limit-text'))).data, '\$5.00');
-      expect(find.text('Spent: \$5.20'), findsOneWidget);
+      expect(find.text('${L(t).settingsBudgetSpent}: \$5.20'), findsOneWidget);
       expect(find.byKey(const ValueKey('budget-status')), findsOneWidget);
       await t.ensureVisible(find.byKey(const ValueKey('budget-approve')));
       await t.tap(find.byKey(const ValueKey('budget-approve')));
       await t.pumpAndSettle();
       expect(log, ['approve']);
-      expect(find.text('Overrun approved'), findsOneWidget);
+      expect(find.text(L(t).settingsBudgetApproved), findsOneWidget);
       expect(realException(t), isNull);
     });
 
@@ -215,7 +218,7 @@ void main() {
       await t.ensureVisible(find.byKey(const ValueKey('budget-approve')));
       await t.tap(find.byKey(const ValueKey('budget-approve')));
       await t.pumpAndSettle();
-      expect(find.text('Overrun approved'), findsOneWidget);
+      expect(find.text(L(t).settingsBudgetApproved), findsOneWidget);
     });
 
     testWidgets('approved overrun hides the approve button', (t) async {
@@ -240,7 +243,7 @@ void main() {
       await t.tap(find.byKey(const ValueKey('budget-save')));
       await t.pumpAndSettle();
       expect(sets, [12.5]);
-      expect(find.textContaining('Budget saved'), findsOneWidget);
+      expect(find.text(L(t).settingsBudgetSaved), findsOneWidget);
       await t.tap(find.byKey(const ValueKey('budget-remove')));
       await t.pumpAndSettle();
       expect(sets, [12.5, null]);
@@ -260,14 +263,14 @@ void main() {
       final c = SettingsController.fixture()..budget = null;
       c.onBudgetSet = (_) async => null;
       await pumpAt(t, settingsApp(section: SettingsSectionId.usage, controller: c), lg);
-      expect(find.text('Budget is not available on this device'), findsOneWidget);
-      expect(find.text('No limit set'), findsNothing);
+      expect(find.text(L(t).settingsBudgetUnavailable), findsOneWidget);
+      expect(find.text(L(t).settingsBudgetNoLimit), findsNothing);
     });
 
     testWidgets('Arabic, 390 wide, no overflow', (t) async {
       final c = ctl(const _b(5, 5.2, level: 'exceeded'));
       await pumpAt(t, settingsApp(section: SettingsSectionId.usage, controller: c, rtl: true), const Size(390, 844));
-      expect(find.text('ميزانية الإنفاق'), findsOneWidget);
+      expect(find.text(L(t).settingsBudgetTitle), findsOneWidget);
       expect(realException(t), isNull);
     });
   });

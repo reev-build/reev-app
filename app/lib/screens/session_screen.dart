@@ -1,4 +1,4 @@
-import 'package:reev_settings/reev_settings.dart' show BudgetExceeded, BudgetStrings;
+import 'package:reev_settings/reev_settings.dart' show BudgetExceeded, budgetExceededText;
 import '../shell/budget_hub.dart' show budgetProvider;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -167,7 +167,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       // was already loaded (budget.get status row), never from the error.
       budgetExceededTextFn: () => !mounted
           ? null
-          : BudgetStrings.of(context).exceededMessage(
+          : budgetExceededText(context.r,
               BudgetExceeded.from(ref.read(budgetProvider).valueOrNull)),
       stopFn: () async {
         final sid = rs.resolveSessionId(

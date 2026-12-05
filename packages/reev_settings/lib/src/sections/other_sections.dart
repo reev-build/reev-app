@@ -7,7 +7,6 @@ import 'package:reev_l10n/reev_l10n.dart';
 import '../state/settings_state.dart';
 import '../widgets/parts.dart';
 import 'budget_section.dart';
-import 'budget_strings.dart';
 import 'common.dart';
 
 export 'model_provider_section.dart';
@@ -599,7 +598,6 @@ class UsageSection extends StatelessWidget {
     final c = context.colors;
     final t = context.typography;
     String fmt(int n) => formatCount(n);
-    final bs = BudgetStrings.of(context);
     Widget stat(String label, String value, {String? note, Key? valueKey}) => Expanded(
       child: Container(
         padding: const EdgeInsets.all(16),
@@ -659,10 +657,10 @@ class UsageSection extends StatelessWidget {
                   final approx = u.costEstimated || u.unpricedCalls > 0;
                   final v = u.costUsd;
                   return stat(
-                    approx ? bs.costEstimatedLabel : bs.costLabel,
+                    approx ? l.settingsBudgetCostEstimatedLabel : l.settingsBudgetCostLabel,
                     v == null ? '-' : '${approx ? '~' : ''}${formatUsd(v)}',
                     valueKey: const ValueKey('usage-cost'),
-                    note: u.unpricedCalls > 0 ? bs.costUnpriced(u.unpricedCalls) : null,
+                    note: u.unpricedCalls > 0 ? l.settingsBudgetCostUnpriced(u.unpricedCalls) : null,
                   );
                 }(),
               ];

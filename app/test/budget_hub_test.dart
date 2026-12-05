@@ -5,6 +5,7 @@ import 'package:reev_app/screens/session_screen.dart' show activeSessionIdProvid
 import 'package:reev_app/shell/budget_hub.dart';
 import 'package:reev_app/shell/host_services.dart';
 import 'package:reev_app/shell/hub_error_text.dart';
+import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_settings/reev_settings.dart';
 import 'package:reev_state/reev_state.dart' as rs;
 
@@ -68,15 +69,18 @@ void main() {
 
   testWidgets('budget_exceeded renders as user-facing text, not the raw error', (t) async {
     late String text;
+    late String expected;
     await t.pumpWidget(Localizations(
       locale: const Locale('en'),
-      delegates: const [DefaultWidgetsLocalizations.delegate],
+      delegates: [ReevL10n.delegate, DefaultWidgetsLocalizations.delegate],
       child: Builder(builder: (context) {
         text = hubErrorText(context, 'budget_exceeded: budget_exceeded');
+        expected = ReevL10n.of(context).settingsBudgetExceededMessage;
         return const SizedBox();
       }),
     ));
-    expect(text, contains('Spending budget reached'));
+    await t.pumpAndSettle(); // ReevL10n loads asynchronously
+    expect(text, expected); // the catalog sentence, no amounts without a budget row
     expect(text, isNot(contains('budget_exceeded')));
   });
 

@@ -4421,7 +4421,7 @@ settingsPluginPluginsEmptyInstalledTitle,settings,wave1,core,No plugins installe
 settingsPluginPluginsEmptyInstalledDescription,settings,wave1,core,"Discover and install plugins to add MCPs, skills, and more.",اكتشف الإضافات وثبّتها لإضافة خوادم MCP والمهارات وغيرها.,
 settingsPluginPluginsBrowse,settings,wave1,core,Browse plugins,تصفح الإضافات,
 settingsPluginMcpEmptyInstalledTitle,settings,wave1,core,No MCP servers installed,لا خوادم MCP مثبّتة,
-settingsPluginMcpEmptyInstalledDescription,settings,wave1,core,Add a server manually or import an existing configuration.,أضف خادمًا يدويًا أو استورد إعدادًا موجودًا.,
+settingsPluginMcpEmptyInstalledDescription,settings,wave1,core,Add a server to connect its tools to Reev Agent.,أضف خادمًا لتوصيل أدواته بوكيل Reev.,
 settingsPluginMcpNewServer,settings,wave1,core,New MCP server,خادم MCP جديد,
 settingsPluginMcpSearchEmpty,settings,wave1,core,No MCP servers match your search,لا خوادم MCP تطابق بحثك,
 settingsPluginSkillsEmptyInstalledTitle,settings,wave1,core,No skills installed,لا مهارات مثبّتة,

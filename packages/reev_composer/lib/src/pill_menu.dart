@@ -141,6 +141,9 @@ class ComposerPillMenu<T> extends StatelessWidget {
       child: Semantics(
         button: true,
         label: '$semanticLabel: ${triggerLabel ?? current.label}',
+        // The level folded into the model trigger is drawn only in the
+        // non-collapsed form; expose it here so it is readable either way.
+        value: triggerSuffix,
         excludeSemantics: true,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: ReevPill.hitHeight, minWidth: ReevPill.hitHeight),

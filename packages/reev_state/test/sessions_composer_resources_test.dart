@@ -197,6 +197,21 @@ void main() {
       c3.read(composerDraftProvider(scope).notifier).clear();
       expect(mk(kv, FakeClock()).read(composerDraftProvider(scope)).text, '');
     });
+    test('clear keeps the model pick in memory but not in prefs', () {
+      final kv = MemoryKvStore();
+      final c = mk(kv, FakeClock());
+      c.listen(composerDraftProvider(scope), (_, __) {});
+      final n = c.read(composerDraftProvider(scope).notifier);
+      n.setText('typed');
+      n.update((d) => d.copyWith(modelSelection: {'providerId': 'a', 'modelId': 'm', 'thought': 0}));
+      n.clear();
+      final d = c.read(composerDraftProvider(scope));
+      expect(d.text, '');
+      expect(d.mention, isNull);
+      expect(d.modelSelection, {'providerId': 'a', 'modelId': 'm', 'thought': 0});
+      c.dispose();
+      expect(mk(kv, FakeClock()).read(composerDraftProvider(scope)).modelSelection, isNull);
+    });
     test('corrupt stored drafts yield empty draft', () {
       final kv = MemoryKvStore()..setItem('zcode-v4-composer-drafts:v1:ns:host', '{{');
       expect(mk(kv, FakeClock()).read(composerDraftProvider(scope)).text, '');

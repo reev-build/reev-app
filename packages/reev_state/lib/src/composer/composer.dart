@@ -148,7 +148,10 @@ class ComposerDraftNotifier extends FamilyNotifier<ComposerDraft, ComposerScope>
 
   void clear() {
     _t?.cancel();
-    state = const ComposerDraft();
+    // The model/level pick belongs to the session config, not to the typed
+    // text: it survives the post-send clear (in memory only; isEmpty ignores
+    // it, so _write still drops the stored scope).
+    state = ComposerDraft(modelSelection: state.modelSelection);
     _write(state);
   }
 

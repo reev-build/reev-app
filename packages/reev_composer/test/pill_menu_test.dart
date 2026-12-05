@@ -174,4 +174,29 @@ void main() {
     expect(find.text('Provider 13').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('semantics carries the folded level as the value', (tester) async {
+    final h = tester.ensureSemantics();
+    await tester.pumpWidget(MaterialApp(
+      theme: ReevTheme.zaiDark(),
+      home: Scaffold(
+        body: ComposerPillMenu<String>(
+          semanticLabel: 'Model',
+          selected: 'a',
+          triggerLabel: 'GLM',
+          triggerSuffix: 'low',
+          collapsed: true,
+          sections: const [
+            ReevOptionSection(options: [ReevOption(value: 'a', label: 'GLM')]),
+          ],
+          onSelected: (_) {},
+        ),
+      ),
+    ));
+    await tester.pump();
+    final n = tester.getSemantics(find.bySemanticsLabel(RegExp('Model: GLM')));
+    expect(n.label, contains('GLM'));
+    expect(n.value, 'low');
+    h.dispose();
+  });
 }

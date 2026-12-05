@@ -1118,7 +1118,6 @@ mod tests {
         let mut r = ServiceRegistry::new();
         r.register(Arc::new(ZCodeSessionService::default().with_model_catalog(catalog)));
         let snap = call(&r, "newSession", with(json!({"sessionId": "s1"})))
-            .unwrap()
             .unwrap();
         let levels = snap["settings"]["model"]["available"][0]["reasoning"]["levels"]
             .as_array()
@@ -1132,7 +1131,6 @@ mod tests {
         let mut r = ServiceRegistry::new();
         r.register(Arc::new(ZCodeSessionService::default()));
         let snap = call(&r, "newSession", with(json!({"sessionId": "s1"})))
-            .unwrap()
             .unwrap();
         assert_eq!(snap["settings"]["model"]["available"], json!([]));
         // The level list lives on each model's `reasoning.levels`; the old

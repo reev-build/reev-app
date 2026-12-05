@@ -218,7 +218,15 @@ impl CoreModelClient {
         let info = t::ModelProvider::model_info(&client);
         // Reference parity (validateModelSelectionOptions): no silent substitution of the reasoning level. A model
         // that declares levels requires the selection's level to be one of them; a model with no levels needs none.
-        let level = resolve_reasoning_level(&found.model_id, &info.reasoning_levels, req.thought_level.clone().or(found.reasoning_level)).map_err(map_err)?;
+        // Legacy rename recovery (reference legacy-reasoning-level.ts): a level saved before the values were
+        // renamed ("off"/"nothink") normalizes to "disabled" when the model historically offered it and still
+        // offers "disabled". Everything else goes through strict validation with no substitution.
+        let requested = req.thought_level.clone().or(found.reasoning_level).map(|l| {
+            if info.reasoning_levels.iter().any(|x| *x == l) { l } else {
+                crate::legacy_reasoning::recover(&found.model_id, &l, &info.reasoning_levels).unwrap_or(l)
+            }
+        });
+        let level = resolve_reasoning_level(&found.model_id, &info.reasoning_levels, requested).map_err(map_err)?;
         let mut treq = t::TurnRequest::new(req.system.as_deref().unwrap_or(reev_context::SYSTEM_PROMPT), {
             let mut w = to_wire_messages(&req.messages);
             {

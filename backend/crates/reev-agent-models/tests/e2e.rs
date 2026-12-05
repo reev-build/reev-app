@@ -339,6 +339,21 @@ fn unsupported_reasoning_level_is_a_coded_error_and_nothing_is_sent() {
 }
 
 #[test]
+fn legacy_reasoning_level_off_normalizes_to_disabled_and_the_turn_runs() {
+    // Reference legacy-reasoning-level.ts: a selection saved before the rename ("off"/"nothink") must not brick;
+    // it normalizes to "disabled" when the model historically offered it and still offers "disabled".
+    let (url, seen) = serve(vec![ok(anthropic_stream())]);
+    let dir = ProviderDirectory::fixed(
+        vec![json!({"providerId":"p1","config":{"api":{"type":"anthropic-messages","baseUrl":url},"access":{"type":"api-key","apiKey":"sk"}}})],
+        None,
+    );
+    let cm = CoreModelClient::new(Arc::new(dir), None, Arc::new(UreqTransport::new()));
+    let mr = ModelRequest { session_id: None, model: None, model_selection: Some(json!({"providerId":"p1","modelId":"GLM-5","options":{"reasoningLevel":"off"}})), thought_level: None, system: Some("s".into()), messages: vec![Message::user("hi", None)].into(), tools: vec![] };
+    cm.stream(&mr, &Arc::new(AtomicBool::new(false)), &mut |_| {}).expect("legacy level recovers, turn runs");
+    assert_eq!(seen.lock().unwrap().len(), 1, "exactly one request went out");
+}
+
+#[test]
 fn summarizer_without_tools_flattens_and_context_window_exposed() {
     let (url, seen) = serve(vec![ok(sse(&[
         ("message_start", json!({"type":"message_start","message":{"usage":{"input_tokens":5,"output_tokens":1}}})),

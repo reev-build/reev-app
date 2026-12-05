@@ -56,6 +56,7 @@ pub mod personal_admin;
 pub mod registry_bridge;
 pub mod sse;
 pub mod live;
+pub mod legacy_reasoning;
 pub mod live_ws;
 pub mod types;
 pub use types::*;

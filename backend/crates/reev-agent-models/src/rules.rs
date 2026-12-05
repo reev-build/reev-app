@@ -14,7 +14,7 @@ pub const BUILTIN: &str = include_str!("builtin_model_rules.json");
 
 #[derive(Debug, Clone)]
 pub struct ModelRules {
-    model_rules: Vec<Value>,
+    pub(crate) model_rules: Vec<Value>,
     model_api_rules: Vec<Value>,
     site_rules: Vec<Value>,
     /// `templateModelRules`: exact rules keyed by (templateId, modelId). In revision 34 these are
@@ -48,6 +48,7 @@ fn full(pat: &str, ci: bool) -> Option<std::sync::Arc<Regex>> {
 fn is_match(pat: Option<&str>, v: &str, ci: bool) -> bool {
     match pat { None => true, Some(p) => full(p, ci).and_then(|r| r.is_match(v).ok()).unwrap_or(false) }
 }
+pub(crate) fn matches_model(pat: &str, model_id: &str) -> bool { is_match(Some(pat), model_id, true) }
 pub(crate) fn deep_merge(a: &mut Value, b: &Value) {
     match (a, b) {
         (Value::Object(x), Value::Object(y)) => for (k, v) in y {

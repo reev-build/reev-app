@@ -369,6 +369,61 @@ void main() {
     expect(c2.read(composerDraftProvider(scope)).text, 'persist me');
     expect(c2.read(composerDraftProvider(scope)).modelSelection!['modelId'], 'm2');
   });
+
+  /// A session whose saved model is levelled: `available` carries the levels,
+  /// `thoughtLevel.current` the level the user saved, when there is one.
+  ConversationSnapshot levelled({String? thought}) => ConversationSnapshot(
+        seq: 1,
+        rest: {
+          'control': {'canStop': false},
+          'inputRouting': {'mode': 'startNow'},
+          'settings': {
+            'model': {
+              'current': {
+                'ref': {'providerId': 'zai', 'modelId': 'glm'},
+              },
+              'available': [
+                {
+                  'ref': {'providerId': 'zai', 'modelId': 'glm'},
+                  'label': 'GLM-4.6',
+                  'reasoning': {
+                    'levels': [
+                      {'value': 'low', 'label': 'Low'},
+                      {'value': 'high', 'label': 'High'},
+                    ],
+                  },
+                },
+              ],
+            },
+            if (thought != null) 'thoughtLevel': {'current': thought},
+          },
+        },
+      );
+
+  test('already-selected levelled model sends with the resolved level, no explicit pick',
+      () async {
+    // Device 707e384: the send carried no level at all because the composer
+    // read the raw draft, which only holds a selection after an explicit pick.
+    final e = Env(snap: levelled(thought: 'high'));
+    await e.live();
+    e.draftN.setText('hello');
+    final r = await e.flow.submit();
+    expect(r, isNot(SubmitResult.notSent));
+    final sel = e.port.sent.single.modelSelection!;
+    expect(sel['providerId'], 'zai');
+    expect(sel['modelId'], 'glm');
+    expect(sel['options'], {'reasoningLevel': 'high'});
+  });
+
+  test('already-selected levelled model with no saved level refuses the send', () async {
+    final e = Env(snap: levelled());
+    await e.live();
+    e.draftN.setText('hello');
+    final r = await e.flow.submit();
+    expect(r, SubmitResult.notSent);
+    expect(e.flow.state.error, 'noThought');
+    expect(e.port.sent, isEmpty);
+  });
 }
 
 const _catalog = ModelCatalog([

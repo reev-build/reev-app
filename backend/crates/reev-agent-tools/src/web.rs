@@ -138,6 +138,11 @@ fn decode_entities(s: &str) -> String {
 /// truncated page. The footer keeps the destinations at a bounded, predictable cost.
 pub const LINK_FOOTER_MAX: usize = 20;
 
+/// Above this many distinct destinations the list is not worth its tokens: a page with hundreds of
+/// links has chrome or citation noise, and twenty of them out of context are worth less than the
+/// count. One line then, no list.
+pub const LINK_LIST_LIMIT: usize = 40;
+
 pub fn html_to_text(html: &str) -> String {
     html_to_text_opts(html, LINK_FOOTER_MAX)
 }
@@ -245,13 +250,20 @@ fn html_to_text_opts(html: &str, footer_max: usize) -> String {
     }
     let mut text = lines.join("\n").trim().to_string();
     if footer_max > 0 && !links.is_empty() {
-        text.push_str(&format!(
-            "\n\nLinks ({} of {}):",
-            links.len().min(footer_max),
-            links.len()
-        ));
-        for l in links.iter().take(footer_max) {
-            text.push_str(&format!("\n- {l}"));
+        if links.len() > LINK_LIST_LIMIT {
+            text.push_str(&format!(
+                "\n\nLinks: {} distinct destinations, not listed.",
+                links.len()
+            ));
+        } else {
+            text.push_str(&format!(
+                "\n\nLinks ({} of {}):",
+                links.len().min(footer_max),
+                links.len()
+            ));
+            for l in links.iter().take(footer_max) {
+                text.push_str(&format!("\n- {l}"));
+            }
         }
     }
     text
@@ -284,7 +296,7 @@ impl Tool for WebFetch {
         "WebFetch"
     }
     fn description(&self) -> String {
-        "Fetches a URL and returns its content as readable text (HTML is converted to markdown-like text, up to 100k chars). Link text is kept; the first 20 distinct destinations are listed at the end. `prompt` describes what to look for. Private/loopback addresses are blocked. If the URL redirects to another host the redirect URL is returned instead; call again with it.".into()
+        "Fetches a URL and returns its content as readable text (HTML is converted to markdown-like text, up to 100k chars). Link text is kept; if the page has 40 or fewer distinct destinations the first 20 are listed at the end, otherwise the count is stated and no list is given. `prompt` describes what to look for. Private/loopback addresses are blocked. If the URL redirects to another host the redirect URL is returned instead; call again with it.".into()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{
@@ -590,6 +602,19 @@ mod tests {
         assert!(!t.contains("- https://ex.com/p21"), "past the cap is not listed:\n{t}");
         // A page with no links gets no footer at all.
         assert_eq!(html_to_text("<p>plain</p>"), "plain");
+        // Past the list limit, the count is stated and nothing is listed: a page with hundreds of
+        // links is chrome or citations, and twenty of them out of context are not worth the tokens.
+        let mut many = String::from("<p>");
+        for i in 1..=45 {
+            many.push_str(&format!("<a href=\"https://ex.com/q{i}\">q{i}</a> "));
+        }
+        let t = html_to_text(&many);
+        assert!(
+            t.ends_with("Links: 45 distinct destinations, not listed."),
+            "over the limit only the count is given:\n{}",
+            &t[t.len().saturating_sub(200)..]
+        );
+        assert!(!t.contains("\n- https://ex.com/q"), "and no list:\n{t}");
     }
 
     #[test]

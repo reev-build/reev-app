@@ -35144,5 +35144,27 @@
     "description": "Remote database form validation"
   },
   "composerOffline": "You''re offline. Your text is kept.",
-  "appOfflineStrip": "Offline. Sending needs a network."
+  "appOfflineStrip": "Offline. Sending needs a network.",
+  "settingsBudgetTitle": "Spending budget",
+  "settingsBudgetDescription": "A hard stop. Model calls are refused once spending reaches this limit, until you approve an overrun.",
+  "settingsBudgetCurrentLimit": "Current limit",
+  "settingsBudgetNoLimit": "No limit set",
+  "settingsBudgetSpent": "Spent",
+  "settingsBudgetLimitField": "Limit in USD",
+  "settingsBudgetSave": "Save limit",
+  "settingsBudgetRemove": "Remove limit",
+  "settingsBudgetSaved": "Budget saved",
+  "settingsBudgetInvalid": "Enter an amount greater than zero",
+  "settingsBudgetUnavailable": "Budget is not available on this device",
+  "settingsBudgetExceededTitle": "Budget reached",
+  "settingsBudgetApprove": "Approve overrun",
+  "settingsBudgetApproved": "Overrun approved",
+  "settingsBudgetApprovedNote": "Overrun approved. Model calls are allowed past the limit.",
+  "settingsBudgetExceededMessage": "Spending budget reached, so the model call was stopped. Approve an overrun in Settings > Usage stats to continue.",
+  "settingsBudgetExceededMessageWithAmounts": "Spending budget reached ({spent} of {limit}), so the model call was stopped. Approve an overrun in Settings > Usage stats to continue.",
+  "@settingsBudgetExceededMessageWithAmounts": {"placeholders": {"spent": {"type": "String"}, "limit": {"type": "String"}}},
+  "settingsBudgetCostLabel": "Total cost",
+  "settingsBudgetCostEstimatedLabel": "Estimated cost",
+  "settingsBudgetCostUnpriced": "{count, plural, one{{count} call has no price} other{{count} calls have no price}}",
+  "@settingsBudgetCostUnpriced": {"placeholders": {"count": {"type": "int"}}}
 }

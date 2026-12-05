@@ -27544,4 +27544,76 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String get appOfflineStrip => 'Offline. Sending needs a network.';
+
+  @override
+  String get settingsBudgetTitle => 'Spending budget';
+
+  @override
+  String get settingsBudgetDescription =>
+      'A hard stop. Model calls are refused once spending reaches this limit, until you approve an overrun.';
+
+  @override
+  String get settingsBudgetCurrentLimit => 'Current limit';
+
+  @override
+  String get settingsBudgetNoLimit => 'No limit set';
+
+  @override
+  String get settingsBudgetSpent => 'Spent';
+
+  @override
+  String get settingsBudgetLimitField => 'Limit in USD';
+
+  @override
+  String get settingsBudgetSave => 'Save limit';
+
+  @override
+  String get settingsBudgetRemove => 'Remove limit';
+
+  @override
+  String get settingsBudgetSaved => 'Budget saved';
+
+  @override
+  String get settingsBudgetInvalid => 'Enter an amount greater than zero';
+
+  @override
+  String get settingsBudgetUnavailable => 'Budget is not available on this device';
+
+  @override
+  String get settingsBudgetExceededTitle => 'Budget reached';
+
+  @override
+  String get settingsBudgetApprove => 'Approve overrun';
+
+  @override
+  String get settingsBudgetApproved => 'Overrun approved';
+
+  @override
+  String get settingsBudgetApprovedNote => 'Overrun approved. Model calls are allowed past the limit.';
+
+  @override
+  String get settingsBudgetExceededMessage =>
+      'Spending budget reached, so the model call was stopped. Approve an overrun in Settings > Usage stats to continue.';
+
+  @override
+  String settingsBudgetExceededMessageWithAmounts(String spent, String limit) {
+    return 'Spending budget reached ($spent of $limit), so the model call was stopped. Approve an overrun in Settings > Usage stats to continue.';
+  }
+
+  @override
+  String get settingsBudgetCostLabel => 'Total cost';
+
+  @override
+  String get settingsBudgetCostEstimatedLabel => 'Estimated cost';
+
+  @override
+  String settingsBudgetCostUnpriced(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count calls have no price',
+      one: '$count call has no price',
+    );
+    return '$_temp0';
+  }
 }

@@ -28150,4 +28150,80 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get appOfflineStrip => 'غير متصل. الإرسال يحتاج شبكة.';
+
+  @override
+  String get settingsBudgetTitle => 'ميزانية الإنفاق';
+
+  @override
+  String get settingsBudgetDescription =>
+      'إيقاف صارم. يُرفض أي طلب للنموذج عند وصول الإنفاق إلى هذا الحد، إلى أن توافق على التجاوز.';
+
+  @override
+  String get settingsBudgetCurrentLimit => 'الحد الحالي';
+
+  @override
+  String get settingsBudgetNoLimit => 'لا يوجد حد';
+
+  @override
+  String get settingsBudgetSpent => 'المُنفَق';
+
+  @override
+  String get settingsBudgetLimitField => 'الحد بالدولار';
+
+  @override
+  String get settingsBudgetSave => 'حفظ الحد';
+
+  @override
+  String get settingsBudgetRemove => 'إزالة الحد';
+
+  @override
+  String get settingsBudgetSaved => 'تم حفظ الميزانية';
+
+  @override
+  String get settingsBudgetInvalid => 'أدخل مبلغًا أكبر من صفر';
+
+  @override
+  String get settingsBudgetUnavailable => 'الميزانية غير متاحة على هذا الجهاز';
+
+  @override
+  String get settingsBudgetExceededTitle => 'تم الوصول إلى الميزانية';
+
+  @override
+  String get settingsBudgetApprove => 'الموافقة على التجاوز';
+
+  @override
+  String get settingsBudgetApproved => 'تمت الموافقة على التجاوز';
+
+  @override
+  String get settingsBudgetApprovedNote => 'تمت الموافقة على التجاوز. يمكن إرسال طلبات النموذج بعد بلوغ الحد.';
+
+  @override
+  String get settingsBudgetExceededMessage =>
+      'تم الوصول إلى ميزانية الإنفاق، فتوقف طلب النموذج. وافق على التجاوز من الإعدادات، قسم إحصاءات الاستخدام للمتابعة.';
+
+  @override
+  String settingsBudgetExceededMessageWithAmounts(String spent, String limit) {
+    return 'تم الوصول إلى ميزانية الإنفاق (⁨$spent⁩ من ⁨$limit⁩)، فتوقف طلب النموذج. وافق على التجاوز من الإعدادات، قسم إحصاءات الاستخدام للمتابعة.';
+  }
+
+  @override
+  String get settingsBudgetCostLabel => 'إجمالي التكلفة';
+
+  @override
+  String get settingsBudgetCostEstimatedLabel => 'التكلفة التقديرية';
+
+  @override
+  String settingsBudgetCostUnpriced(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count طلب بدون سعر',
+      many: '$count طلبًا بدون سعر',
+      few: '$count طلبات بدون سعر',
+      two: 'طلبان بدون سعر',
+      one: 'طلب واحد بدون سعر',
+      zero: 'لا طلبات بدون سعر',
+    );
+    return '$_temp0';
+  }
 }

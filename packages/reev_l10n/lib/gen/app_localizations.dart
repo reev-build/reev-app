@@ -45358,6 +45358,126 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Offline. Sending needs a network.'**
   String get appOfflineStrip;
+
+  /// No description provided for @settingsBudgetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Spending budget'**
+  String get settingsBudgetTitle;
+
+  /// No description provided for @settingsBudgetDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'A hard stop. Model calls are refused once spending reaches this limit, until you approve an overrun.'**
+  String get settingsBudgetDescription;
+
+  /// No description provided for @settingsBudgetCurrentLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Current limit'**
+  String get settingsBudgetCurrentLimit;
+
+  /// No description provided for @settingsBudgetNoLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'No limit set'**
+  String get settingsBudgetNoLimit;
+
+  /// No description provided for @settingsBudgetSpent.
+  ///
+  /// In en, this message translates to:
+  /// **'Spent'**
+  String get settingsBudgetSpent;
+
+  /// No description provided for @settingsBudgetLimitField.
+  ///
+  /// In en, this message translates to:
+  /// **'Limit in USD'**
+  String get settingsBudgetLimitField;
+
+  /// No description provided for @settingsBudgetSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save limit'**
+  String get settingsBudgetSave;
+
+  /// No description provided for @settingsBudgetRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove limit'**
+  String get settingsBudgetRemove;
+
+  /// No description provided for @settingsBudgetSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Budget saved'**
+  String get settingsBudgetSaved;
+
+  /// No description provided for @settingsBudgetInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter an amount greater than zero'**
+  String get settingsBudgetInvalid;
+
+  /// No description provided for @settingsBudgetUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Budget is not available on this device'**
+  String get settingsBudgetUnavailable;
+
+  /// No description provided for @settingsBudgetExceededTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Budget reached'**
+  String get settingsBudgetExceededTitle;
+
+  /// No description provided for @settingsBudgetApprove.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve overrun'**
+  String get settingsBudgetApprove;
+
+  /// No description provided for @settingsBudgetApproved.
+  ///
+  /// In en, this message translates to:
+  /// **'Overrun approved'**
+  String get settingsBudgetApproved;
+
+  /// No description provided for @settingsBudgetApprovedNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Overrun approved. Model calls are allowed past the limit.'**
+  String get settingsBudgetApprovedNote;
+
+  /// No description provided for @settingsBudgetExceededMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Spending budget reached, so the model call was stopped. Approve an overrun in Settings > Usage stats to continue.'**
+  String get settingsBudgetExceededMessage;
+
+  /// No description provided for @settingsBudgetExceededMessageWithAmounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Spending budget reached ({spent} of {limit}), so the model call was stopped. Approve an overrun in Settings > Usage stats to continue.'**
+  String settingsBudgetExceededMessageWithAmounts(String spent, String limit);
+
+  /// No description provided for @settingsBudgetCostLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Total cost'**
+  String get settingsBudgetCostLabel;
+
+  /// No description provided for @settingsBudgetCostEstimatedLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimated cost'**
+  String get settingsBudgetCostEstimatedLabel;
+
+  /// No description provided for @settingsBudgetCostUnpriced.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} call has no price} other{{count} calls have no price}}'**
+  String settingsBudgetCostUnpriced(int count);
 }
 
 class _ReevL10nDelegate extends LocalizationsDelegate<ReevL10n> {

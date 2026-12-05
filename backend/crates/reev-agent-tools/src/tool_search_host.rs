@@ -1,0 +1,338 @@
+//! The seam that turns the ported deferred-loading mechanism on.
+//!
+//! `deferred.rs` owns the mechanism (mode resolution, which tools defer, the announcement, the
+//! `DeferredToolCall` boundary) and `catalog.rs` owns the `ToolSearch` tool. Neither reaches into a
+//! registry, and nothing in this tree called them. This module is the wiring: it reads the live
+//! registry into the exposure rows the mechanism wants, resolves the mode once, registers the two
+//! control entries, and points `Registry::set_tool_search` at the catalog so a `DeferredToolCall`
+//! resolves at the dispatch boundary.
+//!
+//! ## The surface, and why it stays still
+//!
+//! The tool block the model is sent is whatever `ToolRuntime::specs` returns, and
+//! `Engine::effective_tools` freezes that per session so the provider's prompt cache hits on every
+//! step after the first. Deferral must not become a second writer of that block. It does not: the
+//! advertised set is a pure function of (registry contents, mode resolved at build time). A
+//! discovery is not an input to it. `ToolSearch` answers with the names of deferred tools and the
+//! model calls them through `DeferredToolCall`, which the registry unwraps before dispatch, so a
+//! discovered tool never joins the tool block and the block never changes mid-session.
+//!
+//! ## One rule for both surfaces
+//!
+//! A tool is either in the block or in the catalog, never both and never neither:
+//! `deferred = a contract tool outside `simple::CORE`` (plus MCP tools, which the reference always
+//! defers). That is the same cut `Registry::model_definitions` already made once `ToolSearch` was
+//! registered, so the two cannot drift apart.
+
+use crate::deferred::{self, ExposureRow, ResolvedMode, ToolSearchCapability, ToolSearchMode};
+use crate::ports::{ToolSearchCandidate, ToolSearchCatalog};
+use crate::{simple, Registry};
+use std::collections::HashSet;
+use std::sync::{Arc, RwLock};
+
+/// What a host decides once, when it builds the tool layer.
+#[derive(Debug, Clone, Copy)]
+pub struct ToolSearchConfig {
+    /// Requested mode. `Auto` (the default) resolves to `Local` in this tree: there is no
+    /// provider-native tool-search adapter, so `protocol_supported` stays false.
+    pub mode: ToolSearchMode,
+    /// Model capabilities the resolution reads.
+    pub caps: ToolSearchCapability,
+}
+
+impl Default for ToolSearchConfig {
+    fn default() -> Self {
+        Self {
+            mode: ToolSearchMode::Auto,
+            caps: ToolSearchCapability { protocol_supported: false, default_enabled: false, supports_tool_call: true },
+        }
+    }
+}
+
+impl ToolSearchConfig {
+    /// The pre-deferral behaviour: every registered tool in the tool block.
+    pub fn off() -> Self {
+        Self { mode: ToolSearchMode::Off, ..Default::default() }
+    }
+}
+
+/// `mcp__server__tool` -> `(server, tool)`; `None` for a local tool name.
+fn mcp_presentation(name: &str) -> Option<(String, String)> {
+    let rest = name.strip_prefix("mcp__")?;
+    let idx = rest.find("__")?;
+    let (server, tool) = rest.split_at(idx);
+    let tool = &tool[2..];
+    if server.is_empty() || tool.is_empty() {
+        return None;
+    }
+    Some((server.to_string(), tool.to_string()))
+}
+
+/// One row per registered tool, in the shape `deferred::is_deferred_tool` reads.
+pub fn exposure_rows(reg: &Registry) -> Vec<ExposureRow> {
+    reg.names()
+        .into_iter()
+        .map(|name| {
+            let Some(tool) = reg.get(&name) else { return ExposureRow { name, ..Default::default() } };
+            let contract = crate::contract::get(&name);
+            ExposureRow {
+                description: contract
+                    .and_then(|c| c.meta.get("description").and_then(|d| d.as_str()).map(str::to_string))
+                    .or_else(|| Some(tool.description())),
+                aliases: Vec::new(),
+                search_hint: simple::find(&name).map(|st| st.guidance.chars().take(160).collect()),
+                provider_native: tool.provider_native(),
+                always_load: contract.map(|c| c.flag("alwaysLoad")).unwrap_or(false),
+                // REEV's resident set is `simple::CORE`. The reference's `shouldDefer` flag marks 33
+                // of the 52 contracts, TodoWrite/WebFetch/js among them, which this tree keeps
+                // resident on purpose (see simple.rs). Deferring is therefore "a contract tool
+                // outside CORE" - the same cut `model_definitions` makes - and MCP tools, which the
+                // reference always defers.
+                should_defer: contract.is_some() && !simple::is_core(&name),
+                mcp_presentation: mcp_presentation(&name),
+                name,
+            }
+        })
+        .collect()
+}
+
+/// The live catalog `ToolSearch` searches and `DeferredToolCall` resolves against. Rows are
+/// recomputed from the registry (a tool registered later - an MCP pin released, a harness tool -
+/// is discoverable on the next read); the mode is resolved once and never moves.
+pub struct RegistryCatalog {
+    caps: ToolSearchCapability,
+    mode: ResolvedMode,
+    rows: RwLock<Vec<ToolSearchCandidate>>,
+}
+
+impl RegistryCatalog {
+    pub fn new(caps: ToolSearchCapability) -> Self {
+        Self { caps, mode: ResolvedMode::Local, rows: RwLock::new(Vec::new()) }
+    }
+
+    /// Recompute the rows from the registry and return the names the tool block must not
+    /// advertise. Deterministic in the registry contents: the same registry always yields the
+    /// same set, which is what keeps the block byte-stable across steps.
+    pub fn refresh(&self, reg: &Registry) -> HashSet<String> {
+        let rows = exposure_rows(reg);
+        let res = deferred::resolve_tool_search_catalog(self.caps, ToolSearchMode::Local, &rows, &HashSet::new());
+        let deferred: HashSet<String> = res.deferred.iter().cloned().collect();
+        let mut slot = self.rows.write().unwrap_or_else(|e| e.into_inner());
+        *slot = res.catalog;
+        deferred
+    }
+
+    pub fn mode(&self) -> ResolvedMode {
+        self.mode
+    }
+
+    /// Whether the path is on (the mode is resolved once, at construction).
+    pub fn enabled(&self) -> bool {
+        self.mode != ResolvedMode::Off
+    }
+
+    pub fn candidates(&self) -> Vec<ToolSearchCandidate> {
+        self.rows.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
+impl ToolSearchCatalog for RegistryCatalog {
+    fn enabled(&self) -> bool {
+        self.mode != ResolvedMode::Off
+    }
+    fn catalog(&self) -> Vec<ToolSearchCandidate> {
+        self.candidates()
+    }
+}
+
+/// Wire the deferred path into `registry`. `None` means the path stays off - the mode resolved to
+/// `Off`, this tree has no adapter for the resolved mode, or nothing in this registry defers - and
+/// the tool block is then exactly what it was before.
+pub fn enable(registry: &mut Registry, cfg: &ToolSearchConfig) -> Option<Arc<RegistryCatalog>> {
+    if cfg.mode == ToolSearchMode::Off {
+        return None;
+    }
+    // Both control entries have to be rows before the catalog resolves: the resolution needs to see
+    // ToolSearch (the control) and, in Local mode, DeferredToolCall (the boundary).
+    let mut rows = exposure_rows(registry);
+    for name in [deferred::TOOL_SEARCH_NAME, deferred::DEFERRED_TOOL_CALL_NAME] {
+        rows.push(ExposureRow { name: name.to_string(), ..Default::default() });
+    }
+    let res = deferred::resolve_tool_search_catalog(cfg.caps, cfg.mode, &rows, &HashSet::new());
+    if res.mode != ResolvedMode::Local {
+        log::info!("deferred tools: resolved mode {:?} is not wired in this tree ({:?})", res.mode, res.reason);
+        return None;
+    }
+    if !res.enabled {
+        log::info!("deferred tools: not enabled ({:?})", res.reason);
+        return None;
+    }
+    registry.register(Arc::new(deferred::DeferredToolCall));
+    let catalog = Arc::new(RegistryCatalog::new(cfg.caps));
+    let _ = catalog.refresh(registry);
+    registry.register(Arc::new(crate::catalog::ToolSearch { catalog: catalog.clone() }));
+    registry.set_tool_search(Some((catalog.clone(), ResolvedMode::Local)));
+    log::info!("deferred tools: {} deferred, {} advertised", res.deferred.len(), registry.names().len() - res.deferred.len());
+    Some(catalog)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime::{AgentTools, ToolsConfig};
+    use crate::{Tool, ToolCtx, ToolKind, ToolOutput, ToolResult};
+    use reev_agent_core::traits::ToolRuntime;
+    use reev_agent_core::types::{Cancel, ToolCall, ToolSpec};
+    use serde_json::{json, Value};
+    use std::sync::atomic::AtomicBool;
+
+    /// A registered tool that presents its contract verbatim - the surface the host's contract
+    /// tools present to the model.
+    struct ContractTool(&'static str);
+
+    impl Tool for ContractTool {
+        fn name(&self) -> &str {
+            self.0
+        }
+        fn description(&self) -> String {
+            crate::contract::get(self.0).map(|c| c.provider_description()).unwrap_or_default()
+        }
+        fn input_schema(&self) -> Value {
+            crate::contract::get(self.0).map(|c| c.input_schema.clone()).unwrap_or_else(|| json!({"type": "object"}))
+        }
+        fn kind(&self) -> ToolKind {
+            ToolKind::Read
+        }
+        fn call(&self, _ctx: &ToolCtx, _input: Value) -> ToolResult {
+            Ok(ToolOutput::ok(format!("{} ran", self.0)))
+        }
+    }
+
+    /// The builtin set plus one tool per contract the host registers outside `simple::CORE`: the
+    /// same registry for the before and the after measurement.
+    fn host_like_registry() -> Registry {
+        let mut reg = Registry::with_builtin();
+        for c in crate::contract::all() {
+            if simple::is_core(&c.name) || c.name == deferred::TOOL_SEARCH_NAME || c.name == deferred::DEFERRED_TOOL_CALL_NAME {
+                continue;
+            }
+            if reg.get(&c.name).is_none() {
+                reg.register(Arc::new(ContractTool(Box::leak(c.name.clone().into_boxed_str()))));
+            }
+        }
+        reg
+    }
+
+    fn bytes(specs: &[ToolSpec]) -> usize {
+        serde_json::to_string(specs).unwrap().len()
+    }
+
+    fn ctx() -> reev_agent_core::traits::ToolContext {
+        reev_agent_core::traits::ToolContext {
+            subagents: None,
+            input: None,
+            turn_id: "t1".into(),
+            session_id: "s1".into(),
+            cwd: "/tmp".into(),
+            mode: reev_agent_core::types::Mode::Yolo,
+            todos: Arc::new(std::sync::Mutex::new(vec![])),
+            session_kind: reev_agent_core::types::SessionKind::Main,
+        }
+    }
+
+    fn names(specs: &[ToolSpec]) -> Vec<String> {
+        specs.iter().map(|s| s.name.clone()).collect()
+    }
+
+    /// The whole justification, measured on one registry: what the model is sent with the path off
+    /// and with it on. `cargo test -p reev-agent-tools measurement -- --nocapture` prints it.
+    #[test]
+    fn measurement_deferral_off_versus_on() {
+        let off = AgentTools::new(host_like_registry(), ToolsConfig { tool_search: ToolSearchConfig::off(), ..Default::default() });
+        let on = AgentTools::new(host_like_registry(), ToolsConfig::default());
+        let a = ToolRuntime::specs(&off);
+        let b = ToolRuntime::specs(&on);
+        println!("MEASURE off: {} tools, {} bytes", a.len(), bytes(&a));
+        println!("MEASURE on:  {} tools, {} bytes", b.len(), bytes(&b));
+        assert!(b.len() < a.len(), "deferral must shrink the block");
+        assert!(bytes(&b) < bytes(&a), "deferral must shrink the bytes");
+        assert!(names(&a).contains(&"CreateWorkflow".to_string()));
+        assert!(!names(&b).contains(&"CreateWorkflow".to_string()), "a deferred tool is not sent");
+        assert!(names(&b).contains(&"ToolSearch".to_string()));
+        assert!(names(&b).contains(&"DeferredToolCall".to_string()));
+        // every registered tool is on exactly one side of the line
+        let advertised: HashSet<String> = names(&b).into_iter().collect();
+        for name in on.registry().names() {
+            let discoverable = on.tool_search_catalog().unwrap().candidates().iter().any(|c| c.name == name && c.deferred);
+            assert!(advertised.contains(&name) || discoverable, "{name} is neither advertised nor discoverable");
+        }
+    }
+
+    /// Constraint 1: the block is byte-identical between steps, and a discovery does not move it.
+    #[test]
+    fn surface_is_stable_across_steps_and_discovery() {
+        let rt = AgentTools::new(host_like_registry(), ToolsConfig::default());
+        let first = ToolRuntime::specs(&rt);
+        let second = ToolRuntime::specs(&rt);
+        assert_eq!(serde_json::to_string(&first).unwrap(), serde_json::to_string(&second).unwrap());
+
+        // the model discovers a tool it was not sent...
+        let ctx = ctx();
+        let cancel = Cancel::new(AtomicBool::new(false));
+        let found = rt.execute(&ToolCall { id: "c1".into(), name: "ToolSearch".into(), input: json!({"query": "select:CreateWorkflow"}) }, &ctx, &cancel);
+        assert!(!found.is_error, "{}", found.content);
+        assert!(found.content.contains("CreateWorkflow"), "{}", found.content);
+
+        // ...and the block it is sent on the next step is byte-for-byte the same.
+        let third = ToolRuntime::specs(&rt);
+        assert_eq!(serde_json::to_string(&first).unwrap(), serde_json::to_string(&third).unwrap());
+        assert!(!names(&third).contains(&"CreateWorkflow".to_string()), "discovery never adds a tool to the block");
+    }
+
+    /// Constraint 2: a tool that was not sent is reachable - search for it, then call it.
+    #[test]
+    fn deferred_tool_is_reachable_end_to_end() {
+        let rt = AgentTools::new(host_like_registry(), ToolsConfig::default());
+        let ctx = ctx();
+        let cancel = Cancel::new(AtomicBool::new(false));
+        assert!(!names(&ToolRuntime::specs(&rt)).contains(&"ListSavedWorkflows".to_string()));
+
+        let found = rt.execute(&ToolCall { id: "c1".into(), name: "ToolSearch".into(), input: json!({"query": "select:ListSavedWorkflows"}) }, &ctx, &cancel);
+        assert!(!found.is_error, "{}", found.content);
+        assert!(found.content.contains("ListSavedWorkflows"), "{}", found.content);
+
+        let out = rt.execute(
+            &ToolCall { id: "c2".into(), name: "DeferredToolCall".into(), input: json!({"name": "ListSavedWorkflows", "input": {}}) },
+            &ctx,
+            &cancel,
+        );
+        assert!(!out.is_error, "deferred call must dispatch to the target: {}", out.content);
+        assert!(out.content.contains("ListSavedWorkflows ran"), "{}", out.content);
+    }
+
+    /// The engine's permission answer is the TARGET's, not the wrapper's: a deferred write tool
+    /// asks like a write tool, and a deferred unknown name is refused by the resolver.
+    #[test]
+    fn wrapper_resolves_to_the_target_for_permissions() {
+        let rt = AgentTools::new(host_like_registry(), ToolsConfig::default());
+        let ctx = ctx();
+        let wrapper = ToolCall { id: "c1".into(), name: "DeferredToolCall".into(), input: json!({"name": "CreateWorkflow", "input": {}}) };
+        assert!(!rt.is_mutating(&wrapper), "CreateWorkflow is a read: the wrapper must not be judged by its own kind");
+        let unknown = ToolCall { id: "c2".into(), name: "DeferredToolCall".into(), input: json!({"name": "NoSuchTool", "input": {}}) };
+        let cancel = Cancel::new(AtomicBool::new(false));
+        let out = rt.execute(&unknown, &ctx, &cancel);
+        assert!(out.is_error);
+        assert!(out.content.contains("NoSuchTool"), "the resolver names what was asked for: {}", out.content);
+    }
+
+    /// Constraint 3: a discovery that finds nothing is an error that names the query.
+    #[test]
+    fn failed_discovery_names_the_query() {
+        let rt = AgentTools::new(host_like_registry(), ToolsConfig::default());
+        let ctx = ctx();
+        let cancel = Cancel::new(AtomicBool::new(false));
+        let out = rt.execute(&ToolCall { id: "c1".into(), name: "ToolSearch".into(), input: json!({"query": "zzzqqq"}) }, &ctx, &cancel);
+        assert!(out.is_error, "an empty discovery is a failure, not an empty result");
+        assert!(out.content.contains("zzzqqq"), "{}", out.content);
+    }
+}

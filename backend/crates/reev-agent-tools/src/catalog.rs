@@ -49,13 +49,16 @@ impl Tool for ToolSearch {
         let output = json!({"query": query, "matches": matches, "total_deferred_tools": total_deferred});
         // The reference's model content is a list of {type:"tool_reference", toolName} blocks the
         // adapter expands into <functions> definitions; meta carries that structure, the text is
-        // the readable form (the no-match wording is the reference's own).
-        let text = if matches.is_empty() {
-            "No matching deferred tools found".to_string()
-        } else {
-            matches.join("\n")
-        };
-        Ok(ToolOutput::ok(text).with_meta(output))
+        // the readable form. A discovery that found nothing is a FAILURE the model has to see: an
+        // empty list reads as "there is no such tool", which is wrong for a deferred one the query
+        // merely missed. Name the query and say how to ask again.
+        if matches.is_empty() {
+            return Err(ToolError::Failed(format!(
+                "No matching deferred tools found for query {query:?} (0 of {total_deferred} deferred tools). \
+                 Ask for an exact name with \"select:<tool>\", or search by what the tool does."
+            )));
+        }
+        Ok(ToolOutput::ok(matches.join("\n")).with_meta(output))
     }
 }
 
@@ -442,8 +445,9 @@ mod tests {
         assert_eq!(out.text, "SendMessage");
         assert_eq!(out.meta["total_deferred_tools"], json!(1));
         assert_eq!(out.meta["matches"], json!(["SendMessage"]));
-        let out = t.call(&ctx, json!({"query": "zzzqqq"})).unwrap();
-        assert_eq!(out.text, "No matching deferred tools found");
+        let out = t.call(&ctx, json!({"query": "zzzqqq"})).unwrap_err();
+        assert!(out.to_string().contains("zzzqqq"), "a failed discovery names the query: {out}");
+        assert!(out.to_string().contains("0 of 1 deferred tools"), "{out}");
     }
 
     #[test]

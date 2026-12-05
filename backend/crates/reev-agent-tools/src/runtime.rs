@@ -42,6 +42,11 @@ pub struct ToolsConfig {
     /// Device anchor (Android): (app files dir, workspace root). Resolved paths under the files
     /// dir but outside the workspace are rewritten into the workspace; see ToolCtx::set_root_remap.
     pub root_remap: Option<(std::path::PathBuf, std::path::PathBuf)>,
+    /// Deferred tool loading (ToolSearch phase 2). Default: on, local resolution - the model is
+    /// sent the resident surface (`simple::CORE`) and discovers the rest through `ToolSearch`,
+    /// calling it through `DeferredToolCall`. `ToolSearchConfig::off()` restores the pre-deferral
+    /// block (every registered tool on every step).
+    pub tool_search: crate::tool_search_host::ToolSearchConfig,
 }
 
 pub struct AgentTools {
@@ -55,6 +60,9 @@ pub struct AgentTools {
     /// Tool-output media awaiting the engine's `output_media` pull, keyed by tool call id
     /// (bounded; any successful result carrying `meta.images` lands here, js and Browser alike).
     media: Mutex<Vec<(String, Vec<serde_json::Value>)>>,
+    /// Deferred tool loading: the live catalog `ToolSearch` searches, when the path is on. `None`
+    /// = every registered tool is advertised (pre-deferral behaviour).
+    tool_search: Option<Arc<crate::tool_search_host::RegistryCatalog>>,
 }
 
 impl AgentTools {
@@ -65,7 +73,35 @@ impl AgentTools {
         if let Some(s) = cfg.simple_schemas {
             registry.simple_surface = s;
         }
-        Self { registry: RwLock::new(registry), cfg, sessions: Mutex::new(HashMap::new()), harness: None, harness_applied: Mutex::new((0, vec![])), history: None, media: Mutex::new(Vec::new()) }
+        // The deferral decision is made here, once, from the registry as the host built it. It is
+        // never re-decided from a tool call, so a discovery cannot move the tool block (see
+        // tool_search_host's module docs).
+        let tool_search = crate::tool_search_host::enable(&mut registry, &cfg.tool_search);
+        Self { registry: RwLock::new(registry), cfg, sessions: Mutex::new(HashMap::new()), harness: None, harness_applied: Mutex::new((0, vec![])), history: None, media: Mutex::new(Vec::new()), tool_search }
+    }
+
+    /// The call a `DeferredToolCall` really asks for, resolved at the same boundary
+    /// `Registry::execute` uses. The engine decides permissions, plan-mode and mutation from the
+    /// call NAME it was given, and the wrapper's name says nothing about the target, so every
+    /// engine-facing predicate below resolves first (reference: after resolution the TARGET's
+    /// kind/permissions apply). A wrapper that does not resolve is left as it is: the engine then
+    /// sees a `Session`-kind tool and execution fails closed with the resolver's own error.
+    fn resolved_call(&self, call: &ToolCall) -> Option<ToolCall> {
+        let cat = self.tool_search.as_ref()?;
+        if call.name != crate::deferred::DEFERRED_TOOL_CALL_NAME {
+            return None;
+        }
+        let reg = crate::read_recover(&self.registry);
+        crate::deferred::resolve_deferred_tool_call(
+            &call.input,
+            cat.enabled(),
+            cat.mode(),
+            &cat.candidates(),
+            |n| reg.get(n).is_some(),
+            |n| reg.get(n).map(|t| t.provider_native()).unwrap_or(false),
+        )
+        .ok()
+        .map(|r| ToolCall { id: call.id.clone(), name: r.name, input: r.input })
     }
     /// Takes (and forgets) the media a finished tool call produced: the `{base64, mimeType}`
     /// items of `meta.images` (agreed contract; the engine validates, sniffs and caps them).
@@ -268,6 +304,10 @@ impl AgentTools {
     pub fn builtin(cfg: ToolsConfig) -> Self {
         Self::new(Registry::with_builtin(), cfg)
     }
+    /// The deferred-loading catalog, when the path is on (`None` = every tool is advertised).
+    pub fn tool_search_catalog(&self) -> Option<&Arc<crate::tool_search_host::RegistryCatalog>> {
+        self.tool_search.as_ref()
+    }
     pub fn registry(&self) -> RwLockReadGuard<'_, Registry> {
         crate::read_recover(&self.registry)
     }
@@ -378,6 +418,8 @@ impl ToolRuntime for AgentTools {
         if self.cfg.critical_ask == Some(false) {
             return None;
         }
+        let resolved = self.resolved_call(call);
+        let call = resolved.as_ref().unwrap_or(call);
         let input = crate::simple::adapt_input(&call.name, &call.input).unwrap_or_else(|_| call.input.clone());
         crate::critical::critical_reason(&call.name, &input)
     }
@@ -443,11 +485,18 @@ impl ToolRuntime for AgentTools {
     }
     fn specs(&self) -> Vec<ToolSpec> {
         self.sync_harness();
-        self.registry
-            .read()
-            .unwrap()
-            .model_definitions()
-            .into_iter()
+        let reg = crate::read_recover(&self.registry);
+        // With the deferred path on, the block is the registry minus the catalog's deferred set:
+        // one decision for both surfaces, and a pure function of the registry, so consecutive
+        // steps serialize the same bytes and the provider's prompt cache keeps hitting.
+        let defs = match &self.tool_search {
+            Some(cat) => {
+                let deferred = cat.refresh(&reg);
+                reg.model_definitions_excluding(&deferred)
+            }
+            None => reg.model_definitions(),
+        };
+        defs.into_iter()
             .map(|d| ToolSpec {
                 name: d["name"].as_str().unwrap_or_default().to_string(),
                 description: d["description"].as_str().unwrap_or_default().to_string(),
@@ -456,7 +505,10 @@ impl ToolRuntime for AgentTools {
             .collect()
     }
 
+
     fn permission(&self, call: &ToolCall, ctx: &ToolContext) -> PermissionNeed {
+        let resolved = self.resolved_call(call);
+        let call = resolved.as_ref().unwrap_or(call);
         let Some(t) = self.tool(call) else { return PermissionNeed::Deny(format!("unknown tool: {}", call.name)) };
         // permission checks see canonical input (best-effort; the raw input on adapter failure)
         let input = crate::simple::adapt_input(&call.name, &call.input).unwrap_or_else(|_| call.input.clone());
@@ -508,6 +560,8 @@ impl ToolRuntime for AgentTools {
     }
 
     fn is_mutating(&self, call: &ToolCall) -> bool {
+        let resolved = self.resolved_call(call);
+        let call = resolved.as_ref().unwrap_or(call);
         let input = crate::simple::adapt_input(&call.name, &call.input).unwrap_or_else(|_| call.input.clone());
         match self.tool(call) {
             Some(t) => match t.kind_for(&input) {
@@ -523,10 +577,13 @@ impl ToolRuntime for AgentTools {
     }
 
     fn plan_safe(&self, call: &ToolCall) -> Option<bool> {
-        self.tool(call).and_then(|t| t.plan_safe())
+        let resolved = self.resolved_call(call);
+        self.tool(resolved.as_ref().unwrap_or(call)).and_then(|t| t.plan_safe())
     }
 
     fn is_parallel_safe(&self, call: &ToolCall) -> bool {
+        let resolved = self.resolved_call(call);
+        let call = resolved.as_ref().unwrap_or(call);
         let input = crate::simple::adapt_input(&call.name, &call.input).unwrap_or_else(|_| call.input.clone());
         self.tool(call).map(|t| matches!(t.kind_for(&input), ToolKind::Read | ToolKind::Network)).unwrap_or(false)
     }

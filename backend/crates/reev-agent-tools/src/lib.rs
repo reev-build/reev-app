@@ -30,6 +30,7 @@ pub mod automation;
 pub mod bash;
 pub mod catalog;
 pub mod deferred;
+pub mod tool_search_host;
 pub mod browser;
 pub mod contract;
 pub mod critical;
@@ -607,19 +608,30 @@ impl Registry {
     /// schemas and short descriptions; everything else stays callable and is discovered through
     /// ToolSearch. With it off, the canonical `definitions()`.
     pub fn model_definitions(&self) -> Vec<Value> {
-        if !self.simple_surface {
-            return self.definitions();
-        }
         // Contract tools outside the core set are only reachable through ToolSearch. A host that never registered
         // ToolSearch (the on-device build) would hide them for good while the Agent text still tells the model to
         // call SendMessage / CreateWorkflow, so without ToolSearch every registered tool is advertised.
         let deferred_reachable = self.tools.contains_key(deferred::TOOL_SEARCH_NAME);
+        self.model_definitions_where(|t| !deferred_reachable || simple::visible(t.name()))
+    }
+
+    /// The tool block for an explicit deferral set: every registered tool the ToolSearch catalog
+    /// does not call deferred, in the same two-layer shape `model_definitions` uses. The caller
+    /// owns the set (`tool_search_host`), so the advertised surface and the discoverable one are
+    /// one decision instead of two that can drift.
+    pub fn model_definitions_excluding(&self, deferred: &std::collections::HashSet<String>) -> Vec<Value> {
+        self.model_definitions_where(|t| !deferred.contains(t.name()))
+    }
+
+    fn model_definitions_where(&self, keep: impl Fn(&Arc<dyn Tool>) -> bool) -> Vec<Value> {
         self.tools
             .values()
-            .filter(|t| !deferred_reachable || simple::visible(t.name()))
+            .filter(|t| keep(t))
             .map(|t| match simple::find(t.name()) {
-                Some(st) => json!({"name": st.name, "description": st.description, "input_schema": (st.schema)()}),
-                None => json!({"name": t.name(), "description": t.description(), "input_schema": t.input_schema()}),
+                Some(st) if self.simple_surface => {
+                    json!({"name": st.name, "description": st.description, "input_schema": (st.schema)()})
+                }
+                _ => json!({"name": t.name(), "description": t.description(), "input_schema": t.input_schema()}),
             })
             .collect()
     }

@@ -13216,6 +13216,26 @@
   "@notificationCompletedBody": {
     "description": "Source key: notification.completedBody"
   },
+  "notificationRunningTitle": "REEV is running",
+  "@notificationRunningTitle": {
+    "description": "Source key: notification.runningTitle"
+  },
+  "notificationStopLabel": "Stop",
+  "@notificationStopLabel": {
+    "description": "Source key: notification.stopLabel"
+  },
+  "notificationChannelRun": "Running",
+  "@notificationChannelRun": {
+    "description": "Source key: notification.channelRun"
+  },
+  "notificationChannelApproval": "Approvals",
+  "@notificationChannelApproval": {
+    "description": "Source key: notification.channelApproval"
+  },
+  "notificationChannelDone": "Completed",
+  "@notificationChannelDone": {
+    "description": "Source key: notification.channelDone"
+  },
   "notificationError": "Task error occurred",
   "@notificationError": {
     "description": "Source key: notification.error"

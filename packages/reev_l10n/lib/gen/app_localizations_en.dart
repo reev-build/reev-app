@@ -10001,6 +10001,21 @@ class ReevL10nEn extends ReevL10n {
   String get notificationCompletedBody => 'Task completed';
 
   @override
+  String get notificationRunningTitle => 'REEV is running';
+
+  @override
+  String get notificationStopLabel => 'Stop';
+
+  @override
+  String get notificationChannelRun => 'Running';
+
+  @override
+  String get notificationChannelApproval => 'Approvals';
+
+  @override
+  String get notificationChannelDone => 'Completed';
+
+  @override
   String get notificationError => 'Task error occurred';
 
   @override

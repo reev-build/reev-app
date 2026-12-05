@@ -117,6 +117,48 @@ class ReevRuntimeChannel {
         'text': text,
       });
 
+  /// Localized catalog copy for the Kotlin service, which posts
+  /// notifications while the Flutter engine is detached and therefore cannot
+  /// read the app's translations itself. Every field is optional on the native
+  /// side; each is capped at 120 chars there, and the service falls back to
+  /// its own English string resources when this was never called (the bug this
+  /// closes). Send it at startup and on every locale change.
+  Future<void> setNotificationStrings({
+    required String runningTitle,
+    required String stopLabel,
+    required String approvalTitle,
+    required String approvalBody,
+    required String doneTitle,
+    required String doneBody,
+    required String channelRun,
+    required String channelApproval,
+    required String channelDone,
+  }) async {
+    String? cap(String v) {
+      final t = v.trim();
+      if (t.isEmpty) return null;
+      return t.length <= 120 ? t : t.substring(0, 120);
+    }
+
+    try {
+      await _ch.invokeMethod<void>('setNotificationStrings', {
+        if (cap(runningTitle) != null) 'runningTitle': cap(runningTitle),
+        if (cap(stopLabel) != null) 'stopLabel': cap(stopLabel),
+        if (cap(approvalTitle) != null) 'approvalTitle': cap(approvalTitle),
+        if (cap(approvalBody) != null) 'approvalBody': cap(approvalBody),
+        if (cap(doneTitle) != null) 'doneTitle': cap(doneTitle),
+        if (cap(doneBody) != null) 'doneBody': cap(doneBody),
+        if (cap(channelRun) != null) 'channelRun': cap(channelRun),
+        if (cap(channelApproval) != null) 'channelApproval': cap(channelApproval),
+        if (cap(channelDone) != null) 'channelDone': cap(channelDone),
+      });
+    } on MissingPluginException {
+      // Tests and desktop: there is no service to tell.
+    } on PlatformException {
+      // Non-fatal: the service keeps its own string resources.
+    }
+  }
+
   Future<bool> notificationsPermission() async =>
       await _ch.invokeMethod<bool>('notificationsPermission') ?? false;
   Future<bool> requestNotificationsPermission() async =>

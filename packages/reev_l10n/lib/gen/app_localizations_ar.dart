@@ -9983,6 +9983,21 @@ class ReevL10nAr extends ReevL10n {
   String get notificationCompletedBody => 'اكتملت المهمة';
 
   @override
+  String get notificationRunningTitle => 'REEV قيد التشغيل';
+
+  @override
+  String get notificationStopLabel => 'إيقاف';
+
+  @override
+  String get notificationChannelRun => 'قيد التشغيل';
+
+  @override
+  String get notificationChannelApproval => 'الموافقات';
+
+  @override
+  String get notificationChannelDone => 'اكتمل';
+
+  @override
   String get notificationError => 'حدث خطأ في المهمة';
 
   @override

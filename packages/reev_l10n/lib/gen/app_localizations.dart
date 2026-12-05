@@ -17449,6 +17449,36 @@ abstract class ReevL10n {
   /// **'Task completed'**
   String get notificationCompletedBody;
 
+  /// Source key: notification.runningTitle
+  ///
+  /// In en, this message translates to:
+  /// **'REEV is running'**
+  String get notificationRunningTitle;
+
+  /// Source key: notification.stopLabel
+  ///
+  /// In en, this message translates to:
+  /// **'Stop'**
+  String get notificationStopLabel;
+
+  /// Source key: notification.channelRun
+  ///
+  /// In en, this message translates to:
+  /// **'Running'**
+  String get notificationChannelRun;
+
+  /// Source key: notification.channelApproval
+  ///
+  /// In en, this message translates to:
+  /// **'Approvals'**
+  String get notificationChannelApproval;
+
+  /// Source key: notification.channelDone
+  ///
+  /// In en, this message translates to:
+  /// **'Completed'**
+  String get notificationChannelDone;
+
   /// Source key: notification.error
   ///
   /// In en, this message translates to:

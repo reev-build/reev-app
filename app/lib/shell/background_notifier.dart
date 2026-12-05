@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_state/reev_state.dart' show KvStore, kvStoreProvider;
 
+import 'package:reev_l10n/reev_l10n.dart';
+
 import '../l10n/app_localization.dart';
 import '../screens/active_composer_base.dart';
 import 'busy_aggregator.dart';
@@ -28,6 +30,15 @@ class BackgroundNotifyText {
   });
   final String approvalTitle, approvalBody, doneTitle, doneBody;
 }
+
+/// The catalog copy for a notification, from the live locale. One function so
+/// the Dart-side poster and the Kotlin service's copy can never drift.
+BackgroundNotifyText backgroundNotifyText(ReevL10n r) => BackgroundNotifyText(
+      approvalTitle: r.notificationPermissionRequired,
+      approvalBody: r.notificationTaskWaiting,
+      doneTitle: r.notificationCompleted,
+      doneBody: r.notificationCompletedBody,
+    );
 
 /// Pure policy: posts a system notification for a NEW approval request or a
 /// completed task while the app is not in the foreground, and decides when the
@@ -222,6 +233,41 @@ class _BgState extends ConsumerState<ReevBackgroundHost>
     } catch (_) {}
   }
 
+  /// Locale the service was last told about, so a rebuild that is not a
+  /// locale change does not repeat the call.
+  String? _stringsLocale;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _pushNotificationStrings();
+  }
+
+  /// The Kotlin service posts notifications while the Flutter engine is
+  /// detached, so it cannot read the app's translations: hand it the catalog
+  /// copy at startup and again whenever the locale changes. Same four strings
+  /// the Dart poster uses, plus the running title, the stop action label and
+  /// the three channel names it renames.
+  void _pushNotificationStrings() {
+    if (!_active) return;
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    if (_stringsLocale == locale) return;
+    _stringsLocale = locale;
+    final r = context.r;
+    final t = backgroundNotifyText(r);
+    unawaited(ref.read(reevRuntimeChannelProvider).setNotificationStrings(
+          runningTitle: r.notificationRunningTitle,
+          stopLabel: r.notificationStopLabel,
+          approvalTitle: t.approvalTitle,
+          approvalBody: t.approvalBody,
+          doneTitle: t.doneTitle,
+          doneBody: t.doneBody,
+          channelRun: r.notificationChannelRun,
+          channelApproval: r.notificationChannelApproval,
+          channelDone: r.notificationChannelDone,
+        ));
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
     _n?.onLifecycle(s);
@@ -239,12 +285,7 @@ class _BgState extends ConsumerState<ReevBackgroundHost>
         idleStopAfter: kIdleStopEnabled ? kIdleStopAfter : null,
         busy: () => ref.read(appBusyProvider),
         post: kDartNotifyPosts,
-        text: () => BackgroundNotifyText(
-          approvalTitle: context.r.notificationPermissionRequired,
-          approvalBody: context.r.notificationTaskWaiting,
-          doneTitle: context.r.notificationCompleted,
-          doneBody: context.r.notificationCompletedBody,
-        ),
+        text: () => backgroundNotifyText(context.r),
       )..startIdleTimer());
 
   @override

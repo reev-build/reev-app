@@ -1419,6 +1419,7 @@ impl Engine {
             if steps >= self.0.cfg.max_steps {
                 outcome = "error";
                 err_msg = Some(format!("step limit {} reached", self.0.cfg.max_steps));
+                err_kind = Some(("step_limit".to_string(), true));
                 break;
             }
             if let Some(why) = self.budget_exceeded(s, &turn_usage) {
@@ -1924,6 +1925,17 @@ impl Engine {
         };
         let mut done = json!({"turnId": turn_id, "usage": turn_usage, "steps": steps, "error": err_msg,
             "batches": sched.batches, "batchedCalls": sched.calls, "sched": self.0.cfg.tools.sched_stats(&sid)});
+        // `error` stays the flattened string every existing consumer reads (CLI wire, tests). The
+        // siblings are what a transcript row needs to word a failure without printing raw JSON: the
+        // code, and whether a retry could help. No human-facing text is built here - the app owns the
+        // wording in its l10n table keyed by this code.
+        let (err_code, err_retryable, err_permanent) = match &err_kind {
+            Some((k, permanent)) => (k.clone(), !*permanent, *permanent),
+            None => ("failed".to_string(), false, true),
+        };
+        done["errorKind"] = json!(err_code);
+        done["errorRetryable"] = json!(err_retryable);
+        done["errorPermanent"] = json!(err_permanent);
         if let Some(x) = s.turn_exec.lock().unwrap_or_else(|e| e.into_inner()).clone() {
             // execution constraints the host needs after the turn: memory extractor skips, off-peak ticket echo
             if x.memory_skip {

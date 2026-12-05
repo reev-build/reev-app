@@ -320,7 +320,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       // daily rows with no session behind it.
       final sid = ref.read(activeSessionIdProvider);
       if (sid == null || sid.trim().isEmpty) {
-        return BudgetApproveResult(error: BudgetLocal.of(context).noSession);
+        return BudgetApproveResult(error: context.r.settingsBudgetNoSession);
       }
       try {
         final r = await approveBudgetOverrun(rpc, sid);

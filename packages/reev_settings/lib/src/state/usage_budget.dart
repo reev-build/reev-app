@@ -73,19 +73,21 @@ class UsageBudget {
 
   Iterable<BudgetRow> get usdRows => rows.where((r) => r.isUsd);
 
-  /// The row the card headlines: the daily usd row when present (the scope
-  /// the card edits), else the first usd row (e.g. a session row).
+  /// The row the card headlines: the DAILY usd row only, the one scope the
+  /// card edits. A session row is never promoted to the headline (it would
+  /// sit under a "Daily limit" label); with no daily row the card shows
+  /// "No limit set". A blocking session row still blocks, see [blockingRow].
   BudgetRow? get primary {
-    final usd = usdRows.toList();
-    for (final r in usd) {
+    for (final r in usdRows) {
       if (r.scope == 'daily') return r;
     }
-    return usd.isEmpty ? null : usd.first;
+    return null;
   }
 
   double? get limitUsd => primary?.limit;
   double? get spentUsd => primary?.used;
-  bool get hasLimit => usdRows.any((r) => r.limit != null);
+  /// A daily usd limit exists (what Save edits and Remove clears).
+  bool get hasLimit => primary?.limit != null;
 
   /// A usd row is over its limit and not approved: the next call is refused.
   BudgetRow? get blockingRow {

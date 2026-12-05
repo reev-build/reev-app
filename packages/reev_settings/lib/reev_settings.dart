@@ -4,7 +4,7 @@ library;
 export 'src/nav/settings_section.dart';
 export 'src/state/settings_state.dart';
 export 'src/state/usage_mapper.dart';
-export 'src/sections/budget_text.dart' show budgetExceededText, BudgetLocal;
+export 'src/sections/budget_text.dart' show budgetExceededText;
 export 'src/page/settings_page.dart';
 export 'src/sections/common.dart' show SettingsEnv, SectionScope;
 export 'src/widgets/parts.dart';

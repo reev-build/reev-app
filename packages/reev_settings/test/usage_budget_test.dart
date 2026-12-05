@@ -78,6 +78,17 @@ void main() {
       expect(ok.blocking, isFalse);
       expect(ok.overrunApproved, isTrue);
     });
+    test('headline is the daily usd row only: a lone session row is never promoted', () {
+      final onlySession = UsageBudget.fromJson({
+        'budget': {},
+        'status': [row('session', 'usd', 6, 5, level: 'exceeded')],
+      })!;
+      expect(onlySession.primary, isNull);
+      expect(onlySession.limitUsd, isNull);
+      expect(onlySession.hasLimit, isFalse);
+      expect(onlySession.blocking, isTrue); // it still blocks and can be approved
+      expect(onlySession.approveLiftsDaily, isFalse); // keyed off fresh daily rows
+    });
     test('daily row headlines over a session row', () {
       final b = UsageBudget.fromJson({
         'budget': {},
@@ -209,7 +220,7 @@ void main() {
       await t.ensureVisible(find.byKey(const ValueKey('budget-approve')));
       await t.tap(find.byKey(const ValueKey('budget-approve')));
       await t.pumpAndSettle();
-      expect(find.text('Approved. The daily limit is lifted for the rest of the day.'), findsOneWidget);
+      expect(find.text(L(t).settingsBudgetDailyLifted), findsOneWidget);
     });
 
     testWidgets('daily not lifted: plain approved text, no daily sentence', (t) async {
@@ -219,6 +230,28 @@ void main() {
       await t.tap(find.byKey(const ValueKey('budget-approve')));
       await t.pumpAndSettle();
       expect(find.text(L(t).settingsBudgetApproved), findsOneWidget);
+    });
+
+    testWidgets('session row blocking, daily fine: headline says no limit, Approve shows, daily warning does not', (t) async {
+      final c = SettingsController.fixture()
+        ..budget = UsageBudget(rows: [
+          const BudgetRow(scope: 'session', unit: 'usd', used: 6, limit: 5, ratio: 1.2, level: 'exceeded'),
+          const BudgetRow(scope: 'daily', unit: 'usd', used: 1, limit: 20, ratio: 0.05, level: 'ok'),
+        ])
+        ..onBudgetApprove = (() async => const BudgetApproveResult(dailyLifted: false));
+      await pumpAt(t, settingsApp(section: SettingsSectionId.usage, controller: c), lg);
+      expect(t.widget<Text>(find.byKey(const ValueKey('budget-limit-text'))).data, '\$20.00'); // daily headline
+      expect(find.byKey(const ValueKey('budget-approve')), findsOneWidget);
+      expect(find.byKey(const ValueKey('budget-approve-warning')), findsNothing);
+    });
+
+    testWidgets('only a session limit exists: card shows no daily limit', (t) async {
+      final c = SettingsController.fixture()
+        ..budget = const UsageBudget(rows: [
+          BudgetRow(scope: 'session', unit: 'usd', used: 1, limit: 5, ratio: 0.2, level: 'ok'),
+        ]);
+      await pumpAt(t, settingsApp(section: SettingsSectionId.usage, controller: c), lg);
+      expect(find.text(L(t).settingsBudgetNoLimit), findsOneWidget);
     });
 
     testWidgets('approved overrun hides the approve button', (t) async {

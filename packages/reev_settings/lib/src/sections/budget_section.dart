@@ -96,7 +96,6 @@ class _BudgetSectionState extends State<BudgetSection> {
     final h = _c.onBudgetApprove;
     if (h == null) return;
     final l = widget.scope.l;
-    final loc = BudgetLocal.of(context);
     setState(() {
       _busy = true;
       _msg = null;
@@ -110,14 +109,13 @@ class _BudgetSectionState extends State<BudgetSection> {
       // approved in a fresh budget.get). If that re-read failed (null), fall
       // back to what the warning already told the user before the tap.
       final daily = r.dailyLifted ?? (_c.budget?.approveLiftsDaily ?? false);
-      _msg = r.error ?? (daily ? loc.dailyLifted : l.settingsBudgetApproved);
+      _msg = r.error ?? (daily ? l.settingsBudgetDailyLifted : l.settingsBudgetApproved);
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final l = widget.scope.l;
-    final loc = BudgetLocal.of(context);
     final c = context.colors;
     final t = context.typography;
     final b = _c.budget;
@@ -171,7 +169,7 @@ class _BudgetSectionState extends State<BudgetSection> {
                         Padding(
                           padding: const EdgeInsets.only(top: 8),
                           child: Text(
-                            loc.dailyLiftWarning,
+                            l.settingsBudgetDailyLiftWarning,
                             key: const ValueKey('budget-approve-warning'),
                             style: t.sm.copyWith(color: c.foreground, height: 1.4),
                           ),

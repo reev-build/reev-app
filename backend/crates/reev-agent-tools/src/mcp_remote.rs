@@ -1,6 +1,6 @@
 //! Remote MCP: streamable-HTTP and legacy SSE transports, OAuth (client-credentials, authorization-code + PKCE,
 //! refresh), resources/prompts, and server test (`McpTestResult`). Blocking `ureq`, no async runtime.
-use crate::mcp_client::{McpClient, McpTransport, NotificationHandler, PROTOCOL_VERSION};
+use crate::mcp_client::{ConnectError, ConnectPhase, McpClient, McpErr, McpErrKind, McpTransport, NotificationHandler, PROTOCOL_VERSION};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -10,7 +10,7 @@ use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-type Pending = Arc<Mutex<HashMap<u64, Sender<Result<Value, String>>>>>;
+type Pending = Arc<Mutex<HashMap<u64, Sender<Result<Value, McpErr>>>>>;
 
 // ------------------------------------------------------------------ helpers
 pub fn url_encode(s: &str) -> String {
@@ -63,9 +63,9 @@ fn read_sse<R: std::io::Read>(r: R, mut f: impl FnMut(&str, &str) -> bool) {
     }
 }
 
-fn rpc_result(v: &Value) -> Result<Value, String> {
+fn rpc_result(v: &Value) -> Result<Value, McpErr> {
     match v.get("error") {
-        Some(e) => Err(e.get("message").and_then(Value::as_str).unwrap_or("MCP error").to_string()),
+        Some(e) => Err(McpErr::rpc(e.get("message").and_then(Value::as_str).unwrap_or("MCP error"))),
         None => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
     }
 }
@@ -167,7 +167,7 @@ impl HttpTransport {
     pub fn new(url: &str, headers: Vec<(String, String)>, auth: Option<Arc<TokenSource>>) -> Self {
         Self { url: url.into(), headers, agent: ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(8)).build(), session: Mutex::new(None), next: AtomicU64::new(1), auth }
     }
-    fn post(&self, body: &Value, timeout: Duration) -> Result<ureq::Response, String> {
+    fn post(&self, body: &Value, timeout: Duration) -> Result<ureq::Response, McpErr> {
         for attempt in 0..2 {
             let mut req = self.agent.post(&self.url).timeout(timeout).set("Content-Type", "application/json")
                 .set("Accept", "application/json, text/event-stream").set("MCP-Protocol-Version", PROTOCOL_VERSION);
@@ -177,22 +177,24 @@ impl HttpTransport {
             match req.send_string(&body.to_string()) {
                 Ok(r) => return Ok(r),
                 Err(ureq::Error::Status(401, _)) if attempt == 0 && self.auth.is_some() => self.auth.as_ref().unwrap().invalidate(),
-                Err(ureq::Error::Status(c, r)) => return Err(format!("HTTP {c}: {}", r.into_string().unwrap_or_default().chars().take(200).collect::<String>())),
-                Err(e) => return Err(e.to_string()),
+                Err(ureq::Error::Status(c, r)) => {
+                    return Err(McpErr::new(McpErrKind::HttpStatus(c), format!("HTTP {c}: {}", r.into_string().unwrap_or_default().chars().take(200).collect::<String>())))
+                }
+                Err(e) => return Err(McpErr::transport(e.to_string())),
             }
         }
-        Err("unauthorized".into())
+        Err(McpErr::auth("unauthorized"))
     }
 }
 
 impl McpTransport for HttpTransport {
-    fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
+    fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, McpErr> {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let resp = self.post(&json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}), timeout)?;
         if let Some(s) = resp.header("mcp-session-id") { *crate::lock_recover(&self.session) = Some(s.to_string()) }
         let ct = resp.header("content-type").unwrap_or("").to_lowercase();
         if ct.contains("text/event-stream") {
-            let mut out = Err(format!("no response for {method}"));
+            let mut out = Err(McpErr::transport(format!("no response for {method}")));
             read_sse(resp.into_reader(), |_, data| {
                 let Ok(v) = serde_json::from_str::<Value>(data) else { return true };
                 if v.get("id").and_then(Value::as_u64) == Some(id) && v.get("method").is_none() { out = rpc_result(&v); return false }
@@ -200,11 +202,11 @@ impl McpTransport for HttpTransport {
             });
             return out;
         }
-        let v: Value = serde_json::from_reader(resp.into_reader()).map_err(|e| format!("bad JSON response: {e}"))?;
+        let v: Value = serde_json::from_reader(resp.into_reader()).map_err(|e| McpErr::new(McpErrKind::Other, format!("bad JSON response: {e}")))?;
         let v = match v { Value::Array(a) => a.into_iter().find(|x| x.get("id").and_then(Value::as_u64) == Some(id)).unwrap_or(Value::Null), o => o };
         rpc_result(&v)
     }
-    fn notify(&self, method: &str, params: Value) -> Result<(), String> {
+    fn notify(&self, method: &str, params: Value) -> Result<(), McpErr> {
         self.post(&json!({"jsonrpc":"2.0","method":method,"params":params}), Duration::from_secs(15)).map(|_| ())
     }
     fn close(&self) {
@@ -246,28 +248,28 @@ impl SseTransport {
                 }
                 true
             });
-            for (_, tx) in crate::lock_recover(&p2).drain() { let _ = tx.send(Err("SSE stream closed".into())); }
+            for (_, tx) in crate::lock_recover(&p2).drain() { let _ = tx.send(Err(McpErr::transport("SSE stream closed"))); }
         });
         let ep = erx.recv_timeout(Duration::from_secs(10)).map_err(|_| "SSE server sent no endpoint event".to_string())?;
         Ok(Self { endpoint: resolve(url, &ep), headers, agent, pending, next: AtomicU64::new(1), auth })
     }
-    fn post(&self, body: &Value) -> Result<(), String> {
+    fn post(&self, body: &Value) -> Result<(), McpErr> {
         let mut req = self.agent.post(&self.endpoint).timeout(Duration::from_secs(30)).set("Content-Type", "application/json");
         for (k, v) in &self.headers { req = req.set(k, v) }
         if let Some(a) = &self.auth { req = req.set("Authorization", &format!("Bearer {}", a.token()?)) }
-        req.send_string(&body.to_string()).map(|_| ()).map_err(|e| e.to_string())
+        req.send_string(&body.to_string()).map(|_| ()).map_err(|e| McpErr::transport(e.to_string()))
     }
 }
 
 impl McpTransport for SseTransport {
-    fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
+    fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, McpErr> {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = channel();
         crate::lock_recover(&self.pending).insert(id, tx);
         if let Err(e) = self.post(&json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})) { crate::lock_recover(&self.pending).remove(&id); return Err(e) }
-        match rx.recv_timeout(timeout) { Ok(r) => r, Err(_) => { crate::lock_recover(&self.pending).remove(&id); Err(format!("timeout waiting for {method}")) } }
+        match rx.recv_timeout(timeout) { Ok(r) => r, Err(_) => { crate::lock_recover(&self.pending).remove(&id); Err(McpErr::transport(format!("timeout waiting for {method}"))) } }
     }
-    fn notify(&self, method: &str, params: Value) -> Result<(), String> { self.post(&json!({"jsonrpc":"2.0","method":method,"params":params})) }
+    fn notify(&self, method: &str, params: Value) -> Result<(), McpErr> { self.post(&json!({"jsonrpc":"2.0","method":method,"params":params})) }
     fn close(&self) {}
 }
 
@@ -317,16 +319,40 @@ pub fn resolve_secrets(cfg: &Value, r: &dyn SecretResolver) -> Result<Value, Str
 }
 
 pub fn connect_remote_with(name: &str, cfg: &Value, resolver: &dyn SecretResolver) -> Result<McpClient, String> {
-    let resolved = resolve_secrets(cfg, resolver)?;
+    connect_remote_with_phase(name, cfg, resolver).map_err(String::from)
+}
+
+/// `connect_remote_with` keeping the failing step (`ConnectPhase`) and the failure kind, so a status
+/// surface can name the reason: a missing credential is not a timeout, a 404 is not a dead socket.
+pub fn connect_remote_with_phase(name: &str, cfg: &Value, resolver: &dyn SecretResolver) -> Result<McpClient, ConnectError> {
+    let auth = |e: String| ConnectError { phase: ConnectPhase::Initialize, kind: McpErrKind::Auth, message: e };
+    let transport = |e: String| ConnectError { phase: ConnectPhase::Initialize, kind: McpErrKind::Transport, message: e };
+    let resolved = resolve_secrets(cfg, resolver).map_err(auth)?;
     let cfg = &resolved;
-    let url = cfg.get("url").and_then(Value::as_str).filter(|u| u.starts_with("http://") || u.starts_with("https://")).ok_or("server has neither command nor a valid url")?;
+    let url = cfg
+        .get("url")
+        .and_then(Value::as_str)
+        .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+        .ok_or_else(|| ConnectError { phase: ConnectPhase::Initialize, kind: McpErrKind::Other, message: "server has neither command nor a valid url".to_string() })?;
     let ty = cfg.get("type").and_then(Value::as_str).unwrap_or("").to_lowercase();
-    let auth = OAuthConfig::from_server(cfg).map(|c| Arc::new(TokenSource::new(c)));
+    let token = OAuthConfig::from_server(cfg).map(|c| Arc::new(TokenSource::new(c)));
     let h = headers_from(cfg);
-    if ty == "sse" { return McpClient::connect(name, Arc::new(SseTransport::connect(url, h, auth)?)) }
-    match McpClient::connect(name, Arc::new(HttpTransport::new(url, h.clone(), auth.clone()))) {
+    if ty == "sse" {
+        let t = SseTransport::connect(url, h, token).map_err(transport)?;
+        return McpClient::connect_with_phase(name, Arc::new(t), false);
+    }
+    match McpClient::connect_with_phase(name, Arc::new(HttpTransport::new(url, h.clone(), token.clone())), false) {
         Ok(c) => Ok(c),
-        Err(e) if (e.contains("HTTP 404") || e.contains("HTTP 405")) && ty != "http" && ty != "streamable-http" => McpClient::connect(name, Arc::new(SseTransport::connect(url, h, auth)?)),
+        Err(e) if (e.message.contains("HTTP 404") || e.message.contains("HTTP 405")) && ty != "http" && ty != "streamable-http" => {
+            match SseTransport::connect(url, h, token).map_err(transport) {
+                // Both attempts failed. An HTTP status from the streamable handshake is the
+                // actionable fact (wrong URL, wrong endpoint), so report that rather than the
+                // follow-up attempt's failure.
+                Err(_) if matches!(e.kind, McpErrKind::HttpStatus(_)) => Err(e),
+                Err(se) => Err(se),
+                Ok(t) => McpClient::connect_with_phase(name, Arc::new(t), false),
+            }
+        }
         Err(e) => Err(e),
     }
 }
@@ -344,9 +370,9 @@ impl McpClient {
     }
     pub fn list_resources(&self) -> Result<Vec<Value>, String> { self.list_paged("resources/list", "resources") }
     pub fn list_resource_templates(&self) -> Result<Vec<Value>, String> { self.list_paged("resources/templates/list", "resourceTemplates") }
-    pub fn read_resource(&self, uri: &str) -> Result<Value, String> { self.transport.request("resources/read", json!({"uri": uri}), Duration::from_secs(60)) }
+    pub fn read_resource(&self, uri: &str) -> Result<Value, String> { self.transport.request("resources/read", json!({"uri": uri}), Duration::from_secs(60)).map_err(String::from) }
     pub fn list_prompts(&self) -> Result<Vec<Value>, String> { self.list_paged("prompts/list", "prompts") }
-    pub fn get_prompt(&self, name: &str, args: Value) -> Result<Value, String> { self.transport.request("prompts/get", json!({"name": name, "arguments": args}), Duration::from_secs(60)) }
+    pub fn get_prompt(&self, name: &str, args: Value) -> Result<Value, String> { self.transport.request("prompts/get", json!({"name": name, "arguments": args}), Duration::from_secs(60)).map_err(String::from) }
 }
 
 /// `McpTestResult` for a server config: connect, list tools, report timing.

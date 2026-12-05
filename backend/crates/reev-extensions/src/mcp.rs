@@ -407,3 +407,20 @@ pub fn import(home: &Path, servers: &[Value], local_home: &str, local_ws: Option
     if changed { write_servers(Source::Zcode, home, None, map)?; }
     Ok(out)
 }
+
+/// `Some(message)` when the config file exists but cannot be read or parsed. `read_obj` folds that
+/// case into "no servers", which on screen is indistinguishable from "you have none"; callers that
+/// show a status need to tell them apart.
+pub fn config_error(src: Source, home: &Path, workspace: Option<&Path>) -> Option<String> {
+    let path = config_path(src, home, workspace);
+    let text = match fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => return Some(format!("{}: {e}", path.display())),
+    };
+    match serde_json::from_str::<Value>(&text) {
+        Ok(Value::Object(_)) => None,
+        Ok(_) => Some(format!("{}: not a JSON object", path.display())),
+        Err(e) => Some(format!("{}: {e}", path.display())),
+    }
+}

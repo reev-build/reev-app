@@ -8,8 +8,8 @@
 //! Statuses are cached process-wide: `mode: "status"` polls read the cache,
 //! `mode: "connect"` starts the attempts and waits a bounded time.
 
-use reev_agent_tools::mcp_client::{McpClient, StdioTransport};
-use reev_agent_tools::mcp_remote::{connect_remote_with, NoSecrets};
+use reev_agent_tools::mcp_client::{ConnectError, ConnectPhase, McpClient, McpErrKind, StdioTransport};
+use reev_agent_tools::mcp_remote::{connect_remote_with_phase, NoSecrets};
 use reev_extensions::mcp::{effective_user_servers, is_enabled, Record, Source};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -118,30 +118,72 @@ fn command_available(command: &str) -> bool {
 }
 
 /// Map a connect error to the reference failure-kind vocabulary.
-fn map_failure(e: &str) -> &'static str {
-    let l = e.to_lowercase();
-    if l.contains("timed out") || l.contains("timeout") {
-        "connection_timeout"
-    } else if l.contains("http 401") || l.contains("http 403") || l.contains("secret") {
-        "not_authenticated"
-    } else if l.contains("spawn") || l.contains("no such file") || l.contains("permission denied") {
-        "process_start_failed"
-    } else {
-        "connection_failed"
+/// The failure kind for a transport error. Everything except a socket failure arrives with a kind
+/// (HTTP status, JSON-RPC error, credential); a socket failure has only its text, so DNS / refused /
+/// timeout are read from the string ureq produced. Order matters: "timed out" also appears in
+/// messages that mention a refused connect, so it is tested first.
+fn kind_of_err(kind: &McpErrKind, message: &str) -> &'static str {
+    match kind {
+        McpErrKind::HttpStatus(401) | McpErrKind::HttpStatus(403) | McpErrKind::Auth => "not_authenticated",
+        McpErrKind::HttpStatus(404) => "server_not_found",
+        McpErrKind::HttpStatus(429) => "rate_limited",
+        McpErrKind::HttpStatus(503) => "server_unavailable",
+        McpErrKind::HttpStatus(c) if *c >= 500 => "server_internal_error",
+        McpErrKind::HttpStatus(_) => "connection_failed",
+        McpErrKind::Rpc => "protocol_error",
+        McpErrKind::Protocol => "protocol_negotiation_failed",
+        McpErrKind::Other => "connection_failed",
+        McpErrKind::Transport => {
+            let l = message.to_lowercase();
+            if l.contains("timed out") || l.contains("timeout") {
+                "connection_timeout"
+            } else if l.contains("dns")
+                || l.contains("failed to lookup")
+                || l.contains("name or service not known")
+                || l.contains("no address associated")
+                || l.contains("connection refused")
+                || l.contains("connection failed")
+                || l.contains("network is unreachable")
+            {
+                "network_unreachable"
+            } else {
+                "connection_failed"
+            }
+        }
     }
+}
+
+/// A handshake that reached the server but failed afterwards is a tool-list failure, not a
+/// connection failure: the l10n text for `tool_list_failed` says exactly that ("Connected ... but
+/// failed to retrieve its tool list"). An unsupported protocol version wins over the phase.
+fn kind_of_connect(e: &ConnectError) -> &'static str {
+    if e.kind == McpErrKind::Protocol {
+        return "protocol_negotiation_failed";
+    }
+    if e.phase == ConnectPhase::ToolList {
+        return "tool_list_failed";
+    }
+    kind_of_err(&e.kind, &e.message)
 }
 
 /// Blocking connect attempt; the tool count on success. Runs on a worker
 /// thread so the caller can bound the wait.
 fn connect_one(r: &Record) -> Result<usize, (&'static str, String)> {
     let cfg = &r.config;
-    let client = if let Some(cmd) = cfg.get("command").and_then(Value::as_str) {
+    let cmd = cfg.get("command").and_then(Value::as_str).map(str::trim).filter(|c| !c.is_empty());
+    let url = cfg.get("url").and_then(Value::as_str).filter(|u| u.starts_with("http://") || u.starts_with("https://"));
+    // Nothing to connect to is a config problem, not a failed connection: checked before any
+    // attempt so the reason names the config instead of blaming the network.
+    if cmd.is_none() && url.is_none() {
+        return Err(("config_invalid", "server has neither a command nor a valid http(s) url".to_string()));
+    }
+    let client = if let Some(cmd) = cmd {
         let args: Vec<String> = cfg.get("args").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
         let env: Vec<(String, String)> = cfg.get("env").and_then(Value::as_object).map(|o| o.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string()))).collect()).unwrap_or_default();
         let t = StdioTransport::spawn(cmd, &args, &env, None).map_err(|e| ("process_start_failed", e))?;
-        McpClient::connect(&r.name, Arc::new(t)).map_err(|e| (map_failure(&e), e))?
+        McpClient::connect_with_phase(&r.name, Arc::new(t), false).map_err(|e| (kind_of_connect(&e), e.message))?
     } else {
-        connect_remote_with(&r.name, cfg, &NoSecrets).map_err(|e| (map_failure(&e), e))?
+        connect_remote_with_phase(&r.name, cfg, &NoSecrets).map_err(|e| (kind_of_connect(&e), e.message))?
     };
     let c = Arc::new(client);
     Ok(c.as_tools().len())
@@ -207,6 +249,17 @@ impl McpStatus {
     }
 
     fn list(&self, params: &Value) -> Result<Value, PErr> {
+        // The saved config is only read when the caller passes no server list. A config file that
+        // exists but cannot be parsed reads as "you have no servers" everywhere else in the tree;
+        // here it is an error, so the screen can say the status could not be read instead of
+        // showing an empty list that looks like a deliberate choice.
+        if params.get("mcpServers").and_then(Value::as_array).is_none() {
+            for src in [Source::Zcode, Source::Agents] {
+                if let Some(e) = reev_extensions::mcp::config_error(src, &self.files_dir, None) {
+                    return Err(("fault.mcp.statusUnavailable".into(), format!("Unable to retrieve MCP status: {e}")));
+                }
+            }
+        }
         let mode = params.get("mode").and_then(Value::as_str).unwrap_or("connect");
         let records = self.servers(params);
         let mut out: HashMap<String, Snap> = HashMap::new();
@@ -339,8 +392,97 @@ mod tests {
         let s = &r["statuses"]["mcpt-http"];
         assert_eq!(s["status"], "failed");
         assert_eq!(s["transport"], "http");
-        assert!(s["failureKind"].as_str().is_some_and(|k| !k.is_empty()), "{s}");
+        assert_eq!(s["failureKind"], "network_unreachable", "{s}");
         assert!(s["error"].as_str().is_some_and(|e| !e.is_empty()), "{s}");
+    }
+
+    /// One request per connection, answering with the queued raw responses in order.
+    fn http_server(responses: Vec<String>) -> String {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for resp in responses {
+                let Ok((mut sock, _)) = l.accept() else { return };
+                let mut buf = [0u8; 8192];
+                let _ = sock.read(&mut buf);
+                let _ = sock.write_all(resp.as_bytes());
+            }
+        });
+        format!("http://{addr}/mcp")
+    }
+
+    fn http_json(status: u16, body: &str) -> String {
+        format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+    }
+
+    const INIT_OK: &str = r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"t","version":"1"}}}"#;
+
+    fn one(name: &str, url: &str) -> Value {
+        json!([{"name": name, "type": "http", "url": url}])
+    }
+
+    #[test]
+    fn http_status_maps_to_the_kind_the_server_returned() {
+        for (status, kind) in [(404u16, "server_not_found"), (429, "rate_limited"), (503, "server_unavailable"), (500, "server_internal_error"), (400, "connection_failed")] {
+            let url = http_server(vec![http_json(status, "nope")]);
+            let name = format!("mcpt-status-{status}");
+            let r = list(one(&name, &url), "connect");
+            let s = &r["statuses"][&name];
+            assert_eq!(s["failureKind"], kind, "status {status}: {s}");
+            assert!(s["error"].as_str().unwrap().contains(&format!("HTTP {status}")), "{s}");
+        }
+    }
+
+    #[test]
+    fn jsonrpc_error_is_protocol_error() {
+        let url = http_server(vec![http_json(200, r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"Method not found"}}"#)]);
+        let r = list(one("mcpt-rpc", &url), "connect");
+        assert_eq!(r["statuses"]["mcpt-rpc"]["failureKind"], "protocol_error", "{}", r["statuses"]["mcpt-rpc"]);
+    }
+
+    #[test]
+    fn unsupported_protocol_version_is_a_negotiation_failure() {
+        let url = http_server(vec![http_json(200, r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2023-01-01","capabilities":{},"serverInfo":{"name":"old","version":"1"}}}"#)]);
+        let r = list(one("mcpt-old", &url), "connect");
+        let s = &r["statuses"]["mcpt-old"];
+        assert_eq!(s["failureKind"], "protocol_negotiation_failed", "{s}");
+        assert!(s["error"].as_str().unwrap().contains("2023-01-01"), "{s}");
+    }
+
+    #[test]
+    fn a_failed_tool_list_after_a_good_handshake_is_tool_list_failed() {
+        let url = http_server(vec![
+            http_json(200, INIT_OK),
+            http_json(200, "{}"),
+            http_json(200, r#"{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"no tools"}}"#),
+        ]);
+        let r = list(one("mcpt-tools", &url), "connect");
+        let s = &r["statuses"]["mcpt-tools"];
+        assert_eq!(s["failureKind"], "tool_list_failed", "{s}");
+    }
+
+    #[test]
+    fn a_server_with_no_command_and_no_url_is_config_invalid() {
+        let r = list(json!([{"name": "mcpt-cfg", "type": "http"}]), "connect");
+        assert_eq!(r["statuses"]["mcpt-cfg"]["failureKind"], "config_invalid", "{}", r["statuses"]["mcpt-cfg"]);
+    }
+
+    #[test]
+    fn an_unreadable_saved_config_is_status_unavailable() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join(".zcode").join("cli");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.json"), "{not json").unwrap();
+        let ms = McpStatus::new(t.path());
+        let e = ms.handle("mcp/list", &json!({"mode": "status"})).expect("handled").unwrap_err();
+        assert_eq!(e.0, "fault.mcp.statusUnavailable");
+        assert!(e.1.contains("Unable to retrieve MCP status"), "{e:?}");
+        // A missing file is not an error: an empty list is the honest answer there.
+        let empty = tempfile::tempdir().unwrap();
+        let ms = McpStatus::new(empty.path());
+        let ok = ms.handle("mcp/list", &json!({"mode": "status"})).expect("handled").expect("ok");
+        assert_eq!(ok["statuses"], json!({}));
     }
 
     #[test]

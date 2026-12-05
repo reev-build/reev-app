@@ -11,11 +11,86 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
+
+/// Protocol revisions whose `initialize` / `tools/list` / `tools/call` surface this client speaks.
+/// A server that answers `initialize` with a version outside this set is not one we can talk to;
+/// a server that omits the field is treated as a legacy server and allowed through (see
+/// `connect_with_phase`), because failing a connection that works today is the worse error.
+pub const SUPPORTED_PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
+
+/// What a transport failure was. The message stays exactly the transport's own string (that is what
+/// the UI shows); the kind exists so a status surface can name the reason instead of sniffing text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum McpErrKind {
+    /// No answer at all: socket, DNS, TLS, timeout, a closed pipe.
+    Transport,
+    /// The server answered with an HTTP status we could not use.
+    HttpStatus(u16),
+    /// The server answered JSON-RPC with an `error` object.
+    Rpc,
+    /// The handshake was not one we can speak (an unsupported `protocolVersion`).
+    Protocol,
+    /// A credential the server needs is missing or was rejected before the request left.
+    Auth,
+    /// Anything else.
+    Other,
+}
+
+#[derive(Debug, Clone)]
+pub struct McpErr {
+    pub kind: McpErrKind,
+    pub message: String,
+}
+
+impl McpErr {
+    pub fn new(kind: McpErrKind, message: impl Into<String>) -> Self {
+        Self { kind, message: message.into() }
+    }
+    pub fn transport(message: impl Into<String>) -> Self { Self::new(McpErrKind::Transport, message) }
+    pub fn rpc(message: impl Into<String>) -> Self { Self::new(McpErrKind::Rpc, message) }
+    pub fn protocol(message: impl Into<String>) -> Self { Self::new(McpErrKind::Protocol, message) }
+    pub fn auth(message: impl Into<String>) -> Self { Self::new(McpErrKind::Auth, message) }
+}
+
+impl std::fmt::Display for McpErr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(&self.message) }
+}
+impl From<String> for McpErr {
+    fn from(m: String) -> Self { Self::new(McpErrKind::Other, m) }
+}
+impl From<&str> for McpErr {
+    fn from(m: &str) -> Self { Self::new(McpErrKind::Other, m) }
+}
+/// Callers that only ever wanted the text keep taking `String`; the kind is dropped there on purpose.
+impl From<McpErr> for String {
+    fn from(e: McpErr) -> String { e.message }
+}
+
+/// Which step of the handshake failed, so a status surface can say "connected but no tool list"
+/// instead of blaming the connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnectPhase { Initialize, Initialized, ToolList }
+
+#[derive(Debug, Clone)]
+pub struct ConnectError {
+    pub phase: ConnectPhase,
+    pub kind: McpErrKind,
+    pub message: String,
+}
+impl ConnectError {
+    fn at(phase: ConnectPhase, e: McpErr) -> Self { Self { phase, kind: e.kind, message: e.message } }
+}
+impl std::fmt::Display for ConnectError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(&self.message) }
+}
+impl From<ConnectError> for String {
+    fn from(e: ConnectError) -> String { e.message }
+}
 pub const DEFAULT_CALL_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub trait McpTransport: Send + Sync {
-    fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, String>;
-    fn notify(&self, method: &str, params: Value) -> Result<(), String>;
+    fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, McpErr>;
+    fn notify(&self, method: &str, params: Value) -> Result<(), McpErr>;
     fn close(&self);
     /// Inbound server->client notifications (`ui/*` and friends). Default: unsupported.
     fn set_notification_handler(&self, _h: Option<NotificationHandler>) {}
@@ -28,7 +103,7 @@ pub type ServerRequestHandler = Arc<dyn Fn(&str, &Value) -> Result<Value, (i64, 
 /// engine can surface `ui/*` messages on the hub EventSink. Default: dropped.
 pub type NotificationHandler = Arc<dyn Fn(&str, &Value) + Send + Sync>;
 
-type Pending = Arc<Mutex<HashMap<u64, Sender<Result<Value, String>>>>>;
+type Pending = Arc<Mutex<HashMap<u64, Sender<Result<Value, McpErr>>>>>;
 
 pub struct StdioTransport {
     child: Mutex<Child>,
@@ -106,7 +181,7 @@ impl StdioTransport {
                     if v.get("method").is_none() {
                         if let Some(tx) = crate::lock_recover(&p2).remove(&id) {
                             let r = match v.get("error") {
-                                Some(e) => Err(e.get("message").and_then(Value::as_str).unwrap_or("MCP error").to_string()),
+                                Some(e) => Err(McpErr::rpc(e.get("message").and_then(Value::as_str).unwrap_or("MCP error"))),
                                 None => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
                             };
                             let _ = tx.send(r);
@@ -116,7 +191,7 @@ impl StdioTransport {
             }
             // EOF: fail everything still waiting
             for (_, tx) in crate::lock_recover(&p2).drain() {
-                let _ = tx.send(Err("MCP server closed the connection".into()));
+                let _ = tx.send(Err(McpErr::transport("MCP server closed the connection")));
             }
         });
         Ok(Self { child: Mutex::new(child), stdin, pending, next: Mutex::new(0), notify_handler: notify_t })
@@ -131,7 +206,7 @@ impl StdioTransport {
 }
 
 impl McpTransport for StdioTransport {
-    fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
+    fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, McpErr> {
         let id = {
             let mut n = crate::lock_recover(&self.next);
             *n += 1;
@@ -141,18 +216,18 @@ impl McpTransport for StdioTransport {
         crate::lock_recover(&self.pending).insert(id, tx);
         if let Err(e) = self.send(&json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})) {
             crate::lock_recover(&self.pending).remove(&id);
-            return Err(e);
+            return Err(McpErr::transport(e));
         }
         match rx.recv_timeout(timeout) {
             Ok(r) => r,
             Err(_) => {
                 crate::lock_recover(&self.pending).remove(&id);
-                Err(format!("MCP request `{method}` timed out after {}s", timeout.as_secs()))
+                Err(McpErr::transport(format!("MCP request `{method}` timed out after {}s", timeout.as_secs())))
             }
         }
     }
-    fn notify(&self, method: &str, params: Value) -> Result<(), String> {
-        self.send(&json!({"jsonrpc":"2.0","method":method,"params":params}))
+    fn notify(&self, method: &str, params: Value) -> Result<(), McpErr> {
+        self.send(&json!({"jsonrpc":"2.0","method":method,"params":params})).map_err(McpErr::transport)
     }
     fn set_notification_handler(&self, h: Option<NotificationHandler>) {
         *crate::lock_recover(&self.notify_handler) = h;
@@ -252,14 +327,36 @@ impl McpClient {
     /// `sampling`: advertise the `sampling` client capability (the transport must have a handler that answers
     /// `sampling/createMessage`, see `mcp_sampling::SamplingGate`).
     pub fn connect_with(server: &str, transport: Arc<dyn McpTransport>, sampling: bool) -> Result<Self, String> {
+        Self::connect_with_phase(server, transport, sampling).map_err(String::from)
+    }
+
+    /// The handshake with the failing step named (`ConnectPhase`) and the failure kind kept, so a
+    /// status surface can distinguish "could not reach the server" from "reached it, no tool list"
+    /// from "its protocol version is not one we speak".
+    pub fn connect_with_phase(server: &str, transport: Arc<dyn McpTransport>, sampling: bool) -> Result<Self, ConnectError> {
         let t = Duration::from_secs(30);
         let caps = if sampling { json!({"sampling": {}}) } else { json!({}) };
-        let init = transport.request(
-            "initialize",
-            json!({"protocolVersion":PROTOCOL_VERSION,"capabilities":caps,"clientInfo":{"name":"reev","version":"0.1.0"}}),
-            t,
-        )?;
-        transport.notify("notifications/initialized", json!({}))?;
+        let init = transport
+            .request(
+                "initialize",
+                json!({"protocolVersion":PROTOCOL_VERSION,"capabilities":caps,"clientInfo":{"name":"reev","version":"0.1.0"}}),
+                t,
+            )
+            .map_err(|e| ConnectError::at(ConnectPhase::Initialize, e))?;
+        // A named version we cannot speak is a real incompatibility; an absent one is a lenient
+        // server that works today, so it is allowed through rather than turned into a failure.
+        if let Some(v) = init.get("protocolVersion").and_then(Value::as_str) {
+            if !SUPPORTED_PROTOCOL_VERSIONS.contains(&v) {
+                return Err(ConnectError {
+                    phase: ConnectPhase::Initialize,
+                    kind: McpErrKind::Protocol,
+                    message: format!("server speaks MCP protocol {v}; this client speaks {}", SUPPORTED_PROTOCOL_VERSIONS.join(", ")),
+                });
+            }
+        }
+        transport
+            .notify("notifications/initialized", json!({}))
+            .map_err(|e| ConnectError::at(ConnectPhase::Initialized, e))?;
         let mut tools = vec![];
         let mut cursor: Option<String> = None;
         for _ in 0..50 {
@@ -267,7 +364,7 @@ impl McpClient {
                 Some(c) => json!({"cursor":c}),
                 None => json!({}),
             };
-            let r = transport.request("tools/list", params, t)?;
+            let r = transport.request("tools/list", params, t).map_err(|e| ConnectError::at(ConnectPhase::ToolList, e))?;
             for t in r.get("tools").and_then(Value::as_array).cloned().unwrap_or_default() {
                 let Some(name) = t.get("name").and_then(Value::as_str) else { continue };
                 tools.push(McpToolInfo {
@@ -347,9 +444,9 @@ impl McpClient {
         }
         let params = message.get("params").cloned().unwrap_or(Value::Null);
         if message.get("id").is_some() {
-            self.transport.request(method, params, timeout)
+            self.transport.request(method, params, timeout).map_err(String::from)
         } else {
-            self.transport.notify(method, params).map(|_| Value::Null)
+            self.transport.notify(method, params).map(|_| Value::Null).map_err(String::from)
         }
     }
 
@@ -659,10 +756,10 @@ done
 
     struct Canned(Value);
     impl McpTransport for Canned {
-        fn request(&self, m: &str, _: Value, _: Duration) -> Result<Value, String> {
+        fn request(&self, m: &str, _: Value, _: Duration) -> Result<Value, McpErr> {
             Ok(if m == "tools/call" { self.0.clone() } else { json!({}) })
         }
-        fn notify(&self, _: &str, _: Value) -> Result<(), String> { Ok(()) }
+        fn notify(&self, _: &str, _: Value) -> Result<(), McpErr> { Ok(()) }
         fn close(&self) {}
     }
     fn client(result: Value, meta: Option<Value>) -> McpClient {

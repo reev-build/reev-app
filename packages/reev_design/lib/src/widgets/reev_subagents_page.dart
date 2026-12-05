@@ -891,42 +891,67 @@ class ReevSubagentsPage extends StatelessWidget {
         retryLabel: labels.retryLabel,
         onRetry: onRetry,
       ),
-      content: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final r in runs) ...[
-            ReevSubagentRunCard(
-              run: r,
-              thresholdPct: policy.thresholdPct,
-              labels: labels,
-              onStop: onStop == null ? null : (id) => _stop(context, r),
-              onHandoff: onHandoff,
-              onOpen: onOpen == null || r.sessionId.isEmpty
-                  ? null
-                  : () => onOpen!(r.sessionId),
-            ),
-            const SizedBox(height: ReevSpacing.s2),
-          ],
-        ],
-      ),
+      // The runs are rendered as a sliver below, not through this view: a
+      // Column of cards inside a plain ListView built every run card on every
+      // build, and this page is meant to carry many parallel sub-agents.
+      content: const SizedBox.shrink(),
     );
+    Widget runCard(ReevSubagentRun r) => ReevSubagentRunCard(
+          run: r,
+          thresholdPct: policy.thresholdPct,
+          labels: labels,
+          onStop: onStop == null ? null : (id) => _stop(context, r),
+          onHandoff: onHandoff,
+          onOpen: onOpen == null || r.sessionId.isEmpty
+              ? null
+              : () => onOpen!(r.sessionId),
+        );
     return ColoredBox(
       color: colors.background,
-      child: ListView(
-        padding: const EdgeInsetsDirectional.all(ReevSpacing.s4),
-        children: [
-          if (offline) ...[
-            ReevOfflineBanner(label: labels.offlineLabel),
-            const SizedBox(height: ReevSpacing.s4),
-          ],
-          header(labels.activeTitle),
-          list,
-          const SizedBox(height: ReevSpacing.s5),
-          header(labels.settingsTitle),
-          ReevSubagentPolicyEditor(
-            policy: policy,
-            labels: labels,
-            onChanged: onPolicyChanged,
+      child: CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsetsDirectional.all(ReevSpacing.s4),
+            sliver: SliverMainAxisGroup(
+              slivers: [
+                if (offline)
+                  SliverToBoxAdapter(
+                    child: Column(
+                      children: [
+                        ReevOfflineBanner(label: labels.offlineLabel),
+                        const SizedBox(height: ReevSpacing.s4),
+                      ],
+                    ),
+                  ),
+                SliverToBoxAdapter(child: header(labels.activeTitle)),
+                if (state == ReevViewState.content)
+                  SliverList.builder(
+                    itemCount: runs.length,
+                    itemBuilder: (context, i) => Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                        bottom: ReevSpacing.s2,
+                      ),
+                      child: runCard(runs[i]),
+                    ),
+                  )
+                else
+                  SliverToBoxAdapter(child: list),
+                SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: ReevSpacing.s5),
+                      header(labels.settingsTitle),
+                      ReevSubagentPolicyEditor(
+                        policy: policy,
+                        labels: labels,
+                        onChanged: onPolicyChanged,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),

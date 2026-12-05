@@ -130,6 +130,75 @@ jobs:
         # to apply to crates that do not have it.
         working-directory: backend
         run: cargo test --no-fail-fast -p reev-agent-tools --lib --features quickjs
+      - name: reev cli subcommands run
+        # Every CLI subcommand is EXECUTED here, not just compiled. The lanes that
+        # write them have no cargo, so this step is the first time a subcommand ever
+        # runs - the tests they ship construct their own fixtures and prove the wiring,
+        # not the output.
+        #
+        # To add one: put a line in COMMANDS below. It is printed, its exit code is
+        # asserted, and when it is the JSON variant the shape is asserted too. A new
+        # step is not needed, which is why this is a loop rather than a list of steps.
+        working-directory: backend
+        run: |
+          set -uo pipefail
+
+          COMMANDS=(
+            "skills list"
+            "skills list --all"
+            "skills list --json"
+          )
+
+          fail=0
+          for cmd in "${COMMANDS[@]}"; do
+            read -r -a argv <<<"$cmd"
+            echo "::group::reev ${cmd}"
+            out=$(cargo run --quiet -p reev-cli -- "${argv[@]}")
+            rc=$?
+            printf '%s\n' "$out"
+            echo "exit: $rc"
+            echo "::endgroup::"
+            if [ "$rc" -ne 0 ]; then
+              echo "::error::reev ${cmd} exited ${rc}"
+              fail=1
+              continue
+            fi
+            case "$cmd" in
+              *--json)
+                # A JSON variant must parse and carry something: an empty object or a
+                # bare [] is the shape a broken resolver returns, and it would pass a
+                # "did it run" check while telling the caller nothing.
+                # The reference 0.17.0 capture is the target: four top-level keys, and
+                # per row the seven that are always there, with pluginName/qualifiedName
+                # and whenToUse permitted but not required. That is measured from the
+                # capture, not guessed: its plugin skills carry the two plugin fields and
+                # its bundled skills (autostart, dynamic-workflows) carry whenToUse
+                # instead. We seed no plugins, so our rows look like the bundled ones.
+                # Count and paths are not asserted - 46 there against ours, and its
+                # paths are under ~/.zcode/cli/plugins/cache while ours are not.
+                if ! printf '%s' "$out" | jq -e '
+                      type == "object"
+                      and ((keys | sort) == ["cwd", "diagnostics", "skills", "totalDiscovered"])
+                      and (.skills | type == "array")
+                      # totalDiscovered counts discovered ROWS, not distinct names: the
+                      # reference prints every row, including both of a same-name pair,
+                      # so the two agree by construction. If they ever diverge, something
+                      # has started collapsing rows again.
+                      and (.totalDiscovered == (.skills | length))
+                      and (all(.skills[]; (
+                           (["description", "directory", "name", "path", "rootPath",
+                             "scope", "source"] - (keys)) | length == 0)
+                           and ((keys - ["description", "directory", "name", "path",
+                                 "pluginName", "qualifiedName", "rootPath", "scope",
+                                 "source", "whenToUse"]) | length == 0)))
+                    ' >/dev/null; then
+                  echo "::error::reev ${cmd} did not print the reference document shape"
+                  fail=1
+                fi
+                ;;
+            esac
+          done
+          exit "$fail"
   android-aarch64:
     needs: changes
     if: needs.changes.outputs.android == 'true'

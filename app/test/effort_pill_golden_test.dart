@@ -58,7 +58,11 @@ void main() {
   testWidgets('effort pill shows the level word, not the level id', (t) async {
     goldenFileComparator = _TolerantGolden(
         Uri.parse('${Directory.current.path}/test/effort_pill_golden_test.dart'));
-    t.view.physicalSize = const Size(1080, 2400);
+    // A wide phone: the row has room for both the model name and the effort
+    // word, which is what this image is here to pin. The narrow row (effort
+    // word dropped, name kept) is covered by toolbar_fit_test.dart, where the
+    // assertion is the ladder's order rather than pixels.
+    t.view.physicalSize = const Size(1500, 2400);
     t.view.devicePixelRatio = 3;
     addTearDown(t.view.reset);
 

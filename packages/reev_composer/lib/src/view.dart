@@ -1082,7 +1082,7 @@ class _State extends ConsumerState<ReevComposerView> {
         ),
       if (sel != null)
         Builder(
-          builder: (_) {
+          builder: (pillCtx) {
             final m = catalog
                 .modelsOf(sel.providerId)
                 .firstWhere((m) => m.id == sel.modelId);
@@ -1095,8 +1095,12 @@ class _State extends ConsumerState<ReevComposerView> {
             // One word table for both surfaces: the pill and the picker's row
             // name a level the same way (reference thoughtLevelLabels.ts).
             final levelL10n = Localizations.of<ReevL10n>(context, ReevL10n);
+            // The row decides whether there is room for the word; the pill
+            // draws the word or its glyph from that, never from its own width.
+            final compact = _EffortCompact.of(pillCtx);
             return ComposerPillMenu<int?>(
               semanticLabel: l.thought,
+              compact: compact,
               selected: sel.thoughtIndex,
               // No level chosen yet: the pill says so instead of pretending the
               // first level is picked (reference currentValue "").
@@ -1181,30 +1185,71 @@ class _State extends ConsumerState<ReevComposerView> {
               child: Align(
                 alignment: AlignmentDirectional.centerEnd,
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  for (var i = 0; i < items.length; i++)
-                    if (items[i] is! SizedBox)
-                      // Flexible: on a narrow phone (320-360dp, large text) the
-                      // chips share what the toolbar has left and ellipsize,
-                      // instead of overflowing past the send button.
-                      // The context ring (items[0]) keeps its size; only the
-                      // model / thought pills give way.
-                      if (i == 0)
-                        ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 220),
-                            child: items[i])
-                      else if (i == 1)
-                        // The model name is the chip that ellipsizes.
-                        Flexible(
-                          child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 220),
-                              child: items[i]),
-                        )
-                      else
-                        // The thought chip keeps its natural width (user
-                        // ruling): a chosen level, or "Choose level", is never
-                        // cut off while the model name has room to shorten.
-                        // Capped so a very long level name cannot push the row
-                        // past the send button.
+                  // The context ring and mic (items[0]) keep their size.
+                  if (items.isNotEmpty && items[0] is! SizedBox)
+                    ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 220),
+                        child: items[0]),
+                  if (sel != null)
+                    // The reference's collapse ladder (useComposerToolbarFit.ts):
+                    // on a narrow phone the effort control gives up its word
+                    // first, and the model name - the one thing that says which
+                    // model the user is on - is cut only when even that does
+                    // not fit. Measured against the room the row has left on
+                    // every layout pass, so the word comes back when the row
+                    // widens; the reference re-measures after each collapse for
+                    // the same reason.
+                    Flexible(
+                      child: LayoutBuilder(builder: (context, c) {
+                        final st = widget.cardStyle;
+                        final em = catalog
+                            .modelsOf(sel.providerId)
+                            .firstWhere((x) => x.id == sel.modelId);
+                        final idx = sel.thoughtIndex;
+                        final levelText = idx == null
+                            ? l.chooseLevel
+                            : thoughtLevelWord(
+                                Localizations.of<ReevL10n>(context, ReevL10n),
+                                idx < em.thoughtValues.length
+                                    ? em.thoughtValues[idx]
+                                    : em.thoughtLevels[idx],
+                                em.thoughtLevels[idx]);
+                        final labelStyle = Theme.of(context)
+                            .textTheme
+                            .bodyMedium
+                            ?.copyWith(fontSize: st?.toolbarFontSize);
+                        final chevron = st?.toolbarFontSize == null ? 18.0 : 16.0;
+                        final fits = pillTriggerWidth(context, em.label,
+                                    chevronSize: chevron, labelStyle: labelStyle) +
+                                pillTriggerWidth(context, levelText,
+                                    chevronSize: chevron, labelStyle: labelStyle) +
+                                ReevSpacing.s2 <=
+                            c.maxWidth;
+                        return _EffortCompact(
+                          value: !fits,
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            // Last resort: a name longer than the whole row
+                            // ellipsizes rather than pushing the send button
+                            // off the card.
+                            Flexible(
+                              child: ConstrainedBox(
+                                  constraints: const BoxConstraints(maxWidth: 220),
+                                  child: items[1]),
+                            ),
+                            if (items.length > 2 && items[2] is! SizedBox)
+                              ConstrainedBox(
+                                  constraints: const BoxConstraints(maxWidth: 220),
+                                  child: items[2]),
+                          ]),
+                        );
+                      }),
+                    )
+                  else
+                    // No model selected yet: whatever else the row holds
+                    // (a "Manage models" entry on a fresh install) keeps its
+                    // own width.
+                    for (var i = 1; i < items.length; i++)
+                      if (items[i] is! SizedBox)
                         ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 220),
                             child: items[i]),
@@ -1214,22 +1259,57 @@ class _State extends ConsumerState<ReevComposerView> {
           ],
         )
       else
-      Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (widget.accessControl != null) widget.accessControl!,
-          items[0],
-          for (var i = 1; i < items.length; i++)
-            if (items[i] is! SizedBox)
-              // Model name ellipsizes (flex 3); the thought chip keeps its
-              // natural width so its label is never cut off (user ruling).
-              i == 1
-                  ? Flexible(flex: 3, child: items[i])
-                  : ConstrainedBox(
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (widget.accessControl != null) widget.accessControl!,
+            items[0],
+            if (sel != null)
+              // The reference's collapse ladder (useComposerToolbarFit.ts):
+              // the effort control gives up its word first and only then may a
+              // model name be cut, because the name is what tells the user
+              // which model they are on. The pair is measured against the room
+              // the row has left on every layout pass, so it takes its word
+              // back as soon as the row widens - the reference re-measures
+              // after each collapse for the same reason.
+              Flexible(
+                child: LayoutBuilder(builder: (context, c) {
+                  final em = catalog
+                      .modelsOf(sel.providerId)
+                      .firstWhere((x) => x.id == sel.modelId);
+                  final idx = sel.thoughtIndex;
+                  final levelText = idx == null
+                      ? l.chooseLevel
+                      : thoughtLevelWord(
+                          Localizations.of<ReevL10n>(context, ReevL10n),
+                          idx < em.thoughtValues.length
+                              ? em.thoughtValues[idx]
+                              : em.thoughtLevels[idx],
+                          em.thoughtLevels[idx]);
+                  final fits = pillTriggerWidth(context, em.label) +
+                          pillTriggerWidth(context, levelText) +
+                          ReevSpacing.s2 <=
+                      c.maxWidth;
+                  return _EffortCompact(
+                    value: !fits,
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      // Last resort, after the effort word is gone: a name
+                      // longer than the whole row ellipsizes rather than
+                      // pushing the send button off the card.
+                      Flexible(child: items[1]),
+                      if (items.length > 2 && items[2] is! SizedBox) items[2],
+                    ]),
+                  );
+                }),
+              )
+            else
+              for (var i = 1; i < items.length; i++)
+                if (items[i] is! SizedBox)
+                  ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 220),
                       child: items[i]),
-        ],
-      ),
+          ],
+        ),
     ];
 
     // Attachments live OUTSIDE/above the composer card in one horizontal
@@ -1476,4 +1556,21 @@ class _Held extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Whether the row has room for the effort control's word. The row measures
+/// and sets it; the pill reads it. Kept out of the pill so the decision lives
+/// in one place (the row) instead of each control guessing at its own width.
+class _EffortCompact extends InheritedWidget {
+  const _EffortCompact({required this.value, required super.child});
+
+  final bool value;
+
+  static bool of(BuildContext context) => context
+          .dependOnInheritedWidgetOfExactType<_EffortCompact>()
+          ?.value ??
+      false;
+
+  @override
+  bool updateShouldNotify(_EffortCompact old) => old.value != value;
 }

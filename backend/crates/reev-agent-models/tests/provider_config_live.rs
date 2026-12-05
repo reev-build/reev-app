@@ -201,6 +201,38 @@ fn account_provider_model_levels_are_saved_and_read_by_the_engine() {
     assert!(format!("{err}").contains("not found"), "got {err}");
 }
 
+/// d269: the settings view carries the account's own catalog entry for each model, in its own section. A model
+/// the user never edited still shows the account's name and window instead of the id and the bundled rule's
+/// numbers; a value he typed wins, and discovery stays under its own key so the two are still told apart.
+#[test]
+fn the_settings_view_carries_the_account_discovery_section() {
+    let file = tmp_doc("discovery-view");
+    let svc = ProviderConfigService::new(file.clone());
+    let pid = "account:chatgpt-plan";
+    svc.set_account_models(Arc::new(|| {
+        vec![json!({"providerId": "account:chatgpt-plan", "providerName": "ChatGPT plan", "models": [
+            {"modelId": "gpt-5-codex", "enabled": true, "manual": false, "config": null,
+             "discovery": {"displayName": "GPT-5-Codex", "contextWindow": 272000, "defaultReasoningLevel": "medium"}},
+            {"modelId": "gpt-5.1", "enabled": true, "manual": false, "config": null,
+             "discovery": {"displayName": "GPT-5.1", "contextWindow": 272000, "defaultReasoningLevel": "low"}}
+        ]})]
+    }));
+    // The model editor's save, exactly as the settings page calls it.
+    svc.set_personal_model_config(pid, "gpt-5.1", &json!({"displayName": "My fast model"})).unwrap();
+
+    let v = svc.get_view().unwrap();
+    let p = v["providers"].as_array().unwrap().iter().find(|p| p["providerId"] == json!(pid)).expect("account provider in the view");
+    let models = p["models"].as_array().unwrap();
+    let untouched = models.iter().find(|m| m["modelId"] == json!("gpt-5-codex")).expect("model with no personal entry at all");
+    assert_eq!(untouched["config"]["discovery"]["displayName"], json!("GPT-5-Codex"), "a model with no personal entry still carries the account's section");
+    assert_eq!(untouched["config"]["discovery"]["contextWindow"], json!(272000));
+    assert_eq!(untouched["config"]["properties"]["displayName"], json!("GPT-5-Codex"), "and the view shows the account's name, not the id");
+    assert_eq!(untouched["manual"], json!(false), "nothing personal was stored for it");
+    let edited = models.iter().find(|m| m["modelId"] == json!("gpt-5.1")).unwrap();
+    assert_eq!(edited["config"]["properties"]["displayName"], json!("My fast model"), "his own name wins over the account's");
+    assert_eq!(edited["config"]["discovery"]["displayName"], json!("GPT-5.1"), "discovery stays under its own key, so the two are distinguishable");
+}
+
 /// d236: a personal overlay for an account provider must merge over the built-in rule, not replace it.
 /// Reference resolver.ts overlays the personal layer on `effectiveBuiltinProviders`, so an overlay that
 /// only carries a model list keeps the built-in endpoint, access and model list (and its group).

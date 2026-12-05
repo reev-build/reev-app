@@ -14,9 +14,26 @@ pub fn account_provider_view_entries(dir: &ProviderDirectory) -> Vec<Value> {
         .iter()
         .filter(|p| is_account_rule(p) && p["config"]["access"]["entitled"] != json!(false))
         .map(|p| {
+            // What the account's own catalog says about each model, in its `discovery` section (see
+            // `set_account_model_rules`). The settings view passes it through so a model the user never edited
+            // shows the account's name instead of the id.
+            let rules = dir.rules();
+            let api = p["config"]["api"]["type"].as_str().and_then(crate::types::ApiType::parse);
+            let base = p["config"]["api"]["baseUrl"].as_str().unwrap_or("");
             let models: Vec<Value> = p["config"]["builtinModelIds"]
                 .as_array()
-                .map(|ms| ms.iter().filter_map(|m| m.as_str()).map(|m| json!({"modelId": m, "enabled": true, "manual": false, "config": Value::Null})).collect())
+                .map(|ms| {
+                    ms.iter()
+                        .filter_map(|m| m.as_str())
+                        .map(|m| {
+                            let discovery = api
+                                .and_then(|a| rules.resolve(m, a, base).ok())
+                                .and_then(|r| r.config.get("discovery").cloned())
+                                .unwrap_or(Value::Null);
+                            json!({"modelId": m, "enabled": true, "manual": false, "config": Value::Null, "discovery": discovery})
+                        })
+                        .collect()
+                })
                 .unwrap_or_default();
             json!({"providerId": p["providerId"], "providerName": p["providerName"], "models": models})
         })

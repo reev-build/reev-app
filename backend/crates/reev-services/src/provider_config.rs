@@ -352,7 +352,8 @@ impl ProviderConfigService {
                     .map(|m| {
                         let mid = m["modelId"].as_str().unwrap_or("");
                         let rule = d.manual_model_rules.iter().chain(d.provider_model_rules.iter()).find(|r| r["providerId"] == pid && r["modelId"] == mid);
-                        json!({"modelId": mid, "enabled": m["enabled"] != json!(false), "manual": rule.is_some(), "config": nested_model_config(rule.map(|r| &r["config"]))})
+                        let config = merge_account_discovery(nested_model_config(rule.map(|r| &r["config"])), &m["discovery"]);
+                        json!({"modelId": mid, "enabled": m["enabled"] != json!(false), "manual": rule.is_some(), "config": config})
                     })
                     .collect();
                 Some(json!({
@@ -910,6 +911,37 @@ fn view(d: &Doc) -> Value {
 /// stored rule config is flat (the engine resolves flat keys), the settings UI reads nested
 /// properties/optionSpecs. Map at view time, never at rest. Unknown stored keys pass through at
 /// the config root so nothing is hidden.
+/// Fold the account's own catalog entry into a model's settings config. Discovery keeps its own section, so a
+/// value he typed is never mistaken for one the account reported; his fields win where they exist, and a model he
+/// never edited still shows the account's name and window instead of the id and the bundled rule's defaults.
+fn merge_account_discovery(mut cfg: Value, discovery: &Value) -> Value {
+    let Some(d) = discovery.as_object() else { return cfg };
+    if d.is_empty() {
+        return cfg;
+    }
+    let Some(o) = cfg.as_object_mut() else { return cfg };
+    {
+        let props = o.entry("properties").or_insert_with(|| json!({})).as_object_mut().unwrap();
+        for k in ["displayName", "contextWindow"] {
+            let missing = props.get(k).is_none_or(Value::is_null);
+            if missing {
+                if let Some(v) = d.get(k) {
+                    props.insert(k.into(), v.clone());
+                }
+            }
+        }
+        if let Some(lv) = d.get("reasoningLevels").filter(|v| v.as_array().is_some_and(|a| !a.is_empty())) {
+            let specs = o.entry("optionSpecs").or_insert_with(|| json!({})).as_object_mut().unwrap();
+            let rl = specs.entry("reasoningLevel").or_insert_with(|| json!({})).as_object_mut().unwrap();
+            if rl.get("values").is_none_or(Value::is_null) {
+                rl.insert("values".into(), lv.clone());
+            }
+        }
+    }
+    o.insert("discovery".into(), Value::Object(d.clone()));
+    cfg
+}
+
 fn nested_model_config(cfg: Option<&Value>) -> Value {
     let mut out = Map::new();
     let mut properties = Map::new();

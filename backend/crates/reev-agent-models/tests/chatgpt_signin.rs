@@ -325,6 +325,29 @@ fn account_view_entries_list_only_entitled_plan_models() {
     assert_eq!(ids, ["gpt-5-codex", "gpt-5"], "the stub catalog's ids, in its order");
 }
 
+/// d269: the settings view row for a model carries that model's `discovery` section, so the page can show the
+/// account's own name and window without asking discovery again. A catalog entry that reports nothing but an id
+/// publishes no section at all, and the row says so with a null.
+#[test]
+fn account_view_entries_carry_the_model_discovery_section() {
+    let cat: CatalogFn = Arc::new(|_, _| {
+        Ok(vec![
+            json!({"id": "gpt-5-codex", "displayName": "GPT-5-Codex", "contextWindow": 272000, "defaultReasoningLevel": "medium"}),
+            json!({"id": "gpt-5"}),
+        ])
+    });
+    let r = rig_with(Target::CodexPlan, cat);
+    r.auth.save(PROVIDER_KEY, &tok("chatgpt", &["openid"], 3600)).unwrap();
+    r.rt.refresh("t");
+    let v = reev_agent_models::runtime::account_provider_view_entries(&r.dir);
+    let models = v[0]["models"].as_array().unwrap();
+    let full = models.iter().find(|m| m["modelId"] == json!("gpt-5-codex")).unwrap();
+    assert_eq!(full["discovery"], json!({"displayName": "GPT-5-Codex", "contextWindow": 272000, "defaultReasoningLevel": "medium"}));
+    assert_eq!(full["config"], json!(null), "the row still carries no personal config of its own");
+    let bare = models.iter().find(|m| m["modelId"] == json!("gpt-5")).unwrap();
+    assert_eq!(bare["discovery"], json!(null), "an id-only entry has nothing to show");
+}
+
 #[test]
 fn a_catalog_with_other_ids_is_published_as_is() {
     let cat: CatalogFn = Arc::new(|_, key| { assert_eq!(key, PROVIDER_KEY); Ok(vec![json!({"id": "acct-model-b"}), json!({"id": "acct-model-a"})]) });

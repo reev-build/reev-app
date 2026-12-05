@@ -300,19 +300,17 @@ impl HubRuntime {
     /// publisher creates one per session that ever spilled (rows past the 2000-row resident window)
     /// and nothing removed it when the session was deleted, so the leak grew with how much the user
     /// used a session. Runs at start, before the hub and any turn exist, so nothing can be writing.
-    /// A directory is kept when its name matches a session the store still lists, compared in the same
-    /// sanitized form the publisher names directories with, so an id collision keeps rows, never drops
-    /// them. Returns (kept, removed).
+    /// A directory is kept when its name is the one `reev_protocol::publisher::spill_dir_name` gives a
+    /// session the store still lists. Directories named under the previous scheme (sanitized id only)
+    /// therefore match nothing and are reclaimed here, which is why a naming change needs no migration.
+    /// Returns (kept, removed).
     fn prune_orphan_spills(data_dir: &std::path::Path) -> (usize, usize) {
-        let sanitize = |s: &str| -> String {
-            s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect()
-        };
         let root = data_dir.join("rows-spill");
         let Ok(rd) = fs::read_dir(&root) else { return (0, 0) };
         let mut live: Vec<String> = Vec::new();
         if let Ok(srd) = fs::read_dir(data_dir.join("agent").join("sessions")) {
             for e in srd.flatten() {
-                live.push(sanitize(&e.file_name().to_string_lossy()));
+                live.push(reev_protocol::publisher::spill_dir_name(&e.file_name().to_string_lossy()));
             }
         }
         let (mut kept, mut removed) = (0usize, 0usize);
@@ -1204,15 +1202,20 @@ mod spill_prune_tests {
         let live = files.join("agent").join("sessions").join("sess_live");
         fs::create_dir_all(&live).unwrap();
         let root = files.join("rows-spill");
-        fs::create_dir_all(root.join("sess_live")).unwrap();
-        fs::write(root.join("sess_live").join("rows-spill.jsonl"), "{\"rowId\":1}\n").unwrap();
-        fs::create_dir_all(root.join("sess_deleted")).unwrap();
-        fs::write(root.join("sess_deleted").join("rows-spill.jsonl"), "{\"rowId\":2}\n").unwrap();
+        let live_dir = root.join(reev_protocol::publisher::spill_dir_name("sess_live"));
+        fs::create_dir_all(&live_dir).unwrap();
+        fs::write(live_dir.join("rows-spill.jsonl"), "{\"rowId\":1}\n").unwrap();
+        let dead_dir = root.join(reev_protocol::publisher::spill_dir_name("sess_deleted"));
+        fs::create_dir_all(&dead_dir).unwrap();
+        fs::write(dead_dir.join("rows-spill.jsonl"), "{\"rowId\":2}\n").unwrap();
+        // a directory named under the old scheme (sanitized id, no hash) is reclaimed too
+        fs::create_dir_all(root.join("sess_old_scheme")).unwrap();
         fs::write(root.join("notes.txt"), "not ours").unwrap();
         let (kept, removed) = crate::HubRuntime::prune_orphan_spills(&files);
-        assert_eq!((kept, removed), (1, 1));
-        assert!(root.join("sess_live").join("rows-spill.jsonl").is_file(), "a live session keeps its spilled rows");
-        assert!(!root.join("sess_deleted").exists(), "the deleted session's spill dir must be gone");
+        assert_eq!((kept, removed), (1, 2));
+        assert!(live_dir.join("rows-spill.jsonl").is_file(), "a live session keeps its spilled rows");
+        assert!(!dead_dir.exists(), "the deleted session's spill dir must be gone");
+        assert!(!root.join("sess_old_scheme").exists(), "an old-scheme directory is reclaimed, not migrated");
         assert!(root.join("notes.txt").is_file(), "a file this code did not create must survive");
     }
 
@@ -1222,14 +1225,19 @@ mod spill_prune_tests {
     fn a_sanitized_collision_keeps_the_directory() {
         let t = tempfile::tempdir().unwrap();
         let files = t.path().join("files");
-        // a real session id can carry ':' (the store names the dir with it); the publisher sanitizes
-        // it to '_', so "s:a" and "s.a" both name the spill dir "s_a"
+        // "s:a" and "s.a" sanitize to the same readable prefix; the hash keeps the two directories
+        // distinct, and the live one is kept because its name is the one the publisher would use
         fs::create_dir_all(files.join("agent").join("sessions").join("s:a")).unwrap();
         let root = files.join("rows-spill");
-        fs::create_dir_all(root.join("s_a")).unwrap();
+        let live = root.join(reev_protocol::publisher::spill_dir_name("s:a"));
+        let other = root.join(reev_protocol::publisher::spill_dir_name("s.a"));
+        assert_ne!(live, other, "a sanitized collision must not share a directory");
+        assert!(live.file_name().unwrap().to_string_lossy().starts_with("s_a-"));
+        fs::create_dir_all(&live).unwrap();
+        fs::create_dir_all(&other).unwrap();
         let (kept, removed) = crate::HubRuntime::prune_orphan_spills(&files);
-        assert_eq!((kept, removed), (1, 0));
-        assert!(root.join("s_a").is_dir());
+        assert_eq!((kept, removed), (1, 1));
+        assert!(live.is_dir() && !other.exists());
     }
 }
 

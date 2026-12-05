@@ -178,7 +178,8 @@ pub struct PublisherOptions {
     /// spill target the publisher keeps every row resident (previous behavior) rather
     /// than silently dropping history.
     pub resident_row_cap: usize,
-    /// Directory for per-session spill files (`<dir>/<sanitized-session-id>/rows-spill.jsonl`).
+    /// Directory for per-session spill files (`<dir>/<sanitized-session-id>-<hash>/rows-spill.jsonl`,
+    /// see `spill_dir_name`).
     pub spill_dir: Option<std::path::PathBuf>,
 }
 impl Default for PublisherOptions {
@@ -194,6 +195,25 @@ impl Default for PublisherOptions {
     }
 }
 
+/// Directory name for one session's spill: a readable sanitized prefix plus a short hash of the raw
+/// session id. Sanitizing alone is not injective - "s:a" and "s.a" both become "s_a" - and two
+/// sessions sharing one spill file would interleave their rows, so the hash carries the identity and
+/// the prefix keeps the directory diagnosable on device. Public because the startup prune that
+/// reclaims orphaned directories has to name them the same way.
+pub fn spill_dir_name(session_id: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut readable: String = session_id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .take(40)
+        .collect();
+    let h = Sha256::digest(session_id.as_bytes());
+    let tail: String = h.iter().take(4).map(|b| format!("{b:02x}")).collect();
+    readable.push('-');
+    readable.push_str(&tail);
+    readable
+}
+
 /// Append-only JSONL spill for rows trimmed past the resident cap. Rows are written in
 /// arrival order, so `row_id` is non-decreasing down the file. Reopening counts rows and
 /// reads the first `rowId` in one pass; paging reads stream the file keeping a rolling
@@ -206,16 +226,7 @@ struct RowSpill {
 
 impl RowSpill {
     fn file_name(session_id: &str) -> String {
-        session_id
-            .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .collect()
+        spill_dir_name(session_id)
     }
 
     /// Open the spill for `session_id` under `dir`. With `create == false`, returns

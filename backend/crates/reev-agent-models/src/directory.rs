@@ -390,7 +390,8 @@ impl ProviderDirectory {
             // Ids are unique-in-order (reference uniqueInOrder).
             let mut seen = std::collections::HashSet::new();
             let builtin: Vec<String> = strs("builtinModelIds").into_iter().filter(|m| seen.insert(m.clone())).collect();
-            let personal: Vec<String> = personal_ids.into_iter().filter(|m| !builtin.contains(m) && seen.insert(m.clone())).collect();
+            // Borrow, never consume: later passes over personal_ids exist (reference order view; CI tree line ~426).
+            let personal: Vec<String> = personal_ids.iter().filter(|m| !builtin.contains(*m) && seen.insert((*m).clone())).cloned().collect();
             let order = strs("modelOrder");
             let mut ids: Vec<String> = builtin.iter().filter(|m| !order.contains(m)).cloned().collect();
             for o in &order {

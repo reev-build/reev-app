@@ -221,6 +221,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     }
     _c.onProviderCreate = (d) => viaHub((r) => createProvider(r, d));
     _c.onProviderSave = (id, d) => viaHub((r) => saveProvider(r, id, d));
+    // Clearing a stored key is its own call: an absent apiKey means "keep".
+    _c.onProviderRemoveKey = (id, d) async {
+      final rpc = ref.read(hostRpcProvider);
+      if (rpc == null) return hubErrorText(context, 'fault.service.unavailable');
+      final (err, _) = await removeProviderKey(rpc, id, d);
+      return err;
+    };
     _c.onProviderDelete = (id) => viaHub((r) => deleteProvider(r, id));
     _c.onModelAdd = (p, m) => viaHub((r) => addModel(r, p, m));
     _c.onModelDelete = (p, m) => viaHub((r) => deleteModel(r, p, m));

@@ -1,5 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_state/reev_state.dart';
 
 /// Composer identity for the active workspace (set after first-run connect).

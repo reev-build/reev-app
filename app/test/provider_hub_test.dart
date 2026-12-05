@@ -67,4 +67,32 @@ void main() {
     expect(err, isNull);
     expect(v, isNull);
   });
+
+  test('removeProviderKey sends an explicit empty apiKey to clear', () async {
+    Map<String, dynamic>? sent;
+    Future<Object?> rpc(String m, Map<String, dynamic> p) async {
+      if (m == 'host/provider-settings/getView') return view('nv');
+      if (m == 'host/provider-settings/savePersonalProviderOverlay') {
+        sent = p;
+        return view('nv');
+      }
+      return null;
+    }
+
+    final (err, v) = await removeProviderKey(
+        rpc, 'nv', const ProviderDraft(name: 'NVIDIA', baseUrl: 'https://x'));
+    expect(err, isNull);
+    expect(v, isNotNull);
+    final args = sent!['args'] as List;
+    final cfg = args[1] as Map;
+    final access = cfg['access'] as Map;
+    // The host keeps a key when apiKey is absent; '' is the clear signal.
+    expect(access['type'], 'api-key');
+    expect(access.containsKey('apiKey'), isTrue);
+    expect(access['apiKey'], '');
+    expect(access.containsKey('apiKeySet'), isFalse);
+    // The rest of the connection survives the clear.
+    expect((cfg['api'] as Map)['baseUrl'], 'https://x');
+    expect((cfg['api'] as Map)['type'], 'openai-chat-completions');
+  });
 }

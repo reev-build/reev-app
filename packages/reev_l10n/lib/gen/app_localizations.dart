@@ -24879,6 +24879,43 @@ abstract class ReevL10n {
   String settingsModelProviderTestModelFailedWithIdentity(
       String model, String provider, String reason);
 
+  /// Source key: settings.modelProvider.removeKey
+  ///
+  /// In en, this message translates to:
+  /// **'Remove key'**
+  String get settingsModelProviderRemoveKey;
+
+  /// Source key: settings.modelProvider.testConnection
+  ///
+  /// In en, this message translates to:
+  /// **'Test connection'**
+  String get settingsModelProviderTestConnection;
+
+  /// Source key: settings.modelProvider.testConnection.running
+  ///
+  /// In en, this message translates to:
+  /// **'Testing connection…'**
+  String get settingsModelProviderTestConnectionRunning;
+
+  /// Source key: settings.modelProvider.testConnection.success
+  ///
+  /// In en, this message translates to:
+  /// **'Connected to {provider}'**
+  String settingsModelProviderTestConnectionSuccess(String provider);
+
+  /// Source key: settings.modelProvider.testConnection.failed
+  ///
+  /// In en, this message translates to:
+  /// **'Connection failed for {provider}: {reason}'**
+  String settingsModelProviderTestConnectionFailed(
+      String provider, String reason);
+
+  /// Source key: settings.modelProvider.baseUrlInvalid
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a full URL, like https://api.example.com/v1'**
+  String get settingsModelProviderBaseUrlInvalid;
+
   /// Source key: settings.modelProvider.testModel.localWorkspaceUnavailable
   ///
   /// In en, this message translates to:

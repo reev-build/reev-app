@@ -14542,6 +14542,31 @@ class ReevL10nAr extends ReevL10n {
   }
 
   @override
+  String get settingsModelProviderRemoveKey => 'إزالة المفتاح';
+
+  @override
+  String get settingsModelProviderTestConnection => 'اختبار الاتصال';
+
+  @override
+  String get settingsModelProviderTestConnectionRunning =>
+      'جارٍ اختبار الاتصال…';
+
+  @override
+  String settingsModelProviderTestConnectionSuccess(String provider) {
+    return 'تم الاتصال بـ ⁨$provider⁩';
+  }
+
+  @override
+  String settingsModelProviderTestConnectionFailed(
+      String provider, String reason) {
+    return 'فشل الاتصال بـ ⁨$provider⁩: ⁨$reason⁩';
+  }
+
+  @override
+  String get settingsModelProviderBaseUrlInvalid =>
+      'أدخل رابطًا كاملًا، مثل https://api.example.com/v1';
+
+  @override
   String get settingsModelProviderTestModelLocalWorkspaceUnavailable =>
       'لا تتوفر مساحة عمل محلية لاختبار الاتصال.';
 

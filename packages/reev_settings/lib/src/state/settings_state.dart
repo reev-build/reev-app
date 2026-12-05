@@ -1115,6 +1115,11 @@ class SettingsController extends ChangeNotifier {
   Future<List<DiscoveredModelItem>?> Function(String providerId)?
       onModelsDiscover;
 
+  /// Remove the stored API key. Returns null on success, an error text
+  /// otherwise. Null hides the action (nothing can clear a key).
+  Future<String?> Function(String providerId, ProviderDraft draft)?
+      onProviderRemoveKey;
+
   /// Discovery from the card's CURRENT (possibly unsaved) base URL, API
   /// format and key, so Discover works before Save. Preferred over
   /// [onModelsDiscover] when set; a thrown error's text is shown in the sheet.

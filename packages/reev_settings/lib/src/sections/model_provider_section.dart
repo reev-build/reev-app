@@ -60,6 +60,11 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
   final Set<String> _testing = {};
   String? _testFeedback;
   bool _testOk = false;
+  // Provider-level connection test: runs against the values in the fields
+  // (unsaved draft included), so it works before the provider has any model.
+  bool _connTesting = false;
+  String? _connFeedback;
+  bool _connOk = false;
   final _name = TextEditingController();
   final _url = TextEditingController();
   final _key = TextEditingController();
@@ -399,8 +404,18 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
           SettingsTextField(
             controller: _url,
             hint: l.settingsModelProviderBaseUrlPlaceholder,
-            onChanged: editable ? (_) {} : null,
+            // Repaint per keystroke: the hint below reads the text.
+            onChanged: editable ? (_) => setState(() {}) : null,
           ),
+          if (_urlInvalid)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                l.settingsModelProviderBaseUrlInvalid,
+                key: const ValueKey('provider-base-url-invalid'),
+                style: t.sm.copyWith(color: c.destructive),
+              ),
+            ),
           const SizedBox(height: 12),
           _fieldLabel(l.settingsModelProviderApiFormat),
           _FormatPicker(
@@ -497,10 +512,26 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
                 onPressed: !editable || _busy ? null : () => _save(sel),
               ),
               SettingsPillButton(
+                label: _connTesting
+                    ? l.settingsModelProviderTestConnectionRunning
+                    : l.settingsModelProviderTestConnection,
+                icon: Icons.wifi_tethering,
+                onPressed: _busy || _connTesting
+                    ? null
+                    : () => _testConnection(sel),
+              ),
+              SettingsPillButton(
                 label: l.settingsModelProviderDiscover,
                 icon: Icons.travel_explore,
                 onPressed: _busy ? null : () => _discover(sel),
               ),
+              if (editable && sel.apiKeySet && _c.onProviderRemoveKey != null)
+                SettingsPillButton(
+                  label: l.settingsModelProviderRemoveKey,
+                  icon: Icons.key_off,
+                  destructive: true,
+                  onPressed: _busy || _connTesting ? null : () => _removeKey(sel),
+                ),
               if (editable)
                 SettingsPillButton(
                   label: l.settingsModelProviderDelete,
@@ -508,6 +539,16 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
                 ),
             ],
           ),
+          if (_connFeedback != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _connFeedback!,
+              key: const ValueKey('provider-connection-feedback'),
+              style: t.sm.copyWith(
+                color: _connOk ? c.success : c.destructive,
+              ),
+            ),
+          ],
           if (_error != null) ...[
             const SizedBox(height: 8),
             Text(_error!, style: t.sm.copyWith(color: c.destructive)),
@@ -550,6 +591,13 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
   );
 
   Future<void> _save(ProviderItem sel) async {
+    // Same normalisation the reference applies before writing (trim, drop
+    // trailing slashes, collapse a doubled scheme://host). The value is not
+    // rejected here: the host stays the authority on what a URL may be.
+    final normalizedUrl = _normalizeBaseUrl(_url.text);
+    if (normalizedUrl != _url.text) {
+      setState(() => _url.text = normalizedUrl);
+    }
     await _run(
       _c.onProviderSave == null
           ? null
@@ -557,7 +605,7 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
               sel.id,
               ProviderDraft(
                 name: _name.text.trim().isEmpty ? sel.name : _name.text.trim(),
-                baseUrl: _url.text.trim(),
+                baseUrl: normalizedUrl,
                 apiKey: _key.text,
                 apiFormat: _format,
                 audioTranscription: _audio,
@@ -880,6 +928,112 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
           _c.onModelLabel != null) {
         await _c.onModelLabel!(sel.id, modelId, result.label);
       }
+    }
+  }
+
+  /// Reference: settings/model-provider-section/ProviderDraftSave.ts:14-34.
+  static String _normalizeBaseUrl(String raw) {
+    final normalized = raw.trim().replaceAll(RegExp(r'/+$'), '');
+    if (normalized.isEmpty) return '';
+    final parsed = Uri.tryParse(normalized);
+    if (parsed == null || !(parsed.isScheme('http') || parsed.isScheme('https'))) {
+      return normalized;
+    }
+    final marker = '${parsed.scheme}://${parsed.host}';
+    final duplicateIndex = normalized.indexOf(marker, marker.length);
+    if (duplicateIndex < 0) return normalized;
+    String trimSlashes(String v) => v.replaceAll(RegExp(r'/+$'), '');
+    final first = trimSlashes(normalized.substring(0, duplicateIndex));
+    final second = trimSlashes(normalized.substring(duplicateIndex));
+    return first == second ? first : normalized;
+  }
+
+  /// Inline hint while typing: a value that is not a full http(s) URL. Empty
+  /// is fine (the provider may inherit an endpoint), so it never flags.
+  bool get _urlInvalid {
+    final raw = _url.text.trim();
+    if (raw.isEmpty) return false;
+    final parsed = Uri.tryParse(raw);
+    return !(parsed != null &&
+        (parsed.isScheme('http') || parsed.isScheme('https')) &&
+        parsed.host.isNotEmpty);
+  }
+
+  /// Provider-level connection test. Reuses the discovery path with the values
+  /// in the fields, so it works before any model exists and never needs the
+  /// stored key: a provider that answers with a model list is connected.
+  Future<void> _testConnection(ProviderItem sel) async {
+    final l = widget.scope.l;
+    final draftHook = _c.onModelsDiscoverDraft;
+    final storedHook = _c.onModelsDiscover;
+    setState(() {
+      _connTesting = true;
+      _connFeedback = null;
+    });
+    String? err;
+    if (draftHook == null && storedHook == null) {
+      err = l.settingsModelProviderTestModelProviderUnavailable;
+    } else {
+      try {
+        final list = draftHook != null
+            ? await draftHook(
+                sel.id,
+                ProviderDraft(
+                  name: _name.text.trim(),
+                  baseUrl: _normalizeBaseUrl(_url.text),
+                  apiKey: _key.text,
+                  apiFormat: _format,
+                ),
+              )
+            : await storedHook!(sel.id);
+        if (list == null) {
+          err = l.settingsModelProviderTestModelProviderUnavailable;
+        } else if (list.isEmpty) {
+          err = l.settingsModelProviderTestModelErrorModelNotFound;
+        }
+      } catch (e) {
+        err = e.toString().replaceFirst('Exception: ', '');
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _connTesting = false;
+      _connOk = err == null;
+      _connFeedback = err == null
+          ? l.settingsModelProviderTestConnectionSuccess(sel.name)
+          : l.settingsModelProviderTestConnectionFailed(sel.name, err);
+    });
+  }
+
+  /// Drop the stored key. The host treats an explicit empty apiKey as the
+  /// clear signal, so this is not the same as saving with the field blank.
+  Future<void> _removeKey(ProviderItem sel) async {
+    final hook = _c.onProviderRemoveKey;
+    if (hook == null) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final err = await hook(
+      sel.id,
+      ProviderDraft(
+        name: _name.text.trim().isEmpty ? sel.name : _name.text.trim(),
+        baseUrl: _normalizeBaseUrl(_url.text),
+        apiFormat: _format,
+        audioTranscription: _audio,
+      ),
+    );
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _error = err;
+      if (err == null) {
+        _key.clear();
+        _keyVisible = false;
+      }
+    });
+    if (err == null) {
+      _mutateProvider(sel.id, (p) => p.copyWith(apiKeySet: false));
     }
   }
 

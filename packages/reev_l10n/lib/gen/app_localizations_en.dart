@@ -14553,6 +14553,31 @@ class ReevL10nEn extends ReevL10n {
   }
 
   @override
+  String get settingsModelProviderRemoveKey => 'Remove key';
+
+  @override
+  String get settingsModelProviderTestConnection => 'Test connection';
+
+  @override
+  String get settingsModelProviderTestConnectionRunning =>
+      'Testing connection…';
+
+  @override
+  String settingsModelProviderTestConnectionSuccess(String provider) {
+    return 'Connected to $provider';
+  }
+
+  @override
+  String settingsModelProviderTestConnectionFailed(
+      String provider, String reason) {
+    return 'Connection failed for $provider: $reason';
+  }
+
+  @override
+  String get settingsModelProviderBaseUrlInvalid =>
+      'Enter a full URL, like https://api.example.com/v1';
+
+  @override
   String get settingsModelProviderTestModelLocalWorkspaceUnavailable =>
       'A local workspace is unavailable for connectivity testing.';
 

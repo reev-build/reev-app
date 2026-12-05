@@ -18919,6 +18919,43 @@
   "@settingsModelProviderDeleteConfirmAction": {
     "description": "Source key: settings.modelProvider.deleteConfirmAction"
   },
+  "settingsModelProviderRemoveKey": "Remove key",
+  "@settingsModelProviderRemoveKey": {
+    "description": "Source key: settings.modelProvider.removeKey"
+  },
+  "settingsModelProviderTestConnection": "Test connection",
+  "@settingsModelProviderTestConnection": {
+    "description": "Source key: settings.modelProvider.testConnection"
+  },
+  "settingsModelProviderTestConnectionRunning": "Testing connection…",
+  "@settingsModelProviderTestConnectionRunning": {
+    "description": "Source key: settings.modelProvider.testConnection.running"
+  },
+  "settingsModelProviderTestConnectionSuccess": "Connected to {provider}",
+  "@settingsModelProviderTestConnectionSuccess": {
+    "description": "Source key: settings.modelProvider.testConnection.success",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsModelProviderTestConnectionFailed": "Connection failed for {provider}: {reason}",
+  "@settingsModelProviderTestConnectionFailed": {
+    "description": "Source key: settings.modelProvider.testConnection.failed",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsModelProviderBaseUrlInvalid": "Enter a full URL, like https://api.example.com/v1",
+  "@settingsModelProviderBaseUrlInvalid": {
+    "description": "Source key: settings.modelProvider.baseUrlInvalid"
+  },
   "settingsModelProviderTestModel": "Test model",
   "@settingsModelProviderTestModel": {
     "description": "Source key: settings.modelProvider.testModel"

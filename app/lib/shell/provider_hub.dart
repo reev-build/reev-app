@@ -166,6 +166,46 @@ Future<ProviderWrite> createProvider(HostRpc rpc, ProviderDraft d) async {
   }
 }
 
+/// Drop the stored API key. The host merges keys, so an ABSENT apiKey means
+/// "keep" (see [_config]); an explicit empty string is the clear signal the
+/// services layer honours (crates/reev-services/src/provider_config.rs,
+/// merge_stored_api_key: empty string clears, view then reports
+/// apiKeySet:false). `access.type` stays api-key: "none" is rejected by the
+/// union discriminator.
+Future<ProviderWrite> removeProviderKey(
+  HostRpc rpc,
+  String id,
+  ProviderDraft d,
+) async {
+  try {
+    final v = await _view(rpc);
+    final rows = v['providers'] is List ? v['providers'] as List : const [];
+    final cur = rows.whereType<Map>().firstWhere(
+      (p) => '${p['providerId']}' == id,
+      orElse: () => const {},
+    );
+    final prev = cur['config'] is Map ? cur['config'] as Map : const {};
+    final cfg = _config(d, prev);
+    final access = Map<String, dynamic>.from(
+      cfg['access'] is Map ? cfg['access'] as Map : const {},
+    )
+      ..['type'] = 'api-key'
+      ..['apiKey'] = '';
+    cfg['access'] = access;
+    final view = _asView(
+        await rpc('host/provider-settings/savePersonalProviderOverlay', {
+      'args': [
+        id,
+        cfg,
+        {'providerName': d.name},
+      ],
+    }));
+    return (null, view);
+  } catch (e) {
+    return (_err(e), null);
+  }
+}
+
 /// Save edits. An empty key field keeps the stored key (hub merges).
 Future<ProviderWrite> saveProvider(HostRpc rpc, String id, ProviderDraft d) async {
   try {

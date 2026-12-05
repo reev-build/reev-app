@@ -89,8 +89,27 @@ class _ModelPickerBodyState extends ConsumerState<ModelPickerBody> {
     // an explicit pick takes the highest level unless the picker passed one.
     final d = _thought ??
         (m.thoughtValues.isEmpty ? null : m.thoughtValues.length - 1);
-    unawaited(commitModelConfig(ref, widget.sessionId, m, thoughtIndex: d));
+    // switchModelConfig is a CAS command, so it carries the projection revision
+    // this sheet rendered against - read from the snapshot the picker already
+    // shows, exactly as the composer's own pick does (view.dart, _pickModel).
+    // Without it the transport throws, commitModelConfig answers unavailable,
+    // and the tap is dropped in silence: the sheet used to send nothing at all.
+    final rev =
+        ref.read(conversationProvider(widget.sessionId)).snapshot?.revision;
+    final pending = commitModelConfig(ref, widget.sessionId, m,
+        thoughtIndex: d, baseRevision: rev);
     Navigator.of(context).pop();
+    // Awaited rather than dropped so a refused switch cannot surface as an
+    // unhandled future, and deliberately not branched on: this sheet draws
+    // nothing optimistic. The check mark, the effort track and the composer's
+    // pill all follow the session snapshot, so a rejected pick already shows
+    // the model the session holds (the pre-pick selection) and an unavailable
+    // one (no revision yet, or a transport that did not settle) is not a
+    // refusal at all. Neither gets a banner or a toast - nothing the user
+    // caused, and nothing here to undo. If this sheet ever writes the pick
+    // ahead of the ack, it must revert on rejected only; the composer's own
+    // pick shows that pattern (view.dart, _pickModel, revertToSession).
+    unawaited(pending);
   }
 
   void _discover() {

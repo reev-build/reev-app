@@ -162,6 +162,12 @@ jobs:
             failed=$(grep -oE '[0-9]+ tests? passed, [0-9]+ failed' "$RUNNER_TEMP/test.log" | tail -1 | grep -oE '[0-9]+ failed' | grep -oE '^[0-9]+' || echo 0)
             loadfail=$(grep -c 'loading .*(failed)' "$RUNNER_TEMP/test.log" || true)
             echo "### $d: executed-passed=${passed:-0} assertion-failed=${failed:-0} load-or-compile-failed=${loadfail:-0}"
+            # A package that produced no test results but did produce load failures
+            # is a different thing from a package whose tests failed: the suite did
+            # not run, so nothing was proved either way. Say it in its own words.
+            if [ "${loadfail:-0}" -gt 0 ] && [ $(( ${passed:-0} + ${failed:-0} )) -eq 0 ]; then
+              echo "### $d DID NOT RUN: ${loadfail} files failed to load or compile, 0 tests executed"
+            fi
             seen=$((seen + 1))
             executed=$((executed + ${passed:-0} + ${failed:-0}))
           done

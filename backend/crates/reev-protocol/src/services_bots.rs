@@ -12,13 +12,14 @@
 //!   pipeline wires the repo-backed card store; none of the commands below
 //!   exercise card rendering.
 //! - The task service is RoutedTaskService (resolveZCodeTaskServiceForContext):
-//!   local contexts hit a null local service until the hub task runtime is
-//!   wired; remote contexts get the admin-required "remote" error until a
-//!   BotProjectRuntimePort exists (remote-projects lane). TS treats the
-//!   getTopicDetails summaries and watchAutomationRun group pre-check as
-//!   optional runtime methods, so the null local keeps them absent.
+//!   local contexts hit a null local service except group input admission, which
+//!   goes through the hub's command admission path (LocalTasks); remote contexts
+//!   get the admin-required "remote" error until a BotProjectRuntimePort exists
+//!   (remote-projects lane). TS treats the getTopicDetails summaries and
+//!   watchAutomationRun group pre-check as optional runtime methods, so the null
+//!   local keeps them absent.
 
-use crate::services::{svc_err, EventSink, Service, ServiceRegistry, SvcResult};
+use crate::services::{svc_err, CommandSubmitter, EventSink, Service, ServiceRegistry, SvcResult};
 use reev_services::bot_project_runtime::RoutedTaskService;
 use reev_services::bots_feishu as feishu_reg;
 use reev_services::bots_providers::{
@@ -146,6 +147,90 @@ impl TaskServicePort for NullTasks {
     }
 }
 
+/// Build the `sendText` envelope a bot-group input admits through: one command
+/// with the request's commandId (idempotency: a retry acks `duplicate`), the
+/// text as `content` was given, attachments and quotes passed through, delivery
+/// forced to startNow (the caller owns queueing policy), and the input source
+/// carried verbatim for the `userInput` row.
+fn bot_group_envelope(request: &Map<String, Value>) -> Result<Value, String> {
+    let task_id = request
+        .get("taskId")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "taskId is required".to_string())?;
+    let command_id = request
+        .get("commandId")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "commandId is required".to_string())?;
+    let content = request
+        .get("content")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let mut payload = Map::new();
+    payload.insert("text".into(), Value::String(content));
+    payload.insert(
+        "attachments".into(),
+        request.get("attachments").cloned().unwrap_or_else(|| json!([])),
+    );
+    if let Some(q) = request.get("conversationQuotes") {
+        payload.insert("conversationQuotes".into(), q.clone());
+    }
+    payload.insert("requestedDelivery".into(), json!("startNow"));
+    if let Some(s) = request.get("source") {
+        payload.insert("source".into(), s.clone());
+    }
+    Ok(json!({
+        "commandId": command_id,
+        "clientId": "bots",
+        "sessionId": task_id,
+        "type": "sendText",
+        "payload": Value::Object(payload),
+        "issuedAt": now_ms(),
+    }))
+}
+
+/// Local task service: bot-group input admission runs through the hub's real
+/// command path (the same inbox + executor a WS `sendText` takes) via the
+/// installed CommandSubmitter; the ack returns verbatim. Everything else stays
+/// absent until the lease router wires the full runtime. The submitter slot is
+/// shared, so hub install order relative to the first bots call does not matter.
+struct LocalTasks {
+    submit: Arc<Mutex<Option<CommandSubmitter>>>,
+}
+impl TaskServicePort for LocalTasks {
+    fn list_tasks(&self, _context: &Value) -> Result<Vec<Value>, String> {
+        Err("task service unavailable".into())
+    }
+    fn task_snapshot(&self, _context: &Value, _task_id: &str) -> Result<Value, String> {
+        Err("task service unavailable".into())
+    }
+    fn task_config_options(&self, _context: &Value, _task_id: &str) -> Result<Vec<Value>, String> {
+        Err("task service unavailable".into())
+    }
+    fn cancel_bot_group_input(&self, _context: &Value, _request: &Value) -> Result<Value, String> {
+        Err("task service unavailable".into())
+    }
+    fn bot_group_task_block_reason(&self, _context: &Value, _task_id: &str) -> Option<Result<Option<String>, String>> {
+        None
+    }
+    fn submit_bot_group_input(&self, _context: &Value, request: &Value) -> Option<Result<Value, String>> {
+        let submit = crate::lock_recover(&self.submit).clone()?;
+        if request.is_null() {
+            // support probe: the runtime answers before the caller builds the real request
+            return Some(Ok(Value::Null));
+        }
+        Some(
+            request
+                .as_object()
+                .ok_or_else(|| "request must be an object".to_string())
+                .and_then(bot_group_envelope)
+                .and_then(|env| submit(env)),
+        )
+    }
+}
+
 /// Group enable/disable runs through the tested owner-activation flow; the
 /// workspace-bind paths error until the lease router wires the real runtime.
 struct NullWorkspaceRuntime;
@@ -198,7 +283,12 @@ struct BotsBundle {
     repo_typed: Arc<BotsRepo>,
 }
 
-fn build_bundle(data_dir: &Path, credentials: Arc<CredentialService>, sink: Arc<Mutex<Option<EventSink>>>) -> BotsBundle {
+fn build_bundle(
+    data_dir: &Path,
+    credentials: Arc<CredentialService>,
+    sink: Arc<Mutex<Option<EventSink>>>,
+    submitter: Arc<Mutex<Option<CommandSubmitter>>>,
+) -> BotsBundle {
     let repo: Arc<BotsRepo> = Arc::new(BotsRepo::new(reev_services::paths::app_config_dir(data_dir)));
     let broadcast: Arc<SinkBroadcast> = Arc::new(SinkBroadcast(sink));
     let http = Arc::new(UreqClient::default());
@@ -270,7 +360,7 @@ fn build_bundle(data_dir: &Path, credentials: Arc<CredentialService>, sink: Arc<
         resolve,
         http,
         ws: NullWorkspaceRuntime,
-        tasks: RoutedTaskService::new(Arc::new(NullTasks), None),
+        tasks: RoutedTaskService::new(Arc::new(LocalTasks { submit: submitter }), None),
         selections: PendingSelections::new(),
         dedupe: InboundDeliveryDedupe::new(Arc::new(now_ms)),
         admin_attention: GroupAdminAttention::new(),
@@ -285,6 +375,7 @@ pub struct BotsChannel {
     data_dir: PathBuf,
     credentials: Arc<CredentialService>,
     sink: Arc<Mutex<Option<EventSink>>>,
+    submitter: Arc<Mutex<Option<CommandSubmitter>>>,
     bundle: Mutex<Option<Arc<BotsBundle>>>,
 }
 
@@ -293,6 +384,7 @@ pub fn register_bots(r: &mut ServiceRegistry, data_dir: &Path, credentials: Arc<
         data_dir: data_dir.to_path_buf(),
         credentials,
         sink: Arc::new(Mutex::new(None)),
+        submitter: Arc::new(Mutex::new(None)),
         bundle: Mutex::new(None),
     }));
 }
@@ -324,6 +416,9 @@ impl Service for BotsChannel {
     fn set_event_sink(&self, sink: EventSink) {
         *self.sink.lock().unwrap_or_else(|e| e.into_inner()) = Some(sink);
     }
+    fn set_command_submitter(&self, s: CommandSubmitter) {
+        *self.submitter.lock().unwrap_or_else(|e| e.into_inner()) = Some(s);
+    }
     fn channel(&self) -> &'static str {
         "bots"
     }
@@ -335,7 +430,12 @@ impl Service for BotsChannel {
         let bundle = {
             let mut slot = self.bundle.lock().unwrap_or_else(|e| e.into_inner());
             if slot.is_none() {
-                *slot = Some(Arc::new(build_bundle(&self.data_dir, self.credentials.clone(), self.sink.clone())));
+                *slot = Some(Arc::new(build_bundle(
+                    &self.data_dir,
+                    self.credentials.clone(),
+                    self.sink.clone(),
+                    self.submitter.clone(),
+                )));
             }
             slot.clone().unwrap()
         };
@@ -1126,5 +1226,113 @@ mod tests {
             .unwrap_err();
         assert!(!err.1.is_empty(), "{err:?}");
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    fn bot_group_request() -> Value {
+        json!({
+            "taskId": "t1",
+            "commandId": "cmd-1",
+            "content": "hello from feishu",
+            "attachments": [],
+            "source": {
+                "kind": "botGroup",
+                "botId": "b1", "provider": "feishu", "chatId": "oc_1",
+                "senderId": "ou_1", "senderName": "Ahmed", "messageId": "om_1",
+            },
+        })
+    }
+
+    #[test]
+    fn local_tasks_unsupported_without_submitter() {
+        let t = LocalTasks {
+            submit: Arc::new(Mutex::new(None)),
+        };
+        // no installed submitter: the probe answers None (method absent on the runtime)
+        assert!(t.submit_bot_group_input(&Value::Null, &Value::Null).is_none());
+        assert!(t.submit_bot_group_input(&Value::Null, &bot_group_request()).is_none());
+        // the rest of the port stays unavailable
+        assert!(t.list_tasks(&Value::Null).is_err());
+        assert!(t.task_snapshot(&Value::Null, "t1").is_err());
+    }
+
+    #[test]
+    fn local_tasks_probe_and_envelope() {
+        let seen: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(vec![]));
+        let seen2 = seen.clone();
+        let submit: CommandSubmitter = Arc::new(move |env: Value| {
+            seen2.lock().unwrap().push(env);
+            Ok(json!({"commandId": "cmd-1", "status": "accepted", "revisionAtDecision": 7,
+                      "result": {"type": "inputAccepted", "delivery": "startNow", "inputId": "in-1"}}))
+        });
+        let t = LocalTasks {
+            submit: Arc::new(Mutex::new(Some(submit))),
+        };
+        // support probe does not submit
+        assert_eq!(
+            t.submit_bot_group_input(&Value::Null, &Value::Null),
+            Some(Ok(Value::Null))
+        );
+        assert!(seen.lock().unwrap().is_empty());
+        // real request: exactly one sendText envelope out, ack returned verbatim
+        let out = t
+            .submit_bot_group_input(&Value::Null, &bot_group_request())
+            .unwrap()
+            .unwrap();
+        assert_eq!(out["status"], json!("accepted"));
+        assert_eq!(out["result"]["type"], json!("inputAccepted"));
+        assert_eq!(out["revisionAtDecision"], json!(7));
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 1);
+        let env = &seen[0];
+        assert_eq!(env["type"], json!("sendText"));
+        assert_eq!(env["sessionId"], json!("t1"));
+        assert_eq!(env["commandId"], json!("cmd-1"));
+        assert_eq!(env["clientId"], json!("bots"));
+        assert!(env["issuedAt"].is_number());
+        assert_eq!(env["payload"]["text"], json!("hello from feishu"));
+        assert_eq!(env["payload"]["requestedDelivery"], json!("startNow"));
+        assert_eq!(env["payload"]["attachments"], json!([]));
+        assert_eq!(env["payload"]["source"], bot_group_request()["source"]);
+        // the envelope passes the hub's admission validation, source included
+        crate::command::parse_command_envelope(env).unwrap();
+    }
+
+    #[test]
+    fn local_tasks_ack_and_error_passthrough() {
+        let submit: CommandSubmitter = Arc::new(|_env| Err("fault.command.sessionNotFound: nope".to_string()));
+        let t = LocalTasks {
+            submit: Arc::new(Mutex::new(Some(submit))),
+        };
+        match t.submit_bot_group_input(&Value::Null, &bot_group_request()) {
+            Some(Err(e)) => assert_eq!(e, "fault.command.sessionNotFound: nope"),
+            other => panic!("expected Some(Err), got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn local_tasks_rejects_bad_request_shape() {
+        let submit: CommandSubmitter = Arc::new(|_env| Ok(Value::Null));
+        let t = LocalTasks {
+            submit: Arc::new(Mutex::new(Some(submit))),
+        };
+        // missing taskId: rejected, never submitted
+        let mut bad = bot_group_request();
+        bad.as_object_mut().unwrap().remove("taskId");
+        assert!(matches!(
+            t.submit_bot_group_input(&Value::Null, &bad),
+            Some(Err(_))
+        ));
+        // missing commandId: rejected, never submitted
+        let mut bad = bot_group_request();
+        bad.as_object_mut().unwrap().remove("commandId");
+        assert!(matches!(
+            t.submit_bot_group_input(&Value::Null, &bad),
+            Some(Err(_))
+        ));
+        // non-object request
+        assert!(matches!(
+            t.submit_bot_group_input(&Value::Null, &json!(42)),
+            Some(Err(_))
+        ));
     }
 }

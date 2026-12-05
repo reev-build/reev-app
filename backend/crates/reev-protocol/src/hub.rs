@@ -1079,7 +1079,154 @@ impl Hub {
                 broadcast_host_event(&mut g, channel, text);
             }
         }));
+        // Service-originated commands (the bots channel admitting a group input as sendText)
+        // take the same admission path a WS command takes: inbox, executor, effects. The
+        // connection-scoped prelims (legacy unwrap, upload materialization, client check) are
+        // wire-only and do not apply.
+        let submit_hub = hub.clone();
+        hub.cfg
+            .services
+            .set_command_submitter(Arc::new(move |raw: Value| {
+                submit_hub.submit_command(raw).map_err(|(c, m)| format!("{c}: {m}"))
+            }));
         hub
+    }
+
+    /// Shared command admission: draft-alias rewrite, session ensure, inbox admit + execute +
+    /// settle, deferred feeds, effect ingest, createSession workspace memory, index sync.
+    /// Rejected/stale/duplicate decisions are acks, not errors. The WS handler runs its
+    /// connection-scoped prelims first, then calls this; [`Hub::submit_command`] only locks
+    /// the state first.
+    fn run_command_locked(&self, st: &mut State, mut raw: Value) -> Result<Value, (String, String)> {
+        let cfg = &self.cfg;
+        let mut sid = raw
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        if let Some(s) = &sid {
+            // Draft-pane-id safety net: when a client (the mobile shell) addresses a command
+            // to an id the engine did not adopt as-is (it created the session under a fresh
+            // id and kept an alias), rewrite the command to the real session id so the stop
+            // still reaches its turn instead of dying in an empty session. A plain miss
+            // (engine never saw the id) leaves the command untouched and the inbox answers
+            // it sessionNotFound as before.
+            if !st.sessions.contains_key(s) {
+                let real = cfg
+                    .services
+                    .dispatch("host/zcode-session/readSession", json!({"sessionId": s}))
+                    .and_then(|r| r.ok())
+                    .and_then(|v| {
+                        v["sessionId"]
+                            .as_str()
+                            .or_else(|| v["session"]["sessionId"].as_str())
+                            .or_else(|| v["projection"]["sessionId"].as_str())
+                            .map(str::to_string)
+                    })
+                    .filter(|r| !r.is_empty() && r != s);
+                if let Some(real) = real {
+                    log::info!(target: "REEV", "REEV_V4_ACK alias sessionId {s} -> {real}");
+                    raw["sessionId"] = json!(real.clone());
+                    sid = Some(real);
+                }
+            }
+            // known sessions only; an unknown id is answered by the inbox (sessionNotFound)
+            if let Some(s) = &sid {
+                let _ = st.ensure_session(cfg, s);
+            }
+        }
+        let (ack, effects) = {
+            let State {
+                sessions,
+                inbox,
+                withhold,
+                ..
+            } = &mut *st;
+            let session = sid.as_deref().and_then(|s| sessions.get(s));
+            match inbox.admit(&raw, session) {
+                Decision::Ack(a) => {
+                    // logcat marker: inbox-level decisions (reject/stale/duplicate)
+                    // never reach the executor, so the executor's markers miss them.
+                    log::info!(
+                        "REEV_V4_ACK cmd={} result={:?} reasonCode={}",
+                        raw.get("type").and_then(Value::as_str).unwrap_or("unknown"),
+                        a.status,
+                        a.reason_code.as_deref().unwrap_or("-")
+                    );
+                    (a, None)
+                }
+                Decision::Execute(env, ack) => {
+                    let esid = env.session_id.clone().unwrap_or_default();
+                    let res: ExecResult = {
+                        let _in_cmd = InCommand::enter();
+                        match sessions.get(&esid) {
+                            Some(pb) => cfg.executor.execute(&env, pb),
+                            None => cfg.executor.execute_detached(&env),
+                        }
+                    };
+                    let hidden = res.hidden || *withhold;
+                    let events = res.events.clone();
+                    let fin = inbox.settle(&env, ack, &res);
+                    (fin, Some((esid, events, hidden)))
+                }
+            }
+        };
+        // emits the engine made during the command, fed now that it has returned: the queue
+        // is drained here, on this thread, through the state guard already held
+        drain_deferred(st);
+        if let Some((esid, events, hidden)) = effects {
+            let opts = IngestOpts {
+                hidden,
+                ..Default::default()
+            };
+            for ev in events {
+                let _ = st.ingest(cfg, &esid, vec![ev], &opts);
+            }
+        }
+        // Remember the workspace of a wire-created session so index_sync
+        // can place it even when readSession is unavailable.
+        if raw.get("type").and_then(Value::as_str) == Some("createSession") && ack.is_admitted() {
+            let csid = ack.result.as_ref().and_then(|r| r.get("sessionId")).and_then(Value::as_str);
+            let cws = raw.pointer("/payload/workspaceId").and_then(Value::as_str);
+            if let (Some(c), Some(w)) = (csid, cws) {
+                st.session_ws.insert(c.to_string(), w.to_string());
+            }
+        }
+        // Sessions created/fed through the wire path must reach the
+        // sessions-index (sidebar): the engine event hook only syncs on
+        // title/turn/permission events, which never fire when the first
+        // turn errors early (no model). Sync after an admitted sendText.
+        if ack.is_admitted() && matches!(raw.get("type").and_then(Value::as_str), Some("sendText" | "setSessionPinned" | "setSessionArchived")) {
+            if let Some(isid) = sid.clone() {
+                // one coalesced sync worker per session (a burst of sends reuses the pending one)
+                static PENDING: std::sync::OnceLock<Mutex<std::collections::HashSet<String>>> = std::sync::OnceLock::new();
+                let pending = PENDING.get_or_init(|| Mutex::new(Default::default()));
+                if pending.lock().unwrap_or_else(|e| e.into_inner()).insert(isid.clone()) {
+                    let (st2, cfg2) = (self.st.clone(), self.cfg.clone());
+                    std::thread::spawn(move || {
+                        for delay_ms in [250u64, 2000] {
+                            std::thread::sleep(Duration::from_millis(delay_ms));
+                            let read = match cfg2.services.dispatch("host/zcode-session/readSession", json!({"sessionId": isid})) {
+                                Some(Ok(v)) => v,
+                                _ => Value::Null,
+                            };
+                            index_sync(&st2, &cfg2, &isid, &read);
+                        }
+                        if let Some(p) = PENDING.get() { p.lock().unwrap_or_else(|e| e.into_inner()).remove(&isid); }
+                    });
+                }
+            }
+        }
+        serde_json::to_value(&ack)
+            .map_err(|e| err("fault.command.executionFailed", &e.to_string()))
+    }
+
+    /// Connection-less command admission for service-originated envelopes: the same core a
+    /// WS `v4/conversation/command` runs, without the connection-scoped prelims (no client
+    /// check: the caller is trusted service code; no upload materialization: the caller
+    /// builds its own payload). Callers must not hold the state lock.
+    pub fn submit_command(&self, raw: Value) -> Result<Value, (String, String)> {
+        let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
+        self.run_command_locked(&mut st, raw)
     }
 
     pub fn config(&self) -> &HubConfig {
@@ -2107,125 +2254,7 @@ impl Handler for ConnHandler {
                         .check_command_client(cid)
                         .map_err(|f| err(f.0, "client mismatch"))?;
                 }
-                let mut sid = raw
-                    .get("sessionId")
-                    .and_then(Value::as_str)
-                    .map(str::to_string);
-                if let Some(s) = &sid {
-                    // Draft-pane-id safety net: when a client (the mobile shell) addresses a command
-                    // to an id the engine did not adopt as-is (it created the session under a fresh
-                    // id and kept an alias), rewrite the command to the real session id so the stop
-                    // still reaches its turn instead of dying in an empty session. A plain miss
-                    // (engine never saw the id) leaves the command untouched and the inbox answers
-                    // it sessionNotFound as before.
-                    if !st.sessions.contains_key(s) {
-                        let real = cfg
-                            .services
-                            .dispatch("host/zcode-session/readSession", json!({"sessionId": s}))
-                            .and_then(|r| r.ok())
-                            .and_then(|v| {
-                                v["sessionId"]
-                                    .as_str()
-                                    .or_else(|| v["session"]["sessionId"].as_str())
-                                    .or_else(|| v["projection"]["sessionId"].as_str())
-                                    .map(str::to_string)
-                            })
-                            .filter(|r| !r.is_empty() && r != s);
-                        if let Some(real) = real {
-                            log::info!(target: "REEV", "REEV_V4_ACK alias sessionId {s} -> {real}");
-                            raw["sessionId"] = json!(real.clone());
-                            sid = Some(real);
-                        }
-                    }
-                    // known sessions only; an unknown id is answered by the inbox (sessionNotFound)
-                    if let Some(s) = &sid {
-                        let _ = st.ensure_session(cfg, s);
-                    }
-                }
-                let (ack, effects) = {
-                    let State {
-                        sessions,
-                        inbox,
-                        withhold,
-                        ..
-                    } = &mut *st;
-                    let session = sid.as_deref().and_then(|s| sessions.get(s));
-                    match inbox.admit(&raw, session) {
-                        Decision::Ack(a) => {
-                            // logcat marker: inbox-level decisions (reject/stale/duplicate)
-                            // never reach the executor, so the executor's markers miss them.
-                            log::info!(
-                                "REEV_V4_ACK cmd={} result={:?} reasonCode={}",
-                                raw.get("type").and_then(Value::as_str).unwrap_or("unknown"),
-                                a.status,
-                                a.reason_code.as_deref().unwrap_or("-")
-                            );
-                            (a, None)
-                        }
-                        Decision::Execute(env, ack) => {
-                            let esid = env.session_id.clone().unwrap_or_default();
-                            let res: ExecResult = {
-                                let _in_cmd = InCommand::enter();
-                                match sessions.get(&esid) {
-                                    Some(pb) => cfg.executor.execute(&env, pb),
-                                    None => cfg.executor.execute_detached(&env),
-                                }
-                            };
-                            let hidden = res.hidden || *withhold;
-                            let events = res.events.clone();
-                            let fin = inbox.settle(&env, ack, &res);
-                            (fin, Some((esid, events, hidden)))
-                        }
-                    }
-                };
-                // emits the engine made during the command, fed now that it has returned: the queue
-                // is drained here, on this thread, through the state guard already held
-                drain_deferred(&mut st);
-                if let Some((esid, events, hidden)) = effects {
-                    let opts = IngestOpts {
-                        hidden,
-                        ..Default::default()
-                    };
-                    for ev in events {
-                        let _ = st.ingest(cfg, &esid, vec![ev], &opts);
-                    }
-                }
-                // Remember the workspace of a wire-created session so index_sync
-                // can place it even when readSession is unavailable.
-                if raw.get("type").and_then(Value::as_str) == Some("createSession") && ack.is_admitted() {
-                    let csid = ack.result.as_ref().and_then(|r| r.get("sessionId")).and_then(Value::as_str);
-                    let cws = raw.pointer("/payload/workspaceId").and_then(Value::as_str);
-                    if let (Some(c), Some(w)) = (csid, cws) {
-                        st.session_ws.insert(c.to_string(), w.to_string());
-                    }
-                }
-                // Sessions created/fed through the wire path must reach the
-                // sessions-index (sidebar): the engine event hook only syncs on
-                // title/turn/permission events, which never fire when the first
-                // turn errors early (no model). Sync after an admitted sendText.
-                if ack.is_admitted() && matches!(raw.get("type").and_then(Value::as_str), Some("sendText" | "setSessionPinned" | "setSessionArchived")) {
-                    if let Some(isid) = sid.clone() {
-                        // one coalesced sync worker per session (a burst of sends reuses the pending one)
-                        static PENDING: std::sync::OnceLock<Mutex<std::collections::HashSet<String>>> = std::sync::OnceLock::new();
-                        let pending = PENDING.get_or_init(|| Mutex::new(Default::default()));
-                        if pending.lock().unwrap_or_else(|e| e.into_inner()).insert(isid.clone()) {
-                            let (st2, cfg2) = (hub.st.clone(), hub.cfg.clone());
-                            std::thread::spawn(move || {
-                                for delay_ms in [250u64, 2000] {
-                                    std::thread::sleep(Duration::from_millis(delay_ms));
-                                    let read = match cfg2.services.dispatch("host/zcode-session/readSession", json!({"sessionId": isid})) {
-                                        Some(Ok(v)) => v,
-                                        _ => Value::Null,
-                                    };
-                                    index_sync(&st2, &cfg2, &isid, &read);
-                                }
-                                if let Some(p) = PENDING.get() { p.lock().unwrap_or_else(|e| e.into_inner()).remove(&isid); }
-                            });
-                        }
-                    }
-                }
-                serde_json::to_value(&ack)
-                    .map_err(|e| err("fault.command.executionFailed", &e.to_string()))
+                hub.run_command_locked(&mut st, raw)
             }
             method::COMMANDS_QUERY => {
                 let o = p.as_object().ok_or_else(|| invalid("params"))?;

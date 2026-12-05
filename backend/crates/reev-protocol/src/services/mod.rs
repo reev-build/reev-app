@@ -51,6 +51,11 @@ pub fn current_conn() -> Option<u64> {
 pub type EventSink = Arc<dyn Fn(&str, &str, Value) + Send + Sync>;
 pub const HOST_EVENT: &str = "host/event";
 
+/// Envelope admission hook for service-originated commands (the bots channel submitting a
+/// group input as `sendText`): takes a raw command envelope, returns the ack. Installed once
+/// by the hub; services keep it behind a shared slot so install order does not matter.
+pub type CommandSubmitter = Arc<dyn Fn(Value) -> Result<Value, String> + Send + Sync>;
+
 /// One original service channel.
 /// Cross-channel dispatch a service can use to call a sibling channel (`channel`, `command`).
 pub type DispatchFn = Arc<dyn Fn(&str, &str, Value) -> Option<SvcResult> + Send + Sync>;
@@ -58,6 +63,8 @@ pub type DispatchFn = Arc<dyn Fn(&str, &str, Value) -> Option<SvcResult> + Send 
 pub trait Service: Send + Sync {
     /// Called once by the hub before serving; services that push keep the sink.
     fn set_event_sink(&self, _sink: EventSink) {}
+    /// Called once by the hub before serving; services that admit their own commands keep it.
+    fn set_command_submitter(&self, _s: CommandSubmitter) {}
     /// Called by the registrar with a dispatcher over the whole registry; default ignores it.
     fn set_dispatch(&self, _d: DispatchFn) {}
     /// A WebSocket connection closed; services that bind resources to connections release them here.
@@ -101,6 +108,11 @@ impl ServiceRegistry {
     pub fn set_event_sink(&self, sink: EventSink) {
         for s in self.by_channel.values() {
             s.set_event_sink(sink.clone());
+        }
+    }
+    pub fn set_command_submitter(&self, s: CommandSubmitter) {
+        for svc in self.by_channel.values() {
+            svc.set_command_submitter(s.clone());
         }
     }
     /// The service registered for a channel, if any (registration-time wiring).

@@ -125,6 +125,13 @@ pub enum ConversationInputSource {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
     },
+    /// A bot-group message admitted on behalf of a chat user (e.g. Feishu/Lark). Fields are
+    /// inline on the wire; they reuse the canonical `BotGroupInputSource` shape.
+    #[serde(rename = "botGroup")]
+    BotGroup {
+        #[serde(flatten)]
+        source: reev_services::bots_types::BotGroupInputSource,
+    },
 }
 
 /// Parse and validate a `payload.source` value (zod: strict objects, `pluginId`/`toolCallId`
@@ -138,6 +145,21 @@ pub fn parse_input_source(v: &Value) -> Result<ConversationInputSource, CommandE
     }
     let s: ConversationInputSource = serde_json::from_value(v.clone())
         .map_err(|e| CommandError::Invalid(format!("payload.source: {e}")))?;
+    if let ConversationInputSource::BotGroup { .. } = &s {
+        // `deny_unknown_fields` is not honored across `#[serde(flatten)]`, so the enum parse
+        // alone would silently swallow junk keys. Re-parse strictly: strip "kind" and
+        // deserialize `BotGroupInputSource` directly so its own `deny_unknown_fields` fires,
+        // then run its field + scope validation.
+        let mut stripped = v.clone();
+        if let Some(m) = stripped.as_object_mut() {
+            m.remove("kind");
+        }
+        let strict: reev_services::bots_types::BotGroupInputSource =
+            serde_json::from_value(stripped)
+                .map_err(|e| CommandError::Invalid(format!("payload.source: {e}")))?;
+        strict.validate().map_err(CommandError::Invalid)?;
+        return Ok(s);
+    }
     let utf16_len = |s: &str| s.encode_utf16().count();
     let ok = match &s {
         ConversationInputSource::PluginUi {
@@ -148,6 +170,7 @@ pub fn parse_input_source(v: &Value) -> Result<ConversationInputSource, CommandE
             (1..=4096).contains(&utf16_len(path))
                 && title.as_ref().map_or(true, |t| utf16_len(t) <= 250)
         }
+        ConversationInputSource::BotGroup { .. } => unreachable!("handled above"),
     };
     if !ok {
         return Err(CommandError::Invalid(
@@ -334,6 +357,68 @@ mod tests {
         // non-object / wrong types
         assert!(parse_input_source(&json!("genUi")).is_err());
         assert!(parse_input_source(&json!({"kind": "genUi", "path": 5})).is_err());
+    }
+
+    fn bot_group_source() -> Value {
+        json!({
+            "kind": "botGroup",
+            "botId": "b1", "provider": "feishu", "chatId": "oc_1",
+            "senderId": "ou_1", "senderName": "Ahmed", "messageId": "om_1",
+        })
+    }
+
+    #[test]
+    fn input_source_accepts_bot_group_variant() {
+        let b = parse_input_source(&bot_group_source()).unwrap();
+        assert!(matches!(b, ConversationInputSource::BotGroup { .. }));
+        // round trip keeps the wire shape: kind tag plus inline fields
+        let v = serde_json::to_value(&b).unwrap();
+        assert_eq!(v, bot_group_source());
+        // the reduced runtime shape submit.rs builds (topicContext removed, topicHistory
+        // reshaped to counts) is accepted
+        let mut reduced = bot_group_source();
+        reduced.as_object_mut().unwrap().extend([
+            ("threadId".to_string(), json!("omt_1")),
+            (
+                "topicHistory".to_string(),
+                json!({
+                    "checkpoint": "om_1", "hasGap": false, "messageCount": 3,
+                    "resourceMessages": [{"messageId": "om_0", "count": 2}],
+                }),
+            ),
+        ]);
+        assert!(parse_input_source(&reduced).is_ok());
+    }
+
+    #[test]
+    fn input_source_rejects_bad_bot_group_shapes() {
+        // unknown keys are still rejected (strict re-parse: flatten does not honor
+        // deny_unknown_fields on its own)
+        let mut junk = bot_group_source();
+        junk.as_object_mut().unwrap().insert("extra".into(), json!(1));
+        assert!(parse_input_source(&junk).is_err());
+        // bad provider
+        let mut bad_provider = bot_group_source();
+        bad_provider
+            .as_object_mut()
+            .unwrap()
+            .insert("provider".into(), json!("slack"));
+        assert!(parse_input_source(&bad_provider).is_err());
+        // empty required field
+        let mut empty = bot_group_source();
+        empty.as_object_mut().unwrap().insert("botId".into(), json!(""));
+        assert!(parse_input_source(&empty).is_err());
+        // missing required field
+        let mut missing = bot_group_source();
+        missing.as_object_mut().unwrap().remove("messageId");
+        assert!(parse_input_source(&missing).is_err());
+        // scope refinement still fires: topicHistory without threadId
+        let mut no_thread = bot_group_source();
+        no_thread.as_object_mut().unwrap().insert(
+            "topicHistory".into(),
+            json!({"checkpoint": "om_1", "hasGap": false, "messageCount": 0, "resourceMessages": []}),
+        );
+        assert!(parse_input_source(&no_thread).is_err());
     }
 
     #[test]

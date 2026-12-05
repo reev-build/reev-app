@@ -721,9 +721,20 @@ fn extract_with_lite(
 // Topic archive (TS topic-archive.ts)
 // ---------------------------------------------------------------------------
 
-/// Parse `botGroupSource` per the reference's zod sourceSchema. Returns the raw Value when valid.
+/// The intent's input source when it is a bot-group admission (`source.kind == "botGroup"`).
+/// Other source kinds (pluginUi, genUi) are not topic scopes.
+fn bot_group_source<'a>(intent: Option<&'a Value>) -> Option<&'a Value> {
+    let source = intent?.get("source")?;
+    if source.get("kind").and_then(Value::as_str) == Some("botGroup") {
+        Some(source)
+    } else {
+        None
+    }
+}
+
+/// Parse the bot-group `source` per the reference's zod sourceSchema. Returns the raw Value when valid.
 fn parse_topic_source(intent: Option<&Value>) -> Option<Value> {
-    let source = intent?.get("botGroupSource")?;
+    let source = bot_group_source(intent)?;
     for key in ["botId", "chatId", "threadId"] {
         source.get(key)?.as_str()?;
     }
@@ -863,7 +874,7 @@ fn parse_resource_identity(intent: &Value) -> Option<Value> {
     if source_command_id.is_empty() {
         return None;
     }
-    let source = intent.get("botGroupSource")?;
+    let source = bot_group_source(Some(intent))?;
     for key in ["botId", "chatId", "threadId", "authorizationId"] {
         if source.get(key)?.as_str()?.is_empty() {
             return None;
@@ -922,7 +933,7 @@ fn read_topic_resource(
             identity = Some(parsed);
             break;
         }
-        if intent.get("botGroupSource").is_some() {
+        if bot_group_source(Some(intent)).is_some() {
             break;
         }
         if metadata.get("conversationInputIntent").is_some() && metadata.get("inputIntent").is_some() {
@@ -933,7 +944,7 @@ fn read_topic_resource(
         return Err(ToolError::Failed("No admitted topic authorization is available for this input".into()));
     };
     if input_id.is_some() {
-        let source = &identity["botGroupSource"];
+        let source = &identity["source"];
         let indexed = if let Some(th) = source.get("topicHistory") {
             th.get("resourceMessages")
                 .and_then(Value::as_array)
@@ -965,7 +976,7 @@ fn read_topic_resource(
         .read(json!({
             "taskId": session_id,
             "inputId": identity["sourceCommandId"],
-            "authorizationId": identity["botGroupSource"]["authorizationId"],
+            "authorizationId": identity["source"]["authorizationId"],
             "messageId": message_id,
             "resourceIndex": resource_index,
         }))
@@ -1331,7 +1342,8 @@ mod tests {
         let mut m = msg(id, "user", 1000, &["topic msg"]);
         m["info"]["metadata"] = json!({
             "conversationInputIntent": {
-                "botGroupSource": {
+                "source": {
+                    "kind": "botGroup",
                     "botId": "b", "chatId": "c", "threadId": "t",
                     "topicContext": {"messages": records, "hasGap": false},
                 }
@@ -1345,7 +1357,8 @@ mod tests {
         m["info"]["metadata"] = json!({
             "conversationInputIntent": {
                 "sourceCommandId": "cmd1",
-                "botGroupSource": {
+                "source": {
+                    "kind": "botGroup",
                     "botId": "b", "chatId": "c", "threadId": "t", "authorizationId": "auth1",
                     "topicHistory": {"resourceMessages": [{"messageId": "m1", "count": 1}]},
                 }

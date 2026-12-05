@@ -1517,6 +1517,19 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
   late final Set<String> _inputs = {...widget.initialMeta.inputModalities};
   late final List<String> _levels = [...widget.initialMeta.reasoningLevels];
   final _newLevel = TextEditingController();
+  bool _addingLevel = false;
+
+  /// Reference (ProviderModelReasoningLevelEditor): one add control that turns
+  /// into an inline field; Enter or blur commits, empty or duplicate does
+  /// nothing.
+  void _commitLevel() {
+    final v = _newLevel.text.trim();
+    setState(() {
+      if (v.isNotEmpty && !_levels.contains(v)) _levels.add(v);
+      _newLevel.clear();
+      _addingLevel = false;
+    });
+  }
   bool _advanced = false;
   String? _error;
 
@@ -1746,30 +1759,28 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
                     ),
                   ],
                 ),
-              Row(
-                children: [
-                  Expanded(
-                    child: ReevTextField(
-                      controller: _newLevel,
-                      hint: l.settingsModelProviderReasoningLevelAdd,
-                      mobileInputSafe: false,
-                    ),
+              if (_addingLevel)
+                Focus(
+                  onFocusChange: (has) {
+                    if (!has && _addingLevel) _commitLevel();
+                  },
+                  child: ReevTextField(
+                    key: const ValueKey('reasoning-level-input'),
+                    controller: _newLevel,
+                    autofocus: true,
+                    mobileInputSafe: false,
+                    onSubmitted: (_) => _commitLevel(),
                   ),
-                  const SizedBox(width: 8),
-                  SettingsPillButton(
+                )
+              else
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: SettingsPillButton(
                     label: l.settingsModelProviderReasoningLevelAdd,
                     icon: Icons.add,
-                    onPressed: () {
-                      final v = _newLevel.text.trim();
-                      if (v.isEmpty) return;
-                      setState(() {
-                        _levels.add(v);
-                        _newLevel.clear();
-                      });
-                    },
+                    onPressed: () => setState(() => _addingLevel = true),
                   ),
-                ],
-              ),
+                ),
               const SizedBox(height: 12),
               field(l.settingsModelProviderReasoningLevelMapping, _mapping),
             ],

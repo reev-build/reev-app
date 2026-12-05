@@ -457,9 +457,19 @@ impl Tool for Ls {
             return Err(ToolError::NotFound(format!("Not a directory: {}", root.display())));
         }
         let ignores: Vec<String> = input.get("ignore").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
-        let mut out = vec![format!("- {}/", root.display())];
+        // The listing is written straight into one buffer as the walk produces it. It used to be a
+        // Vec<String> of lines that was then joined, so every entry existed three times at the peak:
+        // as a line, as a copy in the joined text, and as a path in `paths`. The walk already stops
+        // at 1000 entries, so what this removes is constant overhead per call, not a ceiling.
+        let mut text = String::new();
         let mut count = 0usize;
-        fn walk(dir: &Path, depth: usize, ign: &[String], out: &mut Vec<String>, paths: &mut Vec<String>, count: &mut usize, cancel: &dyn Fn() -> bool) {
+        fn line(buf: &mut String, s: &str) {
+            if !buf.is_empty() {
+                buf.push('\n');
+            }
+            buf.push_str(s);
+        }
+        fn walk(dir: &Path, depth: usize, ign: &[String], buf: &mut String, count: &mut usize, cancel: &dyn Fn() -> bool) {
             let Ok(rd) = fs::read_dir(dir) else { return };
             let mut es: Vec<_> = rd.filter_map(Result::ok).collect();
             es.sort_by_key(|e| e.file_name());
@@ -473,26 +483,28 @@ impl Tool for Ls {
                 }
                 let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
                 *count += 1;
-                out.push(format!("{}- {}{}", "  ".repeat(depth), name, if is_dir { "/" } else { "" }));
-                paths.push(e.path().to_string_lossy().to_string());
+                line(buf, &format!("{}- {}{}", "  ".repeat(depth), name, if is_dir { "/" } else { "" }));
                 if is_dir {
-                    walk(&e.path(), depth + 1, ign, out, paths, count, cancel);
+                    walk(&e.path(), depth + 1, ign, buf, count, cancel);
                 }
             }
         }
         let started = std::time::Instant::now();
-        let mut paths: Vec<String> = Vec::new();
-        walk(&root, 1, &ignores, &mut out, &mut paths, &mut count, &|| ctx.cancelled());
+        line(&mut text, &format!("- {}/", root.display()));
+        walk(&root, 1, &ignores, &mut text, &mut count, &|| ctx.cancelled());
         if count >= 1000 {
-            out.push("(truncated at 1000 entries; list a subdirectory for more)".into());
+            line(&mut text, "(truncated at 1000 entries; list a subdirectory for more)");
         }
-        // Our own shape, the same one Glob returns (LS has no contract in the dump). `numEntries`
-        // alone was 19 bytes of structured result for a 14 KB listing: a caller could not name a
-        // single path it had just been shown. Same field names as Glob so one consumer handles both.
-        Ok(ToolOutput::ok(out.join("\n")).with_meta(json!({
+        // No `filenames` array. It was added so a caller could name a path without parsing text, and
+        // then measured: on a 1000-entry listing it cost 95 KB of a 175 KB peak, and nothing in the
+        // tree reads it - the model never sees meta at all, and the only meta readers outside this
+        // crate are the hub's backgroundTaskId and the browser tool's image paths. The text is the
+        // answer and it names every path, so the array was 95 KB of meta nobody reads.
+        // `numEntries`, not `numFiles`: this counts entries, directories included, which is what a
+        // listing is. Glob's numFiles is accurate for Glob and stays as it is.
+        Ok(ToolOutput::ok(text).with_meta(json!({
             "durationMs": started.elapsed().as_millis() as u64,
-            "numFiles": count,
-            "filenames": paths,
+            "numEntries": count,
             "truncated": count >= 1000,
         })))
     }

@@ -66,17 +66,18 @@ pub fn get(name: &str) -> Option<Value> {
             "required": ["filePath", "originalFile", "content", "structuredPatch", "edits", "numEdits"],
             "additionalProperties": false
         })),
-        // LS has no contract in the dump. This is Glob's shape on purpose: both answer "what is
-        // here", and one consumer should not need two shapes to read two listings.
+        // LS has no contract in the dump. It carried a `filenames` array copied from Glob; it is gone
+        // because it cost 95 KB of a 175 KB peak on a 1000-entry listing and nothing reads it. The
+        // listing itself is the answer, and every path in it is named in the text. The count is
+        // `numEntries` because that is what it counts - directories are entries, not files.
         "LS" => Some(json!({
             "type": "object",
             "properties": {
                 "durationMs": {"type": "integer", "minimum": 0},
-                "numFiles": {"type": "integer", "minimum": 0},
-                "filenames": {"type": "array", "items": {"type": "string"}},
+                "numEntries": {"type": "integer", "minimum": 0},
                 "truncated": {"type": "boolean"}
             },
-            "required": ["durationMs", "numFiles", "filenames", "truncated"],
+            "required": ["durationMs", "numEntries", "truncated"],
             "additionalProperties": false
         })),
         // ApplyPatch. It writes files, so the one thing a caller must be able to do afterwards is

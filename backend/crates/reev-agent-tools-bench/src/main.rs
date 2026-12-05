@@ -160,9 +160,13 @@ fn dump() {
         ("Glob rs", serde_json::json!({"pattern":"**/*.rs"})),
         ("Glob all truncated", serde_json::json!({"pattern":"**/*"})),
         ("Glob sub", serde_json::json!({"pattern":"pkg1/*"})),
+        ("LS root truncated", serde_json::json!({"path": "."})),
+        ("LS subdir", serde_json::json!({"path": "pkg1"})),
+        ("LS with ignore", serde_json::json!({"path": ".", "ignore": ["*.rs"]})),
     ];
     for (name, input) in cases {
-        let o = reg.execute(&ctx, if name.starts_with("Glob") { "Glob" } else { "Grep" }, input);
+        let tool = if name.starts_with("Glob") { "Glob" } else if name.starts_with("LS") { "LS" } else { "Grep" };
+        let o = reg.execute(&ctx, tool, input);
         let mut meta = o.meta.clone();
         // durationMs is a wall clock reading; it can never match between two runs.
         if let Some(m) = meta.as_object_mut() { m.remove("durationMs"); }

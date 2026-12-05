@@ -690,11 +690,41 @@ class UsageSection extends StatelessWidget {
 }
 
 /// Port of archives section: auto-archive card + archived list.
-class ArchivesSection extends StatelessWidget {
+///
+/// The reference archives page has a search over the archived sessions: its
+/// string catalog carries archives.search, archives.clearSearch and
+/// archives.noResults (packages/reev_l10n/tool/key-map.json). Those keys were
+/// translated here but nothing rendered them until now.
+class ArchivesSection extends StatefulWidget {
   const ArchivesSection({super.key, required this.scope});
   final SectionScope scope;
   @override
+  State<ArchivesSection> createState() => _ArchivesSectionState();
+}
+
+class _ArchivesSectionState extends State<ArchivesSection> {
+  final _q = TextEditingController();
+
+  @override
+  void dispose() {
+    _q.dispose();
+    super.dispose();
+  }
+
+  /// Case-insensitive match over the session title, which is what the row
+  /// shows and what the reference searches.
+  List<ArchivedSession> _visible(List<ArchivedSession> all) {
+    final q = _q.text.trim().toLowerCase();
+    if (q.isEmpty) return all;
+    return [
+      for (final a in all)
+        if (a.title.toLowerCase().contains(q)) a,
+    ];
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final scope = widget.scope;
     final l = scope.l;
     final sc = scope.c;
     String archiveOpt(int d) => switch (d) {
@@ -772,18 +802,34 @@ class ArchivesSection extends StatelessWidget {
                   ),
               ],
             ),
+            if (sc.archived.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              SettingsSearchField(
+                controller: _q,
+                hint: l.archivesSearch,
+                clearLabel: l.archivesClearSearch,
+                onChanged: (_) => setState(() {}),
+              ),
+            ],
             const SizedBox(height: 12),
             if (sc.archived.isEmpty)
               SettingsEmpty(
                 icon: Icons.archive_outlined,
                 title: l.archivesEmpty,
               )
+            else if (_visible(sc.archived).isEmpty)
+              // A search that matches nothing is not the same as an empty
+              // archive: say which one it is.
+              SettingsEmpty(
+                icon: Icons.search_off,
+                title: l.archivesNoResults,
+              )
             else
               SettingsResourceGroup(
                 title: l.archivesUnclassified,
-                count: sc.archived.length,
+                count: _visible(sc.archived).length,
                 children: [
-                  for (final a in sc.archived)
+                  for (final a in _visible(sc.archived))
                     SettingsResourceRow(
                       title: a.title,
                       subtitle: a.archivedAt,

@@ -265,6 +265,14 @@ the `user_off` check inline at :310, and the associated `fn list(servers, mode)`
 and no `spawn_attempt` anywhere. A delta that assumes those two functions exist cannot apply here, and the
 fix is not to re-cut over a placed commit.
 
+To be explicit, because "never placed" and "dropped on purpose" look identical in a log six hours later:
+`mcp-list-and-status` was superseded by an earlier cut, held pending a check, and never placed. The
+restructure was then **declined**, not forgotten - the placed connect/disconnect pair is internally consistent
+with the `list()` shape this tree actually has (`user_off` set at :103-106, checked inline at :310), so the
+restructure buys nothing a user can see and is not worth re-cutting a working pair for. If it is ever wanted,
+it needs a re-cut against the tip and the guard delta on top of it, composed and diffed before either is
+forwarded.
+
 ## Where the evidence lives
 
 - `/downloads/placement-log.tsv` - every placement, one line each.

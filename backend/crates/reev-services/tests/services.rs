@@ -497,7 +497,10 @@ fn db_profile_save_get_secret_never_echoed() {
     assert!(!raw.contains("p@ss"), "bundle leaked the password");
     let on_disk = std::fs::read_to_string(d.path().join(".zcode/v2/db-profile.json")).unwrap();
     assert!(!on_disk.contains("p@ss"), "profile file leaked the password");
-    assert!(std::fs::metadata(d.path().join(".zcode/v2/db-secret")).unwrap().len() > 0);
+    // The plaintext secret file is gone by design: the password goes to the encrypted credential
+    // store and a legacy plaintext copy is removed after a successful write. Asserting its absence
+    // is what this test's name asks for; asserting its presence is the old design.
+    assert!(!d.path().join(".zcode/v2/db-secret").exists(), "a plaintext db-secret file was written");
     // a save with no password keeps the stored secret
     let v = s
         .call("db-profile", "save", &[json!({"engine":"mssql","host":"db2.example.local","port":1434,"username":"sa","database":"HR","encrypt":false})])

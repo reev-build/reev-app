@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_app/l10n/app_localization.dart';
 import 'package:reev_app/shell/host_services.dart';
+import 'package:reev_app/shell/side_pane_drawer.dart';
 import 'package:reev_app/shell/side_pane_tabs.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
@@ -63,6 +64,17 @@ void main() {
       expect(find.byKey(Key('launcher-tab-$id')), findsOneWidget,
           reason: id);
     }
+    // One chrome row: the pane's own tab strip. The launcher's top bar
+    // repeats the strip's close, add and expand buttons, so it is off.
+    // The strip's own two round buttons (fullscreen, close pane).
+    expect(find.byType(PaneRoundButton), findsNWidgets(2));
+    expect(find.byKey(const Key('new-tab-pill')), findsNothing);
+    expect(find.byKey(const Key('tab-list-button')), findsNothing);
+    expect(find.byKey(const Key('page-close-button')), findsNothing);
+    // The browser row carries the browser's name. It used to carry the
+    // web-view title ("Interactive preview"), which ellipsized at 390.
+    expect(find.text('Browser'), findsOneWidget);
+    expect(find.textContaining('Interactive'), findsNothing);
   });
 
   testWidgets('picking a row opens that pane and leaves the launcher',

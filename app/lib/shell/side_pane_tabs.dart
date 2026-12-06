@@ -30,8 +30,7 @@ import 'side_pane_drawer.dart';
 import 'subagent_directory_pane.dart';
 import 'subagents_hub.dart';
 import 'package:reev_screens/reev_screens.dart';
-import 'package:reev_git/reev_git.dart'
-    show GitChangeSectionId, GitChangeSourceId, GitFileChange, GitStrings;
+import 'package:reev_git/reev_git.dart' show GitChangeSourceId, GitFileChange, GitStrings;
 
 import '../l10n/app_localization.dart';
 import '../l10n/package_strings.dart';
@@ -39,8 +38,6 @@ import 'diff_pane.dart';
 import 'code_pane.dart';
 import 'history_pane.dart';
 import 'graph_pane.dart';
-import 'conflict_pane.dart';
-import 'blame_pane.dart';
 import 'slots.dart';
 
 /// Kinds of tab the app can host in the side pane today. The original also
@@ -48,7 +45,7 @@ import 'slots.dart';
 /// trajectory, plugin market, developer tools, web view, browser-use,
 /// bash output, subagent, selection chat, plan detail, plugin UI and
 /// workflow tabs: those open a labelled placeholder until their tracks land.
-enum PaneTabKind { files, review, terminal, diff, code, history, graph, conflict, blame, browser, plan, selectionChat, subagent, subagentDirectory, plugin, other }
+enum PaneTabKind { files, review, terminal, diff, code, history, graph, browser, plan, selectionChat, subagent, subagentDirectory, plugin, other }
 
 class PaneTab {
   const PaneTab(this.id, this.kind, this.title,
@@ -82,24 +79,6 @@ class PaneTab {
         _fileName(path),
         path: path,
         changeSource: source,
-      );
-
-  /// The conflict tab a conflicted file opens. Conflict resolution is ours,
-  /// not the original app's, so a conflicted file gets its own tab instead of
-  /// the diff tab that would only show its markers as text.
-  factory PaneTab.conflict(String path) => PaneTab(
-        'conflict:$path',
-        PaneTabKind.conflict,
-        _fileName(path),
-        path: path,
-      );
-
-  /// The blame tab a file opens. One tab per file.
-  factory PaneTab.blame(String path) => PaneTab(
-        'blame:$path',
-        PaneTabKind.blame,
-        _fileName(path),
-        path: path,
       );
 
   static String _fileName(String path) {
@@ -136,8 +115,6 @@ class PaneTab {
           PaneTabKind.code => SidePaneTabType.codeViewer,
           PaneTabKind.history => SidePaneTabType.git,
           PaneTabKind.graph => SidePaneTabType.git,
-          PaneTabKind.conflict => SidePaneTabType.git,
-          PaneTabKind.blame => SidePaneTabType.git,
           // The untitled "other" tab is the new-tab picker: strip label and
           // icon come from the new-tab fallback, never the code-viewer one.
           PaneTabKind.other => title.isEmpty
@@ -154,14 +131,6 @@ class PaneTab {
         sourcePath: path,
       );
 }
-
-/// The tab a change opens from the git pane: a conflicted file gets the
-/// conflict view, because the diff tab only shows its markers as text and
-/// offers nothing that resolves them; every other change opens its diff.
-PaneTab tabForChange(GitFileChange change) =>
-    change.section == GitChangeSectionId.conflicted
-    ? PaneTab.conflict(change.path)
-    : PaneTab.diff(change);
 
 class PaneTabsState {
   const PaneTabsState(
@@ -365,8 +334,9 @@ class _Body extends ConsumerWidget {
                     const UnimplementedGitService(),
                 // The pane's "open file" action: the changed file's diff, in
                 // its own tab. Without this the action is not even drawn.
-                onOpenFile: (change) =>
-                    ref.read(paneTabsProvider.notifier).open(tabForChange(change)),
+                onOpenFile: (change) => ref
+                    .read(paneTabsProvider.notifier)
+                    .open(PaneTab.diff(change)),
                 onOpenHistory: () => ref.read(paneTabsProvider.notifier).open(
                       PaneTab(
                         'history',
@@ -414,9 +384,6 @@ class _Body extends ConsumerWidget {
           }
           return CodePane(
             path: path,
-            onOpenBlame: () => ref
-                .read(paneTabsProvider.notifier)
-                .open(PaneTab.blame(path)),
             onViewDiff: () => ref
                 .read(paneTabsProvider.notifier)
                 .open(PaneTab.diffFor(path, tab.changeSource)),
@@ -439,34 +406,6 @@ class _Body extends ConsumerWidget {
           workspacePath: ws,
           service: ref.watch(gitServiceProvider) ??
               const UnimplementedGitService(),
-        );
-      case PaneTabKind.blame:
-        final blamePath = tab.path;
-        if (ws == null || blamePath == null) {
-          return _Stub(ScreensL10n.of(context).sidePaneNoWorkspace);
-        }
-        final blameRpc = ref.watch(hostRpcProvider);
-        return BlamePane(
-          workspacePath: ws,
-          path: blamePath,
-          service: blameRpc == null
-              ? const UnimplementedBlameService()
-              : blameService(blameRpc),
-        );
-      case PaneTabKind.conflict:
-        final path = tab.path;
-        if (ws == null || path == null) {
-          return _Stub(ScreensL10n.of(context).sidePaneNoWorkspace);
-        }
-        final rpc = ref.watch(hostRpcProvider);
-        return ConflictPane(
-          workspacePath: ws,
-          path: path,
-          service: rpc == null
-              ? const UnimplementedConflictService()
-              : conflictService(rpc),
-          onResolved: () =>
-              ref.read(paneTabsProvider.notifier).close(tab.id),
         );
       case PaneTabKind.selectionChat:
         return SessionScreen(sessionId: tab.sessionId ?? '', embedded: true);
@@ -992,8 +931,8 @@ class _NewTab extends ConsumerWidget {
           () => n.open(PaneTab('review', PaneTabKind.review, strings.tabReview))),
       ('terminal', Icons.terminal, context.r.terminalTitle, true,
           () => n.open(PaneTab('terminal', PaneTabKind.terminal, context.r.terminalTitle))),
-      ('browser', Icons.language, context.r.sidePaneWebViewTitle, true,
-          () => n.open(PaneTab('browser', PaneTabKind.browser, context.r.sidePaneWebViewTitle))),
+      ('browser', Icons.language, context.r.browserTitle, true,
+          () => n.open(PaneTab('browser', PaneTabKind.browser, context.r.browserTitle))),
       // Side chat needs a live WS conversation; hidden (not disabled) when
       // the hub cannot create one.
       if (sideChatReady)
@@ -1025,6 +964,12 @@ class _NewTab extends ConsumerWidget {
       // No app-plugin catalog is wired to this pane yet; the launcher's own
       // empty state is the honest render until one is.
       plugins: const [],
+      // The pane's own tab strip is the one chrome row: the launcher's top
+      // bar would duplicate its close, add and expand buttons.
+      showTopBar: false,
+      // No session sits behind this page inside the pane, so it fills the
+      // pane instead of leaving the recording's dimmed leading strip empty.
+      fillWidth: true,
       onAddTab: () => n.add(),
       onClose: tabId == null ? null : () => n.close(tabId!),
       onOpenTab: (id) {

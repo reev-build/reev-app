@@ -51,6 +51,8 @@ class NewTabLauncher extends StatefulWidget {
     this.onOpenTab,
     this.onViewAllPlugins,
     this.onOpenPlugin,
+    this.showTopBar = true,
+    this.fillWidth = false,
   });
 
   final List<NewTabEntry> builtinTabs;
@@ -66,6 +68,19 @@ class NewTabLauncher extends StatefulWidget {
   final void Function(String id)? onOpenTab;
   final VoidCallback? onViewAllPlugins;
   final void Function(String id)? onOpenPlugin;
+
+  /// Whether the page draws its own top bar: chevron (tab list), tab pill,
+  /// add, expand, close. The recording's page carried that bar because there
+  /// the launcher WAS the pane page, chrome included. Mounted under a pane
+  /// that already draws a tab strip, it would be a second row of the same
+  /// controls, so the caller passes false and the strip stays the only one.
+  final bool showTopBar;
+
+  /// Whether the page fills the surface it is given. The recording's page
+  /// covered 87.7% of the screen with the session dimmed in the leading
+  /// strip, which is [pageWidthFraction]; mounted as a pane body there is no
+  /// session behind it, so the caller fills the pane instead.
+  final bool fillWidth;
 
   static const double pageWidthFraction = 0.877;
 
@@ -111,7 +126,10 @@ class _NewTabLauncherState extends State<NewTabLauncher>
   @override
   Widget build(BuildContext context) {
     final s = PaneStrings.of(context);
-    final w = MediaQuery.sizeOf(context).width * NewTabLauncher.pageWidthFraction;
+    final w = widget.fillWidth
+        ? double.infinity
+        : MediaQuery.sizeOf(context).width *
+            NewTabLauncher.pageWidthFraction;
     return Align(
       alignment: AlignmentDirectional.centerEnd,
       child: Container(
@@ -120,69 +138,70 @@ class _NewTabLauncherState extends State<NewTabLauncher>
         height: double.infinity,
         color: NewTabLauncher._pageBg,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(15.1, 9.4, 11.3, 0),
-            child: SizedBox(
-              height: 32,
-              child: Row(children: [
-                InkWell(
-                  key: const Key('tab-list-button'),
-                  onTap: widget.onTabList,
-                  borderRadius: BorderRadius.circular(7.5),
-                  child: const Padding(
-                    padding: EdgeInsets.all(3.8),
-                    child: Icon(Icons.keyboard_arrow_down,
-                        size: 15.1, color: NewTabLauncher._icon),
-                  ),
-                ),
-                const SizedBox(width: 7.5),
-                Container(
-                  key: const Key('new-tab-pill'),
-                  height: 23.6,
-                  decoration: BoxDecoration(
-                    color: NewTabLauncher._block,
-                    borderRadius: BorderRadius.circular(11.8),
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 9.4),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    const Icon(Icons.description_outlined,
-                        size: 12.2, color: NewTabLauncher._icon),
-                    const SizedBox(width: 5.7),
-                    Text(s.t('newTab'),
-                        style: const TextStyle(
-                            fontSize: 13.2,
-                            fontWeight: FontWeight.w600,
-                            color: NewTabLauncher._label)),
-                    const SizedBox(width: 9.4),
-                    InkWell(
-                      key: const Key('new-tab-pill-close'),
-                      onTap: widget.onCloseTab,
-                      borderRadius: BorderRadius.circular(5.7),
-                      child: const Icon(Icons.close,
-                          size: 10.4, color: NewTabLauncher._icon),
+          if (widget.showTopBar)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(15.1, 9.4, 11.3, 0),
+              child: SizedBox(
+                height: 32,
+                child: Row(children: [
+                  InkWell(
+                    key: const Key('tab-list-button'),
+                    onTap: widget.onTabList,
+                    borderRadius: BorderRadius.circular(7.5),
+                    child: const Padding(
+                      padding: EdgeInsets.all(3.8),
+                      child: Icon(Icons.keyboard_arrow_down,
+                          size: 15.1, color: NewTabLauncher._icon),
                     ),
-                  ]),
-                ),
-                const Spacer(),
-                InkWell(
-                  key: const Key('add-tab-button'),
-                  onTap: widget.onAddTab,
-                  borderRadius: BorderRadius.circular(7.5),
-                  child: const Padding(
-                    padding: EdgeInsets.all(3.8),
-                    child: Icon(Icons.add,
-                        size: 17, color: NewTabLauncher._icon),
                   ),
-                ),
-                const SizedBox(width: 15.1),
-                _CircleBtn(key: const Key('expand-button'),
-                    icon: Icons.open_in_full, onTap: widget.onExpand),
-                const SizedBox(width: 7.5),
-                _CircleBtn(key: const Key('page-close-button'), icon: Icons.close,
-                    onTap: widget.onClose),
-              ]),
+                  const SizedBox(width: 7.5),
+                  Container(
+                    key: const Key('new-tab-pill'),
+                    height: 23.6,
+                    decoration: BoxDecoration(
+                      color: NewTabLauncher._block,
+                      borderRadius: BorderRadius.circular(11.8),
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 9.4),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      const Icon(Icons.description_outlined,
+                          size: 12.2, color: NewTabLauncher._icon),
+                      const SizedBox(width: 5.7),
+                      Text(s.t('newTab'),
+                          style: const TextStyle(
+                              fontSize: 13.2,
+                              fontWeight: FontWeight.w600,
+                              color: NewTabLauncher._label)),
+                      const SizedBox(width: 9.4),
+                      InkWell(
+                        key: const Key('new-tab-pill-close'),
+                        onTap: widget.onCloseTab,
+                        borderRadius: BorderRadius.circular(5.7),
+                        child: const Icon(Icons.close,
+                            size: 10.4, color: NewTabLauncher._icon),
+                      ),
+                    ]),
+                  ),
+                  const Spacer(),
+                  InkWell(
+                    key: const Key('add-tab-button'),
+                    onTap: widget.onAddTab,
+                    borderRadius: BorderRadius.circular(7.5),
+                    child: const Padding(
+                      padding: EdgeInsets.all(3.8),
+                      child: Icon(Icons.add,
+                          size: 17, color: NewTabLauncher._icon),
+                    ),
+                  ),
+                  const SizedBox(width: 15.1),
+                  _CircleBtn(key: const Key('expand-button'),
+                      icon: Icons.open_in_full, onTap: widget.onExpand),
+                  const SizedBox(width: 7.5),
+                  _CircleBtn(key: const Key('page-close-button'), icon: Icons.close,
+                      onTap: widget.onClose),
+                ]),
+              ),
             ),
-          ),
           Expanded(
             child: ListView(
               padding: const EdgeInsetsDirectional.fromSTEB(

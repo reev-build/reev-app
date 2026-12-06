@@ -146,6 +146,34 @@ void main() {
     expect(e.c.read(composerFlowProvider(e.key)).submitting, isFalse);
   });
 
+  test('a plan picked on a draft reaches the wire as build plus planEnabled', () async {
+    final e = Env();
+    await e.live();
+    e.draftN.update((d) => d.copyWith(text: 'refactor the parser', mode: 'plan'));
+    await e.flow.submit();
+    await pump();
+    final r = e.port.sent.single;
+    // The reference freezes the composer's mode at submit and maps plan to
+    // build on the way out, carrying Plan as its own flag
+    // (composerSubmissionConfig.ts:36-39).
+    expect(r.mode, 'build', reason: 'plan travels as the build mode');
+    expect(r.planEnabled, isTrue, reason: 'Plan is a flag beside the mode, not a mode of its own');
+  });
+
+  test('a mode picked on a draft with no revision still reaches the wire', () async {
+    // The session has no revision yet, so a mode switch cannot be committed
+    // against it; the request is the only carrier the pick has.
+    final e = Env(snap: snapshotWith());
+    await e.live();
+    expect(e.c.read(conversationProvider('s1')).snapshot?.revision, isNull);
+    e.draftN.update((d) => d.copyWith(text: 'fix the header', mode: 'edit'));
+    await e.flow.submit();
+    await pump();
+    expect(e.port.sent.single.mode, 'edit');
+    expect(e.port.sent.single.planEnabled, isNull,
+        reason: 'a flag the user never set is not sent as false');
+  });
+
   test('clientAction from the ACK is surfaced and cleared (delta-39)', () async {
     final e = Env();
     await e.live();

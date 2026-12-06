@@ -323,6 +323,21 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
       return SubmitResult.needsConfirmation;
     }
     final submitted = draft;
+    // Freeze the composer's intent here, at submit (reference
+    // createComposerSubmissionConfig, composerSubmissionConfig.ts:22: "freeze
+    // the intent now, copy every leaf, so a switch during the await cannot
+    // change this request"). The mode comes from the DRAFT, never from the
+    // session: a draft with no revision yet cannot commit a mode switch
+    // (setMode CASes on it), so reading the session's mode here is what made a
+    // pick made before the first send die with the composer.
+    //
+    // Plan is the reference's orthogonal flag, not a mode of its own: it sends
+    // mode "build" plus planEnabled true (:38-39). A flag the user never set is
+    // left off the request rather than sent as false, so the session's own
+    // value survives.
+    final wireMode = submitted.mode == 'plan' ? 'build' : submitted.mode;
+    final wirePlan =
+        submitted.mode == 'plan' ? true : submitted.planEnabled;
     final wireText = (text ?? submitted.text).trim();
     final refs = [for (final a in uploads) if (a.ref != null) a.ref!];
     final submittedUploadIds = [for (final a in uploads) a.id];
@@ -377,6 +392,8 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
         modelSelection: wireModelSelection(
             _effectiveSelection,
             ref.read(sessionModelCatalogProvider(arg.sessionId))),
+        mode: wireMode,
+        planEnabled: wirePlan,
         attachmentRefs: refs,
         delivery: delivery,
         heldDisposition: disposition,

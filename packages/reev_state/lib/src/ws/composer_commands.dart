@@ -92,6 +92,14 @@ class ReevComposerCommands {
     required String text,
     String? workspaceId,
     Map<String, dynamic>? modelSelection,
+    /// Submission mode, frozen from the composer's draft at submit. The host
+    /// pins it on the session before running the input (engine_executor.rs
+    /// apply_submission_state), which is the only way a mode picked before the
+    /// session could commit a switch reaches the turn.
+    String? mode,
+    /// Plan beside the mode: the reference sends it as its own flag and the
+    /// host applies it with setPlanEnabled before the input.
+    bool? planEnabled,
     List<String> attachmentRefs = const [],
     String? delivery, // startNow | queue | guide
     String? heldQueueDisposition,
@@ -113,6 +121,8 @@ class ReevComposerCommands {
         'text': text,
         if (atts.isNotEmpty) 'attachments': atts,
         if (modelSelection != null) 'modelSelection': modelSelection,
+        if (mode != null) 'mode': mode,
+        if (planEnabled != null) 'planEnabled': planEnabled,
       };
     } else {
       payload.addAll({
@@ -120,6 +130,8 @@ class ReevComposerCommands {
         if (atts.isNotEmpty) 'attachments': atts,
         if (delivery != null) 'requestedDelivery': delivery,
         if (modelSelection != null) 'modelSelection': modelSelection,
+        if (mode != null) 'mode': mode,
+        if (planEnabled != null) 'planEnabled': planEnabled,
         if (heldQueueDisposition != null) 'heldQueueDisposition': heldQueueDisposition,
         if (expectedHeldQueueItemIds != null) 'expectedHeldQueueItemIds': expectedHeldQueueItemIds,
         'inputOrigin': inputOrigin,

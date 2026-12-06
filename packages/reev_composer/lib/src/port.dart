@@ -43,6 +43,8 @@ class SendTextRequest {
     required this.text,
     this.mention,
     this.modelSelection,
+    this.mode,
+    this.planEnabled,
     this.attachmentRefs = const [],
     this.delivery,
     this.heldDisposition,
@@ -53,6 +55,13 @@ class SendTextRequest {
   final String text;
   final Map<String, dynamic>? mention;
   final Map<String, dynamic>? modelSelection;
+  /// The submission's execution mode, frozen from the draft at submit
+  /// (reference ComposerSubmissionConfig.mode). Plan travels as `build`.
+  final String? mode;
+  /// Plan as its own flag beside the mode (reference
+  /// ComposerSubmissionConfig.planEnabled): the reference treats it
+  /// orthogonally, and the host pins it before running the input.
+  final bool? planEnabled;
   final List<String> attachmentRefs;
   final Delivery? delivery;
   final HeldDisposition? heldDisposition;

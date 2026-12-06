@@ -60,4 +60,50 @@ void main() {
     final plain = (commands[1]['payload'] as Map).cast<String, dynamic>();
     expect(plain.containsKey('requestedDelivery'), isFalse);
   });
+
+  test('the submission mode and plan flag ride sendText and createSession.firstInput', () async {
+    // The host pins payload.mode / payload.planEnabled on the session before it
+    // runs the input (engine_executor.rs:181-197) and reads firstInput.mode /
+    // firstInput.planEnabled for a new session (:626-640). The client sent
+    // neither, so a mode picked on a draft died in the composer.
+    final commands = <Map<String, dynamic>>[];
+    final client = ReevWsClient(
+        ReevWsConfig(uri: Uri.parse('ws://x/ws'), token: 't', clientId: 'cid'),
+        connector: (u, h) async => _Ch((ch, m) {
+              if (m['method'] == 'v4/hello') ch.push({'id': m['id'], 'result': _hello()});
+              if (m['method'] == 'v4/initialize') {
+                ch.push({'id': m['id'], 'result': {'ok': true, 'clientId': 'cid', 'protocolVersion': 3}});
+              }
+              if (m['method'] == 'v4/command') {
+                final env = (m['params'] as Map).cast<String, dynamic>();
+                commands.add(env);
+                ch.push({'id': m['id'], 'result': {
+                  'commandId': env['commandId'], 'status': 'accepted', 'revisionAtDecision': 1,
+                  'sessionId': 's-new',
+                }});
+              }
+            }));
+    final cmds = ReevComposerCommands(ReevWsConversationTransport(client),
+        attachments: (id) => throw StateError('no uploads in this test'));
+    try {
+      await cmds.sendText(
+          commandId: 'c-mode', sessionId: 's1', text: 'go', mode: 'build', planEnabled: true);
+      await cmds.sendText(commandId: 'c-none', sessionId: 's1', text: 'plain');
+      await cmds.sendText(
+          commandId: 'c-new', sessionId: null, workspaceId: '/w', text: 'first',
+          mode: 'build', planEnabled: true);
+    } finally {
+      await client.dispose();
+    }
+    final sent = (commands[0]['payload'] as Map).cast<String, dynamic>();
+    expect(sent['mode'], 'build');
+    expect(sent['planEnabled'], isTrue);
+    final bare = (commands[1]['payload'] as Map).cast<String, dynamic>();
+    expect(bare.containsKey('mode'), isFalse,
+        reason: 'a draft with no pick sends no mode at all');
+    expect(bare.containsKey('planEnabled'), isFalse);
+    final first = ((commands[2]['payload'] as Map)['firstInput'] as Map).cast<String, dynamic>();
+    expect(first['mode'], 'build');
+    expect(first['planEnabled'], isTrue);
+  });
 }

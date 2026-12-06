@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
+import 'package:reev_session_pane/src/widgets/group_open_memo.dart';
 
 class _FakeHost implements GenUiHost {
   _FakeHost({this.online = true}) : fragment = '<div>app</div>';
@@ -143,5 +144,30 @@ void main() {
     // RowRenderContext does not carry a factory: the card mounts with the
     // default platform factory, which reports an error frame on the test VM.
     expect(find.byType(GenUiCard), findsOneWidget);
+  });
+
+  testWidgets('an expanded card comes back expanded after its row remounts',
+      (t) async {
+    // An expanded card is 560 tall plus its header: give the surface room.
+    t.view.physicalSize = const Size(800, 1400);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final memo = GroupOpenStore();
+    Widget tree(Widget child) => _app(GroupOpenMemo(memo: memo, child: child));
+    await t.pumpWidget(tree(_card(_FakeHost())));
+    await t.pumpAndSettle();
+    await t.tap(find.descendant(
+        of: find.byType(ReevGenUiWebCard), matching: find.byType(IconButton)));
+    await t.pumpAndSettle();
+    expect(t.widget<ReevGenUiWebCard>(find.byType(ReevGenUiWebCard)).expanded,
+        isTrue);
+
+    await t.pumpWidget(tree(const SizedBox())); // row disposed
+    await t.pumpWidget(tree(_card(_FakeHost()))); // row built again
+    await t.pumpAndSettle();
+    expect(t.widget<ReevGenUiWebCard>(find.byType(ReevGenUiWebCard)).expanded,
+        isTrue,
+        reason: 'still expanded');
   });
 }

@@ -15,6 +15,7 @@ import '../logic/gen_ui_bridge.dart';
 import '../logic/gen_ui_contract.dart';
 import '../logic/gen_ui_wrapper.dart';
 import 'gen_ui_webview.dart';
+import 'group_open_memo.dart';
 
 /// Everything the card needs from the host app. The hub implements this.
 abstract class GenUiHost {
@@ -100,6 +101,8 @@ class _GenUiCardState extends State<GenUiCard> implements GenUiBridgeDelegate {
   DateTime _lastTouch = DateTime.fromMillisecondsSinceEpoch(0);
   bool _expanded = false;
   bool _live = false;
+  GroupOpenStore? _memo;
+  String get _memoKey => 'genui:${buildGenUiStateKey(widget.target)}';
   String? _error;
   Object? _storedState;
   StreamSubscription<GenUiWidgetState?>? _stateSub;
@@ -110,6 +113,12 @@ class _GenUiCardState extends State<GenUiCard> implements GenUiBridgeDelegate {
   @override
   void initState() {
     super.initState();
+    // The expanded flag lived in this State, so a row the lazy list disposed
+    // brought an expanded card back collapsed. Same memo the turn groups and
+    // the computer-use group use.
+    _memo = GroupOpenMemo.maybeOf(context);
+    final saved = _memo?.get(_memoKey);
+    if (saved != null) _expanded = saved.open;
     _acquire();
   }
 
@@ -341,7 +350,10 @@ class _GenUiCardState extends State<GenUiCard> implements GenUiBridgeDelegate {
         _acquire();
       },
       expanded: _expanded,
-      onExpandChanged: (value) => setState(() => _expanded = value),
+      onExpandChanged: (value) {
+        setState(() => _expanded = value);
+        _memo?.set(_memoKey, open: _expanded, userTouched: true);
+      },
       collapsedHeight: _expanded ? 560 : height,
       expandedHeight: 560,
       child: child,

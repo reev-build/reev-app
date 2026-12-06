@@ -22,6 +22,18 @@ pub fn read_manifest(root: &Path) -> Result<Manifest, String> {
 }
 
 /// Components a bundle contributes: skills, agents, commands, hooks, MCP servers, rules.
+///
+/// `agents` and `commands` are projected from `component_groups` - the enumeration the detail card
+/// draws and the loaders produce - so a count or a name read here cannot disagree with what the card
+/// shows or with what actually loads. They used to be a flat `read_dir` of the two directories, which
+/// counted any subdirectory as a component and could not see anything the loader reaches through a
+/// manifest entry, so this payload described components the runtime never loaded and named the ones it
+/// did load differently from every other surface.
+///
+/// `skills`, `rules`, `hooks` and `mcp` keep their own sources: skills already walk the loader's paths,
+/// hooks and mcp read the same files the loader reads (bundle_hooks / bundle_mcp), and rules has no
+/// loader at all - nothing in the runtime reads a plugin's rules/ directory - so it stays the raw
+/// listing rather than being dropped or invented as a group.
 pub fn components(root: &Path) -> Value {
     let list = |d: &str, ext: Option<&str>| -> Vec<String> {
         let mut v: Vec<String> = fs::read_dir(root.join(d)).into_iter().flatten().flatten()
@@ -30,10 +42,19 @@ pub fn components(root: &Path) -> Value {
         v.sort();
         v
     };
+    let groups = component_groups(root);
+    let names = |kind: &str| -> Vec<Value> {
+        groups
+            .iter()
+            .find(|g| g["kind"] == kind)
+            .and_then(|g| g["items"].as_array())
+            .map(|items| items.iter().map(|i| i["name"].clone()).collect())
+            .unwrap_or_default()
+    };
     json!({
         "skills": crate::skills::walk_skill_paths(&root.join("skills")).len(),
-        "agents": list("agents", Some("md")),
-        "commands": list("commands", Some("md")),
+        "agents": names("agent"),
+        "commands": names("command"),
         "rules": list("rules", Some("md")),
         "hooks": root.join("hooks/hooks.json").exists() || root.join("hooks.json").exists(),
         "mcp": root.join(".mcp.json").exists() || root.join("mcp.json").exists(),

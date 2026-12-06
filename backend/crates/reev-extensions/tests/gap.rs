@@ -282,3 +282,43 @@ fn component_groups_follow_the_loaders_not_a_second_walk() {
         .collect();
     assert_eq!(names.iter().filter(|n| **n == "acme:extra").count(), 1, "{names:?}");
 }
+
+#[test]
+fn components_projects_the_same_enumeration_as_the_card() {
+    // components() is what the registry list and the components command return. It used to count a
+    // flat read_dir: any subdirectory under agents/ or commands/ became a "component" the runtime
+    // never loads, and anything the loader reaches through a manifest entry was invisible. It now
+    // projects component_groups, so the two surfaces cannot disagree about what a plugin contributes.
+    let d = tempfile::tempdir().unwrap();
+    let src = d.path();
+    fs::create_dir_all(src.join(".zcode-plugin")).unwrap();
+    fs::create_dir_all(src.join("agents/review")).unwrap();
+    fs::create_dir_all(src.join("commands/ops")).unwrap();
+    fs::write(src.join(".zcode-plugin/plugin.json"), json!({"name":"acme"}).to_string()).unwrap();
+    fs::write(
+        src.join("agents/review/reviewer.md"),
+        "---\nname: reviewer\ndescription: reviews a diff\n---\n",
+    )
+    .unwrap();
+    fs::write(src.join("commands/deploy.md"), "---\ndescription: ships it\n---\nrun").unwrap();
+    fs::write(src.join("commands/ops/restart.md"), "---\ndescription: restarts\n---\nrun").unwrap();
+    // A directory that is not a command: the old read_dir counted it as one.
+    fs::create_dir_all(src.join("commands/notes")).unwrap();
+
+    let comp = bundles::components(src);
+    let groups = bundles::component_groups(src);
+    let group_names = |kind: &str| -> Vec<serde_json::Value> {
+        groups
+            .iter()
+            .find(|g| g["kind"] == kind)
+            .and_then(|g| g["items"].as_array())
+            .map(|items| items.iter().map(|i| i["name"].clone()).collect())
+            .unwrap_or_default()
+    };
+    // Same names, same order, in both surfaces.
+    assert_eq!(comp["agents"], json!(group_names("agent")), "{comp:?}");
+    assert_eq!(comp["commands"], json!(group_names("command")), "{comp:?}");
+    // The names are the ones the loaders produce: qualified agent, parsed slash command.
+    assert_eq!(comp["agents"], json!(["acme:reviewer"]));
+    assert_eq!(comp["commands"], json!(["/deploy", "/restart"]));
+}

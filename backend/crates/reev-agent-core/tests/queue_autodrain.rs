@@ -36,7 +36,7 @@ fn a_queued_item_is_reported_with_the_auto_drain_flag_and_a_toggle_leaves_it_alo
     let before = queue_events(&e, &id);
     let last = before.last().unwrap();
     assert_eq!(last["items"][0]["text"], json!("two"), "the held item is in the event: {last}");
-    assert_eq!(last["items"][0]["delivery"], json!("queue"));
+    assert_eq!(last["items"][0]["delivery"], json!({"requested": "queue", "admitted": "queue"}));
     assert_eq!(last["length"], json!(1));
     assert_eq!(last["autoDrain"], json!(false), "held, and the event says so: {last}");
 

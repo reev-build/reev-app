@@ -108,7 +108,7 @@ fn a_guide_queued_during_a_running_turn_carries_its_admitted_delivery() {
     let r = e.handle("session/send", json!({"sessionId": id, "text": "hint", "requestedDelivery": "guide"})).unwrap();
     assert_eq!(r["queued"], true, "{r}");
     let q = e.handle("session/queue", json!({"sessionId": id})).unwrap();
-    assert_eq!(q["items"][0]["delivery"], json!("guide"), "{q}");
+    assert_eq!(q["items"][0]["delivery"], json!({"requested": "guide", "admitted": "guide"}), "{q}");
     assert_eq!(q["items"][0]["text"], json!("hint"));
     // a plain follow-up keeps the key absent: nothing was admitted, so nothing is invented
     e.handle("session/send", json!({"sessionId": id, "text": "later"})).unwrap();
@@ -135,7 +135,7 @@ fn a_guide_with_an_attachment_is_admitted_as_queue() {
         "requestedDelivery": "guide",
         "attachments": [{"ref": "/x/a.txt", "fileName": "a.txt", "mime": "text/plain", "bytes": 1}]})).unwrap();
     let q = e.handle("session/queue", json!({"sessionId": id})).unwrap();
-    assert_eq!(q["items"][0]["delivery"], json!("queue"), "a guide with an attachment must not stay a guide: {q}");
+    assert_eq!(q["items"][0]["delivery"], json!({"requested": "guide", "admitted": "queue"}), "a guide with an attachment must not stay a guide: {q}");
     {
         let (l, cv) = &*gate;
         *l.lock().unwrap() = true;

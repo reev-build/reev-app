@@ -22,6 +22,7 @@ import '../shell/model_registry_hub.dart';
 import '../shell/db_profile_hub.dart';
 import '../shell/app_state.dart';
 import '../shell/followup_sync.dart';
+import '../shell/cas_command.dart';
 import '../shell/hub_error_text.dart';
 import '../shell/gen_ui_host.dart';
 import '../shell/git_summary.dart';
@@ -415,12 +416,18 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               final t =
                   ref.read(rs.conversationTransportProvider)
                       as rs.CommandTransport;
-              final ack = await t.sendCommand(
-                type: 'setAutoDrain',
-                sessionId: id,
-                payload: {'autoDrain': autoDrain},
+              // A stale revision on a live session is not something the user
+              // can act on: the session moved on between the snapshot and the
+              // tap. One retry at the revision the hub decided at, then surface.
+              final ack = await sendCasOnce(
                 baseRevision: baseRevision,
-                commandId: rs.newCommandId(),
+                send: (rev) => t.sendCommand(
+                  type: 'setAutoDrain',
+                  sessionId: id,
+                  payload: {'autoDrain': autoDrain},
+                  baseRevision: rev,
+                  commandId: rs.newCommandId(),
+                ),
               );
               if (!ack.isAdmitted && ack.status != 'noop') {
                 throw rs.TransportError(

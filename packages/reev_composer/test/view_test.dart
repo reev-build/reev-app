@@ -80,6 +80,9 @@ class H {
   late final ProviderContainer c;
   late final ConversationSnapshot snap;
   int menuOpened = 0;
+  /// The client actions the view handed the app (delta-39): the view consumes
+  /// the flow's `clientAction` on every change, so a test reads them here.
+  final actions = <Map<String, dynamic>>[];
 
   Future<void> mount(WidgetTester tester,
       {bool dark = true, TextDirection dir = TextDirection.ltr, double scale = 1, double width = 390, double height = 700, bool usage = false, List<LocalizationsDelegate<dynamic>>? delegates, Locale? locale, ComposerLabels? labelsOverride}) async {
@@ -109,6 +112,7 @@ class H {
                 labels: labelsOverride ?? labels(dir == TextDirection.rtl),
                 onManageModels: onManageModels,
                 onModelMenuOpened: () => menuOpened++,
+                onClientAction: actions.add,
               ),
             ),
           ),
@@ -1077,6 +1081,40 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(h.port.sent.single.modelSelection!['modelId'], 'glm');
+  });
+
+  testWidgets('Send over a real file chip refuses /compact: the count the view computes is the count the gate reads',
+      (tester) async {
+    final h = H();
+    h.port.files = const [FileHit('/w/lib/main.dart')];
+    await h.mount(tester);
+    // The command first, the chip after: no chips exist yet, so replacing the
+    // text cannot drop one.
+    await tester.enterText(find.byType(TextField), '/compact @ma');
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect(find.text('main.dart'), findsOneWidget);
+    await tester.tap(find.text('main.dart'));
+    await tester.pump();
+    final ctl =
+        tester.widget<TextField>(find.byType(TextField)).controller! as ReevComposerController;
+    expect(ctl.chips.single.kind, ReevChipKind.file,
+        reason: 'the chip has to be real, or the count proves nothing');
+    // A keystroke after the pick: the suggestion menu closes on its own
+    // trigger, and a tap while it is still up lands on the overlay.
+    await tester.enterText(find.byType(TextField), '${ctl.text}please');
+    await tester.pump();
+    await tester.tap(btn('Send'));
+    await tester.pump();
+    await tester.pump();
+    expect(h.port.sent, isEmpty,
+        reason: 'a /compact over a file chip must not reach the transport');
+    expect(h.actions.single['type'], 'commandResponse');
+    expect(h.actions.single['text'], contains('a context attachment'),
+        reason: 'the refusal names what is in the way');
+    expect(ctl.chips.single.kind, ReevChipKind.file);
+    expect(ctl.plainText, contains('/compact'),
+        reason: 'the draft stays: nothing failed, the send did not happen');
   });
 
   test('contextChipCount counts context and not the command chip', () {

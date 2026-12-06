@@ -1115,10 +1115,16 @@ mod tests {
                 "defaultLevel": "high"
             }
         }]);
+        //
+        // `createSession` is the command that returns this snapshot: its arm
+        // ends in `Ok(snap)`. Both catalog tests used to call "newSession",
+        // which this service has never had - the dispatch answers it with
+        // `fault.service.unknownCommand` - so they panicked on the unwrap
+        // before reaching any assertion. The behaviour under test was right and
+        // the call was wrong; the assertions are unchanged.
         let mut r = ServiceRegistry::new();
         r.register(Arc::new(ZCodeSessionService::default().with_model_catalog(catalog)));
-        let snap = call(&r, "newSession", with(json!({"sessionId": "s1"})))
-            .unwrap();
+        let snap = call(&r, "createSession", ws()).unwrap();
         let levels = snap["settings"]["model"]["available"][0]["reasoning"]["levels"]
             .as_array()
             .expect("snapshot carries the model catalog");
@@ -1130,8 +1136,9 @@ mod tests {
     fn without_a_catalog_the_snapshot_carries_no_levels() {
         let mut r = ServiceRegistry::new();
         r.register(Arc::new(ZCodeSessionService::default()));
-        let snap = call(&r, "newSession", with(json!({"sessionId": "s1"})))
-            .unwrap();
+        // `createSession`, not the "newSession" this pair used to call; see the
+        // note in the catalog test above.
+        let snap = call(&r, "createSession", ws()).unwrap();
         assert_eq!(snap["settings"]["model"]["available"], json!([]));
         // The level list lives on each model's `reasoning.levels`; the old
         // `thoughtLevel.available` was written for a consumer that never existed.

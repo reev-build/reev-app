@@ -111,24 +111,61 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
           ),
         );
 
-    // Flat widget list (title, divider, cards) so the ListView below can
-    // build only the visible plugin cards.
-    List<Widget> section(String title, List<StorePlugin> items) => [
-          Padding(
-            padding: const EdgeInsets.only(top: 16, bottom: 8),
-            child: Text(title,
-                style: t.lg.copyWith(color: c.foreground, fontWeight: FontWeight.w600)),
-          ),
-          Divider(height: 1, color: c.border.withValues(alpha: 0.6)),
-          for (final p in items) _card(context, p),
-        ];
+    // One flat, typed row list so the ListView builds only the cards that are
+    // on screen: a section contributes a title row, a divider row and one row
+    // per plugin, and _card runs inside itemBuilder for the visible index only.
+    // Before this the cards were materialised into a widget list up front and
+    // the builder indexed that list, so only layout and paint were lazy - the
+    // comment claiming otherwise was wrong.
+    final rows = <_StoreRow>[];
+    void section(String title, List<StorePlugin> items) {
+      rows.add(_StoreRow.section(title));
+      rows.add(const _StoreRow.divider());
+      for (final p in items) {
+        rows.add(_StoreRow.plugin(p));
+      }
+    }
 
-    final body = <Widget>[];
+    rows.addAll([
+      _StoreRow.widget(Wrap(children: [
+        pill(r.settingsPluginsStoreSegmentPublic, _Segment.public),
+        pill(r.settingsPluginsStoreSegmentCommunity, _Segment.community),
+        pill(r.settingsPluginsStoreSegmentPersonal, _Segment.personal),
+      ])),
+      _StoreRow.widget(const SizedBox(height: 4)),
+      _StoreRow.widget(TextField(
+        controller: _qc,
+        onChanged: (v) => setState(() => _q = v),
+        style: t.base.copyWith(color: c.foreground),
+        decoration: InputDecoration(
+          isDense: true,
+          filled: true,
+          fillColor: c.input,
+          hintText: r.settingsPluginsStoreSearchPlaceholder,
+          hintStyle: t.base.copyWith(color: c.foregroundSubtle),
+          prefixIcon: Icon(Icons.search, color: c.foregroundSubtle),
+          contentPadding: const EdgeInsets.symmetric(vertical: 14),
+          border: OutlineInputBorder(
+              borderRadius: context.shape.lgRadius,
+              borderSide: BorderSide(color: c.inputBorder)),
+          enabledBorder: OutlineInputBorder(
+              borderRadius: context.shape.lgRadius,
+              borderSide: BorderSide(color: c.inputBorder)),
+        ),
+      )),
+      if (_error != null)
+        _StoreRow.widget(Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(r.settingsPluginsToggleFailed(_error!),
+              style: t.base.copyWith(color: c.destructive)),
+        )),
+    ]);
+
     if (loading) {
-      body.add(const Padding(
-          padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator())));
+      rows.add(_StoreRow.widget(const Padding(
+          padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))));
     } else if (async.hasError) {
-      body.add(Padding(
+      rows.add(_StoreRow.widget(Padding(
         padding: const EdgeInsets.all(24),
         child: Column(children: [
           Text(r.settingsPluginsToggleFailed(''),
@@ -138,7 +175,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
               onPressed: () => ref.invalidate(pluginStoreProvider),
               child: Text(r.commonRetry)),
         ]),
-      ));
+      )));
     } else if (kw.isNotEmpty) {
       final res = [
         for (final p in inSeg)
@@ -148,18 +185,18 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
             p,
       ]..sort((a, b) => a.displayName.compareTo(b.displayName));
       if (res.isEmpty) {
-        body.add(_note(r.settingsPluginsStoreSearchEmpty));
+        rows.add(_StoreRow.widget(_note(r.settingsPluginsStoreSearchEmpty)));
       } else {
-        body.addAll(section(r.settingsPluginsStoreSearchResults(res.length), res));
+        section(r.settingsPluginsStoreSearchResults(res.length), res);
       }
     } else if (inSeg.isEmpty) {
-      body.add(_note(_seg == _Segment.community
+      rows.add(_StoreRow.widget(_note(_seg == _Segment.community
           ? r.settingsPluginsStoreCommunityEmpty
           : _seg == _Segment.personal
               ? r.settingsPluginsStorePersonalEmpty
               : (data?.hasSources ?? false)
                   ? r.settingsPluginPluginsEmptyInstalledTitle
-                  : r.settingsPluginsStoreSourcesEmpty));
+                  : r.settingsPluginsStoreSourcesEmpty)));
     } else {
       final groups = <String, List<StorePlugin>>{};
       for (final p in inSeg) {
@@ -174,7 +211,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
         });
       for (final k in keys) {
         final items = groups[k]!..sort((a, b) => a.displayName.compareTo(b.displayName));
-        body.addAll(section(_seg == _Segment.personal ? k : _categoryLabel(r, k), items));
+        section(_seg == _Segment.personal ? k : _categoryLabel(r, k), items);
       }
     }
 
@@ -198,48 +235,29 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
         ],
       ),
       body: SafeArea(
-        child: Builder(builder: (context) {
-          final header = <Widget>[
-            Wrap(children: [
-              pill(r.settingsPluginsStoreSegmentPublic, _Segment.public),
-              pill(r.settingsPluginsStoreSegmentCommunity, _Segment.community),
-              pill(r.settingsPluginsStoreSegmentPersonal, _Segment.personal),
-            ]),
-            const SizedBox(height: 4),
-            TextField(
-              controller: _qc,
-              onChanged: (v) => setState(() => _q = v),
-              style: t.base.copyWith(color: c.foreground),
-              decoration: InputDecoration(
-                isDense: true,
-                filled: true,
-                fillColor: c.input,
-                hintText: r.settingsPluginsStoreSearchPlaceholder,
-                hintStyle: t.base.copyWith(color: c.foregroundSubtle),
-                prefixIcon: Icon(Icons.search, color: c.foregroundSubtle),
-                contentPadding: const EdgeInsets.symmetric(vertical: 14),
-                border: OutlineInputBorder(
-                    borderRadius: context.shape.lgRadius,
-                    borderSide: BorderSide(color: c.inputBorder)),
-                enabledBorder: OutlineInputBorder(
-                    borderRadius: context.shape.lgRadius,
-                    borderSide: BorderSide(color: c.inputBorder)),
-              ),
-            ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(r.settingsPluginsToggleFailed(_error!),
-                    style: t.base.copyWith(color: c.destructive)),
-              ),
-          ];
-          return ListView.builder(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-            itemCount: header.length + body.length,
-            itemBuilder: (context, i) =>
-                i < header.length ? header[i] : body[i - header.length],
-          );
-        }),
+        child: ListView.builder(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          itemCount: rows.length,
+          itemBuilder: (context, i) {
+            final row = rows[i];
+            switch (row.kind) {
+              case _RowKind.widget:
+                return row.widget!;
+              case _RowKind.section:
+                return Padding(
+                  padding: const EdgeInsets.only(top: 16, bottom: 8),
+                  child: Text(row.title!,
+                      style: t.lg.copyWith(
+                          color: c.foreground, fontWeight: FontWeight.w600)),
+                );
+              case _RowKind.divider:
+                return Divider(
+                    height: 1, color: c.border.withValues(alpha: 0.6));
+              case _RowKind.plugin:
+                return _card(context, row.plugin!);
+            }
+          },
+        ),
       ),
     );
   }
@@ -528,4 +546,40 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
       })),
     );
   }
+}
+
+/// One row of the marketplace list. Flattened so the ListView can build rows
+/// lazily; a section title, a divider and a plugin card are rows like any
+/// other, and the card widget is only created when its row is built.
+enum _RowKind { widget, section, divider, plugin }
+
+class _StoreRow {
+  const _StoreRow.widget(this.widget)
+      : kind = _RowKind.widget,
+        title = null,
+        plugin = null;
+  const _StoreRow.section(this.title)
+      : kind = _RowKind.section,
+        widget = null,
+        plugin = null;
+  const _StoreRow.divider()
+      : kind = _RowKind.divider,
+        widget = null,
+        title = null,
+        plugin = null;
+  const _StoreRow.plugin(this.plugin)
+      : kind = _RowKind.plugin,
+        widget = null,
+        title = null;
+
+  final _RowKind kind;
+
+  /// A fixed row (the pills, the search field, a loading or error note).
+  final Widget? widget;
+
+  /// A category or search-result heading.
+  final String? title;
+
+  /// The plugin this row renders as a card.
+  final StorePlugin? plugin;
 }

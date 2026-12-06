@@ -48,6 +48,25 @@ class SubagentDirectoryPane extends ConsumerWidget {
     final running = [for (final d in runs) if (!d.isEnded) d];
     final ended = [for (final d in runs) if (d.isEnded) d];
 
+    // One flattened, typed row list. The pane used to be a plain ListView whose
+    // children held a _DirectoryRow for every run in both sections, so every
+    // run the session had ever started was constructed on every build; the hub
+    // returns live and ended rows in one list with no cursor
+    // (subagent_runs.rs:173, rpc.rs:1365), so that count only grows. The
+    // builder below constructs the rows that are on screen.
+    final rows = <_Row>[
+      _Row.section(r.subagentDirectoryRunning, running.length),
+      if (running.isEmpty)
+        _Row.note(r.subagentDirectoryRunningEmpty)
+      else
+        for (final d in running) _Row.run(d, stoppable: true),
+      const _Row.gap(),
+      _Row.section(r.subagentDirectoryEnded, ended.length),
+      for (final d in ended) _Row.run(d, stoppable: false),
+      if (s.view == ReevViewState.error)
+        _Row.note(r.subagentDirectoryLoadFailed, destructive: true),
+    ];
+
     return ColoredBox(
       color: colors.background,
       child: Column(
@@ -66,49 +85,89 @@ class SubagentDirectoryPane extends ConsumerWidget {
             ),
           ),
           Expanded(
-            child: ListView(
+            child: ListView.builder(
               padding: const EdgeInsetsDirectional.fromSTEB(8, 12, 8, 12),
-              children: [
-                _SectionHeader(
-                    label: r.subagentDirectoryRunning, count: running.length),
-                if (running.isEmpty)
-                  Padding(
-                    padding:
-                        const EdgeInsetsDirectional.fromSTEB(12, 12, 12, 12),
-                    child: Text(
-                      r.subagentDirectoryRunningEmpty,
-                      style: t.base.copyWith(color: colors.foregroundSubtlest),
-                    ),
-                  )
-                else
-                  for (final d in running)
-                    _DirectoryRow(
-                      run: d,
+              itemCount: rows.length,
+              itemBuilder: (context, i) {
+                final row = rows[i];
+                switch (row.kind) {
+                  case _RowKind.section:
+                    return _SectionHeader(
+                        label: row.label!, count: row.count);
+                  case _RowKind.gap:
+                    return const SizedBox(height: 20);
+                  case _RowKind.note:
+                    return Padding(
+                      padding: row.destructive
+                          ? const EdgeInsetsDirectional.fromSTEB(12, 16, 12, 0)
+                          : const EdgeInsetsDirectional.fromSTEB(12, 12, 12, 12),
+                      child: Text(
+                        row.label!,
+                        style: row.destructive
+                            ? t.sm.copyWith(color: colors.destructive)
+                            : t.base.copyWith(
+                                color: colors.foregroundSubtlest),
+                      ),
+                    );
+                  case _RowKind.run:
+                    return _DirectoryRow(
+                      run: row.run!,
                       onOpen: onOpenChild,
-                      onStop: (id) =>
-                          ref.read(subagentRunsProvider.notifier).stopChild(id),
-                    ),
-                const SizedBox(height: 20),
-                _SectionHeader(
-                    label: r.subagentDirectoryEnded, count: ended.length),
-                for (final d in ended)
-                  _DirectoryRow(run: d, onOpen: onOpenChild),
-                if (s.view == ReevViewState.error)
-                  Padding(
-                    padding:
-                        const EdgeInsetsDirectional.fromSTEB(12, 16, 12, 0),
-                    child: Text(
-                      r.subagentDirectoryLoadFailed,
-                      style: t.sm.copyWith(color: colors.destructive),
-                    ),
-                  ),
-              ],
+                      onStop: row.stoppable
+                          ? (id) => ref
+                              .read(subagentRunsProvider.notifier)
+                              .stopChild(id)
+                          : null,
+                    );
+                }
+              },
             ),
           ),
         ],
       ),
     );
   }
+}
+
+/// What a row in the directory list is. The list is flattened so the
+/// ListView can build rows lazily; a section header and its note are rows like
+/// any other.
+enum _RowKind { section, note, gap, run }
+
+class _Row {
+  const _Row.section(this.label, this.count)
+      : kind = _RowKind.section,
+        run = null,
+        stoppable = false,
+        destructive = false;
+  const _Row.note(this.label, {this.destructive = false})
+      : kind = _RowKind.note,
+        run = null,
+        count = 0,
+        stoppable = false;
+  const _Row.gap()
+      : kind = _RowKind.gap,
+        label = null,
+        count = 0,
+        run = null,
+        stoppable = false,
+        destructive = false;
+  const _Row.run(this.run, {required this.stoppable})
+      : kind = _RowKind.run,
+        label = null,
+        count = 0,
+        destructive = false;
+
+  final _RowKind kind;
+  final String? label;
+  final int count;
+  final SubagentRunData? run;
+
+  /// Live rows can be stopped; ended ones cannot.
+  final bool stoppable;
+
+  /// The load-failed note draws in the destructive colour.
+  final bool destructive;
 }
 
 class _SectionHeader extends StatelessWidget {

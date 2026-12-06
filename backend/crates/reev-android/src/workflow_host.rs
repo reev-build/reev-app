@@ -322,7 +322,7 @@ impl WorkflowRuntime {
                 let launch_args = args.get("args").filter(|v| !v.is_null());
                 let store = ArchiveStore { files: self.files.clone(), cwd: self.cwd_of(args) };
                 let mut port = LaunchRunPort(self.host.clone());
-                let mut host = HubLaunchHost { n: 0 };
+                let mut host = HubLaunchHost { n: 0, host: self.host.clone() };
                 match reev_workflow::service::start_saved_workflow(
                     &store,
                     &TsFrontEnd,
@@ -444,13 +444,20 @@ impl reev_workflow::service::RunPort for LaunchRunPort {
     }
 }
 
-/// Ids for the launch turn's tool call. The reference mints a fresh id per launch; this only has to
-/// be unique within the process.
+/// Ids for the launch turn's tool call, and the answer to "is this host already running something".
+/// The reference mints a fresh id per launch; this only has to be unique within the process.
 struct HubLaunchHost {
     n: u64,
+    /// The run host this launch would submit into. The busy predicate must read its live state:
+    /// `LaunchHost::has_active_or_queued_turn_work` defaults to `false`, so a host that implements
+    /// only `mint_id` inherits "never busy" and start_saved_workflow's SessionBusy guard never fires.
+    host: Arc<RunHost>,
 }
 
 impl reev_workflow::service::LaunchHost for HubLaunchHost {
+    fn has_active_or_queued_turn_work(&self) -> bool {
+        self.host.live_count() > 0
+    }
     fn mint_id(&mut self) -> String {
         self.n += 1;
         format!("hub-{}-{}", std::process::id(), self.n)
@@ -629,5 +636,49 @@ mod tests {
             "the description has to name the {reducer_cap}-run bound: {}",
             st.description
         );
+    }
+
+    /// The launch guard reads as present and protected nothing: HubLaunchHost implemented only
+    /// `mint_id`, so it inherited LaunchHost's `has_active_or_queued_turn_work` default of `false`
+    /// and a second start mid-run launched a second run instead of refusing.
+    #[test]
+    fn a_second_start_while_a_run_is_live_is_refused_as_busy() {
+        let (rt, ev, dir) = rt();
+        let files = reev_agent_tools::saved_workflow_store::FsSavedWorkflows::new(dir.join("home/.zcode/workflows"));
+        // Blocks on a hole, so the run stays live until it is cancelled.
+        files
+            .save(
+                &dir,
+                &reev_agent_tools::workflow_support::SavedWorkflowDraft {
+                    name: "slow".into(),
+                    description: "waits at a hole".into(),
+                    when_to_use: None,
+                    args_decl: None,
+                    script: "const v = await hole<number>(\"how many\", \"pick\");\nreturn v;".into(),
+                    scope: "project".into(),
+                    overwrite: false,
+                },
+            )
+            .unwrap();
+        let cwd = dir.to_string_lossy().to_string();
+        let first = rt.call("start", &json!({"name": "slow", "cwd": cwd})).expect("first start launches");
+        let t = Instant::now();
+        while !lock(&ev).iter().any(|(n, _)| n == "holeReached") {
+            assert!(t.elapsed() < Duration::from_secs(10), "the first run never went live: {first}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(rt.host.live_count(), 1);
+        // Mid-run: refused as busy, and no second run exists.
+        let err = rt.call("start", &json!({"name": "slow", "cwd": cwd})).unwrap_err();
+        assert!(err.contains("session_busy"), "{err}");
+        assert_eq!(rt.host.live_count(), 1, "a refused start must not leave a second run behind");
+        // Control: the predicate cannot pass by always saying busy - an idle host still launches.
+        let run_id = first["runId"].as_str().unwrap().to_string();
+        assert!(rt.call("cancel", &json!({"runId": run_id})).unwrap()["cancelled"].as_bool().unwrap_or(false));
+        assert!(rt.host.join(&run_id, Duration::from_secs(10)));
+        assert_eq!(rt.host.live_count(), 0);
+        let again = rt.call("start", &json!({"name": "slow", "cwd": cwd})).expect("an idle host launches");
+        assert!(again["runId"].is_string(), "{again}");
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

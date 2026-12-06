@@ -209,6 +209,7 @@ class _BodyState extends State<_Body> {
   Widget build(BuildContext context) {
     final s = PaneStrings.of(context);
     final st = widget.st;
+    final retry = st.apiRetry;
     final c = widget.controller;
     // Null = nothing to show: no padding, no empty card (reference hides the
     // whole panel when the model has no live content).
@@ -431,7 +432,7 @@ class _BodyState extends State<_Body> {
               ),
             ),
           ),
-        if (st.apiRetry != null)
+        if (retry != null)
           Padding(
             key: const Key('api-retry'),
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -440,7 +441,15 @@ class _BodyState extends State<_Body> {
               child: Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: Text(
-                  s.retrying(st.apiRetry!.attempt, st.apiRetry!.maxRetries),
+                  // The reference appends the provider's own status when the
+                  // failure carried one: "Retrying 3 of 5 - HTTP 429"
+                  // (ConversationTurnGroup.tsx:203-205). A composed suffix, not
+                  // a catalog string: "HTTP" and a number read the same in both
+                  // locales, and the phrase itself stays the ported one.
+                  retry.statusCode == null
+                      ? s.retrying(retry.attempt, retry.maxRetries)
+                      : '${s.retrying(retry.attempt, retry.maxRetries)}'
+                          ' - HTTP ${retry.statusCode}',
                   style: TextStyle(
                       fontSize: 13, color: context.colors.foregroundSubtle),
                 ),

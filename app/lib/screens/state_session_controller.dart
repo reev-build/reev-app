@@ -159,6 +159,13 @@ class StateSessionController implements pane.SessionPaneController {
   /// {id, level, code, text:{ar,en}, params, dismissible}).
   final Map<String, pane.SessionBanner> _engineBanners = {};
 
+  /// The retry the running turn is waiting on, as the control object carries it
+  /// (`control.apiRetry`). The bridge sets it from model.retry before the sleep
+  /// and clears it on the next attempt's first content, so this only ever
+  /// mirrors what the engine says: replaced on every control patch, never
+  /// cleared locally, or the notice would outlive or predecease the wait.
+  pane.ApiRetryInfo? _apiRetry;
+
   /// One banner id for the engine's model-config failure, so the two events
   /// it sends for the same failure (session.updated kind model_error, then
   /// turn.failed) collapse into one banner instead of stacking twice.
@@ -410,6 +417,13 @@ class StateSessionController implements pane.SessionPaneController {
   /// The failures this app already claims with their own banner (model config,
   /// reasoning level, spending stop) keep that banner; everything else becomes
   /// the turn's error banner.
+  /// The retry line's input, converted once from the wire's own vocabulary.
+  /// Everything that makes a notice undrawable is null here (see
+  /// ApiRetryInfo.fromControl), so the renderer only ever sees a line it can
+  /// print.
+  void _mapApiRetry(Object? control) =>
+      _apiRetry = pane.ApiRetryInfo.fromControl(control);
+
   void _mapProviderError(Object? control) {
     if (control is! Map) return;
     final last = control['lastError'];
@@ -557,6 +571,7 @@ class StateSessionController implements pane.SessionPaneController {
     final s = _state.value;
     _state.value = pane.SessionPaneState(
         title: s.title,
+        apiRetry: s.apiRetry,
         rows: s.rows,
         tasks: s.tasks,
         capabilities: s.capabilities,
@@ -982,6 +997,7 @@ class StateSessionController implements pane.SessionPaneController {
     _attachChildSessions(rows, snap);
     final control = snap?.rest['control'];
     _mapProviderError(control);
+    _mapApiRetry(control);
     final rawCanStop = control is Map && control['canStop'] == true;
     final workStartMs = _firstActiveWorkStart(control);
     // No local staleness judgement. Before the server acks there is nothing to judge (the pane shows
@@ -1027,6 +1043,7 @@ class StateSessionController implements pane.SessionPaneController {
     final plans = sessionPlanItems(settled);
     _state.value = pane.SessionPaneState(
       title: _headerTitle,
+      apiRetry: _apiRetry,
       connecting: !acked && st.status != rs.ConversationStatus.error,
       hasOlder: snap != null && snap.rows.totalCount > rows.length,
       capabilities: pane.SessionCapabilities(
@@ -2263,6 +2280,7 @@ class StateSessionController implements pane.SessionPaneController {
     final s = _state.value;
     _state.value = pane.SessionPaneState(
         title: s.title,
+        apiRetry: s.apiRetry,
         rows: s.rows,
         tasks: s.tasks,
         capabilities: s.capabilities,

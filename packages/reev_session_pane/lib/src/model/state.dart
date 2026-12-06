@@ -206,11 +206,62 @@ class QuestionAnswer {
 enum ConnectionStatus { online, reconnecting, offline }
 
 /// Provider retry in flight (original: chat.apiRetryStatus, attempt of max).
+///
+/// The wire counts attempts, the line counts retries. The bridge sends
+/// `nextAttempt` (1-based) and `maxAttempts` (the policy's whole budget), and
+/// the reference derives `maxRetries = maxAttempts - 1` in its own view layer
+/// (ConversationTurnGroup.tsx:203-205). That conversion happens here, once, so
+/// no second number for the same thing exists downstream.
 class ApiRetryInfo {
-  const ApiRetryInfo(this.attempt, this.maxRetries);
+  const ApiRetryInfo(this.attempt, this.maxRetries,
+      {this.statusCode, this.turnId});
   final int attempt;
   final int maxRetries;
+
+  /// The provider's HTTP status, when the failure carried one. The reference
+  /// appends it to the line (" - HTTP 429"), so it travels with the notice.
+  final int? statusCode;
+
+  /// The turn the wait belongs to, when the control object says. The bridge
+  /// does not forward it yet (v4_bridge.rs:421-427 copies delayMs, nextAttempt,
+  /// reason, statusCode and retryAfterMs only), so this is null today; it is
+  /// read here so the field is already carried when the bridge sends it.
+  final String? turnId;
+
+  /// The first two retries look like ordinary loading and draw nothing
+  /// (reference ConversationTurnGroup.tsx:144, MIN_VISIBLE_API_RETRY_ATTEMPT).
+  static const int minVisibleAttempt = 3;
+
+  /// Read the notice out of the snapshot's control object, or null when there
+  /// is nothing to draw.
+  ///
+  /// Every reason not to draw is a null rather than an exception, because this
+  /// runs on every control patch: no `apiRetry`, a shape we do not know, an
+  /// attempt below [minVisibleAttempt], or no `maxAttempts`. The last one is
+  /// deliberate - the line reads "Retrying {a} of {n}" and the ported copy has
+  /// no attempt-only form, so a missing budget hides the line instead of
+  /// inventing a denominator or a new Arabic string.
+  static ApiRetryInfo? fromControl(Object? control) {
+    if (control is! Map) return null;
+    final r = control['apiRetry'];
+    if (r is! Map) return null;
+    final attempt = _apiRetryInt(r['nextAttempt']);
+    final budget = _apiRetryInt(r['maxAttempts']);
+    if (attempt == null || budget == null) return null;
+    if (attempt < minVisibleAttempt) return null;
+    final retries = budget - 1;
+    final turn = r['turnId'];
+    return ApiRetryInfo(
+      attempt,
+      retries < attempt ? attempt : retries,
+      statusCode: _apiRetryInt(r['statusCode']),
+      turnId: turn is String && turn.isNotEmpty ? turn : null,
+    );
+  }
 }
+
+int? _apiRetryInt(Object? v) =>
+    v is int ? v : (v is num ? v.toInt() : (v is String ? int.tryParse(v) : null));
 
 /// One running background work, as the status panel shows it.
 ///

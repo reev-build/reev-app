@@ -184,6 +184,17 @@ impl c::ModelClient for CoreModelClient {
         self.stream_limited(req, cancel, emit, None)
     }
 }
+/// The prompt-cache key: the session, not the prefix.
+///
+/// It used to be the first message's id. That is stable only until something rewrites early history, and
+/// compaction does exactly that - so the key changed at the moment a conversation got long enough for the
+/// cache to matter, and every turn after the compaction paid full price for a prompt that was almost the
+/// same one it had just sent. A session id survives any rewrite of the prefix, and still differs between
+/// sessions, which is what `prompt_cache_key` is for (cache_policy.rs routes on it).
+pub fn cache_key(session_id: &str) -> Option<String> {
+    if session_id.is_empty() { None } else { Some(session_id.to_string()) }
+}
+
 fn lock_policy(m: &std::sync::Mutex<crate::cache_policy::CachePolicy>) -> crate::cache_policy::CachePolicy { m.lock().unwrap_or_else(|e| e.into_inner()).clone() }
 
 impl CoreModelClient {
@@ -234,7 +245,7 @@ impl CoreModelClient {
             .with_reasoning_levels(level_override.clone())
             .with_live_sessions(self.live_sessions.clone())
             .with_session(req.session_id.clone())
-            .with_cache_policy(lock_policy(&self.cache_policy), req.messages.first().map(|m| m.id.clone()));
+            .with_cache_policy(lock_policy(&self.cache_policy), cache_key(req.session_id.as_deref().unwrap_or("")));
         let mut client = client;
         if let Some(m) = mapping_override { client = client.with_reasoning_mapping(Some(m)).map_err(map_err)?; }
         if let Some(m) = *self.gzip_min.lock().unwrap_or_else(|e| e.into_inner()) { client = client.with_gzip(m); }

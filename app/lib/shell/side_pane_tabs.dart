@@ -209,6 +209,24 @@ class PaneTab {
       );
 }
 
+/// The absolute path a pane tab needs, for a path a tool row carries.
+///
+/// [PaneTab.code] takes an absolute path and nothing downstream resolves a
+/// relative one (code_pane.dart:30-31, and the host stats the string as given),
+/// so the join to the session's workspace root happens here, once. A relative
+/// path with no root to join to yields null: a tab that can only fail to load
+/// is worse than no tab.
+String? absoluteFilePath(String path, String workspacePath) {
+  final p = path.trim();
+  if (p.isEmpty) return null;
+  if (p.startsWith('/') || RegExp(r'^[A-Za-z]:[\\/]').hasMatch(p)) return p;
+  final root = workspacePath.trim();
+  if (root.isEmpty) return null;
+  final rel = p.startsWith('./') ? p.substring(2) : p;
+  final sep = root.endsWith('/') || root.endsWith('\\') ? '' : '/';
+  return '$root$sep$rel';
+}
+
 /// The tab a change opens from the git pane: a conflicted file gets the
 /// conflict view, because the diff tab only shows its markers as text and
 /// offers nothing that resolves them; every other change opens its diff.

@@ -89,6 +89,7 @@ ToolCardSpec _base(
   bool? failureStatus,
   bool separator = false,
   bool fileChip = false,
+  String? filePath,
   AutomationSummary? automation,
 }) {
   final st = cardStatusOf(r.status);
@@ -100,6 +101,7 @@ ToolCardSpec _base(
     kindDetailTint: detailTint,
     primaryText: primary,
     secondaryText: secondary,
+    filePath: filePath,
     diffCount: diffCount,
     status: st,
     statusLabel: outcomeLabel ?? statusLabel(st, c.l10n),
@@ -213,6 +215,7 @@ ToolCardSpec buildRead(ToolCallRow r, ToolContext c) {
     secondary: fileChipDir(p, c.workspacePath),
     body: BodyKind.none,
     fileChip: true,
+    filePath: p.isEmpty ? null : p,
     canToggle: false,
   );
 }
@@ -323,6 +326,7 @@ ToolCardSpec buildEdit(ToolCallRow r, ToolContext c) {
     icon: Icons.edit_outlined,
     primary: basename(path),
     secondary: fileChipDir(path, c.workspacePath),
+    filePath: path.isEmpty ? null : path,
     diffCount: (add + del) == 0 ? null : '+$add -$del',
     body: BodyKind.diff,
     bodyText: '',

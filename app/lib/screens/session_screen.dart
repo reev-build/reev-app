@@ -635,6 +635,18 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     ref.read(chromeProvider.notifier).openSidePane();
   }
 
+  /// Opens [path] (what a tool row named) in the workspace pane's code tab.
+  /// The pane takes an absolute path, so a relative one is joined to this
+  /// session's workspace root; with no root, nothing opens rather than a tab
+  /// that can only fail. Shared by every card that names a file.
+  void _openFile(String path) {
+    final abs = absoluteFilePath(
+        path, ref.read(activeComposerBaseProvider)?.workspace.path ?? '');
+    if (abs == null) return;
+    ref.read(paneTabsProvider.notifier).open(PaneTab.code(abs));
+    ref.read(chromeProvider.notifier).openSidePane();
+  }
+
   ConversationFindController? _find;
   final ValueNotifier<String?> _revealRow = ValueNotifier<String?>(null);
   Map<String, List<(int, int)>> _findMarks = const <String, List<(int, int)>>{};
@@ -793,6 +805,10 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           // tab, the same route a subagent row takes (reference
           // SubagentSessionSidePane). Null in read-only panes.
           openChildSession: widget.readOnly ? null : _openChildSession,
+          // A card that names a file opens it in the workspace pane, the same
+          // pane the git and files surfaces open. Null in read-only panes, so
+          // a child tab never offers a jump it cannot honour.
+          openFile: widget.readOnly ? null : _openFile,
         );
         final spec = _tools.build(call, tctx);
         // Plan / exit-plan cards use the original switch-mode card; "View
@@ -926,13 +942,19 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
             spec: spec,
             store: _toolOpen,
             l10n: tctx.l10n,
+            onOpenFile: tctx.openFileIfAllowed,
           );
         }
         return Column(
           key: ValueKey('tool.${row.id}'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            tc.ToolCard(id: row.id, spec: spec, store: _toolOpen, l10n: tctx.l10n),
+            tc.ToolCard(
+                id: row.id,
+                spec: spec,
+                store: _toolOpen,
+                l10n: tctx.l10n,
+                onOpenFile: tctx.openFileIfAllowed),
             ...extras,
           ],
         );

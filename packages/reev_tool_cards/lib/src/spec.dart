@@ -511,18 +511,29 @@ class ToolContext {
   /// do not. Default false, so no existing caller changes.
   final bool readOnly;
   final void Function(String childId)? openChildSession;
+
+  /// Opens a file the tool touched in the host's workspace pane. The path is
+  /// passed exactly as the card carries it; the host owns the join to a root,
+  /// because the pane takes an absolute path and this package knows nothing
+  /// about where the session runs.
+  final void Function(String path)? openFile;
   const ToolContext({
     this.workspacePath = '',
     this.l10n = const ToolStrings('en'),
     this.isPermissionPreview = false,
     this.readOnly = false,
     this.openChildSession,
+    this.openFile,
   });
 
   /// `openChildSession` as the card should see it: null in a read-only host,
   /// so a card can never offer a jump that the pane cannot honour.
   void Function(String childId)? get openChildSessionIfAllowed =>
       readOnly ? null : openChildSession;
+
+  /// `openFile` as the card should see it: null in a read-only host, so a card
+  /// never offers a jump the pane cannot honour.
+  void Function(String path)? get openFileIfAllowed => readOnly ? null : openFile;
 }
 
 enum BodyKind {
@@ -603,6 +614,11 @@ class ToolCardSpec {
       separator; // '·' between kind label and summary (Explore/Agent/MCP)
   final bool fileChip; // Read: language/file icon before the file name
 
+  /// The one file this row acted on, as the tool named it (Read, Edit, Write,
+  /// ApplyPatch). Null for a row that names no file. The host decides whether
+  /// and where it opens; the card only says which file it was.
+  final String? filePath;
+
   /// Automation tail card data (CronCreate/CronUpdate). ToolCard draws the
   /// existing AutomationCard from these, so the card renders whichever way the
   /// host builds the row - through ToolRowList or a bare ToolCard.
@@ -640,6 +656,7 @@ class ToolCardSpec {
     this.forceLtr = true,
     this.bodyData = const [],
     this.summaryActionId,
+    this.filePath,
     this.canToggle = true,
     this.hideSecondaryWhenOpen = false,
     this.secondaryMono = false,

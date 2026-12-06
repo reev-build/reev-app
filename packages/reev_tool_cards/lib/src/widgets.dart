@@ -82,6 +82,10 @@ class ToolCard extends StatefulWidget {
   final OpenStateStore? store;
   final void Function(String)? onSummaryAction;
 
+  /// Opens a file the row names, in the host's workspace pane. Null when the
+  /// host offers no pane (a read-only child tab, or a surface with no shell).
+  final void Function(String path)? onOpenFile;
+
   /// Body for BodyKind.children (Explore/Execute/Changes groups).
   final Widget? childrenBody;
 
@@ -109,6 +113,7 @@ class ToolCard extends StatefulWidget {
     required this.id,
     this.store,
     this.onSummaryAction,
+    this.onOpenFile,
     this.childrenBody,
     this.showIcon = true,
     this.nameOnly = false,
@@ -268,16 +273,30 @@ class _ToolCardState extends State<ToolCard> {
     final tail = <Widget>[
       if (!widget.nameOnly && primaryStr.isNotEmpty)
         Flexible(
-          child: s.summaryActionId != null && widget.onSummaryAction != null
+          // The file the row acted on is the pane's entry point, so the text
+          // that names it is the button. A row that names a file wins over a
+          // summary action: no renderer sets both, and one tap must not have
+          // two meanings.
+          child: s.filePath != null && widget.onOpenFile != null
               ? Semantics(
                   button: true,
                   child: GestureDetector(
+                    key: ValueKey('tool.openFile.${widget.id}'),
                     behavior: HitTestBehavior.opaque,
-                    onTap: () => widget.onSummaryAction!(s.summaryActionId!),
+                    onTap: () => widget.onOpenFile!(s.filePath!),
                     child: primary,
                   ),
                 )
-              : primary,
+              : s.summaryActionId != null && widget.onSummaryAction != null
+                  ? Semantics(
+                      button: true,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => widget.onSummaryAction!(s.summaryActionId!),
+                        child: primary,
+                      ),
+                    )
+                  : primary,
         ),
       if (!widget.nameOnly && s.primaryTag != null) ...[
         const SizedBox(width: 6),

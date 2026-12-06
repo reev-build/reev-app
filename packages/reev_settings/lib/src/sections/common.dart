@@ -14,6 +14,7 @@ class SettingsEnv {
     this.isMac = false,
     this.hasWorkspace = true,
     this.isRemoteWorkspace = false,
+    this.powerWire,
   });
   final bool isDesktop,
       isWindows,
@@ -21,6 +22,11 @@ class SettingsEnv {
       isMac,
       hasWorkspace,
       isRemoteWorkspace;
+
+  /// Push a power setting to the hub and get its answer. Null on a host that
+  /// cannot take it (no hub connection, desktop, tests): the power card then
+  /// renders nothing, because a control with nowhere to go is not a control.
+  final PowerSettingsWire? powerWire;
 }
 
 /// What every section builder receives.

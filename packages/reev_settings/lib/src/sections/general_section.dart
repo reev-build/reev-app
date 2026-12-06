@@ -6,6 +6,7 @@ import '../widgets/parts.dart';
 import 'common.dart';
 import 'db_profile_section.dart';
 import 'execution_section.dart';
+import 'power_section.dart';
 
 /// Port of `GeneralSectionContent` (settingsPageHelpers.tsx). Row order and
 /// grouping follow the source: language, interface mode, terminal, tool search,
@@ -234,6 +235,10 @@ class GeneralSection extends StatelessWidget {
             ),
           ],
         ),
+        // Reference renders ReevPowerSettingsSection inside General, and hides
+        // it entirely when the native side cannot take the setting (its mount
+        // probe 404s off mobile). Ours gates on the same condition: mobile only.
+        if (!env.isDesktop) PowerSection(scope: scope),
         SettingsGroupCard(
           children: [
             SettingsRow(

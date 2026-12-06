@@ -17,6 +17,10 @@ enum ToolSearchMode { auto, local, off }
 
 enum InteractionBehavior { queue, guide }
 
+/// Reference ReevPowerSettingsSection: powerMode defaults to balanced and the
+/// reply-completion notification defaults to on (both readLocal fallbacks).
+enum PowerMode { balanced, performance, saver }
+
 enum McpStatus { connected, connecting, failed, needsAuth, disabled }
 
 class McpServerItem {
@@ -1121,6 +1125,8 @@ class SettingsController extends ChangeNotifier {
     this.toolSearchMode = ToolSearchMode.auto,
     this.nativeSearchEnhancements = true,
     this.interactionBehavior = InteractionBehavior.queue,
+    this.powerMode = PowerMode.balanced,
+    this.powerTurnNotifications = true,
     this.askAutoResolve = false,
     this.modelIoFullRetention = false,
     this.showReasoning = true,
@@ -1180,6 +1186,9 @@ class SettingsController extends ChangeNotifier {
   bool nativeSearchEnhancements;
   InteractionBehavior interactionBehavior;
   bool askAutoResolve;
+
+  PowerMode powerMode;
+  bool powerTurnNotifications;
   bool modelIoFullRetention;
   bool showReasoning;
   bool showTodos;
@@ -1858,3 +1867,18 @@ McpServerItem mcpServerItemFromHub(Map server, Map snap) {
     editable: str(server, 'source') != 'agents',
   );
 }
+
+/// What the hub answered for the power settings. The hub accepts the three
+/// modes and reports back what it took (anything else comes back as balanced /
+/// notifications on), so this echo - not our local value - is the truth the
+/// card renders.
+class PowerSettingsEcho {
+  const PowerSettingsEcho({required this.mode, required this.turnNotifications});
+  final PowerMode mode;
+  final bool turnNotifications;
+}
+
+/// The hub round trip behind the power card: returns what the hub accepted, or
+/// null when it did not confirm.
+typedef PowerSettingsWire = Future<PowerSettingsEcho?> Function(
+    PowerMode mode, bool turnNotifications);

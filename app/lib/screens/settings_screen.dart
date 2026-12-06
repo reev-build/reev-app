@@ -15,6 +15,8 @@ import '../l10n/app_localization.dart';
 import '../sidebar/connected_sidebar.dart' show archivedSessionsProvider, ArchivedSessionRow, setSessionFlag;
 import '../router.dart';
 import '../shell/app_state.dart';
+import '../shell/hub_http.dart';
+import '../shell/power_hub.dart';
 import 'active_composer_base.dart';
 import 'session_screen.dart' show activeSessionIdProvider;
 import '../shell/followup_sync.dart';
@@ -41,7 +43,8 @@ import 'storage_usage_page.dart';
 
 /// Settings env for the platform the app is actually running on. Pure, so the
 /// gate can be tested from both directions without a desktop build.
-SettingsEnv settingsEnvFor(TargetPlatform platform, {bool isWeb = false}) {
+SettingsEnv settingsEnvFor(TargetPlatform platform,
+    {bool isWeb = false, PowerSettingsWire? powerWire}) {
   final desktop = !isWeb &&
       (platform == TargetPlatform.macOS ||
           platform == TargetPlatform.windows ||
@@ -51,6 +54,7 @@ SettingsEnv settingsEnvFor(TargetPlatform platform, {bool isWeb = false}) {
     isWindows: platform == TargetPlatform.windows,
     isLinux: platform == TargetPlatform.linux,
     isMac: platform == TargetPlatform.macOS,
+    powerWire: powerWire,
   );
 }
 
@@ -1031,7 +1035,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           // The real platform. Without this the page keeps its default env
           // (isDesktop false), which hides Computer use and Remote devices on
           // every target, desktop included.
-          env: settingsEnvFor(defaultTargetPlatform, isWeb: kIsWeb),
+          env: settingsEnvFor(
+            defaultTargetPlatform,
+            isWeb: kIsWeb,
+            // The card only renders once the hub echoes the setting back, so a
+            // host with no hub connection (web, desktop, tests) shows nothing.
+            powerWire: kIsWeb
+                ? null
+                : (mode, notif) => pushPowerSettings(
+                    ref.read(hubHttpProvider), mode, notif),
+          ),
           onHubChanged: (h) {
             if (h != _atHub) setState(() => _atHub = h);
           },

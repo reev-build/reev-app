@@ -46,6 +46,8 @@ Map<String, Object?> settingsToPrefs(SettingsController c) => {
       'receivePreviewUpdates': c.receivePreviewUpdates,
       'autoInstallUpdates': c.autoInstallUpdates,
       'toolSearchMode': c.toolSearchMode.name,
+      'powerMode': c.powerMode.name,
+      'powerTurnNotifications': c.powerTurnNotifications,
       'nativeSearchEnhancements': c.nativeSearchEnhancements,
       'askAutoResolve': c.askAutoResolve,
       'modelIoFullRetention': c.modelIoFullRetention,
@@ -89,6 +91,12 @@ void applySettingsPrefs(SettingsController c, String? raw) {
           .where((e) => e.name == s('interfaceMode'))
           .firstOrNull ??
       c.interfaceMode;
+  c.powerTurnNotifications =
+      b('powerTurnNotifications') ?? c.powerTurnNotifications;
+  c.powerMode = PowerMode.values
+          .where((e) => e.name == s('powerMode'))
+          .firstOrNull ??
+      c.powerMode;
   c.toolSearchMode = ToolSearchMode.values
           .where((e) => e.name == s('toolSearchMode'))
           .firstOrNull ??

@@ -29,6 +29,9 @@ import 'shell/app_state.dart';
 import 'shell/subagent_limits.dart';
 import 'shell/hub_error_text.dart';
 import 'shell/connection.dart';
+import 'shell/hub_http.dart';
+import 'shell/power_hub.dart';
+import 'shell/settings_prefs.dart';
 import 'shell/hub_boot.dart';
 import 'shell/connection_store.dart';
 import 'shell/runtime_status.dart';
@@ -169,6 +172,15 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
     _env?.dispose?.call();
     _conn = c;
     _env = c == null ? null : (kReevDemo ? demoEnv() : widget.envFactory(c));
+    // Boot push: the stored power setting has to reach the hub before anyone
+    // opens Settings, or the persisted value never arrives at all. Fire and
+    // forget - a hub that does not answer leaves the setting where it was.
+    if (c != null && !kReevDemo) {
+      unawaited(pushStoredPowerSettings(
+        HubHttp(hubHttpBase(c.uri), c.token),
+        loadSettingsPrefsRaw(widget.repo.kv),
+      ));
+    }
   }
 
   @override

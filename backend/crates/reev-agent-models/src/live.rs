@@ -404,8 +404,33 @@ pub fn close_error(code: u16, reason: &str, transcribe: bool) -> ModelError {
             let hint = if transcribe { "" } else { " (text output rejected: this model may only answer in audio)" };
             ModelError::BadRequest { status: 400, message: format!("{msg}{hint}") }
         }
-        1011 | 1012 | 1013 | 1014 | 1001 => ModelError::Unavailable { status: 503, message: msg, retry_after: None },
+        // The socket was opened and then closed: the handshake answered 101, so there is no HTTP status to report.
+        // These used to map to `Unavailable { status: 503 }`, which the client renders as "HTTP 503" - a socket that
+        // closed after `101 Switching Protocols` was being shown to the user as an HTTP error from the endpoint, and
+        // every "every connection returns HTTP 503" report sent the reader at the URL instead of the close reason.
+        // `Stream` keeps these retryable (see `ModelError::is_retryable`) and keeps the code and the reason visible.
+        1011 | 1012 | 1013 | 1014 | 1001 => ModelError::Stream(msg),
         _ => ModelError::Stream(msg),
+    }
+}
+
+#[cfg(test)]
+mod close_error_tests {
+    use super::*;
+    /// A WebSocket close is not an HTTP status. The handshake answered 101 before the server closed, so reporting a
+    /// 503 here is a number the transport never saw - and the client prints exactly that number to the user.
+    #[test]
+    fn a_websocket_close_is_never_reported_as_an_http_status() {
+        for code in [1011u16, 1012, 1013, 1014, 1001] {
+            let e = close_error(code, "Internal error encountered", false);
+            assert_eq!(e.http_status(), None, "close {code} must not invent an HTTP status");
+            assert!(e.is_retryable(), "close {code} stays retryable");
+            assert!(e.to_string().contains(&code.to_string()), "the close code is in the message: {e}");
+            assert!(e.to_string().contains("Internal error encountered"), "and so is the reason: {e}");
+        }
+        // A refusal that names the request keeps its own mapping: those are not transient.
+        assert_eq!(close_error(1007, "invalid payload", false).http_status(), Some(400));
+        assert_eq!(close_error(1008, "permission denied", false).http_status(), Some(401));
     }
 }
 
@@ -638,7 +663,12 @@ mod tests {
         assert!(matches!(close_error(1007, "invalid payload", true), ModelError::BadRequest { message, .. } if !message.contains("only answer")));
         assert!(matches!(close_error(1011, "Quota exceeded", false), ModelError::RateLimited { .. }));
         assert!(matches!(close_error(1008, "API key not valid", false), ModelError::Auth { .. }));
-        assert!(matches!(close_error(1013, "try later", false), ModelError::Unavailable { .. }));
+        // A transient close stays retryable, but it is not an HTTP status: the handshake already answered 101, so
+        // reporting one made the client print "HTTP 503" for a socket the endpoint had opened.
+        let later = close_error(1013, "try later", false);
+        assert!(matches!(later, ModelError::Stream(_)));
+        assert!(later.is_retryable());
+        assert_eq!(later.http_status(), None);
         assert!(text_rejected(1007, "", false));
         assert!(text_rejected(1011, "Cannot extract voices from a non-audio request", true));
         assert!(!text_rejected(1011, "Quota exceeded", true));

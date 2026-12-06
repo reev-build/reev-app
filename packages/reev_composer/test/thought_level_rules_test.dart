@@ -160,8 +160,19 @@ void main() {
     expect(find.text('Choose a thinking level'), findsOneWidget);
   });
 
+  // The reference's collapse ladder (useComposerToolbarFit.ts): the effort
+  // control gives up its word before a model name is cut, because the name is
+  // what tells the user which model they are on. `_EffortCompact` in view.dart
+  // measures the pair against the room the row has left on every layout pass.
+  //
+  // These two tests used to assert the opposite at 2.0x text - that the effort
+  // chip was drawn whole - which was the behaviour before the ladder landed.
+  // The ladder replaced that behaviour deliberately, so they now assert the
+  // ladder: the word goes first, the level stays in the accessibility tree, and
+  // the word comes back the moment the row has room for it.
   for (final rtl in const [false, true]) {
-    testWidgets('toolbar keeps the thought chip whole ${rtl ? 'ar' : 'en'}',
+    testWidgets(
+        '2x text: the effort chip gives up its word before the name is cut ${rtl ? 'ar' : 'en'}',
         (t) async {
       const longName = ModelCatalog([ProviderOption('a', 'A')], [
         ModelOption('a', 'm1', 'gpt-5-codex-with-a-very-long-model-name',
@@ -177,6 +188,7 @@ void main() {
         clockProvider.overrideWithValue(clock),
         modelCatalogProvider.overrideWithValue(longName),
       ]);
+      final semantics = t.ensureSemantics();
       t.view.physicalSize = const Size(780, 1280);
       t.view.devicePixelRatio = 2;
       addTearDown(t.view.reset);
@@ -215,17 +227,66 @@ void main() {
       c.read(composerDraftProvider(_pillScope).notifier).update((d) => d.copyWith(
           modelSelection: {'providerId': 'a', 'modelId': 'm1'}));
       await t.pump();
-      // The chip is drawn whole: its label is not ellipsized...
-      final label = find.text(labels(rtl).chooseLevel);
-      expect(label, findsOneWidget);
+      final word = labels(rtl).chooseLevel;
+      // The ladder took the word: it is not drawn.
+      expect(find.text(word), findsNothing);
+      // The level is still read out, and the pill is still on screen.
+      expect(find.bySemanticsLabel(RegExp(RegExp.escape(word))), findsOneWidget);
+      // The name the ladder protected is still drawn, and nothing overflows.
+      expect(
+          find.bySemanticsLabel(
+              RegExp(RegExp.escape('gpt-5-codex-with-a-very-long-model-name'))),
+          findsOneWidget);
       expect(t.takeException(), isNull);
-      // ...the chip sits inside the composer card, and the row still fits at
-      // 2.0x text with a long model name (no overflow, no clipping away).
-      final chip = t.getRect(find.text(labels(rtl).chooseLevel));
-      expect(chip.width, greaterThan(0));
-      expect(chip.bottom, lessThanOrEqualTo(1280));
+      semantics.dispose();
     });
   }
+
+  testWidgets('1x text with a short name: the effort word is drawn whole',
+      (t) async {
+    final port = FakePort();
+    final clock = FakeClock();
+    final transport = FakeTransport();
+    final c = ProviderContainer(overrides: [
+      conversationTransportProvider.overrideWithValue(transport),
+      composerPortProvider.overrideWithValue(port),
+      clockProvider.overrideWithValue(clock),
+      modelCatalogProvider.overrideWithValue(_catalog),
+    ]);
+    t.view.physicalSize = const Size(780, 1280);
+    t.view.devicePixelRatio = 2;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(UncontrolledProviderScope(
+      container: c,
+      child: MaterialApp(
+        theme: ReevTheme.zaiDark(),
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: ReevComposerView(composerKey: _pillKey, labels: _pillLabels()),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await t.pump();
+    c.listen(conversationProvider('s1'), (_, _) {});
+    c.listen(composerFlowProvider(_pillKey), (_, _) {});
+    transport.onFrame?.call(
+        'sub1', ConversationFrame.snapshot(snapshotWith(), toSeq: 1));
+    await t.pump();
+    clock.flushFrames();
+    await t.pump();
+    c.read(composerDraftProvider(_pillScope).notifier).update((d) => d.copyWith(
+        modelSelection: {'providerId': 'a', 'modelId': 'm1'}));
+    await t.pump();
+    // Room for the pair: the word is drawn, not a glyph.
+    expect(find.text(labels(false).chooseLevel), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
 
   group('wire', () {
     test('the level travels as its string value, never the index', () {

@@ -196,10 +196,15 @@ impl ModelRules {
         for r in &self.model_api_rules {
             if is_match(r["modelMatch"].as_str(), model_id, true) && is_match(r["apiTypeMatch"].as_str(), api_s, false) { deep_merge(&mut cfg, &r["config"]); }
         }
-        // A model nothing specific knows about must not inherit the catch-all's 1M window / 128k output.
-        let specific = self.has_specific_rule(model_id, api);
-        if specific { cfg["_capabilitySource"] = json!("builtin"); } else {
+        // A catch-all that actually fired is evidence: if a rule produced a window, that is the model's window
+        // and the safe defaults must not overwrite it (the model told us 1M and writing 128k over it is not
+        // conservative, it is wrong, and wrong in the direction that truncates context). The defaults are for
+        // the case where nothing produced a window at all, so an unknown id still has a bound.
+        let defaulted = cfg["properties"]["contextWindow"].is_null();
+        if defaulted {
             deep_merge(&mut cfg, &json!({"_capabilitySource":"default","properties":{"contextWindow":SAFE_CONTEXT_WINDOW},"optionSpecs":{"maxOutputTokens":{"max":SAFE_MAX_OUTPUT}}}));
+        } else {
+            cfg["_capabilitySource"] = json!("builtin");
         }
         for r in &self.site_rules {
             if is_match(r["modelMatch"].as_str(), model_id, true) && is_match(r["apiTypeMatch"].as_str(), api_s, false) && is_match(r["baseUrlMatch"].as_str(), base_url, false) {

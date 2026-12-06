@@ -781,18 +781,22 @@ pub fn build_production_agent(
             });
         reg.register(Arc::new(doctor));
     }
-    let tools = AgentTools::new(
-        reg,
-        ToolsConfig {
-            extra_roots: vec![workspace.to_path_buf(), files_dir.to_path_buf(), cache_dir.to_path_buf()],
-            dyn_roots: Some(reev_agent_tools::runtime::DynRoots(crate::user_roots::source())),
-            // Anchor: resolved paths under the files dir but outside the workspace (absolute paths
-            // the model builds from stale session info, relative paths in a pre-workspace resumed
-            // session) are rewritten into the workspace, where the Files panel and terminal look.
-            root_remap: Some((files_dir.to_path_buf(), workspace.to_path_buf())),
-            ..Default::default()
-        },
-    )
+    let mut tools_cfg = ToolsConfig {
+        extra_roots: vec![workspace.to_path_buf(), files_dir.to_path_buf(), cache_dir.to_path_buf()],
+        dyn_roots: Some(reev_agent_tools::runtime::DynRoots(crate::user_roots::source())),
+        // Anchor: resolved paths under the files dir but outside the workspace (absolute paths
+        // the model builds from stale session info, relative paths in a pre-workspace resumed
+        // session) are rewritten into the workspace, where the Files panel and terminal look.
+        root_remap: Some((files_dir.to_path_buf(), workspace.to_path_buf())),
+        ..Default::default()
+    };
+    // Deferred tool loading follows `toolSearchMode`, and the setting is off unless the file says
+    // otherwise. The tools crate defaults the path ON, so without this read every session would be sent
+    // a smaller advertised toolset than the user chose, whichever way the setting points.
+    if tool_search_mode(&files_dir) == "off" {
+        tools_cfg.tool_search = reev_agent_tools::tool_search_host::ToolSearchConfig::off();
+    }
+    let tools = AgentTools::new(reg, tools_cfg)
     // the agent's own harness config (ask/deny rules + custom tools); lives inside files_dir, a sandbox root
     .with_harness(reev_agent_tools::admin::Harness::load(files_dir.join("agent").join("harness.json")))
     .with_providers(Arc::new(reev_agent_models::personal_admin::PersonalProviderAdmin::new(services_arc.clone())))
@@ -1033,6 +1037,18 @@ pub fn build_production_agent(
 /// no approval card because EgressApproval turns only model-chosen WebFetch hosts into an Ask.
 fn seed_fixed_egress_hosts(policy: &reev_agent_tools::egress::EgressPolicy) {
     policy.allow_host("html.duckduckgo.com");
+}
+
+/// `toolSearchMode` from the settings file the settings service itself writes
+/// (`reev_services::paths::settings_file`), `off` when it is unset or unreadable. Read once when the
+/// host is built: the tool registry is process-wide in this port, so the pick applies to the whole
+/// process - the reference re-reads it per session.
+fn tool_search_mode(files_dir: &std::path::Path) -> String {
+    std::fs::read_to_string(reev_services::paths::settings_file(files_dir))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v.get("toolSearchMode").and_then(|m| m.as_str()).map(str::to_string))
+        .unwrap_or_else(|| "off".into())
 }
 
 #[cfg(test)]

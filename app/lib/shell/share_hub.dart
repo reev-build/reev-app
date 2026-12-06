@@ -22,9 +22,16 @@ enum SharePhase { idle, preflighting, ready, publishing, success, failed }
 
 /// Idempotent publish attempt: retry reuses both fields verbatim.
 class ShareAttempt {
-  const ShareAttempt(this.clientRequestId, this.disclosureAcceptedAt);
+  const ShareAttempt(this.clientRequestId, [this.disclosureAcceptedAt]);
   final String clientRequestId;
-  final int disclosureAcceptedAt;
+
+  /// When the user ticked the disclosure checkbox, or null while they have
+  /// not. Only [ShareController.acknowledgeDisclosure] sets it: preflight no
+  /// longer stamps it, because a timestamp minted before the user saw the
+  /// review vouches for a review that never happened.
+  final int? disclosureAcceptedAt;
+
+  ShareAttempt withDisclosure(int at) => ShareAttempt(clientRequestId, at);
 }
 
 class ShareCapabilities {
@@ -165,7 +172,7 @@ class ShareController extends FamilyNotifier<ShareState, (WorkspaceKey, String)>
       state = state.copy(
         phase: SharePhase.ready,
         preflight: m,
-        attempt: ShareAttempt(_newClientRequestId(_rng), DateTime.now().millisecondsSinceEpoch),
+        attempt: ShareAttempt(_newClientRequestId(_rng)),
       );
       return true;
     } catch (e) {
@@ -174,12 +181,24 @@ class ShareController extends FamilyNotifier<ShareState, (WorkspaceKey, String)>
     }
   }
 
+  /// Records the user's disclosure acknowledgment at the moment they tick.
+  /// One-way for an attempt: the timestamp is what publish sends and what a
+  /// retry must reuse verbatim, so a second tick cannot move it.
+  void acknowledgeDisclosure() {
+    final a = state.attempt;
+    if (a == null || a.disclosureAcceptedAt != null) return;
+    state = state.copy(attempt: a.withDisclosure(DateTime.now().millisecondsSinceEpoch));
+  }
+
   /// Publish. Retries after a transient failure reuse the same attempt
   /// (idempotent); 3211/3212 retire it - caller re-preflights.
   Future<bool> publish({required String title, required String accessMode}) async {
     final rpc = _rpc;
     final a = state.attempt;
     if (rpc == null || a == null) return false;
+    final acknowledgedAt = a.disclosureAcceptedAt;
+    // The sheet gates the button on the tick; this guard is the belt.
+    if (acknowledgedAt == null) return false;
     state = state.copy(phase: SharePhase.publishing, error: null);
     try {
       final m = _map(await rpc('host/conversation-share/publish', {
@@ -187,7 +206,7 @@ class ShareController extends FamilyNotifier<ShareState, (WorkspaceKey, String)>
         'title': title,
         'accessMode': accessMode,
         'clientRequestId': a.clientRequestId,
-        'disclosureAcceptedAt': a.disclosureAcceptedAt,
+        'disclosureAcceptedAt': acknowledgedAt,
       }));
       state = state.copy(
         phase: SharePhase.success,

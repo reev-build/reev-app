@@ -46,7 +46,16 @@ void main() {
     expect(a1.clientRequestId, startsWith('share-'));
     expect(rpc.calls.last.$2, {'workspacePath': '/w', 'sessionId': 's1', 'selection': {'kind': 'all'}});
 
-    // transient failure -> same id on retry
+    // The acknowledgment is the user's: a preflight alone sends none, and a
+    // publish without one is refused before it reaches the hub.
+    expect(a1.disclosureAcceptedAt, isNull);
+    expect(await ctl.publish(title: 'T', accessMode: 'anyone'), isFalse);
+    expect(rpc.calls.where((x) => x.$1.endsWith('/publish')), isEmpty);
+
+    ctl.acknowledgeDisclosure();
+    final acceptedAt = c.read(shareProvider(arg)).attempt!.disclosureAcceptedAt!;
+
+    // transient failure -> same id and same acknowledgment on retry
     rpc.error = Exception('timeout');
     expect(await ctl.publish(title: 'T', accessMode: 'anyone'), isFalse);
     rpc.error = null;
@@ -56,10 +65,31 @@ void main() {
     expect(pubs, hasLength(2));
     expect(pubs[0].$2['clientRequestId'], a1.clientRequestId);
     expect(pubs[1].$2['clientRequestId'], a1.clientRequestId);
-    expect(pubs[0].$2['disclosureAcceptedAt'], a1.disclosureAcceptedAt);
+    expect(pubs[0].$2['disclosureAcceptedAt'], acceptedAt);
+    expect(pubs[1].$2['disclosureAcceptedAt'], acceptedAt);
     expect(c.read(shareProvider(arg)).phase, SharePhase.success);
     expect(c.read(shareProvider(arg)).shareUrl, 'https://share/x');
     expect(c.read(shareProvider(arg)).shareCode, 'ABC');
+  });
+
+  test('the disclosure tick is per attempt and cannot move', () async {
+    final rpc = FakeRpc();
+    final c = mk(rpc);
+    final ctl = c.read(shareProvider(arg).notifier);
+    rpc.responder = (m) => {};
+    expect(await ctl.preflight(), isTrue);
+    expect(c.read(shareProvider(arg)).attempt!.disclosureAcceptedAt, isNull);
+
+    ctl.acknowledgeDisclosure();
+    final first = c.read(shareProvider(arg)).attempt!.disclosureAcceptedAt!;
+    // A second tick must not move the timestamp a retry has to reuse.
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    ctl.acknowledgeDisclosure();
+    expect(c.read(shareProvider(arg)).attempt!.disclosureAcceptedAt, first);
+
+    // A fresh attempt starts unacknowledged: the user ticks again.
+    expect(await ctl.preflight(), isTrue);
+    expect(c.read(shareProvider(arg)).attempt!.disclosureAcceptedAt, isNull);
   });
 
   test('3211/3212 retire the attempt; re-preflight mints a new id', () async {
@@ -68,6 +98,7 @@ void main() {
     final ctl = c.read(shareProvider(arg).notifier);
     rpc.responder = (m) => {};
     await ctl.preflight();
+    ctl.acknowledgeDisclosure();
     final a1 = c.read(shareProvider(arg)).attempt!;
     rpc.error = Exception('3211: payload conflict');
     expect(await ctl.publish(title: 'T', accessMode: 'anyone'), isFalse);

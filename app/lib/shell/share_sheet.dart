@@ -60,6 +60,10 @@ class _State extends ConsumerState<ShareSheet> {
     final s = ref.watch(_prov);
     final ctl = ref.read(_prov.notifier);
 
+    // The acknowledgment lives in the attempt, so a fresh attempt starts
+    // unticked and the button follows the hub state rather than a local flag.
+    final ack = s.attempt?.disclosureAcceptedAt != null;
+
     // Default title from preflight (once, until the user types).
     if (!_seeded && s.phase == SharePhase.ready) {
       _seeded = true;
@@ -150,17 +154,71 @@ class _State extends ConsumerState<ShareSheet> {
               dense: true,
             ),
           const SizedBox(height: 12),
-          ReevButton(
-            expand: true,
-            label: r.conversationShareTrigger,
-            icon: const Icon(Icons.ios_share),
-            onPressed: () async {
+          // Disclosure (reference parity): the areas to review, then a tick the
+          // user gives themselves. Publish is disabled until it exists, and the
+          // hub receives the moment of the tick, never the preflight moment.
+          Text(r.conversationShareDisclosureScopeTrigger,
+              style: type.caption.copyWith(color: colors.foregroundSubtle)),
+          const SizedBox(height: 4),
+          Text(r.conversationShareDisclosureScopeTitle,
+              style: type.sm.copyWith(color: colors.foreground)),
+          const SizedBox(height: 2),
+          Text(r.conversationShareDisclosureScopeReviewLabel,
+              style: type.caption.copyWith(color: colors.foregroundSubtle)),
+          for (final area in [
+            r.conversationShareDisclosureScopeConversation,
+            r.conversationShareDisclosureScopeTools,
+            r.conversationShareDisclosureScopeGenerated,
+          ])
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 8, top: 2),
+              child: Text(area,
+                  style: type.sm.copyWith(color: colors.foregroundSubtle)),
+            ),
+          const SizedBox(height: 6),
+          Text(r.conversationShareDisclosureScopeSensitiveLabel,
+              style: type.caption.copyWith(color: colors.foregroundSubtle)),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 8, top: 2),
+            child: Text(r.conversationShareDisclosureScopeSensitive,
+                style: type.sm.copyWith(color: colors.foreground)),
+          ),
+          const SizedBox(height: 6),
+          Text(r.conversationShareDisclosureScopeNote,
+              style: type.caption.copyWith(color: colors.foregroundSubtle)),
+          const SizedBox(height: 4),
+          ReevCheckbox(
+            value: ack,
+            label: r.conversationShareDisclosureCheckbox,
+            onChanged: (v) async {
+              if (v != true) return;
+              // A retired attempt (3211/3212) has none: the tick mints the
+              // next one, so the acknowledgment and its attempt belong to the
+              // same press.
               if (s.attempt == null) {
-                // Retired attempt (3211/3212): re-preflight mints a new one.
                 if (!await ctl.preflight()) return;
+                if (!mounted) return;
               }
-              await ctl.publish(title: _title.text.trim(), accessMode: _mode);
+              ctl.acknowledgeDisclosure();
             },
+          ),
+          const SizedBox(height: 12),
+          Opacity(
+            opacity: ack ? 1 : 0.5,
+            child: ReevButton(
+              expand: true,
+              label: r.conversationShareTrigger,
+              icon: const Icon(Icons.ios_share),
+              onPressed: ack
+                  ? () async {
+                      if (s.attempt == null) {
+                        // Retired attempt (3211/3212): re-preflight mints a new one.
+                        if (!await ctl.preflight()) return;
+                      }
+                      await ctl.publish(title: _title.text.trim(), accessMode: _mode);
+                    }
+                  : null,
+            ),
           ),
         ]);
     }

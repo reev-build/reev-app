@@ -19,6 +19,7 @@ enum ToolFamily {
   workflowQuestion,
   escalate,
   automation,
+  ask,
   // Our own context, index and admin tools. None of these exist in the reference
   // renderer, so each one has its own card in builders.dart instead of falling
   // through to the raw fallback.
@@ -66,6 +67,7 @@ const _names = <String, ToolFamily>{
   'submit_result': ToolFamily.submitResult,
   'resolveworkflowquestion': ToolFamily.workflowQuestion,
   'escalate': ToolFamily.escalate,
+  'askuserquestion': ToolFamily.ask,
   'cua': ToolFamily.cua,
   'js': ToolFamily.nodeRepl,
   'enterplanmode': ToolFamily.planGuidance,

@@ -374,6 +374,7 @@ ToolCardSpec _sectionCard(ToolCallRow r, ToolContext c,
     {required String kind,
     required IconData icon,
     required String primary,
+    String? secondary,
     required List<List<String>> sections,
     bool failed = false,
     String? failTooltip}) {
@@ -382,6 +383,7 @@ ToolCardSpec _sectionCard(ToolCallRow r, ToolContext c,
     icon: icon,
     kindLabel: kind,
     primaryText: primary,
+    secondaryText: secondary,
     status: st,
     statusLabel: failed ? statusLabel(CardStatus.failed, c.l10n) : '',
     errorText: failed ? failTooltip : null,
@@ -465,6 +467,64 @@ ToolCardSpec buildWorkflowQuestion(ToolCallRow r, ToolContext c) {
       ],
       failed: failed,
       failTooltip: outcome);
+}
+
+/// ask-user-question: the reference keeps this row as a record of what was
+/// asked and answered, not a prompt, so it does not compete with the live
+/// question dock. One block per question, the answer under it.
+ToolCardSpec buildAsk(ToolCallRow r, ToolContext c) {
+  final l = c.l10n;
+  final i = effectiveInput(r);
+  final failed = r.status == ToolRowStatus.error;
+  final asking = !failed && _inFlight(r.status);
+  final questions = <String>[];
+  final raw = i['questions'];
+  if (raw is List) {
+    for (final q in raw) {
+      final t = _text(q is Map ? q['question'] : q);
+      if (t != null) questions.add(t);
+    }
+  }
+  if (questions.isEmpty) {
+    final t = _text(i['question']);
+    if (t != null) questions.add(t);
+  }
+  // The host answers with {"answers": {"<question>": "a, b"}}; an answers map
+  // that is present and empty means the turn continued without one.
+  Map<String, Object?>? answers;
+  final out = r.outputText?.trim() ?? '';
+  if (out.startsWith('{')) {
+    try {
+      final m = jsonDecode(out);
+      if (m is Map && m['answers'] is Map) {
+        answers = (m['answers'] as Map)
+            .map((k, v) => MapEntry('$k', v as Object?));
+      }
+    } catch (_) {}
+  }
+  String? answerFor(String q) {
+    final v = answers?[q];
+    if (v is List) return v.isEmpty ? null : v.map((e) => '$e').join(', ');
+    return _text(v);
+  }
+
+  final auto = !failed && !asking && answers != null && answers.isEmpty;
+  final noAnswer = l.t(auto ? 'askNoAnswerAuto' : 'askNoAnswer');
+  final n = questions.length;
+  return _sectionCard(r, c,
+      kind: l.t(asking ? 'askAsking' : 'askAsked'),
+      icon: Icons.help_outline,
+      primary: '',
+      secondary: n == 0
+          ? null
+          : n == 1
+              ? l.t('askOne')
+              : l.t('askN').replaceAll('{count}', '$n'),
+      sections: [
+        for (final q in questions) [q, answerFor(q) ?? noAnswer, 'subtle'],
+      ],
+      failed: failed,
+      failTooltip: r.errorMessage ?? _text(r.outputText));
 }
 
 /// escalate.tsx: sub-agent question parked for the coordinator.
@@ -950,6 +1010,7 @@ SpecBuilder builderFor(ToolFamily f) => switch (f) {
       ToolFamily.workflowQuestion => buildWorkflowQuestion,
       ToolFamily.escalate => buildEscalate,
       ToolFamily.automation => buildAutomation,
+      ToolFamily.ask => buildAsk,
       ToolFamily.codeSearch => buildCodeSearch,
       ToolFamily.repoMap => buildRepoMap,
       ToolFamily.sessionSearch => buildSessionSearch,

@@ -925,7 +925,6 @@ jobs:
           cargo test --no-fail-fast --locked -p reev-android --no-default-features --test host
       - name: reev-android default config
         if: always()
-        if: always()
         # Not what ships, kept because it is what most local builds use. 8 tests
         # with node, 7 without.
         working-directory: backend

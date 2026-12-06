@@ -193,6 +193,19 @@ jobs:
           mkdir -p ../app/android/app/src/main/jniLibs
           cp -r ../jniLibs/* ../app/android/app/src/main/jniLibs/
           ls -1 ../app/android/app/src/main/jniLibs/
+      - name: stage proot (arm64 shipping build only)
+        if: ${{ inputs.abi == 'android-arm64' }}
+        run: |
+          set -e
+          # Local Debian is gated on libproot.so in nativeLibraryDir. Nothing staged it, so the
+          # option was greyed out. Reads the vendored .debs in vendor/termux: no network.
+          ABI=arm64-v8a bash scripts/stage-proot.sh
+          {
+            echo "## proot staged (before the APK build)"
+            for so in libproot.so libprootloader.so libtalloc.so libandroidshmem.so; do
+              echo "- $so: $(stat -c%s app/android/app/src/main/jniLibs/arm64-v8a/$so) bytes"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
       - uses: subosito/flutter-action@v2
@@ -237,6 +250,10 @@ jobs:
           # dispatch both guards are hard failures: the ABI set is exactly what the
           # input asked for, and the signature is the release key or nothing ships.
           if [ "${{ inputs.abi }}" = "android-arm64" ]; then
+            # The proot runtime must be inside the APK and usable: all four libs present, ELF for the
+            # ABI, DT_NEEDED rewritten. A build that ships without it greys out Local Debian with no
+            # error anywhere, so a non-zero exit here fails the build.
+            app/android/scripts/check_apk_proot.sh reev-release.apk arm64-v8a
             app/android/scripts/check_apk_abis.sh reev-release.apk "arm64-v8a"
             app/android/scripts/check_apk_signing.sh reev-release.apk
           else
@@ -249,6 +266,10 @@ jobs:
             echo "- bytes: $bytes"
             echo "- carries assets/rootfs/debian-rootfs.tar.xz: yes"
             echo "- abi: ${{ inputs.abi }}"
+            if [ "${{ inputs.abi }}" = "android-arm64" ]; then
+              echo "- proot runtime in lib/arm64-v8a, from the APK:"
+              unzip -l reev-release.apk | awk '$4 ~ /^lib\/arm64-v8a\/lib(proot|prootloader|talloc|androidshmem)\.so$/ {print "  - "$4": "$1" bytes"}'
+            fi
             echo "- head: $GITHUB_SHA"
             echo "- run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           } >> "$GITHUB_STEP_SUMMARY"

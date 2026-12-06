@@ -13,7 +13,7 @@
 #   libtalloc 2.5.0         34036 B  556591f43bb773ad8777e1a29522640866a55f95dab71914418b94a8c58ad5a7
 #   libandroid-shmem 0.7     7216 B  0da3a24d558b93c92bcf8d611e0826a99ff96e396b148e6cdf33b47c47c57ff6
 # Staged sizes: libproot.so 295928, libprootloader.so 18136, libtalloc.so 33592,
-# libandroidshmem.so 7216 - about 355 KB per ABI. All four are 16 KB page aligned (0x4000).
+# libandroidshmem.so 14432 (the .deb is 7216 B; the .so inside it is 14432) - about 362 KB per ABI. All four are 16 KB page aligned (0x4000).
 #
 # Usage: scripts/stage-proot.sh [--check]
 #   --check  stage into a temp dir and report, without touching jniLibs
@@ -21,7 +21,10 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ABI="${ABI:-arm64-v8a}"
-MIRROR="${TERMUX_MIRROR:-https://packages.termux.dev/apt/termux-main}"
+# Default source is the vendored set in vendor/termux/ (no network at build time). TERMUX_MIRROR is the
+# explicit opt-in to download from a mirror instead, and refreshes the vendored files in place.
+VENDOR="$REPO_ROOT/vendor/termux"
+MIRROR="${TERMUX_MIRROR:-}"
 OUT="${OUT:-$REPO_ROOT/app/android/app/src/main/jniLibs/$ABI}"
 CHECK=0
 [ "${1:-}" = "--check" ] && CHECK=1 && OUT="$(mktemp -d)"
@@ -37,13 +40,16 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 fetch() { # path sha out
-  local path="$1" sha="$2" out="$3"
-  if [ ! -f "$out" ] || [ "$(sha256sum "$out" | cut -d' ' -f1)" != "$sha" ]; then
-    curl -fsSL -o "$out.part" "$MIRROR/$path"
-    local got; got="$(sha256sum "$out.part" | cut -d' ' -f1)"
-    [ "$got" = "$sha" ] || { echo "sha256 mismatch for $path: got $got want $sha" >&2; exit 1; }
-    mv "$out.part" "$out"
+  local path="$1" sha="$2" out="$3" name; name="$(basename "$path")"
+  if [ -n "$MIRROR" ]; then
+    mkdir -p "$VENDOR"
+    curl -fsSL -o "$VENDOR/$name.part" "$MIRROR/$path"
+    mv "$VENDOR/$name.part" "$VENDOR/$name"
   fi
+  [ -f "$VENDOR/$name" ] || { echo "missing vendored $VENDOR/$name (set TERMUX_MIRROR to download it)" >&2; exit 1; }
+  local got; got="$(sha256sum "$VENDOR/$name" | cut -d' ' -f1)"
+  [ "$got" = "$sha" ] || { echo "sha256 mismatch for $name: got $got want $sha" >&2; exit 1; }
+  cp "$VENDOR/$name" "$out"
 }
 
 extract_deb() { # deb destdir

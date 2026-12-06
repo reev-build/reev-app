@@ -27,7 +27,10 @@ case "$apk" in
   *)
     mode=release
     required="libapp.so libdartjni.so libflutter.so libreev_android.so"
-    allowed_extra="libVkLayer_khronos_validation.so"
+    # The four below are the proot runtime scripts/stage-proot.sh stages into jniLibs for the
+    # Debian guest. They are named one by one rather than matched by a pattern: this list is how a
+    # library that arrives without a reason gets noticed, so it stays exact.
+    allowed_extra="libVkLayer_khronos_validation.so libproot.so libprootloader.so libtalloc.so libandroidshmem.so"
     ;;
 esac
 

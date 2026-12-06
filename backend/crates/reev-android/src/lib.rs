@@ -981,6 +981,9 @@ fn legacy_stored_summaries(base: &std::path::Path, ws: &str) -> Option<Vec<reev_
 }
 
 #[cfg(test)]
+#[cfg(test)]
+mod toolset_coverage;
+
 mod sidebar_seed_tests {
     use super::*;
     #[test]

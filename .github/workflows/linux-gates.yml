@@ -881,11 +881,11 @@ jobs:
           echo "  workspace total #[test]: $total"
           if [ "$total" -lt 400 ]; then echo "::error::workspace #[test] total is $total, below the 400 floor - a run that executes nothing must not look green"; exit 1; fi
       - name: reev-android shipping config
-        # The APK ships --no-default-features (codemagic.yaml), where
-        # reev-supervisor is an optional dep behind the node feature while
-        # lib.rs uses it unconditionally. CI compiled the default config only,
-        # so it was green on a config that never ships. Shipping config first:
-        # if it fails, the default one still runs, on the next line.
+        # The APK ships --no-default-features (codemagic.yaml). This step executes
+        # that configuration; it does not merely compile it. It is bound to
+        # wip-stack, so it does NOT run for a batch-rb2 push: rust-shipped.yml runs
+        # this same configuration there. Shipping config first: if it fails, the
+        # default one still runs, on the next line.
         working-directory: backend
         run: |
           echo "feature config: --no-default-features (this is what codemagic.yaml ships)"

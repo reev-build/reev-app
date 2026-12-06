@@ -54,7 +54,7 @@ impl Tool for DbQueryTool {
             .into()
     }
     fn input_schema(&self) -> Value {
-        json!({"type":"object","properties":{"sql":{"type":"string","description":"A single read-only SELECT statement"}},"required":["sql"]})
+        json!({"type":"object","properties":{"sql":{"type":"string","description":"A single read-only SELECT statement"}},"required":["sql"],"additionalProperties":false})
     }
     fn kind(&self) -> ToolKind {
         ToolKind::Read
@@ -690,6 +690,25 @@ mod tests {
             "rowCount": 1,
             "elapsedMs": 3
         })
+    }
+
+    /// The contract says DbQuery takes exactly `sql`; the registered schema declared nothing, so
+    /// `{"sql": "...", "limit": 5}` was accepted and the model believed it had set a limit that
+    /// does not exist. Declared equals enforced: the schema is closed and the registry refuses
+    /// the undeclared key by name.
+    #[test]
+    fn dbquery_is_closed_and_refuses_an_undeclared_argument() {
+        let tool = DbQueryTool { port: Arc::new(MockPort { available: true, result: json!({"rows": []}) }) };
+        let schema = tool.input_schema();
+        assert_eq!(schema["additionalProperties"], json!(false), "the registered schema is closed: {schema}");
+        let mut r = crate::Registry::new();
+        r.register(Arc::new(tool));
+        let out = r.execute(&ctx(EngineMode::Twop), "DbQuery", json!({"sql": "select 1", "limit": 5}));
+        assert!(out.is_error, "an undeclared argument is refused: {}", out.text);
+        assert!(out.text.contains("`limit`"), "the refusal names the key it refused: {}", out.text);
+        assert!(out.text.contains("`sql`"), "and the key it accepts: {}", out.text);
+        let ok = r.execute(&ctx(EngineMode::Twop), "DbQuery", json!({"sql": "select 1"}));
+        assert!(!ok.is_error, "the declared call still works: {}", ok.text);
     }
 
     /// Port for the meta tools: each capability answers with a prepared payload, and a missing

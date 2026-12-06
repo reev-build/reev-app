@@ -42,6 +42,30 @@ before it:
    it does not, this says which hunk and how far the pre-image matched, which is
    the cheaper read than a raw "does not apply".
 
+THE PATCH SHAPE, in one place: scripts/patch-shape.md
+
+Every patch carries this preamble, above the first diff header:
+
+    From <40-hex> Mon Sep 17 00:00:00 2001
+    From: <author name> <author email>
+    Subject: <one line, no block header, no trailing colon>
+
+    Base-Commit: <the upstream sha this was cut against>
+    Declared-Files: <one path per line, or comma-separated>
+    Note: <what the patch does, one line>
+
+A preamble ABOVE the From line makes git am take the From line as the subject, so
+the commit message lands as junk; the From line comes first, always.
+
+A lane cannot fetch the base and therefore cannot cut against it. The one command
+that puts the real base in a shallow clone, run before cutting:
+
+    git fetch --depth=200 origin <base-sha> && git checkout -q FETCH_HEAD
+
+Then cut, and declare that sha as Base-Commit. A patch cut from a lane's own
+working copy declares a sha nobody else has, which this tool reports as
+"not a commit in this clone".
+
 Usage: verify_patch.py PATCH [PATCH...]
 Exit: 0 every patch passed, 1 any patch failed.
 """
@@ -341,6 +365,21 @@ def commit_that_touched(paths):
     r = subprocess.run(["git", "log", "-1", "--format=%h %s", "--"] + sorted(paths),
                        capture_output=True, text=True)
     return r.stdout.strip() or None
+
+
+ALREADY_APPLIED = set()
+
+
+def patch_key(path):
+    """A diff path in one spelling: no ./ , no a/ or b/, no backend/ root."""
+    p = path.replace("\\", "/")
+    while p.startswith("./"):
+        p = p[2:]
+    if p.startswith("a/") or p.startswith("b/"):
+        p = p[2:]
+    if p.startswith("backend/"):
+        p = p[len("backend/"):]
+    return p
 
 
 def diff_files(lines):
@@ -1137,7 +1176,7 @@ def binary_sections(lines):
     return out
 
 
-def verify(path, allow_stale_base=False, allow_live_refs=False):
+def verify(path, allow_stale_base=False, allow_live_refs=False, earlier_files=None):
     name = os.path.basename(path)
     if not os.path.isfile(path):
         print(f"FAIL {name}: not a file")
@@ -1167,6 +1206,7 @@ def verify(path, allow_stale_base=False, allow_live_refs=False):
     present, absent, done_files = already_applied_state(lines)
     if present and not absent:
         where = commit_that_touched(done_files)
+        ALREADY_APPLIED.add(name)
         print(f"ALREADY APPLIED {name}: every hunk's post-image is already in the tree "
               f"({present} of {present}), so placing it again would be a no-op."
               + (f" The most recent commit touching {', '.join(sorted(done_files)[:3])} is "
@@ -1215,9 +1255,15 @@ def verify(path, allow_stale_base=False, allow_live_refs=False):
         behind = commit_count_between(resolved, head)
         overlap = sorted(patch_files & moved) if moved is not None else []
         if overlap:
+            # "changed in that range" was read as branch history and sent a lane
+            # looking for a commit that was only ever local. Say what was actually
+            # compared: the declared base against the tree this check read, which
+            # carries whatever local commits the reader has not pushed.
             where = (f"{len(overlap)} of the {len(patch_files)} file(s) it touches changed "
-                     f"in that range ({', '.join(overlap[:4])}"
-                     f"{', ...' if len(overlap) > 4 else ''})")
+                     f"between base {resolved[:7]} and the tree this check read "
+                     f"({behind} commit(s) ahead of the base, including any local commits "
+                     f"not on origin): {', '.join(overlap[:4])}"
+                     f"{', ...' if len(overlap) > 4 else ''}")
             if allow_stale_base:
                 print(f"WARN {name}: the patch declares base {resolved[:7]} and the head is "
                       f"{head[:7]}, and {where}. Accepted on the record: --allow-stale-base "
@@ -1225,10 +1271,10 @@ def verify(path, allow_stale_base=False, allow_live_refs=False):
                       "responsibility for the overlap. Every hunk below is still read "
                       "against the current tree.")
             else:
-                print(f"FAIL {name}: cut against {resolved[:7]}, but the head is {head[:7]}, "
-                      f"and {where}. Re-cut it against the head: a patch whose own files "
-                      "moved under it can pass its hunks and still revert work that landed "
-                      "after it.")
+                print(f"FAIL {name}: cut against {resolved[:7]}, but the tree this check "
+                      f"read is {head[:7]}, and {where}. Re-cut it against the head: a patch "
+                      "whose own files moved under it can pass its hunks and still revert "
+                      "work that landed after it.")
                 return False
         elif moved is None:
             print(f"WARN {name}: the patch declares base {resolved[:7]} and the head is "
@@ -1367,6 +1413,15 @@ def verify(path, allow_stale_base=False, allow_live_refs=False):
                   f"appear verbatim in the tree: {matched} of its {total} pre-image "
                   f"lines match at line {old_start}, the rest are not there. The patch "
                   "was cut against a different tree; re-cut it from verbatim regions.")
+            # A patch whose pre-image is another patch's post-image fails here, and
+            # that failure is indistinguishable from a bad patch unless the tool says
+            # so. It still refuses; it just names which earlier patch to try first.
+            for earlier_name, earlier_paths in (earlier_files or {}).items():
+                if patch_key(patch_file) in earlier_paths:
+                    print(f"HINT {name}: {patch_file} was touched by {earlier_name}, which "
+                          "already placed in this batch. If this patch stacks on that one, "
+                          "apply them in order and run this check again - the refusal is an "
+                          "ordering artefact, not a bad patch.")
         return False
     if len(workable) > 1:
         # A patch whose hunks create files has no pre-image to place, so both
@@ -1495,8 +1550,24 @@ def main(argv):
     args = [a for a in args if a != "--allow-stale-base"]
     allow_refs = "--allow-live-references" in args
     args = [a for a in args if a != "--allow-live-references"]
-    results = [verify(p, allow, allow_refs) for p in args]
-    return 0 if all(results) else 1
+    earlier = {}
+    results = []
+    for p in args:
+        ok = verify(p, allow, allow_refs, earlier)
+        results.append(ok)
+        if ok:
+            earlier[os.path.basename(p)] = {patch_key(f) for f in diff_files(read_lines(p))}
+    shape_failures = [p for p, ok in zip(args, results)
+                      if not ok and os.path.basename(p) not in ALREADY_APPLIED]
+    if not all(results):
+        # An already-applied patch is a refusal with its own answer, not a shape
+        # problem, so the shape hint would be noise there. The exit code stays 1
+        # either way: refusal is refusal.
+        if shape_failures:
+            print("HINT see scripts/patch-shape.md for the preamble a patch must carry and "
+                  "the one command that fetches the base a lane has to cut against.")
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

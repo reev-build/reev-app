@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:reev_l10n/reev_l10n.dart';
 
 import 'model.dart';
 
@@ -438,6 +439,18 @@ class ToolStrings {
     'offset': 'إزاحة',
     'allChecks': 'كل الفحوص',
   };
+  /// Generated ARB catalog, including ICU plural selection. Reuse this for
+  /// count-bearing messages instead of adding plural rules to the flat maps.
+  /// Match t()'s supported-locale fallback: ar, otherwise en.
+  ReevL10n get generated =>
+      lookupReevL10n(Locale(locale == 'ar' ? 'ar' : 'en'));
+
+  String workflowInvalidFiles(int count) =>
+      generated.chatToolCallWorkflowListInvalid(count);
+
+  String workflowSteps(int count, String done) =>
+      generated.chatToolCallWorkflowCardSteps(count, done);
+
   String f(String id, String d) => t(id).replaceAll('{d}', d);
 
   /// The keys a locale defines. Test-only: the catalogs are private maps, and

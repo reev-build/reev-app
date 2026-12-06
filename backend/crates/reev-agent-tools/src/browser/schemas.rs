@@ -341,7 +341,13 @@ schema_cache! {
         "ok": boolean(),
         "state": page_state(),
         "snapshot": snapshot(),
-        "image": strict(json!({"base64": string(), "mimeType": {"const": "image/png"}}),
+        // `via` is written by the device host (ReevBrowserHost.kt:475, :545) and says which capture
+        // path produced the image: `cdp` (Page.captureScreenshot over the WebView's DevTools socket,
+        // the one that keeps working once the pane attaches the view) or `software-draw` (the
+        // offscreen fallback). It is not optional decoration - it is how a reader tells a real
+        // capture from the fallback - so the schema accepts it, and only those two values.
+        "image": strict(json!({"base64": string(), "mimeType": {"const": "image/png"},
+            "via": {"enum": ["cdp", "software-draw"]}}),
             &["base64", "mimeType"]),
         "tabs": {"type": "array", "items": tab_summary()},
         "userTabs": {"type": "array", "items": user_tab_info()},

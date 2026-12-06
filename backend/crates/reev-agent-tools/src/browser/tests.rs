@@ -14,6 +14,20 @@ mod tests {
     // --- schema validation ---
 
     #[test]
+    fn a_screenshot_result_carrying_the_hosts_capture_path_validates() {
+        // Every screenshot was rejected before its image reached the transcript with
+        // "image.via: expected recognized property, got unrecognized". The field is the device
+        // host's own report of which capture path ran (ReevBrowserHost.kt:475, :545), so the schema
+        // accepts exactly its two values - and still refuses anything else.
+        for via in ["cdp", "software-draw"] {
+            let r = json!({"ok": true, "elapsedMs": 12, "image": {"base64": "iVBORw0KGgo=", "mimeType": "image/png", "via": via}});
+            assert_eq!(crate::browser::validate::command_result(&r), Ok(()), "via {via} is a path the host reports");
+        }
+        let bad = json!({"ok": true, "elapsedMs": 12, "image": {"base64": "iVBORw0KGgo=", "mimeType": "image/png", "via": "guessed"}});
+        assert!(crate::browser::validate::command_result(&bad).is_err(), "an invented path is still refused");
+    }
+
+    #[test]
     fn command_accepts_all_core_variants() {
         for cmd in [
             json!({"method": "navigate", "url": "https://example.com"}),

@@ -88,3 +88,9 @@ source is a row someone invented.
   `script:`, `session:`, `waiting at holes:`, `pending questions:`, each omitted when it does not
   apply. A run the app is not tracking answers `run_not_found: ...` as an error. The card takes its
   primary from the input `run_id` and reads nothing out of these lines.
+
+- `ls_tree`, `ls_truncated`: `LS` (`search_tools.rs:449-528`). A tree, written as it walks: the
+  root as `- /abs/path/`, then one indented `- name` per entry with a trailing `/` on directories,
+  and `(truncated at 1000 entries; list a subdirectory for more)` when the walk stops. Hidden
+  files, `node_modules` and any `ignore` globs are skipped before the line is written. The card
+  puts the tree in a code body and the path in the primary.

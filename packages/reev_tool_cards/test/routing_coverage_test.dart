@@ -9,7 +9,7 @@ void main() {
     for (final locale in ['en', 'ar']) {
     final ctx = ToolContext(workspacePath: '/ws', l10n: ToolStrings(locale));
     for (final name in [
-      'Read', 'Write', 'Edit', 'Bash', 'Glob', 'Grep', 'WebSearch', 'WebFetch',
+      'Read', 'Write', 'Edit', 'Bash', 'Glob', 'Grep', 'LS', 'WebSearch', 'WebFetch',
       'TodoWrite', 'TodoRead', 'SendMessage', 'RespondToCoordinator',
       'TaskOutput', 'TaskStop', 'Agent', 'Task', 'Skill',
       'CreateWorkflow', 'FillWorkflowHole',

@@ -177,6 +177,7 @@ ToolCardSpec buildRead(ToolCallRow r, ToolContext c) {
 }
 
 ToolCardSpec buildSearch(ToolCallRow r, ToolContext c) {
+  if (r.toolName.toLowerCase() == 'ls') return buildLs(r, c);
   final i = effectiveInput(r);
   final q = _s(i['pattern'] ?? i['query'] ?? i['prompt']);
   final p = _s(i['path']);
@@ -192,6 +193,23 @@ ToolCardSpec buildSearch(ToolCallRow r, ToolContext c) {
       primary: sentence,
       body: BodyKind.none,
       canToggle: false);
+}
+
+/// LS (search_tools.rs:449-528): a directory listing. The row drew none of it - `BodyKind.none`
+/// with `canToggle: false` - so a tree arrived as one summary line and the tree itself never
+/// appeared anywhere. The tree is the answer, so it goes in the code body the workflow run lines
+/// already use. The kind stays Search and Grep is untouched: this is LS's own branch, keyed on the
+/// tool name.
+ToolCardSpec buildLs(ToolCallRow r, ToolContext c) {
+  final p = _s(effectiveInput(r)['path']);
+  final running = r.status == ToolRowStatus.running ||
+      r.status == ToolRowStatus.inputStreaming;
+  return _base(r, c,
+      kind: running ? c.l10n.t('searching') : c.l10n.t('search'),
+      icon: Icons.search,
+      primary: p.isEmpty ? '' : relPath(p, c.workspacePath),
+      body: BodyKind.code,
+      bodyText: r.outputText ?? '');
 }
 
 ToolCardSpec buildWebFetch(ToolCallRow r, ToolContext c) {

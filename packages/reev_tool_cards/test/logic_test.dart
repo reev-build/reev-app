@@ -319,6 +319,37 @@ void main() {
     });
   });
 
+  group('ls', () {
+    // LS answers with a tree (search_tools.rs:449-528) and the row drew none of it: no body, no
+    // toggle, one summary line. The tree is the answer, so it is the body.
+    test('the tree is the body, the path is the primary', () {
+      final s = reg.build(rows['ls_tree']!, ctx);
+      expect(s.kindLabel, 'Search');
+      expect(s.primaryText, 'packages/app');
+      expect(s.bodyKind, BodyKind.code);
+      expect(s.bodyText, startsWith('- /ws/packages/app/'));
+      expect(s.bodyText, contains('    - main.dart'));
+      expect(s.bodyText, contains('  - pubspec.yaml'));
+    });
+    test('the truncation note is in the body, not lost', () {
+      final s = reg.build(rows['ls_truncated']!, ctx);
+      expect(s.bodyText, contains('(truncated at 1000 entries'));
+    });
+    test('grep is untouched: still no body', () {
+      final g = reg.build(
+          ToolCallRow.fromJson({
+            'toolCallId': 'g1',
+            'toolName': 'Grep',
+            'status': 'success',
+            'input': {'pattern': 'login', 'path': '/ws/src'},
+            'output': {'text': 'src/auth/login.ts:41: fn verify'},
+          }),
+          ctx);
+      expect(g.bodyKind, BodyKind.none);
+      expect(g.primaryText, contains('login'));
+    });
+  });
+
   group('grouper', () {
     ToolCallRow r(String id, String name, [Map<String, Object?>? inp]) =>
         ToolCallRow(

@@ -460,6 +460,28 @@
       "text": "run run_7f3a\nname: nightly-release\nstatus: waiting\nscript: /ws/.reev/workflows/nightly.ts\nsession: sess_9\nwaiting at holes: h1 (deploy env)\npending questions: none"
     }
   },
+  "ls_tree": {
+    "toolCallId": "t_ls",
+    "toolName": "LS",
+    "status": "success",
+    "input": {
+      "path": "/ws/packages/app"
+    },
+    "output": {
+      "text": "- /ws/packages/app/\n  - lib\n    - main.dart\n    - theme.dart\n  - pubspec.yaml\n  - README.md"
+    }
+  },
+  "ls_truncated": {
+    "toolCallId": "t_ls_trunc",
+    "toolName": "LS",
+    "status": "success",
+    "input": {
+      "path": "/ws"
+    },
+    "output": {
+      "text": "- /ws/\n  - backend\n  - packages\n(truncated at 1000 entries; list a subdirectory for more)"
+    }
+  },
   "get_workflow_run_missing": {
     "toolCallId": "t_gwr_missing",
     "toolName": "GetWorkflowRun",

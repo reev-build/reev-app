@@ -57,6 +57,9 @@ class ReevBadge extends StatelessWidget {
     );
     return Semantics(
       label: label,
+      // The icon is decorative and the text repeats the label, so a merged node
+      // around the badge would otherwise announce the label twice.
+      excludeSemantics: true,
       child: Container(
         padding: const EdgeInsetsDirectional.symmetric(
           horizontal: ReevSpacing.s2,

@@ -370,8 +370,6 @@ const KNOWN_DRIFT: &[&str] = &[
     "DbSchema: /properties/scope/enum/1: contract \"all\", registered absent",
     "DbLookup: /required/0: contract absent, registered \"entityType\"",
     "DbStatus: /properties/entityIds/maxItems: contract 100, registered absent",
-    "TaskOutput: /properties/timeout/maximum: contract 600000, registered absent",
-    "TaskOutput: /properties/timeout/minimum: contract 0, registered absent",
 ];
 
 mod tests {

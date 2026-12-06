@@ -743,7 +743,11 @@ impl Tool for TaskOutput {
         "Returns new output (since the last call) and status of a background Bash task. Set block=true to wait (up to timeout ms) for it to finish.".into()
     }
     fn input_schema(&self) -> Value {
-        json!({"type":"object","properties":{"task_id":{"type":"string"},"block":{"type":"boolean","default":true},"timeout":{"type":"number","default":30000}},"required":["task_id"],"additionalProperties":false})
+        // The bounds are the contract's (task-output.ts:29: int nonnegative, max 600000, default
+        // 30000) and the handler already clamps to them at the wait below, so this states in the
+        // schema what the code was already doing instead of leaving the model to learn the ceiling
+        // from a truncation.
+        json!({"type":"object","properties":{"task_id":{"type":"string"},"block":{"type":"boolean","default":true},"timeout":{"type":"number","minimum":0,"maximum":600000,"default":30000}},"required":["task_id"],"additionalProperties":false})
     }
     fn kind(&self) -> ToolKind {
         ToolKind::Session

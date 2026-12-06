@@ -228,6 +228,24 @@ So: read `git apply --stat` before placing anything, and treat any deletion in a
 intend to change as a defect in the patch rather than as a rebase artifact. A patch that legitimately deletes
 lines outside its stated scope needs a sentence in its message saying why.
 
+### The two earlier placements that delete lines, and why
+
+Written retroactively, because both predate the rule above and a reader will wonder about them.
+
+`cf0b38b` (reev-maintenance-pass) deletes two lines from `backend/crates/reev-protocol/src/attachments.rs`.
+Both are the same expression - `let tag: String = Sha256::digest(r.as_bytes())...` - inlined at two call
+sites, replaced by calls to the `materialized_tag(r)` helper the same patch adds. Same computation, same
+value, one definition instead of two, and both sites are in the file the patch is about.
+
+`1da81f5` (settings-search-geometry) deletes 31 lines from
+`packages/reev_settings/lib/src/widgets/parts.dart`: the old search field's whole `InputDecoration` - an 18px
+prefix icon, a suffix `IconButton` for clear, `contentPadding: vertical 12`, and the enabled and focused
+borders - replaced by the new geometry in the same widget. The deletions are the change itself, in the file
+the patch names.
+
+Neither is out of scope, which is why both went in. The rule exists for the case where the diffstat shows a
+deletion in a file the patch was not about.
+
 ## Where the evidence lives
 
 - `/downloads/placement-log.tsv` - every placement, one line each.

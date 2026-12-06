@@ -628,7 +628,9 @@ impl DbProfileService {
     /// Read-only SELECT with the reference caps. Write/DDL is rejected before any network work.
     pub fn query(&self, sql: &str) -> Result<Value, (String, String)> {
         if let Err(kw) = assert_read_only(sql) {
-            return Err(("read_only_violation".into(), format!("2P mode is read-only - statement blocked ({kw})")));
+            // Reference wording, verbatim (dbQueryService.ts:283-289): a model that has seen the
+            // reference behaves the same against us, and the code is the one it acts on.
+            return Err(("read_only_violation".into(), format!("write/DDL keyword \"{kw}\" is not allowed — the database connection is read-only (2P Mode)")));
         }
         self.pooled_req(|fingerprint, cfg, resp| DbReq::Query { fingerprint, cfg, sql: sql.to_string(), resp })
     }
@@ -636,7 +638,7 @@ impl DbProfileService {
     /// Read-only meta query with the wider row/char caps (dictionary, business rules).
     pub fn meta_query(&self, sql: &str) -> Result<Value, (String, String)> {
         if let Err(kw) = assert_read_only(sql) {
-            return Err(("read_only_violation".into(), format!("2P mode is read-only - statement blocked ({kw})")));
+            return Err(("read_only_violation".into(), format!("write/DDL keyword \"{kw}\" is not allowed — the database connection is read-only (2P Mode)")));
         }
         self.pooled_req(|fingerprint, cfg, resp| DbReq::QueryMeta { fingerprint, cfg, sql: sql.to_string(), resp })
     }
@@ -967,12 +969,25 @@ async fn connect_client(cfg: &ConnCfg) -> Result<PooledClient, (String, String)>
     }
 }
 
+/// Reference `dbQueryService.ts:296`: every statement runs inside a transaction that is ALWAYS rolled
+/// back, so a write effect is undone mechanically even when the keyword guard above missed it.
+/// `SET TRANSACTION READ ONLY` is not valid T-SQL (the reference's own field note, 2026-10-30: it broke
+/// DbSchema and DbQuery outright once the connection succeeded), so this wrapper - not an isolation
+/// setting - is the mechanism. BEGIN TRY/CATCH keeps a failed statement from leaving a transaction open
+/// on a pooled connection, which would poison it for every later call.
+fn readonly_wrapper(sql: &str) -> String {
+    format!(
+        "SET XACT_ABORT ON;\nBEGIN TRY\n  BEGIN TRANSACTION;\n  {sql}\n  ROLLBACK TRANSACTION;\nEND TRY\nBEGIN CATCH\n  IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;\n  THROW;\nEND CATCH"
+    )
+}
+
 /// Run one read-only query on a pooled connection. A poisoned connection (mid-stream timeout or
 /// transport error while draining a truncated result) is reported with `poisoned` so the worker
 /// drops it instead of reusing it.
 async fn run_query(client: &mut PooledClient, sql: &str, caps: Caps) -> (Result<Value, (String, String)>, bool) {
     let t0 = Instant::now();
-    match tokio::time::timeout(LOGIN_AND_QUERY_TIMEOUT, client.simple_query(sql)).await {
+    let wrapped = readonly_wrapper(sql);
+    match tokio::time::timeout(LOGIN_AND_QUERY_TIMEOUT, client.simple_query(&wrapped)).await {
         Ok(Ok(s)) => collect_rows(s, t0, caps).await,
         Ok(Err(e)) => (Err(("query_failed".into(), e.to_string())), true),
         Err(_) => (Err(("query_timeout".into(), "query exceeded 15s".into())), true),
@@ -991,7 +1006,8 @@ async fn run_pquery(client: &mut PooledClient, sql: &str, params: &[crate::db_se
             crate::db_search::PParam::Int(i) => refs.push(i as &dyn tiberius::ToSql),
         }
     }
-    match tokio::time::timeout(LOGIN_AND_QUERY_TIMEOUT, client.query(sql, &refs)).await {
+    let wrapped = readonly_wrapper(sql);
+    match tokio::time::timeout(LOGIN_AND_QUERY_TIMEOUT, client.query(&wrapped, &refs)).await {
         Ok(Ok(s)) => collect_rows(s, t0, QUERY_CAPS).await,
         Ok(Err(e)) => (Err(("query_failed".into(), e.to_string())), true),
         Err(_) => (Err(("query_timeout".into(), "query exceeded 15s".into())), true),

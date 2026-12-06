@@ -128,3 +128,41 @@ fn engine_turn_error_reaches_the_app_banner_as_control_last_error() {
     let fake: Vec<&String> = kinds.iter().filter(|k| k.contains("AssistantText")).collect();
     assert!(fake.is_empty(), "a failed turn is a banner, never an assistant row; found row kind(s) {kinds:?}");
 }
+
+// A failed turn must not leave its partial answer looking finished. The banner says why the turn
+// died; the assistant row it left open says "failed", so the transcript and the banner agree.
+#[test]
+fn a_failed_turn_closes_its_open_text_as_failed() {
+    let b = V4Bridge::new();
+    run1(&b, ev("turn.started", 1, json!({"turnId": "t1"})));
+    run1(&b, ev("text.delta", 2, json!({"turnId": "t1", "text": "partial answer"})));
+    let d = run1(&b, ev("turn.error", 3, json!({"turnId": "t1", "error": "Provider returned status 503", "errorKind": "provider", "errorRetryable": true, "errorPermanent": false})));
+    let state = d
+        .iter()
+        .find_map(|x| match x {
+            Delta::RowUpserted { row } if row.kind == reev_protocol::frame::RowKind::AssistantText => {
+                row.rest.get("state").and_then(Value::as_str).map(str::to_string)
+            }
+            _ => None,
+        })
+        .expect("the open assistant row is closed by the turn end");
+    assert_eq!(state, "failed", "a dead turn's partial answer is not complete");
+}
+
+#[test]
+fn a_completed_turn_still_closes_its_open_text_as_complete() {
+    let b = V4Bridge::new();
+    run1(&b, ev("turn.started", 1, json!({"turnId": "t1"})));
+    run1(&b, ev("text.delta", 2, json!({"turnId": "t1", "text": "the answer"})));
+    let d = run1(&b, ev("turn.completed", 3, json!({"turnId": "t1"})));
+    let state = d
+        .iter()
+        .find_map(|x| match x {
+            Delta::RowUpserted { row } if row.kind == reev_protocol::frame::RowKind::AssistantText => {
+                row.rest.get("state").and_then(Value::as_str).map(str::to_string)
+            }
+            _ => None,
+        })
+        .expect("the open assistant row is closed by the turn end");
+    assert_eq!(state, "complete");
+}

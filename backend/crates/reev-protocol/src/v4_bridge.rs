@@ -627,7 +627,19 @@ impl V4Bridge {
                 out.push(control("running", true, json!({"kind": d["kind"], "message": d["message"]}), &st.works, &st.api_retry, st.turn.as_str()));
             }
             "turn.completed" | "turn.interrupted" | "turn.error" => {
-                close_open(st, if kind == "turn.interrupted" { "interrupted" } else { "complete" }, ts, &mut out);
+                // A failed turn's open text is not "complete": the partial answer is what the model
+                // managed before it died, and the row says so. The banner explains why; the row must
+                // not contradict it by claiming the answer finished.
+                close_open(
+                    st,
+                    match kind {
+                        "turn.interrupted" => "interrupted",
+                        "turn.error" => "failed",
+                        _ => "complete",
+                    },
+                    ts,
+                    &mut out,
+                );
                 // A turn that ends cannot leave a tool call it never settled reporting running.
                 settle_tool_rows(st, ts, &mut out);
                 // engine-shaped events carry `error` as a string, CLI-wire ones as {message}

@@ -7598,5 +7598,12 @@
   "mdOpenImage": "فتح الصورة بملء الشاشة",
   "mdTableWrap": "تبديل التفاف الخلايا",
   "settingsModelProviderSmartConfigSignIn": "سجّل الدخول إلى حساب لاستخدام القيم الموصى بها.",
-  "settingsModelProviderAccountUsageAge": "آخر تحديث ⁨{age}⁩"
+  "settingsModelProviderAccountUsageAge": "آخر تحديث ⁨{age}⁩",
+  "settingsPermissionTimeoutTitle": "مهلة الإذن",
+  "settingsPermissionTimeoutSubtitle": "المدة التي ينتظرها طلب الإذن دون رد قبل أن يُرفض تلقائيًا.",
+  "settingsPermissionTimeoutDefaultLabel": "الافتراضي: {seconds} ثانية",
+  "settingsPermissionTimeoutInvalidRange": "أدخل عددًا صحيحًا من {min} إلى {max} ثانية.",
+  "settingsPermissionTimeoutCannotSave": "لا يمكن الحفظ الآن. لم تتغير المهلة الحالية.",
+  "commonSaved": "تم الحفظ",
+  "commonUnitSeconds": "ثانية"
 }

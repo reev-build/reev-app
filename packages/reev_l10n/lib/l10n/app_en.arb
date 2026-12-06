@@ -35035,5 +35035,46 @@
         "type": "String"
       }
     }
+  },
+  "settingsPermissionTimeoutTitle": "Permission timeout",
+  "@settingsPermissionTimeoutTitle": {
+    "description": "Settings row title: how long an unanswered permission prompt waits before it denies itself."
+  },
+  "settingsPermissionTimeoutSubtitle": "How long an unanswered permission request waits before it is denied.",
+  "@settingsPermissionTimeoutSubtitle": {
+    "description": "Settings row subtitle under the permission-timeout title."
+  },
+  "settingsPermissionTimeoutDefaultLabel": "Default: {seconds} seconds",
+  "@settingsPermissionTimeoutDefaultLabel": {
+    "description": "Shown under the permission-timeout field when the settings file holds no value of its own.",
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsPermissionTimeoutInvalidRange": "Enter a whole number from {min} to {max} seconds.",
+  "@settingsPermissionTimeoutInvalidRange": {
+    "description": "Refusal for a non-number in the permission-timeout field; the accepted range comes from the engine.",
+    "placeholders": {
+      "min": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsPermissionTimeoutCannotSave": "Cannot save right now. The current timeout is unchanged.",
+  "@settingsPermissionTimeoutCannotSave": {
+    "description": "Shown when the settings route is unreachable; the field must not silently revert."
+  },
+  "commonSaved": "Saved",
+  "@commonSaved": {
+    "description": "State label: the value was written and the file holds it."
+  },
+  "commonUnitSeconds": "seconds",
+  "@commonUnitSeconds": {
+    "description": "Unit label beside a whole-number field that holds a count of seconds."
   }
 }

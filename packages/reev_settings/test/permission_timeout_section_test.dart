@@ -1,4 +1,5 @@
-import 'package:flutter/widgets.dart' show Key, Size;
+import 'package:flutter/widgets.dart'
+    show Directionality, Key, Size, TextDirection;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' show TextField;
 import 'package:reev_settings/reev_settings.dart';
@@ -212,4 +213,60 @@ void main() {
     expect(find.byKey(fieldKey), findsNothing);
     expect(find.text('Permission timeout'), findsNothing);
   });
+
+  testWidgets(
+    'Arabic 390: the row speaks Arabic and the English words are gone',
+    (t) async {
+      final wire = _ScriptedWire(
+        file: const PermissionTimeoutValue(seconds: 120, isDefault: true),
+      );
+      await pumpAt(
+        t,
+        settingsApp(
+          section: SettingsSectionId.general,
+          env: SettingsEnv(
+            isDesktop: true,
+            isMac: true,
+            permissionTimeoutWire: wire.call,
+          ),
+          rtl: true,
+        ),
+        phone,
+      );
+
+      final row = find.byKey(fieldKey);
+      expect(row, findsOneWidget);
+      expect(
+        Directionality.of(t.element(row)),
+        TextDirection.rtl,
+        reason:
+            'an Arabic row laid out left-to-right is a picture of the English one',
+      );
+      // The title, the unit and the default note all come from the catalog now.
+      // A section that still carries English defaults renders none of these and
+      // shows the two English strings below instead, which is what the failure
+      // message should point at.
+      expect(find.text('مهلة الإذن'), findsOneWidget);
+      expect(find.text('ثانية'), findsOneWidget);
+      expect(find.text('الافتراضي: 120 ثانية'), findsOneWidget);
+      expect(find.text('Permission timeout'), findsNothing);
+      expect(find.text('Default: 120 seconds'), findsNothing);
+
+      // The refusal carries two placeholders. In Arabic they have to land in
+      // the Arabic sentence, with the engine's own range and nothing written.
+      await t.enterText(find.byKey(fieldKey), 'abc');
+      // The Arabic page is taller than the English one at 390, so the row sits
+      // below the fold here; scroll it in rather than tapping off-screen.
+      await t.ensureVisible(find.byKey(saveKey));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(saveKey));
+      await t.pumpAndSettle();
+      expect(
+        find.text('أدخل عددًا صحيحًا من 30 إلى 3600 ثانية.'),
+        findsOneWidget,
+      );
+      expect(wire.writes, isEmpty);
+      expect(realException(t), isNull);
+    },
+  );
 }

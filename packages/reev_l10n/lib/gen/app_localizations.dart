@@ -45730,6 +45730,48 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Updated {age} ago'**
   String settingsModelProviderAccountUsageAge(String age);
+
+  /// Settings row title: how long an unanswered permission prompt waits before it denies itself.
+  ///
+  /// In en, this message translates to:
+  /// **'Permission timeout'**
+  String get settingsPermissionTimeoutTitle;
+
+  /// Settings row subtitle under the permission-timeout title.
+  ///
+  /// In en, this message translates to:
+  /// **'How long an unanswered permission request waits before it is denied.'**
+  String get settingsPermissionTimeoutSubtitle;
+
+  /// Shown under the permission-timeout field when the settings file holds no value of its own.
+  ///
+  /// In en, this message translates to:
+  /// **'Default: {seconds} seconds'**
+  String settingsPermissionTimeoutDefaultLabel(String seconds);
+
+  /// Refusal for a non-number in the permission-timeout field; the accepted range comes from the engine.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a whole number from {min} to {max} seconds.'**
+  String settingsPermissionTimeoutInvalidRange(String min, String max);
+
+  /// Shown when the settings route is unreachable; the field must not silently revert.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot save right now. The current timeout is unchanged.'**
+  String get settingsPermissionTimeoutCannotSave;
+
+  /// State label: the value was written and the file holds it.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved'**
+  String get commonSaved;
+
+  /// Unit label beside a whole-number field that holds a count of seconds.
+  ///
+  /// In en, this message translates to:
+  /// **'seconds'**
+  String get commonUnitSeconds;
 }
 
 class _ReevL10nDelegate extends LocalizationsDelegate<ReevL10n> {

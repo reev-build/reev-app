@@ -25,46 +25,10 @@ import 'package:reev_design/reev_design.dart';
 import '../state/permission_timeout_wire.dart';
 import 'common.dart';
 
-/// The row's words. Defaults are English and are meant to be replaced by the
-/// l10n batch; the placeholders are named so a translation can reorder them.
-class PermissionTimeoutStrings {
-  const PermissionTimeoutStrings({
-    this.title = 'Permission timeout',
-    this.subtitle =
-        'How long an unanswered permission request waits before it is denied.',
-    this.defaultLabel = 'Default: {seconds} seconds',
-    this.savedLabel = 'Saved',
-    this.saveLabel = 'Save',
-    this.invalidRange = 'Enter a whole number from {min} to {max} seconds.',
-    this.cannotSave =
-        'Cannot save right now. The current timeout is unchanged.',
-    this.unit = 'seconds',
-  });
-
-  final String title;
-  final String subtitle;
-
-  /// Shown under the field when the file has no value of its own.
-  final String defaultLabel;
-  final String savedLabel;
-  final String saveLabel;
-  final String invalidRange;
-  final String cannotSave;
-  final String unit;
-
-  String _fill(String s, Map<String, String> v) =>
-      v.entries.fold(s, (out, e) => out.replaceAll('{${e.key}}', e.value));
-}
-
 class PermissionTimeoutSection extends StatefulWidget {
-  const PermissionTimeoutSection({
-    super.key,
-    required this.scope,
-    this.strings = const PermissionTimeoutStrings(),
-  });
+  const PermissionTimeoutSection({super.key, required this.scope});
 
   final SectionScope scope;
-  final PermissionTimeoutStrings strings;
 
   @override
   State<PermissionTimeoutSection> createState() =>
@@ -105,10 +69,10 @@ class _PermissionTimeoutSectionState extends State<PermissionTimeoutSection> {
         _loading = false;
         _controller.text = '${v.seconds}';
         _note = v.isDefault
-            ? widget.strings._fill(widget.strings.defaultLabel, {
-                'seconds': '${v.seconds}',
-              })
-            : widget.strings.savedLabel;
+            ? widget.scope.l.settingsPermissionTimeoutDefaultLabel(
+                '${v.seconds}',
+              )
+            : widget.scope.l.commonSaved;
         _noteIsError = false;
       });
     } on PermissionTimeoutRejected {
@@ -118,7 +82,7 @@ class _PermissionTimeoutSectionState extends State<PermissionTimeoutSection> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _note = widget.strings.cannotSave;
+        _note = widget.scope.l.settingsPermissionTimeoutCannotSave;
         _noteIsError = true;
       });
     }
@@ -135,10 +99,10 @@ class _PermissionTimeoutSectionState extends State<PermissionTimeoutSection> {
     // can disagree with the file.
     if (typed == null) {
       setState(() {
-        _note = widget.strings._fill(widget.strings.invalidRange, {
-          'min': '$permissionTimeoutMinSeconds',
-          'max': '$permissionTimeoutMaxSeconds',
-        });
+        _note = widget.scope.l.settingsPermissionTimeoutInvalidRange(
+          '$permissionTimeoutMinSeconds',
+          '$permissionTimeoutMaxSeconds',
+        );
         _noteIsError = true;
       });
       return;
@@ -156,10 +120,10 @@ class _PermissionTimeoutSectionState extends State<PermissionTimeoutSection> {
         // The file's value, not the typed one: the route echoes what it stored.
         _controller.text = '${v.seconds}';
         _note = v.isDefault
-            ? widget.strings._fill(widget.strings.defaultLabel, {
-                'seconds': '${v.seconds}',
-              })
-            : widget.strings.savedLabel;
+            ? widget.scope.l.settingsPermissionTimeoutDefaultLabel(
+                '${v.seconds}',
+              )
+            : widget.scope.l.commonSaved;
         _noteIsError = false;
       });
     } on PermissionTimeoutRejected catch (e) {
@@ -167,10 +131,10 @@ class _PermissionTimeoutSectionState extends State<PermissionTimeoutSection> {
       setState(() {
         _saving = false;
         _note = e.message.isEmpty
-            ? widget.strings._fill(widget.strings.invalidRange, {
-                'min': '${e.min}',
-                'max': '${e.max}',
-              })
+            ? widget.scope.l.settingsPermissionTimeoutInvalidRange(
+                '${e.min}',
+                '${e.max}',
+              )
             : e.message;
         _noteIsError = true;
       });
@@ -179,7 +143,7 @@ class _PermissionTimeoutSectionState extends State<PermissionTimeoutSection> {
       setState(() {
         _saving = false;
         // Never silently revert: say it did not save.
-        _note = widget.strings.cannotSave;
+        _note = widget.scope.l.settingsPermissionTimeoutCannotSave;
         _noteIsError = true;
       });
     }
@@ -205,7 +169,7 @@ class _PermissionTimeoutSectionState extends State<PermissionTimeoutSection> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            widget.strings.title,
+            widget.scope.l.settingsPermissionTimeoutTitle,
             style: t.base.copyWith(
               color: colors.foreground,
               fontWeight: FontWeight.w500,
@@ -213,7 +177,7 @@ class _PermissionTimeoutSectionState extends State<PermissionTimeoutSection> {
           ),
           const SizedBox(height: 4),
           Text(
-            widget.strings.subtitle,
+            widget.scope.l.settingsPermissionTimeoutSubtitle,
             style: t.sm.copyWith(color: colors.foregroundSubtle, height: 1.4),
           ),
           const SizedBox(height: 12),
@@ -237,7 +201,7 @@ class _PermissionTimeoutSectionState extends State<PermissionTimeoutSection> {
               ),
               const SizedBox(width: 8),
               Text(
-                widget.strings.unit,
+                widget.scope.l.commonUnitSeconds,
                 style: t.sm.copyWith(color: colors.foregroundSubtle),
               ),
               const Spacer(),
@@ -254,7 +218,7 @@ class _PermissionTimeoutSectionState extends State<PermissionTimeoutSection> {
                 TextButton(
                   key: const Key('permission-timeout-save'),
                   onPressed: _loading ? null : _save,
-                  child: Text(widget.strings.saveLabel),
+                  child: Text(widget.scope.l.commonSave),
                 ),
             ],
           ),

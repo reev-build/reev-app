@@ -27876,4 +27876,31 @@ class ReevL10nEn extends ReevL10n {
   String settingsModelProviderAccountUsageAge(String age) {
     return 'Updated $age ago';
   }
+
+  @override
+  String get settingsPermissionTimeoutTitle => 'Permission timeout';
+
+  @override
+  String get settingsPermissionTimeoutSubtitle =>
+      'How long an unanswered permission request waits before it is denied.';
+
+  @override
+  String settingsPermissionTimeoutDefaultLabel(String seconds) {
+    return 'Default: $seconds seconds';
+  }
+
+  @override
+  String settingsPermissionTimeoutInvalidRange(String min, String max) {
+    return 'Enter a whole number from $min to $max seconds.';
+  }
+
+  @override
+  String get settingsPermissionTimeoutCannotSave =>
+      'Cannot save right now. The current timeout is unchanged.';
+
+  @override
+  String get commonSaved => 'Saved';
+
+  @override
+  String get commonUnitSeconds => 'seconds';
 }

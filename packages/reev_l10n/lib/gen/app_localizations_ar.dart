@@ -28473,4 +28473,31 @@ class ReevL10nAr extends ReevL10n {
   String settingsModelProviderAccountUsageAge(String age) {
     return 'آخر تحديث ⁨$age⁩';
   }
+
+  @override
+  String get settingsPermissionTimeoutTitle => 'مهلة الإذن';
+
+  @override
+  String get settingsPermissionTimeoutSubtitle =>
+      'المدة التي ينتظرها طلب الإذن دون رد قبل أن يُرفض تلقائيًا.';
+
+  @override
+  String settingsPermissionTimeoutDefaultLabel(String seconds) {
+    return 'الافتراضي: $seconds ثانية';
+  }
+
+  @override
+  String settingsPermissionTimeoutInvalidRange(String min, String max) {
+    return 'أدخل عددًا صحيحًا من $min إلى $max ثانية.';
+  }
+
+  @override
+  String get settingsPermissionTimeoutCannotSave =>
+      'لا يمكن الحفظ الآن. لم تتغير المهلة الحالية.';
+
+  @override
+  String get commonSaved => 'تم الحفظ';
+
+  @override
+  String get commonUnitSeconds => 'ثانية';
 }

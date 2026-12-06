@@ -12,10 +12,7 @@ import 'host_services.dart';
 ///   the engine hosts the loopback listener, so the shell OMITS redirectUri
 ///   and uses the returned one for display and the paste fallback.
 /// `.poll {state}` -> {status: done|error, code, error}; the shell polls
-///   every ~1s while a flow is pending, and once more when the app returns to
-///   the foreground with the flow still pending (a backgrounded isolate runs
-///   no timers, so the periodic poll cannot notice a callback that landed
-///   while the user was in the browser). Errors arrive as "<code>: text"
+///   every ~1s while a flow is pending. Errors arrive as "<code>: text"
 ///   with codes chatgpt.network / denied / expired / invalidState /
 ///   notEntitled / listenerUnavailable / failed.
 /// `.complete {state, callback}` (manual paste fallback) ->
@@ -184,63 +181,38 @@ class ChatGptAuthController extends Notifier<ChatGptAuthState> {
         t.cancel();
         return;
       }
-      await _pollOnce(rpc, flow);
-    });
-  }
-
-  /// One poll of the pending flow; the periodic timer calls this every second.
-  /// Returns true while the flow is still pending.
-  Future<bool> _pollOnce(HostRpc rpc, String flow) async {
-    final dl = _deadline;
-    if (dl != null && DateTime.now().isAfter(dl)) {
-      _poll?.cancel();
-      state = state.copy(
-          step: ReevSignInStep.error,
-          errorCode: 'chatgpt.expired',
-          errorDetails: 'chatgpt.expired: flow deadline passed');
-      return false;
-    }
-    try {
-      final m = _asMap(
-          await rpc('host/provider.auth.chatgpt/poll', {'state': flow}));
-      final status = m['status'] as String?;
-      if (status == 'done') {
-        _poll?.cancel();
-        await _finishDone();
-        return false;
-      } else if (status == 'error') {
-        _poll?.cancel();
-        final code = m['code'] as String? ?? 'chatgpt.failed';
-        final text = (m['error'] as String? ?? '').trim();
+      final dl = _deadline;
+      if (dl != null && DateTime.now().isAfter(dl)) {
+        t.cancel();
         state = state.copy(
             step: ReevSignInStep.error,
-            errorCode: code,
-            // Localized per-code message up top; the machine code + hub
-            // text stay behind "Technical details".
-            errorDetails: text.isEmpty ? code : '$code: $text');
-        return false;
+            errorCode: 'chatgpt.expired',
+            errorDetails: 'chatgpt.expired: flow deadline passed');
+        return;
       }
-      // Any other/absent status: still pending.
-    } catch (_) {
-      // Transient: stay pending.
-    }
-    return state.step == ReevSignInStep.waiting;
-  }
-
-  /// The app came back to the foreground with a flow pending: poll once, now.
-  /// The loopback listener answers the browser and the token is written while
-  /// the app is in the background, but a backgrounded isolate runs no timers,
-  /// so the periodic poll cannot be what notices the finished sign-in. A
-  /// resume with no flow pending does nothing and sends no request.
-  Future<void> resumeCheck() async {
-    if (state.step != ReevSignInStep.waiting) return;
-    final rpc = _rpc;
-    final flow = state.flowState;
-    if (rpc == null || flow == null) return;
-    if (await _pollOnce(rpc, flow)) {
-      // Still pending: re-arm. The old timer may not have survived the pause.
-      _startPolling();
-    }
+      try {
+        final m = _asMap(
+            await rpc('host/provider.auth.chatgpt/poll', {'state': flow}));
+        final status = m['status'] as String?;
+        if (status == 'done') {
+          t.cancel();
+          await _finishDone();
+        } else if (status == 'error') {
+          t.cancel();
+          final code = m['code'] as String? ?? 'chatgpt.failed';
+          final text = (m['error'] as String? ?? '').trim();
+          state = state.copy(
+              step: ReevSignInStep.error,
+              errorCode: code,
+              // Localized per-code message up top; the machine code + hub
+              // text stay behind "Technical details".
+              errorDetails: text.isEmpty ? code : '$code: $text');
+        }
+        // Any other/absent status: still pending, keep polling.
+      } catch (_) {
+        // Transient: keep polling.
+      }
+    });
   }
 
   /// poll said done: confirm via status for the email/plan, then succeed.

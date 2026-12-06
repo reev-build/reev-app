@@ -85,7 +85,7 @@ pub const JOB_RETENTION: Duration = Duration::from_secs(24 * 3600);
 const LOG_CARRY_MAX: usize = 64 * 1024;
 /// How much of the log head TaskOutput reports inline.
 const TASK_OUTPUT_HEAD_BYTES: usize = 8192;
-/// Where background job logs are tee'd (`<root>/<sessionId>/<jobId>-stdout.log`). Set once by the host at
+/// Where background job logs are tee'd (`<root>/<sessionId>/<jobId>-<nonce>-stdout.log`). Set once by the host at
 /// startup (`Jobs::set_log_root`); when it is unset the tee stays off and nothing is written - the tee never
 /// invents a path of its own.
 static LOG_ROOT: Mutex<Option<PathBuf>> = Mutex::new(None);
@@ -114,6 +114,20 @@ fn safe_component(s: &str) -> String {
     if x.is_empty() { "session".to_string() } else { x }
 }
 
+/// A fresh number for one log file's name.
+///
+/// The job id is `bg_{n}` from a counter on each `Jobs`, and the session component is empty for any
+/// caller that does not stamp one - every test context among them, where `safe_component` folds the
+/// empty id into one "session" directory. So `(session, job)` is not unique in a process holding
+/// more than one `Jobs`, and two tests resolved the same file: one test's job appended to the file
+/// another test was measuring, which is why the cap test's size check overshot by exactly the other
+/// job's output and never by a fixed number. The nonce makes the path unique per job, which is the
+/// property the file needs; the id the model sees stays `bg_{n}`.
+fn log_nonce() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Open (append) the log for one job. Any failure keeps the job on the ring and says so in logcat; the tee
 /// never panics and never guesses a location.
 fn open_job_log(session_id: &str, job: &str) -> Option<JobLog> {
@@ -126,7 +140,7 @@ fn open_job_log(session_id: &str, job: &str) -> Option<JobLog> {
         log::info!(target: "REEV", "REEV_TEE off reason=mkdirFailed job={job} err={e}");
         return None;
     }
-    let path = dir.join(format!("{}-stdout.log", safe_component(job)));
+    let path = dir.join(format!("{}-{:x}-stdout.log", safe_component(job), log_nonce()));
     match std::fs::OpenOptions::new().create(true).append(true).open(&path) {
         Ok(file) => Some(JobLog { file, path, written: 0, cap: MAX_CAPTURE_BYTES, dropped: 0, head: Vec::new(), truncated: false }),
         Err(e) => {
@@ -1284,6 +1298,32 @@ mod tests {
         assert_eq!(st.end(), 11 + 5, "the ring keeps the true total");
         assert_eq!(std::fs::read_to_string(&log.path).unwrap().len(), 8);
         *crate::lock_recover(&LOG_ROOT) = None;
+    }
+
+    /// The log path is `(session_id, job_id)` under the process-global `LOG_ROOT`, and every test
+    /// context used to stamp an empty session id - which `safe_component` turns into the same
+    /// "session" directory. Two tests running as threads in one process therefore resolved their
+    /// `bg_1` to one file: a job from one test opened the path another test was measuring and
+    /// appended to it, which is how `a_runaway_job_is_capped_on_disk_and_still_read_to_the_end`
+    /// saw a file 93 or 138 bytes past a cap its own writer never crossed. The path is what has to
+    /// be unique per test, not the writer that happens to be second.
+    #[test]
+    fn two_test_contexts_never_share_a_job_log_path() {
+        let _g = crate::lock_recover(&TEE_LOCK);
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let root = a.path().join("exec");
+        std::fs::create_dir_all(&root).unwrap();
+        *crate::lock_recover(&LOG_ROOT) = Some(root);
+        let ca = ctx_for_tests(a.path());
+        let cb = ctx_for_tests(b.path());
+        let sa = crate::lock_recover(&ca.call).session_id.clone();
+        let sb = crate::lock_recover(&cb.call).session_id.clone();
+        let la = open_job_log(&sa, "bg_1").map(|l| l.path);
+        let lb = open_job_log(&sb, "bg_1").map(|l| l.path);
+        *crate::lock_recover(&LOG_ROOT) = None;
+        assert!(la.is_some() && lb.is_some(), "the tee has to be on for this test to mean anything");
+        assert_ne!(la, lb, "two test contexts must not share one job log path");
     }
 
     #[test]

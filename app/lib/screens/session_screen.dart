@@ -294,6 +294,9 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               final t =
                   ref.read(rs.conversationTransportProvider)
                       as rs.CommandTransport;
+              // A row id the projection cannot give a number for is not a row: sending it would be
+              // refused by the host as proto.invalidPayload (target.rowId must be a u64).
+              if (int.tryParse(rowId) == null) return null;
               final ack = await t.sendCommand(
                 type: 'editUserQuery',
                 sessionId: id,
@@ -327,11 +330,14 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               final t =
                   ref.read(rs.conversationTransportProvider)
                       as rs.CommandTransport;
+              // Same rule as edit and retry: the host takes a numeric row id and refuses a string.
+              final rid = int.tryParse(rowId);
+              if (rid == null) return null;
               final ack = await t.sendCommand(
                 type: 'forkAssistant',
                 sessionId: id,
                 payload: {
-                  'target': {'rowId': rowId, 'entityId': entityId},
+                  'target': rowTarget(rid, entityId),
                 },
                 baseRevision: baseRevision,
                 commandId: rs.newCommandId(),
@@ -352,11 +358,13 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           ? (rowId, entityId, feedback, baseRevision) async {
               final t = ref.read(rs.conversationTransportProvider)
                   as rs.ReevWsConversationTransport;
+              final rid = int.tryParse(rowId);
+              if (rid == null) return;
               final ack = await t.sendCommand(
                 type: 'setAssistantFeedback',
                 sessionId: id,
                 payload: {
-                  'target': {'rowId': rowId, 'entityId': entityId},
+                  'target': rowTarget(rid, entityId),
                   'feedback': feedback,
                 },
                 baseRevision: baseRevision,
@@ -389,7 +397,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                 type: 'retryTurn',
                 sessionId: id,
                 payload: {
-                  'target': {'rowId': rid, 'entityId': entityId},
+                  'target': rowTarget(rid, entityId),
                 },
                 baseRevision: baseRevision,
                 commandId: rs.newCommandId(),

@@ -2643,6 +2643,15 @@ bool editUserCanSubmit(
 }) =>
     text.trim().isNotEmpty || attachments.isNotEmpty || conversationQuotes.isNotEmpty;
 
+/// The target block every row-addressed command sends.
+///
+/// The host resolves a target by the NUMERIC row id and refuses anything else before the engine sees
+/// the command (`target.rowId` must be a u64: reev-protocol/src/command.rs, and the refusal surfaces
+/// as proto.invalidPayload). The projection keys rows by the string form of that id, so the conversion
+/// belongs here, once, instead of in each command that addresses a row.
+Map<String, dynamic> rowTarget(int rowId, String entityId) =>
+    {'rowId': rowId, 'entityId': entityId};
+
 /// The editUserQuery payload.
 ///
 /// [attachments] and [conversationQuotes] are always sent, even empty: on the
@@ -2658,7 +2667,11 @@ Map<String, dynamic> editUserQueryPayload({
   required List<Map<String, dynamic>> conversationQuotes,
 }) =>
     {
-      'target': {'rowId': rowId, 'entityId': entityId},
+      // A number, not the projection's string key: the host reads `target.rowId` as a u64
+      // (reev-protocol/src/command.rs:227, `Value::is_u64`) and answers proto.invalidPayload for
+      // anything else, which is the strip the device showed. Row ids are the projection's own
+      // integers, so parsing here is the conversion, not a guess.
+      'target': rowTarget(int.parse(rowId), entityId),
       'newText': newText,
       'workspaceMode': workspaceMode,
       'attachments': attachments,

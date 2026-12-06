@@ -36,7 +36,7 @@ void main() {
 
   test('payload always carries workspaceMode and the two lists', () {
     final p = editUserQueryPayload(
-      rowId: 'r1',
+      rowId: '1',
       entityId: 'e1',
       newText: 'hello',
       workspaceMode: 'rewind',
@@ -48,13 +48,31 @@ void main() {
     expect(p['attachments'], isEmpty);
     expect(p.containsKey('conversationQuotes'), isTrue);
     expect(p['conversationQuotes'], isEmpty);
-    expect(p['target'], {'rowId': 'r1', 'entityId': 'e1'});
+    expect(p['target'], {'rowId': 1, 'entityId': 'e1'});
     expect(p['newText'], 'hello');
+  });
+
+  // The host reads target.rowId as a u64 (reev-protocol/src/command.rs:227 requires Value::is_u64
+  // and answers proto.invalidPayload when it is not), while the projection keys rows by the string
+  // form of that id. Sending the string is what the device refused: "editUserQuery rejected
+  // proto.invalidPayload". The wire carries a number.
+  test('the target row id goes on the wire as a number', () {
+    final p = editUserQueryPayload(
+      rowId: '7',
+      entityId: 'e1',
+      newText: 'hello',
+      workspaceMode: 'preserve',
+      attachments: const [],
+      conversationQuotes: const [],
+    );
+    expect(p['target']['rowId'], isA<int>(),
+        reason: 'a string row id is refused before the engine sees the command');
+    expect(p['target'], {'rowId': 7, 'entityId': 'e1'});
   });
 
   test('preserve is passed through as given, never omitted', () {
     final p = editUserQueryPayload(
-      rowId: 'r1',
+      rowId: '2',
       entityId: 'e1',
       newText: '',
       workspaceMode: 'preserve',

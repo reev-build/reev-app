@@ -574,6 +574,12 @@ impl HubRuntime {
                 None => inproc::build_production_agent(&cfg.files_dir, &cfg.cache_dir, &data_dir, &workspace, services.clone()),
             }
             .map_err(e)?;
+            // Subagent run rows derive "still running" from the engine that holds the child sessions,
+            // and that derivation needs the engine handle. `build_registry_shared` is handed channels,
+            // never the engine, so the probe is installed here: after the engine exists, before any
+            // read of a run row can happen. A build that skips this leaves a crashed child on screen
+            // as running, because the store then makes no claim.
+            reev_hub::subagent_liveness::install(eng.clone());
             let core = a.core().clone();
             let r = reev_hub::build_registry_with_agent_shared(boot(a.clone()), core, Some(services.clone()));
             inproc_agent = Some(a);

@@ -403,11 +403,12 @@ void main() {
     expect(c.state.value.mode, ApprovalMode.normal);
     await c.setMode(ApprovalMode.plan);
     expect(c.state.value.mode, ApprovalMode.plan);
-    // Server id: normal maps to 'default'; others match the enum name.
+    // Server id: normal sends 'build' (access_mode.dart, since 2087fbd6);
+    // 'default' is only the legacy alias the reader still accepts.
     await c.setMode(ApprovalMode.normal);
     await c.setMode(ApprovalMode.twop);
     await c.setMode(ApprovalMode.yolo);
-    expect(sent, [('plan', 7), ('default', 7), ('twop', 7), ('yolo', 7)]);
+    expect(sent, [('plan', 7), ('build', 7), ('twop', 7), ('yolo', 7)]);
     // The optimistic mode survives later snapshot updates.
     c.update(ConversationState(
         status: ConversationStatus.live,

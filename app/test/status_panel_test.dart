@@ -69,6 +69,9 @@ ConversationFrame populated() => ConversationFrame.snapshot(
         },
         rest: {
           'control': {
+            // The panel reads `control.phase` for the working line (the hub
+            // sends 'running' | 'idle' | 'error' | 'completedSuccess').
+            'phase': 'running',
             'canStop': true,
             'activeWorks': [
               {'startedAt': DateTime.now().millisecondsSinceEpoch - 5000}

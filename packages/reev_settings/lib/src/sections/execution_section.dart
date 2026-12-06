@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
 import '../state/execution_profile.dart';
+import '../state/execution_status_line.dart';
 import '../state/settings_state.dart';
 import '../widgets/parts.dart';
 import 'common.dart';
@@ -90,9 +91,7 @@ class _ExecutionSectionState extends State<ExecutionSection> {
     final ssh = b.availability.sshSupported;
     // One condition, the hub's: the row is offered exactly when the hub would accept the save.
     final debianReady = b.debianReady;
-    final status = b.status.detail.isEmpty
-        ? b.status.phase
-        : '${b.status.phase}: ${b.status.detail}';
+    final status = executionStatusLine(l, b.status);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

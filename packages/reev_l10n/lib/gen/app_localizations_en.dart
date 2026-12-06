@@ -1129,6 +1129,11 @@ class ReevL10nEn extends ReevL10n {
   String get settingsExecutionStatus => 'Bridge status';
 
   @override
+  String settingsExecutionStatusGuestFailed(String error) {
+    return 'Commands are running in the built-in shell. The Debian container did not start: $error.';
+  }
+
+  @override
   String get settingsExecutionModeAuto => 'Auto (Termux on this device)';
 
   @override

@@ -2744,6 +2744,7 @@
   "settingsDbClear": "مسح الملف",
   "settingsDbPasswordMissing": "لم تُحفظ كلمة المرور بعد؛ يبقى وضع 2P مخفيًا حتى ينجح الاختبار وتُحفظ كلمة المرور.",
   "settingsExecutionStatus": "حالة الجسر",
+  "settingsExecutionStatusGuestFailed": "الأوامر تُنفَّذ الآن في الصدفة المدمجة. لم تبدأ حاوية Debian: ⁨{error}⁩.",
   "settingsExecutionModeAuto": "تلقائي (Termux على هذا الجهاز)",
   "settingsExecutionModeAutoHint": "غير متاح في هذا الإصدار - يحتاج عميل SSH لا يملكه التطبيق بعد.",
   "settingsExecutionModeCustom": "هدف SSH مخصص",

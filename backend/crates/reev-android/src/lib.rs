@@ -1575,13 +1575,12 @@ impl ExecBoot {
                         // Local for good.
                         reev_agent_tools::exec_route::install(None);
                         log::error!(target: "REEV", "REEV_BOOT_GUEST_PROBE_FAILED {e}");
-                        self.profile.write_status(
-                            "failed",
-                            &format!(
-                                "Debian did not start: {e} - commands run in the built-in shell until this is fixed"
-                            ),
-                            "local-debian",
-                        );
+                        // "guest-failed" is the phase the settings line keys its words off, and
+                        // the detail is the raw error: a diagnostic stays untranslated, because a
+                        // translated one is a diagnostic nobody can search for. The sentence the
+                        // user reads ("commands are running in the built-in shell") belongs to the
+                        // UI, in his language, and is not written here.
+                        self.profile.write_status("guest-failed", &e.to_string(), "local-debian");
                     }
                 }
             }

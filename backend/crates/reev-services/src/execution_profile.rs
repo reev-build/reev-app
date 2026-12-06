@@ -295,7 +295,10 @@ impl ExecutionProfileService {
     /// says what is broken instead of the row quietly lying about it.
     pub fn debian_probe_failure(&self) -> Option<String> {
         let st = self.status_json();
-        if st.get("phase").and_then(Value::as_str) != Some("failed") {
+        // "guest-failed" is the probe's own phase since 2026-12-07; "failed" still arrives from
+        // status files written before that and from the setup failures that precede a probe.
+        let phase = st.get("phase").and_then(Value::as_str).unwrap_or("");
+        if phase != "failed" && phase != "guest-failed" {
             return None;
         }
         // Only a Debian attempt: a failed rootfs extraction under a Local profile is a different
@@ -726,6 +729,10 @@ mod tests {
         assert!(note.contains("exited 2"), "the row must name the guest failure, not a file check: {note}");
         // Selecting Debian stays allowed; the status line is what says it is not running.
         assert!(s.save(&json!({"mode": "local-debian"})).is_ok());
+        // Since 2026-12-07 the probe writes its own phase and the raw error alone: the sentence the
+        // user reads is the UI's, in his language, and the diagnostic stays untranslated.
+        s.write_status("guest-failed", "`printf reev-guest-ok` exited 2", "local-debian");
+        assert_eq!(s.debian_note(), "`printf reev-guest-ok` exited 2", "the row shows the diagnostic verbatim");
     }
 
     #[test]

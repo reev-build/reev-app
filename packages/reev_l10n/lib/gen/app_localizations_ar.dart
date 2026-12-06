@@ -1129,6 +1129,11 @@ class ReevL10nAr extends ReevL10n {
   String get settingsExecutionStatus => 'حالة الجسر';
 
   @override
+  String settingsExecutionStatusGuestFailed(String error) {
+    return 'الأوامر تُنفَّذ الآن في الصدفة المدمجة. لم تبدأ حاوية Debian: ⁨$error⁩.';
+  }
+
+  @override
   String get settingsExecutionModeAuto => 'تلقائي (Termux على هذا الجهاز)';
 
   @override

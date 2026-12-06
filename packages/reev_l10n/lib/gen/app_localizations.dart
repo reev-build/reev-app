@@ -2122,6 +2122,12 @@ abstract class ReevL10n {
   /// **'Bridge status'**
   String get settingsExecutionStatus;
 
+  /// Source key: settings.execution.status.guestFailed
+  ///
+  /// In en, this message translates to:
+  /// **'Commands are running in the built-in shell. The Debian container did not start: {error}.'**
+  String settingsExecutionStatusGuestFailed(String error);
+
   /// Source key: settings.execution.mode.auto
   ///
   /// In en, this message translates to:

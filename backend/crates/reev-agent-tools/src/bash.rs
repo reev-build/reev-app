@@ -10,14 +10,25 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// What the app's own shell cannot do, appended to the tool description while a command will run
-/// there. Android has no /tmp and its root filesystem is read-only, so an agent that assumes a
-/// desktop filesystem writes commands that fail before they start - `mkdir -p /tmp/tool-audit`
-/// was the reported one. Absent once a Debian route is installed, where /tmp exists.
-const LOCAL_SHELL_NOTE: &str = " This device runs the app's built-in shell: there is no /tmp, and only the app's own directories are writable, so keep files inside the working directory.";
+/// Where a command will actually run, appended to the tool description on Android.
+///
+/// Both states are stated. Until 2026-12-07 only the unrouted one was, so an agent with a Debian
+/// route could not tell whether a command had run in the guest or in the app's own shell, and an
+/// agent without one was told only that /tmp was missing. "Where did that run" needs an answer in
+/// either state, and a user debugging his own code needs the agent to have it.
+const DEBIAN_GUEST_NOTE: &str = " This device runs every command inside the Debian guest (proot): /tmp exists there, and apt, gcc and Python are real inside it.";
+/// What the app's own shell cannot do. Android has no /tmp and its root filesystem is read-only, so
+/// an agent that assumes a desktop filesystem writes commands that fail before they start -
+/// `mkdir -p /tmp/tool-audit` was the reported one.
+const LOCAL_SHELL_NOTE: &str = " This device runs the app's built-in shell, not Debian: there is no /tmp, and only the app's own directories are writable, so keep files inside the working directory.";
 
-fn local_shell_note(android: bool, routed: bool) -> Option<&'static str> {
-    (android && !routed).then_some(LOCAL_SHELL_NOTE)
+fn environment_note(android: bool, routed: bool) -> Option<&'static str> {
+    match (android, routed) {
+        (true, true) => Some(DEBIAN_GUEST_NOTE),
+        (true, false) => Some(LOCAL_SHELL_NOTE),
+        // A desktop host runs the host's own shell, and neither sentence is true of it.
+        (false, _) => None,
+    }
 }
 
 pub const DEFAULT_TIMEOUT_MS: u64 = 120_000;
@@ -461,13 +472,17 @@ fn kill_group(pid: u32) {
     crate::process_tree::terminate_process_tree(pid, false, crate::process_tree::TerminateOptions::default());
 }
 
-fn spawn(ctx: &ToolCtx, command: &str, cwd: &PathBuf) -> std::io::Result<std::process::Child> {
+/// Spawn one command, with the name of the environment that ran it ("local-debian" or "bionic").
+///
+/// The label is read here, at the moment the route decides the argv, so a result cannot claim an
+/// environment other than the one its process was started under.
+fn spawn(ctx: &ToolCtx, command: &str, cwd: &PathBuf) -> std::io::Result<(std::process::Child, &'static str)> {
     let script = format!("exec 2>&1\n{command}\n__reev_rc=$?\nprintf '\\n%s%s\\n' '{CWD_MARK}' \"$(pwd)\"\nexit $__reev_rc\n");
     let _ = ctx;
     // The execution profile decides what runs the command: the app's own shell, or proot with a
     // Debian rootfs. The host installs a route only after it has verified the rootfs and the
     // staged proot binaries, so a route that exists is one that can run.
-    let mut c = match crate::exec_route::current() {
+    let (mut c, exec_env) = match crate::exec_route::current() {
         Some(route) => {
             let (program, args, env) = crate::exec_route::invocation(&route, cwd, &script);
             let mut c = Command::new(program);
@@ -476,13 +491,13 @@ fn spawn(ctx: &ToolCtx, command: &str, cwd: &PathBuf) -> std::io::Result<std::pr
             for (k, v) in env {
                 c.env(k, v);
             }
-            c
+            (c, "local-debian")
         }
         None => {
             let mut c = Command::new(shell_path());
             crate::scrub::sanitize_command_env(&mut c);
             c.arg("-c").arg(script);
-            c
+            (c, "bionic")
         }
     };
     c.current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
@@ -495,7 +510,7 @@ fn spawn(ctx: &ToolCtx, command: &str, cwd: &PathBuf) -> std::io::Result<std::pr
         use std::os::unix::process::CommandExt;
         c.process_group(0);
     }
-    c.spawn()
+    c.spawn().map(|child| (child, exec_env))
 }
 
 /// The shell naming itself at the start of a line: `<shell>: <rest>`. Every shell reports a
@@ -588,7 +603,7 @@ impl Tool for Bash {
     }
     fn description(&self) -> String {
         let mut d = "Executes a shell command (sh) in the session working directory and returns combined stdout/stderr. The working directory persists between calls. Optional timeout in ms (default 120000, max 600000). Use run_in_background for long-running commands and read them with TaskOutput. Prefer Read/Grep/Glob/Edit over cat/grep/find/sed.".to_string();
-        if let Some(n) = local_shell_note(cfg!(target_os = "android"), crate::exec_route::current().is_some()) {
+        if let Some(n) = environment_note(cfg!(target_os = "android"), crate::exec_route::current().is_some()) {
             d.push_str(n);
         }
         d
@@ -631,7 +646,7 @@ impl Tool for Bash {
         // Device-debug marker: the shell's real working directory, so an empty `ls` can be told
         // apart from a write that landed somewhere else (device 29d3c22 files-panel bug).
         log::info!(target: "REEV", "REEV_BASH cwd={}", cwd.display());
-        let mut child = spawn(ctx, command, &cwd).map_err(|e| ToolError::Io(format!("failed to spawn shell: {e}")))?;
+        let (mut child, exec_env) = spawn(ctx, command, &cwd).map_err(|e| ToolError::Io(format!("failed to spawn shell: {e}")))?;
         let pid = child.id();
         let mut stdout = child.stdout.take().expect("piped");
 
@@ -668,7 +683,7 @@ impl Tool for Bash {
                 }
             });
             return Ok(ToolOutput::ok(format!("Command running in background with id {id}. Use TaskOutput to read its output."))
-                .with_meta(json!({"status":"backgrounded","backgroundTaskId":id,"stdout":"","stderr":"","interrupted":false})));
+                .with_meta(json!({"status":"backgrounded","backgroundTaskId":id,"stdout":"","stderr":"","interrupted":false,"executionEnv":exec_env})));
         }
 
         let buf = Arc::new(Mutex::new(Capture::default()));
@@ -772,8 +787,11 @@ impl Tool for Bash {
         // model is not seeing all of it, whether the capture dropped the middle or the output budget
         // dropped lines further down the pipeline.
         let over_budget = reev_context::trim_command_output(&out, self.max_output_tokens().unwrap_or(8000)) != out;
+        // `executionEnv` is the environment this command actually ran in, not the one the profile
+        // asked for: a failed guest probe leaves every command in the built-in shell, and a result
+        // that cannot say so is how a user ends up debugging his own code for an hour.
         let meta = json!({"stdout":out,"stderr":"","status":status,"exitCode":code,"timedOut":status=="timed_out","cancelled":status=="cancelled",
-            "stdoutTruncated":omitted>0||over_budget,"stdoutBytes":produced,"interrupted":status=="cancelled"||status=="timed_out"});
+            "stdoutTruncated":omitted>0||over_budget,"stdoutBytes":produced,"interrupted":status=="cancelled"||status=="timed_out","executionEnv":exec_env});
         let mut o = ToolOutput::ok(if out.is_empty() { "(no output)".to_string() } else { out }).with_meta(meta);
         o.is_error = status != "completed";
         Ok(o)
@@ -1045,10 +1063,37 @@ mod tests {
     }
 
     #[test]
-    fn the_local_shell_note_is_only_for_android_without_a_debian_route() {
-        assert!(local_shell_note(true, false).unwrap().contains("no /tmp"));
-        assert!(local_shell_note(true, true).is_none(), "proot has /tmp");
-        assert!(local_shell_note(false, false).is_none(), "a desktop shell has /tmp");
+    fn the_description_says_where_commands_run_in_both_states() {
+        // The routed case used to say nothing at all, which is why an agent could not answer "did
+        // that run in Debian?" on a device where it did.
+        let routed = environment_note(true, true).unwrap();
+        assert!(routed.contains("Debian guest"), "{routed}");
+        assert!(routed.contains("apt"), "{routed}");
+        let local = environment_note(true, false).unwrap();
+        assert!(local.contains("built-in shell"), "{local}");
+        assert!(local.contains("not Debian"), "{local}");
+        assert!(local.contains("no /tmp"), "{local}");
+        assert!(environment_note(false, false).is_none(), "a desktop host runs its own shell");
+        assert!(environment_note(false, true).is_none());
+    }
+
+    #[test]
+    fn every_bash_result_says_which_environment_ran_it() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = ctx_for_tests(d.path());
+        let r = Registry::with_builtin();
+        let o = r.execute(&ctx, "Bash", json!({"command":"printf hi"}));
+        assert!(!o.is_error, "{}", o.text);
+        let env = o.meta.get("executionEnv").and_then(Value::as_str).unwrap_or_default().to_string();
+        assert!(
+            env == "bionic" || env == "local-debian",
+            "a result that does not name its environment is the defect: {env:?}"
+        );
+        let bg = r.execute(&ctx, "Bash", json!({"command":"sleep 1", "run_in_background": true}));
+        let benv = bg.meta.get("executionEnv").and_then(Value::as_str).unwrap_or_default().to_string();
+        assert!(benv == "bionic" || benv == "local-debian", "a background job must say it too: {benv:?}");
+        let id = bg.meta.get("backgroundTaskId").and_then(Value::as_str).unwrap_or_default().to_string();
+        let _ = r.execute(&ctx, "TaskStop", json!({"task_id": id}));
     }
 
     #[test]

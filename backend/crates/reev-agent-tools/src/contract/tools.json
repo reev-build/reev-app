@@ -1471,6 +1471,14 @@
     "isImage": {
      "type": "boolean"
     },
+    "executionEnv": {
+     "type": "string",
+     "enum": [
+      "bionic",
+      "local-debian"
+     ],
+     "description": "The environment this command actually ran in: the app's built-in shell, or the Debian guest. A failed guest probe leaves every command on bionic, so this is not the same as the selected profile."
+    },
     "backgroundTaskId": {
      "type": "string"
     },

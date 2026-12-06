@@ -166,3 +166,51 @@ fn a_completed_turn_still_closes_its_open_text_as_complete() {
         .expect("the open assistant row is closed by the turn end");
     assert_eq!(state, "complete");
 }
+
+// The second half of the same defect. The banner is only worth having if it survives the patches that
+// arrive after the failure: the retry notice and the first content of the next attempt are routine
+// control patches that carry no error of their own, and a bridge that republishes a bare null there
+// cleared the banner for a failure the user had not read yet. `lastError` is projection state, so a
+// patch that carries no error carries the one the projection still holds.
+#[test]
+fn a_routine_control_patch_does_not_clear_the_error_banner() {
+    let b = V4Bridge::new();
+    let body = "Provider returned status 429\n{\"error\":{\"code\":429,\"message\":\"quota\"}}";
+    let d = run1(&b, ev("turn.error", 1, json!({"turnId": "t1", "error": body, "errorKind": "rate_limit", "errorRetryable": true, "errorPermanent": false})));
+    assert_eq!(last_error(&d)["lastError"]["message"], "Provider returned status 429");
+
+    // The retry notice is the very next control patch after a provider failure.
+    let d = run1(&b, ev("model.retry", 2, json!({"delayMs": 1000, "nextAttempt": 2, "reason": "rate_limit", "turnId": "t1"})));
+    let ctl = last_error(&d);
+    assert_eq!(ctl["phase"], "running", "a retry is a running turn, not a healthy one: {ctl}");
+    assert_eq!(ctl["lastError"]["message"], "Provider returned status 429", "the retry notice must not wipe the banner: {ctl}");
+    assert_eq!(ctl["lastError"]["kind"], "rate_limit");
+
+    // ... and neither does the first content of the attempt the notice announced.
+    let d = run1(&b, ev("text.delta", 3, json!({"turnId": "t1", "text": "hi"})));
+    let ctl = last_error(&d);
+    assert!(ctl["apiRetry"].is_null(), "the wait it described is over: {ctl}");
+    assert_eq!(ctl["lastError"]["message"], "Provider returned status 429", "content after a failure does not retract it: {ctl}");
+
+    // The mid-turn failure path is the same banner: an error raised between attempts survives the
+    // retry notice that follows it too.
+    run1(&b, ev("model.error", 4, json!({"kind": "overloaded", "message": "Provider returned status 529"})));
+    let d = run1(&b, ev("model.retry", 5, json!({"delayMs": 500, "nextAttempt": 3, "reason": "overloaded", "turnId": "t1"})));
+    assert_eq!(last_error(&d)["lastError"]["kind"], "overloaded", "a model.error is not retracted by the retry it schedules: {d:?}");
+}
+
+// ... but it must not outlive the failure. A stale banner on a healthy chat is its own lie.
+#[test]
+fn a_new_turn_and_a_clean_turn_end_both_clear_the_error_banner() {
+    let b = V4Bridge::new();
+    run1(&b, ev("model.error", 1, json!({"kind": "rate_limit", "message": "Provider returned status 429"})));
+    let d = run1(&b, ev("turn.started", 2, json!({"turnId": "t2", "input": "try again"})));
+    assert!(last_error(&d)["lastError"].is_null(), "a new turn starts with no failure showing");
+
+    // The same after a turn that died: the next clean end clears what the failed one left.
+    run1(&b, ev("turn.error", 3, json!({"turnId": "t2", "error": "Provider returned status 503", "errorKind": "provider"})));
+    let d = run1(&b, ev("turn.completed", 4, json!({"turnId": "t3"})));
+    let ctl = last_error(&d);
+    assert_eq!(ctl["phase"], "completedSuccess");
+    assert!(ctl["lastError"].is_null(), "a healthy turn does not carry the previous turn's failure: {ctl}");
+}

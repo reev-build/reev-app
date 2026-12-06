@@ -134,6 +134,13 @@ struct Sess {
     /// attempt is waiting: set from model.retry before the sleep, cleared by the first content of the
     /// next attempt or by the turn ending, so a stale notice cannot outlive the wait it describes.
     api_retry: Value,
+    /// `control.lastError` as the projection holds it. The reference's control object is complete -
+    /// `lastError: sessionErrorInfoSchema.nullable()` is a field of every snapshot - so a patch that
+    /// carries no error of its own republishes the error the projection still holds, and null there
+    /// means "the projection has no error", not "this patch has none". Built fresh at each of the
+    /// routine sites instead, a bare null cleared the banner for a failure the user had not read yet.
+    /// Cleared only where the failure stops being true: a turn starting, or a turn ending without one.
+    last_error: Value,
 }
 
 #[derive(Default)]
@@ -380,8 +387,11 @@ impl V4Bridge {
                 st.turns += 1;
                 st.turn_header = Some((rid, ts));
                 st.phase = TurnPhase::Started;
+                // A new turn is the one moment a failure stops being current: the user asked again, so
+                // the banner that explained the last turn must not follow them into this one.
+                st.last_error = Value::Null;
                 out.push(Delta::RowAppended { row: base(rid, json!({"kind": "turnHeader", "origin": "userInput", "state": "running", "startedAt": ts, "turnIndex": st.turns})) });
-                out.push(control("running", true, Value::Null, &st.works, &st.api_retry, st.turn.as_str()));
+                out.push(control("running", true, st.last_error.clone(), &st.works, &st.api_retry, st.turn.as_str()));
                 let text = d["input"].as_str().map(str::to_string)
                     .or_else(|| d["input"]["text"].as_str().map(str::to_string)).unwrap_or_default();
                 if !text.is_empty() && publisher_last_user != Some(text.as_str()) {
@@ -437,14 +447,14 @@ impl V4Bridge {
                 // The event names the turn it belongs to; the bridge's own turn is the fallback for an
                 // engine that sends none, and an empty one leaves the key off rather than writing null.
                 let turn = d.get("turnId").and_then(|v| v.as_str()).filter(|t| !t.is_empty()).unwrap_or(st.turn.as_str());
-                out.push(control("running", true, Value::Null, &st.works, &st.api_retry, turn));
+                out.push(control("running", true, st.last_error.clone(), &st.works, &st.api_retry, turn));
             }
             "text.delta" | "reasoning.delta" => {
                 // Content from the next attempt: the wait it described is over, and a notice left behind
                 // would keep showing a retry that already happened.
                 if !st.api_retry.is_null() {
                     st.api_retry = Value::Null;
-                    out.push(control("running", true, Value::Null, &st.works, &st.api_retry, st.turn.as_str()));
+                    out.push(control("running", true, st.last_error.clone(), &st.works, &st.api_retry, st.turn.as_str()));
                 }
                 let reasoning = kind == "reasoning.delta";
                 // One open row per stream: opening or continuing one kind closes the other kind's
@@ -624,7 +634,10 @@ impl V4Bridge {
                 out.push(patch("pendingInteractions", Value::Array(st.pending.clone())));
             }
             "model.error" => {
-                out.push(control("running", true, json!({"kind": d["kind"], "message": d["message"]}), &st.works, &st.api_retry, st.turn.as_str()));
+                // Recorded, not just published: the retry notice that follows this failure rebuilds the
+                // control object, and a banner that only survives when nothing else follows is not a banner.
+                st.last_error = json!({"kind": d["kind"], "message": d["message"]});
+                out.push(control("running", true, st.last_error.clone(), &st.works, &st.api_retry, st.turn.as_str()));
             }
             "turn.completed" | "turn.interrupted" | "turn.error" => {
                 // A failed turn's open text is not "complete": the partial answer is what the model
@@ -722,7 +735,10 @@ impl V4Bridge {
                 let control_phase = if row_state == "failed" { "error" } else { row_state };
                 st.works = vec![];
                 st.api_retry = Value::Null;
-                out.push(control(control_phase, false, err, &st.works, &st.api_retry, st.turn.as_str()));
+                // The turn end is authoritative about whether a failure is current: an error end stores
+                // the banner, a clean or interrupted end stores none, so nothing stale outlives it.
+                st.last_error = err;
+                out.push(control(control_phase, false, st.last_error.clone(), &st.works, &st.api_retry, st.turn.as_str()));
             }
             "title.updated" => {
                 out.push(patch("meta", json!({"title": d["title"], "titleSource": "generated"})));

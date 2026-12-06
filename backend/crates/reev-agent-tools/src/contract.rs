@@ -361,10 +361,6 @@ fn validate_into(schema: &Value, value: &Value, path: &str, out: &mut Vec<Violat
 /// Disagreements between the contract file and the registered schema, found by this guard on its
 /// first run and not yet fixed. Each line names the tool and the path; fixing one deletes its line.
 const KNOWN_DRIFT: &[&str] = &[
-    "Read: /properties/limit/exclusiveMinimum: contract 0, registered absent",
-    "Read: /properties/limit/maximum: contract 9007199254740991, registered absent",
-    "Read: /properties/limit/minimum: contract absent, registered 1",
-    "Read: /properties/offset/maximum: contract 9007199254740991, registered absent",
     "TodoWrite: /properties/todos/items/additionalProperties: contract false, registered absent",
     "ExitPlanMode: /properties/allowedPrompts/items/additionalProperties: contract false, registered absent",
     "DbQuery: /additionalProperties: contract false, registered absent",

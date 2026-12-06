@@ -366,13 +366,21 @@ class ReevEffortTrack extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    // The first stop sits on the leading edge, which is the right in Arabic and
+    // the left in English. Both the fill and the hit test have to be measured
+    // from that edge: the fill from `start`, the pointer from the same edge, or
+    // the control fills from one side and answers from the other. Break-tested:
+    // dropping the `rtl` term here leaves the Arabic assertions in
+    // app/test/effort_track_test.dart red on the drag and the paint.
+    final rtl = Directionality.of(context) == TextDirection.rtl;
     final progress = count < 2 ? 0.0 : index / (count - 1);
     return LayoutBuilder(builder: (context, c) {
       final w = c.maxWidth;
       final span = w - _thumb;
       void pick(Offset local) {
         if (count < 2 || span <= 0) return;
-        final t = ((local.dx - _inset) / span).clamp(0.0, 1.0);
+        final dx = rtl ? w - local.dx : local.dx;
+        final t = ((dx - _inset) / span).clamp(0.0, 1.0);
         onChanged((t * (count - 1)).round());
       }
 
@@ -388,7 +396,9 @@ class ReevEffortTrack extends StatelessWidget {
             child: Center(
               child: SizedBox(
                 height: 24,
-                child: Stack(alignment: Alignment.centerLeft, children: [
+                child: Stack(
+                    alignment: AlignmentDirectional.centerStart,
+                    children: [
                   Positioned.fill(
                     child: Container(
                       decoration: BoxDecoration(
@@ -399,8 +409,8 @@ class ReevEffortTrack extends StatelessWidget {
                       ),
                     ),
                   ),
-                  Positioned(
-                    left: 0,
+                  PositionedDirectional(
+                    start: 0,
                     top: 0,
                     bottom: 0,
                     width: _inset + span * progress,
@@ -445,8 +455,8 @@ class ReevEffortTrack extends StatelessWidget {
                       ],
                     ),
                   ),
-                  Positioned(
-                    left: span * progress,
+                  PositionedDirectional(
+                    start: span * progress,
                     top: 0,
                     child: Container(
                       width: _thumb,

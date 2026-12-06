@@ -1007,7 +1007,11 @@ ToolCardSpec buildWorkflowResume(ToolCallRow r, ToolContext c) {
     showStatusLabel: hasDisplay,
     copyErrorLabel: c.l10n.generated.chatToolCallCopyError,
     copyErrorCopiedLabel: c.l10n.generated.chatToolCallCopyErrorCopied,
-    errorText: null,
+    // A failed resume is the one state where the row has something to say that
+    // is not the hint: the reference hands the error to the status tooltip
+    // (resume-workflow-run.tsx: statusTooltip = errorText). Without it the row
+    // shows a failure badge with nothing behind it.
+    errorText: failed ? (r.errorMessage ?? _text(r.outputText)) : null,
     showFailureStatus: failed,
     bodyKind: hasDisplay
         ? BodyKind.text

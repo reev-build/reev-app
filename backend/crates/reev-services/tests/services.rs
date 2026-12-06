@@ -746,3 +746,40 @@ fn smart_configuration_answers_the_baseline_and_the_switch_decides_what_wins() {
     assert_eq!(row["useRecommendedConfig"], json!(false), "{view}");
     assert!(row["inheritedConfig"].is_object(), "{view}");
 }
+
+#[test]
+fn an_account_provider_model_resolves_its_baseline_from_the_provider_identity() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    // A sign-in account provider has no row in the personal document, so its entry is what the settings
+    // view turns into a row, and the settings service reads a model's identity (`config.api.type` and
+    // `baseUrl`) off that row. The entry has to carry the provider's api or the identity is empty.
+    s.set_account_models(std::sync::Arc::new(|| {
+        vec![json!({"providerId": "account:zai-individual-coding-plan", "providerName": "Z.ai GLM",
+                    "config": {"api": {"type": "anthropic-messages", "baseUrl": "https://api.z.ai/api/anthropic"}},
+                    "models": [{"modelId": "GLM-5.3", "enabled": true, "manual": false, "config": null}]})]
+    }));
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    {
+        let seen = seen.clone();
+        s.set_model_inherited(std::sync::Arc::new(move |p: &str, m: &str, api: &str, base: &str, _t: Option<&str>| {
+            seen.lock().unwrap().push(format!("{p}|{m}|{api}|{base}"));
+            (api == "anthropic-messages" && !base.is_empty())
+                .then(|| json!({"properties": {"contextWindow": 1000000}}))
+        }));
+    }
+    let v = s.call("provider-settings", "resolveModelConfig", &[json!("account:zai-individual-coding-plan"), json!("GLM-5.3")]).unwrap();
+    assert_eq!(
+        *seen.lock().unwrap(),
+        vec!["account:zai-individual-coding-plan|GLM-5.3|anthropic-messages|https://api.z.ai/api/anthropic".to_string()],
+        "the account row carries its api, not an empty identity: {v}"
+    );
+    assert!(v["inheritedConfig"].is_object(), "an account provider's model has a baseline like a personal one: {v}");
+    assert_eq!(v["config"]["properties"]["contextWindow"], json!(1000000), "and the switch applies it: {v}");
+    // The settings view carries the same baseline on the account's model row.
+    let view = s.call("provider-settings", "getView", &[]).unwrap();
+    let row = view["providers"].as_array().unwrap().iter()
+        .find(|p| p["providerId"] == "account:zai-individual-coding-plan")
+        .expect("the account keeps its row");
+    assert!(row["models"][0]["inheritedConfig"].is_object(), "the settings row carries it too: {view}");
+}

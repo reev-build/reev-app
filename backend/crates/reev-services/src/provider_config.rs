@@ -464,7 +464,10 @@ impl ProviderConfigService {
                     "providerName": p["providerName"],
                     "enabled": true,
                     "account": account,
-                    "config": {"access": access, "discovery": p.get("discovery").cloned().unwrap_or(Value::Null)},
+                    // `api` is the identity the settings view and `resolveModelConfig` read off every row
+                    // (see decorate_model_rows / resolve_model_config). An account row that omits it hands
+                    // the baseline resolver an empty api type, and the model reports no recommendation.
+                    "config": {"access": access, "api": p["config"]["api"].clone(), "discovery": p.get("discovery").cloned().unwrap_or(Value::Null)},
                     "models": rows,
                 }))
             })

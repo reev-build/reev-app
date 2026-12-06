@@ -534,23 +534,48 @@ pub fn register_app_tools(reg: &mut reev_agent_tools::Registry, deps: &AppToolDe
     // unconditionally (the registry is shared across sessions); the engine surfaces them only in
     // twop sessions, and the handlers re-check mode + profile with the reference's guidance text.
     {
+        // The pool's idle window lives in `<files>/agent/settings.json` (`dbPoolIdleMinutes`, default 90, 0 =
+        // never close). Handing the worker a closure, not a number, is what makes a change in Settings land on
+        // the next idle check instead of at the next restart.
+        let settings_file = deps.files_dir.join("agent").join("settings.json");
+        deps.services.db_profile.set_pool_idle(std::sync::Arc::new(move || {
+            reev_protocol::settings_file::pool_idle_window(&settings_file)
+        }));
+        // Open the connection now, off the boot path: TCP, TLS and login are each up to 15s and none of that may
+        // hold up the host. A failure is not swallowed - the worker records it and the tools' refusal names it.
+        {
+            let services = deps.services.clone();
+            let _ = std::thread::Builder::new().name("db-profile-warm".into()).spawn(move || {
+                match services.db_profile.warm() {
+                    Some(Err((code, message))) => log::warn!("REEV_DB pool warm failed ({code}): {message}"),
+                    Some(Ok(())) => log::info!("REEV_DB pool warm ok"),
+                    None => {}
+                }
+            });
+        }
         struct DbPortAdapter(Arc<reev_services::rpc::Services>);
         impl reev_agent_tools::ports::DbQueryPort for DbPortAdapter {
             fn available(&self) -> bool {
                 self.0.db_profile.db_available()
             }
             /// The named cause behind an unavailable connection, so the tool's refusal says what to
-            /// fix (no profile / no saved password) instead of "not available". The pool's own
-            /// failure joins this list when the startup connection lands.
+            /// fix (no profile / no saved password / the warm connection went down) instead of "not
+            /// available". `Untried` is not a failure: the pool opens on the first request when the
+            /// startup warm-up had nothing to open.
             fn state(&self) -> reev_agent_tools::ports::DbPortState {
+                use reev_agent_tools::ports::DbPortState;
+                use reev_services::db_profile::PoolHealth;
                 let b = self.0.db_profile.bundle();
                 let a = &b["availability"];
                 if a["available"] == true {
-                    reev_agent_tools::ports::DbPortState::Ready
+                    match self.0.db_profile.pool_health() {
+                        PoolHealth::Down(why) => DbPortState::PoolDown(why),
+                        PoolHealth::Up | PoolHealth::Untried => DbPortState::Ready,
+                    }
                 } else if a["profileFile"] == true {
-                    reev_agent_tools::ports::DbPortState::NoSecret
+                    DbPortState::NoSecret
                 } else {
-                    reev_agent_tools::ports::DbPortState::NotConfigured
+                    DbPortState::NotConfigured
                 }
             }
             fn query(&self, sql: &str) -> Result<Value, (String, String)> {

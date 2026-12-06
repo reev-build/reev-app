@@ -5,7 +5,11 @@
 //! - Public connection fields live in `<base>/.zcode/v2/db-profile.json`; the password NEVER
 //!   appears there or in any view. It is stored separately in `db-secret` (0600, hub-only).
 //! - save: a blank/absent password keeps the stored secret; the query pool invalidates on every
-//!   save/clear (the worker drops its client; the next query reconnects).
+//!   save/clear (the fingerprint carries `updatedAt`, so the next query opens a new connection).
+//! - pool: up to POOL_CAP (3) warm connections keyed by that fingerprint. The idle window comes from
+//!   `<files>/agent/settings.json` (`dbPoolIdleMinutes`, default 90, 0 = never close by age) and is read
+//!   at every check, not at startup. Age eviction runs before the capacity eviction, so the cap only
+//!   ever closes a connection that is still inside its window.
 //! - test: sent values win over saved ones; an entered password wins over the stored secret.
 //! - lastTest persists in `db-status.json` so the settings section shows the last outcome.
 //! - availability.visible is true only on Android (reference shows the section inside the APK).
@@ -17,7 +21,7 @@
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, SyncSender};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::error::{ServiceError, ServiceResult};
@@ -85,6 +89,10 @@ pub struct ConnCfg {
 
 enum DbReq {
     Test { cfg: ConnCfg, resp: SyncSender<TestOutcome> },
+    /// Open (or reuse) the pooled connection now, with nothing to run on it: the startup warm-up.
+    Warm { fingerprint: String, cfg: ConnCfg, resp: SyncSender<Result<(), (String, String)>> },
+    /// Close every warm connection. The reference's `invalidateDbPool`, posted by save and clear.
+    DropAll,
     Query { fingerprint: String, cfg: ConnCfg, sql: String, resp: SyncSender<Result<Value, (String, String)>> },
     Schema { fingerprint: String, cfg: ConnCfg, resp: SyncSender<Result<Value, (String, String)>> },
     PQuery { fingerprint: String, cfg: ConnCfg, sql: String, params: Vec<crate::db_search::PParam>, resp: SyncSender<Result<Value, (String, String)>> },
@@ -99,7 +107,7 @@ struct TestOutcome {
     error: Option<String>,
 }
 
-fn worker_loop(rx: Receiver<DbReq>) {
+fn worker_loop(rx: Receiver<DbReq>, idle: Arc<Mutex<PoolIdleFn>>, health: Arc<Mutex<PoolHealth>>) {
     let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(rt) => rt,
         Err(e) => {
@@ -107,26 +115,39 @@ fn worker_loop(rx: Receiver<DbReq>) {
             return;
         }
     };
-    // One reusable connection; the profile fingerprint (incl. updatedAt) forces a reconnect on
-    // every save, and an idle connection is reopened after POOL_IDLE_TIMEOUT.
-    let mut pool: Option<PoolEntry> = None;
+    // Up to POOL_CAP warm connections, keyed by profile fingerprint (incl. updatedAt, so every save
+    // reconnects). The idle window is read from settings at every check, never cached at startup.
+    let mut pool = Pool::new(idle);
     for req in rx {
         match req {
             DbReq::Test { cfg, resp } => {
                 let out = rt.block_on(test_connection(cfg));
                 let _ = resp.send(out);
             }
+            DbReq::DropAll => {
+                pool.clear();
+            }
+            DbReq::Warm { fingerprint, cfg, resp } => {
+                let out = rt.block_on(async {
+                    match pooled_client(&mut pool, &fingerprint, &cfg, &health).await {
+                        Ok(c) => {
+                            pool.put(fingerprint, c);
+                            Ok(())
+                        }
+                        Err(e) => Err(e),
+                    }
+                });
+                let _ = resp.send(out);
+            }
             DbReq::Query { fingerprint, cfg, sql, resp } => {
                 let out = rt.block_on(async {
-                    let client = match pooled_client(&mut pool, &fingerprint, &cfg).await {
+                    let mut client = match pooled_client(&mut pool, &fingerprint, &cfg, &health).await {
                         Ok(c) => c,
                         Err(e) => return Err(e),
                     };
-                    let (r, poisoned) = run_query(client, &sql, QUERY_CAPS).await;
-                    if poisoned {
-                        pool = None;
-                    } else if let Some(p) = pool.as_mut() {
-                        p.last_used = Instant::now();
+                    let (r, poisoned) = run_query(&mut client, &sql, QUERY_CAPS).await;
+                    if !poisoned {
+                        pool.put(fingerprint, client);
                     }
                     r
                 });
@@ -134,15 +155,13 @@ fn worker_loop(rx: Receiver<DbReq>) {
             }
             DbReq::QueryMeta { fingerprint, cfg, sql, resp } => {
                 let out = rt.block_on(async {
-                    let client = match pooled_client(&mut pool, &fingerprint, &cfg).await {
+                    let mut client = match pooled_client(&mut pool, &fingerprint, &cfg, &health).await {
                         Ok(c) => c,
                         Err(e) => return Err(e),
                     };
-                    let (r, poisoned) = run_query(client, &sql, META_CAPS).await;
-                    if poisoned {
-                        pool = None;
-                    } else if let Some(p) = pool.as_mut() {
-                        p.last_used = Instant::now();
+                    let (r, poisoned) = run_query(&mut client, &sql, META_CAPS).await;
+                    if !poisoned {
+                        pool.put(fingerprint, client);
                     }
                     r
                 });
@@ -150,15 +169,13 @@ fn worker_loop(rx: Receiver<DbReq>) {
             }
             DbReq::Schema { fingerprint, cfg, resp } => {
                 let out = rt.block_on(async {
-                    let client = match pooled_client(&mut pool, &fingerprint, &cfg).await {
+                    let mut client = match pooled_client(&mut pool, &fingerprint, &cfg, &health).await {
                         Ok(c) => c,
                         Err(e) => return Err(e),
                     };
-                    let (r, poisoned) = run_schema(client).await;
-                    if poisoned {
-                        pool = None;
-                    } else if let Some(p) = pool.as_mut() {
-                        p.last_used = Instant::now();
+                    let (r, poisoned) = run_schema(&mut client).await;
+                    if !poisoned {
+                        pool.put(fingerprint, client);
                     }
                     r
                 });
@@ -166,15 +183,13 @@ fn worker_loop(rx: Receiver<DbReq>) {
             }
             DbReq::PQuery { fingerprint, cfg, sql, params, resp } => {
                 let out = rt.block_on(async {
-                    let client = match pooled_client(&mut pool, &fingerprint, &cfg).await {
+                    let mut client = match pooled_client(&mut pool, &fingerprint, &cfg, &health).await {
                         Ok(c) => c,
                         Err(e) => return Err(e),
                     };
-                    let (r, poisoned) = run_pquery(client, &sql, &params).await;
-                    if poisoned {
-                        pool = None;
-                    } else if let Some(p) = pool.as_mut() {
-                        p.last_used = Instant::now();
+                    let (r, poisoned) = run_pquery(&mut client, &sql, &params).await;
+                    if !poisoned {
+                        pool.put(fingerprint, client);
                     }
                     r
                 });
@@ -184,16 +199,25 @@ fn worker_loop(rx: Receiver<DbReq>) {
     }
 }
 
-async fn pooled_client<'a>(pool: &'a mut Option<PoolEntry>, fingerprint: &str, cfg: &ConnCfg) -> Result<&'a mut PooledClient, (String, String)> {
-    let fresh = match pool.as_ref() {
-        Some(p) if p.fingerprint == fingerprint && p.last_used.elapsed() < POOL_IDLE_TIMEOUT => false,
-        _ => true,
-    };
-    if fresh {
-        let client = connect_client(cfg).await?;
-        *pool = Some(PoolEntry { fingerprint: fingerprint.to_string(), client, last_used: Instant::now() });
+/// Reuse the warm connection for this fingerprint, or open one. The idle window is read here, on every
+/// call, so a change in Settings lands on the next request instead of at the next restart. The health
+/// cell is what the tools' refusal text reports: a connect that fails names its cause there, and the
+/// next successful connect clears it.
+async fn pooled_client(pool: &mut Pool, fingerprint: &str, cfg: &ConnCfg, health: &Arc<Mutex<PoolHealth>>) -> Result<PooledClient, (String, String)> {
+    pool.trim();
+    if let Some(c) = pool.take(fingerprint) {
+        return Ok(c);
     }
-    Ok(&mut pool.as_mut().unwrap().client)
+    match connect_client(cfg).await {
+        Ok(c) => {
+            *health.lock().unwrap_or_else(|e| e.into_inner()) = PoolHealth::Up;
+            Ok(c)
+        }
+        Err(e) => {
+            *health.lock().unwrap_or_else(|e| e.into_inner()) = PoolHealth::Down(e.1.clone());
+            Err(e)
+        }
+    }
 }
 
 fn tiberius_config(cfg: &ConnCfg) -> tiberius::Config {
@@ -262,6 +286,11 @@ async fn test_connection(cfg: ConnCfg) -> TestOutcome {
 pub struct DbProfileService {
     root: PathBuf,
     worker: Mutex<Option<std::sync::mpsc::Sender<DbReq>>>,
+    /// The idle window source (settings), shared with the worker: the worker asks it at every check, so a
+    /// value written after the worker started is the one in force.
+    pool_idle: Arc<Mutex<PoolIdleFn>>,
+    /// Last known state of the warm connection, shared with the worker and read by the tools' refusal text.
+    pool_health: Arc<Mutex<PoolHealth>>,
     /// Domain catalog cache (reference: 60s TTL, invalidated when the profile changes).
     domain_cache: Mutex<Option<(Instant, Vec<crate::db_domain::DbDomainTable>, String)>>,
     /// Arabic dictionary cache (reference: one read per profile lifecycle, 300s TTL).
@@ -270,16 +299,67 @@ pub struct DbProfileService {
 
 impl DbProfileService {
     pub fn new(root: PathBuf) -> Self {
-        DbProfileService { root, worker: Mutex::new(None), domain_cache: Mutex::new(None), meta_cache: Mutex::new(None) }
+        DbProfileService {
+            root,
+            worker: Mutex::new(None),
+            pool_idle: Arc::new(Mutex::new(default_idle())),
+            pool_health: Arc::new(Mutex::new(PoolHealth::default())),
+            domain_cache: Mutex::new(None),
+            meta_cache: Mutex::new(None),
+        }
+    }
+
+    /// Point the pool at the settings file's live value. Safe to call before the worker exists (the worker
+    /// picks the source up when it spawns) and after it (the worker holds the same cell).
+    pub fn set_pool_idle(&self, f: PoolIdleFn) {
+        *self.pool_idle.lock().unwrap_or_else(|e| e.into_inner()) = f;
+    }
+
+    /// What the warm connection is doing right now: the named cause behind a refusal.
+    pub fn pool_health(&self) -> PoolHealth {
+        self.pool_health.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Close every warm connection (reference `invalidateDbPool`). Fire-and-forget on the worker channel: the
+    /// queue is FIFO, so the drop lands before any request posted after it, and save/clear stay synchronous.
+    /// A pool that outlived its profile would be a live session on a server the user no longer points at.
+    fn drop_pools(&self) {
+        if let Some(tx) = self.worker.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            let _ = tx.send(DbReq::DropAll);
+        }
+        *self.pool_health.lock().unwrap_or_else(|e| e.into_inner()) = PoolHealth::Untried;
+    }
+
+    /// Open the pool for the active profile now, at app start, so the first DbQuery does not pay TCP + TLS +
+    /// login inside a turn. Best-effort and never fatal: with no profile or no secret there is nothing to
+    /// open, and a server that is down leaves `pool_health` saying so, which is exactly what the tools
+    /// report. `None` = nothing to warm.
+    pub fn warm(&self) -> Option<Result<(), (String, String)>> {
+        let profile = self.read_profile()?;
+        if !self.secret_ready() {
+            return None;
+        }
+        let cfg = self.resolve_conn(None).ok()?;
+        let fingerprint = profile_fingerprint(&cfg, &profile);
+        let (rtx, rrx) = std::sync::mpsc::sync_channel(1);
+        if self.worker_tx().send(DbReq::Warm { fingerprint, cfg, resp: rtx }).is_err() {
+            return Some(Err(("db_unavailable".into(), "db worker unavailable".into())));
+        }
+        Some(match rrx.recv_timeout(WATCHDOG) {
+            Ok(r) => r,
+            Err(_) => Err(("query_timeout".into(), "startup connect exceeded the watchdog".into())),
+        })
     }
 
     fn worker_tx(&self) -> std::sync::mpsc::Sender<DbReq> {
         let mut g = self.worker.lock().unwrap_or_else(|e| e.into_inner());
         g.get_or_insert_with(|| {
             let (tx, rx) = std::sync::mpsc::channel::<DbReq>();
+            let idle = self.pool_idle.clone();
+            let health = self.pool_health.clone();
             std::thread::Builder::new()
                 .name("db-profile-worker".into())
-                .spawn(move || worker_loop(rx))
+                .spawn(move || worker_loop(rx, idle, health))
                 .expect("spawn db-profile-worker");
             tx
         })
@@ -407,6 +487,10 @@ impl DbProfileService {
         }
         // A saved profile may point at a different database: the domain catalog cache is stale.
         self.invalidate_domain_cache();
+        // Every saved field can change what the pool points at, and `updatedAt` in the fingerprint only makes the
+        // NEXT request open a new connection - it does not close the old one. Close it here so a session on the
+        // previous server cannot outlive the edit.
+        self.drop_pools();
         Ok(self.bundle())
     }
 
@@ -419,6 +503,8 @@ impl DbProfileService {
             }
         }
         self.invalidate_domain_cache();
+        // The profile is gone: nothing warm can belong to it.
+        self.drop_pools();
         Ok(json!({"ok": true}))
     }
 
@@ -580,7 +666,35 @@ struct Caps {
 }
 const QUERY_CAPS: Caps = Caps { rows: MAX_ROWS, chars: MAX_RESULT_CHARS };
 const META_CAPS: Caps = Caps { rows: 5_000, chars: 2 * 1024 * 1024 };
-const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
+/// Capacity of the warm pool. The reference's number (dbQueryService.ts `max: 3`); here the worker
+/// serializes requests, so the extra entries serve the profiles a user switches between, not concurrency.
+pub const POOL_CAP: usize = 3;
+/// Idle window default: 1.5 h (Ahmed, 2026-12-06). Every value below is a fallback only - the window in
+/// force is whatever the settings source answers at the moment of the check.
+pub const POOL_IDLE_DEFAULT: Duration = Duration::from_secs(90 * 60);
+/// Floor for a configured window. A shorter one would reconnect on nearly every request and cost more
+/// than the pool saves. "Close at once" is deliberately not expressible: the settings rule maps 0 to
+/// `None` (never close by age), so a 0 can never turn the pool into a reconnect-per-query.
+pub const POOL_IDLE_FLOOR: Duration = Duration::from_secs(60);
+
+/// The idle window in force, read fresh on each check. `None` = never close by age.
+pub type PoolIdleFn = Arc<dyn Fn() -> Option<Duration> + Send + Sync>;
+
+/// The source used until the host points the service at the settings file: the 90-minute default, stated in one
+/// place so a host that never calls `set_pool_idle` still gets the decided value instead of an unbounded pool.
+fn default_idle() -> PoolIdleFn {
+    Arc::new(|| Some(POOL_IDLE_DEFAULT))
+}
+
+/// What the warm connection is doing, for the tools' refusal text. `Untried` is not a failure: the
+/// pool opens lazily on the first request when nothing warmed it at startup.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum PoolHealth {
+    #[default]
+    Untried,
+    Up,
+    Down(String),
+}
 /// Dictionary cache TTL (reference dbMetaService: 300s).
 const META_TTL: Duration = Duration::from_secs(300);
 
@@ -771,6 +885,60 @@ struct PoolEntry {
     fingerprint: String,
     client: PooledClient,
     last_used: Instant,
+}
+
+/// The warm connections, with the two eviction rules kept apart on purpose.
+struct Pool {
+    entries: Vec<PoolEntry>,
+    idle: Arc<Mutex<PoolIdleFn>>,
+}
+
+impl Pool {
+    fn new(idle: Arc<Mutex<PoolIdleFn>>) -> Self {
+        Self { entries: Vec::new(), idle }
+    }
+
+    /// The window in force right now. The provider is cloned out of the lock before it is called, so a
+    /// provider that reads a file never holds the pool's lock while it does.
+    fn window(&self) -> Option<Duration> {
+        let f = self.idle.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        f().map(|d| d.max(POOL_IDLE_FLOOR))
+    }
+
+    /// Age eviction, and it runs first: an entry past its window is gone whatever the capacity. With no
+    /// window (never close) nothing is dropped by age, which is what 0 in the settings row means.
+    fn trim(&mut self) {
+        let Some(w) = self.window() else { return };
+        self.entries.retain(|e| e.last_used.elapsed() < w);
+    }
+
+    fn take(&mut self, fingerprint: &str) -> Option<PooledClient> {
+        let i = self.entries.iter().position(|e| e.fingerprint == fingerprint)?;
+        Some(self.entries.remove(i).client)
+    }
+
+    /// Drop every connection. Called when the profile it was opened for is saved or deleted: the pool must not
+    /// outlive the thing it points at, and a lingering session on a server the user just repointed is exactly
+    /// that.
+    fn clear(&mut self) {
+        self.entries.clear();
+    }
+
+    /// Put a live connection back and enforce the cap. Because `trim` ran first, the cap only ever closes
+    /// a connection that is still inside its window: capacity pressure can never kill a warm connection
+    /// that age would have kept, and it is never spent on an entry that was already expired.
+    fn put(&mut self, fingerprint: String, client: PooledClient) {
+        self.entries.push(PoolEntry { fingerprint, client, last_used: Instant::now() });
+        while self.entries.len() > POOL_CAP {
+            let oldest = self.entries.iter().enumerate().min_by_key(|(_, e)| e.last_used).map(|(i, _)| i);
+            match oldest {
+                Some(i) => {
+                    self.entries.remove(i);
+                }
+                None => break,
+            }
+        }
+    }
 }
 
 const SCHEMA_SQL: &str = "SELECT s.name AS [schema], t.name AS [table], c.name AS [column], ty.name AS [type], c.is_nullable, CASE WHEN kc.column_id IS NULL THEN 0 ELSE 1 END AS [pk] \
@@ -1380,5 +1548,50 @@ mod tls_root_tests {
             !err.contains("no usable CA certificates") && !err.contains("could not load platform certificates"),
             "the encrypted path must not depend on the platform trust store: {err}"
         );
+    }
+}
+
+#[cfg(test)]
+mod pool_tests {
+    use super::*;
+
+    /// The idle window's two edges, both reachable without a server: the floor and "never close".
+    #[test]
+    fn a_short_window_is_lifted_to_the_floor_and_zero_means_never_close() {
+        let zero: PoolIdleFn = Arc::new(|| Some(Duration::from_secs(0)));
+        let short = Pool::new(Arc::new(Mutex::new(zero)));
+        assert_eq!(short.window(), Some(POOL_IDLE_FLOOR), "a window below the floor would reconnect per query");
+        let never_fn: PoolIdleFn = Arc::new(|| None);
+        let never = Pool::new(Arc::new(Mutex::new(never_fn)));
+        assert_eq!(never.window(), None, "0 in the settings row means never close, and must not read as an empty window");
+        let default_fn: PoolIdleFn = Arc::new(|| Some(POOL_IDLE_DEFAULT));
+        let decided = Pool::new(Arc::new(Mutex::new(default_fn)));
+        assert_eq!(decided.window(), Some(Duration::from_secs(90 * 60)));
+    }
+
+    /// PoolDown is reachable with no database server anywhere: a profile pointing at a closed port fails the
+    /// connect itself, and the failure is what the tools' refusal text then names. Nothing here needs SQL Server.
+    #[test]
+    fn a_closed_port_is_reported_as_pool_down_without_a_server() {
+        let dir = std::env::temp_dir().join(format!("reev-dbpool-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("db-profile.json"),
+            json!({"version": 1, "engine": "mssql", "host": "127.0.0.1", "port": 1, "username": "u", "database": "d",
+                   "encrypt": false, "applicationName": "Reev 2P Mode", "updatedAt": "2026-12-06T00:00:00Z"})
+            .to_string(),
+        )
+        .unwrap();
+        std::fs::write(dir.join("db-secret"), b"pw").unwrap();
+        let svc = DbProfileService::new(dir.clone());
+        assert_eq!(svc.pool_health(), PoolHealth::Untried, "nothing has been attempted yet");
+        let out = svc.warm().expect("a profile and a secret are present, so there is something to warm");
+        assert!(out.is_err(), "nothing listens on port 1, so the connect has to fail: {out:?}");
+        match svc.pool_health() {
+            PoolHealth::Down(why) => assert!(!why.is_empty(), "the cause has to be nameable, not an empty string"),
+            other => panic!("expected PoolDown, got {other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

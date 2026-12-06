@@ -392,6 +392,22 @@ pub async fn handle_request(head: &str, body: &[u8], server: &ServerConfig, opts
             Err((code, fault)) => Resp::json(code, fault),
         };
     }
+    // 2P pool idle window: the same file and the same one-key rules. There is no apply hook here on purpose -
+    // the worker reads the window at every idle check, so a write lands on the next request without anything
+    // having to be told about it. `minutes: 0` means never close, and the response says so in words.
+    if method == "POST" && path == "/api/mobile/db-pool-idle" {
+        let Some(file) = opts.settings_file.as_ref() else {
+            return Resp::json(503, json!({"ok": false, "fault": "settings.notWired"}));
+        };
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else {
+            return Resp::json(400, json!({"ok": false, "fault": "proto.invalidPayload"}));
+        };
+        let requested = v.get("minutes").cloned().unwrap_or(serde_json::Value::Null);
+        return match crate::settings_file::write_pool_idle(file, &requested) {
+            Ok(stored) => Resp::json(200, stored),
+            Err((code, fault)) => Resp::json(code, fault),
+        };
+    }
     if method == "POST" && path == "/api/mobile/notify-visibility" {
         let v: Option<serde_json::Value> = serde_json::from_slice(body).ok();
         let session = v
@@ -440,6 +456,13 @@ pub async fn handle_request(head: &str, body: &[u8], server: &ServerConfig, opts
                 return Resp::json(503, json!({"ok": false, "fault": "settings.notWired"}));
             };
             return Resp::json(200, crate::settings_file::read_ask_auto_resolution(file));
+        }
+        // The 2P pool's idle window, read the same way: what the worker would use right now and where it came from.
+        "/api/mobile/db-pool-idle" => {
+            let Some(file) = opts.settings_file.as_ref() else {
+                return Resp::json(503, json!({"ok": false, "fault": "settings.notWired"}));
+            };
+            return Resp::json(200, crate::settings_file::read_pool_idle(file));
         }
         // Device pressure signal (MainActivity: onTrimMemory RUNNING_LOW/CRITICAL and the thermal listener
         // MODERATE+, throttled to one call per 10 s, bearer attached). Behind the same bearer/Origin gate as

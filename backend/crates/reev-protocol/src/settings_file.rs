@@ -287,6 +287,126 @@ fn write_atomic(path: &Path, body: &str) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
+// ---------------------------------------------------------------- 2P pool idle window
+//
+// `dbPoolIdleMinutes` is how long a warm 2P database connection may sit unused before the worker closes it.
+// Same file, same one-key rules, same report shape as the two settings above. One difference: 0 is a real
+// answer here (never close by age), not a value to refuse. A pool that closes at once is strictly worse than
+// no pool, and the worker reads 0 as "never", so there is no way to ask for the bad behaviour by accident.
+
+pub const DB_POOL_IDLE_KEY: &str = "dbPoolIdleMinutes";
+pub const DB_POOL_IDLE_DEFAULT_MINUTES: u64 = 90;
+/// Ceiling: a day. Longer than that is a number nobody means, and the row should say so rather than store it.
+pub const DB_POOL_IDLE_MAX_MINUTES: u64 = 1440;
+
+/// The rule: a JSON integer in 0..=MAX. 0 means never close. A float, a string, a bool and a negative are all
+/// unusable and reported as such instead of being coerced.
+fn usable_pool_idle(v: &Value) -> Option<u64> {
+    let n = v.as_i64()?;
+    let m = u64::try_from(n).ok()?;
+    (m <= DB_POOL_IDLE_MAX_MINUTES).then_some(m)
+}
+
+/// What the pool would use for this file, where it came from, and why an unusable value was ignored.
+pub fn read_pool_idle(path: &Path) -> Value {
+    let mut out = json!({
+        "key": DB_POOL_IDLE_KEY,
+        "minutes": DB_POOL_IDLE_DEFAULT_MINUTES,
+        // 0 is the only value that means "never close"; the row words it separately from a number of minutes.
+        "neverCloses": false,
+        "source": Source::Default.as_str(),
+        "isDefault": true,
+        "min": 0,
+        "max": DB_POOL_IDLE_MAX_MINUTES,
+        "defaultMinutes": DB_POOL_IDLE_DEFAULT_MINUTES,
+    });
+    let raw = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return out,
+        Err(e) => {
+            out["fault"] = json!("settings.unreadable");
+            out["detail"] = json!(e.to_string());
+            return out;
+        }
+    };
+    let Ok(doc) = serde_json::from_str::<Value>(&raw) else {
+        out["fault"] = json!("settings.invalidJson");
+        return out;
+    };
+    let Some(obj) = doc.as_object() else {
+        out["fault"] = json!("settings.notAnObject");
+        return out;
+    };
+    match obj.get(DB_POOL_IDLE_KEY) {
+        None => out,
+        Some(v) => match usable_pool_idle(v) {
+            Some(m) => {
+                out["minutes"] = json!(m);
+                out["neverCloses"] = json!(m == 0);
+                out["source"] = json!(Source::File.as_str());
+                out["isDefault"] = json!(false);
+                out
+            }
+            None => {
+                out["fault"] = json!("settings.dbPoolIdle.unusable");
+                out["given"] = v.clone();
+                out
+            }
+        },
+    }
+}
+
+/// Set `dbPoolIdleMinutes` and keep every other root key. 400 for a value this rule refuses (naming the range
+/// and the value, never clamping), 409 for a file it will not overwrite, 500 when the write itself fails.
+pub fn write_pool_idle(path: &Path, requested: &Value) -> Result<Value, (u16, Value)> {
+    let Some(n) = requested.as_i64() else {
+        return Err((
+            400,
+            json!({"ok": false, "fault": "settings.dbPoolIdle.notAnInteger", "given": requested,
+                   "min": 0, "max": DB_POOL_IDLE_MAX_MINUTES}),
+        ));
+    };
+    if n < 0 || n > DB_POOL_IDLE_MAX_MINUTES as i64 {
+        return Err((
+            400,
+            json!({"ok": false, "fault": "settings.dbPoolIdle.outOfRange", "given": n, "min": 0, "max": DB_POOL_IDLE_MAX_MINUTES,
+                   "message": format!("{n} is outside 0..={}", DB_POOL_IDLE_MAX_MINUTES)}),
+        ));
+    }
+    write_one_key(path, DB_POOL_IDLE_KEY, json!(n))?;
+    // Answer with what the file holds now, through the pool's own rule, not with what was asked for.
+    let stored = read_pool_idle(path);
+    Ok(json!({
+        "ok": stored["source"] == json!(Source::File.as_str()),
+        "minutes": stored["minutes"],
+        "neverCloses": stored["neverCloses"],
+        "source": stored["source"],
+        "isDefault": stored["isDefault"],
+        "min": 0,
+        "max": DB_POOL_IDLE_MAX_MINUTES,
+        "defaultMinutes": DB_POOL_IDLE_DEFAULT_MINUTES,
+    }))
+}
+
+/// The pool's rule over an already-parsed document: minutes and whether the file supplied them.
+pub fn pool_idle_minutes(doc: &Value) -> (u64, Source) {
+    match doc.get(DB_POOL_IDLE_KEY).and_then(usable_pool_idle) {
+        Some(m) => (m, Source::File),
+        None => (DB_POOL_IDLE_DEFAULT_MINUTES, Source::Default),
+    }
+}
+
+/// The window the worker should use right now, read from the file on every call so a change lands on the next
+/// request. `None` = never close by age, which is what 0 in the row means. A missing or unreadable file is the
+/// DEFAULT window, never `None`: an absence is not the user asking for a pool that never closes.
+pub fn pool_idle_window(path: &Path) -> Option<std::time::Duration> {
+    let minutes = match std::fs::read_to_string(path).ok().and_then(|raw| serde_json::from_str::<Value>(&raw).ok()) {
+        Some(doc) => pool_idle_minutes(&doc).0,
+        None => DB_POOL_IDLE_DEFAULT_MINUTES,
+    };
+    (minutes > 0).then(|| std::time::Duration::from_secs(minutes * 60))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -295,6 +415,54 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let p = t.path().join("agent").join("settings.json");
         (t, p)
+    }
+
+    #[test]
+    fn the_pool_window_defaults_to_ninety_minutes_and_says_it_is_a_default() {
+        let (_t, p) = tmp();
+        let v = read_pool_idle(&p);
+        assert_eq!(v["minutes"], json!(90));
+        assert_eq!(v["source"], json!("default"));
+        assert_eq!(v["neverCloses"], json!(false));
+        assert_eq!(pool_idle_window(&p), Some(std::time::Duration::from_secs(90 * 60)), "no file is the default window, not a pool that never closes");
+    }
+
+    #[test]
+    fn zero_means_never_close_and_is_stored_as_a_decision() {
+        let (_t, p) = tmp();
+        let out = write_pool_idle(&p, &json!(0)).unwrap();
+        assert_eq!(out["minutes"], json!(0));
+        assert_eq!(out["neverCloses"], json!(true));
+        assert_eq!(out["source"], json!("file"), "0 is a value the user chose, not an absence");
+        assert_eq!(pool_idle_window(&p), None);
+    }
+
+    #[test]
+    fn a_pool_window_out_of_range_is_refused_and_the_file_keeps_its_other_keys() {
+        let (_t, p) = tmp();
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, json!({"permissionTimeoutSeconds": 240, "hooks": {"a": 1}}).to_string()).unwrap();
+        let (status, body) = write_pool_idle(&p, &json!(1441)).unwrap_err();
+        assert_eq!(status, 400);
+        assert_eq!(body["fault"], json!("settings.dbPoolIdle.outOfRange"));
+        let kept: Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+        assert_eq!(kept["permissionTimeoutSeconds"], json!(240));
+        assert_eq!(kept["hooks"], json!({"a": 1}));
+        write_pool_idle(&p, &json!(45)).unwrap();
+        let after: Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+        assert_eq!(after["dbPoolIdleMinutes"], json!(45));
+        assert_eq!(after["hooks"], json!({"a": 1}), "the other root keys survive the write");
+    }
+
+    #[test]
+    fn a_string_is_not_minutes_and_is_reported_as_the_default_with_the_reason() {
+        let (_t, p) = tmp();
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, json!({"dbPoolIdleMinutes": "90"}).to_string()).unwrap();
+        let v = read_pool_idle(&p);
+        assert_eq!(v["minutes"], json!(90));
+        assert_eq!(v["source"], json!("default"));
+        assert_eq!(v["fault"], json!("settings.dbPoolIdle.unusable"));
     }
 
     #[test]

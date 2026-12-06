@@ -83,7 +83,14 @@ class ReevSheet extends StatelessWidget {
                         style: typography.base.copyWith(
                           color: colors.foreground,
                         ),
-                        child: child,
+                        // A Material ancestor, so a ListTile inside a sheet
+                        // paints its ink on the sheet instead of tripping
+                        // "ListTile background color or ink splashes may be
+                        // invisible" against the DecoratedBox above it.
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: child,
+                        ),
                       ),
                     ),
                   ),

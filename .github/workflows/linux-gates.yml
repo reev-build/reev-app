@@ -443,11 +443,27 @@ jobs:
           if [ "$rc" -ne 0 ]; then
             echo "### test targets that failed to compile"
             grep -E '^error: could not compile' "$RUNNER_TEMP/no-run.log" | sort -u | sed 's/^/  /'
+            echo "### error count, then the first errors with file and line"
+            echo "  $(grep -cE '^error(\[E[0-9]+\])?:' "$RUNNER_TEMP/no-run.log") error line(s) in total"
+            grep -nE '^error(\[E[0-9]+\])?:' "$RUNNER_TEMP/no-run.log" | head -100
+            echo "### last 40 lines"
             tail -40 "$RUNNER_TEMP/no-run.log"
+            echo "### the untruncated log is the rust-gates-no-run-log artifact on this run"
             echo "HARNESS: TEST TARGETS DID NOT BUILD - no test verdict exists for the crates listed above"
             exit 5
           fi
           echo "all workspace test targets compiled"
+      - name: upload the compile log
+        # A step that prints 40 lines and keeps nothing leaves the failure with nowhere to go: the
+        # runner temp dir dies with the job. The log is the evidence, so it goes up on failure and on
+        # success alike (a green compile log is what proves which targets were built).
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-gates-no-run-log
+          path: ${{ runner.temp }}/no-run.log
+          if-no-files-found: ignore
+          retention-days: 7
       - name: feature configurations
         # So a green can be told from a green. Every invocation below states its
         # features; the reev-android lines gate both configs, because the one
@@ -1055,10 +1071,24 @@ jobs:
           if [ "$rc" -ne 0 ]; then
             echo "### test targets that failed to compile"
             grep -E '^error: could not compile' "$RUNNER_TEMP/compile.log" | sort -u | sed 's/^/  /'
-            echo "### first errors, with file and line"
-            grep -nE '^error(\[E[0-9]+\])?:' "$RUNNER_TEMP/compile.log" | head -20
+            echo "### error count, then the first errors with file and line"
+            echo "  $(grep -cE '^error(\[E[0-9]+\])?:' "$RUNNER_TEMP/compile.log") error line(s) in total"
+            grep -nE '^error(\[E[0-9]+\])?:' "$RUNNER_TEMP/compile.log" | head -100
+            echo "### last 40 lines"
             tail -40 "$RUNNER_TEMP/compile.log"
+            echo "### the untruncated log is the rust-test-compile-log artifact on this run"
             echo "HARNESS: TEST TARGETS DID NOT BUILD - every crate listed above has no test verdict at all"
             exit 5
           fi
           echo "### every workspace test target builds; this job proved compilation, not tests"
+      - name: upload the compile log
+        # Same reason as the rust-gates upload: the failure exists and has nowhere to go if the only
+        # copy is in a runner temp dir. This is the log that showed 11 errors in reev-agent-tools while
+        # every job still read green, and it was only visible as 20 printed lines and 40 of tail.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-test-compile-log
+          path: ${{ runner.temp }}/compile.log
+          if-no-files-found: ignore
+          retention-days: 7

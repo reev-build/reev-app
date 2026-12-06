@@ -164,4 +164,51 @@ void main() {
     expect(find.byTooltip('إعادة تحميل المعاينة'), findsOneWidget);
     expect(find.byTooltip('فتح في متصفح النظام'), findsOneWidget);
   });
+
+  group('the web view follows http(s) and nothing else', () {
+    test('http and https are allowed, every other scheme is cancelled', () {
+      expect(allowWebViewNavigation(Uri.parse('http://example.com/a')), isTrue);
+      expect(allowWebViewNavigation(Uri.parse('https://example.com/a')), isTrue);
+      for (final url in [
+        'javascript:alert(1)',
+        'intent://scan/#Intent;scheme=zxing;end',
+        'file:///data/data/dev.reev/files/x.html',
+        'content://media/external/images/1',
+        'mailto:a@b.c',
+        'tel:+201145141968',
+      ]) {
+        expect(allowWebViewNavigation(Uri.parse(url)), isFalse, reason: url);
+      }
+    });
+  });
+
+  group('the bearer token goes only to the hub\'s exact origin', () {
+    test('a same-origin request carries the header', () {
+      final r = resolveFrameUrl('/api/v1/workspace-html?path=/x.html', _hub)!;
+      expect(r.headers, {'Authorization': 'Bearer tok'});
+    });
+
+    test('the same host and port on another scheme gets nothing', () {
+      // The hub is http://127.0.0.1:8787. This is the case the host+port
+      // comparison used to bless.
+      final r = resolveFrameUrl('https://127.0.0.1:8787/x', _hub)!;
+      expect(r.headers, isNull);
+    });
+
+    test('another loopback port gets nothing', () {
+      final r = resolveFrameUrl('http://127.0.0.1:9999/x', _hub)!;
+      expect(r.headers, isNull);
+    });
+
+    test('an external site goes through the hub proxy, token in the header', () {
+      // External browsing is proxied by the hub, so the request really is to
+      // the hub's origin and does carry the token - in the header, never in
+      // the URL.
+      final r = resolveFrameUrl('https://example.com/x', _hub)!;
+      expect(isHubOrigin(r.uri, _hub.base), isTrue);
+      expect(r.uri.toString(), contains('/api/v1/webview-proxy'));
+      expect(r.headers, {'Authorization': 'Bearer tok'});
+      expect(r.uri.toString(), isNot(contains('tok')));
+    });
+  });
 }

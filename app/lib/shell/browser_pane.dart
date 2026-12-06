@@ -25,6 +25,30 @@ final hubHttpProvider = Provider<({Uri base, String token})?>((ref) {
 /// What the web view actually loads for a displayed URL.
 typedef FrameTarget = ({Uri uri, Map<String, String>? headers});
 
+/// The hub's exact origin: scheme, host AND port all three.
+///
+/// The bearer token is a credential, so it is attached to a request only when
+/// the request is going to the origin it was minted for. Matching on host and
+/// port alone let an `https://` request to a plain-`http` hub's address carry
+/// the token, and let any other scheme do the same. A loopback literal is not
+/// special here: it is the hub's origin or it gets nothing.
+bool isHubOrigin(Uri uri, Uri hubBase) =>
+    uri.scheme == hubBase.scheme &&
+    uri.host == hubBase.host &&
+    uri.port == hubBase.port;
+
+/// The schemes the embedded web view will follow.
+///
+/// The reference does not restrict which SITE you visit - external browsing is
+/// the feature - but it does run its frames under a sandbox, and a sandboxed
+/// frame cannot navigate the top level to a scheme of its choosing. A native
+/// web view has no sandbox attribute, so the same rule has to be a navigation
+/// policy: http(s) anywhere, every other scheme cancelled. `javascript:`,
+/// `intent:`, `file:` and `content:` are how a page reaches something that is
+/// not a web page, and none of them is a web page.
+bool allowWebViewNavigation(Uri uri) =>
+    uri.scheme == 'http' || uri.scheme == 'https';
+
 bool _isLoopback(String host) {
   final h = host.replaceAll(RegExp(r'^\[|\]\$'), '').toLowerCase();
   return h == 'localhost' || h == '::1' || h.startsWith('127.');
@@ -38,7 +62,7 @@ bool _isLoopback(String host) {
 FrameTarget? resolveFrameUrl(String url, ({Uri base, String token})? hub) {
   Map<String, String>? authFor(Uri u) {
     if (hub == null) return null;
-    if (u.host == hub.base.host && u.port == hub.base.port) {
+    if (isHubOrigin(u, hub.base)) {
       return {'Authorization': 'Bearer ${hub.token}'};
     }
     return null;
@@ -84,6 +108,20 @@ typedef ReevWebViewBuilder = Widget Function(
 
 Widget _nativeWebView(FrameTarget target, int reloadKey) {
   final controller = WebViewController()
+    // Scripts stay on, as in the reference: its sandbox is
+    // "allow-scripts allow-forms allow-popups allow-modals", which runs script
+    // while withholding same-origin. Set explicitly so this pane stops being
+    // the only web view in the app that leaves the mode to the platform.
+    ..setJavaScriptMode(JavaScriptMode.unrestricted)
+    ..setNavigationDelegate(NavigationDelegate(
+      onNavigationRequest: (request) {
+        final uri = Uri.tryParse(request.url);
+        if (uri == null || !allowWebViewNavigation(uri)) {
+          return NavigationDecision.prevent;
+        }
+        return NavigationDecision.navigate;
+      },
+    ))
     ..loadRequest(target.uri, headers: target.headers ?? const {});
   return WebViewWidget(
       key: ValueKey('webview.$reloadKey.${target.uri}'),

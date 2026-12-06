@@ -1126,6 +1126,40 @@ jobs:
             exit 0
           fi
           python3 scripts/verify_patch.py "${patches[@]}"
+  l10n-gen-drift:
+    if: github.repository == 'reev-build/reev-app'
+    # lib/gen is derived from the ARB, and until this job existed nothing checked
+    # that the committed copy matched what the generator produces. Every job that
+    # compiles it regenerates it first - pub get inside packages/reev_l10n
+    # (flutter generate: true) and an explicit gen-l10n in the APK jobs - so a
+    # stale or hand-edited gen file was compiled by nobody and verified by
+    # nothing. Measured on 2026-12-06: at 7b9f2c85 regenerating produced 3 changed
+    # files, +443/-1087, so this job fails there; at the head that committed the
+    # generator's output it passes, and regenerating twice leaves the files
+    # byte-identical. The toolchain is pinned to the version the APK jobs use: a
+    # different SDK produces a different diff, which is a formatter change and not
+    # a string change, and the log has to make that distinguishable.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, flutter-version: "3.50.2", cache: true }
+      - name: regenerate lib/gen from the ARB, and require no diff
+        run: |
+          set -e
+          ( cd packages/reev_l10n && flutter pub get && flutter gen-l10n )
+          # Untracked counts too: a generator that adds a file is drift.
+          changed=$(git status --porcelain -- packages/reev_l10n/lib/gen)
+          if [ -n "$changed" ]; then
+            echo "L10N GEN DRIFT: the committed lib/gen is not what the generator produces."
+            echo "Files that differ:"
+            echo "$changed"
+            git --no-pager diff --stat -- packages/reev_l10n/lib/gen
+            echo "Regenerate with flutter 3.50.2 (packages/reev_l10n: flutter pub get && flutter gen-l10n) and commit the output."
+            exit 1
+          fi
+          echo "lib/gen matches the generator output."
   # Screens on a runner emulator. Revyl minutes are finite and per project, and
   # what goes wrong most often is visual: a screen that is missing, or a section
   # that never rendered. This boots a headless x86_64 emulator on the runner,

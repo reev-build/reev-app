@@ -723,6 +723,20 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
               a.weekly!,
               'account-usage-weekly',
             ),
+          // How old the numbers are. The read is a snapshot, and without this
+          // a percentage from an hour ago reads exactly like one from a minute
+          // ago. No time on the read means no line, rather than a guessed age.
+          if (a.fetchedAt != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                l.settingsModelProviderAccountUsageAge(
+                  _ageOf(a.fetchedAt!, DateTime.now()),
+                ),
+                key: const ValueKey('account-usage-age'),
+                style: t.sm.copyWith(color: c.foregroundSubtle),
+              ),
+            ),
         ],
         if (_c.onAccountSignOut != null) ...[
           const SizedBox(height: 12),
@@ -777,6 +791,18 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
         ),
       ),
     );
+  }
+
+  /// "2d 3h", "5h 10m", "12m" since the read; the unit travels inside the
+  /// token, and a read under a minute old still counts as "1m" so the line
+  /// never says "Updated 0m ago".
+  static String _ageOf(DateTime at, DateTime now) {
+    final d = now.difference(at);
+    if (d.isNegative) return '1m';
+    final days = d.inDays, hours = d.inHours % 24, mins = d.inMinutes % 60;
+    if (days > 0) return '${days}d ${hours}h';
+    if (d.inHours > 0) return '${d.inHours}h ${mins}m';
+    return '${d.inMinutes < 1 ? 1 : d.inMinutes}m';
   }
 
   /// "2d 3h", "5h 10m", "12m"; empty once the time has passed.

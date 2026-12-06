@@ -208,6 +208,81 @@ void main() {
     expect(realException(t), isNull);
   });
 
+  testWidgets('a read with a time shows how old it is', (t) async {
+    // The numbers are a snapshot: the card says when it was taken.
+    await pumpAccount(
+      t,
+      accountItem(
+        account: ProviderAccount(
+          signedIn: true,
+          email: 'a@b.c',
+          usageLoaded: true,
+          session: const ProviderUsageWindow(remainingPercent: 60),
+          fetchedAt: DateTime.now().subtract(const Duration(minutes: 5)),
+        ),
+      ),
+    );
+    expect(find.byKey(const ValueKey('account-usage-age')), findsOneWidget);
+    expect(find.text('Updated 5m ago'), findsOneWidget);
+    expect(realException(t), isNull);
+  });
+
+  testWidgets('the age line counts days and hours', (t) async {
+    await pumpAccount(
+      t,
+      accountItem(
+        account: ProviderAccount(
+          signedIn: true,
+          email: 'a@b.c',
+          usageLoaded: true,
+          session: const ProviderUsageWindow(remainingPercent: 60),
+          fetchedAt: DateTime.now()
+              .subtract(const Duration(days: 2, hours: 5, minutes: 7)),
+        ),
+      ),
+    );
+    expect(find.text('Updated 2d 5h ago'), findsOneWidget);
+    expect(realException(t), isNull);
+  });
+
+  testWidgets('a read with no time gets no age line, not a guessed one',
+      (t) async {
+    await pumpAccount(
+      t,
+      accountItem(
+        account: const ProviderAccount(
+          signedIn: true,
+          email: 'a@b.c',
+          usageLoaded: true,
+          session: ProviderUsageWindow(remainingPercent: 60),
+        ),
+      ),
+    );
+    expect(find.byKey(const ValueKey('account-usage-age')), findsNothing);
+    expect(find.textContaining('Updated'), findsNothing);
+    expect(realException(t), isNull);
+  });
+
+  testWidgets('the age line speaks Arabic with the unit inside the token',
+      (t) async {
+    await pumpAccount(
+      t,
+      accountItem(
+        account: ProviderAccount(
+          signedIn: true,
+          email: 'a@b.c',
+          usageLoaded: true,
+          session: const ProviderUsageWindow(remainingPercent: 60),
+          fetchedAt: DateTime.now().subtract(const Duration(minutes: 5)),
+        ),
+      ),
+      rtl: true,
+    );
+    expect(find.textContaining('آخر تحديث'), findsOneWidget);
+    expect(find.textContaining('5m'), findsOneWidget);
+    expect(realException(t), isNull);
+  });
+
   testWidgets('Sign out reaches the hook and shows its error', (t) async {
     final c = SettingsController.fixture();
     var calls = 0;

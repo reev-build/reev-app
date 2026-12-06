@@ -8015,7 +8015,7 @@
   "meta": {
    "shouldDefer": true,
    "name": "EvalWorkflowSnippet",
-   "description": "Compile and run a small dynamic-workflow TypeScript snippet synchronously, against the same compiler, sandbox and world-read execution path a real run uses. It is the test bench for workflow authoring: check a parser against real command output, see what a glob actually returns, or exercise a gate predicate on real repository state before putting it in a CreateWorkflow script. No agent()/report(); nothing persists; the result comes back in this call.\n\nLoad the `dynamic-workflows` skill with the Skill tool first: it carries the snippet facade and the rules. The call is refused until that skill has been loaded in this session. Pass `code` (inline) or `path` (a file holding the snippet), never both.",
+   "description": "Compile and run a small dynamic-workflow JavaScript snippet synchronously in the app's own sandbox. This build evaluates the snippet as plain JavaScript, not TypeScript: a type annotation such as `const n: number = 4` fails with a SyntaxError, so write JavaScript. It is the test bench for workflow authoring: check a parser against real command output, see what a glob actually returns, or exercise a gate predicate on real repository state before putting it in a CreateWorkflow script. No agent()/report(); nothing persists; the result comes back in this call.\n\nLoad the `dynamic-workflows` skill with the Skill tool first: it carries the snippet facade and the rules. The call is refused until that skill has been loaded in this session. Pass `code` (inline) or `path` (a file holding the snippet), never both.",
    "readOnly": false,
    "destructive": false,
    "concurrentSafe": true,

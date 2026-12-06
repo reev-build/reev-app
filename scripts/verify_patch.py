@@ -274,8 +274,9 @@ def already_applied_state(lines):
                     here = False
                 elif added:
                     have = read_lines(target)
-                    here = any(have[i:i + len(added)] == added
-                               for i in range(len(have) - len(added) + 1))
+                    post = post_image_lines(lines, line_no) or added
+                    here = any(have[i:i + len(post)] == post
+                               for i in range(len(have) - len(post) + 1))
                 elif removed:
                     # A deletion's post-image is the absence of what it removes. A
                     # patch that only deletes has no added lines to look for, and
@@ -623,6 +624,35 @@ def added_lines(lines, hunk_line_no):
         if line.startswith(("diff --git", "@@")):
             break
         if line.startswith("+"):
+            out.append(line[1:])
+    return out
+
+
+def post_image_lines(lines, hunk_line_no):
+    """The hunk's result, as lines: context kept, removals dropped, additions added.
+
+    Searching for the added lines alone is not enough: a one-line addition like
+    `"additionalProperties": false` appears in fifty other places in a big file, and
+    a check that matches any of them calls a patch applied when it has not been. The
+    context lines are what make the block unique, so they travel with it.
+    """
+    out = []
+    started = False
+    for n, line in enumerate(lines, 1):
+        if n == hunk_line_no:
+            started = True
+            continue
+        if not started:
+            continue
+        if line.startswith(("diff --git", "@@")):
+            break
+        if line.startswith("+++") or line.startswith("---"):
+            continue
+        if line.startswith("+"):
+            out.append(line[1:])
+        elif line.startswith("-"):
+            continue
+        elif line.startswith(" "):
             out.append(line[1:])
     return out
 

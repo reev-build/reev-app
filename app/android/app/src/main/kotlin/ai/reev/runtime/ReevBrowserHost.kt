@@ -200,6 +200,18 @@ class ReevBrowserHost(
                 setGeolocationEnabled(false)
                 safeBrowsingEnabled = true
                 domStorageEnabled = true
+                // Autoplay is allowed on purpose. Android's default is `true` (a page may not start
+                // media without a user gesture), and every page the agent drives has no user
+                // gesture to give it: a click is a trusted tap only when A1 lands, and even then
+                // the agent opens a video page and expects it to play. With the default on, the
+                // video the user asked to hear stays paused with no error, which reads as a broken
+                // browser rather than a policy. Turning it off is also what Chrome on Android does
+                // for a site the user has interacted with, so it is not a new tell.
+                //
+                // Guarded by `media_autoplay_is_allowed_in_the_hardened_settings` in
+                // reev-agent-tools/src/browser/tests.rs: the setting must stay in this block, so
+                // an edit that drops it fails the gate instead of silently muting video again.
+                mediaPlaybackRequiresUserGesture = false
             }
             // stealth: named override "ua" (registry: reev-agent-tools::browser::stealth; native
             // half: StealthOverrides). The system WebView UA announces itself with `; wv` and

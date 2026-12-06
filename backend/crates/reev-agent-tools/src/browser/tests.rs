@@ -780,4 +780,34 @@ mod tests {
             assert!(assign < at, "{marker} must come after the UA override, or the first request leaves with the WebView UA");
         }
     }
+
+    /// Media autoplay must be allowed, and it must be set on the one WebView the host builds.
+    ///
+    /// Ahmed asked for a browser that can play a video with sound. Android's default is
+    /// `mediaPlaybackRequiresUserGesture = true`, and a page the agent opened has no user gesture
+    /// to spend on it, so the video sits paused with no error - which reads as a broken browser.
+    /// The setting is a property of `WebSettings`, so the only honest static proof is that it is
+    /// assigned inside the same `settings.apply { }` block that builds the one WebView, and that
+    /// nothing re-enables it later. The device half of this test is the emulator run recorded in
+    /// docs/media-autoplay-device-test.md.
+    #[test]
+    fn media_autoplay_is_allowed_in_the_hardened_settings() {
+        let src = app_runtime_sources();
+        let settings = src.find("web.settings.apply {")
+            .expect("the host configures its WebView through one settings.apply block");
+        let block_end = src[settings..]
+            .find("CookieManager.getInstance().setAcceptThirdPartyCookies")
+            .map(|i| settings + i)
+            .expect("the settings block ends before the cookie policy is applied");
+        let block = &src[settings..block_end];
+        assert!(
+            block.contains("mediaPlaybackRequiresUserGesture = false"),
+            "autoplay must be allowed in the hardened settings block, or every video the agent opens \
+             stays paused with no error"
+        );
+        assert!(
+            !src.contains("mediaPlaybackRequiresUserGesture = true"),
+            "nothing may re-enable the gesture requirement; that silently mutes video again"
+        );
+    }
 }

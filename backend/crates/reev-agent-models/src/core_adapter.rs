@@ -63,6 +63,10 @@ pub fn to_wire_messages(msgs: &[Message]) -> Vec<Value> {
         for p in &m.parts {
             match p {
                 Part::Text { text } => if !text.is_empty() { blocks.push(json!({"type":"text","text":text})) },
+                // Signed thinking goes back exactly as it came: Anthropic rejects a thinking block carrying a
+                // signature it did not issue, and it rejects an unsigned one too - so an unsigned block stays dropped
+                // (there is nothing to replay), and a signed one is reproduced verbatim.
+                Part::Reasoning { text, signature: Some(sig) } if !text.is_empty() => blocks.push(json!({"type":"thinking","thinking":text,"signature":sig})),
                 Part::Reasoning { .. } => {}
                 // tool images: the matching tool_result becomes [image blocks..., text] (images first, like formatModelContent);
                 // media_parts::project_wire then keeps them native or textifies them per the model's capabilities
@@ -302,6 +306,7 @@ impl CoreModelClient {
             res = t::ModelProvider::stream_turn(&client, &treq, &token, &mut |ev| match ev {
                 t::StreamEvent::TextDelta(s) => { emitted = true; emit(c::ModelEvent::Text(s)) }
                 t::StreamEvent::ThinkingDelta(s) => { emitted = true; emit(c::ModelEvent::Reasoning(s)) }
+                t::StreamEvent::ThinkingSignature(sig) => emit(c::ModelEvent::ReasoningSignature(sig)),
                 // Preview only: the engine turns these into tool_input_start / tool_input_delta so the UI can show the
                 // arguments arriving. The assembled ToolCall below is still the truth that reaches history.
                 t::StreamEvent::ToolCallStart { id, name } => emit(c::ModelEvent::ToolInput { id, name: Some(name), fragment: String::new() }),

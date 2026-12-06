@@ -31,7 +31,9 @@ pub fn new_id(prefix: &str) -> String {
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Part {
     Text { text: String },
-    Reasoning { text: String },
+    /// `signature` is the provider's own signature for this block (Anthropic thinking), replayed verbatim in history.
+    /// Absent for providers that sign nothing; old persisted history deserialises with None.
+    Reasoning { text: String, #[serde(default, skip_serializing_if = "Option::is_none")] signature: Option<String> },
     ToolCall { id: String, name: String, input: Value },
     ToolResult { id: String, name: String, output: String, is_error: bool },
     /// Images a tool returned next to its text result (same message, after the `ToolResult` with the same id). Validated and

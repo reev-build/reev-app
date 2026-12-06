@@ -128,6 +128,9 @@ pub enum StopReason {
 pub enum StreamEvent {
     TextDelta(String),
     ThinkingDelta(String),
+    /// The provider's signature for the thinking block that just streamed (Anthropic `signature_delta`). Echoed back
+    /// verbatim in history: a signature we regenerate is not the one the provider gave us, and the next turn fails.
+    ThinkingSignature(String),
     ToolCallStart { id: String, name: String },
     ToolCallArgsDelta { id: String, json_fragment: String },
     ToolCallDone { id: String, name: String, input: Value },

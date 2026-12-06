@@ -333,7 +333,7 @@ fn core_adapter_streams_via_directory_and_maps_events() {
     let cm = CoreModelClient::new(Arc::new(dir), None, Arc::new(UreqTransport::new()));
     let history = vec![
         Message::user("اقرأ", None),
-        Message { id: "a".into(), role: Role::Assistant, parts: vec![Part::Reasoning { text: "x".into() }, Part::ToolCall { id: "t0".into(), name: "read".into(), input: json!({"path":"a"}) }], ts: 0, turn_id: None, kind: None, keep_from: None },
+        Message { id: "a".into(), role: Role::Assistant, parts: vec![Part::Reasoning { text: "x".into(), signature: None }, Part::ToolCall { id: "t0".into(), name: "read".into(), input: json!({"path":"a"}) }], ts: 0, turn_id: None, kind: None, keep_from: None },
         Message { id: "r1".into(), role: Role::Tool, parts: vec![Part::ToolResult { id: "t0".into(), name: "read".into(), output: "A".into(), is_error: false }], ts: 0, turn_id: None, kind: None, keep_from: None },
         Message { id: "r2".into(), role: Role::Tool, parts: vec![Part::ToolResult { id: "t0b".into(), name: "read".into(), output: "B".into(), is_error: true }], ts: 0, turn_id: None, kind: None, keep_from: None },
     ];
@@ -892,4 +892,50 @@ fn tool_input_preview_reaches_the_core_event_stream() {
     let streamed: String = inputs.iter().map(|(_, _, f)| f.as_str()).collect();
     assert_eq!(streamed, "{\"path\":\"ملف.txt\"}", "the raw argument fragments, in order");
     assert!(evs.iter().any(|e| matches!(e, ModelEvent::ToolCall(c) if c.name == "read" && c.input["path"] == "ملف.txt")));
+}
+
+// Defect 3, Anthropic half: the provider's thinking signature has to survive from the wire into stored history and
+// back out again verbatim. It used to stop at the decoder - the signature was accumulated in the block and then thrown
+// away with the rest of the reasoning, so every replay carried an unsigned (or no) thinking block.
+#[test]
+fn the_provider_signature_reaches_the_core_stream_and_is_replayed_verbatim() {
+    let (url, _seen) = serve(vec![ok(anthropic_stream())]);
+    let dir = ProviderDirectory::fixed(
+        vec![json!({"providerId":"p1","config":{"api":{"type":"anthropic-messages","baseUrl":url},"access":{"type":"api-key","apiKey":"sk"},"builtinModelIds":["GLM-5.3"]}})],
+        Some(json!({"providerId":"p1","modelId":"GLM-5.3"})),
+    );
+    let cm = CoreModelClient::new(Arc::new(dir), None, Arc::new(UreqTransport::new()));
+    let mr = ModelRequest { session_id: None, model: None, model_selection: None, thought_level: Some("high".into()), system: None,
+        messages: vec![Message::user("فكر", None)].into(),
+        tools: vec![ToolSpec { name: "read".into(), description: "d".into(), input_schema: json!({"type":"object"}) }] };
+    let mut evs = vec![];
+    cm.stream(&mr, &Arc::new(AtomicBool::new(false)), &mut |e| evs.push(e)).unwrap();
+    let sigs: Vec<String> = evs.iter().filter_map(|e| match e {
+        ModelEvent::ReasoningSignature(s) => Some(s.clone()),
+        _ => None,
+    }).collect();
+    assert_eq!(sigs, vec!["sig1".to_string()], "the provider's own signature, not a regenerated one");
+
+    let signed = Message { id: "a".into(), role: Role::Assistant,
+        parts: vec![Part::Reasoning { text: "أفكر".into(), signature: Some("sig1".into()) }, Part::Text { text: "مرحبا".into() }],
+        ts: 0, turn_id: None, kind: None, keep_from: None };
+    let wire = to_wire_messages(&[signed]);
+    assert_eq!(wire[0]["content"][0], json!({"type":"thinking","thinking":"أفكر","signature":"sig1"}), "{wire:?}");
+    assert_eq!(wire[0]["content"][1], json!({"type":"text","text":"مرحبا"}));
+    let unsigned = Message { id: "b".into(), role: Role::Assistant,
+        parts: vec![Part::Reasoning { text: "أفكر".into(), signature: None }, Part::Text { text: "مرحبا".into() }],
+        ts: 0, turn_id: None, kind: None, keep_from: None };
+    let wire2 = to_wire_messages(&[unsigned]);
+    assert_eq!(wire2[0]["content"].as_array().unwrap().len(), 1, "unsigned thinking stays out: {wire2:?}");
+    assert_eq!(wire2[0]["content"][0]["type"], "text");
+}
+
+// A signature with no thinking text must not invent a block either.
+#[test]
+fn a_signature_with_no_thinking_text_adds_nothing_to_history() {
+    let only_sig = Message { id: "c".into(), role: Role::Assistant,
+        parts: vec![Part::Reasoning { text: "".into(), signature: Some("sig".into()) }, Part::Text { text: "x".into() }],
+        ts: 0, turn_id: None, kind: None, keep_from: None };
+    let wire = to_wire_messages(&[only_sig]);
+    assert_eq!(wire[0]["content"].as_array().unwrap().len(), 1, "{wire:?}");
 }

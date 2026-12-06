@@ -1581,6 +1581,9 @@ impl Engine {
             };
             let step_msg_id = new_id("msg");
             let (mut text_buf, mut reason_buf, mut calls) = (String::new(), String::new(), Vec::<ToolCall>::new());
+            // The provider's own signature for the reasoning block (Anthropic thinking). Stored with the part and
+            // replayed verbatim: a signature we regenerate is not the one the provider gave us.
+            let mut reason_sig: Option<String> = None;
             let mut streaming = false;
             let rec_t0 = now_ms();
             let mut first_chunk_ms = 0u64; // time of the first streamed event: ttfb for the recorder
@@ -1600,6 +1603,10 @@ impl Engine {
                         ModelEvent::Text(t) => {
                             self.emit(s, "text.delta", json!({"turnId": turn_id, "text": t, "messageId": step_msg_id}));
                             text_buf.push_str(&t);
+                        }
+                        ModelEvent::ReasoningSignature(sig) => {
+                            // display never sees it: it is provenance for the wire, not conversation
+                            reason_sig = Some(sig);
                         }
                         ModelEvent::Reasoning(t) => {
                             self.emit(s, "reasoning.delta", json!({"turnId": turn_id, "text": t, "messageId": step_msg_id}));
@@ -1710,7 +1717,7 @@ impl Engine {
             // persist assistant message (even partial)
             let mut parts = vec![];
             if !reason_buf.is_empty() {
-                parts.push(Part::Reasoning { text: reason_buf });
+                parts.push(Part::Reasoning { text: reason_buf, signature: reason_sig });
             }
             if !text_buf.is_empty() {
                 parts.push(Part::Text { text: text_buf });
@@ -3963,7 +3970,7 @@ pub fn estimate_tokens(msgs: &[Message]) -> usize {
             m.parts
                 .iter()
                 .map(|p| match p {
-                    Part::Text { text } | Part::Reasoning { text } => text.chars().count(),
+                    Part::Text { text } | Part::Reasoning { text, .. } => text.chars().count(),
                     Part::ToolCall { input, name, .. } => input.to_string().chars().count() + name.len(),
                     Part::ToolResult { output, .. } => output.chars().count(),
                     Part::ToolMedia { images, .. } => images.len() * crate::media_project::IMAGE_TOKENS * 4,

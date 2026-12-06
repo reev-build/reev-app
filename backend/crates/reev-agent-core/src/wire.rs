@@ -252,7 +252,7 @@ pub fn messages_u(meta: &SessionMeta, msgs: &[Message], style: Style, usages: &s
                     match part {
                         // tool images stay out of the UI projection (base64 is model-facing only)
                         Part::ToolMedia { .. } => {}
-                        Part::Reasoning { text } => {
+                        Part::Reasoning { text, .. } => {
                             let t = json!({"type": "reasoning", "text": text, "time": {"start": m.ts, "end": m.ts}});
                             mk(t, &mut parts)
                         }

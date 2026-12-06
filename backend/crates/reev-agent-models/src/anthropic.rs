@@ -139,7 +139,9 @@ impl Decoder for AnthropicDecoder {
                         if let Block::Thinking { text, .. } = &mut self.a.blocks[k] { text.push_str(t); self.a.emitted = true; if !t.is_empty() { sink(StreamEvent::ThinkingDelta(t.into())); } }
                     }
                     "signature_delta" => {
-                        if let Block::Thinking { signature, .. } = &mut self.a.blocks[k] { signature.push_str(d["signature"].as_str().unwrap_or("")); }
+                        let sig = d["signature"].as_str().unwrap_or("");
+                        if let Block::Thinking { signature, .. } = &mut self.a.blocks[k] { signature.push_str(sig); }
+                        if !sig.is_empty() { sink(StreamEvent::ThinkingSignature(sig.into())); }
                     }
                     "input_json_delta" => self.a.tool_args(k, d["partial_json"].as_str().unwrap_or(""), sink),
                     _ => {}

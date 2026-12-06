@@ -23,6 +23,8 @@ pub struct ModelRequest {
 pub enum ModelEvent {
     Text(String),
     Reasoning(String),
+    /// The provider's signature for the thinking block that just streamed, to be stored with it and replayed exactly.
+    ReasoningSignature(String),
     /// A fully assembled tool call (providers assemble streamed argument fragments).
     ToolCall(ToolCall),
     /// Streaming tool-input preview. `name` is set on the opening event (empty `fragment`); later events carry raw

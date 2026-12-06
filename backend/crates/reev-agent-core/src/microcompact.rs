@@ -87,7 +87,7 @@ pub struct Plan {
 
 fn part_tokens(p: &Part) -> usize {
     match p {
-        Part::Text { text } | Part::Reasoning { text } => est_tokens(text),
+        Part::Text { text } | Part::Reasoning { text, .. } => est_tokens(text),
         Part::ToolCall { input, name, .. } => est_tokens(&canonical(input)) + est_tokens(name),
         Part::ToolResult { output, .. } => est_tokens(output),
         Part::ToolMedia { images, .. } => images.len() * crate::media_project::IMAGE_TOKENS,

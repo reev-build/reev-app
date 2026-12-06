@@ -62,7 +62,11 @@ void main() {
       expect(header().hasFlag(SemanticsFlag.isExpanded), isFalse);
       expect(find.text('Grep auth'), findsNothing);
       await t.tap(find.byKey(const Key('worked-for')));
-      await t.pump(const Duration(milliseconds: 300));
+      // The revealed body fades in over 300ms, and a RenderOpacity at 0 keeps
+      // its subtree out of the semantics tree. A single 300ms pump can still
+      // land on the frame where the body is at opacity 0, where the traversal
+      // correctly reports nothing, so settle the reveal before reading it.
+      await t.pumpAndSettle();
       expect(header().hasFlag(SemanticsFlag.isExpanded), isTrue);
       final order = t.semantics.simulatedAccessibilityTraversal().toList();
       final ih = order.indexOf(header());

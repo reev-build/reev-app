@@ -80,6 +80,14 @@ jobs:
           exit $rc
       # No --target-platform: gradle pins the APK to exactly the supported ABIs
       # (arm64-v8a + x86_64); foreign dartjni ABIs are packaging-excluded.
+      - name: cache the Debian rootfs
+        uses: actions/cache@v4
+        with:
+          path: backend/assets/rootfs/debian-rootfs.tar.xz
+          key: rootfs-trixie-arm64-20261205_0524
+          # 90 MB, immutable per tag: the tag IS the key, so no restore-keys and no
+          # stale-archive risk. fetch-rootfs.sh still verifies size and digest, so a
+          # cache that lies fails the build instead of shipping.
       - name: fetch the Debian rootfs the APK carries
         # assembleDebug validates :app:syncDebianRootfs's input at configuration
         # time and fails when backend/assets/rootfs/debian-rootfs.tar.xz is

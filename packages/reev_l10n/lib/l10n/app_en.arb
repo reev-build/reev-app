@@ -15634,10 +15634,6 @@
   "@settingsModelProviderConnectionModeNoAvailablePlan": {
     "description": "Source key: settings.modelProvider.connectionMode.noAvailablePlan"
   },
-  "settingsModelProviderAccountProviderConfigMissing": "The account provider configuration is unavailable. Refresh and try again.",
-  "@settingsModelProviderAccountProviderConfigMissing": {
-    "description": "Source key: settings.modelProvider.accountProviderConfigMissing"
-  },
   "settingsModelProviderStartPlanLogin": "Log in",
   "@settingsModelProviderStartPlanLogin": {
     "description": "Source key: settings.modelProvider.startPlan.login"
@@ -34957,7 +34953,6 @@
     }
   },
   "settingsModelProviderAccountUsageNotLoaded": "Usage not loaded yet",
-  "settingsModelProviderAccountUsageLimitReached": "Usage limit reached",
   "settingsModelProviderAccountUsageSession": "Session: {percent}% left",
   "@settingsModelProviderAccountUsageSession": {
     "placeholders": {

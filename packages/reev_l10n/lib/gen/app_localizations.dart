@@ -20646,12 +20646,6 @@ abstract class ReevL10n {
   /// **'No available plan'**
   String get settingsModelProviderConnectionModeNoAvailablePlan;
 
-  /// Source key: settings.modelProvider.accountProviderConfigMissing
-  ///
-  /// In en, this message translates to:
-  /// **'The account provider configuration is unavailable. Refresh and try again.'**
-  String get settingsModelProviderAccountProviderConfigMissing;
-
   /// Source key: settings.modelProvider.startPlan.login
   ///
   /// In en, this message translates to:
@@ -45454,12 +45448,6 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Usage not loaded yet'**
   String get settingsModelProviderAccountUsageNotLoaded;
-
-  /// No description provided for @settingsModelProviderAccountUsageLimitReached.
-  ///
-  /// In en, this message translates to:
-  /// **'Usage limit reached'**
-  String get settingsModelProviderAccountUsageLimitReached;
 
   /// No description provided for @settingsModelProviderAccountUsageSession.
   ///

@@ -11942,10 +11942,6 @@ class ReevL10nEn extends ReevL10n {
       'No available plan';
 
   @override
-  String get settingsModelProviderAccountProviderConfigMissing =>
-      'The account provider configuration is unavailable. Refresh and try again.';
-
-  @override
   String get settingsModelProviderStartPlanLogin => 'Log in';
 
   @override
@@ -27714,10 +27710,6 @@ class ReevL10nEn extends ReevL10n {
   @override
   String get settingsModelProviderAccountUsageNotLoaded =>
       'Usage not loaded yet';
-
-  @override
-  String get settingsModelProviderAccountUsageLimitReached =>
-      'Usage limit reached';
 
   @override
   String settingsModelProviderAccountUsageSession(String percent) {

@@ -11924,10 +11924,6 @@ class ReevL10nAr extends ReevL10n {
       'لا توجد خطة متاحة';
 
   @override
-  String get settingsModelProviderAccountProviderConfigMissing =>
-      'إعداد مزوّد الحساب غير متاح. حدّث وأعد المحاولة.';
-
-  @override
   String get settingsModelProviderStartPlanLogin => 'تسجيل الدخول';
 
   @override
@@ -28313,10 +28309,6 @@ class ReevL10nAr extends ReevL10n {
   @override
   String get settingsModelProviderAccountUsageNotLoaded =>
       'لم يُحمَّل الاستخدام بعد';
-
-  @override
-  String get settingsModelProviderAccountUsageLimitReached =>
-      'تم بلوغ حد الاستخدام';
 
   @override
   String settingsModelProviderAccountUsageSession(String percent) {

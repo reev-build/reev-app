@@ -118,9 +118,12 @@ void main() {
             },
             output: '<models count="7">\np/m\np/n\n</models>'),
         ctx);
-    // The envelope says seven and the display lists two: the chip follows the
+    // The envelope says seven and the display lists two: the count follows the
     // list the card drew, so it cannot disagree with the rows under it.
-    expect(s.kindDetail, '2');
+    // Deliberate departure (2026-12-06): the count moved from the detail chip
+    // to the summary line, where list-models.tsx draws it as primaryText.
+    expect(s.kindDetail, isNull);
+    expect(s.primaryText, '2 models');
   });
 
   test('models with no display has no count, and does not scrape the envelope',
@@ -129,6 +132,7 @@ void main() {
         row('ListModels', 'success', output: '<models count="7">\np/m\n</models>'),
         ctx);
     expect(s.kindDetail, isNull);
+    expect(s.primaryText, '', reason: 'no display, no count to claim');
   });
 
   test('saved workflows counts the display list', () {

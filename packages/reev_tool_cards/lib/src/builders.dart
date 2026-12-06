@@ -1714,15 +1714,108 @@ ToolCardSpec buildProviders(ToolCallRow r, ToolContext c) {
 // chatToolCallWorkflowModelsListing / ModelsListed, app_en.arb:24759, :24763;
 // app_ar.arb:1991, :1992. A failed call still says the listed word, as the reference does:
 // the red badge carries the failure, and the reference has no third word for it.
-ToolCardSpec buildModelCatalog(ToolCallRow r, ToolContext c) => _base(
-      r,
-      c,
-      kind: c.l10n.t(_inFlight(r.status) ? 'modelsListing' : 'modelsListed'),
-      icon: Icons.dns_outlined,
-      detail: _displayCount(r, 'models'),
-      body: BodyKind.code,
-      bodyText: _modelsLines(r.outputText ?? ''),
-    );
+ToolCardSpec buildModelCatalog(ToolCallRow r, ToolContext c) {
+  final g = c.l10n.generated;
+  final failed = r.status == ToolRowStatus.error;
+  final raw =
+      r.display is OtherDisplay ? (r.display as OtherDisplay).raw : null;
+  final models = <Map>[];
+  final listed = raw != null && raw['models'] is List;
+  if (listed) {
+    for (final m in raw['models'] as List) {
+      if (m is Map) models.add(m);
+    }
+  }
+  final current = _text(raw?['current']);
+  final sections = <List<String>>[];
+  if (models.isNotEmpty) {
+    // Grouped by provider in the order the host registered them, which is the
+    // order the reference keeps: the card does not re-sort a catalog.
+    final order = <String>[];
+    final byProvider = <String, List<Map>>{};
+    for (final m in models) {
+      final pid = _text(m['providerId']) ?? '';
+      if (!byProvider.containsKey(pid)) {
+        byProvider[pid] = <Map>[];
+        order.add(pid);
+      }
+      byProvider[pid]!.add(m);
+    }
+    for (final pid in order) {
+      final group = byProvider[pid]!;
+      String? label;
+      for (final m in group) {
+        final l = _text(m['providerLabel']);
+        if (l != null && l.isNotEmpty) {
+          label = l;
+          break;
+        }
+      }
+      final lines = <String>[];
+      for (final m in group) {
+        final id = _text(m['modelId']) ?? _text(m['id']) ?? '';
+        final parts = <String>[id];
+        if (current != null && _text(m['id']) == current) {
+          parts.add(g.chatToolCallWorkflowModelsCurrent);
+        }
+        final disabled = _text(m['disabledReason']);
+        if (disabled != null && disabled.isNotEmpty) parts.add(disabled);
+        final window = m['contextWindow'];
+        if (window is num) parts.add(_contextWindow(window.toInt()));
+        lines.add(parts.join(' \u00b7 '));
+      }
+      sections.add([
+        label ?? g.chatToolCallWorkflowModelsProvider,
+        lines.join('\n'),
+        'code',
+      ]);
+    }
+    if (raw?['truncated'] == true) {
+      sections.add(['', g.chatToolCallWorkflowModelsTruncated, 'subtle']);
+    }
+  } else if (raw == null && !failed) {
+    // No display: the tool's own lines stand, envelope removed. This is the
+    // path a reloaded row takes, and the one every older session is on.
+    final out = _modelsLines(r.outputText ?? '');
+    if (out.isNotEmpty) sections.add(['', out, 'code']);
+  }
+  return ToolCardSpec(
+    icon: Icons.dns_outlined,
+    kindLabel: c.l10n.t(_inFlight(r.status) ? 'modelsListing' : 'modelsListed'),
+    // The count is the primary, as the reference draws it; a host with no
+    // models says so there rather than opening an empty card. On a failed call
+    // neither word goes on the row: a count of nothing and "no models are
+    // configured" are both false things to say about a catalog it could not
+    // read. The failure badge and the error tooltip carry what happened.
+    primaryText: failed && models.isEmpty
+        ? ''
+        : (listed
+            ? (models.isEmpty
+                ? g.chatToolCallWorkflowModelsEmpty
+                : g.chatToolCallWorkflowModelsCount(models.length))
+            : ''),
+    errorText: failed ? (r.errorMessage ?? _text(r.outputText)) : null,
+    showFailureStatus: failed,
+    status: cardStatusOf(r.status),
+    statusLabel: '',
+    copyErrorLabel: g.chatToolCallCopyError,
+    copyErrorCopiedLabel: g.chatToolCallCopyErrorCopied,
+    bodyKind: BodyKind.sections,
+    bodyData: sections,
+    canToggle: sections.isNotEmpty,
+    isRunning: r.status == ToolRowStatus.running,
+  );
+}
+
+/// A context window as the reference reads it: exact below a thousand, whole K
+/// below a million, and M with one decimal only when it is not whole. The
+/// column is for comparing sizes at a glance, not for counting tokens.
+String _contextWindow(int n) {
+  if (n < 1000) return '$n';
+  if (n < 1000000) return '${(n / 1000).round()}K';
+  final m = n / 1000000;
+  return m == m.roundToDouble() ? '${m.round()}M' : '${m.toStringAsFixed(1)}M';
+}
 
 /// The number of entries the display lists under [key], or null when the row has no display.
 ///

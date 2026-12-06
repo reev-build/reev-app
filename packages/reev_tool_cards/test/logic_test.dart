@@ -261,22 +261,28 @@ void main() {
         () {
       final s = reg.build(rows['list_models']!, ctx);
       expect(s.kindDetail, isNull);
-      expect(s.bodyKind, BodyKind.code);
-      expect(s.bodyText, isNot(contains('<models')));
-      expect(s.bodyText, isNot(contains('</models>')));
-      expect(s.bodyText, startsWith('openai/gpt-5'));
+      // Deliberate departure (2026-12-06): the body is a section so a row with
+      // a display can group by provider. Without a display it is still the
+      // tool's own lines, envelope removed.
+      expect(s.bodyKind, BodyKind.sections);
+      final body = s.bodyData.cast<List<String>>().single[1];
+      expect(body, isNot(contains('<models')));
+      expect(body, isNot(contains('</models>')));
+      expect(body, startsWith('openai/gpt-5'));
     });
     test('the marks inside the lines are untouched', () {
       final s = reg.build(rows['list_models']!, ctx);
-      expect(s.bodyText, contains('[current]'));
-      expect(s.bodyText, contains('[disabled: no api key]'));
-      expect(s.bodyText, contains('levels: low,high (default low)'));
+      final body = s.bodyData.cast<List<String>>().single[1];
+      expect(body, contains('[current]'));
+      expect(body, contains('[disabled: no api key]'));
+      expect(body, contains('levels: low,high (default low)'));
     });
     test('the empty host keeps its sentence', () {
       final s = reg.build(rows['list_models_empty']!, ctx);
       expect(s.kindDetail, isNull);
-      expect(s.bodyText, startsWith('No models are configured on this host.'));
-      expect(s.bodyText, isNot(contains('<models')));
+      final body = s.bodyData.cast<List<String>>().single[1];
+      expect(body, startsWith('No models are configured on this host.'));
+      expect(body, isNot(contains('<models')));
     });
     test('no envelope, no chip, body untouched', () {
       final r = ToolCallRow.fromJson({
@@ -288,7 +294,8 @@ void main() {
       });
       final s = reg.build(r, ctx);
       expect(s.kindDetail, isNull);
-      expect(s.bodyText, 'ListModels returned an invalid result.');
+      expect(s.bodyData.cast<List<String>>().single[1],
+          'ListModels returned an invalid result.');
     });
   });
 

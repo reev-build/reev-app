@@ -93,7 +93,11 @@ class PendingInteraction {
                   for (final o in (q['options'] as List? ?? const []))
                     if (o is Map)
                       (
-                        value: (o['value'] as String?) ?? '',
+                        // A payload that carries only a label - the shape the AskUserQuestion
+                        // adapter produces - used to give every option the same empty value, so a tap
+                        // recorded '' and the answer came back as an empty string that looked like a
+                        // choice. The label is what the user saw, so it is the value that goes back.
+                        value: (o['value'] as String?) ?? (o['label'] as String?) ?? '',
                         label: (o['label'] as String?) ?? '',
                         description: o['description'] as String?
                       )

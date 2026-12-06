@@ -1327,6 +1327,14 @@ ToolCardSpec buildWorkflow(ToolCallRow r, ToolContext c) {
   // chatToolCallWorkflowListListing / ListListed, app_en.arb:24747, :24751;
   // app_ar.arb:1988, :1989. This patch changes header words only. The body
   // remains the tool's own output, including its empty-state sentence.
+  // SaveWorkflow (save-workflow.tsx: SaveWorkflowToolCallBlock). The row is the record of a
+  // decision already made - the name, the overwrite mark, and behind the toggle what was
+  // written where. This gate carries no display payload: the normalized input is the whole
+  // content, and path / overwrite / scope are facts the parser computed rather than claims the
+  // model made, which is why they are read from the input and not from any prose.
+  if (tn == 'saveworkflow') {
+    return buildSaveWorkflow(r, c);
+  }
   if (tn == 'listsavedworkflows') {
     return _base(
       r,
@@ -1815,6 +1823,78 @@ String _contextWindow(int n) {
   if (n < 1000000) return '${(n / 1000).round()}K';
   final m = n / 1000000;
   return m == m.roundToDouble() ? '${m.round()}M' : '${m.toStringAsFixed(1)}M';
+}
+
+/// SaveWorkflow (save-workflow.tsx: SaveWorkflowToolCallBlock). Deliberately short: the name on
+/// the summary line, the overwrite mark beside it, and the rest behind the toggle. The full
+/// content - landing path, scope, argument table, script - belongs to the confirmation window,
+/// where the decision is actually made; this card is the line recorded after it.
+///
+/// The name is the input's `name`, and the fallback word is the catalog's own, so an unnamed row
+/// still says something true. `overwrite` is read as `== true`: a missing field cannot assert
+/// that a file is already there, which is the reference's own reason for the same test.
+///
+/// Two things the reference draws that this side has no word for, and so does not draw: the
+/// short "Global" badge beside the overwrite badge (our catalog's global scope string is the
+/// full sentence, which is a scope row value, not a badge label), and the per-row mono/warning
+/// treatment of the badges themselves. The scope still reaches the reader, on the Scope row.
+ToolCardSpec buildSaveWorkflow(ToolCallRow r, ToolContext c) {
+  final g = c.l10n.generated;
+  final i = effectiveInput(r);
+  final failed = r.status == ToolRowStatus.error;
+  final name = _text(i['name']) ?? '';
+  final description = _text(i['description']);
+  final whenToUse = _text(i['whenToUse']);
+  final path = _text(i['path']);
+  final scope = _text(i['scope']) ?? '';
+  final shadowing = _text(i['shadowing']) ?? '';
+  final sections = <List<String>>[];
+  if (description != null && description.isNotEmpty) {
+    sections.add(['', description, 'prose']);
+  }
+  // The scope row sits above the path, as the reference orders it.
+  if (scope == 'global') {
+    sections.add([
+      g.chatToolCallWorkflowSaveScopeLabel,
+      g.chatToolCallWorkflowSaveScopeGlobal,
+      'subtle',
+    ]);
+  } else if (scope == 'project') {
+    sections.add([
+      g.chatToolCallWorkflowSaveScopeLabel,
+      g.chatToolCallWorkflowSaveScopeProject,
+      'subtle',
+    ]);
+  }
+  if (shadowing == 'hides_global') {
+    sections.add(['', g.chatToolCallWorkflowSaveScopeHidesGlobal, 'subtle']);
+  } else if (shadowing == 'hidden_by_project') {
+    sections.add(['', g.chatToolCallWorkflowSaveScopeHiddenByProject, 'subtle']);
+  }
+  if (path != null && path.isNotEmpty) {
+    sections.add([g.chatPermissionWorkflowSavePath, path, 'code']);
+  }
+  if (whenToUse != null && whenToUse.isNotEmpty) {
+    sections.add([g.chatPermissionWorkflowSaveWhenToUse, whenToUse, 'prose']);
+  }
+  return ToolCardSpec(
+    icon: Icons.save_outlined,
+    kindLabel: _inFlight(r.status)
+        ? g.chatToolCallWorkflowSaveSaving
+        : g.chatToolCallWorkflowSaveSaved,
+    kindDetail: i['overwrite'] == true ? g.chatToolCallWorkflowSaveOverwrite : null,
+    primaryText: name.isNotEmpty ? name : g.chatToolCallWorkflowFallbackName,
+    status: cardStatusOf(r.status),
+    statusLabel: '',
+    copyErrorLabel: g.chatToolCallCopyError,
+    copyErrorCopiedLabel: g.chatToolCallCopyErrorCopied,
+    errorText: failed ? (r.errorMessage ?? _text(r.outputText)) : null,
+    showFailureStatus: failed,
+    bodyKind: BodyKind.sections,
+    bodyData: sections,
+    canToggle: sections.isNotEmpty,
+    isRunning: r.status == ToolRowStatus.running,
+  );
 }
 
 /// The number of entries the display lists under [key], or null when the row has no display.

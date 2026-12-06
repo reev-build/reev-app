@@ -143,14 +143,17 @@ void main() {
   testWidgets('a card title comes from the catalog, not a literal', (t) async {
     final running =
         r('w1', 'SaveWorkflow', 'running', {'name': 'nightly'});
+    // Deliberate departure (2026-12-06): SaveWorkflow has its own card now and
+    // takes the reference's kind words - save.saving / save.saved - instead of
+    // the shared row's "Validating workflow" (save-workflow.tsx: kindLabel).
     expect(reg.build(running, const ToolContext(workspacePath: '/ws')).kindLabel,
-        'Validating workflow');
+        'Saving workflow');
     expect(
         reg
             .build(running,
                 const ToolContext(workspacePath: '/ws', l10n: ToolStrings('ar')))
             .kindLabel,
-        'جارٍ التحقق من سير العمل');
+        'جارٍ حفظ مسار العمل');
   });
 
   // The details row names its closed chevron once and lets Icon mirror it. A

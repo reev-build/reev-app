@@ -133,14 +133,16 @@ Row bashRow({
   String command = 'pnpm dev',
   int rowId = 3,
   String turnId = 't1',
+  String? error,
 }) =>
     {
       'rowId': rowId,
       'kind': 'toolCall',
       'toolCallId': toolCallId,
       'toolName': 'Bash',
-      'status': status,
+      'status': error != null ? 'error' : status,
       'input': {'command': command},
+      if (error != null) 'error': {'code': 'tool.failed', 'message': error},
       if (workId != null) 'workId': workId,
       'turnId': turnId,
     };

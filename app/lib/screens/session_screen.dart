@@ -745,7 +745,29 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         return s?.sessionId == widget.sessionId ? s!.rowId : null;
       }(),
       toolRenderer: (ctx, v) {
-        final call = tc.ToolCallRow.fromJson(Map<String, Object?>.from(raw));
+        // A permission prompt that timed out comes back as a tool error whose
+        // message is the engine's own sentence, "Permission denied: no answer"
+        // (engine.rs:1917 builds it from the deny reason, and the timeout's
+        // reason is "no answer" at engine.rs:3041). That is a machine's word
+        // for a fact about the user's absence, it is English in every locale,
+        // and nothing else in the UI says the prompt expired - so the card is
+        // where it has to be said, in the user's language.
+        //
+        // Narrow on purpose: only the timeout reason is translated. A real
+        // refusal ("Permission denied: denied by user") is the user's own
+        // decision and is left exactly as the engine wrote it.
+        final rawError = raw['error'];
+        final errorMessage = rawError is Map ? '${rawError['message'] ?? ''}' : '';
+        final timedOut = errorMessage.trim() == 'Permission denied: no answer';
+        final call = tc.ToolCallRow.fromJson(<String, Object?>{
+          ...Map<String, Object?>.from(raw),
+          if (timedOut)
+            'error': <String, Object?>{
+              if (rawError is Map && rawError['code'] != null)
+                'code': rawError['code'],
+              'message': ctx.r.chatElicitationNoAnswerProvided,
+            },
+        });
         final tctx = tc.ToolContext(
           workspacePath:
               ref.read(activeComposerBaseProvider)?.workspace.path ?? '',
@@ -801,9 +823,11 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         // shell row without one has nothing to look up, and a control that
         // opens a pane which can only say "no output" is a dead control.
         final workId = '${raw['workId'] ?? ''}';
-        if (!widget.readOnly &&
+        final showOutputAction = !widget.readOnly &&
             workId.isNotEmpty &&
-            tc.familyOf(call.toolName) == tc.ToolFamily.shell) {
+            tc.familyOf(call.toolName) == tc.ToolFamily.shell;
+        final extras = <Widget>[];
+        if (showOutputAction) {
           // The label names the command, because "View output for" with
           // nothing after it is what an empty summary field produces. The
           // card's summary text is empty for a shell row; the command is in
@@ -812,47 +836,65 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           final label = cmd is String && cmd.trim().isNotEmpty
               ? cmd.trim()
               : call.toolName;
-          return Column(
+          extras.add(Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              // Keyed on the tool call, which is what the action is about; the
+              // row id is a grouping detail the caller of this action has no
+              // way to know.
+              key: ValueKey('bash-output.${call.toolCallId}'),
+              icon: const Icon(Icons.terminal, size: 16),
+              label: Text(ctx.r.bashOutputOpen(label)),
+              onPressed: () {
+                ref.read(paneTabsProvider.notifier).open(
+                      PaneTab(
+                        'bash.$workId',
+                        PaneTabKind.bashOutput,
+                        label,
+                        sessionId: widget.sessionId,
+                        // The tool call id, not the row id: the plan tab
+                        // passes the row id and its pane accepts either, which
+                        // is the ambiguity to clean up later rather than to
+                        // copy.
+                        toolCallId: call.toolCallId,
+                        workId: workId,
+                      ),
+                    );
+                ref.read(chromeProvider.notifier).openSidePane();
+              },
+            ),
+          ));
+        }
+        if (timedOut) {
+          // The collapsed card says only "Failed", and the prompt that
+          // expired is gone from the dock by the time the denial lands. So the
+          // reason has to be visible without expanding, in the user's language,
+          // and worded as an absence rather than as a fault in the tool.
+          extras.add(Padding(
+            key: const ValueKey('permission-timeout-note'),
+            padding: const EdgeInsetsDirectional.only(start: 4, top: 2),
+            child: Text(
+              ctx.r.chatElicitationNoAnswerProvided,
+              style: ctx.typography.sm
+                  .copyWith(color: ctx.colors.foregroundSubtle),
+            ),
+          ));
+        }
+        if (extras.isEmpty) {
+          return tc.ToolCard(
             key: ValueKey('tool.${row.id}'),
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              tc.ToolCard(id: row.id, spec: spec, store: _toolOpen),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton.icon(
-                  // Keyed on the tool call, which is what the action is
-                  // about; the row id is a grouping detail the caller of this
-                  // action has no way to know.
-                  key: ValueKey('bash-output.${call.toolCallId}'),
-                  icon: const Icon(Icons.terminal, size: 16),
-                  label: Text(ctx.r.bashOutputOpen(label)),
-                  onPressed: () {
-                    ref.read(paneTabsProvider.notifier).open(
-                          PaneTab(
-                            'bash.$workId',
-                            PaneTabKind.bashOutput,
-                            label,
-                            sessionId: widget.sessionId,
-                            // The tool call id, not the row id: the plan tab
-                            // passes the row id and its pane accepts either,
-                            // which is the ambiguity to clean up later rather
-                            // than to copy.
-                            toolCallId: call.toolCallId,
-                            workId: workId,
-                          ),
-                        );
-                    ref.read(chromeProvider.notifier).openSidePane();
-                  },
-                ),
-              ),
-            ],
+            id: row.id,
+            spec: spec,
+            store: _toolOpen,
           );
         }
-        return tc.ToolCard(
+        return Column(
           key: ValueKey('tool.${row.id}'),
-          id: row.id,
-          spec: spec,
-          store: _toolOpen,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            tc.ToolCard(id: row.id, spec: spec, store: _toolOpen),
+            ...extras,
+          ],
         );
       },
       assistantTextBuilder: (ctx, md, streaming) =>

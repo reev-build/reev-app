@@ -967,6 +967,27 @@ mod tests {
         assert!(!ok.is_error, "{}", ok.content);
     }
 
+    /// The tools layer has no approver: `AgentTools::session` installs `DenyAsker` on every
+    /// session because the engine already obtained the approval. So when an always-ask tool runs
+    /// without the engine's receipt, nobody was asked - and the refusal used to say "denied by
+    /// user", which told the model (and through it the user) that he had denied something he was
+    /// never shown. A denial by absence and a denial by a person are two different facts.
+    #[test]
+    fn an_unapproved_always_ask_call_does_not_blame_the_user() {
+        let rt = AgentTools::builtin(ToolsConfig::default())
+            .with_automation(Arc::new(crate::ports::fakes::FakeAutomation::default()));
+        let ctx = tctx("s-off", "/tmp");
+        let cancel = Cancel::new(AtomicBool::new(false));
+        let out = rt.execute(&call("CronCreate", json!({"title": "t", "prompt": "p", "cron": "0 9 * * *"})), &ctx, &cancel);
+        assert!(out.is_error, "{}", out.content);
+        assert!(
+            !out.content.contains("denied by user"),
+            "this layer has no approver to ask, so no user answered this call: {}",
+            out.content
+        );
+        assert!(out.content.contains("no approver"), "the refusal says what actually happened: {}", out.content);
+    }
+
     #[test]
     fn approval_preview_maps_resolved_gate() {
         // No hook → None (engine prompts as before); unknown tool → None.

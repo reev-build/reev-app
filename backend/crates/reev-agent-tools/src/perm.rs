@@ -20,13 +20,23 @@ pub enum Answer {
 
 pub trait Asker: Send + Sync {
     fn ask(&self, tool: &str, summary: &str) -> Answer;
+    /// Whether this asker is a person who can actually be asked. `DenyAsker` is a placeholder for a
+    /// layer where nobody is wired to answer (the tools layer, because the engine has already
+    /// obtained the approval), so its `Deny` is an absence, not a decision. The caller must not
+    /// report an absence as the user's own refusal: two facts, two sentences.
+    fn can_ask(&self) -> bool {
+        true
+    }
 }
 
-/// Default asker: nobody to ask, so deny.
+/// Default asker: nobody to ask, so deny - and it says so, see `can_ask`.
 pub struct DenyAsker;
 impl Asker for DenyAsker {
     fn ask(&self, _: &str, _: &str) -> Answer {
         Answer::Deny
+    }
+    fn can_ask(&self) -> bool {
+        false
     }
 }
 

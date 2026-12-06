@@ -905,7 +905,15 @@ impl Registry {
                         crate::lock_recover(&ctx.session_allow).insert(key);
                         dec = Decision::Allow;
                     }
-                    perm::Answer::Deny => dec = Decision::Deny("denied by user".into()),
+                    // An answer only names the user when a person was there to give it. The tools
+                    // layer's own asker is `DenyAsker` (nobody to ask: the engine already obtained
+                    // the approval), so its deny is an absence and used to be reported as the
+                    // user's own refusal - telling the model, and through it the user, that he had
+                    // denied a call he was never shown.
+                    perm::Answer::Deny if ctx.asker.can_ask() => dec = Decision::Deny("denied by user".into()),
+                    perm::Answer::Deny => dec = Decision::Deny(
+                        "not approved: no approver is wired at this layer, so an always-ask tool runs only with the engine's approval for this call, and retrying will not change that.".into(),
+                    ),
                 }
             }
         }
@@ -973,7 +981,9 @@ pub(crate) fn hash64(s: &str) -> u64 {
 
 /// Test/embedding helper: a context that allows everything inside `root`.
 pub fn ctx_for_tests(root: &Path) -> ToolCtx {
-    ToolCtx::new(root, Permissions::yolo(vec![root.to_path_buf()]), Arc::new(perm::DenyAsker))
+    // A test context stands in for a person who answered: tests that assert "denied by user" mean a
+    // real denial, not the absence of an approver (`DenyAsker` is that absence, and says so).
+    ToolCtx::new(root, Permissions::yolo(vec![root.to_path_buf()]), Arc::new(perm::FixedAsker(perm::Answer::Deny)))
 }
 
 #[cfg(test)]

@@ -88,25 +88,12 @@ impl LiveMcpPins {
                 crate::mcp_status::note_connected(&r, self.mgr.tools_for(&r.name).len())
             } else {
                 let status = if r.enabled { "disconnected" } else { "disabled" };
-                json!({"status": status, "transport": transport_label(&r.config), "toolCount": 0})
+                json!({"status": status, "transport": crate::mcp_status::transport_of(&r), "toolCount": 0})
             };
             s["server"] = json!(r.name);
             out.insert(r.name.clone(), s);
         }
         Value::Object(out)
-    }
-}
-
-/// The transport label the status shape uses. Mirrors `mcp_status`'s rule (a `command` is stdio, an explicit
-/// `type: sse` is sse, anything else is http); that function is private to its module, so this is the one
-/// duplicated line in the cut and the follow-up is to expose it there.
-fn transport_label(config: &Value) -> &'static str {
-    if config.get("command").and_then(Value::as_str).is_some() {
-        "stdio"
-    } else if config.get("type").and_then(Value::as_str).map(|t| t.eq_ignore_ascii_case("sse")).unwrap_or(false) {
-        "sse"
-    } else {
-        "http"
     }
 }
 

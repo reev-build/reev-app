@@ -117,7 +117,7 @@ fn fingerprint(r: &Record) -> u64 {
     h.finish()
 }
 
-fn transport_of(r: &Record) -> &'static str {
+pub(crate) fn transport_of(r: &Record) -> &'static str {
     if r.config.get("command").and_then(Value::as_str).is_some() {
         "stdio"
     } else if r.config.get("type").and_then(Value::as_str).map(|t| t.eq_ignore_ascii_case("sse")).unwrap_or(false) {

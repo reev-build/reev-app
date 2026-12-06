@@ -48,6 +48,14 @@ DECLARED_COUNT = re.compile(r"^Declared-Files\s*\((\d+)\)\s*:", re.IGNORECASE)
 # The sha, then anything: a lane that writes "Base-Commit: abc1234 (cut at the tip)"
 # has declared its base, and an anchored match called that a missing declaration.
 BASE = re.compile(r"^Base-Commit:\s*([0-9a-f]{7,40})\b", re.IGNORECASE)
+# A create-only patch has no pre-image to place, so both path roots fit and the
+# context cannot choose. Rather than make the lane add an unrelated line to the
+# tree to disambiguate, the patch may say which root it was cut against.
+PATCH_ROOT = re.compile(r"^Patch-Root:\s*(\S+)", re.IGNORECASE)
+ROOT_ALIASES = {
+    "repo": "repo root", "root": "repo root", "repo-root": "repo root", "": "repo root",
+    "backend": "backend/", "backend/": "backend/",
+}
 ROOTS = [("repo root", []), ("backend/", ["-p1", "--directory=backend"])]
 
 
@@ -161,6 +169,24 @@ def base_commit(path, lines):
                     continue
                 m = BASE.match(v)
                 return m.group(1) if m else v
+    return None
+
+
+def declared_root(path, lines):
+    """The path root the patch says it was cut against, as a ROOTS label, or None."""
+    for line in lines:
+        if line.startswith("diff --git"):
+            break
+        m = PATCH_ROOT.match(line.strip())
+        if m:
+            raw = m.group(1).strip().lower()
+            return ROOT_ALIASES.get(raw, raw)
+    sidecar = path + ".root"
+    if os.path.isfile(sidecar):
+        with open(sidecar, "r", encoding="utf-8", errors="replace") as f:
+            raw = f.read().strip().lower()
+            if raw:
+                return ROOT_ALIASES.get(raw, raw)
     return None
 
 
@@ -1278,9 +1304,21 @@ def verify(path, allow_stale_base=False, allow_live_refs=False):
         if len(placed) == 1:
             workable = placed
         else:
-            print(f"FAIL {name}: the patch's context fits more than one path root "
-                  f"({', '.join(l for l, _ in workable)}); say which root it was cut against.")
-            return False
+            said_root = declared_root(path, lines)
+            if said_root:
+                chosen = [(l, v) for l, v in workable if l == said_root]
+                if chosen:
+                    workable = chosen
+                else:
+                    print(f"FAIL {name}: the patch declares Patch-Root: {said_root}, which is "
+                          f"not one of the roots its context fits ({', '.join(l for l, _ in workable)}).")
+                    return False
+            else:
+                print(f"FAIL {name}: the patch's context fits more than one path root "
+                      f"({', '.join(l for l, _ in workable)}); say which root it was cut against. "
+                      "A create-only patch can settle this itself with a 'Patch-Root: repo' or "
+                      "'Patch-Root: backend' line in the preamble, or a '<name>.root' sidecar.")
+                return False
     label, (root_extra, _bad, drifts) = workable[0]
 
     for line_no, patch_file, old_start, block in added_tail_hunks(lines):

@@ -157,6 +157,35 @@ else
 fi
 git reset -q --hard "$pre"
 
+# 2c-5. a create-only patch settles its own root with a Patch-Root line
+mkdir -p app backend/app
+printf 'alpha\nbeta\n' > app/created_only.txt
+git add -N app/created_only.txt
+git diff -- app/created_only.txt | python3 -c "
+import sys, subprocess
+body = sys.stdin.read()
+hdr = 'Subject: [PATCH] demo: a created file\n\nBase-Commit: %s\nDeclared-Files:\n  app/created_only.txt\n\n' % subprocess.check_output(['git','rev-parse','HEAD'], text=True).strip()
+sys.stdout.write(hdr + body)" > "$work/created.patch"
+git reset -q app/created_only.txt; rm -f app/created_only.txt
+out="$(python3 "$guard" "$work/created.patch" 2>&1)"
+if [ $? -ne 0 ] && printf '%s' "$out" | grep -q 'more than one path root'; then
+  ok "a create-only patch that fits both roots is refused and told how to settle it"
+else
+  bad "did not refuse an ambiguous create-only patch (output: $out)"
+fi
+if printf '%s' "$out" | grep -q 'Patch-Root: repo'; then
+  ok "the ambiguity refusal names the line that would settle it"
+else
+  bad "the ambiguity refusal does not name the Patch-Root line (output: $out)"
+fi
+sed 's/^Declared-Files:/Patch-Root: repo\nDeclared-Files:/' "$work/created.patch" > "$work/created-root.patch"
+if python3 "$guard" "$work/created-root.patch" >/dev/null 2>&1; then
+  ok "a create-only patch with Patch-Root: repo is accepted"
+else
+  bad "refused a create-only patch that declares its root"
+fi
+rmdir backend/app 2>/dev/null || true
+
 # 3. same good patch, no declaration
 printf 'one\ntwo\nthree\nfour\nfive\nsix\n' > app/x.txt
 git diff > "$work/undeclared.patch"

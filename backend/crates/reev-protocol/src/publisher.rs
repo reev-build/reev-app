@@ -150,7 +150,12 @@ impl SessionSeed {
             "config": {"provider": "", "model": "", "thought": "medium", "thoughtLevels": [],
                 "followupMode": "queue", "mode": "build"},
             "modelTransition": null,
-            "usage": {"contextWindow": {"usedTokens": 0, "maxTokens": 0, "autoCompactThresholdTokens": null}, "cumulative": {}},
+            // No usage yet is not the same claim as zero tokens used. The seed said
+            // {"usedTokens": 0, "maxTokens": 0}, which is a fabricated measurement: a fresh session and a
+            // session whose provider reports no usage both looked like an empty context, and every consumer
+            // had to know the difference. null says "no usage yet"; the first real usage event replaces it
+            // with the provider's numbers.
+            "usage": {"contextWindow": null, "cumulative": {}},
             "queue": {"items": [], "autoDrain": true},
             "pendingInteractions": [], "pendingCommands": [], "backgroundWorks": [],
             "workspaceHookAdmission": null, "goal": null, "plan": null

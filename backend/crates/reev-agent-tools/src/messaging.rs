@@ -8,7 +8,7 @@ use crate::contract::{self, Contract};
 use crate::ports::{CoordinatorResponsePort, SubagentPort};
 use crate::{CallInfo, Tool, ToolCtx, ToolError, ToolKind, ToolOutput, ToolResult};
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 pub(crate) fn parse_input(contract: &Contract, input: &Value) -> Result<(), ToolError> {
     contract::validate(&contract.input_schema, input)
@@ -118,6 +118,23 @@ fn format_send_message_model_content(output: &Value) -> String {
 // RespondToCoordinator
 // ---------------------------------------------------------------------------
 
+/// The contract row for `RespondToCoordinator`, parked outside `tools.json`.
+///
+/// No host in this tree provides a real `CoordinatorResponsePort`, so nothing serves this tool: the
+/// only registration is `AgentTools::with_coordinator_port`, which has no production caller, and the
+/// testkit's refusing double no longer registers it. A row in the served contract for a tool the
+/// model cannot call is the defect the contract lane exists to remove, so the row moved here verbatim
+/// instead of staying in the file. It goes back the moment a host wires a real port - the handler
+/// below reads it from here, so the move is the only thing that changed.
+fn parked_contract() -> &'static Contract {
+    static PARKED: OnceLock<Contract> = OnceLock::new();
+    PARKED.get_or_init(|| {
+        let row: Value = serde_json::from_str(include_str!("contract/parked/RespondToCoordinator.json"))
+            .expect("the parked RespondToCoordinator contract is valid JSON");
+        Contract::from_json(&row)
+    })
+}
+
 pub struct RespondToCoordinator {
     pub port: Arc<dyn CoordinatorResponsePort>,
 }
@@ -131,20 +148,20 @@ impl Tool for RespondToCoordinator {
         Some(false)
     }
     fn description(&self) -> String {
-        contract::get("RespondToCoordinator").unwrap().provider_description()
+        parked_contract().provider_description()
     }
     fn input_schema(&self) -> Value {
-        contract::get("RespondToCoordinator").unwrap().input_schema.clone()
+        parked_contract().input_schema.clone()
     }
     fn kind(&self) -> ToolKind {
         ToolKind::Session
     }
     fn max_output_tokens(&self) -> Option<usize> {
-        budget_tokens(contract::get("RespondToCoordinator").unwrap())
+        budget_tokens(parked_contract())
     }
 
     fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
-        let c = contract::get("RespondToCoordinator").unwrap();
+        let c = parked_contract();
         parse_input(c, &input)?;
         let info = call_info(ctx);
         // TS gate: runtimeScope !== "subagent" || !coordinatorResponsePort -> ConfigurationError.
@@ -264,6 +281,10 @@ mod tests {
 
     #[test]
     fn respond_to_coordinator_scope_gate_and_format() {
+        // The row is parked, not stubbed: the handler validates against the reference schema and
+        // describes itself with the reference description, so an emptied parked file goes red here.
+        assert_eq!(parked_contract().input_schema["required"], json!(["summary", "message"]));
+        assert!(parked_contract().provider_description().starts_with("Respond to the coordinator that owns this subagent."));
         let port = Arc::new(FakeCoordinator { responded: Default::default() });
         let t = RespondToCoordinator { port: port.clone() };
         let ctx = tctx();

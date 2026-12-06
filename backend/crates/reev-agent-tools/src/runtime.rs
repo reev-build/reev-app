@@ -228,6 +228,11 @@ impl AgentTools {
         self
     }
     /// Register RespondToCoordinator (subagent sessions only; the handler re-gates on runtime scope).
+    ///
+    /// The gate, and currently the only way in: no host calls this, so the tool is not served and its
+    /// contract row is parked in `messaging::parked_contract` rather than sitting in `tools.json`
+    /// describing a tool the model cannot call. A host that owns a real `CoordinatorResponsePort`
+    /// calls this and the row goes back into the file with it.
     pub fn with_coordinator_port(self, port: Arc<dyn crate::ports::CoordinatorResponsePort>) -> Self {
         crate::write_recover(&self.registry).register(Arc::new(crate::messaging::RespondToCoordinator { port }));
         self

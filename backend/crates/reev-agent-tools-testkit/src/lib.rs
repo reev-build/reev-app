@@ -16,7 +16,7 @@
 use std::sync::Arc;
 
 use reev_agent_tools::ports::{
-    AutomationPort, CoordinatorResponsePort, DbQueryPort, DynamicWorkflowRunPort, ModelCatalogEntry,
+    AutomationPort, DbQueryPort, DynamicWorkflowRunPort, ModelCatalogEntry,
     ModelCatalogPort, OffPeakCreateOutcome, OffPeakPort, ResolveQuestionResult, ResumeWorkflowPort,
     SessionStorePort, SubagentPort, SubmitVerdict, WorkflowEscalatePort, WorkflowSubmitPort,
 };
@@ -58,14 +58,6 @@ impl SubagentPort for NoSubagent {
     }
     fn send_message(&self, _request: Value, _options: &reev_agent_tools::ports::CallOptions) -> Result<Value, String> {
         Err(refused("SubagentPort", "SendMessage"))
-    }
-}
-
-/// `RespondToCoordinator`.
-pub struct NoCoordinator;
-impl CoordinatorResponsePort for NoCoordinator {
-    fn respond(&self, _request: Value) -> Result<Value, String> {
-        Err(refused("CoordinatorResponsePort", "RespondToCoordinator"))
     }
 }
 
@@ -235,7 +227,6 @@ pub fn registry() -> Registry {
     reg.register(Arc::new(agent::AgentTool::new(sub.clone())));
     reg.register(Arc::new(agent::TaskTool { inner: agent::AgentTool::new(sub.clone()) }));
     reg.register(Arc::new(messaging::SendMessage { port: sub }));
-    reg.register(Arc::new(messaging::RespondToCoordinator { port: Arc::new(NoCoordinator) }));
     reg.register(Arc::new(workflow_ctl::SubmitResult { port: Arc::new(NoSubmit) }));
     reg.register(Arc::new(workflow_ctl::Escalate { port: Arc::new(NoEscalate) }));
     reg.register(Arc::new(workflow_ctl::ResolveWorkflowQuestion { port: Arc::new(NoDynamicRun) }));

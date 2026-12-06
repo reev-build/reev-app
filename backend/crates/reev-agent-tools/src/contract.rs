@@ -60,24 +60,33 @@ impl Contract {
     }
 }
 
+impl Contract {
+    /// One dumped row, field for field.
+    ///
+    /// Public because a row can be parked outside `tools.json` and still be built the same way:
+    /// `RespondToCoordinator`'s row lives in `contract/parked/` until a host provides a real
+    /// `CoordinatorResponsePort` to serve it against.
+    pub fn from_json(v: &Value) -> Contract {
+        Contract {
+            name: v["name"].as_str().unwrap_or_default().to_string(),
+            capability: v["capability"].as_str().unwrap_or_default().to_string(),
+            meta: v["meta"].clone(),
+            input_schema: v["inputSchema"].clone(),
+            output_schema: v["outputSchema"].clone(),
+            permission: v["permission"].clone(),
+            result_budget: v["resultBudget"].clone(),
+            timeout: v["timeout"].clone(),
+        }
+    }
+}
+
 static CONTRACTS: OnceLock<Vec<Contract>> = OnceLock::new();
 
-/// Every dumped built-in tool contract (52 tools).
+/// Every dumped built-in tool contract.
 pub fn all() -> &'static [Contract] {
     CONTRACTS.get_or_init(|| {
         let raw: Vec<Value> = serde_json::from_str(include_str!("contract/tools.json")).expect("contract/tools.json is valid JSON");
-        raw.into_iter()
-            .map(|v| Contract {
-                name: v["name"].as_str().unwrap_or_default().to_string(),
-                capability: v["capability"].as_str().unwrap_or_default().to_string(),
-                meta: v["meta"].clone(),
-                input_schema: v["inputSchema"].clone(),
-                output_schema: v["outputSchema"].clone(),
-                permission: v["permission"].clone(),
-                result_budget: v["resultBudget"].clone(),
-                timeout: v["timeout"].clone(),
-            })
-            .collect()
+        raw.into_iter().map(|v| Contract::from_json(&v)).collect()
     })
 }
 
@@ -475,7 +484,10 @@ mod tests {
                  returns it - remove it from NOT_IMPLEMENTED"
             );
         }
-        assert!(compared >= 49, "the comparison reached only {compared} contract tools; the testkit reaches every implemented one");
+        // 48, not 49: `RespondToCoordinator` was compared, and its contract row and its testkit
+        // registration left together, so the reachable count dropped by one without the testkit
+        // losing reach. A floor rather than an equality, so the entries this file gains stay out of it.
+        assert!(compared >= 48, "the comparison reached only {compared} contract tools; the testkit reaches every implemented one");
         assert!(compared + skipped.len() == all().len(), "every contract tool is either compared or named as out of reach");
     }
 
@@ -500,16 +512,22 @@ mod tests {
         // mentions, through a topic-resource port), and this tree has no channel to reply into and no
         // such port, so the entry promised a tool nothing here can serve. The count stays exact so the
         // next removal is a decision someone has to make here rather than a number that drifts.
-        assert_eq!(all().len(), 51);
+        // 51 -> 50: `RespondToCoordinator` left the same way. The reference backs it with a
+        // coordinator-response port, and no host in this tree provides a real one - the only
+        // registration is `AgentTools::with_coordinator_port`, which has no production caller - so the
+        // entry promised a tool the model could not reach. Its row is parked in
+        // `messaging::parked_contract`, so the handler keeps the reference contract and the entry goes
+        // back the day a host wires the port. The count stays exact for the reason above.
+        assert_eq!(all().len(), 50);
         assert!(get("Nope").is_none());
     }
 
     #[test]
     fn provider_description_appends_usage_block() {
-        let c = get("RespondToCoordinator").unwrap();
+        let c = get("ReadSessionContext").unwrap();
         let d = c.provider_description();
-        assert!(d.starts_with("Respond to the coordinator that owns this subagent."));
-        assert!(d.contains("\n\nUsage:\n- When you receive"));
+        assert!(d.starts_with("Read relevant or handoff context from a persisted ZCode session"));
+        assert!(d.contains("\n\nUsage:\n- Use for context from a prior ZCode session"));
         // no modelInstructions -> bare description
         let c = get("SendMessage").unwrap();
         assert_eq!(c.provider_description(), c.meta["description"].as_str().unwrap());

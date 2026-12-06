@@ -285,6 +285,38 @@ impl ExecutionProfileService {
         }
     }
 
+    /// Why the Debian row is not working when every file it needs is there and the guest still
+    /// did not start. The boot thread probes the guest on every boot and writes what happened; this
+    /// reads that line back.
+    ///
+    /// Deliberately not part of [`Self::debian_runnable`]. Demoting the default on a failed probe
+    /// strands the user: the probe only ran while Debian was the selected mode, so a demotion would
+    /// leave nothing to retry and no way back to Debian. The row stays selectable, and the sentence
+    /// says what is broken instead of the row quietly lying about it.
+    pub fn debian_probe_failure(&self) -> Option<String> {
+        let st = self.status_json();
+        if st.get("phase").and_then(Value::as_str) != Some("failed") {
+            return None;
+        }
+        // Only a Debian attempt: a failed rootfs extraction under a Local profile is a different
+        // line, and the row's file checks already speak for it.
+        if st.get("executionEnv").and_then(Value::as_str) != Some("local-debian") {
+            return None;
+        }
+        let detail = st.get("detail").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        (!detail.is_empty()).then_some(detail)
+    }
+
+    /// The one sentence the Debian row shows under its description: why it cannot be picked, or why
+    /// it can be picked and is not working. Empty when there is nothing to say.
+    pub fn debian_note(&self) -> String {
+        let locked = self.debian_locked_reason();
+        if !locked.is_empty() {
+            return locked;
+        }
+        self.debian_probe_failure().unwrap_or_default()
+    }
+
     /// Why the Debian row cannot be picked, in the words the row shows; empty when it can.
     /// The three rows above it each state their own reason, and a greyed row with none is what had
     /// a user hunting a setting that was not there.
@@ -369,6 +401,10 @@ impl ExecutionProfileService {
                 // locked row. `debianRunnable` is false whenever the reason is non-empty.
                 "debianRunnable": self.debian_runnable(),
                 "debianLockedReason": self.debian_locked_reason(),
+                // What the row shows under its description. Locked, the lock sentence; selectable
+                // but broken, the probe's own words - never an empty row over a guest that did not
+                // start.
+                "debianNote": self.debian_note(),
                 // arm64 only: the shipped rootfs and the staged loader are aarch64.
                 "archSupported": cfg!(target_arch = "aarch64"),
                 // No SSH client in this build: the two SSH profiles are shown, not offered.
@@ -662,6 +698,57 @@ mod tests {
         let b = s.bundle();
         assert_eq!(b["availability"]["debianRunnable"], json!(true));
         assert_eq!(b["availability"]["debianLockedReason"], json!(""));
+    }
+
+    #[test]
+    fn a_failed_guest_probe_is_the_reason_and_does_not_demote_the_default() {
+        let t = tempfile::tempdir().unwrap();
+        let s = svc(t.path());
+        stage_rootfs(&s);
+        stage_proot(&s);
+        // Every file is there: the row is offered and the device default is Debian.
+        assert_eq!(s.debian_note(), "");
+        assert_eq!(s.default_mode(), Mode::LocalDebian);
+        // The boot thread probed the guest and it exited 2, as the device did on 2026-12-06.
+        s.write_status(
+            "failed",
+            "Debian did not start: `printf reev-guest-ok` exited 2 - commands run in the built-in shell until this is fixed",
+            "local-debian",
+        );
+        let b = s.bundle();
+        assert_eq!(
+            b["availability"]["debianRunnable"],
+            json!(true),
+            "a failed probe must not lock the row: the probe only runs while Debian is selected, so nothing would retry"
+        );
+        assert_eq!(b["defaultMode"], json!("local-debian"), "and it must not strand the user on Local");
+        let note = b["availability"]["debianNote"].as_str().unwrap().to_string();
+        assert!(note.contains("exited 2"), "the row must name the guest failure, not a file check: {note}");
+        // Selecting Debian stays allowed; the status line is what says it is not running.
+        assert!(s.save(&json!({"mode": "local-debian"})).is_ok());
+    }
+
+    #[test]
+    fn a_guest_that_starts_clears_the_note() {
+        let t = tempfile::tempdir().unwrap();
+        let s = svc(t.path());
+        stage_rootfs(&s);
+        stage_proot(&s);
+        s.write_status("failed", "Debian did not start: `printf reev-guest-ok` exited 2", "local-debian");
+        assert!(s.debian_note().contains("exited 2"));
+        s.write_status("ready", "Debian guest ready (apt, gcc and Python install inside it)", "local-debian");
+        assert_eq!(s.debian_note(), "", "a note that outlived the failure is the same lie in reverse");
+    }
+
+    #[test]
+    fn a_missing_file_outranks_a_failed_probe() {
+        let t = tempfile::tempdir().unwrap();
+        let s = svc(t.path());
+        stage_rootfs(&s);
+        s.write_status("failed", "Debian did not start: `printf reev-guest-ok` exited 2", "local-debian");
+        let note = s.debian_note();
+        assert!(note.contains("proot runtime missing"), "the row names what it can check first: {note}");
+        assert!(!note.contains("exited 2"), "a probe cannot have failed for a binary it never ran: {note}");
     }
 
     #[test]

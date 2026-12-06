@@ -16,6 +16,7 @@ ExecutionAvailability avail({
   bool arch = true,
   bool runnable = false,
   String reason = '',
+  String note = '',
 }) => ExecutionAvailability(
   prootPresent: proot,
   loaderPresent: loader,
@@ -23,6 +24,7 @@ ExecutionAvailability avail({
   archSupported: arch,
   debianRunnable: runnable,
   debianLockedReason: reason,
+  debianNote: note,
 );
 
 void main() {
@@ -76,6 +78,33 @@ void main() {
     expect(b.defaultMode, ExecutionMode.localDebian);
     expect(b.debianReady, isTrue);
     expect(b.effectiveMode, ExecutionMode.localDebian);
+  });
+
+  test('a guest that did not start is named on a row that can still be picked', () {
+    // 2026-12-06: every file was on the device, the probe exited 2, and the row said "the Debian
+    // rootfs is not extracted yet". The row stays selectable - the probe only runs while Debian is
+    // selected, so locking it would strand the user - and the sentence is the probe's own.
+    final b = ExecutionProfileBundle(
+      availability: avail(
+        proot: true,
+        loader: true,
+        rootfs: true,
+        runnable: true,
+        note: 'Debian did not start: `printf reev-guest-ok` exited 2 - commands run in the built-in shell until this is fixed',
+      ),
+      defaultMode: ExecutionMode.localDebian,
+    );
+    expect(b.debianReady, isTrue);
+    expect(b.effectiveMode, ExecutionMode.localDebian, reason: 'a failed probe must not move the default');
+    expect(b.availability.debianNote, contains('exited 2'));
+    expect(b.availability.debianNote, isNot(contains('not extracted')));
+  });
+
+  test('an older hub without the note still shows the lock reason', () {
+    final b = ExecutionProfileBundle.fromJson({
+      'availability': {'rootfsInstalled': false, 'debianRunnable': false, 'debianLockedReason': 'the Debian rootfs is not extracted yet'},
+    });
+    expect(b.availability.debianNote, 'the Debian rootfs is not extracted yet');
   });
 
   test('an older hub without the new fields still parses and stays on Local', () {

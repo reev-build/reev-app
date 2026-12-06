@@ -81,6 +81,7 @@ class ExecutionAvailability {
     this.sshSupported = false,
     this.debianRunnable = false,
     this.debianLockedReason = '',
+    this.debianNote = '',
   });
   final bool profileFile, prootPresent, loaderPresent, rootfsInstalled;
   final bool archSupported, sshSupported;
@@ -90,6 +91,12 @@ class ExecutionAvailability {
   /// and the default cannot disagree.
   final bool debianRunnable;
   final String debianLockedReason;
+
+  /// The sentence the Debian row shows under its description: the lock reason when the row cannot
+  /// be picked, or the guest probe's own words when the row is offered and the guest still does not
+  /// start. Empty when there is nothing to say. A failed probe does not lock the row or move the
+  /// default - the probe only runs while Debian is selected, so demoting would strand the user.
+  final String debianNote;
   final String rootfsVersion;
 
   static ExecutionAvailability fromJson(Object? j) {
@@ -104,6 +111,7 @@ class ExecutionAvailability {
       sshSupported: m['sshSupported'] == true,
       debianRunnable: m['debianRunnable'] == true,
       debianLockedReason: (m['debianLockedReason'] ?? '').toString(),
+      debianNote: (m['debianNote'] ?? m['debianLockedReason'] ?? '').toString(),
     );
   }
 }

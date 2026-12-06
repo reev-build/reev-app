@@ -133,7 +133,10 @@ class _ExecutionSectionState extends State<ExecutionSection> {
                     enabled: debianReady,
                     // A greyed row with no reason is what sent a user hunting a setting that was
                     // not there; the two rows below say why they are locked, so this one does too.
-                    note: debianReady ? null : b.availability.debianLockedReason,
+                    // The note is not only a lock: a row that can be picked over a guest that did
+                    // not start says so in the same place, because the hub keeps the probe's
+                    // failure out of the offer and out of the default on purpose.
+                    note: b.availability.debianNote,
                   ),
                   _card(
                     context,
@@ -250,7 +253,7 @@ class _ExecutionSectionState extends State<ExecutionSection> {
                     padding: const EdgeInsets.only(top: 4),
                     child: Text(
                       note,
-                      key: Key('$id-locked-reason'),
+                      key: Key('$id-note'),
                       style: t.xs.copyWith(color: c.foregroundSubtle),
                     ),
                   ),

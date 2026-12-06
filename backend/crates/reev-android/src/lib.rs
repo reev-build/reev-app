@@ -1467,25 +1467,16 @@ struct ExecBoot {
 }
 
 impl ExecBoot {
-    /// Wait for the rootfs, then install the proot route when the profile selects Local Debian.
-    /// A failure lands in the profile's status file, which is what the settings section shows; it
-    /// never disables the Local profile, because the bionic shell depends on none of this.
+    /// Wait for the rootfs, probe the Debian guest, and install the proot route when the profile
+    /// selects Local Debian. A failure lands in the profile's status file, which is what the
+    /// settings section shows; it never disables the Local profile, because the bionic shell depends
+    /// on none of this.
     fn install_route(&self) {
         use reev_services::execution_profile::Mode;
-        let profile = self.profile.profile();
-        if profile.mode != Mode::LocalDebian {
-            // Extract anyway on first boot: switching to Debian later must not need a second start.
-            match self.boot.wait_ready(std::time::Duration::from_secs(300)) {
-                Ok(()) => self.write_boot_status(
-                    "Debian rootfs extracted (Local profile active)",
-                    "local",
-                ),
-                Err(e) => self.profile.write_status("failed", &e, "local"),
-            }
-            return;
-        }
+        let debian_mode = self.profile.profile().mode == Mode::LocalDebian;
+        // Extract on every profile: switching to Debian later must not need a second start.
         if let Err(e) = self.boot.wait_ready(std::time::Duration::from_secs(300)) {
-            self.profile.write_status("failed", &e, "local-debian");
+            self.profile.write_status("failed", &e, if debian_mode { "local-debian" } else { "local" });
             return;
         }
         let spec = reev_supervisor::proot::ProotSpec {
@@ -1511,11 +1502,17 @@ impl ExecBoot {
             ],
         };
         if !spec.ready() {
-            self.profile.write_status(
-                "failed",
-                "proot binaries missing from nativeLibraryDir (libproot.so / libprootloader.so) - Local Debian cannot start",
-                "local-debian",
-            );
+            // Nothing to probe. Under Local the row already names the missing file
+            // (`debian_locked_reason`), so all this has to say is that the rootfs is there.
+            if debian_mode {
+                self.profile.write_status(
+                    "failed",
+                    "proot binaries missing from nativeLibraryDir (libproot.so / libprootloader.so) - Local Debian cannot start",
+                    "local-debian",
+                );
+            } else {
+                self.write_boot_status("Debian rootfs extracted (Local profile active)", "local");
+            }
             return;
         }
         if let Err(e) = spec.ensure_mount_points() {
@@ -1537,6 +1534,11 @@ impl ExecBoot {
                 // settings row read "ready" over a guest that had never executed anything. So run
                 // one command inside it and let its result write the line: a route is installed
                 // only when a guest process has actually run and printed its marker.
+                //
+                // This runs on every boot, whichever profile is active. The row and the default
+                // are decided from the files on disk, so a boot that skipped the probe would leave
+                // the settings line claiming a Debian nobody had tried - and a user debugging his
+                // own code in the built-in shell.
                 let (program, args, env) = reev_agent_tools::exec_route::invocation(
                     &route,
                     &route.host_home,
@@ -1550,11 +1552,21 @@ impl ExecBoot {
                     reev_supervisor::proot::PROBE_TIMEOUT,
                 ) {
                     Ok(()) => {
-                        reev_agent_tools::exec_route::install(Some(route));
-                        self.write_boot_status(
-                            "Debian guest ready (apt, gcc and Python install inside it)",
-                            "local-debian",
-                        );
+                        if debian_mode {
+                            reev_agent_tools::exec_route::install(Some(route));
+                            self.write_boot_status(
+                                "Debian guest ready (apt, gcc and Python install inside it)",
+                                "local-debian",
+                            );
+                        } else {
+                            // The guest starts, but this profile is Local: no route goes in, and the
+                            // line stays about the shell the commands actually use.
+                            reev_agent_tools::exec_route::install(None);
+                            self.write_boot_status(
+                                "Debian rootfs extracted (Local profile active)",
+                                "local",
+                            );
+                        }
                     }
                     Err(e) => {
                         // No route: every command falls back to the built-in shell, and the line

@@ -356,6 +356,19 @@ pub fn plugin_roots_with_enabled(home: &Path, config: &PluginConfig) -> Vec<(Plu
 }
 
 impl PluginRoot {
+    /// A root carrying no identity, for a caller that has a path and needs the same root resolution
+    /// the runtime uses. `component_groups` reads the plugin root through this so the card and the
+    /// runtime cannot resolve different directories; the id and name stay empty rather than invented,
+    /// because nothing on that path uses them.
+    pub fn at(root: &Path) -> PluginRoot {
+        PluginRoot {
+            plugin_id: String::new(),
+            name: String::new(),
+            marketplace: String::new(),
+            root: root.to_path_buf(),
+        }
+    }
+
     /// Skill roots from the manifest `skills` list; `<root>/skills` only when the field is absent.
     pub fn skill_roots(&self) -> Vec<PathBuf> {
         let m = read_plugin_manifest(&self.root);
@@ -369,11 +382,22 @@ impl PluginRoot {
         }
         roots
     }
-    /// Command roots from the manifest `commands` list (no default).
+    /// Command roots from the manifest `commands` list; `<root>/commands` only when the field is
+    /// absent - the same fallback shape as `skill_roots`, which is how the reference resolves both
+    /// (resolvePluginCommandRoots, commandsService.ts:330-347: `roots.length === 0 && manifest.commands
+    /// === undefined`). Declared-and-resolving-to-nothing gets no fallback, so a plugin cannot silence
+    /// its conventional directory by declaring an empty list.
     pub fn command_roots(&self) -> Vec<PathBuf> {
         let m = read_plugin_manifest(&self.root);
-        parse_path_list(m.as_ref().and_then(|m| m.get("commands")))
-            .iter().filter_map(|r| resolve_inside(&self.root, r)).collect()
+        let listed = parse_path_list(m.as_ref().and_then(|m| m.get("commands")));
+        let mut roots: Vec<PathBuf> = listed.iter().filter_map(|r| resolve_inside(&self.root, r)).collect();
+        if roots.is_empty() && m.as_ref().and_then(|m| m.get("commands")).is_none() {
+            let d = self.root.join("commands");
+            if d.is_dir() {
+                roots.push(d);
+            }
+        }
+        roots
     }
     /// Agent roots: `<root>/agents` always, plus the manifest `agents` list.
     pub fn agent_roots(&self) -> Vec<PathBuf> {

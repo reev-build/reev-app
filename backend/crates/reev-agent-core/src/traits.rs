@@ -31,6 +31,23 @@ pub enum ModelEvent {
     /// JSON argument fragments. Display only: never stored in history, the assembled `ToolCall` stays the truth.
     ToolInput { id: String, name: Option<String>, fragment: String },
     Usage(Usage),
+    /// The provider refused the request in a way that is worth another attempt, and the client is about to
+    /// wait before it sends it. Emitted before the sleep, so a caller can say "retrying in Ns" instead of
+    /// looking at a turn that produces nothing for as long as the provider's hint allows (up to 300 s).
+    ///
+    /// Only the fields the emit site actually has. `status_code` is the HTTP status when the failure came
+    /// with one and `retry_after_ms` is the provider's own hint when it sent one; both are absent rather
+    /// than zero when the client does not know, because a zero reads as "wait none".
+    RetryScheduled {
+        /// Milliseconds the client will wait before attempt `next_attempt`.
+        delay_ms: u64,
+        /// The attempt number the wait leads to, 1-based: the first retry is 2.
+        next_attempt: u32,
+        /// Why the previous attempt failed, as the client reported it.
+        reason: String,
+        status_code: Option<u16>,
+        retry_after_ms: Option<u64>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

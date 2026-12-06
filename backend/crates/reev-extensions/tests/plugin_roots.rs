@@ -171,3 +171,31 @@ fn plugin_skills_flow_into_rpc_list() {
     let r = reg.dispatch("host/skills/list", json!({})).expect("method").expect("ok");
     assert!(!r["skills"].as_array().unwrap().iter().any(|s| plugin_row(s)));
 }
+
+#[test]
+fn command_roots_default_to_the_conventional_directory() {
+    // The reference resolves a plugin's command roots exactly as it resolves its skill roots: the
+    // manifest list when the field is there, `<root>/commands` when the field is absent and the
+    // directory exists. Before this, a bundle shipping commands/ with no manifest key had those files
+    // drawn by the UI and loaded by nothing.
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path();
+    let storage = setup_storage(home);
+    let root = storage.join("cache/zcode-plugins-official/zcode-guide/1.0.0");
+    fs::create_dir_all(root.join("commands")).unwrap();
+    fs::write(root.join("commands/deploy.md"), "---\ndescription: ships it\n---\nrun").unwrap();
+
+    // Field absent: the conventional directory is the root.
+    write_manifest(&root, "zcode-guide", json!({}));
+    let cfg = plugins::read_plugin_config(home);
+    let roots = plugins::enabled_plugin_roots(home, &cfg);
+    assert_eq!(roots[0].command_roots(), vec![root.join("commands")]);
+
+    // Declared and empty is not the same as absent: no fallback.
+    write_manifest(&root, "zcode-guide", json!({"commands": []}));
+    assert!(roots[0].command_roots().is_empty());
+
+    // Declared but resolving to nothing: no fallback either.
+    write_manifest(&root, "zcode-guide", json!({"commands": "/abs/nope"}));
+    assert!(roots[0].command_roots().is_empty());
+}

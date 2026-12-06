@@ -55,10 +55,92 @@ pub fn component_groups(root: &Path) -> Vec<Value> {
     let by_name = |a: &Value, b: &Value| {
         a["name"].as_str().unwrap_or("").cmp(b["name"].as_str().unwrap_or(""))
     };
+    // Groups come out in the reference's fixed kind order (pluginManagedResourceGroups.ts:22-28:
+    // agent, command, skill, hook, mcp), not in discovery order, so the card reads the same way on
+    // every plugin. A kind with nothing in it is absent, never an empty group.
+    let plugin = crate::plugins::PluginRoot::at(root);
+    let plugin_name = read_manifest(root).map(|m| m.name).unwrap_or_default();
     let mut groups: Vec<Value> = vec![];
 
-    // walk_skill_paths yields paths to the SKILL.md files themselves (skills.rs:59 pushes
-    // dir.join(SKILL_FILE_NAME)), so these are read as files - joining the name again would ask for
+    // Agents: the runtime's own discovery. agent_roots() is `<root>/agents` plus the manifest entries,
+    // collect_agent_md_paths walks it recursively, and parse_subagent is the parser the loader uses -
+    // so an agent the card lists is an agent the Agent tool offers, and one the loader rejects with a
+    // diagnostic is not drawn as a card row.
+    //
+    // The name shown is the one dispatch accepts, not the frontmatter's bare name:
+    // discover_plugin_agents renames every plugin agent to "pluginName:agentName" (subagents.rs:511)
+    // and only adds a bare alias when that bare name is unique across every plugin and unreserved
+    // (:531-537), with a diagnostic telling the reader to use the qualified form otherwise (:540-548).
+    // A card that printed the bare name would name something that sometimes does not resolve.
+    let mut agents: Vec<Value> = vec![];
+    let mut seen: std::collections::HashSet<std::path::PathBuf> = Default::default();
+    for r in plugin.agent_roots() {
+        for p in crate::subagents::collect_agent_md_paths(&r, true) {
+            // One file can be reached twice when a manifest entry points inside <root>/agents, so
+            // identity is the canonical path and not the string the walk happened to build.
+            let key = fs::canonicalize(&p).unwrap_or_else(|_| p.clone());
+            if !seen.insert(key) {
+                continue;
+            }
+            let Ok(text) = fs::read_to_string(&p) else { continue };
+            if let crate::subagents::Parsed::Agent(a) =
+                crate::subagents::parse_subagent(&text, &p.to_string_lossy(), "plugin")
+            {
+                let bare = a["name"].as_str().unwrap_or("");
+                let name = if plugin_name.is_empty() {
+                    bare.to_string()
+                } else {
+                    format!("{plugin_name}:{bare}")
+                };
+                agents.push(json!({"name": name, "description": a["description"]}));
+            }
+        }
+    }
+    agents.sort_by(by_name);
+    if !agents.is_empty() {
+        // Two different files can declare the same name. The runtime loads both under that one
+        // qualified name and only withholds the bare alias (subagents.rs:531-548), so the rows stay -
+        // dropping them would hide agents that do load - and the repeated names are recorded here so
+        // the collision is visible rather than looking like a card that lost a row.
+        let mut duplicate_names: Vec<Value> = vec![];
+        for w in agents.windows(2) {
+            if w[0]["name"] == w[1]["name"] && duplicate_names.iter().all(|d| d != &w[0]["name"]) {
+                duplicate_names.push(w[0]["name"].clone());
+            }
+        }
+        let mut g = json!({"kind": "agent", "count": agents.len(), "items": agents});
+        if !duplicate_names.is_empty() {
+            g["duplicateNames"] = json!(duplicate_names);
+        }
+        groups.push(g);
+    }
+
+    // Commands: command_roots() and the slash catalog's own walk, so a command the card lists is a
+    // command you can type. The name keeps the leading "/" the parser produces, which is the form the
+    // reference draws too (settings/CommandsSection.tsx:242) and the form its own filename builder
+    // assumes (:212 strips a leading slash before appending .md).
+    let mut cmds: Vec<Value> = vec![];
+    let mut seen_cmd: std::collections::HashSet<std::path::PathBuf> = Default::default();
+    for r in plugin.command_roots() {
+        for c in crate::commands::list_commands(&r, &std::collections::HashSet::new()) {
+            let path = c["filePath"].as_str().unwrap_or("");
+            let key = fs::canonicalize(path).unwrap_or_else(|_| std::path::PathBuf::from(path));
+            if !seen_cmd.insert(key) {
+                continue;
+            }
+            cmds.push(json!({
+                "name": c["name"].as_str().unwrap_or(""),
+                "description": c["description"].as_str().unwrap_or(""),
+            }));
+        }
+    }
+    cmds.sort_by(by_name);
+    if !cmds.is_empty() {
+        groups.push(json!({"kind": "command", "count": cmds.len(), "items": cmds}));
+    }
+
+    // walk_skill_paths is the loader's own walk (skills.rs:59 pushes the SKILL.md path itself), so the
+    // paths it yields are read as files - joining the name again would ask for
     // ".../SKILL.md/SKILL.md", fail, and leave every bundle describing zero skills without saying so.
     let mut skills: Vec<Value> = crate::skills::walk_skill_paths(&root.join("skills"))
         .into_iter()
@@ -71,30 +153,6 @@ pub fn component_groups(root: &Path) -> Vec<Value> {
     skills.sort_by(by_name);
     if !skills.is_empty() {
         groups.push(json!({"kind": "skill", "count": skills.len(), "items": skills}));
-    }
-
-    for (kind, dir) in [("agent", "agents"), ("command", "commands")] {
-        let mut items: Vec<Value> = fs::read_dir(root.join(dir))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|x| x == "md"))
-            .filter_map(|p| {
-                let text = fs::read_to_string(&p).ok()?;
-                let (fm, _) = crate::frontmatter::split(&text);
-                let m = fm.as_deref().map(crate::frontmatter::parse_loose).unwrap_or_default();
-                let name = crate::frontmatter::get_str(&m, "name")
-                    .filter(|n| !n.trim().is_empty())
-                    .unwrap_or_else(|| p.file_stem().map(|f| f.to_string_lossy().to_string()).unwrap_or_default());
-                let description = crate::frontmatter::get_str(&m, "description").unwrap_or_default();
-                Some(json!({"name": name, "description": description}))
-            })
-            .collect();
-        items.sort_by(by_name);
-        if !items.is_empty() {
-            groups.push(json!({"kind": kind, "count": items.len(), "items": items}));
-        }
     }
 
     if let Some(cfg) = bundle_hooks(root) {

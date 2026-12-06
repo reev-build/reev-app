@@ -197,3 +197,84 @@ fn claude_compat() {
     assert_eq!(s["messages"][1]["text"], "yo\n[tool: Bash]");
     assert_eq!(s["skippedLines"], 1);
 }
+
+#[test]
+fn component_groups_follow_the_loaders_not_a_second_walk() {
+    // A nested agent loads (the agent walk recurses), a nested command loads (list_commands recurses),
+    // and a bundle with no `commands` manifest key still loads <root>/commands. The card has to agree
+    // with that, or it lists things that do not run and hides things that do.
+    let d = tempfile::tempdir().unwrap();
+    let src = d.path();
+    fs::create_dir_all(src.join(".zcode-plugin")).unwrap();
+    fs::create_dir_all(src.join("skills/a")).unwrap();
+    fs::create_dir_all(src.join("agents/review")).unwrap();
+    fs::create_dir_all(src.join("commands/ops")).unwrap();
+    fs::write(src.join(".zcode-plugin/plugin.json"), json!({"name":"acme"}).to_string()).unwrap();
+    fs::write(src.join("skills/a/SKILL.md"), "---\nname: a\ndescription: does a thing\n---\nbody").unwrap();
+    fs::write(
+        src.join("agents/review/reviewer.md"),
+        "---\nname: reviewer\ndescription: reviews a diff\n---\n",
+    )
+    .unwrap();
+    fs::write(src.join("commands/deploy.md"), "---\ndescription: ships it\n---\nrun").unwrap();
+    fs::write(src.join("commands/ops/restart.md"), "---\ndescription: restarts\n---\nrun").unwrap();
+
+    let groups = bundles::component_groups(src);
+    let kind = |k: &str| groups.iter().find(|g| g["kind"] == k).cloned();
+
+    // The name is the one dispatch accepts, qualified the way discover_plugin_agents renames it.
+    let agents = kind("agent").expect("agent group");
+    assert_eq!(agents["count"], 1);
+    assert_eq!(agents["items"][0]["name"], "acme:reviewer");
+    assert_eq!(agents["items"][0]["description"], "reviews a diff");
+
+    let cmds = kind("command").expect("command group");
+    assert_eq!(cmds["count"], 2);
+    let names: Vec<&str> = cmds["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|i| i["name"].as_str())
+        .collect();
+    assert!(names.contains(&"/deploy"), "{names:?}");
+    assert!(names.contains(&"/restart"), "{names:?}");
+
+    // Reference kind order, not discovery order.
+    let order: Vec<&str> = groups.iter().filter_map(|g| g["kind"].as_str()).collect();
+    assert_eq!(order, vec!["agent", "command", "skill"], "{order:?}");
+
+    // Two different files declaring one name: both rows stay (the runtime loads both under that name)
+    // and the collision is recorded rather than looking like a card that lost a row.
+    fs::create_dir_all(src.join("agents/more")).unwrap();
+    fs::write(
+        src.join("agents/more/reviewer.md"),
+        "---\nname: reviewer\ndescription: reviews it again\n---\n",
+    )
+    .unwrap();
+    let groups = bundles::component_groups(src);
+    let agents = groups.iter().find(|g| g["kind"] == "agent").cloned().expect("agent group");
+    assert_eq!(agents["count"], 2);
+    assert_eq!(agents["duplicateNames"], json!(["acme:reviewer"]));
+
+    // One file reached through two roots is one component, not two.
+    fs::create_dir_all(src.join("agents2")).unwrap();
+    fs::write(
+        src.join("agents2/extra.md"),
+        "---\nname: extra\ndescription: once\n---\n",
+    )
+    .unwrap();
+    fs::write(
+        src.join(".zcode-plugin/plugin.json"),
+        json!({"name":"acme","agents":["agents","agents2"]}).to_string(),
+    )
+    .unwrap();
+    let groups = bundles::component_groups(src);
+    let agents = groups.iter().find(|g| g["kind"] == "agent").cloned().expect("agent group");
+    let names: Vec<&str> = agents["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|i| i["name"].as_str())
+        .collect();
+    assert_eq!(names.iter().filter(|n| **n == "acme:extra").count(), 1, "{names:?}");
+}

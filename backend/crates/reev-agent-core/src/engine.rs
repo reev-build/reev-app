@@ -1777,7 +1777,9 @@ impl Engine {
             let res = {
                 let mut emit = |ev: ModelEvent| {
                     n_events.set(n_events.get() + 1);
-                    if first_chunk_ms == 0 && !matches!(ev, ModelEvent::Usage(_)) {
+                    // A retry notice is not the first chunk: the wait that follows produces no tokens, so
+                    // counting it here would report ttft for a request that has not answered yet.
+                    if first_chunk_ms == 0 && !matches!(ev, ModelEvent::Usage(_) | ModelEvent::RetryScheduled { .. }) {
                         first_chunk_ms = now_ms();
                     }
                     if !streaming {
@@ -1804,6 +1806,11 @@ impl Engine {
                         ModelEvent::ToolCall(c) => {
                             self.emit(s, "tool.call", json!({"turnId": turn_id, "messageId": step_msg_id, "id": c.id, "name": c.name, "input": c.input}));
                             calls.push(c);
+                        }
+                        ModelEvent::RetryScheduled { delay_ms, next_attempt, reason, status_code, retry_after_ms } => {
+                            // The provider refused and the client is about to wait. Without this the turn
+                            // says nothing at all until the retry lands, for as long as the hint allows.
+                            self.emit(s, "model.retry", json!({"turnId": turn_id, "delayMs": delay_ms, "nextAttempt": next_attempt, "reason": reason, "statusCode": status_code, "retryAfterMs": retry_after_ms}));
                         }
                         ModelEvent::Usage(u) => {
                             turn_usage.add(&u);

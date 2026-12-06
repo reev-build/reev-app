@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
@@ -523,6 +524,28 @@ class _Body extends ConsumerWidget {
       ref.watch(activeWorkspacePathProvider);
 }
 
+/// The files pane's row-menu handlers, keyed by the action the explorer can
+/// emit. This map is the pane's whole list of destinations: [RowMenuAction]
+/// cannot grow a value without files_row_actions_test.dart failing, which is
+/// what stops a menu item being drawn with nowhere to go. The seven dead items
+/// that accumulated before it were seven chances for exactly that.
+@visibleForTesting
+Map<RowMenuAction, Future<void> Function(TreeRow row)> filesRowActions({
+  required Future<void> Function(String path, {required bool isDir}) onCreate,
+  required Future<void> Function(TreeRow row) onRename,
+  required Future<void> Function(TreeRow row) onDelete,
+  required Future<void> Function(TreeRow row, {required bool absolute})
+      onCopyPath,
+}) =>
+    {
+      RowMenuAction.newFile: (r) => onCreate(r.path, isDir: false),
+      RowMenuAction.newFolder: (r) => onCreate(r.path, isDir: true),
+      RowMenuAction.rename: onRename,
+      RowMenuAction.delete: onDelete,
+      RowMenuAction.copyAbsolutePath: (r) => onCopyPath(r, absolute: true),
+      RowMenuAction.copyRelativePath: (r) => onCopyPath(r, absolute: false),
+    };
+
 class _Files extends ConsumerStatefulWidget {
   const _Files({required this.strings, required this.workspacePath});
   final ExplorerStrings strings;
@@ -572,30 +595,58 @@ class _FilesState extends ConsumerState<_Files> {
     await _run((o) => o.create(joinPath(dir, name), dir: isDir));
   }
 
+  /// Dispatches a row-menu action through [filesRowActions], so the menu's
+  /// items and this pane's handlers cannot drift apart: an action with no entry
+  /// fails files_row_actions_test.dart rather than doing nothing quietly.
   Future<void> _onMenu(TreeRow row, RowMenuAction a) async {
+    final h = filesRowActions(
+      onCreate: _create,
+      onRename: _renameRow,
+      onDelete: _deleteRow,
+      onCopyPath: _copyRowPath,
+    )[a];
+    // open and openInBrowser never arrive here: the tree performs them itself
+    // before forwarding (treeHandledRowActions in the explorer package).
+    await h?.call(row);
+  }
+
+  Future<void> _renameRow(TreeRow row) async {
     final l = widget.strings.edit!;
-    switch (a) {
-      case RowMenuAction.newFile:
-        return _create(row.path, isDir: false);
-      case RowMenuAction.newFolder:
-        return _create(row.path, isDir: true);
-      case RowMenuAction.rename:
-        final name = await askName(context,
-            label: l.rename, initial: pathLeaf(row.path), ok: l.save, cancel: l.cancel);
-        if (name == null || name == pathLeaf(row.path)) return;
-        await _run((o) => o.rename(row.path, joinPath(parentOf(row.path), name)));
-        if (_source?.path == row.path && mounted) setState(() => _source = null);
-      case RowMenuAction.delete:
-        if (!await askConfirm(context,
-            title: '${l.delete}: ${pathLeaf(row.path)}', ok: l.delete, cancel: l.cancel)) {
-          return;
-        }
-        await _run((o) => o.delete(row.path));
-        if (_source != null && _source!.path.startsWith(row.path) && mounted) {
-          setState(() => _source = null);
-        }
-      default:
+    final name = await askName(context,
+        label: l.rename, initial: pathLeaf(row.path), ok: l.save, cancel: l.cancel);
+    if (name == null || name == pathLeaf(row.path)) return;
+    await _run((o) => o.rename(row.path, joinPath(parentOf(row.path), name)));
+    if (_source?.path == row.path && mounted) setState(() => _source = null);
+  }
+
+  Future<void> _deleteRow(TreeRow row) async {
+    final l = widget.strings.edit!;
+    if (!await askConfirm(context,
+        title: '${l.delete}: ${pathLeaf(row.path)}', ok: l.delete, cancel: l.cancel)) {
+      return;
     }
+    await _run((o) => o.delete(row.path));
+    if (_source != null && _source!.path.startsWith(row.path) && mounted) {
+      setState(() => _source = null);
+    }
+  }
+
+  /// Copy absolute path / copy relative path. Row paths arrive from the host
+  /// listing already absolute; the relative form is that path with the
+  /// workspace root removed, not the row's display name, because a compacted
+  /// chain draws several segments in one label.
+  Future<void> _copyRowPath(TreeRow row, {required bool absolute}) async {
+    var p = row.path;
+    final ws = widget.workspacePath;
+    if (!absolute && ws != null && p.startsWith(ws)) {
+      p = p.substring(ws.length);
+      while (p.startsWith('/')) {
+        p = p.substring(1);
+      }
+    }
+    await Clipboard.setData(ClipboardData(text: p));
+    if (!mounted) return;
+    ReevToaster.show(context, message: context.r.startupGlobalCopied);
   }
 
   void _startEdit() {

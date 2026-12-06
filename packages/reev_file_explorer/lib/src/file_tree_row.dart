@@ -25,7 +25,30 @@ double treeRowHeight(BuildContext context) {
   return scaled > kTreeRowHeight ? scaled : kTreeRowHeight;
 }
 
-enum RowMenuAction { open, openWith, openInBrowser, reveal, copyAbsolutePath, copyRelativePath, addToChat, rename, delete, newFile, newFolder }
+/// What a row's menu can ask for. Every value must have a destination: the
+/// tree carries out [treeHandledRowActions] itself and forwards the rest to the
+/// host's onMenuAction. Open with, Open in file manager and Add to chat were
+/// removed - on Android none of them had anything to call, and an item that
+/// does nothing is worse than an item that is not there.
+enum RowMenuAction {
+  open,
+  openInBrowser,
+  copyAbsolutePath,
+  copyRelativePath,
+  rename,
+  delete,
+  newFile,
+  newFolder,
+}
+
+/// The actions [FileTree] performs itself before forwarding to the host, so a
+/// host's handler map does not need them. A host test unions this set with its
+/// own handlers and compares it against [RowMenuAction.values]: if this enum
+/// grows, that test fails until the new action has somewhere to go.
+const treeHandledRowActions = {
+  RowMenuAction.open,
+  RowMenuAction.openInBrowser,
+};
 
 /// One file-tree row (WorkspaceFileTreeRowView.tsx): 28px tall, 12px depth
 /// step + 8px base inset, hierarchy guide lines, chevron for directories (no
@@ -44,7 +67,6 @@ class FileTreeRowView extends StatelessWidget {
     this.onOpen,
     this.onMenuAction,
     this.canOpenInBrowser = false,
-    this.canOpenWith = true,
   });
 
   final TreeRow row;
@@ -57,7 +79,6 @@ class FileTreeRowView extends StatelessWidget {
   final ValueChanged<TreeRow>? onOpen;
   final void Function(TreeRow row, RowMenuAction action)? onMenuAction;
   final bool canOpenInBrowser;
-  final bool canOpenWith;
 
   bool get _deleted => isDeletedFile(row.type, gitStatus);
 
@@ -90,16 +111,14 @@ class FileTreeRowView extends StatelessWidget {
         borderRadius: context.shape.xlRadius,
         side: BorderSide(color: context.glass.surfaceBorder),
       ),
+      // Only what can actually happen. Open is carried out by the tree, the
+      // copy pair and the edit block by the host through onMenuAction.
       items: [
         item(RowMenuAction.open, strings.open, enabled: !_deleted),
-        item(RowMenuAction.openWith, strings.openWith, enabled: !_deleted && canOpenWith),
         if (canOpenInBrowser) item(RowMenuAction.openInBrowser, strings.openInBrowser),
         const PopupMenuDivider(height: 8),
-        item(RowMenuAction.reveal, strings.reveal, enabled: !_deleted),
         item(RowMenuAction.copyAbsolutePath, strings.copyAbsolutePath),
         item(RowMenuAction.copyRelativePath, strings.copyRelativePath),
-        const PopupMenuDivider(height: 8),
-        item(RowMenuAction.addToChat, strings.addToChat),
         if (strings.edit != null) ...[
           const PopupMenuDivider(height: 8),
           if (row.isDirectory) ...[

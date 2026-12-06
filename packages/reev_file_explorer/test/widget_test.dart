@@ -145,7 +145,7 @@ void main() {
     expect(find.text(en.backToTasks), findsNothing);
   });
 
-  testWidgets('right-click menu: open, add to chat, copy paths', (t) async {
+  testWidgets('right-click menu draws only items with a destination', (t) async {
     final c = await buildController();
     final actions = <RowMenuAction>[];
     await t.pumpWidget(host(
@@ -156,13 +156,17 @@ void main() {
     final g = await t.startGesture(t.getCenter(find.text('README.md')), kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
     await g.up();
     await t.pumpAndSettle();
-    for (final l in [en.open, en.openWith, en.reveal, en.copyAbsolutePath, en.copyRelativePath, en.addToChat]) {
+    // en carries no edit labels, so the row menu is open plus the copy pair.
+    for (final l in [en.open, en.copyAbsolutePath, en.copyRelativePath]) {
       expect(find.text(l), findsOneWidget, reason: l);
     }
-    expect(find.text(en.openInBrowser), findsNothing);
-    await t.tap(find.text(en.addToChat));
+    // The items that had nothing to call on Android are gone, not drawn dead.
+    for (final l in [en.openWith, en.reveal, en.addToChat, en.openInBrowser]) {
+      expect(find.text(l), findsNothing, reason: l);
+    }
+    await t.tap(find.text(en.copyRelativePath));
     await t.pumpAndSettle();
-    expect(actions, [RowMenuAction.addToChat]);
+    expect(actions, [RowMenuAction.copyRelativePath]);
   });
 
   testWidgets('sticky open folders appear after scrolling a long tree', (t) async {

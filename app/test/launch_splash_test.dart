@@ -4,6 +4,7 @@ import 'dart:io' show FileSystemException;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_app/launch.dart';
+import 'package:reev_app/main.dart' show LaunchPrefs, preframeLaunchPrefs;
 import 'package:reev_app/shell/connection_store.dart';
 import 'package:reev_state/reev_state.dart' show MemoryKvStore;
 
@@ -227,5 +228,40 @@ void main() {
     await t.pump();
     expect(find.text('app true'), findsOneWidget);
     expect(firstFrame, lessThan(const Duration(milliseconds: 600)));
+  });
+
+  // The pre-frame work is best effort on purpose: a throw in main() before
+  // runApp leaves the user on the native launch window (a solid white item) with
+  // no reason and no way forward, which is indistinguishable from a crash. These
+  // execute the swallow with a throwing stub rather than reading for a try.
+  group('pre-frame work never costs the frame', () {
+    test('a throwing symbol load is caught, not thrown out of main()', () async {
+      final p = await preframeLaunchPrefs(
+        initSymbols: () async => throw StateError('symbols'),
+        readPrefs: () async => LaunchPrefs(kv: MemoryKvStore()),
+      );
+      expect(p, isNull);
+    });
+
+    test('a throwing preference read is caught after the symbols loaded', () async {
+      var symbols = 0;
+      final p = await preframeLaunchPrefs(
+        initSymbols: () async => symbols++,
+        readPrefs: () async => throw StateError('prefs'),
+      );
+      expect(p, isNull);
+      expect(symbols, 1,
+          reason: 'the symbols load first; the read is what failed');
+    });
+
+    test('the happy path still hands the saved locale to the first frame',
+        () async {
+      final p = await preframeLaunchPrefs(
+        initSymbols: () async {},
+        readPrefs: () async =>
+            LaunchPrefs(kv: MemoryKvStore(), locale: const Locale('ar')),
+      );
+      expect(p?.locale?.languageCode, 'ar');
+    });
   });
 }

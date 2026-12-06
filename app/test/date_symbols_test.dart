@@ -31,39 +31,34 @@ void main() {
   // The behaviour above is the app's only if the app calls it, and a widget test
   // that pumps the app cannot see a missing startup line: the test process has
   // whatever the test initialized. This reads the entry point instead, which is
-  // what catches the call being dropped.
-  test('main() loads the symbols before it builds the app', () {
-    final main = File('lib/main.dart').readAsStringSync();
-    final init = main.indexOf('await initDateSymbols()');
-    final runApp = main.indexOf('runApp(ReevLaunch(');
-    expect(init, greaterThan(-1),
-        reason: 'main() must await initDateSymbols(): without it every '
+  // what catches the call being dropped or moved behind the frame.
+  //
+  // The sequence itself lives in preframeLaunchPrefs() (the swallow there is
+  // executed in launch_splash_test); what has to be true in the entry point is
+  // that main() awaits it before it builds the app.
+  test('main() runs the pre-frame work before it builds the app', () {
+    final src = File('lib/main.dart').readAsStringSync();
+    final mainBody = src.substring(src.indexOf('Future<void> main() async {'));
+    final preframe = mainBody.indexOf('await preframeLaunchPrefs()');
+    final runApp = mainBody.indexOf('runApp(ReevLaunch(');
+    expect(preframe, greaterThan(-1),
+        reason: 'main() must await preframeLaunchPrefs(): without it every '
             'DateFormat call for a non-en_US locale throws.');
     expect(runApp, greaterThan(-1), reason: 'main() must still build the app');
-    expect(init, lessThan(runApp),
+    expect(preframe, lessThan(runApp),
         reason: 'the call has to land before runApp, or the first frame can '
             'format a date before the symbols exist.');
-  });
-
-  // The other half of that call: it must not be able to take the app down. A
-  // throw out of main() means runApp is never called, and the user is left on
-  // the native launch window - a solid white item - with no reason and no way
-  // forward. Same reason this file reads the entry point: a widget test cannot
-  // see a missing try in main().
-  test('main() guards its pre-frame work, so a throw cannot skip runApp', () {
-    final src = File('lib/main.dart').readAsStringSync();
-    final body = src.substring(src.indexOf('Future<void> main() async {'));
-    final init = body.indexOf('await initDateSymbols()');
-    final runApp = body.indexOf('runApp(ReevLaunch(');
-    expect(init, greaterThan(-1));
-    expect(runApp, greaterThan(init));
-    final guard = body.lastIndexOf('try {', init);
-    final caught = body.indexOf('} catch (e) {', init);
-    expect(guard, greaterThan(-1),
-        reason: 'the symbol load is not inside a try, so a throw escapes main()');
-    expect(caught, greaterThan(init),
-        reason: 'the try around the symbol load has no catch');
-    expect(caught, lessThan(runApp),
-        reason: 'the guard has to finish before the frame is built');
+    // And the helper still has to load them, symbols before the read: an empty
+    // helper would satisfy the ordering above and load nothing.
+    final helper =
+        src.substring(src.indexOf('Future<LaunchPrefs?> preframeLaunchPrefs('));
+    final symbols = helper.indexOf('initSymbols ?? initDateSymbols');
+    final read = helper.indexOf('readPrefs ?? readLaunchPrefs');
+    expect(symbols, greaterThan(-1),
+        reason: 'the helper no longer loads the symbols');
+    expect(read, greaterThan(-1),
+        reason: 'the helper no longer reads the preferences');
+    expect(symbols, lessThan(read),
+        reason: 'the symbols load first; the preference read comes after it');
   });
 }

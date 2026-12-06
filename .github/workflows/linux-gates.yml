@@ -3,9 +3,7 @@ name: linux-gates
 # text-overflow tests actually pass. The macOS lane cannot verify them (font
 # metrics differ), so those 64 goldens and the two overflow tests (connect_screen,
 # home_layout) were skipped there. This lane runs the full Dart suite and the Rust
-# suites on ubuntu-22.04 with nothing excluded. The Flutter test jobs are pinned to 22.04 on
-# purpose: the golden baselines were cut on 22.04 (glibc 2.35) and flutter_tester's prebuilt Skia
-# rasterises text differently under 24.04, so the gate and the cutting machine must be one image.
+# suites on ubuntu-latest with nothing excluded.
 on:
   workflow_dispatch:
     inputs:
@@ -71,7 +69,7 @@ jobs:
   dart-packages:
     needs: changes
     if: needs.changes.outputs.dart == 'true'
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
       # The ws fixture tests default to ../../reev/crates/... (a Flutter-only
@@ -377,7 +375,7 @@ jobs:
   dart-app:
     needs: changes
     if: needs.changes.outputs.dart == 'true'
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
       # The ws fixture tests default to ../../reev/crates/... (a Flutter-only

@@ -52,7 +52,12 @@ pub const CODEX_BASE_URL: &str = "https://chatgpt.com/backend-api/codex";
 /// Codex backend model catalog (what the Codex CLI lists): `GET <codex base>/models?client_version=`.
 pub const CODEX_MODELS_URL: &str = "https://chatgpt.com/backend-api/codex/models";
 /// The backend gates the catalog on this query value; bump it if the list comes back empty.
-pub const CODEX_CLIENT_VERSION: &str = "0.142.5";
+/// The Codex client version this app claims when it asks for the catalog. The endpoint answers with the
+/// manifest for that version, and a version it no longer serves comes back with nothing listable in it - which
+/// is why a stale constant here shows up as "no visible models" on Discover rather than as an HTTP error.
+/// Kept to the published CLI (`@openai/codex` on npm, 0.174.0 at the time of this line); bump it with the
+/// registry value, never with a guess.
+pub const CODEX_CLIENT_VERSION: &str = "0.174.0";
 const MODELS_TIMEOUT: Duration = Duration::from_secs(10);
 const MODELS_TTL: Duration = Duration::from_secs(600);
 
@@ -84,6 +89,21 @@ pub fn parse_codex_models(body: &Value) -> Vec<Value> {
     rows.into_iter().map(|r| r.2).collect()
 }
 
+/// What a `/models` body contained, for the error above: how many entries, how many carried each `visibility`
+/// value (`ModelVisibility` in the Codex CLI is `list` / `hide` / `none`), and how many were marked
+/// `supported_in_api: false`. `<absent>` counts entries with no visibility field at all, which the parser keeps.
+fn catalog_tally(body: &Value) -> (usize, Vec<String>, usize) {
+    let mut total = 0usize;
+    let mut by_visibility: std::collections::BTreeMap<String, usize> = Default::default();
+    let mut api_hidden = 0usize;
+    for m in body["models"].as_array().into_iter().flatten() {
+        total += 1;
+        *by_visibility.entry(m["visibility"].as_str().unwrap_or("<absent>").to_string()).or_insert(0) += 1;
+        if m["supported_in_api"] == json!(false) { api_hidden += 1; }
+    }
+    (total, by_visibility.into_iter().map(|(k, c)| format!("{k}={c}")).collect(), api_hidden)
+}
+
 /// A failed model discovery, as the provider rule publishes it: `{state:"failed", code, message}`. The `code` is the
 /// contract the UI maps to its own catalog strings (`not_signed_in`, `network`, `http_<status>`, `not_json`,
 /// `empty_catalog`, and `unknown` for anything new), so the message never has to be shown raw.
@@ -108,7 +128,7 @@ pub fn discovery_from_error(err: &str) -> Value {
         "not_signed_in" => "Sign in with ChatGPT to list its models.",
         "network" => "Could not reach ChatGPT.",
         "not_json" => "ChatGPT answered with something other than a model list.",
-        "empty_catalog" => "This ChatGPT account returned no models.",
+        "empty_catalog" => "ChatGPT returned no models this app can list.",
         _ => "ChatGPT could not list its models.",
     };
     json!({"state": "failed", "code": code, "message": message})
@@ -149,7 +169,20 @@ pub(crate) fn fetch_codex_models_at(url: &str, auth: &AuthManager, key: &str, ti
     if !(200..300).contains(&resp.status) { return Err(format!("chatgpt.network: the models endpoint answered HTTP {}{}", resp.status, body_hint(&resp.body))); }
     let data: Value = serde_json::from_str(&resp.body).map_err(|e| format!("chatgpt.failed: the models response was not JSON ({e})"))?;
     let list = parse_codex_models(&data);
-    if list.is_empty() { return Err(format!("chatgpt.failed: the account has no visible models (client_version may need a bump){}", body_hint(&resp.body))); }
+    if list.is_empty() {
+        // A populated `models` array can still leave this list empty: every entry is dropped by the filters in
+        // `parse_codex_models`. Say which entries came back and why none survived, instead of telling the user
+        // their account has no models - that reads as their problem and hides the one fact needed to fix it.
+        let (total, by_visibility, api_hidden) = catalog_tally(&data);
+        return Err(format!(
+            "chatgpt.failed: no visible models: the endpoint returned {total} entr{}, none with visibility \"list\" (visibility: {}; supported_in_api=false: {}; client_version {}){}",
+            if total == 1 { "y" } else { "ies" },
+            if by_visibility.is_empty() { "none".to_string() } else { by_visibility.join(", ") },
+            api_hidden,
+            CODEX_CLIENT_VERSION,
+            body_hint(&resp.body),
+        ));
+    }
     Ok(list)
 }
 
@@ -950,7 +983,7 @@ fn a_simulated_sign_in_discovers_the_account_catalog_and_publishes_it() {
     let requests = seen.lock().unwrap().clone();
     assert!(!requests.is_empty(), "the catalog endpoint was never called");
     for req in &requests {
-        assert_eq!(req.line, "GET /backend-api/codex/models?client_version=0.142.5 HTTP/1.1");
+        assert_eq!(req.line, format!("GET /backend-api/codex/models?client_version={CODEX_CLIENT_VERSION} HTTP/1.1"), "the version this app claims, never a stale literal");
         assert_eq!(req.header("authorization"), Some("Bearer at-secret"), "the signed-in session's bearer");
         assert_eq!(req.header("chatgpt-account-id"), Some("acct-1"), "the account id the endpoint keys on");
         assert_eq!(req.header("originator"), Some("codex_cli_rs"), "the Codex CLI identity");
@@ -1015,8 +1048,8 @@ fn every_reachable_discovery_failure_publishes_its_own_state() {
         (404, r#"{"detail":"not found"}"#, json!({"state": "failed", "code": "http_404", "message": "ChatGPT refused to list its models."})),
         (500, r#"{"detail":"boom"}"#, json!({"state": "failed", "code": "http_500", "message": "ChatGPT refused to list its models."})),
         (200, "<html>gateway</html>", json!({"state": "failed", "code": "not_json", "message": "ChatGPT answered with something other than a model list."})),
-        (200, r#"{"models":[]}"#, json!({"state": "failed", "code": "empty_catalog", "message": "This ChatGPT account returned no models."})),
-        (200, r#"{"models":[{"slug":"internal","visibility":"hidden"},{"slug":"x","supported_in_api":false}]}"#, json!({"state": "failed", "code": "empty_catalog", "message": "This ChatGPT account returned no models."})),
+        (200, r#"{"models":[]}"#, json!({"state": "failed", "code": "empty_catalog", "message": "ChatGPT returned no models this app can list."})),
+        (200, r#"{"models":[{"slug":"internal","visibility":"hide"},{"slug":"x","supported_in_api":false}]}"#, json!({"state": "failed", "code": "empty_catalog", "message": "ChatGPT returned no models this app can list."})),
     ];
     for (status, body, want) in cases {
         let (url, _seen) = models_endpoint(status, body);
@@ -1141,6 +1174,43 @@ fn an_empty_catalog_error_keeps_the_response_body() {
     assert!(e.contains("no visible models"), "{e}");
     assert!(e.contains(r#"{"models":[]}"#), "what the endpoint answered: {e}");
     assert_eq!(discovery_from_error(&e)["code"], json!("empty_catalog"));
+}
+
+/// The shape the endpoint answered a real device with (Settings > Discover models, 11:57): the entries carry the
+/// Codex `ModelInfo` fields - `support_verbosity`, `truncation_policy`, `supports_image_detail_original` - and the
+/// first is an internal model. `visibility` is what the picker filter reads; `hide` and `none` are the values the
+/// Codex catalog uses for models it does not list.
+const DEVICE_BODY: &str = r#"{"models":[
+ {"slug":"codex-auto-review","prefer_websockets":true,"support_verbosity":true,"default_verbosity":"low","apply_patch_tool_type":"freeform","web_search_tool_type":"text_and_image","input_modalities":["text","image"],"supports_image_detail_original":true,"truncation_policy":{"mode":"tokens","limit":10000},"display_name":"Codex Auto Review","visibility":"hide","supported_in_api":true,"priority":0},
+ {"slug":"internal-canary","display_name":"Internal","visibility":"none","supported_in_api":false,"priority":1,"truncation_policy":{"mode":"tokens","limit":10000}}
+]}"#;
+
+#[test]
+fn a_catalog_with_nothing_listable_names_what_came_back_not_the_account() {
+    let (url, _seen) = models_endpoint(200, DEVICE_BODY);
+    let auth = AuthManager::new(Arc::new(MemoryTokenStore::default()));
+    auth.save(PROVIDER_KEY, &signed_in_session()).unwrap();
+    let e = fetch_codex_models_at(&format!("{url}?client_version={CODEX_CLIENT_VERSION}"), &auth, PROVIDER_KEY, Duration::from_secs(5)).unwrap_err();
+    // The code the UI maps stays the same, so the screen keeps its own copy.
+    assert!(e.contains("no visible models"), "{e}");
+    assert_eq!(discovery_from_error(&e)["code"], json!("empty_catalog"));
+    // What it must not do is claim the account has no models: the body plainly carried two.
+    assert!(!e.contains("the account has"), "the account is not the thing that failed: {e}");
+    // And it has to carry the facts that name the cause: how many came back, under which visibility values.
+    assert!(e.contains("returned 2 entries"), "{e}");
+    assert!(e.contains("visibility: hide=1, none=1"), "{e}");
+    assert!(e.contains("supported_in_api=false: 1"), "{e}");
+    assert!(e.contains(&format!("client_version {CODEX_CLIENT_VERSION}")), "{e}");
+}
+
+#[test]
+fn the_device_catalog_shape_is_read_when_an_entry_is_listable() {
+    // Same body, one entry marked listable: the parser reads the slug out of the newer field set and the
+    // discovery succeeds. This is what proves the shape itself is understood and the filter is what emptied it.
+    let body: Value = serde_json::from_str(&DEVICE_BODY.replace(r#""visibility":"hide""#, r#""visibility":"list""#)).unwrap();
+    let list = parse_codex_models(&body);
+    assert_eq!(list.len(), 1, "{list:?}");
+    assert_eq!(list[0]["id"], json!("codex-auto-review"));
 }
 
 #[test]

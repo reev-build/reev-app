@@ -414,4 +414,38 @@ mod tests {
         let e = create.call(&ctx, json!({"title": "t", "prompt": "p"})).unwrap_err();
         assert_eq!(e.to_string(), "permission denied: OffPeakCreate is not allowed while running an idle-time task.");
     }
+
+    /// The bounds CronCreate/CronUpdate publish are enforced, and until now nothing said so.
+    /// `parse_input` validates the input against the contract before the port is touched
+    /// (automation.rs:101 and :120), and `contract::validate` implements exclusiveMinimum and
+    /// maximum, so an out-of-range schedule is refused by name and never reaches persistence.
+    ///
+    /// This test exists because a published bound with no test behind it is indistinguishable from
+    /// a bound nobody enforces - ListWorkflowRuns carried exactly that shape until the clamp order
+    /// was fixed. Delete the `parse_input` line and this test goes red; that is the whole point.
+    #[test]
+    fn cron_bounds_are_refused_by_name_and_never_reach_the_port() {
+        let port = Arc::new(FakeAutomation::default());
+        let t = CronCreateTool { port: port.clone() };
+        let refused = |input: Value| {
+            let e = t.call(&tctx(), input).unwrap_err().to_string();
+            assert!(port.created_with.lock().unwrap().is_empty(), "a refused schedule must not reach the port: {e}");
+            e
+        };
+        // delayMinutes: .positive().max(525_600)
+        assert!(refused(json!({"title":"t","prompt":"p","delayMinutes":0,"recurring":false})).contains("delayMinutes"));
+        assert!(refused(json!({"title":"t","prompt":"p","delayMinutes":525_601,"recurring":false})).contains("delayMinutes"));
+        // maxRuns: .positive()
+        assert!(refused(json!({"title":"t","prompt":"p","cron":"*/20 * * * *","recurring":true,"maxRuns":0})).contains("maxRuns"));
+        // interval: .min(1).max(200)
+        assert!(refused(json!({"title":"t","prompt":"p","cron":"*/20 * * * *","recurring":true,"interval":201})).contains("interval"));
+        // the edge of each bound is accepted, so the test pins a range and not a blanket refusal
+        assert!(t.call(&tctx(), json!({"title":"t","prompt":"p","delayMinutes":525_600,"recurring":false})).is_ok());
+        assert!(t.call(&tctx(), json!({"title":"t","prompt":"p","cron":"*/20 * * * *","recurring":true,"interval":200,"maxRuns":1})).is_ok());
+
+        // CronUpdate reads the same bounds through the same call
+        let t = CronUpdateTool { port: port.clone() };
+        let e = t.call(&tctx(), json!({"id":"auto_1","interval":0})).unwrap_err().to_string();
+        assert!(e.contains("interval"), "{e}");
+    }
 }

@@ -16,6 +16,26 @@ const TOOL_SEARCH_DEFAULT_RESULTS: usize = 5;
 
 pub struct ToolSearch {
     pub catalog: Arc<dyn ToolSearchCatalog>,
+    /// Whether this session has already been told that the catalog is fixed. The catalog is built
+    /// once per session and never grows, so a model that keeps searching is asking the same
+    /// question of the same set: it is told that once, on the first search, and never again.
+    announced: std::sync::atomic::AtomicBool,
+}
+
+impl ToolSearch {
+    pub fn new(catalog: Arc<dyn ToolSearchCatalog>) -> Self {
+        Self { catalog, announced: std::sync::atomic::AtomicBool::new(false) }
+    }
+
+    /// The one line that makes a repeated search self-terminating, on the first search only.
+    /// It is not a refusal: the answer is unchanged and a second search still returns it.
+    fn announce_once(&self) -> Option<&'static str> {
+        let first = !self.announced.swap(true, std::sync::atomic::Ordering::Relaxed);
+        first.then_some(
+            "\n\nThe tool catalog is fixed for this session: further searches look at the same set of tools, \
+             so repeating a search returns the same answer.",
+        )
+    }
 }
 
 impl Tool for ToolSearch {
@@ -52,10 +72,11 @@ impl Tool for ToolSearch {
         // the readable form. A discovery that found nothing is a FAILURE the model has to see: an
         // empty list reads as "there is no such tool", which is wrong for a deferred one the query
         // merely missed. Name the query and say how to ask again.
+        let announce = self.announce_once().unwrap_or("");
         if matches.is_empty() {
             return Err(ToolError::Failed(format!(
                 "No matching deferred tools found for query {query:?} (0 of {total_deferred} deferred tools). \
-                 Ask for an exact name with \"select:<tool>\", or search by what the tool does."
+                 Ask for an exact name with \"select:<tool>\", or search by what the tool does.{announce}"
             )));
         }
         // Local mode has no provider-side `tool_reference` expansion: the discovery result is the
@@ -69,6 +90,9 @@ impl Tool for ToolSearch {
                     text.push_str(&format!("\n\n{name} input schema:\n{}", serde_json::to_string(&schema).unwrap_or_default()));
                 }
             }
+        }
+        if !announce.is_empty() {
+            text.push_str(announce);
         }
         Ok(ToolOutput::ok(text).with_meta(output))
     }
@@ -446,20 +470,37 @@ mod tests {
     #[test]
     fn tool_search_tool_gate_and_output() {
         let cat = Arc::new(FakeSearch { enabled: false, tools: vec![] });
-        let t = ToolSearch { catalog: cat };
+        let t = ToolSearch::new(cat);
         let ctx = tctx();
         let e = t.call(&ctx, json!({"query": "x"})).unwrap_err();
         assert_eq!(e.to_string(), "ToolSearch is not enabled for this request.");
 
         let cat = Arc::new(FakeSearch { enabled: true, tools: vec![ToolSearchCandidate { description: Some("send messages to agent teammates".into()), search_hint: None, ..cand("SendMessage", true) }] });
-        let t = ToolSearch { catalog: cat };
+        let t = ToolSearch::new(cat);
         let out = t.call(&ctx, json!({"query": "select:SendMessage"})).unwrap();
-        assert_eq!(out.text, "SendMessage");
+        // The first search of a session now also carries the one line that says the catalog is
+        // fixed (the_frozen_catalog_is_announced_once pins that), so the answer is a prefix of
+        // the text rather than the whole of it.
+        assert!(out.text.starts_with("SendMessage"), "{}", out.text);
+        assert!(out.text.contains("fixed for this session"), "{}", out.text);
         assert_eq!(out.meta["total_deferred_tools"], json!(1));
         assert_eq!(out.meta["matches"], json!(["SendMessage"]));
         let out = t.call(&ctx, json!({"query": "zzzqqq"})).unwrap_err();
         assert!(out.to_string().contains("zzzqqq"), "a failed discovery names the query: {out}");
         assert!(out.to_string().contains("0 of 1 deferred tools"), "{out}");
+    }
+
+    #[test]
+    fn the_frozen_catalog_is_announced_once() {
+        let cat = Arc::new(FakeSearch { enabled: true, tools: vec![ToolSearchCandidate { description: Some("send messages to agent teammates".into()), search_hint: None, ..cand("SendMessage", true) }] });
+        let t = ToolSearch::new(cat);
+        let ctx = tctx();
+        let first = t.call(&ctx, json!({"query": "select:SendMessage"})).unwrap();
+        assert!(first.text.contains("fixed for this session"), "the first search says the set is fixed: {}", first.text);
+        let second = t.call(&ctx, json!({"query": "select:SendMessage"})).unwrap();
+        assert!(!second.text.contains("fixed for this session"), "and it is not said twice: {}", second.text);
+        // The answer itself is unchanged: this is an exhaustion signal, not a refusal.
+        assert!(second.text.starts_with("SendMessage"), "{}", second.text);
     }
 
     #[test]

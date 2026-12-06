@@ -262,7 +262,7 @@ impl AgentTools {
     }
     /// Register ToolSearch over the host's live tool catalog.
     pub fn with_tool_search(self, catalog: Arc<dyn crate::ports::ToolSearchCatalog>) -> Self {
-        crate::write_recover(&self.registry).register(Arc::new(crate::catalog::ToolSearch { catalog }));
+        crate::write_recover(&self.registry).register(Arc::new(crate::catalog::ToolSearch::new(catalog)));
         self
     }
     /// Register ListModels over the host's live model catalog.

@@ -206,7 +206,7 @@ pub fn enable(registry: &mut Registry, cfg: &ToolSearchConfig) -> Option<Arc<Reg
     registry.register(Arc::new(deferred::DeferredToolCall));
     let catalog = Arc::new(RegistryCatalog::new(cfg.caps));
     let _ = catalog.refresh(registry);
-    registry.register(Arc::new(crate::catalog::ToolSearch { catalog: catalog.clone() }));
+    registry.register(Arc::new(crate::catalog::ToolSearch::new(catalog.clone())));
     registry.set_tool_search(Some((catalog.clone(), ResolvedMode::Local)));
     log::info!("deferred tools: {} deferred, {} advertised", res.deferred.len(), registry.names().len() - res.deferred.len());
     Some(catalog)

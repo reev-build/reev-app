@@ -1086,7 +1086,7 @@ mod surface_tests {
         }
         let mut r = Registry::with_builtin();
         r.register(Arc::new(Stub("SendMessage")));
-        r.register(Arc::new(catalog::ToolSearch { catalog: Arc::new(Cat) }));
+        r.register(Arc::new(catalog::ToolSearch::new(Arc::new(Cat))));
         let got = names(r.model_definitions());
         assert!(got.contains("ToolSearch") && !got.contains("SendMessage"), "{got:?}");
     }

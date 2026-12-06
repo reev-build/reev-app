@@ -10,6 +10,16 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+/// What the app's own shell cannot do, appended to the tool description while a command will run
+/// there. Android has no /tmp and its root filesystem is read-only, so an agent that assumes a
+/// desktop filesystem writes commands that fail before they start - `mkdir -p /tmp/tool-audit`
+/// was the reported one. Absent once a Debian route is installed, where /tmp exists.
+const LOCAL_SHELL_NOTE: &str = " This device runs the app's built-in shell: there is no /tmp, and only the app's own directories are writable, so keep files inside the working directory.";
+
+fn local_shell_note(android: bool, routed: bool) -> Option<&'static str> {
+    (android && !routed).then_some(LOCAL_SHELL_NOTE)
+}
+
 pub const DEFAULT_TIMEOUT_MS: u64 = 120_000;
 pub const MAX_TIMEOUT_MS: u64 = 600_000;
 pub const MAX_CAPTURE_BYTES: usize = 10_000_000;
@@ -488,6 +498,19 @@ fn spawn(ctx: &ToolCtx, command: &str, cwd: &PathBuf) -> std::io::Result<std::pr
     c.spawn()
 }
 
+/// The shell naming itself at the start of a line: `<shell>: <rest>`. Every shell reports a
+/// command it could not find that way, and each spells its own path differently:
+/// `/system/bin/sh: apt: inaccessible or not found` (mksh, the shell `shell_path()` picks on the
+/// device), `/bin/sh: 1: apt: not found` (dash, which adds a line number), `bash: wget: command not
+/// found`. The prefix is read off the line rather than matched against a list of shell paths: a
+/// list of `/bin/sh` and `sh` matched nothing under the device's `/system/bin/sh`, so every
+/// missing command on the phone came back with no hint at all.
+fn shell_prefix(line: &str) -> Option<&str> {
+    let (who, rest) = line.split_once(": ")?;
+    let bin = who.rsplit('/').next().unwrap_or(who);
+    (bin == "sh" || bin.ends_with("sh")).then_some(rest)
+}
+
 /// Friendly hint when a command failed because the binary does not exist in this
 /// environment (Android's sandboxed shell ships only a small built-in toolset, so
 /// `git` and friends surface as a raw `/bin/sh: git: inaccessible or not found`).
@@ -498,7 +521,7 @@ fn missing_command_hint(body: &str, code: Option<i32>) -> Option<String> {
     }
     for line in body.lines() {
         let l = line.trim();
-        let name = if let Some(rest) = l.strip_prefix("/bin/sh: ").or_else(|| l.strip_prefix("sh: ")) {
+        let name = if let Some(rest) = shell_prefix(l) {
             // "<sh>: <name>: inaccessible or not found", dash adds a line number: "<sh>: 1: <name>: not found"
             let rest = match rest.split_once(':') {
                 Some((n, r)) if n.trim().chars().all(|c| c.is_ascii_digit()) => r.trim_start(),
@@ -564,7 +587,11 @@ impl Tool for Bash {
         "Bash"
     }
     fn description(&self) -> String {
-        "Executes a shell command (sh) in the session working directory and returns combined stdout/stderr. The working directory persists between calls. Optional timeout in ms (default 120000, max 600000). Use run_in_background for long-running commands and read them with TaskOutput. Prefer Read/Grep/Glob/Edit over cat/grep/find/sed.".into()
+        let mut d = "Executes a shell command (sh) in the session working directory and returns combined stdout/stderr. The working directory persists between calls. Optional timeout in ms (default 120000, max 600000). Use run_in_background for long-running commands and read them with TaskOutput. Prefer Read/Grep/Glob/Edit over cat/grep/find/sed.".to_string();
+        if let Some(n) = local_shell_note(cfg!(target_os = "android"), crate::exec_route::current().is_some()) {
+            d.push_str(n);
+        }
+        d
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{
@@ -1018,6 +1045,13 @@ mod tests {
     }
 
     #[test]
+    fn the_local_shell_note_is_only_for_android_without_a_debian_route() {
+        assert!(local_shell_note(true, false).unwrap().contains("no /tmp"));
+        assert!(local_shell_note(true, true).is_none(), "proot has /tmp");
+        assert!(local_shell_note(false, false).is_none(), "a desktop shell has /tmp");
+    }
+
+    #[test]
     fn missing_command_gets_friendly_hint() {
         let d = tempfile::tempdir().unwrap();
         let ctx = ctx_for_tests(d.path());
@@ -1032,9 +1066,15 @@ mod tests {
         assert!(!o.text.contains("not installed in this sandboxed shell"), "{}", o.text);
         assert!(missing_command_hint("/bin/sh: git: inaccessible or not found", Some(127)).unwrap().contains("'git'"));
         assert!(missing_command_hint("/bin/sh: 1: git: not found", Some(127)).unwrap().contains("'git'"));
+        // The device's own shell names itself by its absolute path, and that is the line the phone
+        // actually prints: matching only `/bin/sh` and `sh` left every missing command there bare.
+        assert!(missing_command_hint("/system/bin/sh: apt: inaccessible or not found", Some(127)).unwrap().contains("'apt'"));
+        assert!(missing_command_hint("/system/bin/sh: python3: inaccessible or not found", Some(127)).unwrap().contains("'python3'"));
         assert!(missing_command_hint("bash: wget: command not found", Some(127)).unwrap().contains("'wget'"));
         assert!(missing_command_hint("/bin/sh: git: inaccessible or not found", Some(126)).is_none());
         assert!(missing_command_hint("/bin/sh: 1: foo: Permission denied", Some(127)).is_none());
+        // A non-shell line that happens to end in "not found" is not a missing binary.
+        assert!(missing_command_hint("grep: config: not found", Some(127)).is_none());
     }
 
     #[test]

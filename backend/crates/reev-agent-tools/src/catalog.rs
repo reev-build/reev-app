@@ -63,8 +63,9 @@ impl Tool for ToolSearch {
         }
         let catalog = self.catalog.catalog();
         let query = input["query"].as_str().unwrap_or_default();
-        let max_results = input.get("max_results").and_then(Value::as_u64).map(|n| n as usize);
-        let matches = search_tools(query, &catalog, max_results.unwrap_or(TOOL_SEARCH_DEFAULT_RESULTS));
+        let max_results = max_results_arg(&input);
+        let hits = search_tools(query, &catalog, max_results);
+        let matches = hits.names;
         let total_deferred = catalog.iter().filter(|t| t.deferred).count();
         let output = json!({"query": query, "matches": matches, "total_deferred_tools": total_deferred});
         // The reference's model content is a list of {type:"tool_reference", toolName} blocks the
@@ -74,6 +75,17 @@ impl Tool for ToolSearch {
         // merely missed. Name the query and say how to ask again.
         let announce = self.announce_once().unwrap_or("");
         if matches.is_empty() {
+            // Two different empty answers: nothing matched, or the caller asked for none of what
+            // matched. Saying the first when the second is true is the lie this tool exists to
+            // avoid, so `max_results: 0` is named rather than folded into "no such tool".
+            if hits.matched > 0 {
+                return Err(ToolError::Failed(format!(
+                    "{} tools match query {query:?}, but max_results={} asks for none of them. \
+                     Raise max_results to see them, or ask for an exact name with \"select:<tool>\".{announce}",
+                    hits.matched,
+                    max_results.unwrap_or(0),
+                )));
+            }
             return Err(ToolError::Failed(format!(
                 "No matching deferred tools found for query {query:?} (0 of {total_deferred} deferred tools). \
                  Ask for an exact name with \"select:<tool>\", or search by what the tool does.{announce}"
@@ -90,6 +102,16 @@ impl Tool for ToolSearch {
                     text.push_str(&format!("\n\n{name} input schema:\n{}", serde_json::to_string(&schema).unwrap_or_default()));
                 }
             }
+        }
+        // A truncated list says so: the count that matched, the count shown, and what to change.
+        // The reference slices silently, so a model that asked for 1.5 got one result and no way to
+        // tell that eleven were behind it. Changed and said, not changed and quiet.
+        if hits.matched > matches.len() {
+            text.push_str(&format!(
+                "\n\n{} matched; showing {}. Raise max_results to see the rest.",
+                hits.matched,
+                matches.len()
+            ));
         }
         if !announce.is_empty() {
             text.push_str(announce);
@@ -181,8 +203,38 @@ fn word_boundary_pattern(term: &str) -> Option<regex::Regex> {
     regex::Regex::new(&format!(r"\b{}\b", regex::escape(term))).ok()
 }
 
-/// TS `searchTools`, same scoring weights and the same selection order.
-pub fn search_tools(query: &str, catalog: &[ToolSearchCandidate], max_results: usize) -> Vec<String> {
+/// One search's answer. `names` is what the caller may show; `matched` is how many tools matched
+/// before the limit, so a truncation can be reported instead of performed quietly.
+pub struct SearchHits {
+    pub names: Vec<String>,
+    pub matched: usize,
+}
+
+/// `max_results` read the way the reference reads it: a JS number, so a fraction truncates toward
+/// zero (`1.5` shows one) and a negative value means no limit. The reference's "no limit" comes
+/// from `slice(0, -1)`, which returns every match but the last - a JS artifact rather than a
+/// decision - so this reads the intent (all of them) instead of copying the accident. Divergence
+/// recorded in the patch body, not discovered later.
+fn max_results_arg(input: &Value) -> Option<usize> {
+    match input.get("max_results").and_then(Value::as_f64) {
+        Some(n) if n.is_nan() => Some(TOOL_SEARCH_DEFAULT_RESULTS),
+        Some(n) if n < 0.0 => None,
+        Some(n) => Some(n.trunc() as usize),
+        None => Some(TOOL_SEARCH_DEFAULT_RESULTS),
+    }
+}
+
+/// Apply the limit, keeping the count from before it. `None` means no limit.
+fn take_limit(names: Vec<String>, limit: Option<usize>) -> Vec<String> {
+    match limit {
+        Some(n) => names.into_iter().take(n).collect(),
+        None => names,
+    }
+}
+
+/// TS `searchTools`, same scoring weights and the same selection order. `limit` is the caller's
+/// `max_results`: `None` means no limit, and `matched` in the answer is the count before it.
+pub fn search_tools(query: &str, catalog: &[ToolSearchCandidate], limit: Option<usize>) -> SearchHits {
     let deferred: Vec<&ToolSearchCandidate> = catalog.iter().filter(|t| t.deferred).collect();
 
     // select:Name1,Name2 — direct fetch by name/alias, then MCP tool-name fallback.
@@ -205,7 +257,8 @@ pub fn search_tools(query: &str, catalog: &[ToolSearchCandidate], max_results: u
                     }
             }
         }
-        return seen;
+        let matched = seen.len();
+        return SearchHits { names: seen, matched };
     }
 
     let text = query.trim().to_lowercase();
@@ -216,18 +269,18 @@ pub fn search_tools(query: &str, catalog: &[ToolSearchCandidate], max_results: u
         .copied()
         .or_else(|| catalog.iter().find(|t| t.name.to_lowercase() == text))
     {
-        return vec![exact.name.clone()];
+        return SearchHits { names: vec![exact.name.clone()], matched: 1 };
     }
     // mcp__ prefix narrowing
     if text.starts_with("mcp__") && text.len() > 5 {
         let names: Vec<String> = deferred
             .iter()
             .filter(|t| t.name.to_lowercase().starts_with(&text))
-            .take(max_results)
             .map(|t| t.name.clone())
             .collect();
         if !names.is_empty() {
-            return names;
+            let matched = names.len();
+            return SearchHits { names: take_limit(names, limit), matched };
         }
     }
 
@@ -291,12 +344,16 @@ pub fn search_tools(query: &str, catalog: &[ToolSearchCandidate], max_results: u
         .filter(|(_, score)| *score > 0)
         .collect();
     scored.sort_by(|a, b| b.1.cmp(&a.1));
-    let hits: Vec<String> = scored.into_iter().take(max_results).map(|(name, _)| name).collect();
+    let matched = scored.len();
+    let hits: Vec<String> = scored.into_iter().map(|(name, _)| name).collect();
     if hits.is_empty() && !terms.iter().any(|t| t.starts_with('+')) {
-        // Reference scoring found nothing: fall back to BM25 over name + description + hint.
-        return crate::search_fallback::bm25_fallback(&text, catalog, max_results);
+        // Reference scoring found nothing: fall back to BM25 over name + description + hint. Ask it
+        // for everything and cut here, so the caller still learns how many it could have had.
+        let all = crate::search_fallback::bm25_fallback(&text, catalog, None);
+        let matched = all.len();
+        return SearchHits { names: take_limit(all, limit), matched };
     }
-    hits
+    SearchHits { names: take_limit(hits, limit), matched }
 }
 
 // ---------------------------------------------------------------------------
@@ -446,25 +503,25 @@ mod tests {
             ToolSearchCandidate { mcp: Some(("github".into(), "list_repos".into())), ..cand("mcp__github__list_repos", true) },
         ];
         // direct selection, deferred preferred, dedup, unknown skipped with mcp fallback
-        assert_eq!(search_tools("select:SendMessage,Read", &catalog, 5), vec!["SendMessage", "Read"]);
-        assert_eq!(search_tools("select:TodoWrite,TodoWrite,nope", &catalog, 5), vec!["TodoWrite"]);
-        assert_eq!(search_tools("select:create_issue", &catalog, 5), vec!["mcp__github__create_issue"]);
+        assert_eq!(search_tools("select:SendMessage,Read", &catalog, Some(5)).names, vec!["SendMessage", "Read"]);
+        assert_eq!(search_tools("select:TodoWrite,TodoWrite,nope", &catalog, Some(5)).names, vec!["TodoWrite"]);
+        assert_eq!(search_tools("select:create_issue", &catalog, Some(5)).names, vec!["mcp__github__create_issue"]);
         // exact name (case-insensitive), resident allowed
-        assert_eq!(search_tools("read", &catalog, 5), vec!["Read"]);
-        assert_eq!(search_tools("sendmessage", &catalog, 5), vec!["SendMessage"]);
+        assert_eq!(search_tools("read", &catalog, Some(5)).names, vec!["Read"]);
+        assert_eq!(search_tools("sendmessage", &catalog, Some(5)).names, vec!["SendMessage"]);
         // mcp prefix narrowing
-        assert_eq!(search_tools("mcp__github", &catalog, 5), vec!["mcp__github__create_issue", "mcp__github__list_repos"]);
-        assert_eq!(search_tools("mcp__github__list", &catalog, 5), vec!["mcp__github__list_repos"]);
+        assert_eq!(search_tools("mcp__github", &catalog, Some(5)).names, vec!["mcp__github__create_issue", "mcp__github__list_repos"]);
+        assert_eq!(search_tools("mcp__github__list", &catalog, Some(5)).names, vec!["mcp__github__list_repos"]);
         // camelCase keyword tokenization + scoring
-        assert_eq!(search_tools("todo", &catalog, 5), vec!["TodoWrite"]);
-        let r = search_tools("message teammate", &catalog, 5);
+        assert_eq!(search_tools("todo", &catalog, Some(5)).names, vec!["TodoWrite"]);
+        let r = search_tools("message teammate", &catalog, Some(5)).names;
         assert!(r.contains(&"SendMessage".to_string()), "{r:?}");
         // +required term filters: both github tools carry "github" in the name, create_issue
         // ranks first on the extra "issue" hits (reference scoring: 40 vs 24)
-        let r = search_tools("+github issue", &catalog, 5);
+        let r = search_tools("+github issue", &catalog, Some(5)).names;
         assert_eq!(r, vec!["mcp__github__create_issue", "mcp__github__list_repos"]);
         // no match -> empty
-        assert!(search_tools("zzzqqq", &catalog, 5).is_empty());
+        assert!(search_tools("zzzqqq", &catalog, Some(5)).names.is_empty());
     }
 
     #[test]
@@ -545,5 +602,49 @@ mod tests {
             "<models count=\"0\">\nNo models are configured on this host. Omit `subagent_model`: the workflow's subagents run on the session model.\n</models>"
         );
         assert!(out.meta.get("current").is_none());
+    }
+
+    /// `max_results` is a JS number in the reference, and the port used to read it with `as_u64`:
+    /// -1 became "absent", so a model asking for everything got the default five and no sign that
+    /// it had. The reference's own table (packages/core/tests/tool-search-result-budget.test.ts)
+    /// pins 5 -> 5, -1 -> every match but the last, 0 -> none, 1.5 -> 1, 1_000_000 -> all. We read
+    /// the intent of -1 (every match) rather than its `slice(0, -1)` accident, and every truncation
+    /// says how many matched, how many are shown, and what to change.
+    #[test]
+    fn max_results_is_read_the_way_the_reference_reads_it() {
+        let catalog: Vec<ToolSearchCandidate> = (0..8)
+            .map(|i| ToolSearchCandidate {
+                description: Some("lookup information".into()),
+                ..cand(&format!("mcp__demo__lookup_{i:04}"), true)
+            })
+            .collect();
+        let search = |input: Value| {
+            let t = ToolSearch::new(Arc::new(FakeSearch { enabled: true, tools: catalog.clone() }));
+            t.call(&tctx(), input)
+        };
+        let names = |input: Value| -> Vec<String> {
+            search(input).unwrap().meta["matches"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect()
+        };
+
+        // absent -> the default five, and the answer says what it left behind
+        let out = search(json!({"query": "lookup"})).unwrap();
+        assert_eq!(out.meta["matches"].as_array().unwrap().len(), 5, "{}", out.text);
+        assert!(out.text.contains("8 matched; showing 5. Raise max_results to see the rest."), "{}", out.text);
+        // -1 -> every match, not the default and not all-but-the-last
+        assert_eq!(names(json!({"query": "lookup", "max_results": -1})).len(), 8);
+        // 1.5 -> one, as a JS slice truncates toward zero, and it says so
+        let out = search(json!({"query": "lookup", "max_results": 1.5})).unwrap();
+        assert_eq!(out.meta["matches"].as_array().unwrap().len(), 1);
+        assert!(out.text.contains("8 matched; showing 1."), "{}", out.text);
+        // 1_000_000 -> all eight, and nothing claims a truncation that did not happen
+        let out = search(json!({"query": "lookup", "max_results": 1_000_000})).unwrap();
+        assert_eq!(out.meta["matches"].as_array().unwrap().len(), 8);
+        assert!(!out.text.contains("matched; showing"), "{}", out.text);
+        // 0 -> none, and the failure names the count it refused to show rather than "no such tool"
+        let e = search(json!({"query": "lookup", "max_results": 0})).unwrap_err().to_string();
+        assert!(e.contains("8 tools match"), "{e}");
+        assert!(e.contains("max_results=0"), "{e}");
+        // select: is a direct fetch and never truncated, exactly as the reference returns `seen`
+        assert_eq!(names(json!({"query": "select:mcp__demo__lookup_0000,mcp__demo__lookup_0001", "max_results": 1})).len(), 2);
     }
 }

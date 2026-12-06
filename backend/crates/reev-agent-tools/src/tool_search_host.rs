@@ -449,10 +449,10 @@ mod schema_cost {
             aliases: vec![],
             mcp: None,
         }];
-        let first = crate::catalog::search_tools("select:CreateWorkflow", &cat.catalog(), 8);
+        let first = crate::catalog::search_tools("select:CreateWorkflow", &cat.catalog(), Some(8)).names;
         assert_eq!(first, ["CreateWorkflow"]);
         cat.mark_loaded("CreateWorkflow");
-        let second = crate::catalog::search_tools("select:CreateWorkflow", &cat.catalog(), 8);
+        let second = crate::catalog::search_tools("select:CreateWorkflow", &cat.catalog(), Some(8)).names;
         assert!(second.is_empty(), "a loaded tool is not discoverable again: {second:?}");
     }
 

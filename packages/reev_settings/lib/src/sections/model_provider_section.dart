@@ -1068,6 +1068,26 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
     final meta = sel.metaFor(modelId);
     final label = sel.modelLabels[modelId] ?? '';
     final testing = _testing.contains(modelId);
+    // What the model declares it can take, on its own row. The reference draws
+    // both badges together (ProviderFormControls.tsx:262-285) and its vision
+    // badge is ModelInputCapabilityBadge: a pill that follows the input format
+    // the hub parsed into inputModalities. The reference hides that badge for
+    // glm-5.3 on a zhipu coding-plan account; we do not model that access kind,
+    // so the badge follows the capability fact alone.
+    final badges = <Widget>[
+      if (meta.contextWindow != null)
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: SettingsBadge(
+            l.settingsModelProviderContextWindowBadgeLabel(
+              '${meta.contextWindow}',
+            ),
+          ),
+        ),
+      if (meta.inputModalities.contains('image'))
+        _VisionBadge(l.modelCapabilityVision),
+    ];
 
     return Container(
       constraints: const BoxConstraints(minHeight: ReevSpacing.minTouchTarget),
@@ -1102,20 +1122,14 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
                       fontFamily: 'monospace',
                     ),
                   ),
-                if (meta.contextWindow != null)
+                if (badges.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: AlignmentDirectional.centerStart,
-                        child: SettingsBadge(
-                          l.settingsModelProviderContextWindowBadgeLabel(
-                            '${meta.contextWindow}',
-                          ),
-                        ),
-                      ),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: badges,
                     ),
                   ),
               ],
@@ -2810,6 +2824,46 @@ class _DiscoverSheetState extends State<_DiscoverSheet> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The reference's vision pill (ModelInputCapabilityBadge.tsx): a rounded
+/// outline, one size down from the context-window badge beside it. It is kept
+/// apart from [SettingsBadge] because the reference draws the two differently
+/// on purpose - mono and rounded-md for the window, a pill for the capability.
+class _VisionBadge extends StatelessWidget {
+  const _VisionBadge(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(999),
+        // The reference's raw border (border, 1.2:1 on this surface) leaves an
+        // outline you cannot see and a label you have to hunt for; this pill
+        // carries state - the model takes images - so it gets the same
+        // treatment the capability chips got: a visible edge and a label at
+        // 82% foreground.
+        border: Border.all(color: c.foregroundSubtle),
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: 5,
+          vertical: 1,
+        ),
+        child: Text(
+          label,
+          style: context.typography.xs.copyWith(
+            color: c.foreground.withValues(alpha: 0.82),
+            fontWeight: FontWeight.w500,
+          ),
         ),
       ),
     );

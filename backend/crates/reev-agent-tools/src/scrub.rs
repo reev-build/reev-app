@@ -103,6 +103,8 @@ pub fn scrub_counted(text: &str) -> (String, usize) {
 /// Mask secrets in text that is *file content* the model must be able to edit against: the
 /// token-shape, PEM, URL-credential, Authorization and registered-secret rules still apply, but the
 /// `key=value` rule does not, because it redacts by key name and source code is full of key names.
+/// A tool that returns lines from many files (Grep) therefore has to mask the lines that came from a
+/// credential store itself, by the file each line came from: see `mask_env_assignment`.
 pub fn scrub_file_content(text: &str) -> (String, usize) {
     let mut out = text.to_string();
     let mut n = 0usize;
@@ -133,6 +135,18 @@ pub fn mask_env_values(text: &str) -> (String, usize) {
     });
     let n = re.find_iter(text).count();
     (re.replace_all(text, "${1}[REDACTED]").into_owned(), n)
+}
+
+/// Mask the value side of a credential assignment anywhere in one line, for a tool that returns
+/// lines from many files and has to decide per line. `mask_env_values` is anchored at the start of
+/// a line because Read returns a whole file; a search hit carries a `path:line:` prefix in front of
+/// the same assignment, so this one is not anchored. Only ever for lines that came from a file
+/// `is_secret_file` names: applied to source, this is the rule that turned
+/// `max_output_tokens: Option<usize>` into `max_output_tokens: [REDACTED]`.
+pub fn mask_env_assignment(line: &str) -> (String, usize) {
+    let (re, rep) = kv_pattern();
+    let n = re.find_iter(line).count();
+    (re.replace_all(line, rep.as_str()).into_owned(), n)
 }
 
 /// Files whose whole point is to hold credentials, decided by name alone.
@@ -290,6 +304,44 @@ mod tests {
         assert!(!o.text.contains("plainvalue12345") && !o.text.contains("hunter2hunter2"), "{}", o.text);
         assert!(o.text.contains("API_KEY") && o.text.contains("DB_PASSWORD"), "keys should stay:\n{}", o.text);
         assert!(o.text.contains("[scrub: 2 value(s) redacted]"), "the model must be told:\n{}", o.text);
+    }
+
+    /// Grep returns lines from files it chose itself, and it is the one place that knows which file
+    /// each line came from. Read's `.env` masking is decided by the Read tool's target path, so it
+    /// never covered this: a search whose hits are lines of a credential store handed the values
+    /// straight to the model, because the file-content policy has no `key=value` rule.
+    /// Both halves are asserted: the value gone, and the key name still there. A fix that masked the
+    /// whole line would pass the first assertion and destroy the hit the model asked for.
+    #[test]
+    fn grep_of_a_dotenv_masks_the_value_and_keeps_the_key() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join(".env"), "DB_PASSWORD=hunter2hunter2\nPLAIN_NAME=ahmed\n").unwrap();
+        let ctx = crate::ctx_for_tests(d.path());
+        let r = crate::Registry::with_builtin();
+        let o = r.execute(&ctx, "Grep", serde_json::json!({
+            "pattern": "PASSWORD", "path": d.path().join(".env"), "output_mode": "content"
+        }));
+        assert!(!o.is_error, "{}", o.text);
+        assert!(!o.text.contains("hunter2hunter2"), "a credential value reached the model: {}", o.text);
+        assert!(o.text.contains("DB_PASSWORD"), "the key name must survive or the hit is useless: {}", o.text);
+        assert!(o.text.contains("[scrub: 1 value(s) redacted]"), "the model must be told: {}", o.text);
+    }
+
+    /// The other half of the same rule: a source file whose lines merely name a credential is not a
+    /// credential store, so a search over it returns the line exactly as it is on disk. Without this,
+    /// the Grep fix above could pass while redacting every file whose code mentions a token.
+    #[test]
+    fn grep_of_source_keeps_a_secret_shaped_line_verbatim() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("config.rs"), "pub struct Cfg {\n    pub api_key: Option<String>,\n}\n").unwrap();
+        let ctx = crate::ctx_for_tests(d.path());
+        let r = crate::Registry::with_builtin();
+        let o = r.execute(&ctx, "Grep", serde_json::json!({
+            "pattern": "api_key", "path": d.path().join("config.rs"), "output_mode": "content"
+        }));
+        assert!(!o.is_error, "{}", o.text);
+        assert!(o.text.contains("pub api_key: Option<String>"), "source was rewritten: {}", o.text);
+        assert!(!o.text.contains("[scrub:"), "nothing was redacted, so nothing should be reported: {}", o.text);
     }
 
     /// Whatever is redacted anywhere, the model is told how many values went missing.

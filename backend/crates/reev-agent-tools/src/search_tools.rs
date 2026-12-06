@@ -270,6 +270,29 @@ impl Tool for Grep {
         }
         let total = entries.len();
         let page: Vec<String> = entries.into_iter().skip(offset).take(if head == 0 { usize::MAX } else { head }).collect();
+        // A content line from a credential-store file is masked value-side before the model sees it,
+        // and the file decides, never the shape of the line: the registry hands Grep the file-content
+        // policy, which carries no `key=value` rule because that rule cannot tell a secret from
+        // `max_output_tokens: Option<usize>`. Read gets its own masking from its target path, which
+        // says nothing about the files a search chose, so this is the only place the hit's own file
+        // is known. The count is taken over the page, so it describes exactly what is shown.
+        let secret_files: Vec<&String> = matched_files.iter().filter(|p| crate::scrub::is_secret_file(p)).collect();
+        let mut redacted = 0usize;
+        let page: Vec<String> = if secret_files.is_empty() {
+            page
+        } else {
+            page.into_iter()
+                .map(|line| {
+                    if secret_files.iter().any(|p| line.starts_with(p.as_str())) {
+                        let (masked, n) = crate::scrub::mask_env_assignment(&line);
+                        redacted += n;
+                        masked
+                    } else {
+                        line
+                    }
+                })
+                .collect()
+        };
         let truncated = head != 0 && total > offset + head;
         let mut text = if page.is_empty() {
             if offset > 0 && total > 0 {
@@ -292,6 +315,9 @@ impl Tool for Grep {
         // nothing outside that set (the schema is additionalProperties:false). `numFiles` and
         // `numMatches` count every match found, not just the returned page, so a truncated result
         // still tells the caller how much it is not seeing.
+        if redacted > 0 {
+            text.push_str(&format!("\n[scrub: {redacted} value(s) redacted]"));
+        }
         text.push_str(&note);
         Ok(ToolOutput::ok(text).with_meta(json!({
             "mode": mode,

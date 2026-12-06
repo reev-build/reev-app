@@ -20,6 +20,7 @@ class TimelineView extends StatefulWidget {
     this.hasOlder = false,
     this.onLoadOlder,
     this.emptyLabel,
+    this.emptyState,
     this.padding = EdgeInsets.zero,
     this.revealRow,
   });
@@ -32,6 +33,12 @@ class TimelineView extends StatefulWidget {
   final bool hasOlder;
   final VoidCallback? onLoadOlder;
   final String? emptyLabel;
+
+  /// Shown above the empty label when there is nothing to read yet - the
+  /// session draft's suggested prompts (reference
+  /// ConversationDraftSuggestedPrompts sits in the draft, not in the composer
+  /// slot).
+  final Widget? emptyState;
   @override
   State<TimelineView> createState() => _TimelineViewState();
 }
@@ -347,10 +354,19 @@ class _TimelineViewState extends State<TimelineView> {
   Widget build(BuildContext context) {
     final s = PaneStrings.of(context);
     if (_rows.isEmpty) {
+      final label = ReevEmptyState(
+        icon: Icons.chat_bubble_outline,
+        title: widget.emptyLabel ?? s.t('empty'),
+      );
+      if (widget.emptyState == null) return Center(child: label);
       return Center(
-        child: ReevEmptyState(
-          icon: Icons.chat_bubble_outline,
-          title: widget.emptyLabel ?? s.t('empty'),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            widget.emptyState!,
+            const SizedBox(height: 16),
+            label,
+          ],
         ),
       );
     }

@@ -38,6 +38,7 @@ class SessionPane extends StatelessWidget {
     this.composerBuilder,
     this.statusPanelBuilder,
     this.topNoticeBuilder,
+    this.emptyStateBuilder,
     this.showTaskList = true,
     this.embedded = false,
     this.headerStyle,
@@ -55,6 +56,10 @@ class SessionPane extends StatelessWidget {
   /// ConversationStatusPanel). The app supplies it so this package stays free
   /// of reev_timeline_rows; null renders nothing.
   final Widget? Function(BuildContext, SessionPaneState)? statusPanelBuilder;
+
+  /// Shown in an empty timeline, above the empty label. The app supplies the
+  /// session draft's suggested prompts here; null renders the label alone.
+  final Widget? Function(BuildContext, SessionPaneState)? emptyStateBuilder;
 
   /// Notice above the conversation, below the header (reference puts the
   /// pending-command recovery banner in the conversation area). Null renders
@@ -120,6 +125,7 @@ class SessionPane extends StatelessWidget {
             embedded: embedded,
             headerStyle: headerStyle,
             topNoticeBuilder: topNoticeBuilder,
+            emptyStateBuilder: emptyStateBuilder,
             revealRow: revealRow),
       ),
     );
@@ -137,6 +143,7 @@ class _Body extends StatefulWidget {
       this.embedded = false,
       this.headerStyle,
       this.topNoticeBuilder,
+      this.emptyStateBuilder,
       this.mentionSource,
       this.slashSource,
       this.onWhiteboardMentionSelected,
@@ -145,6 +152,7 @@ class _Body extends StatefulWidget {
   final bool embedded;
   final PaneHeaderStyle? headerStyle;
   final Widget? Function(BuildContext, SessionPaneState)? topNoticeBuilder;
+  final Widget? Function(BuildContext, SessionPaneState)? emptyStateBuilder;
   final ComposerBuilder? composerBuilder;
   final Widget? Function(BuildContext, SessionPaneState)? statusPanelBuilder;
   final ComposerMentionSource? mentionSource;
@@ -260,6 +268,7 @@ class _BodyState extends State<_Body> {
                         // Rows as they will be read: engine system-reminder
                         // blocks hidden, a row that was only a block dropped.
                         revealRow: widget.revealRow,
+                        emptyState: widget.emptyStateBuilder?.call(context, st),
                         rows: sanitizeRows(st.rows),
                         hasOlder: st.hasOlder,
                         onLoadOlder: c.loadOlder,

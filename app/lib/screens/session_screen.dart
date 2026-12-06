@@ -44,6 +44,7 @@ import 'state_session_controller.dart';
 import 'user_edit_row.dart';
 import 'user_input_card.dart';
 import '../shell/attach.dart';
+import '../widgets/suggested_prompts.dart';
 import '../shell/client_actions.dart';
 
 /// Session route body: the pane's chrome (header, task list, permission dock)
@@ -1213,6 +1214,15 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       },
       revealRow: _revealRow,
       composerBuilder: _composerWithError,
+      // An empty session is a draft: the reference draws its suggested
+      // prompts inside it (SessionPane.tsx:6641-6655). They live in the
+      // timeline's empty state, not in the composer slot - the composer slot
+      // lays them out but the pane's overlay stack swallows the tap, and
+      // under the card they would lift the composer by their own height on
+      // every new session (keyboard_inset_test guards that 26.4pt float).
+      emptyStateBuilder: (ctx, st) => const SuggestedPrompts(
+        listKey: ValueKey('session.suggestions'),
+      ),
       statusPanelBuilder: (ctx, st) => _statusPanel(ctx, st, gitSummary),
       // A command sent but never confirmed is worse than a dead control when
       // the user does not know it exists: say so, let them dismiss. No resend

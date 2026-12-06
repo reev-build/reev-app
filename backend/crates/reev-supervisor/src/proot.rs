@@ -15,7 +15,22 @@
 //! reference: app-private dirs (token, credentials, agent state) are never bound and `/sdcard`
 //! is opt-in per workspace. The reference binds the whole `filesDir` and `/sdcard`; we do not.
 use crate::bind_policy::{BindError, BindPolicy};
+use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// The one command the boot path runs before it may call the guest ready, and the marker it has to
+/// print. Not `true`: a proot that dies before the guest starts can still exit 0, and a status line
+/// must never read ready on the strength of an exit code alone.
+pub const PROBE_COMMAND: &str = "printf reev-guest-ok";
+pub const PROBE_TOKEN: &str = "reev-guest-ok";
+/// How long the probe may take. Generous for a cold start on a slow phone, short enough that a
+/// wedged proot does not leave the bridge status at "unknown" forever.
+pub const PROBE_TIMEOUT: Duration = Duration::from_secs(45);
+/// Longest stdout/stderr excerpt carried into a status line. The settings row wraps, but a
+/// multi-kilobyte linker dump is not a status line.
+const PROBE_EXCERPT: usize = 400;
 
 /// The staged binaries, all inside `nativeLibraryDir`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +82,97 @@ impl std::fmt::Display for ProotError {
             }
         }
     }
+}
+
+/// Run one guest command and report whether it actually ran.
+///
+/// `ProotSpec::ready()` proves the pieces are on disk and `argv_prefix()` proves they can be
+/// described; neither proves proot starts a Debian process. On 2026-12-06 the settings row read
+/// "ready" over a guest that had never executed anything, which is the failure this closes: the
+/// word ready is written only after a command has run inside the guest and printed its marker.
+///
+/// `scratch` receives the probe's stdout and stderr (files rather than pipes: a wedged proot must
+/// not be able to deadlock the boot thread on a full pipe). The child is killed at `timeout`.
+pub fn probe(
+    program: &Path,
+    args: &[String],
+    env: &[(String, String)],
+    scratch: &Path,
+    timeout: Duration,
+) -> Result<(), String> {
+    std::fs::create_dir_all(scratch)
+        .map_err(|e| format!("probe scratch dir {}: {e}", scratch.display()))?;
+    let out_path = scratch.join("proot-probe.out");
+    let err_path = scratch.join("proot-probe.err");
+    let out = File::create(&out_path).map_err(|e| format!("probe stdout {}: {e}", out_path.display()))?;
+    let err = File::create(&err_path).map_err(|e| format!("probe stderr {}: {e}", err_path.display()))?;
+    let mut child = Command::new(program)
+        .args(args)
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(out))
+        .stderr(Stdio::from(err))
+        .spawn()
+        .map_err(|e| format!("spawn {}: {e}", program.display()))?;
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break s,
+            Ok(None) => {
+                if started.elapsed() >= timeout {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!(
+                        "`{PROBE_COMMAND}` did not finish within {}s - proot started but never ran the guest command",
+                        timeout.as_secs()
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(e) => return Err(format!("waiting for {}: {e}", program.display())),
+        }
+    };
+    let stdout = read_capped(&out_path);
+    let stderr = read_capped(&err_path);
+    if !status.success() {
+        return Err(format!(
+            "`{PROBE_COMMAND}` exited {}: {}",
+            status.code().map(|c| c.to_string()).unwrap_or_else(|| "on a signal".into()),
+            or_none(&stderr)
+        ));
+    }
+    if !stdout.contains(PROBE_TOKEN) {
+        return Err(format!(
+            "`{PROBE_COMMAND}` printed no guest marker (stdout: {}; stderr: {})",
+            or_none(&stdout),
+            or_none(&stderr)
+        ));
+    }
+    Ok(())
+}
+
+fn or_none(s: &str) -> String {
+    if s.is_empty() {
+        "(empty)".to_string()
+    } else {
+        s.to_string()
+    }
+}
+
+/// First `PROBE_EXCERPT` bytes of a file, cut on a char boundary, with a marker when truncated, so
+/// a status line stays one line and valid UTF-8.
+fn read_capped(p: &Path) -> String {
+    let raw = std::fs::read(p).unwrap_or_default();
+    let cut = raw.len().min(PROBE_EXCERPT);
+    let mut end = cut;
+    while end > 0 && std::str::from_utf8(&raw[..end]).is_err() {
+        end -= 1;
+    }
+    let mut s = String::from_utf8_lossy(&raw[..end]).trim().to_string();
+    if raw.len() > end {
+        s.push_str(" [truncated]");
+    }
+    s
 }
 
 impl ProotSpec {
@@ -247,6 +353,61 @@ mod tests {
         let get = |k: &str| env.iter().find(|(a, _)| a == k).map(|(_, b)| b.clone());
         assert_eq!(get("PROOT_LOADER"), Some(s.bins.loader.display().to_string()));
         assert_eq!(get("PROOT_L2S_DIR"), Some(s.l2s_dir.display().to_string()));
+    }
+
+    // --- the guest probe -------------------------------------------------------------------
+    // `/bin/sh` stands in for proot: what is under test is the verdict on a child process (exit
+    // code, marker, stderr, hang), not proot itself, which needs a device.
+
+    #[cfg(unix)]
+    fn sh(cmd: &str) -> (PathBuf, Vec<String>) {
+        (PathBuf::from("/bin/sh"), vec!["-c".to_string(), cmd.to_string()])
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_guest_that_runs_is_reported_ready() {
+        let t = tempfile::tempdir().unwrap();
+        let (p, a) = sh(PROBE_COMMAND);
+        assert_eq!(probe(&p, &a, &[], t.path(), Duration::from_secs(10)), Ok(()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failing_guest_carries_its_exit_code_and_stderr() {
+        let t = tempfile::tempdir().unwrap();
+        let (p, a) = sh("echo 'proot: cannot open loader' >&2; exit 127");
+        let e = probe(&p, &a, &[], t.path(), Duration::from_secs(10)).unwrap_err();
+        assert!(e.contains("exited 127"), "{e}");
+        assert!(e.contains("cannot open loader"), "the reason must survive into the status line: {e}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_exit_zero_without_the_marker_is_not_ready() {
+        let t = tempfile::tempdir().unwrap();
+        let (p, a) = sh("true");
+        let e = probe(&p, &a, &[], t.path(), Duration::from_secs(10)).unwrap_err();
+        assert!(e.contains("no guest marker"), "{e}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hung_guest_is_killed_and_reported() {
+        let t = tempfile::tempdir().unwrap();
+        let (p, a) = sh("sleep 30");
+        let started = Instant::now();
+        let e = probe(&p, &a, &[], t.path(), Duration::from_millis(300)).unwrap_err();
+        assert!(e.contains("did not finish within"), "{e}");
+        assert!(started.elapsed() < Duration::from_secs(10), "the probe must not outlive its timeout");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_cannot_be_spawned_is_reported() {
+        let t = tempfile::tempdir().unwrap();
+        let e = probe(Path::new("/nonexistent/libproot.so"), &[], &[], t.path(), Duration::from_secs(5)).unwrap_err();
+        assert!(e.contains("spawn"), "{e}");
     }
 
     #[test]

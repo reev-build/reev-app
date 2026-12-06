@@ -1457,18 +1457,54 @@ impl ExecBoot {
         }
         match spec.argv_prefix(&self.workspace) {
             Ok(prefix) => {
-                reev_agent_tools::exec_route::install(Some(reev_agent_tools::exec_route::ExecRoute {
+                let route = reev_agent_tools::exec_route::ExecRoute {
                     program: spec.bins.proot.clone(),
                     prefix,
                     env: spec.env(),
                     host_home: self.workspace.clone(),
                     guest_home: PathBuf::from(reev_services::execution_profile::GUEST_WORKSPACE),
                     label: "Debian (proot)".into(),
-                }));
-                self.write_boot_status(
-                    "Debian guest ready (apt, gcc and Python install inside it)",
-                    "local-debian",
+                };
+                // `spec.ready()` proves the pieces are on disk and `argv_prefix()` proves they can
+                // be described. Neither proves proot starts a Debian process, and on 2026-12-06 the
+                // settings row read "ready" over a guest that had never executed anything. So run
+                // one command inside it and let its result write the line: a route is installed
+                // only when a guest process has actually run and printed its marker.
+                let (program, args, env) = reev_agent_tools::exec_route::invocation(
+                    &route,
+                    &route.host_home,
+                    reev_supervisor::proot::PROBE_COMMAND,
                 );
+                match reev_supervisor::proot::probe(
+                    &program,
+                    &args,
+                    &env,
+                    &self.cache,
+                    reev_supervisor::proot::PROBE_TIMEOUT,
+                ) {
+                    Ok(()) => {
+                        reev_agent_tools::exec_route::install(Some(route));
+                        self.write_boot_status(
+                            "Debian guest ready (apt, gcc and Python install inside it)",
+                            "local-debian",
+                        );
+                    }
+                    Err(e) => {
+                        // No route: every command falls back to the built-in shell, and the line
+                        // says so rather than claiming a Debian that did not start. Nothing is
+                        // persisted to the profile - a transient failure must not pin the user to
+                        // Local for good.
+                        reev_agent_tools::exec_route::install(None);
+                        log::error!(target: "REEV", "REEV_BOOT_GUEST_PROBE_FAILED {e}");
+                        self.profile.write_status(
+                            "failed",
+                            &format!(
+                                "Debian did not start: {e} - commands run in the built-in shell until this is fixed"
+                            ),
+                            "local-debian",
+                        );
+                    }
+                }
             }
             Err(e) => self.profile.write_status("failed", &e.to_string(), "local-debian"),
         }

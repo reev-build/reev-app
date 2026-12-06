@@ -79,9 +79,17 @@ class ExecutionAvailability {
     this.rootfsVersion = '',
     this.archSupported = false,
     this.sshSupported = false,
+    this.debianRunnable = false,
+    this.debianLockedReason = '',
   });
   final bool profileFile, prootPresent, loaderPresent, rootfsInstalled;
   final bool archSupported, sshSupported;
+
+  /// Whether the hub says this build can start the Debian guest, and the sentence explaining a
+  /// locked row when it cannot. Both come from one predicate on the hub side so the row, the save
+  /// and the default cannot disagree.
+  final bool debianRunnable;
+  final String debianLockedReason;
   final String rootfsVersion;
 
   static ExecutionAvailability fromJson(Object? j) {
@@ -94,6 +102,8 @@ class ExecutionAvailability {
       rootfsVersion: (m['rootfsVersion'] ?? '').toString(),
       archSupported: m['archSupported'] == true,
       sshSupported: m['sshSupported'] == true,
+      debianRunnable: m['debianRunnable'] == true,
+      debianLockedReason: (m['debianLockedReason'] ?? '').toString(),
     );
   }
 }
@@ -105,8 +115,13 @@ class ExecutionProfileBundle {
     this.availability = const ExecutionAvailability(),
     this.visible = false,
     this.guestWorkspace = '',
+    this.defaultMode = ExecutionMode.local,
   });
   final ExecutionProfile? profile;
+
+  /// What this device runs until someone chooses otherwise, as the hub computes it: Debian where
+  /// it can start, Local otherwise.
+  final ExecutionMode defaultMode;
   final ExecutionStatus status;
   final ExecutionAvailability availability;
   final bool visible;
@@ -122,7 +137,21 @@ class ExecutionProfileBundle {
       availability: ExecutionAvailability.fromJson(m['availability']),
       visible: m['visible'] == true,
       guestWorkspace: (m['guestWorkspace'] ?? '').toString(),
+      defaultMode: ExecutionMode.parse(m['defaultMode']) ?? ExecutionMode.local,
     );
+  }
+
+  /// The Debian row is offered only when the hub says this build can start it. One condition, so
+  /// the row cannot be tappable on a build whose save the hub would refuse.
+  bool get debianReady => availability.debianRunnable;
+
+  /// The mode the section starts on: the saved choice, or the device default. A saved mode that
+  /// cannot run is not shown as chosen - a check mark over an environment that cannot start is the
+  /// same false green as a status line that reads ready.
+  ExecutionMode get effectiveMode {
+    final want = profile?.mode ?? defaultMode;
+    if (want == ExecutionMode.localDebian && !debianReady) return ExecutionMode.local;
+    return want;
   }
 }
 

@@ -39,6 +39,7 @@ class TaskSearchController extends ChangeNotifier {
   MessageSearchResult? _messages;
   bool _partial = false;
   bool _feedBehind = false;
+  String? _feedError;
   int _generation = 0;
   Timer? _timer;
   bool _disposed = false;
@@ -69,6 +70,10 @@ class TaskSearchController extends ChangeNotifier {
   /// empty list is not proof that nothing matches. Read from `search.status` with the rest of the
   /// status, once per query run.
   bool get indexBehind => _feedBehind;
+
+  /// The last feed pass failed, rather than merely being behind: the index is not catching up, it
+  /// stopped. The UI says which of the two it is, because "wait" and "broken" are different answers.
+  bool get feedFailed => _feedError != null;
 
   /// The last message page came back full, so there is probably more behind it.
   bool get hasMore => _hasMore;
@@ -116,6 +121,7 @@ class TaskSearchController extends ChangeNotifier {
     _statusChecked = false;
     _indexEmpty = false;
     _feedBehind = false;
+    _feedError = null;
     _unavailable = null;
     if (_query.isEmpty) {
       _reset();
@@ -202,11 +208,13 @@ class TaskSearchController extends ChangeNotifier {
         _statusChecked = true;
         _indexEmpty = status.isEmpty;
         _feedBehind = status.feedBehind;
+        _feedError = status.feedLastError;
       } catch (e) {
         if (_stale(generation)) return;
         _statusChecked = true;
         _indexEmpty = true;
         _feedBehind = false;
+        _feedError = null;
         _unavailable = _reasonOf(e);
       }
     }

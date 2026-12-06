@@ -16,7 +16,7 @@ void main() {
   });
 
   test('context: Arabic labels, saver gates the download button, stable', () {
-    Future<void> saver(String n, String c) async {}
+    Future<bool> saver(String n, String c) async => true;
     final ar = markdownContextFor('ar', saver);
     final en = markdownContextFor('en', null);
     expect(ar.labels.tableDownload, 'تنزيل CSV');

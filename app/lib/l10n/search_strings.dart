@@ -23,6 +23,8 @@ class SearchStrings {
     required this.behindNote,
     required this.behindEmptyTitle,
     required this.behindEmptyHint,
+    required this.behindFailedNote,
+    required this.behindFailedHint,
     required this.retry,
     required this.loadMore,
     required this.loadMoreFailed,
@@ -54,6 +56,10 @@ class SearchStrings {
   /// Empty list while the index is behind: what to say instead of "no results".
   final String behindEmptyTitle;
   final String behindEmptyHint;
+
+  /// The feed pass failed: the index is not catching up, it stopped.
+  final String behindFailedNote;
+  final String behindFailedHint;
   final String retry;
 
   /// Label on the row that fetches the next page of message hits.
@@ -95,6 +101,9 @@ class SearchStrings {
     behindEmptyTitle: 'Nothing found yet.',
     behindEmptyHint:
         'The index has not finished reading your sessions, so this is not a complete answer.',
+    behindFailedNote: 'Search is not updating: the last index pass failed. Results may be missing.',
+    behindFailedHint:
+        'The index could not read your sessions on its last pass, so this is not a complete answer.',
     retry: 'Retry',
     loadMore: 'Load more',
     loadMoreFailed: 'Could not load more. Tap to retry.',
@@ -124,6 +133,9 @@ class SearchStrings {
     behindEmptyTitle: 'لا نتائج بعد.',
     behindEmptyHint:
         'لم ينتهِ الفهرس من قراءة جلساتك، لذا هذه ليست إجابة كاملة.',
+    behindFailedNote: 'البحث لا يتحدّث: فشلت آخر محاولة للفهرسة. قد تكون بعض النتائج مفقودة.',
+    behindFailedHint:
+        'تعذّر على الفهرس قراءة جلساتك في آخر محاولة، لذا هذه ليست إجابة كاملة.',
     retry: 'إعادة المحاولة',
     loadMore: 'تحميل المزيد',
     loadMoreFailed: 'تعذّر تحميل المزيد. اضغط للمحاولة.',

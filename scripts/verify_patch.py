@@ -910,8 +910,11 @@ def verify(path, allow_stale_base=False, allow_live_refs=False):
         # below, and that check is what decides. Two lanes hit this warning before the
         # real answer tonight, so it is a NOTE and the run continues.
         print(f"NOTE {name}: declares base {base}, which is not a commit in this clone "
-              "(a scratch or unmerged stack head). The base cannot be compared; the "
-              "content checks below decide this patch.")
+              "(a scratch or unmerged stack head - a commit that exists only in the "
+              "lane's own working copy). Declare the nearest UPSTREAM commit the stack "
+              "sits on instead: the pre-image check reads the tree, not the base, so a "
+              "patch cut from a local stack still passes there. The content checks below "
+              "decide this patch.")
         resolved = None
     head = head_sha()
     if resolved is not None and resolved != head:

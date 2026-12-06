@@ -1,0 +1,143 @@
+// Mount a real SessionScreen with real rows in it, so a row action can be
+// tapped instead of reasoned about.
+//
+// Every session-screen test before this pumped a transport that delivered
+// nothing, which meant any surface that only draws once the session has
+// content was never in the tree. This harness closes that gap for row actions:
+// the screen gets a controller, the controller gets a frame the app could
+// actually receive, and the frame carries rows a row builder can act on.
+//
+// It is shared on purpose. The plan row, the bash row and every row action
+// after them need the same three things (a container, a transport that can
+// push, and the registry the screen publishes into), and a harness that only
+// ever serves one test is a test with extra steps.
+import 'package:material_ui/material_ui.dart' hide Row;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reev_app/l10n/app_localization.dart';
+import 'package:reev_app/screens/session_pane_registry.dart';
+import 'package:reev_app/screens/session_screen.dart';
+import 'package:reev_composer/reev_composer.dart';
+import 'package:reev_design/reev_design.dart';
+import 'package:reev_design/testing.dart';
+import 'package:reev_state/reev_state.dart';
+
+import 'frame_transport.dart';
+
+class _Port implements ComposerPort {
+  @override
+  String newCommandId() => 'c1';
+  @override
+  Future<SendResult> sendText(SendTextRequest r) async =>
+      const SendResult(SendOutcome.accepted);
+  @override
+  Future<void> stop(String s) async {}
+  @override
+  Future<List<FileHit>> searchFiles(String w, String q) async => [];
+  @override
+  Future<String> uploadAttachment(
+          String id, String n, void Function(double) p) async =>
+      'r';
+}
+
+class SessionHarness {
+  SessionHarness(this.container, this.transport, this.registry);
+  final ProviderContainer container;
+  final FrameTransport transport;
+  final SessionPaneRegistry registry;
+
+  /// Deliver [rows] to the screen as a snapshot frame and let it settle.
+  Future<void> show(WidgetTester t, List<Row> rows) async {
+    transport.push(rowsFrame(rows));
+    await t.pump();
+    await t.pump();
+  }
+}
+
+/// Mount [SessionScreen] for [sessionId] with a transport a test can push to.
+Future<SessionHarness> mountSession(
+  WidgetTester t, {
+  String sessionId = 's1',
+  bool readOnly = false,
+}) async {
+  final transport = FrameTransport();
+  final container = ProviderContainer(overrides: [
+    conversationTransportProvider.overrideWithValue(transport),
+    composerPortProvider.overrideWithValue(_Port()),
+  ]);
+  addTearDown(() async {
+    // Unmount before disposing: a container disposed under a live tree tears
+    // providers down while the screen still listens, which fails in teardown
+    // and looks like the test's own fault.
+    await t.pumpWidget(const SizedBox());
+    container.dispose();
+  });
+  await t.pumpWidget(UncontrolledProviderScope(
+    container: container,
+    child: MaterialApp(
+      theme: ReevTheme.zaiDark(),
+      locale: const Locale('en'),
+      supportedLocales: AppL10n.supportedLocales,
+      localizationsDelegates: AppL10n.delegates,
+      home: SessionScreen(sessionId: sessionId, readOnly: readOnly),
+    ),
+  ));
+  await t.pump();
+  await t.pump();
+  return SessionHarness(
+      container, transport, container.read(sessionPaneRegistryProvider));
+}
+
+/// A snapshot frame carrying [rows], in the shape the engine sends.
+ConversationFrame rowsFrame(List<Row> rows) => ConversationFrame.snapshot(
+      ConversationSnapshot(
+        seq: 1,
+        rows: RowsWindow(window: rows, totalCount: rows.length),
+        rest: const {},
+      ),
+      toSeq: 1,
+    );
+
+Row turnHeaderRow({String turnId = 't1', String state = 'open'}) =>
+    {'rowId': 1, 'kind': 'turnHeader', 'turnId': turnId, 'state': state};
+
+Row userRow({String turnId = 't1', String text = 'run it', int rowId = 2}) =>
+    {'rowId': rowId, 'kind': 'userInput', 'text': text, 'turnId': turnId};
+
+/// A shell tool call. [workId] is what the output pane joins on, so a row
+/// without one is the case where no output action may be offered.
+Row bashRow({
+  required String toolCallId,
+  String? workId,
+  String status = 'running',
+  String command = 'pnpm dev',
+  int rowId = 3,
+  String turnId = 't1',
+}) =>
+    {
+      'rowId': rowId,
+      'kind': 'toolCall',
+      'toolCallId': toolCallId,
+      'toolName': 'Bash',
+      'status': status,
+      'input': {'command': command},
+      if (workId != null) 'workId': workId,
+      'turnId': turnId,
+    };
+
+/// A tool call in a family that has no output pane, for the negative case.
+///
+/// It takes a work id on purpose: with one, the only thing keeping the output
+/// action off this row is the family gate, so a test using it fails if that
+/// gate is removed. Without one the work-id gate would hide the defect and the
+/// test would pass for a reason it did not intend.
+Row readFileRow({int rowId = 3, String turnId = 't1', String? workId}) => {
+      'rowId': rowId,
+      'kind': 'toolCall',
+      'toolCallId': 'tc-read',
+      'toolName': 'Read',
+      'status': 'complete',
+      'input': {'file_path': '/w/a.txt'},
+      if (workId != null) 'workId': workId,
+      'turnId': turnId,
+    };

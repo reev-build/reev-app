@@ -808,6 +808,14 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         if (!widget.readOnly &&
             workId.isNotEmpty &&
             tc.familyOf(call.toolName) == tc.ToolFamily.shell) {
+          // The label names the command, because "View output for" with
+          // nothing after it is what an empty summary field produces. The
+          // card's summary text is empty for a shell row; the command is in
+          // the input.
+          final cmd = call.input is Map ? (call.input as Map)['command'] : null;
+          final label = cmd is String && cmd.trim().isNotEmpty
+              ? cmd.trim()
+              : call.toolName;
           return Column(
             key: ValueKey('tool.${row.id}'),
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -816,17 +824,24 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: TextButton.icon(
-                  key: ValueKey('bash-output.${row.id}'),
+                  // Keyed on the tool call, which is what the action is
+                  // about; the row id is a grouping detail the caller of this
+                  // action has no way to know.
+                  key: ValueKey('bash-output.${call.toolCallId}'),
                   icon: const Icon(Icons.terminal, size: 16),
-                  label: Text(ctx.r.bashOutputOpen(spec.primaryText)),
+                  label: Text(ctx.r.bashOutputOpen(label)),
                   onPressed: () {
                     ref.read(paneTabsProvider.notifier).open(
                           PaneTab(
                             'bash.$workId',
                             PaneTabKind.bashOutput,
-                            spec.primaryText,
+                            label,
                             sessionId: widget.sessionId,
-                            toolCallId: row.id,
+                            // The tool call id, not the row id: the plan tab
+                            // passes the row id and its pane accepts either,
+                            // which is the ambiguity to clean up later rather
+                            // than to copy.
+                            toolCallId: call.toolCallId,
                             workId: workId,
                           ),
                         );

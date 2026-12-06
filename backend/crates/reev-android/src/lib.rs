@@ -1518,6 +1518,10 @@ impl ExecBoot {
             );
             return;
         }
+        if let Err(e) = spec.ensure_mount_points() {
+            self.profile.write_status("failed", &format!("Debian workspace mount point: {e}"), "local-debian");
+            return;
+        }
         match spec.argv_prefix(&self.workspace) {
             Ok(prefix) => {
                 let route = reev_agent_tools::exec_route::ExecRoute {
@@ -1661,5 +1665,50 @@ mod session_index_row_tests {
             "the child's own transcript, not the parent's: {:?}",
             child.session_file_path
         );
+    }
+}
+
+#[cfg(test)]
+mod guest_launch_argv_tests {
+    use std::path::PathBuf;
+
+    /// The argv the boot probe and every command actually spawn is the spec's prefix plus the exec
+    /// layer's tail. Each half had its own test and both passed while the composition carried
+    /// `-w <cwd> /bin/bash -c -l` twice, so bash saw `-w` and exited 2 on device.
+    #[test]
+    fn the_spawned_argv_has_one_cwd_and_one_shell() {
+        let t = tempfile::tempdir().unwrap();
+        let ws = t.path().join("files/workspace");
+        std::fs::create_dir_all(&ws).unwrap();
+        let spec = reev_supervisor::proot::ProotSpec {
+            bins: reev_supervisor::proot::ProotBins {
+                proot: t.path().join("native/libproot.so"),
+                loader: t.path().join("native/libprootloader.so"),
+            },
+            rootfs: t.path().join("files/debian-rootfs"),
+            host_workspace: ws.clone(),
+            guest_workspace: PathBuf::from("/root/Reev"),
+            tmp_dir: t.path().join("cache"),
+            l2s_dir: t.path().join("files/debian-rootfs/.l2s"),
+            resolv_conf: None,
+            allow_sdcard: false,
+            bind_sys: false,
+            protected: vec![],
+        };
+        let route = reev_agent_tools::exec_route::ExecRoute {
+            program: spec.bins.proot.clone(),
+            prefix: spec.argv_prefix(&ws).unwrap(),
+            env: spec.env(),
+            host_home: ws.clone(),
+            guest_home: PathBuf::from("/root/Reev"),
+            label: "Debian (proot)".into(),
+        };
+        let (_, args, _) = reev_agent_tools::exec_route::invocation(&route, &ws, "printf reev-guest-ok");
+        assert_eq!(args.iter().filter(|a| *a == "-w").count(), 1, "{args:?}");
+        assert_eq!(args.iter().filter(|a| *a == "/bin/bash").count(), 1, "{args:?}");
+        let n = args.len();
+        assert_eq!(&args[n - 4..], &["/bin/bash", "-c", "-l", "printf reev-guest-ok"]);
+        // and it is the same argv the spec itself would build
+        assert_eq!(args, spec.argv(&ws, "printf reev-guest-ok").unwrap());
     }
 }

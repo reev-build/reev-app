@@ -197,17 +197,23 @@ impl ProotSpec {
         p
     }
 
-    /// `proot <binds> --link2symlink -w <guest cwd> /bin/bash -c -l <command>`.
+    /// `proot <binds> --link2symlink -w <guest cwd> /bin/bash -c -l <command>` (the prefix is
+    /// everything before `-w`).
     ///
     /// `-c -l` mirrors the reference: a login shell so `/etc/profile` sets the guest PATH, with
     /// the command passed as the next argument.
     pub fn argv(&self, host_cwd: &Path, command: &str) -> Result<Vec<String>, ProotError> {
         let mut args = self.argv_prefix(host_cwd)?;
+        args.push("-w".into());
+        args.push(self.guest_cwd(host_cwd).display().to_string());
+        args.push("/bin/bash".into());
+        args.push("-c".into());
+        args.push("-l".into());
         args.push(command.to_string());
         Ok(args)
     }
 
-    /// Everything up to and including the login-shell flag, without the command. The exec layer
+    /// The proot options only: roots, binds, flags. No cwd, no shell, no command. The exec layer
     /// (`reev_agent_tools::exec_route`) installs this once and appends `-w <cwd> /bin/bash -c -l
     /// <cmd>` per command, so there is exactly one place that decides what proot is told.
     pub fn argv_prefix(&self, host_cwd: &Path) -> Result<Vec<String>, ProotError> {
@@ -243,12 +249,21 @@ impl ProotSpec {
                 resolv.display()
             ));
         }
-        args.push("-w".into());
-        args.push(self.guest_cwd(host_cwd).display().to_string());
-        args.push("/bin/bash".into());
-        args.push("-c".into());
-        args.push("-l".into());
+        // Deliberately NO `-w <cwd> /bin/bash -c -l` here: the exec layer appends that tail per
+        // command (exec_route::invocation). When this prefix carried it too, the argv had the tail
+        // twice, proot took the first, and bash received `-c -l -w <cwd> ...` and failed with
+        // "-w: invalid option" (device, 2026-12-06: the probe exited 2).
+        let _ = host_cwd;
         Ok(args)
+    }
+
+    /// Create the workspace mount point inside the guest rootfs. The workspace is bound at its
+    /// host path, and proot cannot chdir into a bound path whose directory does not exist in the
+    /// guest tree ("can't chdir ... in the guest rootfs: No such file or directory"). The host
+    /// directory is already created by the hub at start; this is the guest-side half.
+    pub fn ensure_mount_points(&self) -> std::io::Result<()> {
+        let rel = self.host_workspace.strip_prefix("/").unwrap_or(&self.host_workspace);
+        std::fs::create_dir_all(self.rootfs.join(rel))
     }
 
     /// Environment for the proot child. `PROOT_LOADER` is mandatory (see the module comment);
@@ -315,6 +330,26 @@ mod tests {
         assert_eq!(&argv[argv.len() - 4..], &["/bin/bash", "-c", "-l", "apt-get -y install gcc"]);
         assert!(argv.iter().any(|a| a == "--link2symlink"));
         assert!(!argv.iter().any(|a| a.contains("sdcard")), "sdcard is opt-in");
+    }
+
+    #[test]
+    fn the_prefix_has_no_cwd_and_no_shell_because_the_exec_layer_appends_them() {
+        let t = tempfile::tempdir().unwrap();
+        let s = spec(t.path());
+        let p = s.argv_prefix(&s.host_workspace).unwrap();
+        assert!(!p.iter().any(|a| a == "-w"), "a -w in the prefix doubles up with the exec layer: {p:?}");
+        assert!(!p.iter().any(|a| a == "/bin/bash"), "{p:?}");
+    }
+
+    #[test]
+    fn the_mount_point_is_created_inside_the_guest_rootfs() {
+        let t = tempfile::tempdir().unwrap();
+        let s = spec(t.path());
+        let inside = s.rootfs.join(s.host_workspace.strip_prefix("/").unwrap());
+        assert!(!inside.exists());
+        s.ensure_mount_points().unwrap();
+        assert!(inside.is_dir());
+        s.ensure_mount_points().unwrap(); // idempotent
     }
 
     #[test]

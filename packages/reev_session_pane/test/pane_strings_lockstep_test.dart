@@ -81,9 +81,8 @@ void main() {
     final withPlaceholders =
         en.keys.where((k) => _placeholders(en[k]!).isNotEmpty).length;
     expect(withPlaceholders, greaterThan(5),
-        reason: 'placeholder scan found only ' +
-            withPlaceholders.toString() +
-            ' keys carrying placeholders - the check is not reading the catalog');
+        reason: 'placeholder scan found only $withPlaceholders keys carrying '
+            'placeholders - the check is not reading the catalog');
     final gaps = <String>[];
     en.forEach((k, v) {
       final a = ar[k];
@@ -111,9 +110,8 @@ void main() {
     expect(pen, isNotEmpty,
         reason: 'no plural tables parsed - the check is looking at nothing');
     expect(pen.length, greaterThan(10),
-        reason: 'only ' +
-            pen.length.toString() +
-            ' plural keys parsed - the tables are not being read');
+        reason: 'only ${pen.length} plural keys parsed - the tables are not '
+            'being read');
     // Control: a form known to carry {count} must come back with it, otherwise
     // the parser is truncated and every category comparison below is worthless.
     expect(_placeholders(pen.values.first.values.join(' ')), contains('count'),
@@ -122,10 +120,20 @@ void main() {
     expect(orphan, isEmpty,
         reason: 'plural keys with no arb message to check them against: $orphan');
     final gaps = <String>[];
+    var compared = 0;
     pen.forEach((k, forms) {
       final arForms = par[k];
       if (arForms == null) {
         gaps.add('$k: no arabic plural table at all');
+        return;
+      }
+      // Without a message on the arabic side there is nothing to compare the
+      // arabic table against, and the category checks below would skip the key
+      // and report a pass. Removing a key from app_ar.arb alone used to leave
+      // this test green; it is a gap now.
+      if (!arbAr.containsKey(k)) {
+        gaps.add('$k: no message in app_ar.arb, so the arabic table was never '
+            'checked against anything');
         return;
       }
       final wantEn = _arbCategories(arbEn[k] as String? ?? '');
@@ -138,15 +146,47 @@ void main() {
       if (wantAr.isNotEmpty && !_sameSet(wantAr, gotAr)) {
         gaps.add('$k (ar): arb $wantAr, table $gotAr');
       }
-      // Placeholders are compared across all forms: arabic legitimately drops
-      // {count} from the one/two forms ("once", "twice"), so a per-form
-      // comparison would be a false positive.
+      if (wantEn.isNotEmpty && wantAr.isNotEmpty) compared++;
+      // Across all forms: a placeholder that is nowhere in the arabic has
+      // disappeared from the screen in every form.
       final allEn = _placeholders(forms.values.join(' '));
       final allAr = _placeholders(arForms.values.join(' '));
       if (!allAr.containsAll(allEn)) {
         gaps.add('$k: english $allEn, arabic $allAr');
       }
+      // And per form, which the union above hides. Arabic drops {count} from the
+      // zero/one/two forms on purpose ("لا ملاحظات", "ملاحظة واحدة", "ملاحظتان")
+      // because there the count is the word. Outside those three, a form that
+      // keeps the sentence and loses the number is the defect this test exists
+      // for: deleting {count} from one arabic form used to leave it green.
+      const mayDropCount = {'zero', 'one', 'two'};
+      forms.forEach((cat, ev) {
+        final av = arForms[cat];
+        if (av == null) return;
+        final want = _placeholders(ev);
+        if (mayDropCount.contains(cat)) want.remove('count');
+        final lost = want.difference(_placeholders(av));
+        if (lost.isNotEmpty) gaps.add('$k ($cat): arabic lost $lost');
+      });
+      // The arabic-only categories have no english form to compare against: the
+      // english tables declare one and other, while arabic must declare zero,
+      // one, two, few, many and other. They get their own rule instead - the
+      // counted forms carry the number, the word forms (zero, one, two) do not.
+      // Without it, deleting {count} from the few form left this test green,
+      // which is the exact defect it claims to catch.
+      for (final cat in const ['few', 'many', 'other']) {
+        final av = arForms[cat];
+        if (av != null && !_placeholders(av).contains('count')) {
+          gaps.add('$k ($cat): arabic form lost {count}: "$av"');
+        }
+      }
     });
+    // Both sides have to have been read for the comparison to mean anything: if
+    // every arb lookup missed, the loop would report a gap per key today, but a
+    // future reshuffle of the arb files could empty it silently.
+    expect(compared, greaterThan(10),
+        reason: 'only $compared plural keys had a plural message on both '
+            'sides - the category comparison ran on almost nothing');
     expect(gaps, isEmpty, reason: 'plural tables drifted from the arb: $gaps');
   });
 

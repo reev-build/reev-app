@@ -8,7 +8,7 @@ fn a(v: &[&str]) -> Vec<String> { v.iter().map(|s| s.to_string()).collect() }
 fn parses_commands() {
     assert_eq!(parse_args(&a(&[])).unwrap().command, Command::Serve);
     assert_eq!(parse_args(&a(&["--version"])).unwrap().command, Command::Version);
-    assert_eq!(parse_args(&a(&["doctor"])).unwrap().command, Command::Doctor);
+    assert_eq!(parse_args(&a(&["doctor"])).unwrap().command, Command::Doctor { json: false, verbose: false, deep: false });
     assert_eq!(parse_args(&a(&["app-server", "--stdio"])).unwrap().command, Command::AppServerStdio);
     assert!(parse_args(&a(&["app-server"])).is_err());
     assert!(parse_args(&a(&["bogus"])).is_err());
@@ -124,11 +124,68 @@ fn skills_list_reads_the_shared_resolver_with_no_hub() {
     keys.sort();
     assert_eq!(keys, vec!["description", "directory", "name", "path", "rootPath", "scope", "source"]);
     assert_eq!(row["scope"], "project");
-    assert_eq!(row["source"], "workspace");
+    assert_eq!(row["source"], "zcode", "the reference prints (project/zcode)");
 
     let text = render_skills_list(&doc);
     assert!(text.starts_with("Available skills (1)\n"), "{text}");
-    assert!(text.contains("- review (project/workspace)\n"), "{text}");
+    assert!(text.contains("- review (project/zcode)\n"), "{text}");
     assert!(text.contains("  Review the current diff for bugs.\n"), "{text}");
     assert!(text.contains("review/SKILL.md"), "{text}");
+}
+
+#[test]
+fn version_flags_and_unknown_messages() {
+    for f in ["--version", "-v", "-V"] {
+        assert_eq!(parse_args(&a(&[f])).unwrap().command, Command::Version, "{f}");
+    }
+    assert_eq!(parse_args(&a(&["bogus"])).unwrap_err().0, "Unknown command: bogus");
+    assert_eq!(parse_args(&a(&["--nope"])).unwrap_err().0, "Unknown option '--nope'");
+    assert_eq!(parse_args(&a(&["skills", "x"])).unwrap_err().0, "Unknown skills command: x");
+    // the help names the two deliberate differences from the reference, so they are documented, not discovered
+    assert!(help_text().contains("no TUI"));
+    assert!(help_text().contains("2  usage error"));
+}
+
+#[test]
+fn doctor_flags() {
+    assert_eq!(
+        parse_args(&a(&["doctor", "--json", "--verbose", "--deep"])).unwrap().command,
+        Command::Doctor { json: true, verbose: true, deep: true }
+    );
+}
+
+/// The silent-divergence fix: skills list works from the project, not the data directory.
+#[test]
+fn cwd_resolution_prefers_flag_then_workspace_then_process_dir() {
+    let here = || Some(std::path::PathBuf::from("/proc/cwd"));
+    let c = parse_args(&a(&["skills", "list"])).unwrap();
+    assert_eq!(resolve_cwd(&c, &here).unwrap().to_str().unwrap(), "/proc/cwd");
+    let c = parse_args(&a(&["skills", "list", "--workspace", "/w"])).unwrap();
+    assert_eq!(resolve_cwd(&c, &here).unwrap().to_str().unwrap(), "/w");
+    let c = parse_args(&a(&["skills", "list", "--workspace", "/w", "--cwd=/c"])).unwrap();
+    assert_eq!(resolve_cwd(&c, &here).unwrap().to_str().unwrap(), "/c");
+    assert!(resolve_cwd(&c, &|| None).is_ok(), "an explicit flag needs no process dir");
+    let c = parse_args(&a(&["skills"])).unwrap();
+    assert!(resolve_cwd(&c, &|| None).is_err());
+}
+
+#[test]
+fn check_cwd_uses_the_reference_wording() {
+    let tmp = tempfile::tempdir().unwrap();
+    assert!(check_cwd(tmp.path()).is_ok());
+    let missing = tmp.path().join("nope");
+    assert_eq!(check_cwd(&missing).unwrap_err(), format!("--cwd path is not accessible: {}", missing.display()));
+}
+
+#[test]
+fn doctor_shape_matches_the_reference_keys() {
+    let doc = doctor_report(std::path::Path::new("/p"), "/bin/reev", None);
+    for (o, k) in [("cli", "name"), ("cli", "processName"), ("cli", "version"), ("runtime", "arch"), ("runtime", "cwd"),
+                   ("runtime", "execPath"), ("runtime", "platform"), ("runtime", "processTitle"), ("packaging", "default")] {
+        assert!(doc[o][k].is_string(), "{o}.{k}");
+    }
+    let txt = render_doctor(&doc, false);
+    assert!(txt.starts_with("reev doctor\nversion: "), "{txt}");
+    assert!(!txt.contains("execPath"));
+    assert!(render_doctor(&doc, true).contains("execPath: /bin/reev\ncwd: /p\n"));
 }

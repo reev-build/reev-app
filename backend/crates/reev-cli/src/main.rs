@@ -5,13 +5,13 @@ fn main() {
     let cli = match parse_args(&args) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("reev: {}\n{}", e.0, help_text());
+            eprintln!("{}\n\n{}", e.0, help_full());
             std::process::exit(2);
         }
     };
     match cli.command {
-        Command::Version => println!("reev {VERSION}"),
-        Command::Help => println!("{}", help_text()),
+        Command::Version => println!("{VERSION}"),
+        Command::Help => println!("{}", help_full()),
         Command::SkillsList { all, json } => {
             let env = |k: &str| std::env::var(k).ok();
             let dir = match resolve_data_dir(&cli, &env) {
@@ -21,7 +21,17 @@ fn main() {
                     std::process::exit(2);
                 }
             };
-            let ws = cli.workspace.clone().unwrap_or_else(|| dir.join("workspace"));
+            let ws = match resolve_cwd(&cli, &|| std::env::current_dir().ok()) {
+                Ok(w) => w,
+                Err(e) => {
+                    eprintln!("reev: {}", e.0);
+                    std::process::exit(2);
+                }
+            };
+            if let Err(m) = check_cwd(&ws) {
+                eprintln!("{m}");
+                std::process::exit(1);
+            }
             let doc = reev_android::skills_glue::skills_list(&dir, Some(ws.as_path()), all);
             if json {
                 match serde_json::to_string_pretty(&doc) {
@@ -35,7 +45,35 @@ fn main() {
                 print!("{}", render_skills_list(&doc));
             }
         }
-        Command::Doctor | Command::Serve | Command::AppServerStdio => {
+        Command::Doctor { json, verbose, deep: false } => {
+            let env = |k: &str| std::env::var(k).ok();
+            let cwd = match resolve_cwd(&cli, &|| std::env::current_dir().ok()) {
+                Ok(w) => w,
+                Err(e) => {
+                    eprintln!("reev: {}", e.0);
+                    std::process::exit(2);
+                }
+            };
+            if let Err(m) = check_cwd(&cwd) {
+                eprintln!("{m}");
+                std::process::exit(1);
+            }
+            let dir = resolve_data_dir(&cli, &env).ok();
+            let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+            let doc = doctor_report(&cwd, &exe, dir.as_deref());
+            if json {
+                match serde_json::to_string_pretty(&doc) {
+                    Ok(s) => println!("{s}"),
+                    Err(e) => {
+                        eprintln!("reev: {e}");
+                        std::process::exit(1);
+                    }
+                }
+            } else {
+                print!("{}", render_doctor(&doc, verbose));
+            }
+        }
+        Command::Doctor { .. } | Command::Serve | Command::AppServerStdio => {
             let env = |k: &str| std::env::var(k).ok();
             let dir = match resolve_data_dir(&cli, &env) {
                 Ok(d) => d,
@@ -60,7 +98,7 @@ fn main() {
                 }
             };
             match cli.command {
-                Command::Doctor => println!("{}", rt.selftest()),
+                Command::Doctor { .. } => println!("{}", rt.selftest()),
                 // TODO(integrator): AppServerStdio needs HubRuntime to expose its core AgentClient (inproc.core());
                 // until then it serves the hub only. handle_line/run_stdio are ready and tested.
                 _ => {

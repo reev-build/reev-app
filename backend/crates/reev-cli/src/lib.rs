@@ -11,7 +11,9 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub enum Command {
     Version,
     Help,
-    Doctor,
+    /// `reev doctor [--json] [--verbose] [--deep]`: static runtime facts, no side effects. `--deep` also
+    /// boots the hub and prints its self-test.
+    Doctor { json: bool, verbose: bool, deep: bool },
     /// Hub (WebSocket) server on loopback.
     Serve,
     /// Legacy `app-server --stdio` entry: JSON-RPC lines on stdin/stdout, served by the in-process engine.
@@ -26,6 +28,8 @@ pub struct Cli {
     pub command: Command,
     pub data_dir: Option<PathBuf>,
     pub workspace: Option<PathBuf>,
+    /// `--cwd <path>`: run this command from the given directory (the reference's global flag).
+    pub cwd: Option<PathBuf>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -38,6 +42,9 @@ pub fn parse_args(args: &[String]) -> Result<Cli, UsageError> {
     let mut stdio = false;
     let mut all = false;
     let mut json_out = false;
+    let mut verbose = false;
+    let mut deep = false;
+    let mut cwd = None;
     let mut pos: Vec<&str> = vec![];
     let mut i = 0;
     while i < args.len() {
@@ -53,11 +60,14 @@ pub fn parse_args(args: &[String]) -> Result<Cli, UsageError> {
             "--stdio" => stdio = true,
             "--all" => all = true,
             "--json" => json_out = true,
-            "--version" | "-V" => pos.push("version"),
+            "--verbose" => verbose = true,
+            "--deep" => deep = true,
+            "--version" | "-v" | "-V" => pos.push("version"),
             "--help" | "-h" => pos.push("help"),
             _ if a == "--data-dir" || a.starts_with("--data-dir=") => data_dir = Some(PathBuf::from(val("--data-dir")?)),
             _ if a == "--workspace" || a.starts_with("--workspace=") => workspace = Some(PathBuf::from(val("--workspace")?)),
-            _ if a.starts_with('-') => return Err(UsageError(format!("unknown flag {a}"))),
+            _ if a == "--cwd" || a.starts_with("--cwd=") => cwd = Some(PathBuf::from(val("--cwd")?)),
+            _ if a.starts_with('-') => return Err(UsageError(format!("Unknown option '{a}'"))),
             _ => pos.push(a),
         }
         i += 1;
@@ -66,16 +76,16 @@ pub fn parse_args(args: &[String]) -> Result<Cli, UsageError> {
         None | Some("serve") => Command::Serve,
         Some("version") => Command::Version,
         Some("help") => Command::Help,
-        Some("doctor") => Command::Doctor,
+        Some("doctor") => Command::Doctor { json: json_out, verbose, deep },
         Some("skills") => match pos.get(1).copied() {
             None | Some("list") => Command::SkillsList { all, json: json_out },
-            Some(other) => return Err(UsageError(format!("unknown skills command {other}"))),
+            Some(other) => return Err(UsageError(format!("Unknown skills command: {other}"))),
         },
         Some("app-server") if stdio => Command::AppServerStdio,
         Some("app-server") => return Err(UsageError("app-server requires --stdio".into())),
-        Some(other) => return Err(UsageError(format!("unknown command {other}"))),
+        Some(other) => return Err(UsageError(format!("Unknown command: {other}"))),
     };
-    Ok(Cli { command, data_dir, workspace })
+    Ok(Cli { command, data_dir, workspace, cwd })
 }
 
 /// Data dir precedence: --data-dir, REEV_DATA_DIR, ZCODE_DATA_BASE_DIR, $HOME/.reev.
@@ -144,8 +154,97 @@ pub fn run_stdio(agent: &dyn AgentClient, input: impl BufRead, mut out: impl Wri
     Ok(())
 }
 
+/// Full help, in the reference's layout: usage, commands, options, then the two places we differ on purpose
+/// (the default command and the usage-error exit code), so a script author finds them here and not by surprise.
+pub fn help_full() -> String {
+    format!("reev {VERSION}\n\n{}", help_text())
+}
+
 pub fn help_text() -> &'static str {
-    "reev <serve|doctor|version|help|skills> [--data-dir DIR] [--workspace DIR]\nreev skills list [--all] [--json]\nreev app-server --stdio"
+    "Usage:
+  reev [command] [options]
+
+With no command, reev starts the hub (WebSocket server on loopback). The Flutter app is the front end; there is no TUI.
+
+Commands:
+  serve        Run the hub on loopback (the default)
+  app-server   Run the app server on stdio (`app-server --stdio`)
+  doctor       Print runtime and packaging facts (`--deep` also boots the hub and runs its self-test)
+  skills       List local skills (`skills list [--all] [--json]`)
+  version      Print the CLI version
+
+Options:
+  -h, --help       Show help
+  -v, -V, --version  Show version
+  --cwd <path>     Run this command from the given directory (default: the current directory)
+  --data-dir <dir> Data directory (default: $REEV_DATA_DIR, $ZCODE_DATA_BASE_DIR, then $HOME/.reev)
+  --workspace <dir>  Workspace for serve and app-server (skills list uses --cwd, then the current directory)
+  --json           Print machine-readable JSON where supported
+  --verbose        Print extra diagnostic detail
+  --all            With skills list: also list skills switched off
+
+Exit codes:
+  0  success
+  1  the command ran and failed (including a bad --cwd)
+  2  usage error: unknown command or option, missing value (the reference exits 1 for these as well; we keep 2 so
+     a script can tell a typo from a failure)"
+}
+
+/// Directory a read-only command works from: `--cwd`, else `--workspace`, else the process's current directory.
+/// Never the data directory: a project's own `.zcode/skills` must be visible from inside the project.
+pub fn resolve_cwd(cli: &Cli, current_dir: &dyn Fn() -> Option<PathBuf>) -> Result<PathBuf, UsageError> {
+    if let Some(c) = cli.cwd.as_ref().or(cli.workspace.as_ref()) {
+        return Ok(c.clone());
+    }
+    current_dir().ok_or_else(|| UsageError("cannot determine the current directory: pass --cwd".into()))
+}
+
+/// The reference's wording for a `--cwd` that does not exist. Exit 1, not a usage error.
+pub fn check_cwd(p: &std::path::Path) -> Result<(), String> {
+    if p.is_dir() {
+        Ok(())
+    } else {
+        Err(format!("--cwd path is not accessible: {}", p.display()))
+    }
+}
+
+/// `doctor` payload: the reference's three objects (cli, runtime, packaging) with the same key names and
+/// alphabetical order, so a script reading `.cli.version` or `.runtime.platform` works on both. `node` and
+/// `sea` have no meaning here and are left out; `reev` carries what only we know.
+pub fn doctor_report(cwd: &std::path::Path, exe: &str, data_dir: Option<&std::path::Path>) -> Value {
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        other => other,
+    };
+    json!({
+        "cli": { "name": "reev", "processName": "reev", "version": VERSION },
+        "runtime": {
+            "arch": arch,
+            "cwd": cwd,
+            "execPath": exe,
+            "platform": std::env::consts::OS,
+            "processTitle": "reev",
+        },
+        "packaging": { "default": "rust-binary", "node": false },
+        "reev": { "dataDir": data_dir },
+    })
+}
+
+/// Text form of [`doctor_report`], line for line the reference's: title, version, process, platform, default
+/// artifact, and with `verbose` the exec path and cwd.
+pub fn render_doctor(doc: &Value, verbose: bool) -> String {
+    let g = |a: &str, b: &str| doc[a][b].as_str().unwrap_or("").to_string();
+    let mut out = String::from("reev doctor\n");
+    out.push_str(&format!("version: {}\n", g("cli", "version")));
+    out.push_str(&format!("process: {}\n", g("runtime", "processTitle")));
+    out.push_str(&format!("platform: {}/{}\n", g("runtime", "platform"), g("runtime", "arch")));
+    out.push_str(&format!("default artifact: {}\n", g("packaging", "default")));
+    if verbose {
+        out.push_str(&format!("execPath: {}\n", g("runtime", "execPath")));
+        out.push_str(&format!("cwd: {}\n", g("runtime", "cwd")));
+    }
+    out
 }
 
 /// `reev skills list` text, in the reference CLI's form: a count line, then per skill

@@ -24,8 +24,11 @@ import 'host_services.dart';
 ///   `state:agent-runtime-restarted` (extensions delta-22).
 /// - B2 skills: `skills list {workspacePath?}` -> {skills, diagnostics};
 ///   same-name skills fold by scope workspace > plugin > user > builtin.
-/// - B3 subagents: `session-service listSubagents` (agent runtime view,
-///   maps to session/subagents).
+/// - B3 subagents: `subagents list {workspacePath, workspaceIdentity?}` ->
+///   {agents, userAgents, pluginAgents, capability, diagnostics}; entries are
+///   agent definitions with id/name/description/enabled. This used to be
+///   recorded here as `session-service listSubagents`, a channel no registry
+///   serves, which is why the @ popup had no subagents.
 /// - B4 slash catalog: `commands listAll {workspacePath?, includeDisabled?,
 ///   includeRuntime?}` (includeRuntime defaults true; runtime entries have
 ///   source:"runtime", name with a leading "/", argumentHint); invalidation
@@ -127,10 +130,12 @@ Future<List<MentionEntry>> fetchHubPlugins(
   ];
 }
 
-/// B3: session-service listSubagents (agent runtime view).
+/// B3: the `subagents` channel (agent definitions: built-in, user, workspace,
+/// plugin). The `agents` key is the served envelope; `subagents` and `items`
+/// are tolerated older spellings.
 Future<List<MentionEntry>> fetchHubSubagents(
     HostRpc rpc, WorkspaceKey ws) async {
-  final res = await rpc('host/session-service/listSubagents', _scopeParams(ws));
+  final res = await rpc('host/subagents/list', _scopeParams(ws));
   final entries =
       _maps(res is Map ? res['subagents'] ?? res['items'] ?? res['agents'] : res);
   return [

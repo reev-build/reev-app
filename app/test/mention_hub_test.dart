@@ -119,16 +119,28 @@ void main() {
     expect(p[1].disabledReason, isNotEmpty);
   });
 
-  test('fetchHubSubagents maps id/name/description', () async {
+  // Two names for one capability and only one of them served. This asked
+  // `host/session-service/listSubagents`, which no registry has, so the @ popup
+  // threw, caught, and kept an empty catalog forever. The host serves
+  // `subagents/list` and answers with an `agents` envelope.
+  test('fetchHubSubagents asks the served subagents channel and maps agents', () async {
+    final log = <String>[];
     final rpc = fakeRpc({
-      'host/session-service/listSubagents': (p) => [
-            {'name': 'researcher', 'description': 'finds things'},
-            {'id': 'x', 'name': 'coder'},
+      'host/subagents/list': (p) {
+        expect(p['workspacePath'], '/repo/app');
+        expect(p['workspaceIdentity'], 'w1');
+        return {
+          'agents': [
+            {'id': 'built-in:researcher', 'name': 'researcher', 'description': 'finds things'},
+            {'name': 'coder'},
           ],
-    });
+        };
+      },
+    }, log: log);
     final a = await fetchHubSubagents(rpc, ws);
+    expect(log.single.split(' ').first, 'host/subagents/list');
     expect(a.map((e) => (e.id, e.label, e.description)),
-        [('researcher', 'researcher', 'finds things'), ('x', 'coder', '')]);
+        [('built-in:researcher', 'researcher', 'finds things'), ('coder', 'coder', '')]);
   });
 
   test('hubSearchFiles maps plain array, dedupes, retries with refresh on empty', () async {

@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,21 +6,8 @@ import 'package:reev_state/reev_state.dart' hide Row;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/app_localization.dart';
-import 'hub_error_text.dart';
+import 'share_error.dart';
 import 'share_hub.dart';
-
-/// A failed share as the user reads it. A hub fault (`reev.error.<CODE>`)
-/// gets the sentence the app already has for that code; anything else gets
-/// [fallback] - the generic "could not generate the link" line - instead of a
-/// raw exception string or a cause nobody verified. The raw text still goes to
-/// the log, so a support report can name what the hub actually said.
-String shareFailureText(BuildContext context, String? error,
-    {required String fallback}) {
-  final raw = error?.trim() ?? '';
-  if (raw.isEmpty) return fallback;
-  debugPrint('[reev.share] failed: $raw');
-  return hubErrorText(context, raw, fallback: fallback);
-}
 
 /// Publish-share bottom sheet (ext delta-41): preflight -> title + access
 /// mode -> publish (progress events) -> success row (copy/open). Retries
@@ -79,11 +65,14 @@ class _State extends ConsumerState<ShareSheet> {
     // unticked and the button follows the hub state rather than a local flag.
     final ack = s.attempt?.disclosureAcceptedAt != null;
 
-    // Default title from preflight (once, until the user types).
+    // Pick the offered access mode once the hub has answered. The title stays
+    // the user's: ConversationSharePreflightResult has no suggested title (its
+    // fields are revision, logEpoch, capabilitiesFingerprint, blockingIssues,
+    // skippableWarnings, deferredIssues, supportedArtifactTypes and
+    // turnResults), so the field starts empty rather than being seeded from a
+    // key the hub never sends.
     if (!_seeded && s.phase == SharePhase.ready) {
       _seeded = true;
-      final t = '${s.preflight?['suggestedTitle'] ?? s.preflight?['title'] ?? ''}';
-      if (t.isNotEmpty) _title.text = t;
       final modes = s.capabilities?.accessModes ?? const <String>[];
       if (modes.isNotEmpty && !modes.contains(_mode)) _mode = modes.first;
     }
@@ -143,12 +132,22 @@ class _State extends ConsumerState<ShareSheet> {
         final modes = s.capabilities?.accessModes.isNotEmpty == true
             ? s.capabilities!.accessModes
             : const ['private', 'linkViewer', 'linkEditor'];
+        // What the failure says, and what the user can still do. A pending
+        // safety check is not an error and a rejection is not a retry.
+        final failure = s.phase == SharePhase.failed
+            ? shareFailureFor(r, s.error)
+            : const ShareFailure();
+        final canShare = ack && failure.canRetry;
         body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (s.phase == SharePhase.failed) ...[
+          if (failure.stillWorking) ...[
+            ReevBanner(
+                kind: ReevBannerKind.progress,
+                message: r.conversationShareGeneratingLink),
+            const SizedBox(height: 8),
+          ] else if (s.phase == SharePhase.failed) ...[
             ReevBanner(
                 kind: ReevBannerKind.destructive,
-                message: shareFailureText(context, s.error,
-                    fallback: r.conversationSharePublishFailed),
+                message: failure.text ?? r.conversationSharePublishFailed,
                 dismissTooltip: r.chatElicitationDismiss,
                 onDismiss: () {}),
             const SizedBox(height: 8),
@@ -220,12 +219,12 @@ class _State extends ConsumerState<ShareSheet> {
           ),
           const SizedBox(height: 12),
           Opacity(
-            opacity: ack ? 1 : 0.5,
+            opacity: canShare ? 1 : 0.5,
             child: ReevButton(
               expand: true,
               label: r.conversationShareTrigger,
               icon: const Icon(Icons.ios_share),
-              onPressed: ack
+              onPressed: canShare
                   ? () async {
                       if (s.attempt == null) {
                         // Retired attempt (3211/3212): re-preflight mints a new one.

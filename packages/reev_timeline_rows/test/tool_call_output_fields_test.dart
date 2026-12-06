@@ -63,4 +63,33 @@ void main() {
     });
     expect(v.outputPath, isNull);
   });
+
+  test('a row with no work id yields null, not the empty string', () {
+    final v = ToolCallView({
+      'rowId': 11,
+      'kind': 'toolCall',
+      'toolName': 'read',
+      'toolCallId': 'tc2',
+    });
+    expect(v.workId, isNull, reason: 'a missing work id must be null');
+    expect(v.workId, isNot(''));
+    expect(v.toolCallId, 'tc2');
+  });
+
+  test('a row with neither id yields null for both', () {
+    final v = ToolCallView({'rowId': 12, 'kind': 'toolCall', 'toolName': 'read'});
+    expect(v.workId, isNull);
+    expect(v.toolCallId, isNull);
+    expect(v.toolCallId, isNot(''));
+  });
+
+  test('an empty-string work id is absent, not a work named nothing', () {
+    final v = ToolCallView({
+      'rowId': 13,
+      'kind': 'toolCall',
+      'toolName': 'bash',
+      'workId': '',
+    });
+    expect(v.workId, isNull);
+  });
 }

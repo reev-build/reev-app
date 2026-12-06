@@ -141,8 +141,8 @@ class ToolCallView extends RowBase {
         outputText = _outText(r['output']),
         outputPath = _payloadString(r, 'outputPath'),
         truncated = _payloadFlag(r, 'truncated'),
-        workId = _s(r['workId']),
-        toolCallId = _s(r['toolCallId']);
+        workId = _nullableString(r['workId']),
+        toolCallId = _nullableString(r['toolCallId']);
   final String toolName;
   final String status;
   final String inputText;
@@ -169,6 +169,15 @@ class ToolCallView extends RowBase {
   /// `backgroundWorks`. Anything keying on one must not accept the other.
   final String? workId;
   final String? toolCallId;
+
+  /// Absent is null, here as everywhere else in this class.
+  ///
+  /// The older shared `_s` helper answers '' for a missing value, which would
+  /// make `workId == null` false for a tool call that has no background work -
+  /// a nullable field that is never null, and a wrong answer for the first
+  /// reader that checks it the obvious way.
+  static String? _nullableString(Object? v) =>
+      (v is String && v.isNotEmpty) ? v : null;
 
   static String? _payloadString(RowMap r, String key) {
     final o = r['output'];

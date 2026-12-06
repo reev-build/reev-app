@@ -158,6 +158,9 @@ impl SessionSeed {
             "usage": {"contextWindow": null, "cumulative": {}},
             "queue": {"items": [], "autoDrain": true},
             "pendingInteractions": [], "pendingCommands": [], "backgroundWorks": [],
+            // The child strip the app draws. Present from the seed so a session with no children
+            // answers "none" instead of leaving the key absent, which reads as "not supported".
+            "subagents": {"revision": 0, "childSessionIds": [], "running": [], "endedTotal": 0},
             "workspaceHookAdmission": null, "goal": null, "plan": null
         });
         Self {

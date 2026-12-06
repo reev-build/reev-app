@@ -21,6 +21,69 @@ enum TurnPhase {
     Closed,
 }
 
+/// `snapshot.subagents`: the v4 child projection. A client reads `running` to draw the subagent
+/// strip and `childSessionIds` to keep a finished child reachable, and nothing on the server wrote
+/// the key, so on a real session the strip was empty while the app's fixtures kept it looking alive.
+#[derive(Default)]
+struct Subagents {
+    revision: u64,
+    /// Every child this session ever mounted, in mount order, running or ended.
+    child_ids: Vec<Value>,
+    /// Live children, oldest first.
+    running: Vec<Value>,
+    ended: u64,
+}
+impl Subagents {
+    fn block(&self) -> Value {
+        json!({"revision": self.revision, "childSessionIds": self.child_ids, "running": self.running, "endedTotal": self.ended})
+    }
+    /// `subagent.started`: a child exists. False when the event names no child or repeats one.
+    fn started(&mut self, d: &Value, ts: u64) -> bool {
+        let Some(cid) = d["childSessionId"].as_str().filter(|c| !c.is_empty()) else { return false };
+        if self.running.iter().any(|r| r["childSessionId"].as_str() == Some(cid)) {
+            return false;
+        }
+        if !self.child_ids.iter().any(|x| x.as_str() == Some(cid)) {
+            self.child_ids.push(json!(cid));
+        }
+        let agent = d["agentType"].as_str().unwrap_or("");
+        let title = d["description"].as_str().filter(|t| !t.is_empty()).unwrap_or(agent);
+        // No stop target: a subagent has no background work id (only bash tasks enter
+        // projection.backgroundJobs), so the client must not draw a Stop control for it. The
+        // consumer reads an absent `cancellable` as true, so it is said out loud instead of left out.
+        self.running.push(json!({
+            "childSessionId": cid,
+            "title": title,
+            "subagentType": agent,
+            "startedAt": ts,
+            "cancellable": false,
+        }));
+        true
+    }
+    /// `subagent.progress`: the tool the child is on. False when nothing moved.
+    fn progress(&mut self, d: &Value) -> bool {
+        let Some(cid) = d["childSessionId"].as_str() else { return false };
+        let Some(tool) = d["tool"].as_str().filter(|t| !t.is_empty()) else { return false };
+        let Some(r) = self.running.iter_mut().find(|r| r["childSessionId"].as_str() == Some(cid)) else { return false };
+        if r["lastTool"]["name"].as_str() == Some(tool) {
+            return false;
+        }
+        r["lastTool"] = json!({"name": tool});
+        true
+    }
+    /// `subagent.finished`: the child leaves the live set. False when it was not running here.
+    fn finished(&mut self, d: &Value) -> bool {
+        let Some(cid) = d["childSessionId"].as_str() else { return false };
+        let before = self.running.len();
+        self.running.retain(|r| r["childSessionId"].as_str() != Some(cid));
+        if self.running.len() == before {
+            return false;
+        }
+        self.ended += 1;
+        true
+    }
+}
+
 #[derive(Default)]
 struct Sess {
     next: u64,
@@ -32,6 +95,9 @@ struct Sess {
     last_user: Option<String>,
     open: HashMap<u64, Row>,
     bg: Vec<Value>,
+    /// `snapshot.subagents`, per session: the block only moves when a child starts, moves to
+    /// another tool, or ends.
+    sub: Subagents,
     /// `sendText` payload.source values handed over by the engine executor before the turn
     /// starts, FIFO per session. Matched onto the `userInput` row by input text on
     /// `turn.started`, mirroring TS where admission projects the intent's source onto the row.
@@ -640,6 +706,27 @@ impl V4Bridge {
                         u["cache"] = c.clone();
                     }
                     out.push(patch("usage", u));
+                }
+            }
+            // `snapshot.subagents` (see `Subagents`). Each arm moves the block at most once per
+            // event and only when the projection actually changed, so a repeated progress poll
+            // cannot bump a revision a client would read as movement.
+            "subagent.started" => {
+                if st.sub.started(&d, ts) {
+                    st.sub.revision += 1;
+                    out.push(patch("subagents", st.sub.block()));
+                }
+            }
+            "subagent.progress" => {
+                if st.sub.progress(&d) {
+                    st.sub.revision += 1;
+                    out.push(patch("subagents", st.sub.block()));
+                }
+            }
+            "subagent.finished" => {
+                if st.sub.finished(&d) {
+                    st.sub.revision += 1;
+                    out.push(patch("subagents", st.sub.block()));
                 }
             }
             _ => {}

@@ -702,33 +702,90 @@ class _WorkedForState extends State<_WorkedFor> {
   }
 }
 
+/// How the pane groups a run of tool rows.
+///
+/// The package default leaves changes off; the shipped app groups edits too,
+/// because the reference (the old app Ahmed's recording shows) groups them, and
+/// grouping consecutive edits is his own behaviour rather than a design choice.
+/// Both paths use this constant, so a run composes the same way whether the
+/// host renders the cards or the pane does.
+const kToolGroupSettings = tc.GroupSettings(changes: true);
+
 /// Tool rows through the host's own card builder when one is supplied (the
 /// app's real cards: readOnly gate, child-session opener, family renderers),
 /// falling back to the pane's generic name-only list (headless/tests).
+///
+/// A host builder renders each card, but composing the run stays the pane's
+/// job. Supplying a builder used to opt out of composition entirely, which made
+/// the group card unreachable from the shipped app even though it exists, is
+/// tested and is what the reference draws: a run of two or more compatible rows
+/// folded into one card. So the run is still grouped here and each child is
+/// handed back to the host's builder.
 Widget _toolItems(BuildContext context, RowRenderContext rc,
     List<ToolCallRow> items, bool running) {
-  if (rc.rowBuilder == null) {
+  final build = rc.rowBuilder;
+  if (build == null) {
     return toolRowsFor(context, items, segmentRunning: running);
   }
+  final registry = tc.ToolRendererRegistry();
+  final tctx = tc.ToolContext(
+      l10n: tc.ToolStrings(Localizations.localeOf(context).languageCode));
+  final byId = <String, ToolCallRow>{for (final r in items) r.id: r};
+
+  // Keyed by row id: a card's state (its expanded body) belongs to that call,
+  // not to a position. Without this, a call moving out of this list (a failure
+  // or an approval moves to the always-visible block) shifts every card below
+  // it by one and each one inherits its neighbour's open state.
+  Widget hostCard(BuildContext c, tc.ToolCallRow adapted) {
+    final row = byId[adapted.toolCallId];
+    if (row == null) return const SizedBox.shrink();
+    return KeyedSubtree(
+      key: ValueKey('toolitem-${row.id}'),
+      child: build(c, row, const SizedBox.shrink()) ??
+          toolRowsFor(c, [row], segmentRunning: running),
+    );
+  }
+
+  final out = <Widget>[];
+  final buf = <ToolCallRow>[];
+  void flush() {
+    if (buf.isEmpty) return;
+    final adapted = [for (final r in buf) adaptToolRow(r)];
+    for (final it
+        in tc.groupRows(adapted,
+            settings: kToolGroupSettings, segmentRunning: running)) {
+      switch (it) {
+        case tc.SingleRow(:final row):
+          out.add(hostCard(context, row));
+        case tc.RowGroup():
+          out.add(tc.ToolGroupCard(
+            key: ValueKey(it.key),
+            group: it,
+            registry: registry,
+            ctx: tctx,
+            childBuilder: (c, kids) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [for (final k in kids) hostCard(c, k)],
+            ),
+          ));
+      }
+    }
+    buf.clear();
+  }
+
+  for (final r in items) {
+    // Computer-use rows keep today's rendering: their group is CuaGroupView's,
+    // which owns the child-session expansion, not a card children slot.
+    if (isCuaToolRow(r)) {
+      flush();
+      out.add(hostCard(context, adaptToolRow(r)));
+      continue;
+    }
+    buf.add(r);
+  }
+  flush();
   return Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      // Keyed by row id: a card's state (its expanded body) belongs to that
-      // call, not to a position. Without this, a call moving out of this list
-      // (a failure or an approval moves to the always-visible block) shifts
-      // every card below it by one and each one inherits its neighbour's
-      // open state.
-      for (final r in items)
-        KeyedSubtree(
-          key: ValueKey('toolitem-${r.id}'),
-          child: Builder(
-            builder: (c) =>
-                rc.rowBuilder!(c, r, const SizedBox.shrink()) ??
-                toolRowsFor(c, [r], segmentRunning: running),
-          ),
-        ),
-    ],
-  );
+      crossAxisAlignment: CrossAxisAlignment.stretch, children: out);
 }
 
 /// Adapts pane timeline rows to reev_tool_cards and renders them through
@@ -746,6 +803,7 @@ Widget toolRowsFor(BuildContext context, List<ToolCallRow> rows,
       rows: [for (final r in rows) adaptToolRow(r)],
       registry: registry,
       ctx: ctx,
+      settings: kToolGroupSettings,
       segmentRunning: segmentRunning,
       nameOnly: false,
       showToolCount: false,
@@ -760,6 +818,7 @@ Widget toolRowsFor(BuildContext context, List<ToolCallRow> rows,
       rows: [for (final r in buf) adaptToolRow(r)],
       registry: registry,
       ctx: ctx,
+      settings: kToolGroupSettings,
       segmentRunning: segmentRunning,
       nameOnly: true,
     ));

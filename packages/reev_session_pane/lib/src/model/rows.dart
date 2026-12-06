@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show listEquals;
+
 /// Conversation rows (see sessionpane-decomposition.md section 1).
 /// Unknown kinds must render nothing (forward compatibility).
 sealed class ConversationRow {
@@ -8,6 +10,16 @@ sealed class ConversationRow {
 class TurnHeaderRow extends ConversationRow {
   const TurnHeaderRow(super.id, {required this.turnIndex});
   final int turnIndex;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TurnHeaderRow &&
+          other.id == id &&
+          other.turnIndex == turnIndex;
+
+  @override
+  int get hashCode => Object.hash(TurnHeaderRow, id, turnIndex);
 }
 
 enum SendStatus { sent, pending, failed }
@@ -23,6 +35,18 @@ class UserInputRow extends ConversationRow {
   final String origin;
 
   bool get isRealUser => origin == 'realUser';
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is UserInputRow &&
+          other.id == id &&
+          other.text == text &&
+          other.status == status &&
+          other.origin == origin;
+
+  @override
+  int get hashCode => Object.hash(UserInputRow, id, text, status, origin);
 }
 
 /// Assistant text lifecycle (original v4 row.state).
@@ -48,12 +72,34 @@ class AssistantTextRow extends ConversationRow {
   /// Set on the final answer of a turn: shows the copy / fork / anchor action
   /// row with this time label under the text.
   final String? timeLabel;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AssistantTextRow &&
+          other.id == id &&
+          other.markdown == markdown &&
+          other.state == state &&
+          other.timeLabel == timeLabel;
+
+  @override
+  int get hashCode => Object.hash(AssistantTextRow, id, markdown, state, timeLabel);
 }
 
 /// A user message waiting to be sent (editable card with cancel / send).
 class QueuedInputRow extends ConversationRow {
   const QueuedInputRow(super.id, {required this.text});
   final String text;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is QueuedInputRow &&
+          other.id == id &&
+          other.text == text;
+
+  @override
+  int get hashCode => Object.hash(QueuedInputRow, id, text);
 }
 
 class ReasoningRow extends ConversationRow {
@@ -67,6 +113,19 @@ class ReasoningRow extends ConversationRow {
   /// While [streaming], the label ticks locally from this instant.
   final DateTime? createdAt;
   final bool streaming;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ReasoningRow &&
+          other.id == id &&
+          other.text == text &&
+          other.durationMs == durationMs &&
+          other.createdAt == createdAt &&
+          other.streaming == streaming;
+
+  @override
+  int get hashCode => Object.hash(ReasoningRow, id, text, durationMs, createdAt, streaming);
 }
 
 /// Tool calls are opaque to the pane: [toolName] + [payload] are handed to the
@@ -86,6 +145,35 @@ class ToolCallRow extends ConversationRow {
   /// see is worse than a dead control. Set by the controller from the tool's
   /// own status - never inferred from the input payload.
   final bool needsAction;
+
+  /// The card draws from a handful of payload keys, and the payload map is
+  /// rebuilt on every delta, so comparing it whole would cost more than the
+  /// rebuild it avoids. This is what equality looks at instead: the tool name
+  /// (a field), and the four payload values the card renders from. A payload
+  /// change that is none of these compares equal, which is the known limit.
+  (int?, Object?, Object?, Object?) get _payloadFingerprint {
+    final out = payload['output'];
+    return (
+      out is String ? out.length : null,
+      payload['status'],
+      payload['subLabel'],
+      payload['isError'],
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ToolCallRow &&
+          other.id == id &&
+          other.toolName == toolName &&
+          other.running == running &&
+          other.needsAction == needsAction &&
+          other._payloadFingerprint == _payloadFingerprint;
+
+  @override
+  int get hashCode => Object.hash(
+      ToolCallRow, id, toolName, running, needsAction, _payloadFingerprint);
 }
 
 class SubagentRow extends ConversationRow {
@@ -109,11 +197,35 @@ class SubagentRow extends ConversationRow {
   /// reachable (reference: the agent summary row persists); it renders as
   /// finished rather than as running work.
   final bool ended;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SubagentRow &&
+          other.id == id &&
+          other.title == title &&
+          other.ended == ended &&
+          other.startedAt == startedAt &&
+          other.workId == workId &&
+          other.cancellable == cancellable;
+
+  @override
+  int get hashCode => Object.hash(SubagentRow, id, title, ended, startedAt, workId, cancellable);
 }
 
 class ArtifactRow extends ConversationRow {
   const ArtifactRow(super.id, {required this.title});
   final String title;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ArtifactRow &&
+          other.id == id &&
+          other.title == title;
+
+  @override
+  int get hashCode => Object.hash(ArtifactRow, id, title);
 }
 
 enum MarkerType { compact, forkNotice, goalVerify, modelChange }
@@ -122,12 +234,33 @@ class TimelineMarkerRow extends ConversationRow {
   const TimelineMarkerRow(super.id, {required this.type, this.label = ''});
   final MarkerType type;
   final String label;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TimelineMarkerRow &&
+          other.id == id &&
+          other.type == type &&
+          other.label == label;
+
+  @override
+  int get hashCode => Object.hash(TimelineMarkerRow, id, type, label);
 }
 
 /// Unknown wire kind. Renders as SizedBox.shrink.
 class UnknownRow extends ConversationRow {
   const UnknownRow(super.id, this.kind);
   final String kind;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is UnknownRow &&
+          other.id == id &&
+          other.kind == kind;
+
+  @override
+  int get hashCode => Object.hash(UnknownRow, id, kind);
 }
 
 /// How a finished turn ended (reference turnHeader.state once it is not
@@ -173,4 +306,27 @@ class WorkedForRow extends ConversationRow {
   final DateTime? startedAt;
   final List<ConversationRow> items;
   final bool running;
+
+  /// [seconds] is deliberately not compared. While a turn runs it changes every
+  /// second, and the header ticks the number locally from [startedAt] instead of
+  /// waiting for a new row, so comparing it would make identical content
+  /// compare unequal once a second for no rendering change. Reading it freshly
+  /// is worse: the controller computes it through _turnSeconds, which writes
+  /// _turnStartMs / _turnFrozenSec, so an equality that recomputed it would
+  /// mutate controller state.
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is WorkedForRow &&
+          other.id == id &&
+          listEquals(other.items, items) &&
+          other.running == running &&
+          other.startedAt == startedAt &&
+          other.end == end &&
+          other.answered == answered &&
+          other.loadingBlocked == loadingBlocked;
+
+  @override
+  int get hashCode => Object.hash(WorkedForRow, id, Object.hashAll(items),
+      running, startedAt, end, answered, loadingBlocked);
 }

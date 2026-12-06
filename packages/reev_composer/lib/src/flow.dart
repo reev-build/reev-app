@@ -379,7 +379,12 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
       if (!_disposed && uploads.any((u) => u.id == id)) _uploads.done(id, r);
     } catch (e) {
       final big = e is TransportError && e.message.contains('attachment.tooLarge');
-      if (!_disposed && uploads.any((u) => u.id == id)) _uploads.fail(id, big ? 'tooLarge' : 'upload');
+      if (!_disposed && uploads.any((u) => u.id == id)) {
+        // The host's reason travels with the failure so the chip can say what
+        // went wrong instead of a bare "failed" (reference uploadError).
+        _uploads.fail(id, big ? 'tooLarge' : 'upload',
+            error: e is TransportError ? e.message : '$e');
+      }
     } finally {
       _inflight.remove(id);
     }

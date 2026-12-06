@@ -545,8 +545,16 @@ void main() {
     expect(find.byKey(const ValueKey('composer-attachment-too-large')), findsNothing);
     await flow.addAttachment('c', 'huge.bin');
     await tester.pump();
-    expect(find.byKey(const ValueKey('composer-attachment-too-large')), findsOneWidget);
-    expect(find.text('File is too large. The limit is 20 MB.'), findsOneWidget);
+    // The reason lives on the failed chip now, not in a line above the strip:
+    // assert both halves, so a chip that says nothing cannot pass this.
+    expect(find.byKey(const ValueKey('composer-attachment-too-large')), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(ReevAttachmentStrip),
+        matching: find.text('File is too large. The limit is 20 MB.'),
+      ),
+      findsOneWidget,
+    );
   });
 
   for (final width in [390.0, 412.0, 430.0]) {

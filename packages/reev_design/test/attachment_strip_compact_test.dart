@@ -59,5 +59,65 @@ void main() {
       expect(removed, 1);
       h.dispose();
     });
+
+    testWidgets('progress, committing and the per-attachment retry', (t) async {
+      final h = t.ensureSemantics();
+      var retried = 0;
+      await t.pumpWidget(
+        MaterialApp(
+          theme: ReevTheme.zaiDark(),
+          home: Scaffold(
+            body: Center(
+              child: ReevAttachmentStrip(
+                attachments: [
+                  const ReevAttachment(
+                    id: '1',
+                    name: 'clip.mp4',
+                    uploading: true,
+                    statusLabel: 'Uploading 42%',
+                  ),
+                  const ReevAttachment(
+                    id: '2',
+                    name: 'notes.pdf',
+                    uploading: true,
+                    committing: true,
+                    statusLabel: 'Finishing upload',
+                  ),
+                  ReevAttachment(
+                    id: '3',
+                    name: 'big.zip',
+                    failed: true,
+                    statusLabel: 'Upload failed: disk full',
+                    onRetry: () => retried++,
+                    retryLabel: 'Retry upload',
+                  ),
+                ],
+                onRemove: (_) {},
+                removeLabel: 'Remove',
+                failedLabel: 'upload failed',
+                compact: true,
+              ),
+            ),
+          ),
+        ),
+      );
+      // The byte percentage, the committing label, and the host's reason.
+      expect(find.text('Uploading 42%'), findsOneWidget);
+      expect(find.text('Finishing upload'), findsOneWidget);
+      expect(find.text('Upload failed: disk full'), findsOneWidget);
+      // Retry lives in the chip's own flow, labelled and activatable.
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Semantics &&
+              w.properties.button == true &&
+              w.properties.label == 'Retry upload',
+        ),
+        findsOneWidget,
+      );
+      await t.tap(find.byIcon(Icons.refresh_rounded));
+      expect(retried, 1);
+      h.dispose();
+    });
   });
 }

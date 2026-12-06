@@ -38,6 +38,39 @@ String sendErrorText(ComposerLabels l, String? error, String? detail) {
   }
 }
 
+/// The line under a pending attachment's name: the percentage while the bytes
+/// go up, the committing label once they are all there, the host's own reason
+/// when it fails. Empty hides the line, which is what a finished upload wants
+/// (reference showUploadStatus, ConversationComposer.tsx:2317-2319).
+String _attachmentStatusText(
+  AttachmentUpload u,
+  ComposerLabels l,
+  ReevL10n? l10n,
+  String tooLargeText,
+) {
+  switch (u.status) {
+    case UploadStatus.queued:
+      return l10n?.chatAttachmentsUploadQueued ?? 'Waiting to upload';
+    case UploadStatus.uploading:
+      if (u.progress >= 1) {
+        return l10n?.chatAttachmentsUploadCommitting ?? 'Finishing upload';
+      }
+      final pct = '${(u.progress * 100).round()}';
+      return l10n?.chatAttachmentsUploadUploading(pct) ?? 'Uploading $pct%';
+    case UploadStatus.done:
+      return '';
+    case UploadStatus.failed:
+      if (u.errorKind == 'tooLarge') return tooLargeText;
+      final reason = u.error?.trim();
+      // A bare error code ("fault.attachment.concurrentLimit") tells the user
+      // nothing and is not what the reference shows either; the red chip, the
+      // icon and the retry carry that case.
+      if (reason == null || reason.isEmpty || !reason.contains(' ')) return '';
+      return l10n?.chatAttachmentsUploadFailed(reason) ??
+          'Upload failed: $reason';
+  }
+}
+
 /// The line a refused model switch shows: what happened, plus the host's own
 /// reason in isolated parentheses (kept LTR inside Arabic), the same shape as a
 /// send failure. A host that gives no reason gets no invented one.
@@ -1314,21 +1347,19 @@ class _State extends ConsumerState<ReevComposerView> {
 
     // Attachments live OUTSIDE/above the composer card in one horizontal
     // strip (user ruling): the composer itself keeps its natural size.
-    final tooLargeText =
-        Localizations.of<ReevL10n>(context, ReevL10n)
-                ?.composerAttachmentTooLarge ??
-            'File is too large. The limit is 20 MB.';
-    final anyTooLarge = uploads.any((u) =>
-        u.status == UploadStatus.failed && u.errorKind == 'tooLarge');
+    final l10n = Localizations.of<ReevL10n>(context, ReevL10n);
+    final tooLargeText = l10n?.composerAttachmentTooLarge ??
+        'File is too large. The limit is 20 MB.';
+    String? statusOf(AttachmentUpload u) {
+      final s = _attachmentStatusText(u, l, l10n, tooLargeText);
+      return s.isEmpty ? null : s;
+    }
     final strip = uploads.isEmpty
         ? null
         : ReevAttachmentStrip(
             compact: true,
             removeLabelFor: l.remove,
-            failedLabelFor: (name) =>
-                uploads.any((u) => u.name == name && u.errorKind == 'tooLarge')
-                    ? '$name, $tooLargeText'
-                    : l.failed(name),
+            failedLabelFor: (name) => l.failed(name),
             onRemove: (a) => flow.removeAttachment(a.id),
             attachments: [
               for (final u in uploads)
@@ -1342,13 +1373,26 @@ class _State extends ConsumerState<ReevComposerView> {
                   uploading:
                       u.status == UploadStatus.queued ||
                       u.status == UploadStatus.uploading,
+                  // Bytes are all up; the host is committing them (reference
+                  // `committing`, useComposerAttachments.ts:397).
+                  committing:
+                      u.status == UploadStatus.uploading && u.progress >= 1,
                   failed: u.status == UploadStatus.failed,
+                  statusLabel: statusOf(u),
+                  // A failed chip offers its own retry: the failure had
+                  // nowhere to go before, and re-picking the file by hand was
+                  // the only way out (reference retryAttachment,
+                  // ConversationComposer.tsx:2504-2520).
+                  onRetry: u.status == UploadStatus.failed
+                      ? () => unawaited(flow.retryAttachment(u.id))
+                      : null,
+                  retryLabel:
+                      l10n?.chatAttachmentsUploadRetry ?? 'Retry upload',
                 ),
             ],
           );
 
     final showStop = flow.showStop;
-    final l10n = Localizations.of<ReevL10n>(context, ReevL10n);
     final composer = ReevComposer(
       controller: _c,
       focusNode: _focus,
@@ -1469,17 +1513,6 @@ class _State extends ConsumerState<ReevComposerView> {
               child: Text(
                 _speechError!,
                 key: const ValueKey('composer-speech-error'),
-                style: context.typography.sm.copyWith(
-                  color: context.colors.destructive,
-                ),
-              ),
-            ),
-          if (anyTooLarge)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(bottom: ReevSpacing.s2),
-              child: Text(
-                tooLargeText,
-                key: const ValueKey('composer-attachment-too-large'),
                 style: context.typography.sm.copyWith(
                   color: context.colors.destructive,
                 ),

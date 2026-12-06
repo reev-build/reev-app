@@ -324,6 +324,10 @@ class ReevAttachment {
     this.isImage = false,
     this.uploading = false,
     this.failed = false,
+    this.committing = false,
+    this.statusLabel,
+    this.onRetry,
+    this.retryLabel,
   });
   final String id;
   final String name;
@@ -331,6 +335,23 @@ class ReevAttachment {
   final bool isImage;
   final bool uploading;
   final bool failed;
+
+  /// The bytes are up and the host is committing them (reference
+  /// `committing`, useComposerAttachments.ts:397): a percentage would sit at
+  /// 100 and say nothing, so the chip shows the working dot instead.
+  final bool committing;
+
+  /// Localized status line under the name: "Uploading 42%", "Finishing
+  /// upload", "Upload failed: ...". Null hides it, which is what a queued or
+  /// finished upload wants (reference hides the status for ready items).
+  final String? statusLabel;
+
+  /// Per-attachment retry, offered only when [failed]. The reference puts it
+  /// in the chip's own flow beside the remove control (their own comment at
+  /// ConversationComposer.tsx:2211 cites a phone report where the two
+  /// overlapped), so it sits before the X, never on top of it.
+  final VoidCallback? onRetry;
+  final String? retryLabel;
 }
 
 /// Horizontal strip of pending attachments (pasted or picked). Each item has
@@ -488,7 +509,7 @@ extension on ReevAttachmentStrip {
     final colors = context.colors;
     final typography = context.typography;
     return SizedBox(
-      height: 44,
+      height: MediaQuery.textScalerOf(context).scale(44),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: attachments.length,
@@ -498,14 +519,20 @@ extension on ReevAttachmentStrip {
           final border = a.failed ? colors.destructive : colors.border;
           return Semantics(
             label: a.failed
-                ? (failedLabelFor?.call(a.name) ?? '${a.name}, $failedLabel')
-                : a.name,
+                ? (a.statusLabel ??
+                      failedLabelFor?.call(a.name) ??
+                      '${a.name}, $failedLabel')
+                : (a.statusLabel == null
+                      ? a.name
+                      : '${a.name}, ${a.statusLabel}'),
             liveRegion: a.failed,
             container: true,
             child: Center(
               child: Container(
-                height: 36,
-                constraints: const BoxConstraints(maxWidth: 168),
+                constraints: const BoxConstraints(
+                  maxWidth: 168,
+                  minHeight: 36,
+                ),
                 padding: const EdgeInsetsDirectional.only(start: 4),
                 decoration: BoxDecoration(
                   color: colors.panel,
@@ -529,7 +556,7 @@ extension on ReevAttachmentStrip {
                               )
                             : null,
                       ),
-                      child: a.uploading
+                      child: (a.uploading || a.committing)
                           ? const ReevWorkingDot()
                           : (a.isImage && a.image != null && !a.failed)
                           ? null
@@ -547,13 +574,52 @@ extension on ReevAttachmentStrip {
                     ),
                     const SizedBox(width: ReevSpacing.s2),
                     Flexible(
-                      child: Text(
-                        a.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: typography.sm.copyWith(color: colors.foreground),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            a.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: typography.sm.copyWith(
+                              color: colors.foreground,
+                            ),
+                          ),
+                          if (a.statusLabel != null)
+                            Text(
+                              a.statusLabel!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: typography.xs.copyWith(
+                                color: a.failed
+                                    ? colors.destructive
+                                    : colors.foregroundSubtle,
+                              ),
+                            ),
+                        ],
                       ),
                     ),
+                    if (a.failed && a.onRetry != null)
+                      Semantics(
+                        button: true,
+                        label: a.retryLabel ?? '',
+                        excludeSemantics: true,
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: a.onRetry,
+                          child: SizedBox(
+                            width: 32,
+                            height: ReevSpacing.minTouchTarget,
+                            child: Icon(
+                              Icons.refresh_rounded,
+                              size: 16,
+                              color: colors.destructive,
+                            ),
+                          ),
+                        ),
+                      ),
                     Semantics(
                       button: true,
                       label:

@@ -251,18 +251,25 @@ enum UploadStatus { queued, uploading, done, failed }
 
 class AttachmentUpload {
   const AttachmentUpload(this.id, this.name,
-      {this.status = UploadStatus.queued, this.progress = 0, this.errorKind, this.ref, this.retries = 0, this.staged = false, this.adopted = false});
+      {this.status = UploadStatus.queued, this.progress = 0, this.errorKind, this.error, this.ref, this.retries = 0, this.staged = false, this.adopted = false});
   final String id, name;
   final UploadStatus status;
   final double progress;
   final String? errorKind, ref;
+
+  /// The host's own reason for a failed upload, shown verbatim inside the
+  /// localized "Upload failed: {message}" line (reference
+  /// useComposerAttachments keeps `uploadError` for exactly this). Null when
+  /// the host said nothing; the composer then shows its generic failure.
+  final String? error;
   final int retries;
   final bool staged, adopted;
-  AttachmentUpload copyWith({UploadStatus? status, double? progress, Object? errorKind = _k, String? ref, int? retries, bool? staged, bool? adopted}) =>
+  AttachmentUpload copyWith({UploadStatus? status, double? progress, Object? errorKind = _k, Object? error = _k, String? ref, int? retries, bool? staged, bool? adopted}) =>
       AttachmentUpload(id, name,
           status: status ?? this.status,
           progress: progress ?? this.progress,
           errorKind: identical(errorKind, _k) ? this.errorKind : errorKind as String?,
+          error: identical(error, _k) ? this.error : error as String?,
           ref: ref ?? this.ref,
           retries: retries ?? this.retries,
           staged: staged ?? this.staged,
@@ -285,10 +292,10 @@ class AttachmentUploadsNotifier extends AutoDisposeFamilyNotifier<List<Attachmen
       _map(id, (a) => a.copyWith(status: UploadStatus.uploading, progress: p.clamp(0.0, 1.0)));
   void done(String id, String ref) =>
       _map(id, (a) => a.copyWith(status: UploadStatus.done, progress: 1, ref: ref, errorKind: null));
-  void fail(String id, String kind) =>
-      _map(id, (a) => a.copyWith(status: UploadStatus.failed, errorKind: kind));
+  void fail(String id, String kind, {String? error}) =>
+      _map(id, (a) => a.copyWith(status: UploadStatus.failed, errorKind: kind, error: error));
   void retry(String id) => _map(
-      id, (a) => a.copyWith(status: UploadStatus.queued, progress: 0, errorKind: null, retries: a.retries + 1));
+      id, (a) => a.copyWith(status: UploadStatus.queued, progress: 0, errorKind: null, error: null, retries: a.retries + 1));
   void remove(String id) => state = state.where((a) => a.id != id).toList();
   bool get allReady => state.isNotEmpty && state.every((a) => a.status == UploadStatus.done);
   bool get anyBusy => state.any((a) => a.status == UploadStatus.queued || a.status == UploadStatus.uploading);

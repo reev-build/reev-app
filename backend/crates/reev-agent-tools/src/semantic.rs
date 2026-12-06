@@ -1128,6 +1128,14 @@ mod tests {
         blob[0..4].copy_from_slice(b"RSI1");
         std::fs::write(&path, &blob).unwrap();
         assert!(String::from_utf8_lossy(&blob).contains("hunter2hunter2"));
+        // The blob must be refused for the version and for nothing else. The same bytes under the
+        // current magic have to load, or a future header change would leave this test green for the
+        // wrong reason: it would be testing a parse failure that has nothing to do with RSI1.
+        assert!(deserialize(&blob).is_none(), "an RSI1 blob must be refused");
+        let mut current = blob.clone();
+        current[0..4].copy_from_slice(MAGIC);
+        assert!(deserialize(&current).is_some(),
+            "the same bytes must load under the current magic, so the refusal above is about the version");
         let ctx = ctx_for_tests(d.path());
         let o = tool.call(&ctx, json!({"query":"session token sign in","mode":"keyword"})).unwrap();
         assert!(o.text.contains("session.rs"), "the index was not rebuilt: {}", o.text);

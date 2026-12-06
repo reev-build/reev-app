@@ -68,21 +68,44 @@ pub fn probe_providers(providers: &[Value], get: &dyn Fn(&str) -> Result<(u16, u
     let mut checked = 0;
     for p in providers {
         let id = p["providerId"].as_str().unwrap_or("?");
-        let url = p["config"]["api"]["baseUrl"].as_str().unwrap_or("");
-        if url.is_empty() {
+        let base = p["config"]["api"]["baseUrl"].as_str().unwrap_or("");
+        if base.is_empty() {
             lines.push(format!("{id}: skipped (no baseUrl)"));
             continue;
         }
         checked += 1;
-        match get(url) {
-            Ok((status, ms)) => lines.push(format!("{id}: HTTP {status} in {ms}ms")),
+        // The catalog reads `{base}/models` (`admin_impl::fetch_models`), so the doctor asks the
+        // same URL. A provider's base URL is not a path it promises to serve: probing the base
+        // itself answered 404 for every custom provider on the device, and the doctor printed
+        // that as `ok` with "0 check(s) failed" under it. A status is not a verdict either - only
+        // 2xx is, plus an auth refusal, which is the expected answer to a probe that carries no key.
+        let url = format!("{}/models", base.trim_end_matches('/'));
+        match get(&url) {
+            Ok((status, ms)) => match status {
+                200..=299 => lines.push(format!("{id}: HTTP {status} in {ms}ms")),
+                401 | 403 => lines.push(format!("{id}: HTTP {status} in {ms}ms (answered; it wants a sign-in or key, which the probe does not send)")),
+                404 => {
+                    failed += 1;
+                    lines.push(format!("{id}: HTTP 404 in {ms}ms (answered, but nothing is served at {url})"));
+                }
+                500..=599 => {
+                    failed += 1;
+                    lines.push(format!("{id}: HTTP {status} in {ms}ms (answered, server error)"));
+                }
+                _ => {
+                    failed += 1;
+                    lines.push(format!("{id}: HTTP {status} in {ms}ms (answered, request refused)"));
+                }
+            },
             Err(e) => {
                 failed += 1;
                 lines.push(format!("{id}: {e}"));
             }
         }
     }
-    let detail = lines.join("; ");
+    // One provider per line: a verdict on four providers joined with "; " reads as one line, and
+    // the four 404s that started this were invisible in exactly that shape.
+    let detail = lines.join("\n  ");
     if checked == 0 {
         probe_skip(detail)
     } else if failed > 0 {
@@ -270,9 +293,30 @@ mod provider_probe_tests {
         });
         assert!(matches!(r.status, ProbeStatus::Fail));
         assert!(r.detail.contains("custom: HTTP 200") && r.detail.contains("other: connect timeout") && r.detail.contains("nourl: skipped"), "{}", r.detail);
-        assert_eq!(*seen.borrow(), vec!["https://custom.example/v1".to_string(), "https://down.example".to_string()]);
+        assert_eq!(*seen.borrow(), vec!["https://custom.example/v1/models".to_string(), "https://down.example/models".to_string()]);
         // a custom-only setup never touches the ChatGPT endpoint
         assert!(!seen.borrow().iter().any(|u| u.contains("chatgpt.com")));
         assert!(matches!(probe_providers(&[], &|_| Ok((200, 1))).status, ProbeStatus::Skip));
+    }
+
+    /// The sweep that found this: four providers, four 404s, and the doctor printed
+    /// "ok  provider reachability: ..." with "0 check(s) failed" underneath. An HTTP
+    /// status is not a verdict on the provider - only 2xx is.
+    #[test]
+    fn a_404_is_a_finding_and_not_a_pass() {
+        let ps = vec![json!({"providerId":"personal-custom-bb448066","config":{"api":{"baseUrl":"https://custom.example/v1"}}})];
+        let r = probe_providers(&ps, &|_| Ok((404, 310)));
+        assert!(matches!(r.status, ProbeStatus::Fail), "a 404 was reported as ok: {}", r.detail);
+        assert!(r.detail.contains("404"), "{}", r.detail);
+    }
+
+    /// The catalog reads `{base}/models`. A provider's base URL is not a path it promises
+    /// to serve, so probing the base made a 404 look like a verdict on the provider.
+    #[test]
+    fn the_probe_asks_the_models_path_the_catalog_asks() {
+        let ps = vec![json!({"providerId":"p","config":{"api":{"baseUrl":"https://custom.example/v1/"}}})];
+        let seen = std::cell::RefCell::new(vec![]);
+        let _ = probe_providers(&ps, &|u: &str| { seen.borrow_mut().push(u.to_string()); Ok((200, 5)) });
+        assert_eq!(*seen.borrow(), vec!["https://custom.example/v1/models".to_string()]);
     }
 }

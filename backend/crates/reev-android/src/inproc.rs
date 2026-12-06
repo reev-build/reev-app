@@ -623,7 +623,8 @@ pub fn register_app_tools(reg: &mut reev_agent_tools::Registry, deps: &AppToolDe
     // Doctor: harness self-diagnostics. Built-in cache-layout check runs over a snapshot of the
     // registered tool defs (the system prompt is assembled per session by the engine, so only
     // the tools half is checked from here), plus host probes: sessions-root writable, provider
-    // reachable (plain HTTPS GET of the configured provider baseUrl, any HTTP status = reachable),
+    // reachable (plain HTTPS GET of `{baseUrl}/models`, the path the catalog reads: 2xx passes, an
+    // auth refusal is an answer, a 404 or a 5xx is a finding, and no answer is a failure),
     // recorder consent (no session recorder on device: honest skip).
     {
         use reev_agent_tools::doctor::{probe_fail, probe_ok, probe_skip, Doctor, Probe};

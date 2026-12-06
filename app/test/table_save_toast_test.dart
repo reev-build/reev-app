@@ -11,6 +11,11 @@ import 'package:reev_screens/reev_screens.dart';
 /// the toast itself is a thin render of it, and notifyToast needs the running
 /// app's overlay.
 void main() {
+  // onSaveTable's failure path reports through the app's toast, and the toast
+  // reaches WidgetsBinding.instance. A plain `test()` does not initialize the
+  // binding the way testWidgets does, so the case has to ask for it.
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   for (final locale in const [Locale('en'), Locale('ar')]) {
     test('the save toast follows the outcome (${locale.languageCode})', () {
       final saved = tableSaveToast(locale, 'sales.csv', shared: true);

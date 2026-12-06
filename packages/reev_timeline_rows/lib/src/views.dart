@@ -138,12 +138,53 @@ class ToolCallView extends RowBase {
         status = _s(r['status'], 'running'),
         inputText = _s(r['inputText']),
         errorMessage = (r['error'] is Map) ? _s((r['error'] as Map)['message']) : null,
-        outputText = _outText(r['output']);
+        outputText = _outText(r['output']),
+        outputPath = _payloadString(r, 'outputPath'),
+        truncated = _payloadFlag(r, 'truncated'),
+        workId = _s(r['workId']),
+        toolCallId = _s(r['toolCallId']);
   final String toolName;
   final String status;
   final String inputText;
   final String? errorMessage;
   final String? outputText;
+
+  /// Path to the full output file, when the tool payload carries one.
+  ///
+  /// A long command's text above can be a tail; this is where the rest lives.
+  /// Null when the payload has no path, and then nothing may offer to open it.
+  final String? outputPath;
+
+  /// True when the payload says [outputText] is only part of the output.
+  ///
+  /// Without this a reader believes a truncated output is the whole thing,
+  /// which is worse than being told it is cut.
+  final bool truncated;
+
+  /// The background work this call belongs to.
+  ///
+  /// A tool call row carries BOTH ids and they are different id spaces: the
+  /// tool call id names the call, the work id names the background work that
+  /// `cancelBackgroundWork` takes and that the snapshot lists under
+  /// `backgroundWorks`. Anything keying on one must not accept the other.
+  final String? workId;
+  final String? toolCallId;
+
+  static String? _payloadString(RowMap r, String key) {
+    final o = r['output'];
+    if (o is Map) {
+      final v = o[key];
+      if (v is String && v.isNotEmpty) return v;
+    }
+    final v = r[key];
+    return (v is String && v.isNotEmpty) ? v : null;
+  }
+
+  static bool _payloadFlag(RowMap r, String key) {
+    final o = r['output'];
+    final v = (o is Map ? o[key] : null) ?? r[key];
+    return v == true;
+  }
   static String? _outText(Object? o) {
     if (o is String) return o;
     if (o is Map) {

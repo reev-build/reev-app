@@ -180,6 +180,13 @@ class RowView extends StatelessWidget {
         child: Row(
       children: [
         _CopyMiniIcon(s.t('copy'), r.markdown),
+        // Reference places the pair inside this same action row, after copy
+        // (ConversationRowView.tsx:1571-1614). Complete rows only: a rating on
+        // a streaming row would let a user rate an answer that does not exist.
+        if (rc.host.onAssistantFeedback != null &&
+            r.state == AssistantTextState.complete)
+          _AssistantFeedbackActions(
+              row: r, onFeedback: rc.host.onAssistantFeedback!),
         if (rc.host.onForkMessage != null)
           _MiniIcon(
             Icons.call_split,
@@ -966,10 +973,13 @@ tc.ToolCallRow adaptToolRow(ToolCallRow r) => tc.ToolCallRow(
 
 /// 16px glyph with a 44px hit area (original: copy / pencil / fork / anchor).
 class _MiniIcon extends StatelessWidget {
-  const _MiniIcon(this.icon, this.tooltip, this.onTap);
+  const _MiniIcon(this.icon, this.tooltip, this.onTap, {this.color});
   final IconData icon;
   final String tooltip;
   final VoidCallback? onTap;
+
+  /// Null keeps the row's resting colour; the lit rating uses the foreground.
+  final Color? color;
   @override
   Widget build(BuildContext context) => SizedBox(
         width: 44,
@@ -978,7 +988,7 @@ class _MiniIcon extends StatelessWidget {
           tooltip: tooltip,
           padding: EdgeInsets.zero,
           onPressed: onTap,
-          icon: Icon(icon, size: 16, color: context.colors.foregroundSubtle),
+          icon: Icon(icon, size: 16, color: color ?? context.colors.foregroundSubtle),
         ),
       );
 }
@@ -1274,4 +1284,75 @@ void _showRowActions(BuildContext context, List<_RowAction> actions) {
       ),
     ),
   );
+}
+
+/// The like / dislike pair on a complete assistant answer.
+///
+/// Lit state is the row's ([AssistantTextRow.feedback]); this widget holds a
+/// copy only so the tap shows immediately. A dispatch that does not land - a
+/// false return or a throw - puts the pair back to what the row says, because
+/// leaving it lit would show a rating that was never stored.
+class _AssistantFeedbackActions extends StatefulWidget {
+  const _AssistantFeedbackActions({required this.row, required this.onFeedback});
+  final AssistantTextRow row;
+  final Future<bool> Function(String rowId, AssistantFeedback? feedback)
+      onFeedback;
+  @override
+  State<_AssistantFeedbackActions> createState() =>
+      _AssistantFeedbackActionsState();
+}
+
+class _AssistantFeedbackActionsState extends State<_AssistantFeedbackActions> {
+  AssistantFeedback? _local;
+
+  @override
+  void initState() {
+    super.initState();
+    _local = widget.row.feedback;
+  }
+
+  @override
+  void didUpdateWidget(_AssistantFeedbackActions old) {
+    super.didUpdateWidget(old);
+    // The row is the authority: a projection that arrives after the tap
+    // replaces whatever the tap put here.
+    if (widget.row.feedback != old.row.feedback) _local = widget.row.feedback;
+  }
+
+  Future<void> _tap(AssistantFeedback tapped) async {
+    final previous = _local;
+    // Re-tapping the lit one clears it, so like -> dislike is one dispatch
+    // rather than two (reference :1532).
+    final next = previous == tapped ? null : tapped;
+    setState(() => _local = next);
+    var landed = false;
+    try {
+      landed = await widget.onFeedback(widget.row.id, next);
+    } catch (_) {
+      landed = false;
+    }
+    if (!landed && mounted) setState(() => _local = previous);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = PaneStrings.of(context);
+    final colors = context.colors;
+    final lit = _local == AssistantFeedback.like;
+    final down = _local == AssistantFeedback.dislike;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      _MiniIcon(
+        lit ? Icons.thumb_up : Icons.thumb_up_outlined,
+        s.t(lit ? 'liked' : 'like'),
+        () => _tap(AssistantFeedback.like),
+        color: lit ? colors.foreground : null,
+      ),
+      _MiniIcon(
+        down ? Icons.thumb_down : Icons.thumb_down_outlined,
+        s.t(down ? 'disliked' : 'dislike'),
+        () => _tap(AssistantFeedback.dislike),
+        color: down ? colors.foreground : null,
+      ),
+    ]);
+  }
 }

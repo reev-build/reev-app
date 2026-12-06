@@ -104,6 +104,7 @@ class StateSessionController implements pane.SessionPaneController {
     this.modeCommandFn,
     this.editUserQueryFn,
     this.retryTurnFn,
+    this.assistantFeedbackFn,
     this.forkAssistantFn,
     this.setAutoDrainFn,
     this.commandErrorFn,
@@ -631,6 +632,13 @@ class StateSessionController implements pane.SessionPaneController {
   /// action, so nothing calls this yet. Null when not the WS transport.
   final Future<void> Function(String rowId, String entityId, int? baseRevision)?
       retryTurnFn;
+
+  /// Sends setAssistantFeedback (CAS: baseRevision; row-targeting). Payload
+  /// {target: {rowId, entityId}, feedback: 'like' | 'dislike' | null}. Null
+  /// when not the WS transport, which leaves the pair unrendered.
+  final Future<void> Function(
+      String rowId, String entityId, String? feedback, int? baseRevision)?
+  assistantFeedbackFn;
 
   /// Sends forkAssistant (CAS: baseRevision). Payload {target: {rowId,
   /// entityId}}; returns the ack result map (the original navigates to the
@@ -2045,7 +2053,9 @@ class StateSessionController implements pane.SessionPaneController {
             origin: (r['origin'] as String?) ?? 'realUser');
       case 'assistantText':
         return pane.AssistantTextRow(id,
-            markdown: text, streaming: r['state'] == 'streaming');
+            markdown: text,
+            streaming: r['state'] == 'streaming',
+            feedback: pane.AssistantFeedback.parse(r['feedback']));
       case 'reasoning':
         return pane.ReasoningRow(id,
             text: text,
@@ -2324,6 +2334,22 @@ class StateSessionController implements pane.SessionPaneController {
   }
   @override
   Future<void> retrySend(String rowId) => retryTurn(rowId);
+
+  /// Persists the rating on an assistant answer. Returns false when the
+  /// dispatch did not land, so the row can go back to what it actually says.
+  Future<bool> setAssistantFeedback(
+      String rowId, pane.AssistantFeedback? feedback) async {
+    final f = assistantFeedbackFn;
+    if (f == null) return false;
+    final entityId = '${_raw[rowId]?['entityId'] ?? ''}';
+    if (entityId.isEmpty) return false;
+    try {
+      await f(rowId, entityId, feedback?.wire, _revision);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
   Future<void> retry() async {

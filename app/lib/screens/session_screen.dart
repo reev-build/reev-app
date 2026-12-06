@@ -341,6 +341,33 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               return r is Map ? r.cast<String, Object?>() : null;
             }
           : null,
+      assistantFeedbackFn:
+          ref.read(rs.conversationTransportProvider)
+              is rs.ReevWsConversationTransport
+          ? (rowId, entityId, feedback, baseRevision) async {
+              final t = ref.read(rs.conversationTransportProvider)
+                  as rs.ReevWsConversationTransport;
+              final ack = await t.sendCommand(
+                type: 'setAssistantFeedback',
+                sessionId: id,
+                payload: {
+                  'target': {'rowId': rowId, 'entityId': entityId},
+                  'feedback': feedback,
+                },
+                baseRevision: baseRevision,
+                commandId: rs.newCommandId(),
+              );
+              // A second tap on the same rating is a normal action, not a
+              // failure: CommandAckResult.isAdmitted already counts `duplicate`
+              // alongside `accepted` (ws_conversation_transport.dart:35).
+              if (!ack.isAdmitted) {
+                throw rs.TransportError(
+                  rs.TransportErrorKind.other,
+                  'setAssistantFeedback ${ack.status} ${ack.reasonCode ?? ''}',
+                );
+              }
+            }
+          : null,
       retryTurnFn:
           ref.read(rs.conversationTransportProvider)
               is rs.ReevWsConversationTransport
@@ -1282,6 +1309,9 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               // the engine's failed assistant row, so the host rebuilds it);
               // the retry command is the same one the user row's button sends.
               onRetryMessage: (_) => _c.retry(),
+              // The rating lands on the assistant row itself; the row reverts
+              // when this answers false.
+              onAssistantFeedback: _c.setAssistantFeedback,
               onNewTask: () {
                 chrome.closeOverlays();
                 final base = ref.read(activeComposerBaseProvider);

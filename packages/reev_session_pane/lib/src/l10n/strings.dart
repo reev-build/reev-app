@@ -173,6 +173,12 @@ class PaneStrings {
     'hint': 'Ask for follow-up changes',
     'workedFor': 'Worked for {n} s',
     'copy': 'Copy',
+    // Values from the shipped catalog: chat.message.like / liked / dislike /
+    // disliked (app_localizations_en.dart:17244-17253).
+    'like': 'Like',
+    'liked': 'Liked',
+    'dislike': 'Dislike',
+    'disliked': 'Disliked',
     'toolRunning': 'running', 'toolDone': 'done',
     'edit': 'Edit',
     'fork': 'Fork',
@@ -716,6 +722,11 @@ class PaneStrings {
     'hint': 'اطلب تعديلات إضافية',
     'workedFor': 'عمل لمدة {n} ث',
     'copy': 'نسخ',
+    // Values from the shipped catalog (app_localizations_ar.dart:17222-17231).
+    'like': 'إعجاب',
+    'liked': 'تم الإعجاب',
+    'dislike': 'عدم إعجاب',
+    'disliked': 'تم عدم الإعجاب',
     'toolRunning': 'قيد التشغيل', 'toolDone': 'مكتملة',
     'edit': 'تعديل',
     'fork': 'تفرّع',

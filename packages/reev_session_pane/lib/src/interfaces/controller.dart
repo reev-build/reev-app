@@ -187,6 +187,7 @@ class SessionPaneHost {
     this.onEditUserMessage,
     this.onForkMessage,
     this.onAnchorMessage,
+    this.onAssistantFeedback,
     this.onRetryStronger,
     this.retryStrongerRowId,
     this.onRetryMessage,
@@ -198,6 +199,14 @@ class SessionPaneHost {
   final void Function(String rowId)? onEditUserMessage;
   final void Function(String rowId)? onForkMessage;
   final void Function(String rowId)? onAnchorMessage;
+
+  /// Persists the rating on a complete assistant answer. Null means the surface
+  /// is off and the pair is not rendered. Returns false when the dispatch did
+  /// not land - the row then goes back to what it actually says rather than
+  /// keeping a rating that was never stored (reference
+  /// ConversationRowView.tsx:1528-1549).
+  final Future<bool> Function(String rowId, AssistantFeedback? feedback)?
+      onAssistantFeedback;
 
   /// Re-runs the last turn one model tier up. The button shows only on the row
   /// whose id is [retryStrongerRowId] (the last completed assistant answer;

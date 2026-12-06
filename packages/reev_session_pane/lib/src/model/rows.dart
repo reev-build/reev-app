@@ -61,9 +61,32 @@ class UserInputRow extends ConversationRow {
 /// Retry in its own action row (ConversationRowView.tsx:1722).
 enum AssistantTextState { streaming, complete, interrupted, failed }
 
+/// The rating on an assistant answer, as the row projects it.
+///
+/// The wire carries `like` / `dislike`. Anything else - absent, null, a value
+/// this build does not know - resolves to null, which is what an unrated row
+/// says (reference ConversationRowView.tsx readAssistantFeedback, :241-247).
+enum AssistantFeedback {
+  like,
+  dislike;
+
+  static AssistantFeedback? parse(Object? v) => switch (v) {
+        'like' => AssistantFeedback.like,
+        'dislike' => AssistantFeedback.dislike,
+        _ => null,
+      };
+
+  /// The wire word. An unrated row sends null, which clears the rating.
+  String get wire => name;
+}
+
 class AssistantTextRow extends ConversationRow {
   const AssistantTextRow(super.id,
-      {required this.markdown, bool streaming = false, AssistantTextState? state, this.timeLabel})
+      {required this.markdown,
+      bool streaming = false,
+      AssistantTextState? state,
+      this.timeLabel,
+      this.feedback})
       : state = state ?? (streaming ? AssistantTextState.streaming : AssistantTextState.complete);
   final String markdown;
   /// streaming: caret, no action row. complete: normal. interrupted: text kept,
@@ -77,6 +100,10 @@ class AssistantTextRow extends ConversationRow {
   /// row with this time label under the text.
   final String? timeLabel;
 
+  /// The rating the row projects, or null when it carries none. The pair's lit
+  /// state comes from here, so a re-projection after a tap wins over the tap.
+  final AssistantFeedback? feedback;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -84,10 +111,12 @@ class AssistantTextRow extends ConversationRow {
           other.id == id &&
           other.markdown == markdown &&
           other.state == state &&
-          other.timeLabel == timeLabel;
+          other.timeLabel == timeLabel &&
+          other.feedback == feedback;
 
   @override
-  int get hashCode => Object.hash(AssistantTextRow, id, markdown, state, timeLabel);
+  int get hashCode =>
+      Object.hash(AssistantTextRow, id, markdown, state, timeLabel, feedback);
 }
 
 /// A user message waiting to be sent (editable card with cancel / send).

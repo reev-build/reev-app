@@ -80,7 +80,12 @@ impl Tool for SendMessage {
             "trace": info.trace(),
         });
         let output = self.port.send_message(request, &info.options()).map_err(ToolError::Failed)?;
-        Ok(ToolOutput::ok(format_send_message_model_content(&output)).with_meta(output))
+        // A failed send is a failed call. The text already says "failed to send"; before this the
+        // flag said success, so a model that trusts `isError` built on a message that never arrived.
+        let failed = output.get("status").and_then(Value::as_str) != Some("success");
+        let mut o = ToolOutput::ok(format_send_message_model_content(&output)).with_meta(output);
+        o.is_error = failed;
+        Ok(o)
     }
 }
 
@@ -201,6 +206,25 @@ mod tests {
         assert_eq!(req["sessionId"], "s1");
         assert_eq!(req["to"], "agent_abc");
         assert!(req["trace"].is_object());
+    }
+
+    /// A send that failed must not read as sent: the text already says so, and the field the model
+    /// reads has to agree with the text.
+    #[test]
+    fn a_failed_send_is_an_error_not_a_success() {
+        let port = Arc::new(FakeSubagent::default());
+        *port.message_result.lock().unwrap() =
+            Some(Ok(json!({"status": "failed", "messageId": "m9", "taskId": "task_1", "error": "gone"})));
+        let t = SendMessage { port };
+        let ctx = tctx();
+        let out = t.call(&ctx, json!({"to": "agent_x", "summary": "s", "message": "m"})).unwrap();
+        assert_eq!(out.text, "Message m9 failed to send to local agent task_1: gone.");
+        assert!(out.is_error, "a message that never arrived must not read as sent: {}", out.text);
+        // and a delivered one stays a success
+        let out = SendMessage { port: Arc::new(FakeSubagent::default()) }
+            .call(&ctx, json!({"to": "agent_x", "summary": "s", "message": "m"}))
+            .unwrap();
+        assert!(!out.is_error, "{}", out.text);
     }
 
     #[test]

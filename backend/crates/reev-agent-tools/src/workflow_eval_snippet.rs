@@ -349,7 +349,14 @@ fn output(ok: bool, diagnostics: &[WorkflowDiagnostic], logs: &[String], respons
         "response": response,
         "durationMs": duration_ms,
     });
-    ToolOutput::ok(response).with_meta(meta)
+    // One run, two fields: `ok` in the meta and `is_error` on the output. They must agree, because
+    // whichever one a caller reads is what it believes. A failed run (diagnostics, timeout, throw)
+    // is a failed call, not a successful call that happens to carry an error in its meta.
+    let mut o = ToolOutput::ok(response).with_meta(meta);
+    if !ok {
+        o.is_error = true;
+    }
+    o
 }
 
 impl Tool for EvalWorkflowSnippet {
@@ -494,6 +501,26 @@ mod tests {
         r.unwrap_err().message
     }
 
+    /// Two fields describe one run: `is_error` on the output and `ok` in the meta. A failed run must
+    /// not disagree with itself, because whichever field a caller reads decides what it believes.
+    #[test]
+    fn a_failed_snippet_says_so_in_both_fields() {
+        let ctx = ctx_for_tests(Path::new("/tmp"));
+        let port = FakePort::new(Ok(SnippetResult::Failed {
+            error: SnippetError { code: "timeout".into(), message: "the snippet timed out".into() },
+            logs: vec![],
+            logs_truncated: false,
+        }));
+        let o = EvalWorkflowSnippet::new().with_port(port).call(&ctx, json!({"code": "await 1", "timeoutMs": 1000})).unwrap();
+        assert_eq!(o.meta["ok"], json!(false));
+        assert!(o.is_error, "is_error and meta.ok disagree about the same run: {}", o.text);
+        // a completed run agrees the other way
+        let port = FakePort::new(Ok(completed(Some(json!(1)), &[], false)));
+        let o = EvalWorkflowSnippet::new().with_port(port).call(&ctx, json!({"code": "1"})).unwrap();
+        assert_eq!(o.meta["ok"], json!(true));
+        assert!(!o.is_error, "{}", o.text);
+    }
+
     #[test]
     fn source_xor() {
         let t = EvalWorkflowSnippet::new();
@@ -594,7 +621,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let ctx = ctx_for_tests(dir.path());
         let o = EvalWorkflowSnippet::new().call(&ctx, json!({"code": "return 1;"})).unwrap();
-        assert!(!o.is_error);
+        // Moved, not loosened: the meta already said ok:false, and a snippet that could not run is a
+        // failed call. The flag now agrees with the meta instead of contradicting it.
+        assert!(o.is_error);
         assert_eq!(o.text, UNAVAILABLE_NOTE);
         assert_eq!(o.meta, json!({"ok": false, "diagnostics": [], "logs": [], "response": UNAVAILABLE_NOTE, "durationMs": 0}));
     }
@@ -647,7 +676,8 @@ mod tests {
             logs_truncated: false,
         };
         let o = EvalWorkflowSnippet::new().with_port(FakePort::new(Ok(r))).call(&ctx, json!({"code": "x"})).unwrap();
-        assert!(!o.is_error);
+        // Same move: the run failed, the meta says ok:false, so the flag says error too.
+        assert!(o.is_error);
         assert_eq!(o.text, "The snippet failed (timeout): snippet exceeded 1000ms\n\nLogs:\n- before");
         assert_eq!(o.meta["ok"], false);
         assert_eq!(o.meta["logs"], json!(["before"]));
@@ -655,6 +685,7 @@ mod tests {
         let r = SnippetResult::Failed { error: SnippetError { code: "thrown".into(), message: "boom".into() }, logs: vec![], logs_truncated: false };
         let o = EvalWorkflowSnippet::new().with_port(FakePort::new(Ok(r))).call(&ctx, json!({"code": "x"})).unwrap();
         assert_eq!(o.text, "The snippet failed (thrown): boom");
+        assert!(o.is_error, "a thrown snippet is a failed call");
     }
 
     #[test]

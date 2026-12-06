@@ -175,6 +175,88 @@ def resolve_commit(sha):
     return r.stdout.strip() if r.returncode == 0 else None
 
 
+def files_changed_between(old, new):
+    """The paths that differ between two commits, or None when git cannot say."""
+    r = subprocess.run(["git", "diff", "--name-only", old, new],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        return None
+    return {l.strip() for l in r.stdout.splitlines() if l.strip()}
+
+
+def commit_count_between(old, new):
+    """How many commits sit between two revisions, or None when git cannot say."""
+    r = subprocess.run(["git", "rev-list", "--count", f"{old}..{new}"],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        return None
+    try:
+        return int(r.stdout.strip())
+    except ValueError:
+        return None
+
+
+def already_applied_state(lines):
+    """How many of the patch's hunks already have their post-image in the tree.
+
+    A patch that has landed and a patch whose files moved under it look the same to
+    a base comparison, and they are not the same event: the first is a no-op to
+    place, the second is a re-cut. The distinguishing question is whether the
+    RESULT of each hunk is already there, so it is asked first and it is asked of
+    every hunk, because a half-applied patch is the dangerous case - that is how one
+    file ends up carrying two versions of one function.
+
+    Returns (present, absent, present_files) where present_files is the set of paths
+    whose hunks are all present.
+    """
+    per_file = hunks_by_file(lines)
+    best = None
+    for _label, root_extra in ROOTS:
+        present, absent, done_files = 0, 0, set()
+        for patch_file, file_hunks in per_file.items():
+            file_all = True
+            for line_no, old_start, block, is_new in file_hunks:
+                target = target_path(patch_file, root_extra)
+                added = added_lines(lines, line_no)
+                removed = removed_lines(lines, line_no)
+                if is_new and not block:
+                    here = os.path.isfile(target)
+                elif not os.path.isfile(target):
+                    here = False
+                elif added:
+                    have = read_lines(target)
+                    here = any(have[i:i + len(added)] == added
+                               for i in range(len(have) - len(added) + 1))
+                elif removed:
+                    # A deletion's post-image is the absence of what it removes. A
+                    # patch that only deletes has no added lines to look for, and
+                    # asking for them would call a landed deletion "not applied".
+                    have = read_lines(target)
+                    here = not any(have[i:i + len(removed)] == removed
+                                   for i in range(len(have) - len(removed) + 1))
+                else:
+                    here = False
+                if here:
+                    present += 1
+                else:
+                    absent += 1
+                    file_all = False
+            if file_all and file_hunks:
+                done_files.add(patch_file)
+        if best is None or present > best[0]:
+            best = (present, absent, done_files)
+    return best
+
+
+def commit_that_touched(paths):
+    """The most recent commit touching any of these paths, as a short sha."""
+    if not paths:
+        return None
+    r = subprocess.run(["git", "log", "-1", "--format=%h %s", "--"] + sorted(paths),
+                       capture_output=True, text=True)
+    return r.stdout.strip() or None
+
+
 def diff_files(lines):
     """The paths in the patch's diff headers, without the a/ b/ prefixes.
 
@@ -492,6 +574,23 @@ def added_lines(lines, hunk_line_no):
         if line.startswith(("diff --git", "@@")):
             break
         if line.startswith("+"):
+            out.append(line[1:])
+    return out
+
+
+def removed_lines(lines, hunk_line_no):
+    """The removed lines ('-') of the hunk starting at hunk_line_no."""
+    out = []
+    started = False
+    for n, line in enumerate(lines, 1):
+        if n == hunk_line_no:
+            started = True
+            continue
+        if not started:
+            continue
+        if line.startswith(("diff --git", "@@")):
+            break
+        if line.startswith("-") and not line.startswith("---"):
             out.append(line[1:])
     return out
 
@@ -948,6 +1047,27 @@ def verify(path, allow_stale_base=False, allow_live_refs=False):
                   "Re-cut the hunk with its real counts.")
         return False
 
+    # Before the base is even looked at: a patch that has landed will always also
+    # look like a patch whose files moved, and the more specific answer must win.
+    present, absent, done_files = already_applied_state(lines)
+    if present and not absent:
+        where = commit_that_touched(done_files)
+        print(f"ALREADY APPLIED {name}: every hunk's post-image is already in the tree "
+              f"({present} of {present}), so placing it again would be a no-op."
+              + (f" The most recent commit touching {', '.join(sorted(done_files)[:3])} is "
+                 f"{where}." if where else "")
+              + " Nothing to place; if the lane expected this to be a change, it has been "
+                "superseded.")
+        return False
+    if present and absent:
+        print(f"FAIL {name}: PARTIALLY APPLIED - {present} hunk(s) already have their "
+              f"post-image in the tree and {absent} do not"
+              + (f" ({', '.join(sorted(done_files))} are complete)" if done_files else "")
+              + ". A half-applied patch is how one file ends up carrying two versions of "
+              "one function. Re-cut it against the head and read every file it touches by "
+              "hand before placing anything.")
+        return False
+
     base = base_commit(path, lines)
     if base is None:
         print(f"FAIL {name}: the patch does not declare the commit it was cut against. Add a "
@@ -970,17 +1090,44 @@ def verify(path, allow_stale_base=False, allow_live_refs=False):
         resolved = None
     head = head_sha()
     if resolved is not None and resolved != head:
-        if allow_stale_base:
+        # A base behind the head is only a problem when the ground under THIS patch
+        # moved. The check is the same either way - every hunk is read against the
+        # current tree - but the verdict now says which of the two situations it is,
+        # so a patch is not failed for a commit that touched other files, and is not
+        # waved through for one that touched its own.
+        patch_files = set(diff_files(lines))
+        moved = files_changed_between(resolved, head)
+        behind = commit_count_between(resolved, head)
+        overlap = sorted(patch_files & moved) if moved is not None else []
+        if overlap:
+            where = (f"{len(overlap)} of the {len(patch_files)} file(s) it touches changed "
+                     f"in that range ({', '.join(overlap[:4])}"
+                     f"{', ...' if len(overlap) > 4 else ''})")
+            if allow_stale_base:
+                print(f"WARN {name}: the patch declares base {resolved[:7]} and the head is "
+                      f"{head[:7]}, and {where}. Accepted on the record: --allow-stale-base "
+                      "does not skip the check, it says the reader has seen this and takes "
+                      "responsibility for the overlap. Every hunk below is still read "
+                      "against the current tree.")
+            else:
+                print(f"FAIL {name}: cut against {resolved[:7]}, but the head is {head[:7]}, "
+                      f"and {where}. Re-cut it against the head: a patch whose own files "
+                      "moved under it can pass its hunks and still revert work that landed "
+                      "after it.")
+                return False
+        elif moved is None:
             print(f"WARN {name}: the patch declares base {resolved[:7]} and the head is "
-                  f"{head[:7]}. The base is PROVENANCE ONLY: every hunk below is checked "
-                  "against the current tree, not against the declared base, so this "
-                  "warning does not weaken the check. Nothing here was verified against a "
-                  "tree that is no longer the tree.")
+                  f"{head[:7]}. Git could not list the files between them, so this says "
+                  "nothing about whether this patch's own files moved. Every hunk below is "
+                  "still read against the current tree.")
         else:
-            print(f"FAIL {name}: cut against {resolved[:7]}, but the head is {head[:7]}. "
-                  "Re-cut it against the head: a patch from a stale base can pass its own "
-                  "hunks and still revert work that landed after it.")
-            return False
+            n = len(patch_files)
+            print(f"WARN {name}: the patch declares base {resolved[:7]} and the head is "
+                  f"{head[:7]} - behind by {behind if behind is not None else '?'} commit(s) - "
+                  f"and none of them touch this patch's {n} file(s)"
+                  f"{(' (' + ', '.join(sorted(patch_files)[:3]) + (', ...' if n > 3 else '') + ')') if n else ''}"
+                  ". So every hunk below is checked against a tree in which this patch's own "
+                  "files are unchanged. The check is not weaker; what moved is elsewhere.")
 
     files = diff_files(lines)
     if not files:

@@ -77,16 +77,85 @@ printf 'one\ntwo\nthree\nfour\nfive\nsix\n' > app/x.txt
 git diff | with_decl app/x.txt | sed "s/^Base-Commit: .*/Base-Commit: $old_base/" > "$work/stale-base.patch"
 git checkout -q -- .
 out="$(python3 "$guard" "$work/stale-base.patch" 2>&1)"
+if printf '%s' "$out" | grep -q "none of them touch this patch's"; then
+  ok "accepts a stale base when none of the commits since touch this patch's files, and says so"
+else
+  bad "did not accept a stale base whose own files did not move (output: $out)"
+fi
+if printf '%s' "$out" | grep -q 'behind by 1 commit'; then
+  ok "the stale-base warning names how far behind the base is"
+else
+  bad "the stale-base warning does not say how far behind the base is (output: $out)"
+fi
+
+# 2c-2. a patch whose own file DID move between its base and the head is refused
+pre="$(git rev-parse HEAD)"
+git checkout -q -- .
+printf 'tail\n' >> app/x.txt
+git add app/x.txt
+git commit -q -m "a change to the same file after the base"
+printf 'one\ntwo\nthree\nfour\nfive\nsix\n' > app/x.txt
+git diff | with_decl app/x.txt | sed "s/^Base-Commit: .*/Base-Commit: $old_base/" > "$work/moved-base.patch"
+git checkout -q -- .
+out="$(python3 "$guard" "$work/moved-base.patch" 2>&1)"
 if [ $? -ne 0 ] && printf '%s' "$out" | grep -q 'Re-cut it against the head'; then
-  ok "rejects a patch cut against a base that is not the head"
+  ok "refuses a stale base when this patch's own file changed in the range"
 else
-  bad "accepted a patch with a stale base (output: $out)"
+  bad "accepted a patch whose own file moved under it (output: $out)"
 fi
-if python3 "$guard" --allow-stale-base "$work/stale-base.patch" >/dev/null 2>&1; then
-  ok "allows a stale base only when asked, and still checks the hunks"
+if printf '%s' "$out" | grep -q 'app/x.txt'; then
+  ok "the overlap refusal names the file that moved"
 else
-  bad "refused a stale-base patch even with --allow-stale-base"
+  bad "the overlap refusal does not name the file (output: $out)"
 fi
+if python3 "$guard" --allow-stale-base "$work/moved-base.patch" >/dev/null 2>&1; then
+  ok "the overlap refusal can be accepted on the record with --allow-stale-base"
+else
+  bad "refused an overlap even with --allow-stale-base, which now accepts, never skips"
+fi
+git reset -q --hard "$pre"
+
+# 2c-3. a patch that has already landed is refused as applied, not as an overlap
+printf 'one\ntwo\nthree\nfour\nfive\nsix\nseven\n' > app/x.txt
+git diff | with_decl app/x.txt > "$work/landed.patch"
+git add app/x.txt && git commit -q -m "the change the patch describes"
+out="$(python3 "$guard" "$work/landed.patch" 2>&1)"
+if [ $? -ne 0 ] && printf '%s' "$out" | grep -q 'ALREADY APPLIED'; then
+  ok "a patch whose post-image is already in the tree is refused as ALREADY APPLIED"
+else
+  bad "did not report a landed patch as already applied (output: $out)"
+fi
+if printf '%s' "$out" | grep -q 'most recent commit touching'; then
+  ok "the already-applied refusal names the commit that applied it"
+else
+  bad "the already-applied refusal does not name the commit (output: $out)"
+fi
+git reset -q --hard "$pre"
+
+# 2c-4. a half-applied patch is its own loud failure, not an overlap
+git checkout -q -- .
+printf 'a\nb\nc\n' > app/x.txt
+printf 'p\nq\nr\n' > app/y.txt
+git add app/x.txt app/y.txt && git commit -q -m "two files to change in two places"
+printf 'a\nB\nc\n' > app/x.txt
+printf 'p\nQ\nr\n' > app/y.txt
+git diff | with_decl app/x.txt app/y.txt > "$work/partial.patch"
+git checkout -q -- .
+git apply "$work/partial.patch"
+git add app/x.txt && git commit -q -m "only the first file landed"
+git checkout -q -- .
+out="$(python3 "$guard" "$work/partial.patch" 2>&1)"
+if [ $? -ne 0 ] && printf '%s' "$out" | grep -q 'PARTIALLY APPLIED'; then
+  ok "a half-applied patch is refused as PARTIALLY APPLIED"
+else
+  bad "did not refuse a half-applied patch (output: $out)"
+fi
+if printf '%s' "$out" | grep -q 'two versions of'; then
+  ok "the partial refusal says why a half-applied patch is dangerous"
+else
+  bad "the partial refusal does not say why it is dangerous (output: $out)"
+fi
+git reset -q --hard "$pre"
 
 # 3. same good patch, no declaration
 printf 'one\ntwo\nthree\nfour\nfive\nsix\n' > app/x.txt
@@ -625,8 +694,8 @@ diff --git a/app/chips.dart b/app/chips.dart
 +void a() { }
 PATCH
 out="$(python3 "$guard" "$work/landed.patch" 2>&1)"
-if printf '%s' "$out" | grep -q 'ALREADY PRESENT'; then
-  ok "a hunk whose result is already in the tree reads ALREADY PRESENT"
+if printf '%s' "$out" | grep -q 'ALREADY PRESENT\|ALREADY APPLIED'; then
+  ok "a hunk whose result is already in the tree reads ALREADY PRESENT or ALREADY APPLIED"
 else
   bad "called a landed hunk a bad cut (output: $out)"
 fi

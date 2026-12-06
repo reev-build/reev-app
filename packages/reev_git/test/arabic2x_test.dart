@@ -5,7 +5,7 @@ import 'support.dart';
 
 /// Arabic, RTL, 2.0x text: every git screen, no overflow, golden per screen.
 void main() {
-  const s = GitStrings.ar;
+  const s = stringsAr;
   Widget wrap(Widget w) => host(
     Directionality(textDirection: TextDirection.rtl, child: w),
     rtl: true,

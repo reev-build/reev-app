@@ -9,15 +9,23 @@ import 'strings_data.dart';
 /// Counts ("{files}") are resolved here with real plural forms (Arabic has six
 /// categories), instead of the original's fixed "{count} files".
 class GitStrings {
-  const GitStrings(this.languageCode);
+  const GitStrings(this.languageCode, {this.toLocal});
 
   factory GitStrings.of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<GitStringsScope>()?.strings ??
       GitStrings(Localizations.localeOf(context).languageCode);
 
   static const en = GitStrings('en');
   static const ar = GitStrings('ar');
 
   final String languageCode;
+
+  /// Maps an epoch-ms instant to the [DateTime] whose fields [commitTime]
+  /// formats. Null means the device zone, which is what production wants. A
+  /// golden pins it to UTC because the masters are cut there: the same fixture
+  /// otherwise reads 13:53 in Cairo and 11:53 in CI, and the golden fails on
+  /// every machine that is not in the zone it was cut in.
+  final DateTime Function(int ms)? toLocal;
   bool get isArabic => languageCode == 'ar';
 
   Map<String, String> get _table => isArabic ? gitStringsAr : gitStringsEn;
@@ -120,8 +128,25 @@ class GitStrings {
   /// numeric runs keep their order inside RTL paragraphs.
   String commitTime(int? ms) {
     if (ms == null || ms == 0) return '';
-    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    final d = (toLocal ?? DateTime.fromMillisecondsSinceEpoch)(ms);
     String two(int v) => number(v).padLeft(2, '0');
     return '\u2066${two(d.month)}/${two(d.day)} ${two(d.hour)}:${two(d.minute)}\u2069';
   }
+}
+
+/// Supplies [GitStrings] to a subtree, so a host can choose the table and the
+/// clock without changing the locale. Production never inserts one; a golden
+/// test does, to pin the clock.
+class GitStringsScope extends InheritedWidget {
+  const GitStringsScope({
+    super.key,
+    required this.strings,
+    required super.child,
+  });
+
+  final GitStrings strings;
+
+  @override
+  bool updateShouldNotify(GitStringsScope oldWidget) =>
+      oldWidget.strings != strings;
 }

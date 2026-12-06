@@ -88,7 +88,7 @@ void main() {
     final c = GitWorktreeController(
       service: FakeWt(),
       workspacePath: '/work/repo',
-      strings: GitStrings.en,
+      strings: stringsEn,
     );
     await c.refresh();
     expect(c.suggestPath('feat/y'), '/work/repo-feat-y');
@@ -99,7 +99,7 @@ void main() {
     final c = GitWorktreeController(
       service: s,
       workspacePath: '/work/repo',
-      strings: GitStrings.en,
+      strings: stringsEn,
     );
     await c.refresh();
     expect(c.worktrees.length, 4);
@@ -110,7 +110,7 @@ void main() {
     final bc = GitBlameController(
       service: b,
       workspacePath: '/r',
-      strings: GitStrings.en,
+      strings: stringsEn,
     );
     await bc.load('a.dart');
     expect(bc.errorMessage, contains('Blame failed'));
@@ -136,7 +136,7 @@ void main() {
           final c = GitBlameController(
             service: FakeBlame(),
             workspacePath: '/r',
-            strings: rtl ? GitStrings.ar : GitStrings.en,
+            strings: rtl ? stringsAr : stringsEn,
           );
           await t.pumpWidget(
             wrap(
@@ -170,7 +170,7 @@ void main() {
           final c = GitWorktreeController(
             service: svc,
             workspacePath: '/work/repo',
-            strings: rtl ? GitStrings.ar : GitStrings.en,
+            strings: rtl ? stringsAr : stringsEn,
           );
           await t.pumpWidget(
             wrap(
@@ -205,7 +205,7 @@ void main() {
     final c = GitBlameController(
       service: FakeBlame()..long = true,
       workspacePath: '/r',
-      strings: GitStrings.en,
+      strings: stringsEn,
     );
     await t.pumpWidget(
       host(GitBlameView(controller: c, strings: c.strings, onOpenCommit: (_) {})),

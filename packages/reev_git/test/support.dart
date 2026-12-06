@@ -210,6 +210,16 @@ List<GitCommitGraphCommit> graphCommits() => const [
   ),
 ];
 
+/// Goldens are cut in UTC. [GitStrings.commitTime] formats the local fields of
+/// an instant, so a machine in another zone renders a different time for the
+/// same fixture and the master fails there. Pin the clock for every test host.
+DateTime _utcClock(int ms) => DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+
+/// The same tables pinned to the UTC clock, for widgets that take their strings
+/// as a parameter instead of resolving them from the tree.
+const stringsEn = GitStrings('en', toLocal: _utcClock);
+const stringsAr = GitStrings('ar', toLocal: _utcClock);
+
 Widget host(
   Widget child, {
   bool dark = false,
@@ -225,7 +235,10 @@ Widget host(
     data: MediaQuery.of(c).copyWith(textScaler: TextScaler.linear(scale)),
     child: w!,
   ),
-  home: Scaffold(body: child),
+  home: GitStringsScope(
+    strings: GitStrings(rtl ? 'ar' : 'en', toLocal: _utcClock),
+    child: Scaffold(body: child),
+  ),
 );
 
 const _gw = int.fromEnvironment('GOLDEN_W', defaultValue: 390);

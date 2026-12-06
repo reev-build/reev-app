@@ -93,6 +93,16 @@ class _GitScreenState extends ConsumerState<GitScreen> {
   GitActionController? _actions;
 
   @override
+  void initState() {
+    super.initState();
+    // The controller's summary starts as a "nothing asked yet" seed, and the
+    // pane reads that seed as the host's answer: without this first pull the
+    // git tab tells the user git is not available on a device where it works.
+    // The file-watcher listener below only fires on later changes.
+    _c.refresh();
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     // Commit/push dialog controller (GitActionMenu.tsx port); needs context

@@ -20,7 +20,7 @@
 //!   each session lives on its own worker thread and calls are dispatched over channels; cell
 //!   execution stays single-threaded per session, exactly like the reference's one event loop.
 
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 use std::sync::Arc;
@@ -38,6 +38,13 @@ use super::session::{JsReplSession, ReplError, ReplRunResult};
 /// for the truncation tests and the part-D wiring.
 pub const JS_MAX_MODEL_OUTPUT_BYTES: usize = 64 * 1024;
 
+/// Ceiling on live QuickJS kernels, including wedged ones we detached from. A wedged worker
+/// cannot be killed from outside: QuickJS is single-threaded and the crate forbids `unsafe`, so
+/// there is no interrupt hook. Refusing to start another kernel is the only bound available, and
+/// it has to be a loud failure rather than a silent detach, or a long session grows one kernel
+/// per timed-out call and nobody notices until the device does.
+pub const MAX_LIVE_KERNELS: usize = 8;
+
 /// TS `timeout.defaultMs` / `timeout.maxMs`.
 const DEFAULT_TIMEOUT_MS: u64 = 30_000;
 const MAX_TIMEOUT_MS: u64 = 120_000;
@@ -53,6 +60,16 @@ enum WorkerMsg {
     Dispose,
 }
 
+/// Counts a kernel for as long as its worker thread is alive, wedged or not. Held inside the
+/// thread, so a thread that never returns keeps its count and a thread that finishes gives it back.
+struct LiveGuard(Arc<AtomicUsize>);
+
+impl Drop for LiveGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// One session worker: owns the `JsReplSession` on its own thread (QuickJS is `!Send`).
 struct ReplWorker {
     inbox: mpsc::Sender<WorkerMsg>,
@@ -60,11 +77,12 @@ struct ReplWorker {
 }
 
 impl ReplWorker {
-    fn spawn() -> Self {
+    fn spawn(live: Arc<AtomicUsize>) -> Self {
         let (tx, rx) = mpsc::channel::<WorkerMsg>();
         let thread = std::thread::Builder::new()
             .name("reev-js-repl".into())
             .spawn(move || {
+                let _live = LiveGuard(live);
                 let mut session = match JsReplSession::new() {
                     Ok(s) => s,
                     Err(e) => {
@@ -121,6 +139,10 @@ impl ReplWorker {
                                 },
                             };
                             if reply.send(result).is_err() {
+                                // The caller is gone (a detached, wedged call): dispose the kernel
+                                // before the thread ends, so a worker that outlives its caller never
+                                // leaves a kernel behind it.
+                                session.dispose();
                                 break;
                             }
                         }
@@ -159,11 +181,27 @@ impl Drop for ReplWorker {
 
 /// The `js` tool. Every call gets its own kernel and disposes it: no session map, so there is
 /// nothing to poison and nothing to leak between calls or between sessions.
-pub struct JsTool;
+pub struct JsTool {
+    /// Every kernel that exists right now, wedged or healthy (see `MAX_LIVE_KERNELS`).
+    live: Arc<AtomicUsize>,
+}
 
 impl JsTool {
     pub fn new() -> Self {
-        Self
+        Self { live: Arc::new(AtomicUsize::new(0)) }
+    }
+
+    /// Admit one more kernel, or refuse. The refusal names the count and the way out, because a
+    /// silent detach is how a bounded resource becomes an unbounded one.
+    fn admit(&self) -> Result<(), ToolError> {
+        let now = self.live.fetch_add(1, Ordering::SeqCst) + 1;
+        if now > MAX_LIVE_KERNELS {
+            self.live.fetch_sub(1, Ordering::SeqCst);
+            return Err(ToolError::Failed(format!(
+                "js: {MAX_LIVE_KERNELS} kernels are still alive (earlier calls that could not be interrupted); refusing to start another. Restart the app to recover."
+            )));
+        }
+        Ok(())
     }
 }
 
@@ -388,7 +426,8 @@ impl Tool for JsTool {
         // A fresh kernel for this call, disposed before we return. The reference reached the same
         // shape from the other end: `js_reset` was a fixed-success no-op because every call already
         // started clean, and a tool that always succeeds is a tool the model learns to lean on.
-        let mut worker = ReplWorker::spawn();
+        self.admit()?;
+        let mut worker = ReplWorker::spawn(self.live.clone());
         let (reply_tx, reply_rx) = mpsc::channel();
         worker
             .inbox
@@ -698,5 +737,62 @@ mod tests {
         assert_eq!(b.max_inline_bytes, 1_000_000);
         assert_eq!(b.strategy, "artifact");
         assert_eq!(b.direction, crate::result_budget::Direction::Tail);
+    }
+
+    #[test]
+    fn a_finished_call_gives_its_kernel_back() {
+        let tool = JsTool::new();
+        tool.call(&ctx("s-live"), json!({"code": "1 + 1;"})).unwrap();
+        assert_eq!(tool.live.load(Ordering::SeqCst), 0, "a call that returned must not leave a kernel counted");
+    }
+
+    #[test]
+    fn the_kernel_ceiling_refuses_instead_of_growing() {
+        let tool = JsTool::new();
+        tool.live.store(MAX_LIVE_KERNELS, Ordering::SeqCst);
+        let err = tool.call(&ctx("s-ceiling"), json!({"code": "1;"})).expect_err("the ceiling must refuse");
+        let msg = err.to_string();
+        assert!(msg.contains("refusing to start another"), "{msg}");
+        assert!(msg.contains(&MAX_LIVE_KERNELS.to_string()), "the refusal names the count: {msg}");
+        assert_eq!(tool.live.load(Ordering::SeqCst), MAX_LIVE_KERNELS, "a refused call must not consume a slot");
+        // the wedged count dropping lets the next call through
+        tool.live.store(0, Ordering::SeqCst);
+        let out = tool.call(&ctx("s-after"), json!({"code": "2 + 2;"})).unwrap();
+        assert_eq!(out.meta.get("result").and_then(Value::as_str), Some("4"));
+        assert_eq!(tool.live.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_wedged_kernel_holds_its_slot_and_a_later_call_still_works() {
+        // A wedged worker never returns, so its drop guard never runs and its slot is held until
+        // the process exits. That is the case the ceiling exists for, so it is the case to test:
+        // a simulated wedged kernel (a thread holding a LiveGuard until we release it) keeps its
+        // slot while a healthy call after it goes 1 -> 2 -> 1, not to 0.
+        let tool = JsTool::new();
+        tool.live.fetch_add(1, Ordering::SeqCst);
+        let (hold_tx, hold_rx) = mpsc::channel::<()>();
+        let live = tool.live.clone();
+        let wedged = std::thread::spawn(move || {
+            let _g = LiveGuard(live);
+            let _ = hold_rx.recv();
+        });
+        std::thread::sleep(Duration::from_millis(20));
+        assert_eq!(tool.live.load(Ordering::SeqCst), 1, "the wedged kernel holds its slot");
+        let out = tool.call(&ctx("s-wedge"), json!({"code": "1 + 1;"})).unwrap();
+        assert_eq!(out.meta.get("result").and_then(Value::as_str), Some("2"));
+        assert_eq!(tool.live.load(Ordering::SeqCst), 1, "the healthy call gave its slot back; the wedged one still holds its own");
+        drop(hold_tx);
+        wedged.join().unwrap();
+        assert_eq!(tool.live.load(Ordering::SeqCst), 0, "a worker that finally returns releases its slot");
+
+        // the guard also covers a panic, or the ceiling would become permanent after one crash
+        tool.live.fetch_add(1, Ordering::SeqCst);
+        let live = tool.live.clone();
+        let _ = std::thread::spawn(move || {
+            let _g = LiveGuard(live);
+            panic!("worker panic");
+        })
+        .join();
+        assert_eq!(tool.live.load(Ordering::SeqCst), 0, "a panicking worker releases its slot");
     }
 }

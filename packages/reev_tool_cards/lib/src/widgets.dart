@@ -1071,13 +1071,22 @@ class ToolGroupCard extends StatelessWidget {
   final ToolContext ctx;
   final OpenStateStore? store;
   final void Function(String)? onSummaryAction;
+
+  /// Children supplied by a host that renders the rows itself. Null keeps the
+  /// package's own cards, which is what the headless path and the tests use.
+  /// The app passes its own renderer here, so a grouped run still goes through
+  /// the app's cards, its actions and its readOnly gate instead of a second,
+  /// simpler card built from the package registry.
+  final Widget Function(BuildContext context, List<ToolCallRow> rows)?
+      childBuilder;
   const ToolGroupCard(
       {super.key,
       required this.group,
       required this.registry,
       required this.ctx,
       this.store,
-      this.onSummaryAction});
+      this.onSummaryAction,
+      this.childBuilder});
   @override
   Widget build(BuildContext context) {
     final l = ctx.l10n;
@@ -1143,17 +1152,17 @@ class ToolGroupCard extends StatelessWidget {
       spec: spec,
       store: store,
       childrenBody: _TreeIndent(
-        child:
+        child: childBuilder?.call(context, group.rows) ??
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          for (final r in group.rows)
-            ToolCard(
-                key: ValueKey(r.toolCallId),
-                id: r.toolCallId,
-                spec: registry.build(r, ctx),
-                store: store,
-                showIcon: group.kind == GroupKind.cua,
-                onSummaryAction: onSummaryAction),
-        ]),
+              for (final r in group.rows)
+                ToolCard(
+                    key: ValueKey(r.toolCallId),
+                    id: r.toolCallId,
+                    spec: registry.build(r, ctx),
+                    store: store,
+                    showIcon: group.kind == GroupKind.cua,
+                    onSummaryAction: onSummaryAction),
+            ]),
       ),
     );
   }

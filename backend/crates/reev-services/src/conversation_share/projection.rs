@@ -191,6 +191,27 @@ fn assert_terminal_and_safe(rows: &[ConversationRow]) -> Result<(), ShareError> 
     Ok(())
 }
 
+/// A row's display on the public path. Three cases, in this order:
+///   1. The tool-call display validator accepts it: unchanged from before this fix.
+///   2. It is a kind the share carries (`SHARE_PUBLIC_KINDS`, tool_display.rs:702-711) that the
+///      validator does not know - `bash_output` is one - so it is projected with the share's own
+///      rules (public keys only, `SHARE_OMIT` fields dropped).
+///   3. Neither: the card is dropped and the row carries `display: null`. Not an empty card, and not
+///      a card claiming a kind it is not.
+/// The point of 2 and 3 is that one card must not cost the whole conversation: before this, a Bash
+/// row refused every share with "Invalid tool display in shared conversation", because the row path
+/// ran the eleven-kind validator over a display whose kind is public but not in that set.
+fn project_share_display(display: &Value) -> Result<Option<Value>, ShareError> {
+    if let Ok(v) = project_tool_display(display) {
+        return Ok(Some(v));
+    }
+    let kind = display.get("kind").and_then(Value::as_str).unwrap_or("");
+    if super::tool_display::SHARE_PUBLIC_KINDS.contains(&kind) {
+        return Ok(crate::conversation_share::service::project_share_tool_display(display));
+    }
+    Ok(None)
+}
+
 fn project_tool_display(display: &Value) -> Result<Value, ShareError> {
     // projectToolDisplay: strict per-kind validation, then strip mcp_tool.ui.
     super::tool_display::project_tool_call_display(display)
@@ -462,11 +483,7 @@ fn project_row(
                 display: None,
                 truncated: None,
             }),
-            display: r
-                .display
-                .as_ref()
-                .map(project_tool_display)
-                .transpose()?,
+            display: r.display.as_ref().map(project_share_display).transpose()?.flatten(),
             error: r.error.clone(),
             progress: None,
             output_preview: None,
@@ -980,6 +997,56 @@ mod tests {
             selected_product_turn_ids: vec!["pt1".into()],
             additional_artifacts: vec![],
         })
+    }
+
+    /// A Bash row in a shared conversation. Its result display is `bash_output`, one of the eight
+    /// public card kinds (tool_display.rs:702-711), but the strict tool-display validator knows
+    /// eleven kinds and not that one (tool_display.rs:660-671). If a row's display went through
+    /// that validator, one Bash card would refuse the entire share.
+    #[test]
+    fn a_bash_row_does_not_refuse_the_whole_share() {
+        let rows = vec![
+            row(merge_base(json!({"kind": "turnHeader", "origin": "userInput", "state": "completedSuccess", "startedAt": 1.0, "originMeta": {"workId": "w1"}}))),
+            row(merge_base(json!({"kind": "toolCall", "toolCallId": "tc1", "toolName": "bash", "status": "success", "inputText": "ls",
+                "output": {"text": "done"},
+                "display": {"kind": "bash_output", "output": "done", "truncated": false, "outputPath": "/tmp/x"}}))),
+        ];
+        let p = build(rows).expect("a Bash row must not refuse the share");
+        let tc = p
+            .rows
+            .iter()
+            .find_map(|r| match r {
+                ConversationRow::ToolCall(t) => Some(t),
+                _ => None,
+            })
+            .expect("the row is still there");
+        let display = tc.display.as_ref().expect("the Bash card survives the share");
+        assert_eq!(display.get("kind").and_then(Value::as_str), Some("bash_output"));
+        assert_eq!(display.get("output").and_then(Value::as_str), Some("done"));
+        assert!(display.get("outputPath").is_none(), "share-only keys are dropped");
+    }
+
+    /// A card of a kind the share does not carry, and the validator does not know: the card goes,
+    /// the row stays with no display. Not an empty card, and not a card claiming a kind it is not.
+    #[test]
+    fn an_unshareable_card_drops_alone_and_leaves_no_empty_card() {
+        let rows = vec![
+            row(merge_base(json!({"kind": "turnHeader", "origin": "userInput", "state": "completedSuccess", "startedAt": 1.0, "originMeta": {"workId": "w1"}}))),
+            row(merge_base(json!({"kind": "toolCall", "toolCallId": "tc1", "toolName": "mystery", "status": "success", "inputText": "x",
+                "output": {"text": "y"},
+                "display": {"kind": "no_such_card", "output": "y"}}))),
+        ];
+        let p = build(rows).expect("one unshareable card must not refuse the share");
+        let tc = p
+            .rows
+            .iter()
+            .find_map(|r| match r {
+                ConversationRow::ToolCall(t) => Some(t),
+                _ => None,
+            })
+            .expect("the row is still there");
+        assert!(tc.display.is_none(), "the card is dropped, not rewritten");
+        assert_eq!(tc.output.as_ref().map(|o| o.text.as_str()), Some("y"));
     }
 
     #[test]

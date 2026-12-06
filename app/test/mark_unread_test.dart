@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_app/l10n/app_localization.dart';
@@ -209,6 +210,68 @@ void main() {
     await t.pumpAndSettle();
     expect(marked, 1);
     expect(entry, findsNothing);
+  });
+
+  testWidgets('copy path sits between mark unread and copy id, and copies', (t) async {
+    final copied = <String>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add('${(call.arguments as Map)['text']}');
+        }
+        return null;
+      },
+    );
+    addTearDown(() => t.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null));
+
+    await t.pumpWidget(_wrap(Builder(
+      builder: (ctx) => FilledButton(
+        onPressed: () => showTaskActionsSheet(
+          context: ctx,
+          taskId: 'a',
+          title: 'Fix the login redirect bug',
+          onRename: (_) async {},
+          onDelete: () async {},
+          onMarkUnread: () {},
+          workspacePath: '/home/ahmed/code/reev',
+        ),
+        child: const Text('open'),
+      ),
+    )));
+    await t.pump(const Duration(milliseconds: 100));
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+
+    final copyPath = find.byKey(const ValueKey('taskctx.copyWorkspacePath'));
+    expect(copyPath, findsOneWidget);
+    expect(find.text('Copy path'), findsOneWidget);
+    final y = t.getTopLeft(copyPath).dy;
+    expect(y, greaterThan(t.getTopLeft(find.byKey(const ValueKey('taskctx.markUnread'))).dy));
+    expect(y, lessThan(t.getTopLeft(find.byKey(const ValueKey('taskctx.copySessionId'))).dy));
+
+    await t.tap(copyPath);
+    await t.pumpAndSettle();
+    expect(copied, ['/home/ahmed/code/reev']);
+  });
+
+  testWidgets('no copy-path entry without a workspace path', (t) async {
+    await t.pumpWidget(_wrap(Builder(
+      builder: (ctx) => FilledButton(
+        onPressed: () => showTaskActionsSheet(
+            context: ctx,
+            taskId: 'a',
+            title: 'Fix the login redirect bug',
+            onRename: (_) async {},
+            onDelete: () async {}),
+        child: const Text('open'),
+      ),
+    )));
+    await t.pump(const Duration(milliseconds: 100));
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('taskctx.copyWorkspacePath')), findsNothing);
   });
 
   testWidgets('no mark-as-unread entry when the surface cannot set it', (t) async {

@@ -13,6 +13,10 @@ import '../shell/markdown_context.dart' show notifyToast;
 /// command (reference: setTaskUnread / mark-read with expectedUnreadAt), so it
 /// sets the sidebar's local unread flag (markSessionUnread) and the dot is
 /// gone on a cold start where the reference still shows it.
+///
+/// The reference menu also has: open task path in file manager, copy task
+/// path, copy log path, open provider config and report issue. None of those
+/// can work here yet - see the note on the copy-path entry below.
 Future<void> showTaskActionsSheet({
   required BuildContext context,
   required String taskId,
@@ -23,6 +27,7 @@ Future<void> showTaskActionsSheet({
   Future<void> Function(bool pinned)? onPin,
   Future<void> Function()? onArchive,
   void Function()? onMarkUnread,
+  String? workspacePath,
 }) {
   final r = context.r;
   final colors = context.colors;
@@ -83,6 +88,24 @@ Future<void> showTaskActionsSheet({
               onTap: () {
                 Navigator.of(sheetCtx).pop();
                 onMarkUnread();
+              },
+            ),
+          // Reference `appHeader.copyPath` (copyPath item, task.workspacePath).
+          // The other two path items - copy task path, copy log path - read
+          // taskSessionFile.path / taskNativeSessionLogFile.path, which the
+          // host resolves on its own filesystem. Our index has no such field
+          // (SessionSummary, backend/crates/reev-index/src/types.rs:104-138)
+          // and no RPC returns one, so those two are absent rather than
+          // showing a path this app invented.
+          if (workspacePath != null && workspacePath.isNotEmpty)
+            _ActionRow(
+              key: const ValueKey('taskctx.copyWorkspacePath'),
+              icon: Icons.folder_outlined,
+              label: r.appHeaderCopyPath,
+              onTap: () {
+                Navigator.of(sheetCtx).pop();
+                Clipboard.setData(ClipboardData(text: workspacePath));
+                notifyToast(r.startupGlobalCopied);
               },
             ),
           _ActionRow(

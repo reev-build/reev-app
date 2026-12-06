@@ -12,6 +12,7 @@ import '../shell/app_state.dart';
 import '../shell/host_services.dart' show hostRpcProvider;
 import '../shell/services.dart';
 import 'sidebar.dart';
+import 'sidebar_view.dart';
 import 'task_context_menu.dart';
 import 'task_search_sheet.dart';
 
@@ -33,10 +34,15 @@ class ConnectedSidebar extends ConsumerWidget {
     // the sidebar says so and offers Retry instead of looking like "no tasks".
     var indexError = false;
     final indexKeys = <WorkspaceKey>[];
+    // Session -> the workspace root it runs in, for the menu's copy-path item.
+    final taskWorkspacePath = <String, String>{};
     var groups = const <SidebarProject>[];
     final workspaces = ref.watch(workspaceEntriesProvider);
     final projects = ref.watch(projectEntriesProvider);
-    if (projects.isNotEmpty || workspaces.length > 1) {
+    final view = ref.watch(sidebarViewProvider);
+    final groupedView = view == SidebarView.projects &&
+        (projects.isNotEmpty || workspaces.length > 1);
+    if (groupedView) {
       final byKey = <String, List<SidebarTask>>{};
       for (final w in workspaces) {
         final k = WorkspaceKey(w.workspacePath,
@@ -54,6 +60,13 @@ class ConnectedSidebar extends ConsumerWidget {
               sel0),
         ];
       }
+      for (final e in byKey.entries) {
+        final w = workspaces.where((x) => x.workspaceKey == e.key).firstOrNull;
+        if (w == null) continue;
+        for (final t in e.value) {
+          taskWorkspacePath[t.id] = w.workspacePath;
+        }
+      }
       groups = groupSidebarProjects(projects, workspaces,
           (k) => [for (final s in byKey[k] ?? const <SidebarTask>[]) s]);
       groups = [
@@ -70,18 +83,37 @@ class ConnectedSidebar extends ConsumerWidget {
                       ?.host
                   : null),
       ];
-    } else if (base != null) {
-      final idx = ref.watch(sessionsIndexProvider(base.workspace));
-      indexKeys.add(base.workspace);
-      loading = idx.status == SessionsIndexStatus.connecting;
-      indexError = idx.status == SessionsIndexStatus.error;
-      // No workspace list in this branch, so no connection state either: the
-      // badge stays off rather than guessing one.
-      tasks = _pinnedFirst(
-          sidebarTasksFromSummaries(idx.ordered, ov, context,
-              nowMs: nowMs,
-              remoteUnavailable: remoteUnavailableOf(base.workspace.identity, null)),
-          sel0);
+    } else {
+      // Recently-updated view: one flat list from the active workspace, or the
+      // first known workspace when there is no active composer yet.
+      final flat = base?.workspace ??
+          (workspaces.isEmpty
+              ? null
+              : WorkspaceKey(workspaces.first.workspacePath,
+                  identity: workspaces.first.workspaceIdentity ?? '',
+                  authority: workspaces.first.host));
+      if (flat != null) {
+        final entry = workspaces
+            .where((w) =>
+                w.workspacePath == flat.path &&
+                (w.workspaceIdentity ?? '') == flat.identity)
+            .firstOrNull;
+        final idx = ref.watch(sessionsIndexProvider(flat));
+        indexKeys.add(flat);
+        loading = idx.status == SessionsIndexStatus.connecting;
+        indexError = idx.status == SessionsIndexStatus.error;
+        // No connection state for a workspace the hub has not listed yet: the
+        // badge stays off rather than guessing one.
+        tasks = _pinnedFirst(
+            sidebarTasksFromSummaries(idx.ordered, ov, context,
+                nowMs: nowMs,
+                remoteUnavailable: remoteUnavailableOf(
+                    entry?.workspaceIdentity ?? flat.identity, entry?.connectionState)),
+            sel0);
+        for (final t in tasks) {
+          taskWorkspacePath[t.id] = flat.path;
+        }
+      }
     }
     final loc = GoRouterState.of(context).uri.path;
     final selected = loc.startsWith('/session/') ? loc.substring(9) : null;
@@ -141,6 +173,11 @@ class ConnectedSidebar extends ConsumerWidget {
         ref.read(chromeProvider.notifier).closeOverlays();
         context.push(Routes.settings);
       },
+      onViewMenu: () => showSidebarViewSheet(
+            context: context,
+            current: view,
+            onPick: (v) => setSidebarView(ref, v),
+          ),
       onSearch: () => showTaskSearchSheet(
             context: context,
             projects: groups,
@@ -168,6 +205,7 @@ class ConnectedSidebar extends ConsumerWidget {
           onPin: (v) => setSessionFlag(ref, id, 'setSessionPinned', 'pinned', v),
           onArchive: () => setSessionFlag(ref, id, 'setSessionArchived', 'archived', true),
           onMarkUnread: () => markSessionUnread(ref, id),
+          workspacePath: taskWorkspacePath[id],
         );
       },
     );

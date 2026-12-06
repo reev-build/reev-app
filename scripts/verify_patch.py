@@ -263,6 +263,23 @@ def declared_root(path, lines):
     return None
 
 
+def tree_label():
+    """The tree this check read, so a verdict cannot be mistaken for one from another head.
+
+    A chain read against a later tree reports PARTIALLY APPLIED, and the words look like a
+    finding while the numbers look like evidence. Naming the tree is what lets a reader tell
+    "this patch is half in the tree" from "I read it three commits too late".
+    """
+    head = head_sha()
+    if not head:
+        return "a tree with no resolvable HEAD"
+    r = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True)
+    branch = r.stdout.strip() if r.returncode == 0 else ""
+    where = os.getcwd()
+    return (f"{head[:7]} on {branch} at {where}" if branch and branch != "HEAD"
+            else f"{head[:7]} (detached) at {where}")
+
+
 def head_sha():
     r = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True)
     return r.stdout.strip() if r.returncode == 0 else ""
@@ -1242,9 +1259,16 @@ def verify(path, allow_stale_base=False, allow_live_refs=False, earlier_files=No
         print(f"FAIL {name}: PARTIALLY APPLIED - {present} hunk(s) already have their "
               f"post-image in the tree and {absent} do not"
               + (f" ({', '.join(sorted(done_files))} are complete)" if done_files else "")
-              + ". A half-applied patch is how one file ends up carrying two versions of "
-              "one function. Re-cut it against the head and read every file it touches by "
-              "hand before placing anything.")
+              + f", read against {tree_label()}"
+              + ". Two different situations produce this line and they are not the same "
+              "finding. (a) The patch is half in the tree: a half-applied patch is how one "
+              "file ends up carrying two versions of one function - re-cut it against the "
+              "head and read every file it touches by hand before placing anything. "
+              "(b) The patch is mid-chain and was read against a LATER tree: a following "
+              "patch in the same files overwrites these post-images, so the count is the "
+              "chain's work, not a defect. Read it against its predecessor instead - a "
+              "worktree at that commit, or the chain in order - before reporting it as "
+              "either. This line cannot tell (a) from (b) on its own.")
         return False
 
     base = base_commit(path, lines)
@@ -1611,6 +1635,7 @@ def main(argv):
     args = [a for a in args if a != "--allow-live-references"]
     earlier = {}
     results = []
+    print(f"read against {tree_label()}")
     for p in args:
         ok = verify(p, allow, allow_refs, earlier)
         results.append(ok)

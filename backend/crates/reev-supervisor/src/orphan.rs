@@ -216,4 +216,48 @@ mod tests {
         )
         .is_ok());
     }
+
+    /// Killed between spawn and write_pidfile: a live node holds the port and nothing names it.
+    fn live_listener() -> (std::process::Child, u16) {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        drop(l);
+        let c = std::process::Command::new("/usr/bin/python3")
+            .args(["-c", "import socket,sys,time\ns=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);s.bind(('127.0.0.1',int(sys.argv[1])));s.listen(1);print('up',flush=True);time.sleep(60)", &port.to_string()])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut c = c;
+        let mut line = String::new();
+        std::io::BufRead::read_line(&mut std::io::BufReader::new(c.stdout.take().unwrap()), &mut line).unwrap();
+        assert_eq!(line.trim(), "up");
+        (c, port)
+    }
+
+    #[test]
+    fn killed_before_pidfile_with_lookup_unavailable_refuses_naming_the_port() {
+        let (mut child, port) = live_listener();
+        let dir = tempfile::tempdir().unwrap();
+        let r = reap_stale_with(&dir.path().join("reev-node.pid"), Path::new("/x/libnode.so"), port, &|_| 0, &mut quiet(), &|_| Listeners::Unknown);
+        let still_alive = child.try_wait().unwrap().is_none();
+        let _ = child.kill();
+        let _ = child.wait();
+        let e = r.unwrap_err();
+        assert!(e.contains(&port.to_string()), "{e}");
+        assert!(e.contains("cannot tell"), "{e}");
+        assert!(still_alive, "the unidentified process must not be killed");
+    }
+
+    #[test]
+    fn lookup_that_succeeds_but_finds_nothing_does_not_pass_a_held_port() {
+        // the filtered/empty /proc read: lookup says "no listeners", the port is in fact held
+        let (mut child, port) = live_listener();
+        let dir = tempfile::tempdir().unwrap();
+        let r = reap_stale_with(&dir.path().join("reev-node.pid"), Path::new("/x/libnode.so"), port, &|_| 0, &mut quiet(), &|_| Listeners::Inodes(vec![]));
+        let _ = child.kill();
+        let _ = child.wait();
+        let e = r.unwrap_err();
+        assert!(e.contains(&port.to_string()), "{e}");
+        assert!(e.contains("could not be identified"), "{e}");
+    }
 }

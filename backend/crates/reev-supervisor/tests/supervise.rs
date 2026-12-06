@@ -653,6 +653,6 @@ fn pidfile_is_written_while_running_and_cleared_when_child_exits() {
     let (pid, _) = orphan::read_pidfile(&pf).expect("pidfile written");
     assert_eq!(Some(pid), sup.pid());
     let _ = std::process::Command::new("kill").arg("-9").arg(pid.to_string()).status();
-    assert!(wait_for(|| !pf.exists() || orphan::read_pidfile(&pf).map_or(true, |(p, _)| p != pid), 5), "pidfile still names the dead child");
+    assert!(wait_for(|| !pf.exists(), 5), "pidfile still names the dead child");
     sup.stop();
 }

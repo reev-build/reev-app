@@ -11,7 +11,9 @@ object ReevNative {
         loaded = try { System.loadLibrary("reev_android"); true }
         catch (t: Throwable) { android.util.Log.e("ReevNative", "loadLibrary(reev_android) failed: " + t.javaClass.simpleName); false }
     }
-    /** cfgJson: {"filesDir","cacheDir","nativeDir","workspace","caBundle"?,"powerMode"?,"startNode"?}
+    /** cfgJson: {"filesDir","cacheDir","nativeDir","workspace","caBundle"?,"powerMode"?,"startNode"?,"hubSecret"?}
+     *  hubSecret: the Keystore-unwrapped cipher secret (ReevHubSecret.kt); when it is present Rust never reads or
+     *  writes <files>/.zcode/hub-secret.
      *  returns {"ok":true,"port":N,"token":"..."} or {"ok":false,"error":"..."} */
     external fun start(cfgJson: String): String
     external fun stop()

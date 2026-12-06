@@ -54,6 +54,50 @@ fn secret_is_persisted_and_private() {
     assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
 }
 
+fn cfg_with_secret(root: &Path, secret: &str) -> StartConfig {
+    serde_json::from_value(json!({
+        "filesDir": root.join("files"), "cacheDir": root.join("cache"),
+        "nativeDir": root.join("native"), "workspace": root.join("files/workspace"),
+        "powerMode": "balanced", "startNode": false, "staticPort": 0,
+        "agentMode": if cfg!(feature = "node") { "node" } else { "inproc-mock" },
+        "hubSecret": secret
+    }))
+    .unwrap()
+}
+
+/// The Keystore path: the secret arrives in the start config and no plaintext secret file is written.
+/// A different failure would mean a `files/.zcode/hub-secret` here: the file this unit removes, written
+/// behind the Keystore's back by a fallback that ran anyway.
+#[test]
+fn supplied_secret_is_used_and_leaves_no_plaintext_file() {
+    let t = tempfile::tempdir().unwrap();
+    // 64 hex chars, the shape random_hex(32) produces and the shape Kotlin mints.
+    let s = "3f".repeat(32);
+    let mut rt = HubRuntime::start(cfg_with_secret(t.path(), &s)).unwrap();
+    rt.stop();
+    assert!(
+        !t.path().join("files/.zcode/hub-secret").exists(),
+        "hubSecret was supplied and a plaintext secret file was written anyway"
+    );
+}
+
+/// A malformed supplied secret is refused, not replaced. A different failure would mean the hub booted on
+/// a freshly minted file secret, so every stored credential would decrypt as garbage and the caller would
+/// never learn why.
+#[test]
+fn malformed_supplied_secret_is_refused() {
+    let t = tempfile::tempdir().unwrap();
+    let e = match HubRuntime::start(cfg_with_secret(t.path(), "short")) {
+        Ok(_) => panic!("a 5-character hubSecret was accepted"),
+        Err(e) => e,
+    };
+    assert!(e.contains("hubSecret"), "unexpected start error: {e}");
+    assert!(
+        !t.path().join("files/.zcode/hub-secret").exists(),
+        "a refused hubSecret must not fall back to the plaintext file"
+    );
+}
+
 #[test]
 fn ffi_json_roundtrip() {
     use std::ffi::{CStr, CString};

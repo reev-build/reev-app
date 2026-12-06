@@ -80,6 +80,12 @@ pub struct StartConfig {
     /// Kotlin either way).
     #[serde(default = "default_static_port")]
     pub static_port: u16,
+    /// Cipher secret supplied by the platform, replacing the `<files>/.zcode/hub-secret` file read.
+    /// Android: Kotlin unwraps it from the Keystore-wrapped `hub-secret.enc` and passes it here, so the
+    /// plaintext never touches disk. Omitted by desktop callers, host tests and older Android builds,
+    /// which keep the 0600 file.
+    #[serde(default)]
+    pub hub_secret: Option<String>,
 }
 fn default_agent() -> String {
     // Rust-only by default: the in-process engine. "cli" (legacy Node) is opt-in and desktop-only.
@@ -151,7 +157,6 @@ fn random_hex(n: usize) -> std::io::Result<String> {
     Ok(b.iter().map(|x| format!("{x:02x}")).collect())
 }
 
-/// Persistent cipher secret (0600). TODO: wrap with Android Keystore from Kotlin.
 /// Initialize platform logging once: android_logger on Android (tag REEV), no-op elsewhere
 /// (host builds keep their existing eprintln output; the `log` facade needs no backend there).
 pub fn platform_log_init() {
@@ -165,6 +170,9 @@ pub fn platform_log_init() {
     }
 }
 
+/// Fallback cipher secret file, 0600: desktop builds, host tests, and any Android caller that does not
+/// pass `hubSecret`. On device the secret arrives in `StartConfig::hub_secret` from the Keystore wrap,
+/// so this file is never created there.
 fn load_secret(dir: &Path) -> std::io::Result<String> {
     fs::create_dir_all(dir)?;
     let p = dir.join("hub-secret");
@@ -521,7 +529,14 @@ impl HubRuntime {
         // First run: make the default workspace the active workspace so host/access/getActiveWorkspace,
         // the Files panel and the agent tools' sandbox all agree on one root.
         user_roots::ensure_active_default(&workspace);
-        let secret = load_secret(&data_dir.join(".zcode")).map_err(e)?;
+        // Cipher secret. A platform-supplied value wins and the file is never read or written; a caller
+        // that sends a malformed one is a bug, not a fallback, because minting a fresh file secret there
+        // would put the plaintext path back in play under a key nothing else knows.
+        let secret = match cfg.hub_secret.as_deref().map(str::trim) {
+            Some(s) if s.len() >= 64 => s.to_string(),
+            Some(s) => return Err(format!("hubSecret: expected at least 64 characters, got {}", s.len())),
+            None => load_secret(&data_dir.join(".zcode")).map_err(e)?,
+        };
         let token = random_hex(32).map_err(e)?;
         // OPENSSL_CONF target: neutral file so the Termux-built node never looks at com.termux paths (§26.7)
         let conf = cfg.files_dir.join("empty-openssl.cnf");

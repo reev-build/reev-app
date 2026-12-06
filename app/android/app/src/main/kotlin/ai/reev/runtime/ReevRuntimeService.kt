@@ -105,10 +105,25 @@ class ReevRuntimeService : Service() {
                 ReevTzOffset.write(filesDir)
                 tzReceiver = ReevTzOffset.register(this@ReevRuntimeService, filesDir)
                 val ca = ReevCaBundle.build(File("/system/etc/security/cacerts"), File(filesDir, "reev-ca-bundle.pem"))
+                // Cipher secret: wrapped by a non-exportable Keystore key on disk, unwrapped here and handed to
+                // Rust in the start config (ReevHubSecret.kt). A Keystore failure must not stop the hub: log it
+                // and let Rust fall back to the plaintext secret file, which is the pre-patch behaviour.
+                val hubSecret = try {
+                    ReevHubSecret.getOrCreate(File(filesDir, ".zcode"))
+                } catch (t: Throwable) {
+                    android.util.Log.e("ReevRuntime", "hub-secret: Keystore unusable (" + t.javaClass.simpleName + ": " + t.message + "); falling back to the plaintext secret file", t)
+                    null
+                }
+                if (hubSecret?.keyLoss != null) {
+                    // Credentials stored under the lost secret cannot be decrypted; the provider pages will ask
+                    // for sign-in again. The user-facing message for that is a separate, later unit.
+                    android.util.Log.w("ReevRuntime", "hub-secret: previous secret unrecoverable (" + hubSecret.keyLoss + "); issued a new one")
+                }
                 val cfg = JSONObject().put("filesDir", filesDir.absolutePath).put("cacheDir", cacheDir.absolutePath)
                     .put("nativeDir", applicationInfo.nativeLibraryDir).put("workspace", File(filesDir, "workspace").absolutePath)
                     .put("caBundle", ca?.absolutePath ?: JSONObject.NULL)
                     .put("powerMode", ReevPowerSettings.mode(filesDir))
+                    .apply { if (hubSecret != null) put("hubSecret", hubSecret.value) }
                 // A missing/unlinked libreev_android.so or a JNI/engine crash must not be swallowed by the executor:
                 // record WHY (Dart's startState reads it) and stop. Text only, never a token.
                 val res = try { JSONObject(ReevNative.start(cfg.toString())) } catch (t: Throwable) { fail("${t.javaClass.simpleName}: ${t.message}"); stopSelf(); return@execute }

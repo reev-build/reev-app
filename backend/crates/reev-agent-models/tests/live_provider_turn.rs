@@ -53,6 +53,33 @@ fn handle(conn: TcpStream, seen: Arc<Mutex<Seen>>) {
     let _ = ws.flush();
 }
 
+/// An endpoint that accepts the upgrade and then closes before it answers `setupComplete`: a refused setup, which is
+/// what a Live model that is not enabled for the account answers with. Counts the sockets it accepted.
+fn serve_closing_before_setup(reason: &str) -> (String, Arc<Mutex<usize>>) {
+    use tungstenite::protocol::frame::coding::CloseCode;
+    use tungstenite::protocol::CloseFrame;
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
+    let conns = Arc::new(Mutex::new(0usize));
+    let n2 = conns.clone();
+    let reason = reason.to_string();
+    std::thread::spawn(move || {
+        for conn in l.incoming() {
+            let Ok(conn) = conn else { return };
+            let n = n2.clone();
+            let reason = reason.clone();
+            std::thread::spawn(move || {
+                let Ok(mut ws) = accept(conn) else { return };
+                *n.lock().unwrap() += 1;
+                let _ = ws.read(); // the setup frame, which is what gets refused
+                let _ = ws.close(Some(CloseFrame { code: CloseCode::Error, reason: reason.into() }));
+                let _ = ws.flush();
+            });
+        }
+    });
+    (url, conns)
+}
+
 /// A provider exactly as the `google-ai-studio-liveapi` template writes it. `config` is what the model editor
 /// saved for the model (an empty list of levels when the user never opened the pill).
 fn doc(tag: &str, url: &str, config: Value) -> (std::path::PathBuf, String) {
@@ -143,4 +170,27 @@ fn a_live_model_that_declares_thinking_levels_sends_the_selected_one() {
     assert_eq!(s.setups[0]["model"], json!("models/gemini-3.1-flash-live-preview"));
     assert_eq!(s.setups[0]["generationConfig"]["thinkingConfig"]["thinkingLevel"], json!(level.to_uppercase()), "the selection's level is on the frame");
     let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+#[test]
+fn a_close_before_setup_complete_is_retried_three_times_and_then_surfaced() {
+    // A setup that is refused closes the same way every time, so the budget for it is short: three attempts, then the
+    // close code and the server's own reason go to the user. Before this cap it spent the full budget on it.
+    let (url, _conns) = serve_closing_before_setup("setup refused: model not enabled for this account");
+    let ep = ModelEndpoint { api_type: ApiType::GoogleLive, base_url: url, model_id: "gemini-3.1-flash-live-preview".into(), headers: vec![] };
+    let client = HttpModelClient::with_defaults(ep, Arc::new(StaticKey("gk".into())))
+        .unwrap()
+        .with_retry(RetryPolicy { max_attempts: 10, base: Duration::from_millis(1), cap: Duration::from_millis(2), max_total_delay: Duration::from_secs(5), ..Default::default() });
+    let mut req = TurnRequest::new("sys prompt", vec![json!({"role":"user","content":"hello live"})]);
+    req.reasoning_level = "medium".into(); // one of the levels this model documents, so the option check passes
+    let mut retries = vec![];
+    let e = client.stream_turn(&req, &CancelToken::new(), &mut |ev| {
+        if let StreamEvent::Retrying { attempt, max_attempts, .. } = ev { retries.push((attempt, max_attempts)); }
+    })
+    .expect_err("a refused setup ends the turn");
+    let text = e.to_string();
+    assert!(text.contains("1011"), "the close code is surfaced: {text}");
+    assert!(text.contains("setup refused: model not enabled"), "and the server's reason: {text}");
+    assert_eq!(retries.len(), 2, "two retries, three attempts in total: {retries:?}");
+    assert!(retries.iter().all(|(_, max)| *max == 3), "the budget shown is the one in force: {retries:?}");
 }

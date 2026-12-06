@@ -28,10 +28,18 @@ pub struct HttpModelClient {
     /// Gemini Live: WebSocket transport, and whether this model was found to need AUDIO + transcription.
     live: Arc<dyn crate::live_ws::LiveTransport>,
     live_transcribe: std::sync::atomic::AtomicBool,
+    /// Gemini Live: the last Live step was closed by the server before `setupComplete`. Set by `attempt_live`, read by
+    /// the retry loop, which caps the attempts for exactly that case (PRE_SETUP_CLOSE_ATTEMPTS).
+    live_pre_setup_close: std::sync::atomic::AtomicBool,
     /// Gemini Live: sockets parked between the steps of a reply, and the reply this client is serving.
     sessions: Option<Arc<crate::live_ws::LiveSessions>>,
     session: Option<String>,
 }
+
+/// How many attempts a Live socket gets when the server closes it before answering `setupComplete`. A setup that is
+/// refused fails the same way every time - the frame is the problem, not the moment - so spending the full retry
+/// budget on it only makes the user wait. Mid-session closes keep the full budget: those really can be transient.
+const PRE_SETUP_CLOSE_ATTEMPTS: u32 = 3;
 
 /// One Live step's outcome: the decoder, how the transport ended, and the socket when the step kept it open.
 struct LiveStep {
@@ -44,7 +52,7 @@ struct LiveStep {
 impl HttpModelClient {
     pub fn new(endpoint: ModelEndpoint, auth: Arc<dyn AuthSource>, transport: Arc<dyn HttpTransport>, rules: &ModelRules) -> Result<Self, ModelError> {
         let resolved = rules.resolve(&endpoint.model_id, endpoint.api_type, &endpoint.base_url)?;
-        Ok(Self { endpoint, auth, transport, retry: RetryPolicy::default(), sleeper: Arc::new(RealSleeper), resolved, cache_policy: None, gzip_min: None, last: Default::default(), connect_ms: 0, switched_base: Default::default(), live: Arc::new(crate::live_ws::TungsteniteTransport::default()), live_transcribe: Default::default(), sessions: None, session: None })
+        Ok(Self { endpoint, auth, transport, retry: RetryPolicy::default(), sleeper: Arc::new(RealSleeper), resolved, cache_policy: None, gzip_min: None, last: Default::default(), connect_ms: 0, switched_base: Default::default(), live: Arc::new(crate::live_ws::TungsteniteTransport::default()), live_transcribe: Default::default(), live_pre_setup_close: Default::default(), sessions: None, session: None })
     }
     /// Default HTTPS transport (ureq + rustls/ring) and the built-in rules.
     #[cfg(feature = "net")]
@@ -250,6 +258,9 @@ impl HttpModelClient {
                         self.live_transcribe.store(true, std::sync::atomic::Ordering::Relaxed);
                         continue;
                     }
+                    // Closed before the server acknowledged the setup: the frame itself was refused, so the retry loop
+                    // must not spend the whole budget re-sending it.
+                    if !setup_done { self.live_pre_setup_close.store(true, std::sync::atomic::Ordering::Relaxed); }
                     return (Err(crate::live::close_error(code, &reason, transcribe)), emitted);
                 }
             }
@@ -313,6 +324,7 @@ impl HttpModelClient {
         let mut waited = std::time::Duration::ZERO;
         let started = std::time::Instant::now();
         *self.last.lock().unwrap_or_else(|e| e.into_inner()) = crate::timing::Timings { connect_ms: self.connect_ms, ..Default::default() };
+        self.live_pre_setup_close.store(false, std::sync::atomic::Ordering::Relaxed);
         loop {
             attempt += 1;
             let (r, emitted, tail) = self.attempt(&body, cancel, sink, seed);
@@ -360,11 +372,18 @@ impl HttpModelClient {
                     }
                 }
             }
-            if emitted || !e.is_retryable() || quota_wall(&e) || attempt >= self.retry.max_attempts { return (Err(e), Tail::Clean); }
+            // A close before `setupComplete` is a refused setup, not a mid-session fault: it gets a short budget and
+            // then the close code and reason go up. Anything else keeps the configured budget.
+            let max_attempts = if self.live_pre_setup_close.load(std::sync::atomic::Ordering::Relaxed) {
+                self.retry.max_attempts.min(PRE_SETUP_CLOSE_ATTEMPTS)
+            } else {
+                self.retry.max_attempts
+            };
+            if emitted || !e.is_retryable() || quota_wall(&e) || attempt >= max_attempts { return (Err(e), Tail::Clean); }
             let delay = self.retry.delay(attempt, &e, rand01());
             if waited + delay > self.retry.max_total_delay { return (Err(e), Tail::Clean); }
             waited += delay;
-            sink(StreamEvent::Retrying { attempt, delay, reason: e.to_string(), status: e.http_status(), retry_after: e.retry_after(), max_attempts: self.retry.max_attempts });
+            sink(StreamEvent::Retrying { attempt, delay, reason: e.to_string(), status: e.http_status(), retry_after: e.retry_after(), max_attempts });
             if !self.sleeper.sleep(delay, cancel) { return (Err(ModelError::Cancelled), Tail::Clean); }
         }
     }

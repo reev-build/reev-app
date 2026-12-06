@@ -34,6 +34,7 @@ pub mod bots_channel_reply;
 pub mod bots_repo;
 pub mod bots_reply;
 pub mod cipher;
+pub mod db_driver;
 pub mod device_auth;
 pub mod model_provider;
 pub mod net_guard;

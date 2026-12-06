@@ -222,6 +222,35 @@ void main() {
     expect(h.port.sent.single.delivery, Delivery.guide);
   });
 
+  testWidgets('a held press during a live turn queues that one message', (tester) async {
+    // The phone translation of the reference's Ctrl/Cmd-at-send inversion
+    // (usePrimaryFollowupModifier): the same send button, held, delivers to
+    // the queue instead of steering, for that one message only.
+    final h = H(snap: snapshotWith(canStop: true, mode: 'enqueue'));
+    await h.mount(tester);
+    await tester.enterText(find.byType(TextField), 'park this');
+    await tester.pump();
+    expect(btn('Send'), findsOneWidget);
+    await tester.longPress(btn('Send'));
+    await tester.pump();
+    await tester.pump();
+    expect(h.port.sent.single.text, 'park this');
+    expect(h.port.sent.single.delivery, Delivery.queue);
+  });
+
+  testWidgets('a held press with no live turn is an ordinary send', (tester) async {
+    // Nothing to invert when no turn is running: the gesture must not invent
+    // a queue for a message that has nothing to wait behind.
+    final h = H();
+    await h.mount(tester);
+    await tester.enterText(find.byType(TextField), 'fresh');
+    await tester.pump();
+    await tester.longPress(btn('Send'));
+    await tester.pump();
+    await tester.pump();
+    expect(h.port.sent.single.delivery, Delivery.startNow);
+  });
+
   testWidgets('the same send with no live turn starts a fresh one: startNow', (tester) async {
     final h = H();
     await h.mount(tester);

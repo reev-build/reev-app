@@ -1393,8 +1393,7 @@ class _State extends ConsumerState<ReevComposerView> {
           );
 
     final showStop = flow.showStop;
-    final VoidCallback? sendAction = flow.canSend
-      ? () {
+    void sendDraft(Delivery delivery) {
           // A sent message must not leave the recognizer listening behind
           // it; the draft is read right after, so cancel first.
           unawaited(_cancelDictation());
@@ -1406,9 +1405,7 @@ class _State extends ConsumerState<ReevComposerView> {
                 // reference); an idle session starts a fresh turn. The
                 // predicate is canStop, not showStop: showStop is false
                 // whenever the draft has content, which is every send.
-                delivery: flow.session.canStop
-                    ? Delivery.guide
-                    : Delivery.startNow,
+                delivery: delivery,
               )
               .then((r) {
             if (r == SubmitResult.sent) {
@@ -1423,8 +1420,20 @@ class _State extends ConsumerState<ReevComposerView> {
               widget.onSent?.call(resolved);
             }
           }));
-        }
-      : null;
+            }
+    // Mid-turn steering is the default (guide). The predicate is canStop,
+    // not showStop: showStop is false whenever the draft has content, which
+    // is every send.
+    final VoidCallback? sendAction = flow.canSend
+        ? () => sendDraft(
+              flow.session.canStop ? Delivery.guide : Delivery.startNow,
+            )
+        : null;
+    // Held press while a turn runs: queue this one message instead of
+    // steering the running turn, and leave the persisted setting alone.
+    final VoidCallback? sendInverted = flow.canSend && flow.session.canStop
+        ? () => sendDraft(Delivery.queue)
+        : null;
     final composer = ReevComposer(
       controller: _c,
       focusNode: _focus,
@@ -1434,6 +1443,7 @@ class _State extends ConsumerState<ReevComposerView> {
       attachLabel: l.attach,
       running: showStop,
       onSend: sendAction,
+      onSendLongPress: sendInverted,
       onStop: showStop ? () => unawaited(flow.stop()) : null,
       // "+" opens the ADD action menu (original ChatPromptActionMenu);
       // the menu's Attachments row calls widget.onAttach.

@@ -244,6 +244,8 @@ class ReevComposer extends StatefulWidget {
     required this.stopLabel,
     required this.attachLabel,
     this.onSend,
+    this.onSendLongPress,
+    this.sendLongPressHint,
     this.onStop,
     this.onAttach,
     this.running = false,
@@ -272,6 +274,15 @@ class ReevComposer extends StatefulWidget {
   final String stopLabel;
   final String attachLabel;
   final VoidCallback? onSend;
+
+  /// Held press on the send button: the phone translation of the reference's
+  /// Ctrl/Cmd-at-send delivery inversion (usePrimaryFollowupModifier). Null
+  /// when there is nothing to invert, i.e. when no turn is running.
+  final VoidCallback? onSendLongPress;
+
+  /// What a held press does, for screen readers. Only read when
+  /// [onSendLongPress] is set.
+  final String? sendLongPressHint;
   final VoidCallback? onStop;
   final VoidCallback? onAttach;
   final bool running;
@@ -545,6 +556,11 @@ class _ReevComposerState extends State<ReevComposer> {
                     running: widget.running,
                     enabled: widget.running ? widget.onStop != null : canSend,
                     onPressed: widget.running ? widget.onStop : widget.onSend,
+                    // A running turn turns this button into Stop, so the held
+                    // press only exists in the Send state.
+                    onLongPress:
+                        widget.running ? null : widget.onSendLongPress,
+                    longPressHint: widget.sendLongPressHint,
                     label: widget.running ? widget.stopLabel : widget.sendLabel,
                     style: widget.cardStyle,
                     sending: widget.sending,
@@ -693,9 +709,13 @@ class _SendStop extends StatelessWidget {
     required this.enabled,
     required this.onPressed,
     required this.label,
+    this.onLongPress,
+    this.longPressHint,
     this.style,
     this.sending = false,
   });
+  final VoidCallback? onLongPress;
+  final String? longPressHint;
   final bool sending;
   final ReevComposerCardStyle? style;
   final bool running;
@@ -710,11 +730,13 @@ class _SendStop extends StatelessWidget {
       button: true,
       enabled: enabled,
       label: label,
+      hint: onLongPress == null ? null : longPressHint,
       onTap: enabled ? onPressed : null,
       excludeSemantics: true,
 
       child: InkWell(
         onTap: enabled ? onPressed : null,
+        onLongPress: enabled ? onLongPress : null,
         customBorder: const CircleBorder(),
         child: SizedBox(
           width: ReevSpacing.minTouchTarget,

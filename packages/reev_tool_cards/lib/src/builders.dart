@@ -1663,20 +1663,71 @@ ToolCardSpec buildSessionSearch(ToolCallRow r, ToolContext c) {
   );
 }
 
+/// ReadSessionContext (read-session-context.tsx: ReadSessionContextToolCallBlock). The card
+/// answers two questions - what was asked, and what came back - so the body is two labelled
+/// sections, and the summary line carries the query with the session id beside it. The strategy
+/// word used to sit there instead; it is the tool's own bookkeeping and the reference never
+/// prints it.
+///
+/// The result text is the records the tool found, lifted out of the envelope by
+/// [_sessionContextBody]; anything that does not parse falls back to the output as it stands. A
+/// failed call shows the error in the Result section, which is where the reference puts it, and
+/// an empty result says so in the catalog's words rather than leaving a blank panel.
 ToolCardSpec buildSessionContext(ToolCallRow r, ToolContext c) {
+  final g = c.l10n.generated;
   final i = effectiveInput(r);
+  final failed = r.status == ToolRowStatus.error;
   final q = _s(i['query']).trim();
-  final strategy = _s(i['strategy']).trim();
-  return _base(
-    r,
-    c,
-    kind: c.l10n.t('sessionContext'),
+  var sessionId = _s(i['sessionId']).trim();
+  if (sessionId.isEmpty) sessionId = _s(i['session_id']).trim();
+  if (sessionId.isEmpty) sessionId = _sessionContextId(r.outputText) ?? '';
+  final result = failed
+      ? (r.errorMessage ?? _s(r.outputText))
+      : (_sessionContextBody(r.outputText) ?? _s(r.outputText));
+  final sections = <List<String>>[];
+  if (q.isNotEmpty) {
+    sections.add([g.chatToolCallSessionContextQuery, q, 'prose']);
+  }
+  sections.add([
+    g.chatToolCallSessionContextResult,
+    result.trim().isEmpty
+        ? g.chatToolCallSessionContextNoResult
+        : result,
+    'prose',
+  ]);
+  return ToolCardSpec(
     icon: Icons.forum_outlined,
-    primary: _clip(q, 120),
-    secondary: strategy.isEmpty ? null : strategy,
-    bodyText: _sessionContextBody(r.outputText),
+    kindLabel: _inFlight(r.status)
+        ? g.chatToolCallSessionContextReading
+        : g.chatToolCallKindSessionContext,
+    primaryText: q.isNotEmpty ? q : g.chatToolCallSessionContextTitle,
+    secondaryText: sessionId.isEmpty ? null : sessionId,
+    status: cardStatusOf(r.status),
+    statusLabel: '',
+    copyErrorLabel: g.chatToolCallCopyError,
+    copyErrorCopiedLabel: g.chatToolCallCopyErrorCopied,
+    errorText: failed ? (r.errorMessage ?? _text(r.outputText)) : null,
+    showFailureStatus: failed,
+    bodyKind: BodyKind.sections,
+    bodyData: sections,
+    canToggle: true,
+    isRunning: r.status == ToolRowStatus.running,
     forceLtr: false,
   );
+}
+
+/// The session id the envelope reports, for the row that carries no input of its own.
+String? _sessionContextId(String? output) {
+  final out = output?.trim() ?? '';
+  if (!out.startsWith('{')) return null;
+  try {
+    final envelope = jsonDecode(out);
+    if (envelope is! Map) return null;
+    final id = _s(envelope['sessionId'] ?? envelope['session_id']).trim();
+    return id.isEmpty ? null : id;
+  } catch (_) {
+    return null;
+  }
 }
 
 /// The records the tool found, as the body.

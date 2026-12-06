@@ -18,9 +18,16 @@ ToolCallRow rowWith(String? output) => ToolCallRow.fromJson({
       if (output != null) 'output': {'text': output},
     });
 
-String? bodyOf(ToolCallRow r) => ToolRendererRegistry()
-    .build(r, const ToolContext(workspacePath: '/ws'))
-    .bodyText;
+/// The Result section's text. The card draws two labelled sections now (Query,
+/// Result - read-session-context.tsx), so the body is no longer one string.
+String? bodyOf(ToolCallRow r) {
+  final spec = ToolRendererRegistry()
+      .build(r, const ToolContext(workspacePath: '/ws'));
+  for (final sec in spec.bodyData.cast<List<String>>()) {
+    if (sec[0] == 'Result') return sec[1];
+  }
+  return null;
+}
 
 void main() {
   test('the body is the records, not the envelope', () {

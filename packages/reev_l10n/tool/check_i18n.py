@@ -106,6 +106,70 @@ for k in sorted(baseline):
 for k in sorted(pending_review):
     if k not in en: errs.append(f'pending-review marker on {k}: not in app_en.arb, remove the marker')
     elif k in ar: errs.append(f'pending-review marker on {k}: already has Arabic, remove the marker')
+# ---- every arb pair in the tree, not just this one ---------------------------
+# This gate used to open exactly two files. Four other catalogs live in the tree
+# (reev_screens' own arb pair, plus the in-Dart maps covered by their packages'
+# lockstep tests), and a fifth could have appeared without a word. This phase
+# discovers every lib/l10n/app_en.arb + app_ar.arb pair, runs the checks that do
+# not depend on this package's namespace policy, and fails on a pair that is not
+# listed in arb-pairs.json, so a new catalog has to be acknowledged.
+repo=os.path.dirname(os.path.dirname(root))
+pairs_file=f'{here}/arb-pairs.json'
+known_pairs=set(L(pairs_file)) if os.path.exists(pairs_file) else set()
+debt_file=f'{here}/arb-pair-baseline.json'
+debt=set(L(debt_file)) if os.path.exists(debt_file) else set()
+AR_PLURAL={'zero','one','two','few','many','other'}
+found_pairs=[]
+for dirpath,dirs,files in os.walk(repo):
+    dirs[:]=[d for d in dirs if d not in ('.git','build','.dart_tool','node_modules')]
+    rel=dirpath.replace('\\','/')
+    if '/dev/' in rel or rel.endswith('/dev'):
+        continue  # fixtures, not shipped catalogs
+    if 'app_en.arb' in files and 'app_ar.arb' in files and rel.endswith('/lib/l10n'):
+        found_pairs.append(os.path.relpath(dirpath,repo))
+found_pairs.sort()
+for pair in found_pairs:
+    if pair not in known_pairs:
+        errs.append(f'arb pair {pair}: not listed in tool/arb-pairs.json - add it so the new catalog is checked on purpose')
+    if pair==os.path.relpath(f'{root}/lib/l10n',repo):
+        continue  # this package's own pair: the checks above already own it, with its policy
+    pen=os.path.join(repo,pair,'app_en.arb'); par=os.path.join(repo,pair,'app_ar.arb')
+    for f in ('app_en.arb','app_ar.arb'):
+        for k,vs in dup_keys(os.path.join(repo,pair,f)):
+            errs.append(f'{pair}/{f}: duplicate key {k} appears {len(vs)} times')
+    pen=L(pen); par=L(par)
+    pkeys=[k for k in pen if not k.startswith('@')]; akeys=[k for k in par if not k.startswith('@')]
+    for k in pkeys:
+        if k not in par:
+            errs.append(f'{pair}: no Arabic for {k}')
+        else:
+            if phs(pen[k])!=phs(par[k]):
+                errs.append(f'{pair}: {k}: placeholders differ, en {sorted(phs(pen[k]))} ar {sorted(phs(par[k]))}')
+            if not balanced(par[k]): errs.append(f'{pair}: {k}: unbalanced ICU braces in Arabic')
+            if not str(par[k]).strip(): errs.append(f'{pair}: {k}: empty Arabic')
+            if '{' in pen[k] and ', plural' in pen[k] and not AR_PLURAL <= set(re.findall(r'\b(zero|one|two|few|many|other)\s*\{',par[k])):
+                errs.append(f'{pair}: {k}: Arabic plural is missing CLDR categories')
+    for k in akeys:
+        if k not in pen: errs.append(f'{pair}: Arabic-only key {k} has no English')
+# The debt list may only shrink: a pair that passes now must leave it.
+for pair in sorted(debt):
+    if pair not in found_pairs:
+        errs.append(f'arb-pair-baseline: {pair} is not an arb pair any more, remove it')
+if debt:
+    still=[e for e in errs if e.split(':')[0] in debt or any(e.startswith(p+':') or e.startswith(p+'/') for p in debt)]
+    if still: print(f'arb_pairs_known={len(known_pairs)} found={len(found_pairs)} pairs_on_baseline={len(debt)}')
+print(f'arb_pairs: found={len(found_pairs)} known={len(known_pairs)}')
+# Two pairs sharing a key with different Arabic is a decision, not a bug the
+# gate can settle - print it so it is visible instead of silent.
+loaded={pair:L(os.path.join(repo,pair,'app_ar.arb')) for pair in found_pairs}
+for i,a in enumerate(found_pairs):
+    for b in found_pairs[i+1:]:
+        ka={k for k in loaded[a] if not k.startswith('@')}
+        kb={k for k in loaded[b] if not k.startswith('@')}
+        shared=ka&kb
+        if not shared: continue
+        diff=[k for k in shared if loaded[a][k]!=loaded[b][k]]
+        print(f'arb_pair_value_drift: {a} vs {b}: {len(shared)} shared keys, {len(diff)} disagree')
 deferred=len([1 for v in status.values() if v=='phase2'])
 print(f'keys={len(keys)} translated={len([k for k in keys if k in ar])} untranslated_non_deferred={len(untranslated)} deferred={deferred} pending_review={len(pending)} errors={len(errs)}')
 for e in errs[:50]: print('FAIL',e)

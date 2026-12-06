@@ -390,10 +390,13 @@ void main() {
 
     for (final s in [SettingsSectionId.mcp, SettingsSectionId.commands, SettingsSectionId.hooks]) {
       testWidgets('${s.name} form ar dark 390 + 2x no overflow', (t) async {
+        await openNew(t, s, rtl: true, textScale: 2);
+        // The overflow check runs before the golden on purpose: when the golden fails it aborts the
+        // test, so an assertion placed after it never runs on a red - the name would promise a check
+        // that the failing path skips.
+        expect(realException(t), isNull);
         await openNew(t, s, rtl: true);
         await expectLater(find.byType(SettingsPage), matchesGoldenFile('goldens/form_${s.name}_ar_dark_390.png'));
-        await openNew(t, s, rtl: true, textScale: 2);
-        expect(realException(t), isNull);
       });
     }
 

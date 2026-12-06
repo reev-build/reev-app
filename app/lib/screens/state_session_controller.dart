@@ -2068,6 +2068,15 @@ class StateSessionController implements pane.SessionPaneController {
                     (r['createdAt'] as num).toInt()));
       case 'toolCall':
         final input = r['input'];
+        // The output can arrive as a map (the tool payload) or as a bare
+        // string; the full-file path and the cut flag live on the payload, so
+        // read them from whichever shape is present. A surface that renders
+        // the path needs it here, and the row's equality fingerprint watches
+        // both keys so a path arriving at the end of a command rebuilds.
+        final rawOut = r['output'];
+        final outMap = rawOut is Map ? rawOut : const {};
+        final outPath = r['outputPath'] ?? outMap['outputPath'];
+        final truncated = (r['truncated'] ?? outMap['truncated']) == true;
         return pane.ToolCallRow(id,
             toolName: '${r['toolName'] ?? r['name'] ?? ''}',
             running: r['status'] == 'running' || r['status'] == 'pending',
@@ -2086,6 +2095,9 @@ class StateSessionController implements pane.SessionPaneController {
               if (r['subLabel'] is String) 'subLabel': r['subLabel'],
               if (r['startedAt'] is num) 'startedAt': r['startedAt'],
               if (r['endedAt'] is num) 'endedAt': r['endedAt'],
+              if (outPath is String && outPath.isNotEmpty)
+                'outputPath': outPath,
+              if (truncated) 'truncated': true,
             });
       default:
         return pane.UnknownRow(id, '${r['kind']}');

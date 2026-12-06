@@ -182,15 +182,25 @@ class ToolCallRow extends ConversationRow {
   /// The card draws from a handful of payload keys, and the payload map is
   /// rebuilt on every delta, so comparing it whole would cost more than the
   /// rebuild it avoids. This is what equality looks at instead: the tool name
-  /// (a field), and the four payload values the card renders from. A payload
+  /// (a field), and the payload values a rendered surface can read. A payload
   /// change that is none of these compares equal, which is the known limit.
-  (int?, Object?, Object?, Object?) get _payloadFingerprint {
+  ///
+  /// `outputPath` and `truncated` are in the set because a surface renders
+  /// them: a long command writes its file when it finishes, and a path that
+  /// arrives without a rebuild leaves a reader looking at a running command
+  /// that finished ten minutes ago. Anything else a surface starts rendering
+  /// from the payload has to be added here too, or it will be read once and
+  /// never again.
+  (int?, Object?, Object?, Object?, Object?, Object?)
+      get _payloadFingerprint {
     final out = payload['output'];
     return (
       out is String ? out.length : null,
       payload['status'],
       payload['subLabel'],
       payload['isError'],
+      payload['outputPath'],
+      payload['truncated'],
     );
   }
 

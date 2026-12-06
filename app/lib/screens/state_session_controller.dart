@@ -668,12 +668,31 @@ class StateSessionController implements pane.SessionPaneController {
   /// dormant unless the host enables it.
   final bool hookGateEnabled;
   pane.ApprovalMode _mode = pane.ApprovalMode.normal;
+  /// A pick whose command is still in flight, and the projection revision it
+  /// was sent against. The pick wins over the snapshot until the snapshot either
+  /// reports it or moves past that revision, so a snapshot already on its way
+  /// cannot flip the control back to the old mode mid-switch and a refused
+  /// command does not leave the control stuck on a mode the engine never took.
+  pane.ApprovalMode? _pendingMode;
+  int? _pendingBaseRevision;
   int? _revision;
 
   /// Original semantics: dismiss is renderer-local, keyed
   /// `sessionId:bundleDigest`, never persisted. A new digest re-shows it.
   final Set<String> _dismissedHookBundles = {};
   pane.SessionHookAdmission? _hookAdmission;
+
+  /// The engine's mode from the session snapshot (`settings.mode.current`, next
+  /// to `settings.model.current`), or null when the snapshot carries none yet.
+  pane.ApprovalMode? _confirmedMode(rs.ConversationSnapshot? snap) {
+    final settings = snap?.rest['settings'];
+    if (settings is! Map) return null;
+    final mode = settings['mode'];
+    if (mode is! Map) return null;
+    final cur = mode['current'];
+    if (cur is! String) return null;
+    return approvalModeFromId(cur);
+  }
 
   pane.SessionHookAdmission? _mapHookAdmission(rs.ConversationSnapshot? snap) {
     if (!hookGateEnabled) return null;
@@ -876,6 +895,20 @@ class StateSessionController implements pane.SessionPaneController {
     _clearModelConfigOnModelChange();
     final snap = st.snapshot;
     _revision = snap?.revision ?? _revision;
+    // The control shows the engine's own mode, not the last local pick: a
+    // session reopened in 2P, yolo or guarded used to render "Ask before
+    // changes" while the engine was in another mode.
+    final confirmed = _confirmedMode(snap);
+    if (_pendingMode != null) {
+      final rev = snap?.revision;
+      final settled = confirmed == _pendingMode ||
+          (rev != null && _pendingBaseRevision != null && rev > _pendingBaseRevision!);
+      if (settled) {
+        _pendingMode = null;
+        _pendingBaseRevision = null;
+      }
+    }
+    _mode = _pendingMode ?? confirmed ?? _mode;
     _hookAdmission = _mapHookAdmission(snap);
     // Engine `<system-reminder>` blocks are stripped here, once, before the
     // rows are grouped and before they are kept as the raw wire rows the host
@@ -1679,6 +1712,8 @@ class StateSessionController implements pane.SessionPaneController {
   Future<void> setMode(pane.ApprovalMode mode) async {
     // Optimistic: the snapshot's config confirms asynchronously.
     _mode = mode;
+    _pendingMode = mode;
+    _pendingBaseRevision = _revision;
     final s = _state.value;
     _state.value = pane.SessionPaneState(
         title: s.title,

@@ -80,6 +80,37 @@ fn close_open(st: &mut Sess, state: &str, ts: u64, out: &mut Vec<Delta>) {
     }
 }
 
+/// o127: a turn that ends settles the tool rows it leaves behind. `close_open` covers the
+/// text and reasoning rows; tool rows live in `st.tools`, and a `tool.result` that never
+/// arrives - an interrupt, a kill, a provider error mid-call - left that row reporting
+/// `running` on the wire for the rest of the session. The pane can fold a group on the turn
+/// alone, but every other reader inherits the lie: the host row view, an export, any future
+/// consumer. So the row is settled here, once, where the turn ends.
+///
+/// One kind of row is deliberately left alone: a row the user still has to act on. An
+/// unresolved interaction anchored to the row is actionable, and settling it would present
+/// the prompt as finished. That is the one case where a row that looks stale is correct.
+fn settle_tool_rows(st: &mut Sess, ts: u64, out: &mut Vec<Delta>) {
+    let anchored: Vec<u64> = st
+        .pending
+        .iter()
+        .filter_map(|p| p.get("anchorRowId").and_then(Value::as_u64))
+        .collect();
+    for r in st.tools.values_mut() {
+        let status = r.rest.get("status").and_then(Value::as_str).unwrap_or("");
+        // Terminal, or waiting on a person: not ours to settle.
+        if matches!(status, "success" | "error" | "cancelled" | "pendingApproval" | "awaitingApproval") {
+            continue;
+        }
+        if anchored.contains(&r.row_id) {
+            continue;
+        }
+        r.rest.insert("status".into(), json!("cancelled"));
+        r.rest.insert("endedAt".into(), json!(ts));
+        out.push(Delta::RowUpserted { row: r.clone() });
+    }
+}
+
 /// o125: wire timestamps/durations arrive as ints or floats depending on the producer.
 fn as_ms(v: &Value) -> Option<u64> {
     v.as_u64().or_else(|| v.as_f64().filter(|f| f.is_finite() && *f >= 0.0).map(|f| f as u64))
@@ -460,6 +491,8 @@ impl V4Bridge {
             }
             "turn.completed" | "turn.interrupted" | "turn.error" => {
                 close_open(st, if kind == "turn.interrupted" { "interrupted" } else { "complete" }, ts, &mut out);
+                // A turn that ends cannot leave a tool call it never settled reporting running.
+                settle_tool_rows(st, ts, &mut out);
                 // engine-shaped events carry `error` as a string, CLI-wire ones as {message}
                 let err_msg = d["error"].as_str().or_else(|| d["error"]["message"].as_str()).unwrap_or("").to_string();
                 // A failed turn is surfaced as a banner above the input, driven by control.lastError - not as a
@@ -650,6 +683,45 @@ mod tests {
         let r = run(&b, ev("model.streaming", 2, json!({"kind": "tool_call", "toolCallId": "c1", "toolName": "write", "input": {"a": 1}})));
         assert!(r.iter().all(|d| !matches!(d, Delta::RowAppended { .. })), "no second row for one call: {r:?}");
         assert!(r.iter().any(|d| matches!(d, Delta::RowUpserted { row } if row.rest["toolCallId"] == "c1")), "known id upserts: {r:?}");
+    }
+
+    #[test]
+    fn a_turn_that_ends_settles_the_tool_rows_it_leaves_running() {
+        let b = V4Bridge::new();
+        run(&b, ev("turn.started", 1, json!({"input": "go"})));
+        run(&b, ev("model.streaming", 2, json!({"kind": "tool_call", "toolCallId": "c1", "toolName": "bash", "input": {"command": "make"}})));
+        // no tool.result ever arrives: the turn is cut off mid-call.
+        let c = run(&b, ev("turn.interrupted", 3, json!({})));
+        let row = c
+            .iter()
+            .find_map(|d| match d {
+                Delta::RowUpserted { row } if row.rest.get("toolCallId").and_then(Value::as_str) == Some("c1") => Some(row.clone()),
+                _ => None,
+            })
+            .expect("the unsettled tool row is settled on close");
+        assert_eq!(row.rest.get("status").and_then(Value::as_str), Some("cancelled"),
+            "a turn that ended cannot leave a row running: {c:?}");
+        assert_eq!(row.rest.get("endedAt").and_then(Value::as_u64), Some(5),
+            "the close timestamp is the row's end: {c:?}");
+    }
+
+    #[test]
+    fn a_turn_that_ends_leaves_a_row_waiting_on_the_user_alone() {
+        let b = V4Bridge::new();
+        run(&b, ev("turn.started", 1, json!({"input": "go"})));
+        run(&b, ev("model.streaming", 2, json!({"kind": "tool_call", "toolCallId": "c1", "toolName": "bash", "input": {"command": "rm -rf build"}})));
+        let p = run(&b, ev("permission.requested", 3, json!({"requestId": "r1", "toolCallId": "c1", "toolName": "bash",
+            "title": "Run a command", "reason": "writes outside the workspace", "riskLevel": "high"})));
+        assert!(
+            p.iter().any(|d| matches!(d, Delta::StateUpdated { patch }
+                if patch.get("pendingInteractions").and_then(|v| v.get(0)).map(|i| &i["interactionId"]) == Some(&json!("r1")))),
+            "the prompt is on the wire: {p:?}"
+        );
+        let c = run(&b, ev("turn.interrupted", 4, json!({})));
+        let settled = c.iter().any(|d| matches!(d, Delta::RowUpserted { row }
+            if row.rest.get("toolCallId").and_then(Value::as_str) == Some("c1")
+                && row.rest.get("status").and_then(Value::as_str) == Some("cancelled")));
+        assert!(!settled, "a row the user still has to act on is not settled: {c:?}");
     }
 
     #[test]

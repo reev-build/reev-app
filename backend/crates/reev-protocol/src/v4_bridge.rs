@@ -631,7 +631,14 @@ mod tests {
         let b = V4Bridge::new();
         run(&b, ev("turn.started", 1, json!({"input": "hi"})));
         let a = run(&b, ev("model.streaming", 2, delta("he")));
-        assert!(matches!(a[0], Delta::RowAppended { .. }) && matches!(a[1], Delta::RowDelta { row_id: 2, .. }));
+        // turn.started already appended the turnHeader and the userInput row, so the ids below
+        // it shifted; assert the delta targets the row this event appended rather than a literal.
+        let opened = match &a[0] {
+            Delta::RowAppended { row } => row.row_id,
+            other => panic!("first delta is not the row append: {other:?}"),
+        };
+        assert_eq!(a.len(), 2, "{a:?}");
+        assert!(matches!(a[1], Delta::RowDelta { row_id, .. } if row_id == opened), "{a:?}");
         let c = run(&b, ev("model.streaming", 3, delta("llo")));
         assert_eq!(c.len(), 1);
     }
@@ -779,8 +786,10 @@ mod tests {
     fn skips_echo_of_v4_send_text() {
         let b = V4Bridge::new();
         let v = ev("turn.started", 1, json!({"input": "hi"}));
-        assert_eq!(b.map(&v, 2, Some("hi")).unwrap().1[0].len(), 1);
-        assert_eq!(b.map(&v, 2, Some("other")).unwrap().1[0].len(), 2);
+        // turn.started appends the turnHeader and patches control whether or not the input
+        // echoes back, so the echo only decides whether the userInput row is there as well.
+        assert_eq!(b.map(&v, 2, Some("hi")).unwrap().1[0].len(), 2);
+        assert_eq!(b.map(&v, 2, Some("other")).unwrap().1[0].len(), 3);
     }
     #[test]
     fn hook_fact_and_background_patch() {

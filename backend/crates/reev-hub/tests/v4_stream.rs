@@ -58,10 +58,11 @@ fn turn_streams_into_conversation_rows() {
     assert!(until(|| h.with_session(&id, |p| p.snapshot().state["control"]["phase"] == "completedSuccess" && p.rows().len() >= 3).unwrap_or(false)));
     let rows: Vec<Value> = h.with_session(&id, |p| p.rows().iter().map(|r| serde_json::to_value(r).unwrap()).collect()).unwrap();
     let kinds: Vec<&str> = rows.iter().map(|r| r["kind"].as_str().unwrap()).collect();
-    assert_eq!(kinds, ["userInput", "toolCall", "assistantText"], "{rows:?}");
-    assert_eq!(rows[0]["text"], "hello");
-    assert_eq!(rows[1]["status"], "success");
-    assert_eq!(rows[2]["text"], "done");
+    // turn.started opens the turn with a turnHeader row, so every row below it shifted by one.
+    assert_eq!(kinds, ["turnHeader", "userInput", "toolCall", "assistantText"], "{rows:?}");
+    assert_eq!(rows[1]["text"], "hello");
+    assert_eq!(rows[2]["status"], "success");
+    assert_eq!(rows[3]["text"], "done");
 }
 
 #[test]

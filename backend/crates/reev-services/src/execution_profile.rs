@@ -245,10 +245,66 @@ impl ExecutionProfileService {
     }
 
     pub fn profile(&self) -> Profile {
-        match fs::read_to_string(self.paths.profile()) {
+        let explicit = self.mode_is_explicit();
+        let mut p = match fs::read_to_string(self.paths.profile()) {
             Ok(s) => serde_json::from_str::<Value>(&s).map(|v| Profile::from_json(&v)).unwrap_or_default(),
             Err(_) => Profile::default(),
+        };
+        // No mode saved yet: the device runs what it can run. Hardcoding Local here is how a build
+        // that carries a working proot runtime still ran every command in the built-in shell until
+        // the user found a setting.
+        if !explicit {
+            p.mode = self.default_mode();
         }
+        p
+    }
+
+    /// Whether the saved profile names a mode at all. A missing file, or one written before a mode
+    /// was chosen, leaves the mode to [`Self::default_mode`].
+    pub fn mode_is_explicit(&self) -> bool {
+        fs::read_to_string(self.paths.profile())
+            .ok()
+            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+            .map(|v| v.get("mode").is_some())
+            .unwrap_or(false)
+    }
+
+    /// Whether this build can actually start the Debian guest. Defined as "there is no reason it
+    /// cannot", so the row, the save and the default cannot disagree: one predicate, one sentence.
+    pub fn debian_runnable(&self) -> bool {
+        self.debian_locked_reason().is_empty()
+    }
+
+    /// The mode a device runs when the user has never chosen one: Debian where it can start, Local
+    /// otherwise. Local stays the fallback because it needs nothing installed.
+    pub fn default_mode(&self) -> Mode {
+        if self.debian_runnable() {
+            Mode::LocalDebian
+        } else {
+            Mode::Local
+        }
+    }
+
+    /// Why the Debian row cannot be picked, in the words the row shows; empty when it can.
+    /// The three rows above it each state their own reason, and a greyed row with none is what had
+    /// a user hunting a setting that was not there.
+    pub fn debian_locked_reason(&self) -> String {
+        if !self.paths.proot().is_file() {
+            return "proot runtime missing from this build (the APK carries no libproot.so)".into();
+        }
+        if !self.paths.loader().is_file() {
+            return "proot loader missing from this build (the APK carries no libprootloader.so)".into();
+        }
+        if !rootfs_ready(&self.paths.rootfs_dir(), reev_rootfs_version(), reev_rootfs_sha()) {
+            return "the Debian rootfs is not extracted yet".into();
+        }
+        // Arch last: only the shipped aarch64 rootfs and loader exist, so a non-arm64 Android
+        // build (the emulator) cannot run this guest however complete the files look. Desktop
+        // hosts are exempt - no Debian profile runs there, and the tests need the real predicate.
+        if cfg!(target_os = "android") && !cfg!(target_arch = "aarch64") {
+            return "this device's CPU is not arm64, and the shipped Debian rootfs is".into();
+        }
+        String::new()
     }
 
     fn profile_json_without_stamp(&self) -> Value {
@@ -299,6 +355,9 @@ impl ExecutionProfileService {
         );
         json!({
             "profile": if self.paths.profile().is_file() { profile.view() } else { Value::Null },
+            // What this device runs until someone chooses otherwise. The UI seeds its selection
+            // from this, so a build that can start Debian is Debian on first open.
+            "defaultMode": self.default_mode().as_str(),
             "status": self.status_json(),
             "availability": {
                 "profileFile": self.paths.profile().is_file(),
@@ -306,6 +365,10 @@ impl ExecutionProfileService {
                 "loaderPresent": self.paths.loader().is_file(),
                 "rootfsInstalled": rootfs,
                 "rootfsVersion": reev_rootfs_version(),
+                // One predicate for "can this build run Debian", and the sentence that explains a
+                // locked row. `debianRunnable` is false whenever the reason is non-empty.
+                "debianRunnable": self.debian_runnable(),
+                "debianLockedReason": self.debian_locked_reason(),
                 // arm64 only: the shipped rootfs and the staged loader are aarch64.
                 "archSupported": cfg!(target_arch = "aarch64"),
                 // No SSH client in this build: the two SSH profiles are shown, not offered.
@@ -386,6 +449,15 @@ impl ExecutionProfileService {
                 "the Debian rootfs is not extracted yet - finish first-run setup and try again".into(),
             ));
         }
+        // The rootfs is only half of it: without the proot runtime in the APK the guest cannot
+        // start at all (Android 10+ refuses exec from the app's data dir, so proot is the only
+        // way in). Accepting the mode here would store a promise the next command breaks.
+        if profile.mode == Mode::LocalDebian && !self.debian_runnable() {
+            return Err(ServiceError::Invalid(format!(
+                "Local Debian cannot be selected: {}",
+                self.debian_locked_reason()
+            )));
+        }
 
         profile.updated_at = iso_now();
         let changed = without_stamp(profile.to_json()) != before;
@@ -457,6 +529,31 @@ mod tests {
         })
     }
 
+    /// A valid extracted tree, as the supervisor's bootstrap leaves one.
+    fn stage_rootfs(s: &ExecutionProfileService) {
+        let root = s.paths().rootfs_dir();
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        std::fs::create_dir_all(root.join("etc")).unwrap();
+        std::fs::create_dir_all(root.join("lib")).unwrap();
+        std::fs::write(root.join("bin/sh"), b"").unwrap();
+        std::fs::write(root.join("bin/bash"), b"").unwrap();
+        std::fs::write(root.join("etc/os-release"), b"ID=debian\n").unwrap();
+        std::fs::write(root.join("lib/ld-linux-aarch64.so.1"), b"").unwrap();
+        std::fs::write(
+            root.join(".reev-rootfs-ready"),
+            format!("{}\n{}\n", reev_rootfs_version(), reev_rootfs_sha()),
+        )
+        .unwrap();
+    }
+
+    /// The two proot binaries the APK has to carry (scripts/stage-proot.sh stages them).
+    fn stage_proot(s: &ExecutionProfileService) {
+        let native = s.paths().proot().parent().unwrap().to_path_buf();
+        std::fs::create_dir_all(&native).unwrap();
+        std::fs::write(s.paths().proot(), b"\x7fELF").unwrap();
+        std::fs::write(s.paths().loader(), b"\x7fELF").unwrap();
+    }
+
     #[test]
     fn default_is_local_bionic_not_debian() {
         let t = tempfile::tempdir().unwrap();
@@ -507,21 +604,64 @@ mod tests {
     fn a_marked_tree_counts_as_installed() {
         let t = tempfile::tempdir().unwrap();
         let s = svc(t.path());
-        let root = s.paths().rootfs_dir();
-        std::fs::create_dir_all(root.join("bin")).unwrap();
-        std::fs::create_dir_all(root.join("etc")).unwrap();
-        std::fs::create_dir_all(root.join("lib")).unwrap();
-        std::fs::write(root.join("bin/sh"), b"").unwrap();
-        std::fs::write(root.join("bin/bash"), b"").unwrap();
-        std::fs::write(root.join("etc/os-release"), b"ID=debian\n").unwrap();
-        std::fs::write(root.join("lib/ld-linux-aarch64.so.1"), b"").unwrap();
-        std::fs::write(
-            root.join(".reev-rootfs-ready"),
-            format!("{}\n{}\n", reev_rootfs_version(), reev_rootfs_sha()),
-        )
-        .unwrap();
+        stage_rootfs(&s);
         assert_eq!(s.bundle()["availability"]["rootfsInstalled"], json!(true));
+        stage_proot(&s);
         assert!(s.save(&json!({"mode": "local-debian"})).is_ok());
+    }
+
+    #[test]
+    fn the_default_follows_the_runtime_and_not_a_hardcoded_local() {
+        let t = tempfile::tempdir().unwrap();
+        let s = svc(t.path());
+        // Nothing staged: Local, as before.
+        assert_eq!(s.default_mode(), Mode::Local);
+        stage_rootfs(&s);
+        assert_eq!(s.default_mode(), Mode::Local, "a rootfs alone cannot start the guest");
+        stage_proot(&s);
+        assert_eq!(s.default_mode(), Mode::LocalDebian);
+        // And the effective profile follows it with no file written.
+        assert_eq!(s.profile().mode, Mode::LocalDebian);
+        assert!(!s.mode_is_explicit(), "no file: nothing was chosen");
+        assert!(!s.paths().profile().exists(), "reading the default must not write a profile");
+        assert_eq!(s.bundle()["defaultMode"], json!("local-debian"));
+        assert_eq!(s.bundle()["availability"]["debianLockedReason"], json!(""));
+    }
+
+    #[test]
+    fn a_saved_mode_wins_over_the_default() {
+        let t = tempfile::tempdir().unwrap();
+        let s = svc(t.path());
+        stage_rootfs(&s);
+        stage_proot(&s);
+        s.save(&json!({"mode": "local"})).unwrap();
+        assert!(s.mode_is_explicit());
+        assert_eq!(s.profile().mode, Mode::Local, "a choice is not overwritten by the default");
+    }
+
+    #[test]
+    fn saving_local_debian_without_the_proot_runtime_is_refused() {
+        let t = tempfile::tempdir().unwrap();
+        let s = svc(t.path());
+        stage_rootfs(&s);
+        let e = s.save(&json!({"mode": "local-debian"})).unwrap_err().to_string();
+        assert!(e.contains("proot"), "the refusal must name what is missing: {e}");
+        assert_eq!(s.profile().mode, Mode::Local, "a refused save leaves the profile alone");
+    }
+
+    #[test]
+    fn a_locked_row_carries_the_reason_it_is_locked() {
+        let t = tempfile::tempdir().unwrap();
+        let s = svc(t.path());
+        stage_rootfs(&s);
+        let b = s.bundle();
+        assert_eq!(b["availability"]["debianRunnable"], json!(false));
+        let why = b["availability"]["debianLockedReason"].as_str().unwrap().to_string();
+        assert!(why.contains("proot runtime missing"), "{why}");
+        stage_proot(&s);
+        let b = s.bundle();
+        assert_eq!(b["availability"]["debianRunnable"], json!(true));
+        assert_eq!(b["availability"]["debianLockedReason"], json!(""));
     }
 
     #[test]

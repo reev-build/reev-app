@@ -54,7 +54,9 @@ class _ExecutionSectionState extends State<ExecutionSection> {
 
   void _seed(ExecutionProfileBundle? b) {
     _seen = b;
-    _mode = b?.profile?.mode ?? ExecutionMode.local;
+    // The saved choice, or the device default (Debian where the hub says it can start). A saved
+    // mode that cannot run is not shown as chosen.
+    _mode = b?.effectiveMode ?? ExecutionMode.local;
   }
 
   Future<void> _save() async {
@@ -86,10 +88,8 @@ class _ExecutionSectionState extends State<ExecutionSection> {
     final t = context.typography;
     final mode = _mode ?? ExecutionMode.local;
     final ssh = b.availability.sshSupported;
-    final debianReady = b.availability.rootfsInstalled &&
-        b.availability.prootPresent &&
-        b.availability.loaderPresent &&
-        b.availability.archSupported;
+    // One condition, the hub's: the row is offered exactly when the hub would accept the save.
+    final debianReady = b.debianReady;
     final status = b.status.detail.isEmpty
         ? b.status.phase
         : '${b.status.phase}: ${b.status.detail}';
@@ -131,6 +131,9 @@ class _ExecutionSectionState extends State<ExecutionSection> {
                     description: l.settingsExecutionModeLocalDebianHint,
                     mode: ExecutionMode.localDebian,
                     enabled: debianReady,
+                    // A greyed row with no reason is what sent a user hunting a setting that was
+                    // not there; the two rows below say why they are locked, so this one does too.
+                    note: debianReady ? null : b.availability.debianLockedReason,
                   ),
                   _card(
                     context,
@@ -190,6 +193,7 @@ class _ExecutionSectionState extends State<ExecutionSection> {
     required String description,
     required ExecutionMode mode,
     required bool enabled,
+    String? note,
   }) {
     final c = context.colors;
     final t = context.typography;
@@ -241,6 +245,15 @@ class _ExecutionSectionState extends State<ExecutionSection> {
                   description,
                   style: t.xs.copyWith(color: c.foregroundSubtle),
                 ),
+                if (note != null && note.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      note,
+                      key: Key('$id-locked-reason'),
+                      style: t.xs.copyWith(color: c.foregroundSubtle),
+                    ),
+                  ),
               ],
             ),
           ),

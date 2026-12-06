@@ -1169,6 +1169,15 @@ fn session_debug_and_runtime_preferences() {
     assert_eq!(p["modelContextBudgetStrategy"], "preflight-v1");
     assert_eq!(p["memoryEnabled"], true);
     assert_eq!(p["askUserQuestionAutoResolutionEnabled"], true);
+    // The question switch answers from the live registry, not from a constant. The settings route flips it under a
+    // running engine, so this RPC has to follow: hardcode `true` in wire.rs and the next two assertions fail.
+    assert_eq!(e.auto_resolution().set_enabled(false), 0);
+    let off = e.handle_wire("session/requestRuntimePreferences", json!({"sessionId": id, "scope": "user-execution"})).unwrap();
+    assert_eq!(off["askUserQuestionAutoResolutionEnabled"], false);
+    assert_eq!(off["memoryEnabled"], true);
+    e.auto_resolution().set_enabled(true);
+    let back = e.handle_wire("session/requestRuntimePreferences", json!({"sessionId": id, "scope": "user-execution"})).unwrap();
+    assert_eq!(back["askUserQuestionAutoResolutionEnabled"], true);
     for bad in [json!({"sessionId": id}), json!({"sessionId": id, "scope": "other"}), json!({"scope": "user-execution", "sessionId": ""}), json!({"sessionId": id, "scope": "user-execution", "z": 1})] {
         let err = e.handle_wire("session/requestRuntimePreferences", bad).unwrap_err();
         assert_eq!(err.code, -32602);

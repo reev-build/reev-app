@@ -40,6 +40,15 @@ pub struct EngineConfig {
     pub max_steps: usize,
     /// None = wait for the host forever (until interrupted).
     pub permission_timeout: Option<Duration>,
+    /// AskUserQuestion auto-resolution: the registry every question wait consults. Defaults to the reference's
+    /// 60 s hidden grace and 300 s deadline, enabled; a test replaces it with a fast one, and the host's settings
+    /// command talks to it through `Engine::auto_resolution`.
+    pub auto_resolution: Arc<crate::auto_resolution::AutoResolution>,
+    /// Live source for the permission timeout, read at the start of every permission and elicitation wait: the host
+    /// reads its settings file, so a value written while the engine runs reaches the next prompt instead of waiting
+    /// for a restart. When wired it wins over `permission_timeout`, the way `catalog_fn` wins over `catalog`; None
+    /// keeps the static value (tests, and hosts with no settings file).
+    pub permission_timeout_fn: Option<Arc<dyn Fn() -> Option<Duration> + Send + Sync>>,
     /// Model context window in tokens; enables auto-compaction.
     pub context_window: Option<usize>,
     /// Auto-compact when the estimated context reaches this percent of the window.
@@ -141,7 +150,7 @@ pub struct EngineConfig {
 
 impl EngineConfig {
     pub fn new(store: Arc<dyn SessionStore>, model: Arc<dyn ModelClient>, tools: Arc<dyn ToolRuntime>) -> Self {
-        Self { store, model, tools, default_model: None, system_prompt: None, default_cwd: None, max_steps: 200, permission_timeout: Some(Duration::from_secs(120)), context_window: None, compact_threshold_pct: 100, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], catalog_fn: None, generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, agent_listing: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, mention_reader: None, breaker: None, memory_extract: None, tier_ladder: None, session_reference_reminder: true, memory_store: None, memory_approval: true, subagent_limits: subwatch::SubagentLimits::default(), sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false, twop_context: None }
+        Self { store, model, tools, default_model: None, system_prompt: None, default_cwd: None, max_steps: 200, permission_timeout: Some(Duration::from_secs(120)), permission_timeout_fn: None, auto_resolution: crate::auto_resolution::AutoResolution::with_defaults(), context_window: None, compact_threshold_pct: 100, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], catalog_fn: None, generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, agent_listing: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, mention_reader: None, breaker: None, memory_extract: None, tier_ladder: None, session_reference_reminder: true, memory_store: None, memory_approval: true, subagent_limits: subwatch::SubagentLimits::default(), sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false, twop_context: None }
     }
 }
 
@@ -756,6 +765,13 @@ fn adoptable_session_id(id: &str) -> bool {
 
 #[derive(Clone)]
 pub struct Engine(pub(crate) Arc<Inner>);
+
+impl Engine {
+    /// The question registry this engine answers from, so a settings command can reach a running engine.
+    pub fn auto_resolution(&self) -> Arc<crate::auto_resolution::AutoResolution> {
+        self.0.cfg.auto_resolution.clone()
+    }
+}
 
 enum Decision {
     /// Approved. Carries the permission answer's optional `content` map (the workflow
@@ -3140,10 +3156,13 @@ impl Engine {
             }
         }
         let started = std::time::Instant::now();
-        // A prompt nobody can answer (app backgrounded, shade notification is tap-to-open
-        // with no answer action) must not pin the turn forever: on timeout the request is
-        // denied with reason "no answer". A respond() arriving after the removal below is a
-        // silent no-op by design - a late "always allow" must never grant retroactively.
+        // A prompt nobody answers (app backgrounded, the notification left untouched) must not pin
+        // the turn forever: on timeout the request is denied with reason "no answer". A respond()
+        // arriving after the removal below is a silent no-op by design - a late "always allow" must
+        // never grant retroactively.
+        // Read once per prompt, not once per poll: a wait costs one settings read however long it
+        // lasts, and a change made during a wait applies to the next prompt.
+        let limit = self.0.cfg.permission_timeout_now();
         let mut timed_out = false;
         let result = loop {
             match rx.recv_timeout(Duration::from_millis(50)) {
@@ -3152,7 +3171,7 @@ impl Engine {
                     if cancel.load(Ordering::SeqCst) {
                         break None;
                     }
-                    if let Some(t) = self.0.cfg.permission_timeout {
+                    if let Some(t) = limit {
                         if started.elapsed() > t {
                             timed_out = true;
                             break None;
@@ -3317,11 +3336,15 @@ impl Engine {
         if let Some(q) = &req.questions {
             params["questions"] = q.clone();
         }
+        // A question is governed by its own clocks, never by the permission timeout: the reference's
+        // eligibility test is questions-only, and its deadline answers with an empty answer set instead of
+        // cancelling, so the turn still cannot be pinned while the switch is on. With the switch off there is
+        // no timeout at all - the question waits until it is answered or the turn is interrupted, which is what
+        // the setting says it does.
+        let slot = self.0.cfg.auto_resolution.register(&sid, &rid);
         self.emit(s, "userInput.requested", json!({"requestId": rid, "prompt": req.prompt, "questions": req.questions}));
         host(Value::String(rid.clone()), "interaction/requestUserInput", params);
-        let started = std::time::Instant::now();
-        // Same rule as the permission await: an unanswerable prompt must not pin the turn.
-        let mut timed_out = false;
+        let mut auto_resolved = false;
         let result = loop {
             match rx.recv_timeout(Duration::from_millis(50)) {
                 Ok(r) => break Some(r),
@@ -3329,16 +3352,22 @@ impl Engine {
                     if cancel.load(Ordering::SeqCst) {
                         break None;
                     }
-                    if let Some(t) = self.0.cfg.permission_timeout {
-                        if started.elapsed() > t {
-                            timed_out = true;
-                            break None;
+                    let now = crate::auto_resolution::now_ms();
+                    let before = slot.snapshot().map(|x| x.phase);
+                    if let Some(st) = slot.advance(now) {
+                        if Some(st.phase) != before {
+                            self.0.cfg.auto_resolution.publish(&rid);
                         }
+                    }
+                    if slot.is_due(now) {
+                        auto_resolved = true;
+                        break Some(Ok(json!({"action": "accept", "content": {"answers": {}}})));
                     }
                 }
                 Err(RecvTimeoutError::Disconnected) => break None,
             }
         };
+        self.0.cfg.auto_resolution.unregister(&sid, &rid);
         self.0.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&rid);
         {
             let mut st = s.status.lock().unwrap_or_else(|e| e.into_inner());
@@ -3353,12 +3382,16 @@ impl Engine {
                 reason: v.get("reason").and_then(Value::as_str).map(String::from),
             },
             Some(Err((_, m))) => cancelled(&m),
-            None if timed_out => cancelled("no answer"),
             None => cancelled("interrupted"),
         };
         let mut resolved = json!({"requestId": rid, "value": resp.content, "action": resp.action, "cancelled": resp.action != "accept"});
         if let Some(r) = &resp.reason {
             resolved["reason"] = json!(r);
+        }
+        if auto_resolved {
+            // The existing `reason` field, not a new one: the app already shows it for the cancelled cases, and
+            // an answer nobody gave must not read as one somebody gave.
+            resolved["reason"] = json!("auto-resolution");
         }
         self.emit(s, "userInput.resolved", resolved);
         resp
@@ -4248,6 +4281,11 @@ impl EngineConfig {
     /// The current model catalog: the live source when wired, else the static list.
     pub fn catalog_now(&self) -> Vec<Value> {
         match &self.catalog_fn { Some(f) => f(), None => self.catalog.clone() }
+    }
+
+    /// The permission timeout in force right now: the live source when wired, else the static value.
+    pub fn permission_timeout_now(&self) -> Option<Duration> {
+        match &self.permission_timeout_fn { Some(f) => f(), None => self.permission_timeout }
     }
 }
 

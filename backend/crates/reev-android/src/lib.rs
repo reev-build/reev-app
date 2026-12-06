@@ -674,6 +674,9 @@ impl HubRuntime {
         // from (inproc.rs:126 / :868). Resolved here, before the hub thread takes its captures, so the hub's HTTP
         // options can carry it without moving `files_dir` out from under the endpoint write below.
         let agent_settings_file = cfg.files_dir.join("agent").join("settings.json");
+        // The hub's HTTP layer needs the engine handle for the question switch: the route writes the file and then
+        // tells the running registry, so a change reaches a live engine instead of waiting for the next start.
+        let http_engine = inproc_engine.clone();
         let thread = std::thread::Builder::new()
             .name("reev-hub".into())
             .spawn(move || {
@@ -758,6 +761,11 @@ impl HubRuntime {
                             .map(|_| "Authorization complete.".to_string())
                     }));
                     http_opts.dyn_roots = Some(user_roots::source());
+                    if let Some(eng) = http_engine.as_ref() {
+                        let e = eng.clone();
+                        http_opts.ask_auto_resolution =
+                            Some(std::sync::Arc::new(move |on: bool| e.auto_resolution().set_enabled(on)));
+                    }
                     // Staged web UI served on the hub port (`index.html` + assets). Unset: no static serving, as before.
                     http_opts.static_root = web_static_root.clone();
                     // JSON POST/PUT routes the TS UI calls: model-provider fetch/test, db-profile.

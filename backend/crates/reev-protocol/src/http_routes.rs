@@ -69,6 +69,10 @@ pub struct HttpOptions {
     /// Liveness probe behind `POST /api/mobile/runtime/ensure`; `None` reports alive (the in-process engine lives
     /// and dies with the hub, so the hub answering is the proof).
     pub runtime_ensure: Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>,
+    /// Apply a changed AskUserQuestion auto-resolution to the running engine: `(enabled) -> how many live
+    /// countdowns it snoozed`. `None` means there is no in-process engine to apply to, and the route says so
+    /// (`applied: false`) instead of reporting a change nobody received.
+    pub ask_auto_resolution: Option<std::sync::Arc<dyn Fn(bool) -> usize + Send + Sync>>,
 }
 
 impl Default for HttpOptions {
@@ -85,6 +89,7 @@ impl Default for HttpOptions {
             settings_file: None,
             spa_fallback: true,
             runtime_ensure: None,
+            ask_auto_resolution: None,
         }
     }
 }
@@ -357,6 +362,36 @@ pub async fn handle_request(head: &str, body: &[u8], server: &ServerConfig, opts
             Err((code, fault)) => Resp::json(code, fault),
         };
     }
+    // AskUserQuestion auto-resolution: the question switch, in the same settings file and by the same rules.
+    // The file is written FIRST and the running engine second: the file is what a restart reads, so a crash
+    // between the two leaves the engine on the old value until the next start - it can never leave a countdown
+    // running for a person who switched the feature off. Pending interactions live in memory and do not survive a
+    // restart at all, so there is nothing to resurrect from the other side either.
+    if method == "POST" && path == "/api/mobile/ask-auto-resolution" {
+        let Some(file) = opts.settings_file.as_ref() else {
+            return Resp::json(503, json!({"ok": false, "fault": "settings.notWired"}));
+        };
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else {
+            return Resp::json(400, json!({"ok": false, "fault": "proto.invalidPayload"}));
+        };
+        let requested = v.get("enabled").cloned().unwrap_or(serde_json::Value::Null);
+        return match crate::settings_file::write_ask_auto_resolution(file, &requested) {
+            Ok(mut stored) => {
+                let enabled = stored["enabled"]
+                    .as_bool()
+                    .unwrap_or(crate::settings_file::ASK_AUTO_RESOLUTION_DEFAULT);
+                match opts.ask_auto_resolution.as_ref() {
+                    Some(apply) => {
+                        stored["applied"] = json!(true);
+                        stored["snoozedInteractionCount"] = json!(apply(enabled));
+                    }
+                    None => stored["applied"] = json!(false),
+                }
+                Resp::json(200, stored)
+            }
+            Err((code, fault)) => Resp::json(code, fault),
+        };
+    }
     if method == "POST" && path == "/api/mobile/notify-visibility" {
         let v: Option<serde_json::Value> = serde_json::from_slice(body).ok();
         let session = v
@@ -398,6 +433,13 @@ pub async fn handle_request(head: &str, body: &[u8], server: &ServerConfig, opts
                 return Resp::json(503, json!({"ok": false, "fault": "settings.notWired"}));
             };
             return Resp::json(200, crate::settings_file::read_permission_timeout(file));
+        }
+        // The question switch, read the same way: what the engine would use right now and where it came from.
+        "/api/mobile/ask-auto-resolution" => {
+            let Some(file) = opts.settings_file.as_ref() else {
+                return Resp::json(503, json!({"ok": false, "fault": "settings.notWired"}));
+            };
+            return Resp::json(200, crate::settings_file::read_ask_auto_resolution(file));
         }
         // Device pressure signal (MainActivity: onTrimMemory RUNNING_LOW/CRITICAL and the thermal listener
         // MODERATE+, throttled to one call per 10 s, bearer attached). Behind the same bearer/Origin gate as

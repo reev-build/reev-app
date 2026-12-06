@@ -12,6 +12,7 @@ pub mod session_refs;
 pub mod tool_input_stream;
 pub mod argcheck;
 pub mod automation;
+pub mod auto_resolution;
 pub mod banner;
 pub mod coalesce;
 pub mod engine;

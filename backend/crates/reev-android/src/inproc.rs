@@ -6,22 +6,53 @@ use reev_extensions::plugin_management::AgentClient as HubAgent;
 use serde_json::Value;
 use std::sync::Arc;
 
+/// The session-start handshake for the AskUserQuestion switch, in one place: read the rule off the settings
+/// document and seed the registry. Both engine construction sites call this, so there is no second place that
+/// could read a different variable and seed a different value. The registry owns the guard
+/// (`interactionPreferenceCommandApplied`): once an explicit workspace command has been seen, a late handshake
+/// applies nothing, so boot cannot overwrite a newer choice with the value the file had when the process started.
+pub fn apply_ask_auto_resolution(eng: &reev_agent_core::Engine, settings: &Value) {
+    let (enabled, _source) = reev_protocol::settings_file::ask_auto_resolution_from_doc(settings);
+    eng.auto_resolution().initialize(enabled);
+}
+
 static ROUTE_OBSERVER: std::sync::Mutex<Option<Arc<reev_agent_models::route_observe::RouteObserver>>> = std::sync::Mutex::new(None);
 
-/// `permissionTimeoutSeconds` from `<files>/agent/settings.json`: integer seconds, default 120,
-/// accepted range 30-3600. Absent, 0, negative or out of range all mean 120 - there is deliberately
-/// no sentinel for never (0 is not infinite): park-forever cannot be expressed in config at all.
-/// An ignored value logs one line naming the value and the range.
+/// `permissionTimeoutSeconds` from `<files>/agent/settings.json`, by the protocol crate's one rule
+/// (`reev_protocol::settings_file::permission_timeout_secs`): integer seconds, default 120, accepted range
+/// 30-3600. Absent, 0, negative or out of range all mean 120 - there is deliberately no sentinel for never
+/// (0 is not infinite): park-forever cannot be expressed in config at all. An ignored value logs one line
+/// naming the value and the range.
 fn permission_timeout_from_settings(settings: &Value) -> std::time::Duration {
-    let default = std::time::Duration::from_secs(120);
-    let Some(v) = settings.get("permissionTimeoutSeconds") else { return default };
-    match v.as_i64() {
-        Some(s) if (30..=3600).contains(&s) => std::time::Duration::from_secs(s as u64),
-        _ => {
-            log::warn!("REEV_SETTINGS ignoring permissionTimeoutSeconds={v} (accepted range 30-3600 seconds, default 120)");
-            default
+    use reev_protocol::settings_file::{
+        permission_timeout_secs, Source, PERMISSION_TIMEOUT_DEFAULT_SECS, PERMISSION_TIMEOUT_KEY,
+        PERMISSION_TIMEOUT_MAX_SECS, PERMISSION_TIMEOUT_MIN_SECS,
+    };
+    let (secs, source) = permission_timeout_secs(settings);
+    if source == Source::Default {
+        if let Some(v) = settings.get(PERMISSION_TIMEOUT_KEY) {
+            log::warn!(
+                "REEV_SETTINGS ignoring permissionTimeoutSeconds={v} (accepted range {PERMISSION_TIMEOUT_MIN_SECS}-{PERMISSION_TIMEOUT_MAX_SECS} seconds, default {PERMISSION_TIMEOUT_DEFAULT_SECS})"
+            );
         }
     }
+    std::time::Duration::from_secs(secs)
+}
+
+/// The live source the engine reads at the start of every permission and elicitation wait: the settings file
+/// itself, so a value the settings route writes reaches a running engine without a restart. Read once per prompt
+/// rather than once per poll iteration, so a wait costs one small file read however long it lasts. A missing or
+/// corrupt file is the default, never a pin.
+fn permission_timeout_live(
+    path: std::path::PathBuf,
+) -> std::sync::Arc<dyn Fn() -> Option<std::time::Duration> + Send + Sync> {
+    std::sync::Arc::new(move || {
+        let doc = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .unwrap_or(Value::Null);
+        Some(permission_timeout_from_settings(&doc))
+    })
 }
 
 pub struct InProcAgent {
@@ -143,11 +174,15 @@ pub fn build_agent_allow(
     )));
     let mut ecfg = reev_agent_core::EngineConfig::new(Arc::new(store), model, Arc::new(tools));
     ecfg.default_cwd = Some(workspace.to_string_lossy().into_owned());
-    // mirror the production wiring: permissionTimeoutSeconds from <files>/agent/settings.json
+    // mirror the production wiring: permissionTimeoutSeconds from <files>/agent/settings.json, read live so a
+    // value written while this agent runs lands on the next prompt instead of waiting for a restart
     let settings = std::fs::read_to_string(files_dir.join("agent").join("settings.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).unwrap_or_default();
     ecfg.permission_timeout = Some(permission_timeout_from_settings(&settings));
+    ecfg.permission_timeout_fn = Some(permission_timeout_live(files_dir.join("agent").join("settings.json")));
     apply_production_limits(&mut ecfg);
     let eng = reev_agent_core::Engine::new(ecfg);
+    // The session-start handshake for the question switch, from the same settings.json this function read.
+    apply_ask_auto_resolution(&eng, &settings);
     // Scheduled automations: tick every 30 s over `<files>/.zcode/v2/scheduler.json` (the store the scheduler/* channel
     // edits; `home` of the extension channels is files_dir). The scheduler's own pushes go to stderr; the
     // marketplace sink below uses the engine's host notify channel instead.
@@ -998,8 +1033,10 @@ pub fn build_production_agent(
     let hooks = reev_extensions::hooks::from_legacy(&hooks_cfg, "user", "user");
     if !hooks.is_empty() { ecfg.hooks = Some(reev_agent_core::CommandHookRunner::new(hooks)); }
     // permissionTimeoutSeconds (same settings.json, top-level camelCase): unanswered permission /
-    // elicitation prompts deny with "no answer" after this long instead of pinning the turn.
+    // elicitation prompts deny with "no answer" after this long instead of pinning the turn. Read live, so the
+    // settings route can change it under a running engine: the engine re-reads the file at each prompt.
     ecfg.permission_timeout = Some(permission_timeout_from_settings(&hooks_cfg));
+    ecfg.permission_timeout_fn = Some(permission_timeout_live(files_dir.join("agent").join("settings.json")));
     ecfg.automation_cost = Some(crate::micro::automation_cost(usage_store.clone()));
     // session/retryStronger: next tier (reasoning level on the same model first, then the next model rung).
     ecfg.tier_ladder = Some(reev_agent_models::tier_ladder::TierLadder::new(dir.clone()).with_prices(usage_store.clone()).with_routing(routed.policy.clone()).into_fn());
@@ -1099,6 +1136,9 @@ pub fn build_production_agent(
         output_root: Some(data_dir.join("gen-ui").join("widgets").to_string_lossy().into_owned()),
     });
     let eng = reev_agent_core::Engine::new(ecfg);
+    // The session-start handshake for the question switch, from the same settings.json the hooks and the permission
+    // timeout come from.
+    apply_ask_auto_resolution(&eng, &hooks_cfg);
     let _ = extract_cell.set(eng.clone());
     let _ = handles.wf_engine.set(eng.clone());
     // runs that never settled (the app was killed) resume by replay from their file journals; needs the engine just installed
@@ -1167,6 +1207,44 @@ mod tests {
         assert_eq!(permission_timeout_from_settings(&json!({"permissionTimeoutSeconds": 30})), Duration::from_secs(30));
         assert_eq!(permission_timeout_from_settings(&json!({"permissionTimeoutSeconds": 3600})), Duration::from_secs(3600));
         assert_eq!(permission_timeout_from_settings(&json!({"permissionTimeoutSeconds": 300})), Duration::from_secs(300));
+    }
+
+    #[test]
+    fn the_handshake_seeds_the_registry_from_the_file_and_yields_to_a_command() {
+        let cfg = EngineConfig::new(
+            Arc::new(MemStore::new()),
+            Arc::new(ScriptedModel::new(vec![])),
+            Arc::new(FakeTools),
+        );
+        let eng = Engine::new(cfg);
+        assert!(eng.auto_resolution().is_enabled(), "the host schema's default is on");
+        apply_ask_auto_resolution(&eng, &json!({"askUserQuestionAutoResolutionEnabled": false}));
+        assert!(!eng.auto_resolution().is_enabled(), "the file's off reaches the engine");
+        apply_ask_auto_resolution(&eng, &json!({"permissionTimeoutSeconds": 300}));
+        assert!(eng.auto_resolution().is_enabled(), "an absent key is the default, not the previous value");
+        eng.auto_resolution().set_enabled(false);
+        apply_ask_auto_resolution(&eng, &json!({"askUserQuestionAutoResolutionEnabled": true}));
+        assert!(!eng.auto_resolution().is_enabled(), "a handshake after an explicit command applies nothing");
+    }
+
+    #[test]
+    fn the_live_timeout_follows_the_file_it_reads() {
+        // The route writes this file while the engine runs; this closure is what makes the new value reach the
+        // next prompt. A closure that captured the number once would pass every test the engine has and still
+        // leave a user's change waiting for a restart.
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("agent").join("settings.json");
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        let live = permission_timeout_live(p.clone());
+        assert_eq!(live(), Some(Duration::from_secs(120)), "no file yet: the default, not a pin");
+        std::fs::write(&p, json!({"permissionTimeoutSeconds": 300}).to_string()).unwrap();
+        assert_eq!(live(), Some(Duration::from_secs(300)));
+        std::fs::write(&p, json!({"permissionTimeoutSeconds": 45, "hooks": {"PreToolUse": []}}).to_string()).unwrap();
+        assert_eq!(live(), Some(Duration::from_secs(45)), "a value written while the engine runs is what the next prompt uses");
+        std::fs::write(&p, "not json").unwrap();
+        assert_eq!(live(), Some(Duration::from_secs(120)), "a corrupt file is the default, never a pin");
+        std::fs::write(&p, json!({"permissionTimeoutSeconds": 2}).to_string()).unwrap();
+        assert_eq!(live(), Some(Duration::from_secs(120)), "below the range is the default, same as the route reports");
     }
 
     #[test]

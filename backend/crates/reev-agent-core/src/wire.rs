@@ -1012,7 +1012,9 @@ fn runtime_preferences(e: &Engine, p: &Value) -> Result<Value, RpcError> {
         return Err(bad());
     }
     e.get(sid).map_err(|x| fix_err(x, Some(sid)))?;
-    let r = json!({"askUserQuestionAutoResolutionEnabled": true, "nativeSearchEnhancementsEnabled": true, "memoryEnabled": true,
+    // The question switch answers from the live registry, not from a constant: the settings route can change it
+    // under a running engine, and an RPC that says "true" whatever the person chose is a lie the app cannot see.
+    let r = json!({"askUserQuestionAutoResolutionEnabled": e.auto_resolution().is_enabled(), "nativeSearchEnhancementsEnabled": true, "memoryEnabled": true,
         "toolSearchMode": "off", "modelContextBudgetStrategy": "preflight-v1", "subagentRuntimeConfigEnabled": false});
     Ok(r)
 }

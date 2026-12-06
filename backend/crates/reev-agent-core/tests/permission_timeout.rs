@@ -80,22 +80,106 @@ fn unanswered_permission_denies_after_timeout_and_turn_ends() {
     assert!(!texts.iter().any(|m| m["text"] == "after"), "a denied call ends the turn: the user gets a dead turn they can retry, not a half-run one");
 }
 
+
+/// Wait for the host to hand over a request id, so a test never races the engine. One helper, one name: the
+/// registry patch added it and the permission-timeout re-cut deleted its own duplicate.
+fn request_id_from(slot: &Arc<Mutex<Option<Value>>>) -> Value {
+    for _ in 0..250 {
+        if let Some(v) = slot.lock().unwrap().clone() { return v; }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("the prompt never reached the host");
+}
+
+/// The reference's clocks, shrunk so a test does not take five minutes.
+fn fast_registry() -> Arc<reev_agent_core::auto_resolution::AutoResolution> {
+    reev_agent_core::auto_resolution::AutoResolution::new(Duration::from_millis(80), Duration::from_millis(200))
+}
+
+// This test used to assert the old behaviour: an unanswered question CANCELLED with "no answer" after the
+// permission timeout. That is not the reference's rule and it is not what the setting says. Under the switch an
+// unanswered question is answered with an empty answer set at its own deadline and the turn continues; with the
+// switch off it waits for the person, with no timeout at all. Both are asserted here, so the change cannot be
+// mistaken for a test weakened to fit.
 #[test]
-fn unanswered_elicitation_cancels_after_timeout() {
+fn an_unanswered_question_accepts_empty_answers_at_its_own_deadline() {
     let model = vec![
         vec![ModelEvent::ToolCall(ToolCall { id: "c1".into(), name: "Ask".into(), input: json!({}) })],
         vec![ModelEvent::Text("after".into())],
     ];
-    let e = Engine::new(cfg(model, Arc::new(AskInput), 200));
+    let mut c = cfg(model, Arc::new(AskInput), 3_600_000);
+    c.auto_resolution = fast_registry();
+    let e = Engine::new(c);
     e.set_request_handler(Arc::new(|_id, _m, _p: Value| {}));
     let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
     e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
-    assert!(e.wait_idle(&id, Duration::from_secs(10)), "the turn must end instead of pinning on the unanswered elicitation");
+    assert!(e.wait_idle(&id, Duration::from_secs(10)), "the deadline answers the question, so the turn continues");
     let resolved = events_of(&e, &id, "userInput.resolved");
     assert_eq!(resolved.len(), 1);
-    assert_eq!(resolved[0]["action"], "cancel");
-    assert_eq!(resolved[0]["cancelled"], true);
-    assert_eq!(resolved[0]["reason"], "no answer");
+    assert_eq!(resolved[0]["action"], "accept", "the deadline accepts; it does not cancel and it does not pick an option");
+    assert_eq!(resolved[0]["cancelled"], false);
+    assert_eq!(resolved[0]["value"], json!({"answers": {}}), "an empty answer set, not an invented answer");
+    assert_eq!(resolved[0]["reason"], "auto-resolution", "the app can tell this apart from an answer somebody gave");
+    let rows = events_of(&e, &id, "tool.result");
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert!(rows[0]["output"].as_str().unwrap_or("").starts_with("action=accept"), "the tool saw an accept: {rows:?}");
+    let deltas = events_of(&e, &id, "text.delta");
+    assert!(deltas.iter().any(|m| m["text"] == "after"), "the turn continued after the auto-resolution: {deltas:?}");
+}
+
+#[test]
+fn a_question_with_the_switch_off_waits_for_the_person() {
+    let model = vec![
+        vec![ModelEvent::ToolCall(ToolCall { id: "c1".into(), name: "Ask".into(), input: json!({}) })],
+        vec![ModelEvent::Text("after".into())],
+    ];
+    let mut c = cfg(model, Arc::new(AskInput), 50);
+    let ar = fast_registry();
+    ar.set_enabled(false);
+    c.auto_resolution = ar;
+    let e = Engine::new(c);
+    let slot = Arc::new(Mutex::new(None::<Value>));
+    let s2 = slot.clone();
+    e.set_request_handler(Arc::new(move |id, _m, _p: Value| { *s2.lock().unwrap() = Some(id); }));
+    let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    let rid = request_id_from(&slot);
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(events_of(&e, &id, "userInput.resolved").is_empty(), "switched off, the question has no deadline and no permission timeout");
+    e.respond(&rid, json!({"action": "accept", "content": {"answers": {"q": "a"}}}));
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+    let resolved = events_of(&e, &id, "userInput.resolved");
+    assert_eq!(resolved.len(), 1);
+    assert_eq!(resolved[0]["action"], "accept");
+    assert!(resolved[0].get("reason").is_none(), "a real answer carries no auto-resolution reason: {resolved:?}");
+}
+
+#[test]
+fn a_permission_wait_never_gets_a_countdown() {
+    // The switch governs questions only. A permission prompt with the registry on and fast must still deny on the
+    // permission timeout, and must never produce an auto-resolution state.
+    let ran = Arc::new(Mutex::new(0u32));
+    let model = vec![
+        vec![ModelEvent::ToolCall(ToolCall { id: "c1".into(), name: "Risky".into(), input: json!({}) })],
+        vec![ModelEvent::Text("after".into())],
+    ];
+    let mut c = cfg(model, Arc::new(AskTool(ran.clone())), 200);
+    let ar = fast_registry();
+    let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(vec![]));
+    let s2 = seen.clone();
+    ar.set_on_update(Arc::new(move |id, st| s2.lock().unwrap().push(format!("{id}:{}", st.phase.as_str()))));
+    c.auto_resolution = ar;
+    let e = Engine::new(c);
+    e.set_request_handler(Arc::new(|_id, _m, _p: Value| {}));
+    let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+    let resolved = events_of(&e, &id, "permission.resolved");
+    assert_eq!(resolved.len(), 1);
+    assert_eq!(resolved[0]["reason"], "no answer", "a permission still denies on its own timeout");
+    assert_eq!(*ran.lock().unwrap(), 0);
+    assert!(seen.lock().unwrap().is_empty(), "a permission never carries an auto-resolution state: {:?}", seen.lock().unwrap());
+    assert!(events_of(&e, &id, "userInput.resolved").is_empty());
 }
 
 #[test]
@@ -170,4 +254,88 @@ fn a_refused_or_unanswered_prompt_carries_its_own_code() {
     assert!(rows2[0]["output"].as_str().unwrap_or("").starts_with("Permission denied: denied by user"),
         "the sentence keeps its wording and may carry the engine's retry policy after it: {rows2:?}");
     assert_eq!(rows2[0]["errorCode"], "permission.denied", "a refusal is not a timeout: {rows2:?}");
+}
+
+
+#[test]
+fn a_live_permission_timeout_wins_over_the_configured_one() {
+    let ran = Arc::new(Mutex::new(0u32));
+    let model = vec![
+        vec![ModelEvent::ToolCall(ToolCall { id: "c1".into(), name: "Risky".into(), input: json!({}) })],
+        vec![ModelEvent::Text("after".into())],
+    ];
+    // The static value says an hour; the live source says 200 ms. Only the live one is in force, or a person who
+    // lowered the setting would still be waiting an hour for a prompt that should have denied in seconds.
+    let mut c = cfg(model, Arc::new(AskTool(ran.clone())), 3_600_000);
+    c.permission_timeout_fn = Some(Arc::new(|| Some(Duration::from_millis(200))));
+    let e = Engine::new(c);
+    e.set_request_handler(Arc::new(|_id, _m, _p: Value| {}));
+    let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(10)), "the live value is the one in force: the configured hour would never return");
+    assert_eq!(*ran.lock().unwrap(), 0, "a timed-out prompt denies, the tool never runs");
+    let resolved = events_of(&e, &id, "permission.resolved");
+    assert_eq!(resolved.len(), 1);
+    assert_eq!(resolved[0]["reason"], "no answer");
+}
+
+#[test]
+fn a_live_permission_timeout_can_outlast_the_configured_one() {
+    let ran = Arc::new(Mutex::new(0u32));
+    let model = vec![
+        vec![ModelEvent::ToolCall(ToolCall { id: "c1".into(), name: "Risky".into(), input: json!({}) })],
+        vec![ModelEvent::Text("after".into())],
+    ];
+    // The other direction: configured 50 ms, live an hour. After 400 ms the prompt is still waiting and still
+    // answerable, so raising the setting is not silently capped by the value the engine started with.
+    let mut c = cfg(model, Arc::new(AskTool(ran.clone())), 50);
+    c.permission_timeout_fn = Some(Arc::new(|| Some(Duration::from_secs(3600))));
+    let e = Engine::new(c);
+    let slot = Arc::new(Mutex::new(None::<Value>));
+    let s2 = slot.clone();
+    e.set_request_handler(Arc::new(move |id, _m, _p: Value| { *s2.lock().unwrap() = Some(id); }));
+    let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    let rid = request_id_from(&slot);
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(events_of(&e, &id, "permission.resolved").is_empty(), "the configured 50 ms is not in force once a live source is wired");
+    e.respond(&rid, json!({"decision": "allow"}));
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+    assert_eq!(*ran.lock().unwrap(), 1, "the prompt was still live, so the answer ran the tool");
+}
+
+#[test]
+fn a_change_to_the_live_timeout_reaches_the_next_prompt() {
+    // The user's story: change the number in settings while the engine runs, and the next prompt uses it. The
+    // value changes between turns, not mid-wait, which is exactly what the engine promises.
+    let live = Arc::new(Mutex::new(Duration::from_secs(3600)));
+    let l = live.clone();
+    let ran = Arc::new(Mutex::new(0u32));
+    let model = vec![
+        vec![ModelEvent::ToolCall(ToolCall { id: "c1".into(), name: "Risky".into(), input: json!({}) })],
+        vec![ModelEvent::Text("one".into())],
+        vec![ModelEvent::ToolCall(ToolCall { id: "c2".into(), name: "Risky".into(), input: json!({}) })],
+        vec![ModelEvent::Text("done".into())],
+    ];
+    let mut c = cfg(model, Arc::new(AskTool(ran.clone())), 3_600_000);
+    c.permission_timeout_fn = Some(Arc::new(move || Some(*l.lock().unwrap())));
+    let e = Engine::new(c);
+    let slot = Arc::new(Mutex::new(None::<Value>));
+    let s2 = slot.clone();
+    e.set_request_handler(Arc::new(move |id, _m, _p: Value| { *s2.lock().unwrap() = Some(id); }));
+    let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    let rid = request_id_from(&slot);
+    e.respond(&rid, json!({"decision": "allow"}));
+    assert!(e.wait_idle(&id, Duration::from_secs(10)), "the answered prompt ends its turn");
+    assert_eq!(*ran.lock().unwrap(), 1);
+
+    // No restart, no new engine: the same one, with a new value.
+    *live.lock().unwrap() = Duration::from_millis(150);
+    e.handle("session/send", json!({"sessionId": id, "text": "again"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(10)), "the second prompt must use the changed value, not the hour it started with");
+    let resolved = events_of(&e, &id, "permission.resolved");
+    assert_eq!(resolved.len(), 2, "{resolved:?}");
+    assert_eq!(resolved[1]["reason"], "no answer", "the second prompt used the changed value");
+    assert_eq!(*ran.lock().unwrap(), 1, "the answered one ran, the timed-out one did not");
 }

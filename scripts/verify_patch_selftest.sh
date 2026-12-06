@@ -448,9 +448,9 @@ else
   bad "rejected a superclass change as a changed signature"
 fi
 
-# 11c. ...and a removed name is still a failure without the allow flag.
-printf 'class _Gadget {\n  const _Gadget();\n}\nvoid keep() {}\n' > app/gadget.dart
-printf 'void b() { print(_Gadget); }\n' > app/uses_gadget.dart
+# 11c. ...and a removed PUBLIC name is still a failure without the allow flag.
+printf 'class Gadget {\n  const Gadget();\n}\nvoid keep() {}\n' > app/gadget.dart
+printf 'void b() { print(Gadget()); }\n' > app/uses_gadget.dart
 git add -A && git commit -qm gadget
 {
   echo "Declared-Files:"; echo "app/gadget.dart"; echo "Base-Commit: $(git rev-parse HEAD)"; echo
@@ -459,8 +459,8 @@ diff --git a/app/gadget.dart b/app/gadget.dart
 --- a/app/gadget.dart
 +++ b/app/gadget.dart
 @@ -1,4 +1,1 @@
--class _Gadget {
--  const _Gadget();
+-class Gadget {
+-  const Gadget();
 -}
  void keep() {}
 PATCH
@@ -468,7 +468,34 @@ PATCH
 if python3 "$guard" "$work/removed-name.patch" >/dev/null 2>&1; then
   bad "a removed name with a surviving reference was accepted"
 else
-  ok "a removed name still fails with a surviving reference"
+  ok "a removed public name still fails with a surviving reference"
+fi
+
+# 11d. a PRIVATE name is per library, so the same name in another file is a
+# different symbol. Six test files each defining their own _mount made a patch
+# that touches one of them read as "removes _mount, 54 references survive" - the
+# false positive that twice cost a lane a round trip in one night.
+printf 'Future<void> _mount(WidgetTester t) async {\n  await t.pump();\n}\nvoid keep2() {}\n' > app/panel.dart
+printf 'Future<void> _mount(WidgetTester t) async {\n  await t.pump();\n}\nvoid useIt() { _mount(null); }\n' > app/other_test.dart
+git add -A && git commit -qm private-mount
+{
+  echo "Declared-Files:"; echo "app/panel.dart"; echo "Base-Commit: $(git rev-parse HEAD)"; echo
+  cat <<'PATCH'
+diff --git a/app/panel.dart b/app/panel.dart
+--- a/app/panel.dart
++++ b/app/panel.dart
+@@ -1,4 +1,1 @@
+-Future<void> _mount(WidgetTester t) async {
+-  await t.pump();
+-}
+ void keep2() {}
+PATCH
+} > "$work/private-mount.patch"
+out="$(python3 "$guard" "$work/private-mount.patch" 2>&1)"
+if [ $? -eq 0 ] && printf '%s' "$out" | grep -q 'per-library'; then
+  ok "a private name in another file is not a reference, and the collision is named"
+else
+  bad "counted a same-named private declaration in another library (output: $out)"
 fi
 
 # --- the built commit message, not the patch it came from --------------------

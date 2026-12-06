@@ -692,7 +692,11 @@ def declaration_name(line, path=""):
         return None
     if line[:1].isspace() or not line.strip():
         return None
-    if not line.rstrip().endswith(("{", ";", "=>", ",")):
+    if not line.rstrip().endswith(("{", ";", "=>", ",", "(")):
+        # A wrapped parameter list ends its first line at "(": the declaration is
+        # real and the name is on it, so reading only complete signatures called a
+        # reformatted function a REMOVED one - "removes _mount" for a patch that
+        # only split its parameters across lines.
         return None
     m = FUNC_DECL.match(line)
     if m and m.group(1) not in KEYWORDS:
@@ -765,24 +769,24 @@ def gone_declarations(lines):
         if line.startswith("-"):
             name = declaration_name(line[1:], current)
             if name:
-                removed.setdefault(name, line[1:])
+                removed.setdefault(name, (line[1:], current))
         elif line.startswith("+"):
             name = declaration_name(line[1:], current)
             if name:
-                added.setdefault(name, line[1:])
-    gone = [n for n in removed if n not in added]
-    changed = []
-    for n in removed:
+                added.setdefault(name, (line[1:], current))
+    gone = {n: f for n, (_l, f) in removed.items() if n not in added}
+    changed = {}
+    for n, (old_line, decl_file) in removed.items():
         if n not in added:
             continue
-        old_params, new_params = param_list(removed[n]), param_list(added[n])
+        old_params, new_params = param_list(old_line), param_list(added[n][0])
         # Two declarations with no parameter list (a class header, a field) are
         # not compared at all: the only thing that can differ there is the shape
         # this check is deliberately not about.
         if old_params is None and new_params is None:
             continue
         if old_params != new_params:
-            changed.append(n)
+            changed[n] = decl_file
     return gone, changed
 
 
@@ -841,8 +845,21 @@ def live_reference_check(name, lines, touched, allow):
         if os.path.isfile(os.path.join(repo_root(), alt)):
             skip_lines[alt] = ranges
     ok = True
-    for symbol in gone + changed:
+    for symbol, decl_file in list(gone.items()) + list(changed.items()):
         hits = tree_references(symbol, skip_lines)
+        # Dart privacy is per LIBRARY, and a library is a file. A private name
+        # (_mount) declared in six test files is six unrelated symbols, so a
+        # reference in another file cannot reach the one this patch touches.
+        # Counting them made the flag fire on a patch that removed nothing of
+        # the sort, twice in one night on the same common name.
+        if symbol.startswith("_"):
+            other = {f: c for f, c in hits.items() if f != decl_file}
+            if other:
+                print(f"NOTE {name}: `{symbol}` is private, so the "
+                      f"{sum(other.values())} reference(s) in "
+                      f"{', '.join(sorted(other)[:4])} are separate per-library "
+                      "declarations and are not counted against this one")
+            hits = {f: c for f, c in hits.items() if f == decl_file}
         if not hits:
             continue
         where = ", ".join(f"{f} ({c})" for f, c in sorted(hits.items())[:6])

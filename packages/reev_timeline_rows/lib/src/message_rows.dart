@@ -217,6 +217,30 @@ class _ReevUserInputRowState extends State<ReevUserInputRow> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
+        // A steer still waiting to be consumed: the reference renders it as a
+        // timeline row with a status label (ConversationPendingGuideList).
+        // A pill, not a plain tag, so it reads at a glance as "not yet used"
+        // and cannot be mistaken for the "Guided" tag a consumed steer wears.
+        if (v.steerPending)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(bottom: ReevSpacing.s1),
+            child: Container(
+              key: const Key('steer-pending-pill'),
+              padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: ReevSpacing.s2, vertical: 2),
+              decoration: BoxDecoration(
+                color: colors.card,
+                border: Border.all(color: colors.cardBorder),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                v.steerPendingLabel.isNotEmpty
+                    ? v.steerPendingLabel
+                    : t('chat.message.turnSteer.pending'),
+                style: small,
+              ),
+            ),
+          ),
         if (tag != null || v.guided)
           Padding(
             padding: const EdgeInsetsDirectional.only(bottom: ReevSpacing.s1),

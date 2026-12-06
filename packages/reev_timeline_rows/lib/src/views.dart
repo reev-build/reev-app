@@ -53,6 +53,11 @@ class UserInputView extends RowBase {
       : text = _s(r['text']),
         origin = _s(r['origin'], 'realUser'),
         guided = r['guided'] == true,
+        // A steer that is still waiting to be consumed. The label travels on
+        // the row because the catalog entry is pending Ahmed's approval; the
+        // row renders t('chat.message.turnSteer.pending') when it is absent.
+        steerPending = r['steerPending'] == true,
+        steerPendingLabel = _s(r['steerPendingLabel']),
         source = r['source'] is Map
             ? (r['source'] as Map).cast<String, Object?>()
             : null,
@@ -68,6 +73,11 @@ class UserInputView extends RowBase {
   final String text;
   final String origin;
   final bool guided;
+
+  /// Waiting to be consumed by the running turn (reference:
+  /// ConversationPendingGuideList, one row per pending item).
+  final bool steerPending;
+  final String steerPendingLabel;
   final Map<String, Object?>? source;
   final int? epilogueStart;
   final List<String> attachments;

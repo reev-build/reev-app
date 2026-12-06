@@ -140,6 +140,7 @@ const _en = <String, String>{
   'chat.quota.startPlan.concurrentLimit': 'The system is busy. Please switch models, upgrade your account, or try again later.',
   'chat.quota.providerLimited': 'The current account quota or plan limit has been reached. Upgrade or adjust the plan to continue.',
   'chat.row.guided': 'Guided',
+  'chat.message.turnSteer.pending': 'Waiting to steer the current run…',
   'chat.row.epilogue.show': 'Show details',
   'chat.row.epilogue.hide': 'Hide details',
   'chat.row.origin.backgroundResult': 'Background result',
@@ -262,6 +263,9 @@ const _ar = <String, String>{
   'chat.quota.startPlan.concurrentLimit': 'النظام مشغول. بدّل النموذج أو رقِّ حسابك أو حاول لاحقًا.',
   'chat.quota.providerLimited': 'بلغت حصة الحساب أو حد الخطة الحالي. رقِّ الخطة أو عدّلها للمتابعة.',
   'chat.row.guided': 'موجَّه',
+  // DRAFT pending Ahmed's approval (sent to main 03:26); swap the wording
+  // freely, the row renders whatever this key holds.
+  'chat.message.turnSteer.pending': 'بانتظار توجيه الجولة الحالية…',
   'chat.row.epilogue.show': 'عرض التفاصيل',
   'chat.row.epilogue.hide': 'إخفاء التفاصيل',
   'chat.row.origin.backgroundResult': 'نتيجة في الخلفية',

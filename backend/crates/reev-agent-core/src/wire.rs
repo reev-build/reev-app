@@ -650,6 +650,11 @@ impl WireConv {
                         "errorKind": ev.data["errorKind"].as_str().unwrap_or("failed"),
                         "errorRetryable": ev.data["errorRetryable"].as_bool().unwrap_or(false),
                         "errorPermanent": ev.data["errorPermanent"].as_bool().unwrap_or(true),
+                        // The failed turn's own timing. Without it the only turn length the pane ever had
+                        // was the one it watched live; a reloaded failed turn had no start and no end.
+                        "executionStartedAt": self.turn_ts,
+                        "executionEndedAt": ev.ts,
+                        "duration": ev.ts.saturating_sub(self.turn_ts),
                         "turnPhase": "awaiting_model_response"
                     }), &mut fresh);
                 } else {
@@ -657,7 +662,10 @@ impl WireConv {
                     let response = self.turn_text.clone();
                     let (calls, dur) = (self.tool_calls, ev.ts.saturating_sub(self.turn_ts));
                     self.push(ev.ts, "turn.completed", json!({"response": response, "tokenCount": u.input_tokens + u.output_tokens, "usage": tok_usage(&u, steps),
-                        "toolCallCount": calls, "historyRoundCount": steps, "duration": dur, "resultType": result,
+                        "toolCallCount": calls, "historyRoundCount": steps, "duration": dur,
+                        // both ends of the turn, so a turn row can be rebuilt after a reload instead of
+                        // only being timed by whatever watched it live
+                        "executionStartedAt": self.turn_ts, "executionEndedAt": ev.ts, "resultType": result,
                         "cacheStats": {"totalMessages": 0, "cachedMessages": 0, "lastCacheHit": false}}), &mut fresh);
                 }
             }

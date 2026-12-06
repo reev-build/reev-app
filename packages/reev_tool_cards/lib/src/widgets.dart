@@ -256,15 +256,19 @@ class _ToolCardState extends State<ToolCard> {
               s.status == CardStatus.failed)) ...[
         const SizedBox(width: 4),
         AnimatedRotation(
-            turns: _open ? 0.25 : 0,
+            // The chevron points along the reading direction and turns down to
+            // open. Icon mirrors chevron_right on its own in a right-to-left
+            // layout (IconData.matchTextDirection), so the icon is always
+            // chevron_right and only the turn follows the direction: mirrored,
+            // a clockwise turn would point it up.
+            turns: _open
+                ? (Directionality.of(context) == TextDirection.rtl
+                    ? -0.25
+                    : 0.25)
+                : 0,
             duration:
                 context.motion.effective(const Duration(milliseconds: 200)),
-            child: Directionality.of(context) == TextDirection.rtl
-                ? Transform.flip(
-                    flipX: true,
-                    child:
-                        Icon(Icons.chevron_right, size: 16, color: c.subtlest))
-                : Icon(Icons.chevron_right, size: 16, color: c.subtlest)),
+            child: Icon(Icons.chevron_right, size: 16, color: c.subtlest)),
       ],
     ]);
     final header = Semantics(
@@ -338,13 +342,11 @@ class _ToolCardState extends State<ToolCard> {
                         turns: _open ? 0.5 : 0,
                         duration: context.motion
                             .effective(const Duration(milliseconds: 200)),
-                        child: Directionality.of(context) == TextDirection.rtl
-                            ? Transform.flip(
-                                flipX: true,
-                                child: Icon(Icons.keyboard_arrow_down,
-                                    size: 16, color: c.subtle))
-                            : Icon(Icons.keyboard_arrow_down,
-                                size: 16, color: c.subtle)),
+                        // A down chevron is symmetric across the vertical
+                        // axis: mirroring it changed nothing and only made the
+                        // direction handling look deliberate.
+                        child: Icon(Icons.keyboard_arrow_down,
+                            size: 16, color: c.subtle)),
                 ]),
               ),
             ),

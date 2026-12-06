@@ -100,8 +100,9 @@ class _TurnGroupHeaderState extends State<TurnGroupHeader> {
   Widget build(BuildContext context) {
     final c = ToolCardTheme.of(context);
     final rtl = Directionality.of(context) == TextDirection.rtl;
-    Widget chev = Icon(Icons.chevron_right, size: 16, color: c.subtlest);
-    if (rtl) chev = Transform.flip(flipX: true, child: chev);
+    // Icon mirrors chevron_right on its own in a right-to-left layout, so the
+    // icon stays chevron_right and only the turn below follows the direction.
+    final chev = Icon(Icons.chevron_right, size: 16, color: c.subtlest);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Container(
         padding: const EdgeInsets.only(bottom: 4),
@@ -126,7 +127,7 @@ class _TurnGroupHeaderState extends State<TurnGroupHeader> {
                     Opacity(
                         opacity: 0.7,
                         child: AnimatedRotation(
-                            turns: _open ? 0.25 : 0,
+                            turns: _open ? (rtl ? -0.25 : 0.25) : 0,
                             duration: context.motion
                                 .effective(const Duration(milliseconds: 200)),
                             child: chev)),

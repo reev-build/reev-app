@@ -1222,6 +1222,61 @@ jobs:
           fi
           echo "### totals: harnesses=$expected checks=$total failed=$bad"
           if [ "$bad" -ne 0 ]; then exit 1; fi
+  android-kotlin-compile:
+    needs: changes
+    # The app module's Kotlin is compiled only by an APK build, and the only APK
+    # build here is emu-demo-apks, which is off unless a dispatch asks for it. So
+    # sixteen of the twenty-three .kt files under app/android/app/src/main/kotlin -
+    # MainActivity, the plugin family, the browser host, the runtime service - have
+    # never been compiled by a routine gate run. "linux-gates green" never meant
+    # the Android host compiles. This job compiles it and throws the result away:
+    # no artifact, no emulator, nothing published, so no installable build exists.
+    #
+    # `flutter build apk --debug` rather than `./gradlew :app:compileDebugKotlin`,
+    # for coverage per minute: the Gradle task skips manifest merge and resource
+    # linking, and a plugin registration, a permission or a minSdk conflict is
+    # exactly the failure that breaks the app while a Kotlin-only compile stays
+    # green. Same minutes, more of the surface.
+    #
+    # The Rust half is deliberately absent: android-aarch64 already builds the
+    # library for the device, and Kotlin compilation does not link the .so files.
+    # If this job goes red for a missing jniLibs, the fix is to add the cargo ndk
+    # step back, not to compile less than the job says it compiles.
+    #
+    # It runs on every run because it cannot be path-filtered: the changes job
+    # sets rust, dart and android to true unconditionally, and for a stated
+    # reason - a path filter once let a push ending in one backend test file skip
+    # dart and android-aarch64. Measure the per-run cost on the Gradle cache
+    # before deciding whether it wants to be its own workflow.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, flutter-version: "3.50.2", cache: true }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { cache-read-only: false }
+      - name: Flutter deps
+        working-directory: app
+        run: flutter pub get
+      - name: regenerate l10n from the ARB
+        working-directory: packages/reev_l10n
+        run: |
+          flutter pub get
+          flutter gen-l10n
+      - name: compile the app module's Kotlin
+        working-directory: app
+        run: |
+          set -e
+          flutter build apk --debug --target-platform android-x64
+          # The APK is evidence, not a product: deleting the outputs tree here is
+          # what keeps "no build until the work is finished" true in the only
+          # sense that matters - nothing installable survives the job.
+          rm -rf build/app/outputs
+          echo "kotlin compiled: $(find android/app/src/main/kotlin -name '*.kt' | wc -l) file(s) went through the app module's Kotlin compiler"
+
   emu-demo-apks:
     needs: changes
     # Off unless a dispatch asks for it. Ahmed: no build until the work is

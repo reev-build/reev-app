@@ -144,6 +144,35 @@ The Revyl minutes are **Ahmed's own account**, not a shared lane budget: free pl
 - **Symbol resolution, every time.** Before placing a patch, grep the tree for every method and symbol it names and confirm each resolves. An integration test or a Dart file that names something the tree does not have fails to compile and reads as a broken suite; the distinction between "the patch is wrong" and "the tree has a second consumer the lane did not see" is the point of the check.
 - **A lane's local run is not CI.** A local typecheck proves the code, a gate proves the pipeline, and neither proves the other. Say which one a result came from.
 
+## Placements, 2026-12-06 02:00-02:12 on batch-rb2
+
+One line each, in the order placed. "run dispatched" means a linux-gates run exists for that sha;
+"placed without a run" means the sha is in the tree and only the tip-only run will ever see it.
+
+- `07bfb82` - 2P mode readback: the composer adopts `settings.mode.current` from the snapshot and holds the user's pick as pending against its revision. `pane.ApprovalMode`, `approvalModeFromId`, `ConversationSnapshot.rest`/`.revision` all resolved; the snapshot key is pinned by the Rust test at `reev-protocol/src/mod.rs:562`. Run dispatched.
+- `d640118` - composer slash panel: `/` is one list, commands then skills then subagents, `$` still skills alone, default row is the best fuzzy match across groups. Two of its four files are in reev_design, which the lane did not analyze. Run dispatched.
+- `98d762d` - a failed turn keeps an assistant row with Retry in it, rebuilt from the failure the host already holds; `AssistantTextState` gains `failed`, and no switch over it exists anywhere in the tree. Run dispatched.
+- `bf7b724` - reev-cli five defects: `skills list` resolves `--cwd`/`--workspace`/process dir, bare version, the reference's wording for unknown command and option, complete help, `doctor` without booting the hub. The lane compiled and ran it (12 passed, 0 failed, rust 1.90.0); one of the twelve is a stale test corrected, checked against `skills_glue.rs:165`. Run dispatched.
+- `126ca5e` - composer follow-up: the group assertion is the exact kind sequence rather than a set of group names, and the preview comment matches the code. Run dispatched.
+- `a4d3f8a` - bash capture bounded to 64 KiB head plus 1 MiB tail with the gap named and `stdoutBytes` reporting what the command produced; the reader still drains to EOF. The delivered diff also carried a 58-line Cargo.lock addition; left out. Run dispatched.
+- `a811eaf` - power card gated on the hub's own echo plus a boot push of the stored value; `hub_http.dart` is the one loopback POST helper. Run dispatched.
+- `559e5cd` - js: one fresh kernel per call, timeout path detaches instead of joining a wedged worker. Its Cargo.lock churn was left out, and the tree was then proved byte-identical to the v2 re-cut with `git apply --check -R`. Run dispatched.
+- `eef5daf` - sidebar: grouped unread dot leads at 6px iconBlue, `+N`/`-N` change summary, remote badge behind a model flag, four goldens regenerated (real binary payloads; verified PNG signatures after applying). Run dispatched.
+- `b439e57` - Android boots the hub on the stored power mode instead of a hard-coded `balanced`. Never compiled anywhere before it was placed: android-host-compile is the first compiler to see it. Run dispatched.
+- `f013766` - `FileKvStore` coalesces a burst of sets into one rewrite; 13 encodes and 13 flushed writes became 1 and 1. Run dispatched.
+- `eb3400f` - js kernel ceiling: 8 live kernels per tool instance, refused loudly at the ceiling, with the count named. Run dispatched.
+- `330ecd0` - the kv prefs contract test plus a `kvFileName` constant, pinning the format the Android reader parses. Placed without a run.
+- `2723bf0` - wire `accept()` takes the wire byte length so the assembler stops re-encoding to measure it. Placed without a run.
+
+Twelve runs were stacked at 02:09 (six in progress, six queued), so most of these shas have a run queued
+rather than a verdict. Attribution stays per-commit until 04:00; after that, one tip-only run and the
+unattributed middle named explicitly.
+
+**Red on the tip that belongs to nobody's patch:** `reev_state` `test/ws/ws_unit_test.dart` has 9
+failures on pristine `f013766` - the recorded PH0.4 capture family, crc32 and reassembly among them -
+reproduced by the shell lane on a clean worktree. Read `reev_state` separately from every other package: a
+green elsewhere with those 9 still red is not a green build, and folding them into a total hides them.
+
 ## Where the evidence lives
 
 - `/downloads/placement-log.tsv` - every placement, one line each.

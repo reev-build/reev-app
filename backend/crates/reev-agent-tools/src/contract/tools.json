@@ -2062,7 +2062,7 @@
    "shouldDefer": true,
    "name": "WebFetch",
    "searchHint": "fetch and extract content from a URL",
-   "description": "Fetches a URL and returns the page as readable text (HTML is converted to markdown-like text). The cap is 100,000 characters; past it the reply says how many characters were dropped and how to continue. Link text is kept; if the page has 40 or fewer distinct destinations the first 20 are listed at the end, otherwise the count is stated and no list is given. `prompt` is optional and is NOT answered here - this tool returns the page, and the prompt is passed through as a note for you to apply yourself. Private and loopback addresses are blocked. A redirect to a different host is returned to you rather than followed: call again with the redirect URL. The fetch is bounded at 60 seconds. Failures say what to do next.",
+   "description": "Fetches a URL and returns the page as readable text (HTML is converted to markdown-like text). This tool's cap is 100,000 characters; past it the reply says how many characters were dropped and how to continue, and a very large result may be trimmed again before it reaches you. Link text is kept; if the page has 40 or fewer distinct destinations the first 20 are listed at the end, otherwise the count is stated and no list is given. `prompt` is optional and is NOT answered here - this tool returns the page, and the prompt is passed through as a note for you to apply yourself. Private and loopback addresses are blocked. A redirect to a different host is returned to you rather than followed: call again with the redirect URL. The fetch is bounded at 60 seconds. Failures say what to do next.",
    "readOnly": true,
    "destructive": false,
    "concurrentSafe": true,

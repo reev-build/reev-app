@@ -515,13 +515,21 @@ impl ProviderDirectory {
                 if let Ok(inh) = rules.resolve_inherited(&m, api, base, Some(pid), tid) {
                     e["inheritedConfig"] = inh.config;
                 }
-                // `useRecommendedConfig`: present only when a personal rule exists for this model.
-                // A manually added model (`personalModelIds` / manualProviderModelRules) is a fixed
-                // config and reports false; a providerModelRules override rides the recommended one
-                // and reports true. Reference: personalModelRule.type !== "manual-provider-model".
+                // `useRecommendedConfig`: the switch as the user stored it, not a second opinion
+                // derived from whether an override happens to exist. A manually added model
+                // (`personalModelIds` / manualProviderModelRules) is a fixed config and reports false;
+                // anything else follows unless the stored rule says otherwise. Reference:
+                // personalModelRule.type !== "manual-provider-model". The stored flag used to be
+                // accepted and validated and then ignored, so the value the user set and the
+                // behaviour were two sources of truth and the one he set was the one that lost.
                 let manual = personal_ids.iter().any(|x| x == &m);
-                if manual { e["useRecommendedConfig"] = serde_json::json!(false); }
-                else if ov.is_some() { e["useRecommendedConfig"] = serde_json::json!(true); }
+                let stored_flag = ov.and_then(|c| c["useRecommendedConfig"].as_bool());
+                let use_recommended = !manual && stored_flag.unwrap_or(ov.is_some());
+                e["useRecommendedConfig"] = serde_json::json!(use_recommended);
+                // `inheritedConfig` stays on every row: it is a fact about the model identity, not a
+                // consequence of the switch. Whether the model follows it is `useRecommendedConfig`,
+                // and the difference is applied where the config is resolved (resolveModelConfig),
+                // not by hiding the baseline the editor diffs a draft against.
                 if let Some(c) = ov {
                     if let Some(n) = c["displayName"].as_str().filter(|n| !n.trim().is_empty()) { e["label"] = serde_json::json!(n); }
                     if let Some(w) = c["contextWindow"].as_u64() { e["contextWindow"] = serde_json::json!(w); }
@@ -682,6 +690,35 @@ mod tests {
         assert!(svc.get_view().unwrap()["defaultModelSelection"].is_null(), "deleting the default model clears the default");
         let _ = std::fs::remove_dir_all(&dir);
     }
+    #[test]
+    fn the_stored_smart_config_switch_decides_what_the_row_reports() {
+        use reev_services::provider_config::ProviderConfigService;
+        let dir = std::env::temp_dir().join(format!("reev-smart-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("provider_config.json");
+        let _ = std::fs::remove_file(&file);
+        let svc = ProviderConfigService::new(file.clone());
+        svc.create_personal_provider(&json!({"providerName":"My","templateId":"zai-api","initialConfig":{"access":{"type":"api-key","apiKey":"k"}}})).unwrap();
+        let pid = svc.get_view().unwrap()["providers"][0]["providerId"].as_str().unwrap().to_string();
+        let rules = crate::rules::ModelRules::builtin();
+        let row = |d: &ProviderDirectory, m: &str| d.catalog(&rules).into_iter().find(|e| e["ref"]["providerId"] == pid.as_str() && e["ref"]["modelId"] == m);
+        // A builtin (template) model with one field set by hand: it rides the recommendation.
+        svc.set_personal_model_config(&pid, "GLM-5.3", &json!({"contextWindow": 4096})).unwrap();
+        let d = ProviderDirectory::from_file(file.clone());
+        let e = row(&d, "GLM-5.3").expect("listed");
+        assert_eq!(e["useRecommendedConfig"], json!(true), "{e}");
+        assert!(e["inheritedConfig"].is_object(), "a model that follows the recommendation carries its baseline: {e}");
+        // The user turns smart configuration off. The row has to say so, and it must stop handing out a
+        // baseline it will not apply: before this the stored flag was ignored and the row still said true.
+        svc.set_personal_model_config(&pid, "GLM-5.3", &json!({"useRecommendedConfig": false})).unwrap();
+        let d = ProviderDirectory::from_file(file);
+        let e = row(&d, "GLM-5.3").expect("listed");
+        assert_eq!(e["useRecommendedConfig"], json!(false), "the switch the user set is the one that counts: {e}");
+        assert!(e["inheritedConfig"].is_object(), "the baseline is still this identity's builtin resolution: {e}");
+        assert_eq!(e["contextWindow"], json!(4096), "and the stored value is still what the row shows: {e}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn catalog_model_order_keeps_unsorted_builtin_before_user_order() {
         // Reference owned-order.ts: unsorted builtin models stay before the user's modelOrder,

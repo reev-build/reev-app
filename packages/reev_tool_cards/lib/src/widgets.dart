@@ -164,7 +164,14 @@ class _ToolCardState extends State<ToolCard> {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       textDirection: ltr ? TextDirection.ltr : firstStrongDirection(primaryStr),
-      style: TextStyle(color: tc(s.fileChip ? c.subtle : c.subtlest)),
+      style: s.primaryMono
+          ? TextStyle(
+              color: tc(s.fileChip ? c.subtle : c.subtlest),
+              fontFamily: ReevTypography.monoFamily,
+              package: 'reev_design',
+              fontFamilyFallback: ReevTypography.monoFallback,
+            )
+          : TextStyle(color: tc(s.fileChip ? c.subtle : c.subtlest)),
     );
     // Original ToolSummaryRow: plain inline row (icon + text), no background or
     // border. Running = shimmer sweeping the whole text; done = static.

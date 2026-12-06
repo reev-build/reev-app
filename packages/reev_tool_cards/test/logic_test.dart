@@ -247,12 +247,15 @@ void main() {
   group('model catalog', () {
     // ListModels answers inside its own envelope (catalog.rs:367-410): `<models count="N">`, one
     // line per model, `</models>`. The envelope is the tool's framing and the row used to draw it
-    // as prose; the count it carries goes to the chip, which was empty. The marks inside the lines
-    // stay exactly as written - meta carries `current` and `disabledReason` as fields, and that is
+    // as prose. The count now comes from the display's `models` list, not from the envelope's
+    // attribute: a chip counted out of prose can disagree with the rows under it, and these
+    // fixture rows carry no display, so there is no count. The marks inside the lines stay
+    // exactly as written - meta carries `current` and `disabledReason` as fields, and that is
     // the path meant to replace them, not a regex here.
-    test('the count moves to the chip and the envelope leaves the body', () {
+    test('the envelope leaves the body, and a row with no display has no count',
+        () {
       final s = reg.build(rows['list_models']!, ctx);
-      expect(s.kindDetail, '3');
+      expect(s.kindDetail, isNull);
       expect(s.bodyKind, BodyKind.code);
       expect(s.bodyText, isNot(contains('<models')));
       expect(s.bodyText, isNot(contains('</models>')));
@@ -264,9 +267,9 @@ void main() {
       expect(s.bodyText, contains('[disabled: no api key]'));
       expect(s.bodyText, contains('levels: low,high (default low)'));
     });
-    test('the empty host keeps its sentence and a zero chip', () {
+    test('the empty host keeps its sentence', () {
       final s = reg.build(rows['list_models_empty']!, ctx);
-      expect(s.kindDetail, '0');
+      expect(s.kindDetail, isNull);
       expect(s.bodyText, startsWith('No models are configured on this host.'));
       expect(s.bodyText, isNot(contains('<models')));
     });

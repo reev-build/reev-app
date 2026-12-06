@@ -83,6 +83,7 @@ ToolCardSpec _base(
   bool canToggle = true,
   bool hideSecondaryWhenOpen = false,
   bool secondaryMono = false,
+  bool primaryMono = false,
   bool separator = false,
   bool fileChip = false,
   AutomationSummary? automation,
@@ -113,6 +114,7 @@ ToolCardSpec _base(
     canToggle: canToggle,
     hideSecondaryWhenOpen: hideSecondaryWhenOpen,
     secondaryMono: secondaryMono,
+    primaryMono: primaryMono,
     separator: separator,
     fileChip: fileChip,
     automationTitle: automation?.title,
@@ -695,9 +697,42 @@ ToolCardSpec buildWorkflowRun(ToolCallRow r, ToolContext c) {
   );
 }
 
+/// ResumeWorkflowRun. The reference draws two states: a compact run card when the host has
+/// joined the run, and a collapsed row when it has not. This port has the collapsed row, and
+/// only the part of it that needs no new words: the run id from the display, in mono, and the
+/// tool's own output as the body when there is one.
+///
+/// The label words (resume, resuming, in background, and the hint that explains what resuming
+/// means) are in neither catalog. They are with the owner, so this cut does not invent them and
+/// the kind stays the run family's existing label until they land.
+ToolCardSpec buildWorkflowResume(ToolCallRow r, ToolContext c) {
+  final raw =
+      r.display is OtherDisplay ? (r.display as OtherDisplay).raw : null;
+  final failed = r.status == ToolRowStatus.error;
+  final runId = _text(raw?['runId']) ?? _s(effectiveInput(r)['run_id']);
+  final body = (r.outputText ?? '').trim();
+  return ToolCardSpec(
+    icon: Icons.history,
+    kindLabel: c.l10n.t(_inFlight(r.status) ? 'runsListing' : 'runsTitle'),
+    primaryText: runId,
+    primaryMono: true,
+    status: cardStatusOf(r.status),
+    statusLabel: failed ? statusLabel(CardStatus.failed, c.l10n) : '',
+    errorText: null,
+    showFailureStatus: failed,
+    bodyKind: body.isEmpty ? BodyKind.none : BodyKind.code,
+    bodyText: body.isEmpty ? null : body,
+    canToggle: body.isNotEmpty,
+    isRunning: r.status == ToolRowStatus.running,
+  );
+}
+
 ToolCardSpec buildWorkflowRuns(ToolCallRow r, ToolContext c) {
   if (r.toolName.toLowerCase() == 'getworkflowrun') {
     return buildWorkflowRun(r, c);
+  }
+  if (r.toolName.toLowerCase() == 'resumeworkflowrun') {
+    return buildWorkflowResume(r, c);
   }
   final l = c.l10n;
   final failed = r.status == ToolRowStatus.error;
@@ -1016,7 +1051,7 @@ ToolCardSpec buildWorkflow(ToolCallRow r, ToolContext c) {
       c,
       kind: c.l10n.t('workflow'),
       icon: Icons.account_tree_outlined,
-      detail: _savedWorkflowCount(r.meta),
+      detail: _displayCount(r, 'workflows') ?? _savedWorkflowCount(r.meta),
       body: BodyKind.code,
     );
   }
@@ -1399,15 +1434,22 @@ ToolCardSpec buildModelCatalog(ToolCallRow r, ToolContext c) => _base(
       c,
       kind: c.l10n.t('providers'),
       icon: Icons.dns_outlined,
-      detail: _modelsCount(r.outputText ?? ''),
+      detail: _displayCount(r, 'models'),
       body: BodyKind.code,
       bodyText: _modelsLines(r.outputText ?? ''),
     );
 
-/// The number inside `<models count="N">`, or null when the tool did not answer in its envelope.
-String? _modelsCount(String raw) {
-  final m = RegExp(r'<models count="(\d+)">').firstMatch(raw);
-  return m?.group(1);
+/// The number of entries the display lists under [key], or null when the row has no display.
+///
+/// The count used to be scraped out of the tool's own envelope (`<models count="N">`). The
+/// display carries the list itself, so the count is its length: a chip that cannot disagree
+/// with the rows the card drew. With no display there is no count, which is the state the row
+/// is in after a reload anyway.
+String? _displayCount(ToolCallRow r, String key) {
+  final raw =
+      r.display is OtherDisplay ? (r.display as OtherDisplay).raw : null;
+  final list = raw?[key];
+  return list is List ? '${list.length}' : null;
 }
 
 /// The same answer without the envelope: the opening tag and the closing tag are the tool's

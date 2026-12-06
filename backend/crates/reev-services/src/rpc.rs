@@ -146,7 +146,7 @@ impl Services {
                 }
             }
             // Read-only probes are not mutations: no onDidChange fan-out.
-            ("provider-settings", m) if m != "getView" && m != "refresh" && m != "discoverModels" && m != "testModelConnectivity" => {
+            ("provider-settings", m) if m != "getView" && m != "refresh" && m != "discoverModels" && m != "testModelConnectivity" && m != "resolveModelConfig" => {
                 // The event payload is always the full updated view (reference facade onDidChange
                 // semantics), independent of the individual mutation's own return value.
                 if let Ok(v) = self.providers.get_view() {
@@ -179,6 +179,10 @@ impl Services {
     /// Device wiring: connectivity probe for sign-in account providers.
     pub fn set_account_test(&self, f: crate::provider_config::AccountTest) {
         self.providers.set_account_test(f);
+    }
+    /// Device wiring: the recommended-config engine behind `resolveModelConfig` (smart configuration).
+    pub fn set_model_inherited(&self, f: crate::provider_config::ModelInherited) {
+        self.providers.set_model_inherited(f);
     }
 
     fn dispatch(&self, channel: &str, method: &str, a: &[Value]) -> ServiceResult<Value> {
@@ -294,6 +298,7 @@ impl Services {
             "setPersonalModelLabel" => p.set_personal_model_label(s(a, 0)?, s(a, 1)?, s(a, 2)?),
             "deletePersonalModel" => p.delete_personal_model(s(a, 0)?, s(a, 1)?),
             "setPersonalModelConfig" => p.set_personal_model_config(s(a, 0)?, s(a, 1)?, arg(a, 2)?),
+            "resolveModelConfig" => p.resolve_model_config(s(a, 0)?, s(a, 1)?),
             "setPersonalProviderEnabled" => p.save_personal_provider_overlay_meta_enabled(s(a, 0)?, arg(a, 1)?.as_bool().ok_or_else(|| ServiceError::Invalid("enabled must be boolean".into()))?),
             "discoverModels" => p.discover_models(s(a, 0)?, a.get(1).filter(|v| !v.is_null())),
             "testModelConnectivity" => p.test_model_connectivity(s(a, 0)?, s(a, 1)?, a.get(2).filter(|v| !v.is_null())),

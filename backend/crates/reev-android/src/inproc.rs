@@ -745,6 +745,15 @@ pub fn build_production_agent(
                 reev_agent_models::runtime::account_provider_view_entries(&dir)
             }));
         }
+        // Smart configuration in the settings model editor: the recommended baseline for a provider
+        // identity comes from the same rules the picker resolves with, with no personal layer, so a
+        // draft is never diffed against itself. The engine is in reev-agent-models, hence the hook.
+        {
+            let dir = dir.clone();
+            tokens.set_model_inherited(std::sync::Arc::new(move |pid: &str, mid: &str, api: &str, base: &str, template: Option<&str>| {
+                reev_agent_models::runtime::model_inherited_config(&dir, pid, mid, api, base, template)
+            }));
+        }
         // Settings > Discover models on the ChatGPT-login provider: the account's own Codex catalog (no stored key).
         {
             let auth = auth_mgr.clone();

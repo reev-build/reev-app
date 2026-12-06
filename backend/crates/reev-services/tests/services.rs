@@ -704,3 +704,42 @@ fn an_entitled_account_with_an_empty_catalog_keeps_its_settings_row_but_stays_ou
     let v = s.call("model-selection", "getView", &[]).unwrap();
     assert!(v["providers"].as_array().unwrap().iter().all(|p| p["providerId"] != "account:chatgpt-plan"), "an empty catalog is not pickable");
 }
+
+#[test]
+fn smart_configuration_answers_the_baseline_and_the_switch_decides_what_wins() {
+    let d = tempfile::tempdir().unwrap();
+    let s = svc(&d);
+    // A template provider, so the model is one the provider offers rather than one added by hand: a
+    // hand-added model has no recommendation to follow and is covered at the end.
+    let created = s.call("provider-settings", "createPersonalProvider", &[json!({"providerName": "P", "templateId": "zai-api", "initialConfig": {"access": {"apiKey": "sk-stored"}}})]).unwrap();
+    let pid = created["providerId"].as_str().unwrap_or_else(|| panic!("no provider id in {created}")).to_string();
+    // The device hook supplies the recommendation; the engine itself lives in reev-agent-models.
+    {
+        let pid = pid.clone();
+        s.set_model_inherited(std::sync::Arc::new(move |p: &str, _m: &str, _api: &str, _base: &str, _t: Option<&str>| {
+            (p == pid).then(|| json!({"properties": {"contextWindow": 200000}, "optionSpecs": {"maxOutputTokens": {"max": 8192}}}))
+        }));
+    }
+    // Switch on (absent means on): the recommendation is the baseline, so a field the user never set
+    // comes from it.
+    let v = s.call("provider-settings", "resolveModelConfig", &[json!(pid), json!("GLM-5.3")]).unwrap();
+    assert_eq!(v["useRecommendedConfig"], json!(true), "{v}");
+    assert_eq!(v["inheritedConfig"]["properties"]["contextWindow"], json!(200000), "{v}");
+    assert_eq!(v["config"]["properties"]["contextWindow"], json!(200000), "{v}");
+    assert_eq!(v["config"]["optionSpecs"]["maxOutputTokens"]["max"], json!(8192), "{v}");
+    // Same model, switch off, one field set by hand: the override is the whole config and the field he
+    // never touched is not filled from the recommendation any more. That difference is the flag.
+    s.call("provider-settings", "setPersonalModelConfig", &[json!(pid), json!("GLM-5.3"), json!({"useRecommendedConfig": false, "contextWindow": 4096})]).unwrap();
+    let v = s.call("provider-settings", "resolveModelConfig", &[json!(pid), json!("GLM-5.3")]).unwrap();
+    assert_eq!(v["useRecommendedConfig"], json!(false), "{v}");
+    assert!(v["inheritedConfig"].is_object(), "the baseline stays the recommendation; the switch decides whether it is applied: {v}");
+    assert_eq!(v["config"]["properties"]["contextWindow"], json!(4096), "the override wins: {v}");
+    assert!(v["config"]["optionSpecs"].get("maxOutputTokens").is_none(), "with the switch off nothing is filled from the recommendation: {v}");
+    // The settings view carries both fields on every model row, because the editor cannot show what it
+    // is not given: the baseline (object or null) and the flag. A model added by hand reports false.
+    s.call("provider-settings", "addPersonalModel", &[json!(pid), json!("m-1"), json!({"enabled": true})]).unwrap();
+    let view = s.call("provider-settings", "getView", &[]).unwrap();
+    let row = view["providers"][0]["models"].as_array().unwrap().iter().find(|m| m["modelId"] == json!("m-1")).cloned().unwrap_or_else(|| panic!("no m-1 row in {view}"));
+    assert_eq!(row["useRecommendedConfig"], json!(false), "{view}");
+    assert!(row["inheritedConfig"].is_object(), "{view}");
+}

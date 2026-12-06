@@ -82,6 +82,15 @@ pub fn discovery_config(discovery: &Value, rule_levels: &[String]) -> Value {
     Value::Object(cfg)
 }
 
+/// The builtin recommended config for one provider identity, with no personal layer: what
+/// `provider-settings.resolveModelConfig` returns as `inheritedConfig`, and what the settings model
+/// editor diffs a draft against. The rules live in this crate, which reev-services depends on, so the
+/// settings service reaches them through a device hook rather than a direct call.
+pub fn model_inherited_config(dir: &ProviderDirectory, provider_id: &str, model_id: &str, api: &str, base_url: &str, template_id: Option<&str>) -> Option<Value> {
+    let api = crate::types::ApiType::parse(api)?;
+    dir.rules().resolve_inherited(model_id, api, base_url, Some(provider_id), template_id).ok().map(|r| r.config)
+}
+
 pub fn is_account_rule(rule: &Value) -> bool {
     rule["providerId"].as_str().is_some_and(|i| i.starts_with("account:"))
         || matches!(rule["config"]["access"]["type"].as_str(), Some("zhipu-account") | Some("chatgpt-account"))

@@ -536,6 +536,10 @@ class ToolCardSpec {
   final bool canToggle; // Read/Search cards have no body in the original
   final bool hideSecondaryWhenOpen;
   final bool secondaryMono;
+
+  /// The primary is an identifier (a run id), not prose: draw it in the mono
+  /// face the way the reference's `<code>` and `font-mono` do.
+  final bool primaryMono;
   final bool
   showFailureStatus; // 'Failed' word with error tooltip, only when failed
   final bool isRunning;
@@ -581,6 +585,7 @@ class ToolCardSpec {
     this.canToggle = true,
     this.hideSecondaryWhenOpen = false,
     this.secondaryMono = false,
+    this.primaryMono = false,
     this.showFailureStatus = false,
     this.isRunning = false,
     this.expandedPrimaryText,

@@ -241,16 +241,25 @@ pub struct ProviderConfigService {
     /// Connectivity probe for those account providers: they have no personal row and no stored key, so the
     /// device hook (which owns the token) answers, in the `testModelConnectivity` result shape.
     account_test: Mutex<Option<AccountTest>>,
+    /// Recommended-config engine for the model editor's smart configuration. None until the device
+    /// installs it, and then `inheritedConfig` answers null rather than a guessed value.
+    model_inherited: Mutex<Option<ModelInherited>>,
 }
 pub type AccountDiscover = Arc<dyn Fn(&str) -> Option<Value> + Send + Sync>;
 /// Per-account settings state: `[{providerId, access{type,accountType}, account{signedIn,email,planUsageGranted,usage?}}]`.
 pub type AccountState = Arc<dyn Fn() -> Vec<Value> + Send + Sync>;
 /// `(providerId, modelId) -> Some({success, error?})` when the hook owns the provider id.
 pub type AccountTest = Arc<dyn Fn(&str, &str) -> Option<Value> + Send + Sync>;
+/// Device wiring: the builtin recommended config for one provider identity, with no personal layer
+/// (`(providerId, modelId, apiType, baseUrl, templateId) -> Some(nested config)`). Smart configuration
+/// diffs a draft against this, so it must never contain the user's own overrides. The engine lives in
+/// reev-agent-models, which depends on this crate, so the answer arrives as a hook, the same shape as
+/// `AccountTest` above.
+pub type ModelInherited = Arc<dyn Fn(&str, &str, &str, &str, Option<&str>) -> Option<Value> + Send + Sync>;
 
 impl ProviderConfigService {
     pub fn new(file: PathBuf) -> Self {
-        Self { file, queue: Mutex::new(()), account_models: Mutex::new(None), account_discover: Mutex::new(None), account_state: Mutex::new(None), account_test: Mutex::new(None) }
+        Self { file, queue: Mutex::new(()), account_models: Mutex::new(None), account_discover: Mutex::new(None), account_state: Mutex::new(None), account_test: Mutex::new(None), model_inherited: Mutex::new(None) }
     }
 
     /// Device wiring: entitled account providers to merge into the model-selection view.
@@ -267,6 +276,15 @@ impl ProviderConfigService {
     /// Device wiring: connectivity probe for sign-in account providers (`account:*`).
     pub fn set_account_test(&self, f: AccountTest) {
         *self.account_test.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+    /// Device wiring: the recommended-config engine (smart configuration's baseline). Without it
+    /// `resolveModelConfig` answers `inheritedConfig: null` instead of inventing values.
+    pub fn set_model_inherited(&self, f: ModelInherited) {
+        *self.model_inherited.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+    fn inherited_for(&self, provider_id: &str, model_id: &str, api_type: &str, base_url: &str, template_id: Option<&str>) -> Option<Value> {
+        let f = self.model_inherited.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        f.and_then(|f| f(provider_id, model_id, api_type, base_url, template_id))
     }
     fn read_doc(&self) -> ServiceResult<Doc> {
         let raw = match std::fs::read_to_string(&self.file) {
@@ -316,15 +334,95 @@ impl ProviderConfigService {
     fn view_with_accounts(&self, d: &Doc) -> Value {
         let mut v = view(d);
         let accounts = self.account_view_entries(d);
-        if accounts.is_empty() {
-            return v;
+        if !accounts.is_empty() {
+            let mut all = accounts;
+            if let Some(list) = v["providers"].as_array() {
+                all.extend(list.iter().cloned());
+            }
+            v["providers"] = Value::Array(all);
         }
-        let mut all = accounts;
-        if let Some(list) = v["providers"].as_array() {
-            all.extend(list.iter().cloned());
-        }
-        v["providers"] = Value::Array(all);
+        self.decorate_model_rows(&mut v, d);
         v
+    }
+
+    /// getView model rows carry the two fields the model editor needs for smart configuration:
+    /// `inheritedConfig` (the builtin recommendation for this provider identity, with no personal
+    /// layer, so a draft is never diffed against itself) and `useRecommendedConfig` (the switch as
+    /// stored; absent means follows, and a hand-added model has no recommendation to follow).
+    /// They are filled here rather than in `view()` because the engine that knows the
+    /// recommendations lives in reev-agent-models, behind the device hook.
+    fn decorate_model_rows(&self, v: &mut Value, d: &Doc) {
+        let Some(providers) = v["providers"].as_array_mut() else { return };
+        for p in providers.iter_mut() {
+            let pid = p["providerId"].as_str().unwrap_or("").to_string();
+            let api = p["config"]["api"]["type"].as_str().unwrap_or("").to_string();
+            let base = p["config"]["api"]["baseUrl"].as_str().unwrap_or("").to_string();
+            let template = p["templateId"].as_str().map(String::from);
+            let Some(models) = p["models"].as_array_mut() else { continue };
+            for m in models.iter_mut() {
+                let mid = m["modelId"].as_str().unwrap_or("").to_string();
+                let rule = d
+                    .manual_model_rules
+                    .iter()
+                    .chain(d.provider_model_rules.iter())
+                    .find(|r| r["providerId"].as_str() == Some(pid.as_str()) && r["modelId"].as_str() == Some(mid.as_str()));
+                let manual = d.manual_model_rules.iter().any(|r| r["providerId"].as_str() == Some(pid.as_str()) && r["modelId"].as_str() == Some(mid.as_str()));
+                let use_recommended = !manual && stored_use_recommended(rule).unwrap_or(true);
+                m["useRecommendedConfig"] = json!(use_recommended);
+                // Always present, object or null: a consumer must be able to tell "this model has no
+                // recommendation" from "this host did not answer", and an absent key cannot say which.
+                // Whether the model follows the baseline is the flag above, not the presence of this.
+                m["inheritedConfig"] = self.inherited_for(&pid, &mid, &api, &base, template.as_deref()).unwrap_or(Value::Null);
+            }
+        }
+    }
+
+    /// `provider-settings.resolveModelConfig(providerId, modelId)`: the model editor's baseline and
+    /// the switch. `inheritedConfig` is the builtin recommendation for this provider identity with no
+    /// personal layer (the thing a draft is diffed against); `config` is what the model resolves to
+    /// once the stored rule is applied; `useRecommendedConfig` says whether that rule follows the
+    /// recommendation at all. With the switch off the stored config is the whole answer and the
+    /// baseline is still reported, because it is what the editor shows the model is not following.
+    /// That merge is the only place the flag has an effect, and the reason it is not decoration:
+    /// until now it was accepted, validated, merged into the rule and then read by nothing.
+    pub fn resolve_model_config(&self, provider_id: &str, model_id: &str) -> ServiceResult<Value> {
+        let _g = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+        let d = self.read_doc()?;
+        let mut rows = d.providers.clone();
+        rows.extend(self.account_view_entries(&d));
+        let p = rows
+            .iter()
+            .find(|p| p["providerId"].as_str() == Some(provider_id))
+            .cloned()
+            .ok_or_else(|| ServiceError::NotFound(format!("provider {provider_id} not found")))?;
+        let api = p["config"]["api"]["type"].as_str().unwrap_or("");
+        let base = p["config"]["api"]["baseUrl"].as_str().unwrap_or("");
+        let template = p["templateId"].as_str();
+        let rule = d
+            .manual_model_rules
+            .iter()
+            .chain(d.provider_model_rules.iter())
+            .find(|r| r["providerId"].as_str() == Some(provider_id) && r["modelId"].as_str() == Some(model_id));
+        let manual = d.manual_model_rules.iter().any(|r| r["providerId"].as_str() == Some(provider_id) && r["modelId"].as_str() == Some(model_id));
+        let use_recommended = !manual && stored_use_recommended(rule).unwrap_or(true);
+        // The baseline is a fact about the identity, so it is always resolved.
+        // The switch decides only whether it is applied - the same conflation
+        // that was removed from the catalog rows: hiding the baseline when the
+        // model does not follow it made this reply say null for a model whose
+        // recommendation the host had in hand.
+        let inherited = self.inherited_for(provider_id, model_id, api, base, template);
+        let own = nested_model_config(rule.map(|r| &r["config"]));
+        let config = match (&inherited, use_recommended) {
+            (Some(inh), true) => merge_model_config(inh, &own),
+            _ => own,
+        };
+        Ok(json!({
+            "providerId": provider_id,
+            "modelId": model_id,
+            "useRecommendedConfig": use_recommended,
+            "inheritedConfig": inherited.unwrap_or(Value::Null),
+            "config": config,
+        }))
     }
 
     /// One settings row per entitled sign-in account provider. Models come from the account catalog the
@@ -954,6 +1052,34 @@ fn merge_account_discovery(mut cfg: Value, discovery: &Value) -> Value {
     }
     o.insert("discovery".into(), Value::Object(d.clone()));
     cfg
+}
+
+/// The smart-configuration switch as the user stored it. Absent means "follows the recommendation"
+/// (reference: `useRecommendedConfig !== false`), which is also what every config written before the
+/// switch existed carries: the key had no writer in the app, so honouring it cannot re-resolve an
+/// existing model.
+fn stored_use_recommended(rule: Option<&Value>) -> Option<bool> {
+    rule.and_then(|r| r["config"]["useRecommendedConfig"].as_bool())
+}
+
+/// The recommended config under the user's own: objects merge key by key, anything else is replaced
+/// by the personal value. Smart configuration is per field - a field the user set wins, a field he
+/// never touched keeps following the recommendation.
+fn merge_model_config(base: &Value, over: &Value) -> Value {
+    match (base.as_object(), over.as_object()) {
+        (Some(b), Some(o)) => {
+            let mut out = b.clone();
+            for (k, v) in o {
+                let merged = match out.get(k) {
+                    Some(bv) => merge_model_config(bv, v),
+                    None => v.clone(),
+                };
+                out.insert(k.clone(), merged);
+            }
+            Value::Object(out)
+        }
+        _ => over.clone(),
+    }
 }
 
 fn nested_model_config(cfg: Option<&Value>) -> Value {

@@ -374,7 +374,7 @@ impl Tool for WebFetch {
         "WebFetch"
     }
     fn description(&self) -> String {
-        "Fetches a URL and returns the page as readable text (HTML is converted to markdown-like text). The cap is 100,000 characters; past it the reply says how many characters were dropped and how to continue. Link text is kept; if the page has 40 or fewer distinct destinations the first 20 are listed at the end, otherwise the count is stated and no list is given. `prompt` is optional and is NOT answered here - this tool returns the page, and the prompt is passed through as a note for you to apply yourself. Private and loopback addresses are blocked. A redirect to a different host is returned to you rather than followed: call again with the redirect URL. The fetch is bounded at 60 seconds. Failures say what to do next.".into()
+        "Fetches a URL and returns the page as readable text (HTML is converted to markdown-like text). This tool's cap is 100,000 characters; past it the reply says how many characters were dropped and how to continue, and a very large result may be trimmed again before it reaches you. Link text is kept; if the page has 40 or fewer distinct destinations the first 20 are listed at the end, otherwise the count is stated and no list is given. `prompt` is optional and is NOT answered here - this tool returns the page, and the prompt is passed through as a note for you to apply yourself. Private and loopback addresses are blocked. A redirect to a different host is returned to you rather than followed: call again with the redirect URL. The fetch is bounded at 60 seconds. Failures say what to do next.".into()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{
@@ -454,7 +454,7 @@ impl Tool for WebFetch {
         if truncated {
             text = text.chars().take(MAX_FETCH_CHARS).collect::<String>()
                 + &format!(
-                    "\n[content truncated: the first {MAX_FETCH_CHARS} of {total_chars} characters are above; the remaining {} characters were not returned. Fetch a narrower URL (a section or an anchor) or ask for a specific part to get the rest.]",
+                    "\n[content truncated: the first {MAX_FETCH_CHARS} of {total_chars} characters are what this tool returns, and a very large result may be trimmed again before it reaches you; the remaining {} characters were not returned. Fetch a narrower URL (a section or an anchor) or ask for a specific part to get the rest.]",
                     total_chars - MAX_FETCH_CHARS
                 );
         }
@@ -1034,5 +1034,25 @@ mod tests {
         let c = crate::contract::all().iter().find(|c| c.name == "WebFetch").expect("WebFetch is in the catalog");
         let declared = c.meta["maxOutputBytes"].as_u64().expect("a byte ceiling");
         assert!(declared >= o.text.len() as u64, "the declared ceiling {declared} must cover the {} bytes returned", o.text.len());
+    }
+
+    /// The description and the truncation line both left the model to believe this tool's cap is
+    /// what it receives. It is not: the executor trims every result again (8,000 tokens, about
+    /// 26,400 characters), so "the first 100,000 ... are above" is false in the model's hands. Both
+    /// now say whose cap it is and that a large result may be trimmed again.
+    #[test]
+    fn the_cap_is_this_tools_and_the_executor_may_return_less() {
+        let big: &'static str = Box::leak("a".repeat(MAX_FETCH_CHARS + 5_000).into_boxed_str());
+        let tool = WebFetch { http: Arc::new(Fake(big, "text/plain", "")), allow_private: false };
+        let o = crate::Tool::call(&tool, &ctx_for_tests(std::path::Path::new("/tmp")), json!({"url": "https://example.com/big"})).expect("the fetch succeeds");
+        let tail = &o.text[o.text.len().saturating_sub(400)..];
+        assert!(tail.contains("what this tool returns"), "the truncation line scopes the cap to the tool: {tail}");
+        assert!(tail.contains("trimmed again"), "it says the executor may return less: {tail}");
+        assert!(tail.contains("were not returned"), "it still states what was dropped: {tail}");
+        let c = crate::contract::all().iter().find(|c| c.name == "WebFetch").expect("WebFetch is in the catalog");
+        let d = c.meta["description"].as_str().expect("a description");
+        assert!(d.contains("This tool's cap"), "the description scopes the cap to the tool: {d}");
+        assert!(d.contains("trimmed again"), "the description says the executor may return less: {d}");
+        assert_eq!(d, WebFetch { http: Arc::new(Fake("", "text/plain", "")), allow_private: false }.description(), "the contract and the handler state one description");
     }
 }

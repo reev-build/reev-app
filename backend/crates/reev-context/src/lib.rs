@@ -189,19 +189,47 @@ pub fn trim_tool_output(text: &str, max_tokens: usize, head_frac: f64) -> String
         used += n;
     }
     tail.reverse();
-    let omitted = lines.len() - head.len() - tail.len();
-    let mark = format!(
-        "[... {omitted} lines omitted ({} chars total). Use grep/offset+limit or a narrower query to see more ...]",
-        text.chars().count()
-    );
-    let mut out = head.join("\n");
+    // The loops above take whole lines, so a line longer than its budget is never taken at all.
+    // That broke two ordinary shapes: one line with no newline (minified JSON, one unbroken Arabic
+    // paragraph) came back as the marker alone - measured through the tool registry at 101
+    // characters and no data - and a huge first line followed by a short one came back starting
+    // cleanly at line two, looking complete and missing its head. Fill whichever side came up empty
+    // from the edge of the line it broke on, at that side's own budget. Both sides empty is just
+    // the case where both fills run.
+    let mut head_s = head.join("\n");
+    let mut tail_s = tail.join("\n");
+    let mut char_fill = false;
+    if head_s.is_empty() || tail_s.is_empty() {
+        let chars: Vec<char> = text.chars().collect();
+        let total = chars.len();
+        if head_s.is_empty() {
+            let first_line_end = chars.iter().position(|c| *c == '\n').unwrap_or(total);
+            head_s = chars[..hb.min(first_line_end)].iter().collect();
+            char_fill = true;
+        }
+        if tail_s.is_empty() {
+            let last_line_start = chars.iter().rposition(|c| *c == '\n').map(|i| i + 1).unwrap_or(0);
+            let take = tb.min(total - last_line_start);
+            tail_s = chars[total - take..].iter().collect();
+            char_fill = true;
+        }
+    }
+    let total_chars = text.chars().count();
+    let mark = if char_fill {
+        let dropped = total_chars - head_s.chars().count() - tail_s.chars().count();
+        format!("[... {dropped} characters omitted ({total_chars} chars total). Use grep/offset+limit or a narrower query to see more ...]")
+    } else {
+        let omitted = lines.len() - head.len() - tail.len();
+        format!("[... {omitted} lines omitted ({total_chars} chars total). Use grep/offset+limit or a narrower query to see more ...]")
+    };
+    let mut out = head_s;
     if !out.is_empty() {
         out.push('\n');
     }
     out.push_str(&mark);
-    if !tail.is_empty() {
+    if !tail_s.is_empty() {
         out.push('\n');
-        out.push_str(&tail.join("\n"));
+        out.push_str(&tail_s);
     }
     out
 }
@@ -596,6 +624,46 @@ mod tests {
     }
     #[test]
     fn trim_noop_when_small() { assert_eq!(trim_tool_output("hi", 500, 0.6), "hi"); }
+    /// A body with no newline at all - minified JSON, one unbroken Arabic paragraph - has no line
+    /// the budget can take, so the line split returned no head and no tail and the caller got the
+    /// marker alone. Measured before this fix: a 100,000-character body came back as 101 characters
+    /// of marker, which is a fetch that produced nothing. Both ends must survive, and the marker
+    /// must say how much was dropped.
+    #[test]
+    fn a_single_line_body_is_split_by_characters_not_annihilated() {
+        let t: String = "\u{0645}".repeat(100_000);
+        let o = trim_tool_output(&t, 8000, 0.6);
+        let budget = (8000f64 * 3.3) as usize;
+        let hb = (budget as f64 * 0.6) as usize;
+        let dropped = 100_000 - hb - (budget - hb);
+        assert!(o.starts_with('\u{0645}'), "the head survives: {:?}", o.chars().take(20).collect::<String>());
+        assert!(o.ends_with('\u{0645}'), "the tail survives: {:?}", o.chars().rev().take(20).collect::<String>());
+        assert!(o.contains(&format!("{dropped} characters omitted")), "the marker states what was dropped: {o}");
+        assert!(o.chars().count() > 20_000, "the body is not annihilated: {} characters", o.chars().count());
+        assert!(!o.contains('\u{FFFD}'), "no character was split at a boundary");
+    }
+    /// A huge first line followed by a short last line is an ordinary page, and it used to come
+    /// back starting cleanly at line two: head gone, tail intact, nothing in the result to say so.
+    /// The head must come from the first line's own characters.
+    #[test]
+    fn a_huge_first_line_does_not_swallow_the_head() {
+        let t: String = format!("{}\nshort last line", "\u{0645}".repeat(100_000));
+        let o = trim_tool_output(&t, 8000, 0.6);
+        assert!(o.starts_with('\u{0645}'), "the head comes from the first line: {:?}", o.chars().take(20).collect::<String>());
+        assert!(o.contains("short last line"), "the tail is intact: {:?}", &o[o.len().saturating_sub(60)..]);
+        assert!(o.contains("characters omitted"), "the marker says how much was dropped: {o}");
+        assert!(!o.contains('\u{FFFD}'), "no character was split at a boundary");
+    }
+    /// The mirror: a short first line and a huge last line must not lose the tail.
+    #[test]
+    fn a_huge_last_line_does_not_swallow_the_tail() {
+        let t: String = format!("short first line\n{}", "\u{0645}".repeat(100_000));
+        let o = trim_tool_output(&t, 8000, 0.6);
+        assert!(o.starts_with("short first line"), "the head is intact: {:?}", o.chars().take(20).collect::<String>());
+        assert!(o.ends_with('\u{0645}'), "the tail comes from the last line: {:?}", o.chars().rev().take(20).collect::<String>());
+        assert!(o.contains("characters omitted"), "the marker says how much was dropped: {o}");
+        assert!(!o.contains('\u{FFFD}'), "no character was split at a boundary");
+    }
     #[test]
     fn collapse_and_ansi() {
         assert_eq!(clean_terminal("a\na\na\nb"), "a  [x3]\nb");

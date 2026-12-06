@@ -185,18 +185,26 @@ struct Inner {
 pub struct ZCodeSessionService {
     st: Mutex<Inner>,
     backend: Option<Arc<dyn SessionBackend>>,
-    /// Model catalog handed in once at construction by the host that owns the
-    /// provider directory. Written once and never mutated, so it sits outside
-    /// the lock. `None` keeps the previous behaviour: no available models and
-    /// therefore no reasoning levels in the snapshot.
-    catalog: Option<Value>,
+    /// Model catalog source handed in at construction by the host that owns the
+    /// provider directory, read once per snapshot. A source rather than a value
+    /// because the directory's ruleset is refreshed at runtime: a value captured
+    /// at construction keeps answering with the models that existed at startup.
+    /// `None` keeps the previous behaviour: no available models and therefore no
+    /// reasoning levels in the snapshot.
+    catalog: Option<reev_services::rpc::ModelCatalogSource>,
 }
 impl ZCodeSessionService {
-    /// Supply the model catalog once, at construction. Entries are the hub
+    /// Supply a fixed model catalog once, at construction. Entries are the hub
     /// directory's own shape (`ProviderDirectory::catalog`), so a reasoning
-    /// level has one spelling on the wire rather than two.
-    pub fn with_model_catalog(mut self, catalog: Value) -> Self {
-        self.catalog = Some(catalog);
+    /// level has one spelling on the wire rather than two. A host whose catalog
+    /// can change passes `with_model_catalog_source` instead.
+    pub fn with_model_catalog(self, catalog: Value) -> Self {
+        self.with_model_catalog_source(Arc::new(move || catalog.clone()))
+    }
+
+    /// Supply the catalog source, read every time a snapshot is built.
+    pub fn with_model_catalog_source(mut self, source: reev_services::rpc::ModelCatalogSource) -> Self {
+        self.catalog = Some(source);
         self
     }
 }
@@ -463,9 +471,11 @@ impl ZCodeSessionService {
         // {ref, label, providerLabel, contextWindow, supportsImage, reasoning:{levels,defaultLevel}}.
         // With no catalog the snapshot carries no available models at all, which is what
         // every host that has none did before.
+        // Read per snapshot, not once at construction: the directory's ruleset can be
+        // refreshed while the app runs, and the composer has to see it without a restart.
         model.insert(
             "available".into(),
-            self.catalog.clone().unwrap_or_else(|| json!([])),
+            self.catalog.as_ref().map(|read| read()).unwrap_or_else(|| json!([])),
         );
         if let Some(m) = s.info.get("model") {
             model.insert("current".into(), m.clone());
@@ -1216,6 +1226,42 @@ mod tests {
             .expect("snapshot carries the model catalog");
         assert_eq!(levels.len(), 3);
         assert_eq!(levels[2]["value"], json!("high"));
+    }
+
+    #[test]
+    fn a_catalog_source_is_read_per_snapshot_so_an_installed_ruleset_reaches_the_composer() {
+        // The directory's ruleset is refreshed at runtime (the hourly rules feed), so the
+        // snapshot has to read the catalog when it is built. A value captured at construction
+        // keeps answering with the models and levels that existed at startup, and the composer
+        // does not see an installed ruleset until the app restarts.
+        fn entry(levels: &[(&str, &str)]) -> Value {
+            json!({
+                "ref": {"providerId": "p1", "modelId": "m1"},
+                "label": "M1",
+                "providerLabel": "P1",
+                "reasoning": {
+                    "levels": levels.iter().map(|(v, l)| json!({"value": v, "label": l})).collect::<Vec<_>>(),
+                    "defaultLevel": levels.last().map(|(v, _)| *v).unwrap_or("")
+                }
+            })
+        }
+        fn level_values(snap: &Value) -> Vec<String> {
+            snap["settings"]["model"]["available"][0]["reasoning"]["levels"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|l| l["value"].as_str().map(String::from)).collect())
+                .unwrap_or_default()
+        }
+        // What the rules feed writes to when it installs a new ruleset.
+        let live = Arc::new(Mutex::new(json!([entry(&[("low", "Low")])])));
+        let read = live.clone();
+        let mut r = ServiceRegistry::new();
+        r.register(Arc::new(ZCodeSessionService::default().with_model_catalog_source(Arc::new(
+            move || read.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+        ))));
+        assert_eq!(level_values(&call(&r, "createSession", ws()).unwrap()), vec!["low"]);
+        // Installed mid-session, with no restart: the same model now offers a second level.
+        *live.lock().unwrap_or_else(|e| e.into_inner()) = json!([entry(&[("low", "Low"), ("high", "High")])]);
+        assert_eq!(level_values(&call(&r, "createSession", ws()).unwrap()), vec!["low", "high"]);
     }
 
     #[test]

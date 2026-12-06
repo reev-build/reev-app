@@ -123,18 +123,23 @@ struct Inner {
 #[derive(Default)]
 pub struct ZCodeSessionService {
     st: Mutex<Inner>,
-    /// Model catalog handed in once at construction by the host that owns the
-    /// provider directory. Written once and never mutated, so it sits outside
-    /// the lock. `None` keeps the previous behaviour: no available models and
-    /// therefore no reasoning levels in the snapshot.
-    catalog: Option<Value>,
+    /// Model catalog source, the same one `services::ZCodeSessionService` reads,
+    /// so the two implementations of this channel cannot disagree about what the
+    /// composer is offered or about when it is read. `None` keeps the previous
+    /// behaviour: no available models and therefore no reasoning levels.
+    catalog: Option<reev_services::rpc::ModelCatalogSource>,
 }
 impl ZCodeSessionService {
-    /// Supply the model catalog once, at construction. Entries are the hub
+    /// Supply a fixed model catalog once, at construction. Entries are the hub
     /// directory's own shape (`ProviderDirectory::catalog`), so a reasoning
     /// level has one spelling on the wire rather than two.
-    pub fn with_model_catalog(mut self, catalog: Value) -> Self {
-        self.catalog = Some(catalog);
+    pub fn with_model_catalog(self, catalog: Value) -> Self {
+        self.with_model_catalog_source(Arc::new(move || catalog.clone()))
+    }
+
+    /// Supply the catalog source, read every time a snapshot is built.
+    pub fn with_model_catalog_source(mut self, source: reev_services::rpc::ModelCatalogSource) -> Self {
+        self.catalog = Some(source);
         self
     }
 }
@@ -191,7 +196,7 @@ impl ZCodeSessionService {
         // every host that has none did before.
         model.insert(
             "available".into(),
-            self.catalog.clone().unwrap_or_else(|| json!([])),
+            self.catalog.as_ref().map(|read| read()).unwrap_or_else(|| json!([])),
         );
         if let Some(m) = s.info.get("model") {
             model.insert("current".into(), m.clone());

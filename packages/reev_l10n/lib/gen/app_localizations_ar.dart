@@ -7028,6 +7028,9 @@ class ReevL10nAr extends ReevL10n {
   String get workspaceSidebarSortByCreated => 'الإنشاء';
 
   @override
+  String get workspaceSidebarSortByManual => 'مخصص';
+
+  @override
   String get workspaceSidebarSortByUpdated => 'التحديث';
 
   @override

@@ -126,6 +126,8 @@ class ReevSidebar extends StatelessWidget {
     this.loading = false,
     this.indexError = false,
     this.onRetry,
+    this.onReorderTask,
+    this.reorderHandleLabel = '',
   });
   final List<SidebarTask> tasks;
   final List<SidebarProject> projects;
@@ -145,6 +147,15 @@ class ReevSidebar extends StatelessWidget {
 
   /// Long-press context menu on a task row (original mobile affordance).
   final void Function(String taskId)? onTaskAction;
+
+  /// Manual reordering: (group, the group's drawn unpinned ids, moved, target).
+  /// Null means rows do not drag - the list only carries a drag handle while a
+  /// manual order is the one on screen.
+  final void Function(String groupId, List<String> drawn, String moved,
+      String target)? onReorderTask;
+
+  /// Accessible name for a row's drag handle.
+  final String reorderHandleLabel;
   final String? accountLabel;
   final bool loading;
 
@@ -286,6 +297,8 @@ class ReevSidebar extends StatelessWidget {
                         onNewChat: onNewTaskInProject,
                         newChatLabel: r.sidebarNewTask,
                         moreLabel: r.commonMore,
+                        onReorder: onReorderTask,
+                        reorderHandleLabel: reorderHandleLabel,
                       )
                     : ListView.builder(
                         padding: const EdgeInsetsDirectional.fromSTEB(8, 8, 8, 8),

@@ -7026,6 +7026,9 @@ class ReevL10nEn extends ReevL10n {
   String get workspaceSidebarSortByCreated => 'Created';
 
   @override
+  String get workspaceSidebarSortByManual => 'Custom';
+
+  @override
   String get workspaceSidebarSortByUpdated => 'Updated';
 
   @override

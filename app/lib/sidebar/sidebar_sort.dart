@@ -39,17 +39,25 @@ void setSidebarSort(WidgetRef ref, SidebarSort v) {
 /// only lives in memory is decoration.
 const _manualOrderPref = 'reev.sidebar-manual-order';
 
+/// The stored order, as a provider so a drop repaints the list. Reading prefs
+/// straight would write the new order and leave the rows where they were,
+/// which is the same lie as a control that changes nothing.
+final manualOrderProvider =
+    StateProvider.family<List<String>, String>((ref, workspaceKey) {
+  final raw =
+      ref.read(prefsRepositoryProvider).getString('$_manualOrderPref.$workspaceKey') ??
+          '';
+  return raw.split(',').where((s) => s.isNotEmpty).toList();
+});
+
 List<String> manualOrderFor(WidgetRef ref, String workspaceKey) =>
-    (ref.read(prefsRepositoryProvider).getString('$_manualOrderPref.$workspaceKey') ??
-            '')
-        .split(',')
-        .where((s) => s.isNotEmpty)
-        .toList();
+    ref.read(manualOrderProvider(workspaceKey));
 
 void setManualOrder(WidgetRef ref, String workspaceKey, List<String> ids) {
   ref
       .read(prefsRepositoryProvider)
       .setString('$_manualOrderPref.$workspaceKey', ids.join(','));
+  ref.read(manualOrderProvider(workspaceKey).notifier).state = ids;
 }
 
 /// Manual ordering with the stored sequence applied.
@@ -81,6 +89,24 @@ List<String> nextManualOrder(
     for (final id in stored)
       if (!seen.contains(id)) id,
   ];
+}
+
+/// The drawn sequence after a row is dropped on another row.
+///
+/// The moved row takes the target's place: [a,b,c,d] with a dropped on c gives
+/// [b,a,c,d], and d dropped on a gives [d,a,b,c]. A drop on itself, or one
+/// whose id is not in the sequence, returns the sequence unchanged rather than
+/// guessing a position - a drop that cannot be placed must not reorder by
+/// accident.
+List<String> reorderVisible(
+    {required List<String> visible,
+    required String moved,
+    required String target}) {
+  final from = visible.indexOf(moved), to = visible.indexOf(target);
+  if (from < 0 || to < 0 || from == to) return visible;
+  final next = [...visible]..removeAt(from);
+  next.insert(from < to ? to - 1 : to, moved);
+  return next;
 }
 
 List<SidebarTask> applyManualOrder(List<SidebarTask> rows, List<String> order) {

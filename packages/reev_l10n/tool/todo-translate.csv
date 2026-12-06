@@ -2013,6 +2013,7 @@ workspaceSidebarNewConversation,workspaceSidebar,wave1,core,New task,مهمة ج
 workspaceSidebarReorderSection,workspaceSidebar,wave1,core,Move {section} section,نقل قسم {section},
 workspaceSidebarSortBy,workspaceSidebar,wave1,core,Sort by,ترتيب حسب,
 workspaceSidebarSortByCreated,workspaceSidebar,wave1,core,Created,الإنشاء,
+workspaceSidebarSortByManual,workspaceSidebar,wave1,core,Custom,مخصص,
 workspaceSidebarSortByUpdated,workspaceSidebar,wave1,core,Updated,التحديث,
 workspaceSidebarReconnect,workspaceSidebar,wave1,core,Reconnect,إعادة الاتصال,
 workspaceSidebarSourceTaskUnavailable,workspaceSidebar,wave1,core,This device is not ready. Reconnect it first.,هذا الجهاز غير جاهز. أعد الاتصال به أولًا.,

@@ -64,9 +64,14 @@ class ReevSidebarTaskRow extends StatelessWidget {
     this.onLongPress,
     this.semanticLabel,
     this.projectName,
+    this.dragHandle,
   });
   final String title;
   final String? time;
+
+  /// Trailing reorder affordance. Null on a row that cannot be dragged, which
+  /// is every row until the sidebar is showing a manual order.
+  final Widget? dragHandle;
 
   /// Project the task belongs to. Leave null inside a project section (the
   /// header already says it).
@@ -240,6 +245,10 @@ class ReevSidebarTaskRow extends StatelessWidget {
                             ),
                           ),
                         ),
+                      ],
+                      if (dragHandle != null) ...[
+                        const SizedBox(width: ReevSpacing.s1),
+                        dragHandle!,
                       ],
                     ],
                   ),
@@ -789,6 +798,8 @@ class ReevSidebarGroupedList extends StatefulWidget {
     this.collapsedProjectIds = const {},
     this.scrollable = false,
     this.padding = EdgeInsets.zero,
+    this.onReorder,
+    this.reorderHandleLabel = '',
   });
   final List<ReevSidebarProjectData> projects;
 
@@ -813,6 +824,16 @@ class ReevSidebarGroupedList extends StatefulWidget {
   final String moreLabel;
   final Set<String> collapsedProjectIds;
 
+  /// When set, every unpinned row carries a drag handle and can be dropped on
+  /// another row of its own group. The callback gets the group, that group's
+  /// drawn unpinned ids, the row that moved and the row it landed on; the
+  /// caller owns the order, this list only reports the drop.
+  final void Function(
+      String groupId, List<String> drawn, String moved, String target)? onReorder;
+
+  /// Accessible name for the drag handle.
+  final String reorderHandleLabel;
+
   @override
   State<ReevSidebarGroupedList> createState() => _ReevSidebarGroupedListState();
 }
@@ -820,21 +841,86 @@ class ReevSidebarGroupedList extends StatefulWidget {
 class _ReevSidebarGroupedListState extends State<ReevSidebarGroupedList> {
   late final Set<String> _collapsed = {...widget.collapsedProjectIds};
 
-  Widget _row(ReevSidebarTaskData t) => ReevSidebarTaskRow(
-    title: t.title,
-    time: t.time,
-    status: t.status,
-    pinned: t.pinned,
-    unread: t.unread,
-    projectName: t.projectName,
-    selected: t.id == widget.selectedTaskId,
-    onTap: widget.onSelectTask == null
-        ? null
-        : () => widget.onSelectTask!(t.id),
-    onLongPress: widget.onTaskLongPress == null
-        ? null
-        : () => widget.onTaskLongPress!(t.id),
-  );
+  Widget _plainRow(ReevSidebarTaskData t, {Widget? dragHandle}) =>
+      ReevSidebarTaskRow(
+        title: t.title,
+        time: t.time,
+        status: t.status,
+        pinned: t.pinned,
+        unread: t.unread,
+        projectName: t.projectName,
+        selected: t.id == widget.selectedTaskId,
+        dragHandle: dragHandle,
+        onTap: widget.onSelectTask == null
+            ? null
+            : () => widget.onSelectTask!(t.id),
+        onLongPress: widget.onTaskLongPress == null
+            ? null
+            : () => widget.onTaskLongPress!(t.id),
+      );
+
+  /// A row, and when reordering is on, the handle that starts a drag plus the
+  /// target that accepts one. Pinned rows neither drag nor accept: they are
+  /// their own section above the rest, so a drop across that line would look
+  /// like it moved and then snap back.
+  Widget _row(BuildContext context, ReevSidebarTaskData t,
+      {String? groupId, List<String> drawn = const []}) {
+    final reorder = widget.onReorder;
+    if (reorder == null || t.pinned) return _plainRow(t);
+    final group = groupId ?? '';
+    return DragTarget<({String id, String group})>(
+      onWillAcceptWithDetails: (d) => d.data.group == group && d.data.id != t.id,
+      onAcceptWithDetails: (d) => reorder(group, drawn, d.data.id, t.id),
+      builder: (context, candidate, rejected) =>
+          _plainRow(t, dragHandle: _handle(context, t, group)),
+    );
+  }
+
+  /// The drag handle. A press-and-move drag, not a long press: the row's long
+  /// press already opens its menu, and a second long-press owner on the same
+  /// row would make one of them unreachable.
+  Widget _handle(BuildContext context, ReevSidebarTaskData t, String group) {
+    final c = context.colors;
+    final ty = context.typography;
+    return Draggable<({String id, String group})>(
+      data: (id: t.id, group: group),
+      axis: Axis.vertical,
+      feedback: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 220),
+        child: Material(
+          color: c.menu,
+          elevation: 6,
+          borderRadius: BorderRadius.circular(10),
+          child: Padding(
+            padding:
+                const EdgeInsetsDirectional.symmetric(horizontal: 12, vertical: 8),
+            child: BidiText(
+              t.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: ty.sm.copyWith(color: c.foreground),
+            ),
+          ),
+        ),
+      ),
+      child: Semantics(
+        label: widget.reorderHandleLabel,
+        button: true,
+        child: Padding(
+          key: ValueKey('sb.drag.${t.id}'),
+          padding: const EdgeInsetsDirectional.symmetric(horizontal: 4, vertical: 8),
+          child: Icon(Icons.drag_handle, size: 16, color: c.foregroundSubtle),
+        ),
+      ),
+    );
+  }
+
+  /// The group's drawn order, pinned rows left out: they are a section of
+  /// their own and do not take part in the manual sequence.
+  List<String> _drawn(ReevSidebarProjectData p) => _drawnOf(p.tasks);
+
+  List<String> _drawnOf(List<ReevSidebarTaskData> tasks) =>
+      [for (final t in tasks) if (!t.pinned) t.id];
 
   Widget _guided(BuildContext context, Widget row) => Padding(
     padding: const EdgeInsetsDirectional.only(start: 14),
@@ -891,8 +977,10 @@ class _ReevSidebarGroupedListState extends State<ReevSidebarGroupedList> {
                 expanded: expanded,
                 sliver: SliverList.builder(
                   itemCount: p.tasks.length,
-                  itemBuilder: (context, i) =>
-                      _guided(context, _row(p.tasks[i])),
+                  itemBuilder: (context, i) => _guided(
+                      context,
+                      _row(context, p.tasks[i],
+                          groupId: p.id, drawn: _drawn(p))),
                 ),
               ),
             ],
@@ -905,7 +993,8 @@ class _ReevSidebarGroupedListState extends State<ReevSidebarGroupedList> {
       slivers.add(
         SliverList.builder(
           itemCount: widget.looseTasks.length,
-          itemBuilder: (context, i) => _row(widget.looseTasks[i]),
+          itemBuilder: (context, i) => _row(context, widget.looseTasks[i],
+              groupId: '', drawn: _drawnOf(widget.looseTasks)),
         ),
       );
     }
@@ -945,12 +1034,16 @@ class _ReevSidebarGroupedListState extends State<ReevSidebarGroupedList> {
                   if (!_collapsed.remove(p.id)) _collapsed.add(p.id);
                 }),
               ),
-              children: [for (final t in p.tasks) _row(t)],
+              children: [
+                for (final t in p.tasks)
+                  _row(context, t, groupId: p.id, drawn: _drawn(p))
+              ],
             ),
         ],
         if (widget.looseTasks.isNotEmpty) ...[
           ReevSidebarHeading(widget.chatsLabel),
-          for (final t in widget.looseTasks) _row(t),
+          for (final t in widget.looseTasks)
+            _row(context, t, groupId: '', drawn: _drawnOf(widget.looseTasks)),
         ],
       ],
     );

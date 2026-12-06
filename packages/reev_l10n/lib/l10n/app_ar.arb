@@ -966,6 +966,7 @@
   "workspaceSidebarReorderSection": "نقل قسم ⁨{section}⁩",
   "workspaceSidebarSortBy": "ترتيب حسب",
   "workspaceSidebarSortByCreated": "الإنشاء",
+  "workspaceSidebarSortByManual": "مخصص",
   "workspaceSidebarSortByUpdated": "التحديث",
   "workspaceSidebarReconnect": "إعادة الاتصال",
   "workspaceSidebarSourceTaskUnavailable": "هذا الجهاز غير جاهز. أعد الاتصال به أولًا.",

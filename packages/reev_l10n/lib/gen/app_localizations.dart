@@ -12264,6 +12264,12 @@ abstract class ReevL10n {
   /// **'Created'**
   String get workspaceSidebarSortByCreated;
 
+  /// Source key: workspaceSidebar.sortByManual
+  ///
+  /// In en, this message translates to:
+  /// **'Custom'**
+  String get workspaceSidebarSortByManual;
+
   /// Source key: workspaceSidebar.sortByUpdated
   ///
   /// In en, this message translates to:

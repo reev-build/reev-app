@@ -7106,6 +7106,7 @@
 "workspaceSidebarShowFileTree",
 "workspaceSidebarSortBy",
 "workspaceSidebarSortByCreated",
+"workspaceSidebarSortByManual",
 "workspaceSidebarSortByUpdated",
 "workspaceSidebarSourceTaskUnavailable",
 "workspaceSidebarTaskViewOptions",

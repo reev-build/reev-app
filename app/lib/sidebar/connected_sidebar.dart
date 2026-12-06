@@ -58,6 +58,7 @@ class ConnectedSidebar extends ConsumerWidget {
               sidebarTasksFromSummaries(idx.ordered, ov, context,
                   nowMs: nowMs,
                   sort: sort,
+                  manualOrder: ref.watch(manualOrderProvider(w.workspaceKey)),
                   remoteUnavailable:
                       remoteUnavailableOf(w.workspaceIdentity, w.connectionState)),
               sel0),
@@ -111,6 +112,8 @@ class ConnectedSidebar extends ConsumerWidget {
             sidebarTasksFromSummaries(idx.ordered, ov, context,
                 nowMs: nowMs,
                 sort: sort,
+                manualOrder:
+                    ref.watch(manualOrderProvider(workspaceKeyOf(flat))),
                 remoteUnavailable: remoteUnavailableOf(
                     entry?.workspaceIdentity ?? flat.identity, entry?.connectionState)),
             sel0);
@@ -180,8 +183,33 @@ class ConnectedSidebar extends ConsumerWidget {
       onViewMenu: () => showSidebarViewSheet(
             context: context,
             current: view,
+            sort: sort,
             onPick: (v) => setSidebarView(ref, v),
+            onSort: (v) => setSidebarSort(ref, v),
           ),
+      // Reordering is the manual order, so it exists only while the manual
+      // order is the one on screen: dragging under "Created" would rewrite a
+      // sequence the list is not showing. The drop takes the drawn order of
+      // that group, moves the row, and writes the result through
+      // nextManualOrder, which is the only thing that writes the sequence.
+      onReorderTask: sort == SidebarSort.manual
+          ? (String group, List<String> drawn, String moved, String target) {
+              final path = taskWorkspacePath[moved];
+              final w =
+                  workspaces.where((x) => x.workspacePath == path).firstOrNull;
+              if (w == null) return;
+              final next =
+                  reorderVisible(visible: drawn, moved: moved, target: target);
+              if (identical(next, drawn)) return;
+              setManualOrder(
+                  ref,
+                  w.workspaceKey,
+                  nextManualOrder(
+                      visible: next,
+                      stored: manualOrderFor(ref, w.workspaceKey)));
+            }
+          : null,
+      reorderHandleLabel: context.r.taskGroupReorder,
       onSearch: () => showTaskSearchSheet(
             context: context,
             projects: groups,
@@ -348,6 +376,7 @@ List<SidebarTask> sidebarTasksFromSummaries(
   int? nowMs,
   bool remoteUnavailable = false,
   SidebarSort sort = SidebarSort.manual,
+  List<String> manualOrder = const [],
 }) =>
     sortSidebarTasks(
         [
@@ -355,7 +384,16 @@ List<SidebarTask> sidebarTasksFromSummaries(
             taskOf(withFlagOverrides(overrides, s), context,
                 nowMs: nowMs, remoteUnavailable: remoteUnavailable),
         ],
-        sort);
+        sort,
+        manualOrder: manualOrder);
+
+/// The prefs key a workspace's stored order lives under: the hub's own
+/// workspaceId rule (identity when it has one, else the path), so the grouped
+/// view and the flat view write the same sequence.
+String workspaceKeyOf(WorkspaceKey k) {
+  final i = k.identity.trim();
+  return i.isEmpty ? k.path : i;
+}
 
 /// The hub reports a connection state per workspace; anything other than
 /// "online" (today it only ever sends "online") means a remote workspace whose

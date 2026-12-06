@@ -1,5 +1,9 @@
 {
  "simple": {
+  "workspaceSidebar.sortByManual": {
+   "en": "Custom",
+   "ar": "مخصص"
+  },
   "chat.quota.close": {
    "en": "Close",
    "ar": "إغلاق"

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_app/l10n/app_localization.dart';
 import 'package:reev_app/sidebar/sidebar.dart';
+import 'package:reev_app/sidebar/sidebar_sort.dart';
 import 'package:reev_app/sidebar/sidebar_view.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
@@ -80,7 +81,9 @@ void main() {
         onPressed: () => showSidebarViewSheet(
           context: ctx,
           current: SidebarView.projects,
+          sort: SidebarSort.manual,
           onPick: (v) => picked = v,
+          onSort: (_) {},
         ),
         child: const Text('open'),
       );
@@ -93,12 +96,14 @@ void main() {
     expect(find.byKey(const ValueKey('sb.view.recent')), findsOneWidget);
     expect(find.text('By project'), findsOneWidget);
     expect(find.text('Recently updated'), findsOneWidget);
-    // The check mark sits on the current view only.
-    expect(find.byIcon(Icons.check), findsOneWidget);
+    // The check mark sits on the current view only. The sheet now carries two
+    // groups, so the frame holds one check per group: this row's, and the sort
+    // group's on its current mode.
     final checkInRow = find.descendant(
         of: find.byKey(const ValueKey('sb.view.projects')),
         matching: find.byIcon(Icons.check));
     expect(checkInRow, findsOneWidget);
+    expect(find.byIcon(Icons.check), findsNWidgets(2));
 
     await t.tap(find.byKey(const ValueKey('sb.view.recent')));
     await t.pumpAndSettle();

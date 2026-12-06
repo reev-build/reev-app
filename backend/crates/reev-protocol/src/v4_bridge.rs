@@ -1613,3 +1613,155 @@ mod source_tests {
     }
 
 }
+#[cfg(test)]
+mod state_key_producers {
+    use std::collections::BTreeSet;
+    use std::path::{Path, PathBuf};
+
+    use crate::frame::STATE_PATCH_KEYS;
+
+    /// Declared, and the app reads it, and nothing in this tree writes it: a surface the client
+    /// draws from a key that never leaves its seed. Each line names what breaks.
+    const UNPRODUCED: &[(&str, &str)] = &[
+        ("goal", "SessionMeta.goal is written and read through the goal tools, but no state patch carries it; the app reads snapshot.state.goal (state_session_controller.dart:1173, :1208, :1216)"),
+        ("pendingCommands", "seeded []; no writer. The app decides whether a sent message is still pending from this list (session_screen.dart:500), so that reconciliation always sees an empty one"),
+        ("workflowRuns", "reev-hub/src/rows_bridge.rs answers unsupported(\"workflowRuns\"), and the app draws a Workflows section from it (session_screen.dart:1310, :1344)"),
+        ("workspaceHookAdmission", "seeded null; no writer. The app needs pendingCount/bundleDigest/workspaceIdentity before it draws the workspace-hooks banner (state_session_controller.dart:753), so the banner cannot appear"),
+        ("plan", "no writer: `todos.updated` never becomes a state patch, so plan.items stays the empty array the seed writes, and the plan section of the session pane reads snapshot.state.plan.items (app/lib/screens/state_session_controller.dart:1470-1491)"),
+    ];
+
+    /// Declared, nothing writes it, and nothing in app/lib reads it either. Harmless today, carried
+    /// for contract parity - deleting them is the cleanup, not this patch.
+    const UNUSED: &[(&str, &str)] = &[
+        ("availability", "seeded {\"fork\":{\"allowed\":true}}; no writer, and no reader in app/lib"),
+        ("config", "seeded with an empty provider/model and mode \"build\"; no writer, no reader in app/lib"),
+        ("inputRouting", "seeded {\"mode\":\"enqueue\"}; no writer, no reader in app/lib"),
+        ("modelTransition", "seeded null; no writer, no reader in app/lib. Null is also the right value when no transition is in flight, which is why silence here is indistinguishable from correctness"),
+        ("runtimeInitialization", "declared as an optional patch key; no writer, no reader in app/lib"),
+        ("sharedContextImport", "declared as an optional patch key; no writer, no reader in app/lib"),
+    ];
+
+    fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for e in entries.flatten() {
+            let p = e.path();
+            let skip_dir = p.file_name().is_some_and(|n| n == "tests" || n == "examples" || n == "vendor" || n == "target");
+            if p.is_dir() {
+                if !skip_dir {
+                    rs_files(&p, out);
+                }
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(p);
+            }
+        }
+    }
+
+    /// Every non-test source in the backend with its whitespace removed. Whitespace-blind on
+    /// purpose: the `control` builder calls the patch helper across three lines, and a line-based
+    /// scan reported that key as unwritten.
+    fn backend_code() -> String {
+        let backend = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut files = Vec::new();
+        rs_files(&backend, &mut files);
+        assert!(files.len() > 200, "the source walk has to see the backend: {} files", files.len());
+        let mut out = String::new();
+        for f in files {
+            if let Ok(text) = std::fs::read_to_string(&f) {
+                for line in text.lines() {
+                    if !line.trim_start().starts_with("//") {
+                        out.push_str(line);
+                    }
+                }
+            }
+        }
+        out.chars().filter(|c| !c.is_whitespace()).collect()
+    }
+
+    /// Keys some code puts into a state patch.
+    fn written_keys(code: &str) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        for k in STATE_PATCH_KEYS {
+            if code.contains(&format!("patch(\"{k}\""))
+                || code.contains(&format!("patch.insert(\"{k}\""))
+                || code.contains(&format!("patch[\"{k}\"]="))
+            {
+                out.insert((*k).to_string());
+            }
+        }
+        out
+    }
+
+    /// The guard as a function of the code it reads, so both directions can be proved on text a
+    /// test controls and not only on the tree as it happens to look today.
+    fn audit(code: &str) -> Vec<String> {
+        audit_with(code, UNPRODUCED, UNUSED)
+    }
+
+    /// The lists are arguments, not ambient state, so a synthetic case cannot pass by accident of
+    /// what the tree's own lists happen to say today.
+    fn audit_with(code: &str, unproduced: &[(&str, &str)], unused: &[(&str, &str)]) -> Vec<String> {
+        let written = written_keys(code);
+        let mut problems: Vec<String> = Vec::new();
+        for k in STATE_PATCH_KEYS {
+            let listed = unproduced.iter().chain(unused).any(|(n, _)| n == k);
+            match (written.contains(*k), listed) {
+                (false, false) => problems.push(format!(
+                    "{k}: declared in STATE_PATCH_KEYS, seeded, and nothing writes it. Give it a producer, or list it with the reason it has none."
+                )),
+                (true, true) => problems.push(format!("{k}: listed as unwritten and the tree writes it now - take the line off the list.")),
+                _ => {}
+            }
+        }
+        for (n, why) in unproduced.iter().chain(unused) {
+            if !STATE_PATCH_KEYS.iter().any(|k| k == n) {
+                problems.push(format!("{n}: listed here but not a declared state key - the list has drifted"));
+            }
+            if why.trim().is_empty() {
+                problems.push(format!("{n}: listed with no reason"));
+            }
+        }
+        problems
+    }
+
+    #[test]
+    fn every_declared_state_key_has_a_writer_or_a_reason() {
+        let code = backend_code();
+        assert!(
+            code.contains("fnpatch("),
+            "the state-patch mint this scan keys on is gone: if it was renamed, the scan has to follow it, or every declared key reads as unwritten"
+        );
+        let problems = audit(&code);
+        assert!(problems.is_empty(), "{}", problems.join("\n"));
+        // The census, stated where a reader of a failure will look: which keys are produced today.
+        let written = written_keys(&code);
+        assert!(
+            written.contains("control") && written.contains("queue") && written.contains("usage") && written.contains("backgroundWorks"),
+            "the scan has to see the keys that are patched through the helper: {written:?}"
+        );
+    }
+
+    /// A key that is only seeded goes red. This is the class the `plan` line in UNPRODUCED describes,
+    /// reproduced on text a test owns with both lists empty, so the tree's current entries cannot be
+    /// what makes it pass.
+    #[test]
+    fn a_seeded_key_with_no_writer_goes_red() {
+        let seed_only = "letstate=json!({\"plan\":null});";
+        let problems = audit_with(seed_only, &[], &[]);
+        assert!(
+            problems.iter().any(|p| p.starts_with("plan:") && p.contains("nothing writes it")),
+            "a seed is not a producer: {problems:?}"
+        );
+    }
+
+    /// And a listed key that the tree starts writing goes red, so an entry cannot outlive the gap it
+    /// describes.
+    #[test]
+    fn a_listed_key_that_gains_a_writer_goes_red() {
+        let minted = "fnpatch(k:&str){}fnx(){patch(\"workflowRuns\",json!({}));}";
+        let problems = audit_with(minted, &[("workflowRuns", "listed as unwritten")], &[]);
+        assert!(
+            problems.iter().any(|p| p.starts_with("workflowRuns:") && p.contains("take the line off the list")),
+            "{problems:?}"
+        );
+    }
+}

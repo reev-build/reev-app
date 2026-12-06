@@ -113,4 +113,16 @@ fn an_old_meta_without_the_field_keeps_the_answer_it_had() {
     assert_eq!(base(json!({"kind": "workflow_actor"})).kind(), SessionKind::WorkflowActor);
     // the stored spelling is snake_case, which is what a hand-written or future meta will carry
     assert_eq!(serde_json::to_value(SessionKind::WorkflowActor).unwrap(), json!("workflow_actor"));
+
+    // The label has to agree with the kind. It is what the sessions index reads to decide whether a
+    // session is a conversation of its own (hub.rs index_sync_locked, and the cold seed's
+    // kind_label filter), so a meta written before the field - a child to kind() - must not read as a
+    // fork to the label: that published the child as a separate conversation in the sidebar.
+    assert_eq!(old_child.kind_label(), "subagent", "a child is a child to both readers");
+    assert_eq!(base(json!({})).kind_label(), "interactive");
+    assert_eq!(
+        base(json!({"parentSessionId": "ses0", "kind": "main"})).kind_label(),
+        "fork",
+        "a fork is the only thing that reads fork: it carries the field"
+    );
 }

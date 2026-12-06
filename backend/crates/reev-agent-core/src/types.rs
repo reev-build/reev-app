@@ -408,10 +408,16 @@ impl SessionMeta {
     /// (something to open, not a root), a fork keeps the parent that shows where it came from, and a root is
     /// "interactive". One function for every surface that prints it, so the row and the pane cannot disagree.
     pub fn kind_label(&self) -> &'static str {
-        match self.kind {
-            Some(SessionKind::Subagent) | Some(SessionKind::WorkflowActor) => "subagent",
-            // a meta saved before the field existed keeps the label it had: the parent test is the old answer
-            Some(SessionKind::Main) | None => {
+        // `kind()`, not the raw field: a meta written before the field existed is derived there, and a
+        // label that read the field instead answered "fork" for the same session `kind()` and the
+        // engine's own subagent listing call a child. The sessions index decides whether a session is a
+        // conversation of its own from this label (hub.rs index_sync_locked, and the cold seed's
+        // kind_label filter), so the disagreement published those children as separate conversations.
+        match self.kind() {
+            SessionKind::Subagent | SessionKind::WorkflowActor => "subagent",
+            // A fork carries the field (fork_session stamps Main) and keeps the parent that shows where
+            // it came from: it is a root the user owns, so it stays "fork" and keeps its row.
+            SessionKind::Main => {
                 if self.parent_session_id.is_some() {
                     "fork"
                 } else {

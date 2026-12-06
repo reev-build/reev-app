@@ -1459,3 +1459,133 @@ mod production_limits_tests {
         assert_eq!(TOOL_OUTPUT_TRIM_TOKENS, 8_000);
     }
 }
+
+
+/// The tool surface the app actually advertises, read as one set.
+///
+/// `Registry::with_builtin()` is not the app's surface: the boot path registers a dozen more tools
+/// on top of it (session search, recall, Agent/Task/SendMessage, the browser, workflow, cron, web,
+/// MCP, skill, db, doctor) and nothing read that whole set. So any one of those registrations could
+/// offer the model a tool with no contract entry, or a description or schema it cannot act on, and
+/// no test would say so - `every_served_workflow_tool_is_declared` (workflow_host.rs) looks only at
+/// names containing "Workflow".
+mod app_tool_surface_tests {
+    use super::*;
+
+    struct NoTokens;
+    impl reev_agent_models::auth::TokenSource for NoTokens {
+        fn access_token(&self, _provider: &str) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn refresh(&self, _provider: &str) -> bool {
+            false
+        }
+    }
+
+    /// Advertised tools with no entry in contract/tools.json, each with where its schema does come
+    /// from. The contract file declares the contract-backed tools; these nine carry a hand-written
+    /// Rust schema instead, so nothing the model sees is missing - what is missing is the declaration
+    /// a reader would look for. Named here rather than asserted away, following the precedent of
+    /// `KNOWN_UNREGISTERED` in workflow_host.rs: a name that leaves this list must leave it in the
+    /// same change, and a name new to it needs a reason.
+    ///
+    /// Two rules, both from the review of this guard. The list only shrinks: declaring one of these
+    /// nine removes its line in the same patch. And a name new to it needs the owner's approval - a
+    /// newly advertised tool with no contract entry is a question for him, not a line to append.
+    const KNOWN_UNDECLARED: &[(&str, &str)] = &[
+        ("ApplyPatch", "hand-written schema in patch.rs"),
+        ("Browser", "hand-written schema in browser_tool.rs (the WebView command envelope)"),
+        ("CodeSearch", "hand-written schema in semantic.rs"),
+        ("Doctor", "hand-written schema in doctor.rs"),
+        ("LS", "hand-written schema in fs_tools.rs"),
+        ("MultiEdit", "hand-written schema in fs_tools.rs"),
+        ("RepoMap", "hand-written schema in repo_map.rs"),
+        ("Recall", "hand-written schema in recall.rs"),
+        ("SessionSearch", "hand-written schema in session_search.rs"),
+    ];
+
+    /// Every advertised tool carries a description and an object input schema with properties, and
+    /// every advertised name is either declared in contract/tools.json or named in KNOWN_UNDECLARED.
+    #[test]
+    fn every_advertised_tool_is_declared_and_usable() {
+        let d = tempfile::tempdir().unwrap();
+        let files = d.path().join("files");
+        let cache = d.path().join("cache");
+        let ws = files.join("workspace");
+        std::fs::create_dir_all(&ws).unwrap();
+        let services = Arc::new(reev_services::rpc::Services::open(
+            &files,
+            reev_services::cipher::Cipher::from_secret("s"),
+            vec![],
+        ));
+        let directory = Arc::new(reev_agent_models::directory::ProviderDirectory::from_file(
+            reev_services::paths::personal_provider_file(&files),
+        ));
+        let transport: Arc<dyn reev_agent_models::transport::HttpTransport> = Arc::new(
+            reev_agent_models::transport::UreqTransport::guarded_with(local_provider_net_guard(&directory)),
+        );
+        let deps = AppToolDeps {
+            files_dir: &files,
+            cache_dir: &cache,
+            workspace: &ws,
+            services,
+            directory,
+            transport,
+            tokens: Arc::new(NoTokens),
+        };
+        let mut reg = reev_agent_tools::Registry::with_builtin();
+        let handles = register_app_tools(&mut reg, &deps);
+
+        let defs = reg.model_definitions();
+        let mut served: Vec<&str> = defs.iter().filter_map(|d| d["name"].as_str()).collect();
+        served.sort_unstable();
+        assert!(!served.is_empty(), "the app advertises no tools at all");
+
+        // What the model can act on. A tool whose description is blank, or whose schema is not an
+        // object schema with properties, is a tool the model has to guess at - and the guess is
+        // what the user pays for.
+        let mut unusable: Vec<String> = Vec::new();
+        for def in &defs {
+            let name = def["name"].as_str().unwrap_or("<unnamed>");
+            let description = def["description"].as_str().unwrap_or("");
+            if description.trim().is_empty() {
+                unusable.push(format!("{name}: no description"));
+            }
+            let schema = &def["input_schema"];
+            let object = schema.is_object();
+            let typed = schema.get("type").and_then(|t| t.as_str()) == Some("object");
+            let props = schema.get("properties").map(|p| p.is_object()).unwrap_or(false);
+            if !(object && typed && props) {
+                unusable.push(format!("{name}: input schema is not an object schema with properties: {schema}"));
+            }
+        }
+        assert!(
+            unusable.is_empty(),
+            "the app advertises tool(s) a model cannot act on: {unusable:#?}"
+        );
+
+        let declared: std::collections::HashSet<&str> =
+            reev_agent_tools::contract::all().iter().map(|c| c.name.as_str()).collect();
+        let known: Vec<&str> = KNOWN_UNDECLARED.iter().map(|(n, _)| *n).collect();
+        let undeclared: Vec<&str> = served
+            .iter()
+            .copied()
+            .filter(|n| !declared.contains(n) && !known.contains(n))
+            .collect();
+        assert!(
+            undeclared.is_empty(),
+            "the app advertises tool(s) with no contract entry and no entry in KNOWN_UNDECLARED: \
+             {undeclared:?}. Declare each one in contract/tools.json, or add it with the reason its \
+             schema lives somewhere else."
+        );
+        let stale: Vec<&str> = known.iter().copied().filter(|n| declared.contains(n) || !served.contains(n)).collect();
+        assert!(
+            stale.is_empty(),
+            "KNOWN_UNDECLARED names that are declared now, or no longer advertised: {stale:?}. An entry \
+             that no longer describes the tree is worse than none - remove it."
+        );
+
+        let _ = &handles;
+        let _ = std::fs::remove_dir_all(d.path());
+    }
+}

@@ -19,6 +19,7 @@ export 'src/widgets/pane_markdown.dart';
 export 'src/widgets/question_dock.dart';
 export 'src/widgets/dock_parts.dart';
 export 'src/widgets/mention_panel.dart';
+export 'src/widgets/new_tab_launcher.dart';
 export 'src/widgets/task_list.dart';
 export 'src/widgets/row_view.dart';
 export 'src/fixtures/fixtures.dart';

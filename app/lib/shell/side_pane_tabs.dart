@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_file_explorer/reev_file_explorer.dart';
+import 'package:reev_session_pane/reev_session_pane.dart' as pane;
 
 import '../screens/git_screen.dart';
 import '../screens/session_screen.dart';
@@ -512,7 +513,7 @@ class _Body extends ConsumerWidget {
         );
       case PaneTabKind.other:
         return tab.title.isEmpty
-            ? _NewTab(strings: strings, ar: ar)
+            ? _NewTab(strings: strings, ar: ar, tabId: tab.id)
             : _Stub(ScreensL10n.of(context).sidePaneTabUnavailable);
     }
   }
@@ -931,11 +932,20 @@ class _FilesState extends ConsumerState<_Files> {
   }
 }
 
-/// "New tab" page: pick what to open (original new-tab).
+/// "New tab" page: pick what to open (original new-tab). Renders the
+/// reference launcher (packages/reev_session_pane new_tab_launcher.dart,
+/// measured from the recording at t=162.25-166.5s), whose rows are the pane
+/// kinds we can actually open here plus the "App plugins" section the
+/// capture shows. The kind list, its capability filtering and every open
+/// call are the ones this page already used; only the surface changed.
 class _NewTab extends ConsumerWidget {
-  const _NewTab({required this.strings, required this.ar});
+  const _NewTab({required this.strings, required this.ar, this.tabId});
   final ExplorerStrings strings;
   final bool ar;
+
+  /// The tab this page IS, when it renders inside one. Null on the "no tab
+  /// open" page, which has nothing to close.
+  final String? tabId;
 
   /// Original SessionPane.handleOpenSelectionSideConversation: create the
   /// child session on the ACTIVE conversation's topic, then open its tab.
@@ -975,65 +985,53 @@ class _NewTab extends ConsumerWidget {
     final sideChatReady = ref.watch(activeSessionIdProvider) != null &&
         ref.watch(rs.conversationTransportProvider)
             is rs.ReevWsConversationTransport;
-    final items = [
-      (Icons.folder_open, strings.fileManagerTitle, true,
+    final items = <(String, IconData, String, bool, void Function())>[
+      ('files', Icons.folder_open, strings.fileManagerTitle, true,
           () => n.open(const PaneTab('files', PaneTabKind.files, ''))),
-      (Icons.difference_outlined, strings.tabReview, true,
+      ('review', Icons.difference_outlined, strings.tabReview, true,
           () => n.open(PaneTab('review', PaneTabKind.review, strings.tabReview))),
-      (Icons.terminal, context.r.terminalTitle, true,
+      ('terminal', Icons.terminal, context.r.terminalTitle, true,
           () => n.open(PaneTab('terminal', PaneTabKind.terminal, context.r.terminalTitle))),
-      (Icons.language, context.r.sidePaneWebViewTitle, true,
+      ('browser', Icons.language, context.r.sidePaneWebViewTitle, true,
           () => n.open(PaneTab('browser', PaneTabKind.browser, context.r.sidePaneWebViewTitle))),
       // Side chat needs a live WS conversation; hidden (not disabled) when
       // the hub cannot create one.
       if (sideChatReady)
-        (Icons.chat_bubble_outline, context.r.sidePaneSelectionChat, true,
+        ('selectionChat', Icons.chat_bubble_outline,
+            context.r.sidePaneSelectionChat, true,
             () => _openSelectionSideChat(context, ref)),
       // Subagent directory needs a conversation to list children for; hidden
       // (not disabled) without one, like the side chat above.
       if (ref.watch(activeSessionIdProvider) != null)
-        (Icons.account_tree_outlined, context.r.sidePaneSubagentDirectory, true,
-            () {
+        ('subagentdir', Icons.account_tree_outlined,
+            context.r.sidePaneSubagentDirectory, true, () {
           final sid = ref.read(activeSessionIdProvider)!;
           n.open(PaneTab('subagentdir.$sid', PaneTabKind.subagentDirectory,
               context.r.sidePaneSubagentDirectory,
               sessionId: sid));
         }),
     ];
-    final colors = context.colors;
-    final t = context.typography;
-    return ListView(padding: const EdgeInsets.all(12), children: [
-      for (final (icon, label, enabled, onTap) in items)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 6),
-          child: Opacity(
-            opacity: enabled ? 1 : 0.5,
-            child: Material(
-              color: colors.foreground.withValues(alpha: 0.05),
-              borderRadius: BorderRadius.circular(12),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: enabled ? onTap : null,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 48),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                        horizontal: 12, vertical: 8),
-                    child: Row(children: [
-                      Icon(icon, size: 18, color: colors.foregroundSubtle),
-                      const SizedBox(width: 12),
-                      Expanded(
-                          child: Text(label,
-                              style: t.base
-                                  .copyWith(color: colors.foreground))),
-                    ]),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-    ]);
+    // Only kinds that can open are offered: a row that leads to the
+    // unavailable stub is worse than no row.
+    final entries = [
+      for (final (id, icon, label, enabled, _) in items)
+        if (enabled) pane.NewTabEntry(id: id, icon: icon, name: label, description: ''),
+    ];
+    final openById = {
+      for (final (id, _, _, enabled, onTap) in items) id: (enabled, onTap),
+    };
+    return pane.NewTabLauncher(
+      builtinTabs: entries,
+      // No app-plugin catalog is wired to this pane yet; the launcher's own
+      // empty state is the honest render until one is.
+      plugins: const [],
+      onAddTab: () => n.add(),
+      onClose: tabId == null ? null : () => n.close(tabId!),
+      onOpenTab: (id) {
+        final e = openById[id];
+        if (e != null && e.$1) e.$2();
+      },
+    );
   }
 }
 

@@ -380,15 +380,30 @@ class _TimelineViewState extends State<TimelineView> {
         icon: Icons.chat_bubble_outline,
         title: widget.emptyLabel ?? s.t('empty'),
       );
-      if (widget.emptyState == null) return Center(child: label);
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            widget.emptyState!,
-            const SizedBox(height: 16),
-            label,
-          ],
+      final content = widget.emptyState == null
+          ? label
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                widget.emptyState!,
+                const SizedBox(height: 16),
+                label,
+              ],
+            );
+      // The pane can hand this slot a viewport shorter than the empty state:
+      // with the keyboard up in landscape the transcript gets 0 to 18px while
+      // the composer keeps its own line, and a Center around a fixed Column
+      // overflows there (measured 71px at 0, 21px at 18.6) - the striped
+      // overflow a user sees after rotating with the keyboard up. Scroll
+      // instead: centred while it fits, scrollable when it does not, and never
+      // painting outside the slot.
+      return LayoutBuilder(
+        builder: (ctx, cons) => SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+                minHeight: cons.hasBoundedHeight ? cons.maxHeight : 0),
+            child: Center(child: content),
+          ),
         ),
       );
     }

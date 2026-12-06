@@ -24,6 +24,7 @@ import 'package:material_ui/material_ui.dart' hide Row;
 import 'package:reev_app/screens/active_composer_base.dart';
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/testing.dart';
+import 'package:reev_session_pane/reev_session_pane.dart';
 import 'package:reev_state/reev_state.dart';
 
 import 'support/session_harness.dart';
@@ -43,9 +44,12 @@ Future<SessionHarness> _mount(WidgetTester t) async {
   return h;
 }
 
-/// Clear every pending frame exception.
-void _drain(WidgetTester t) {
-  for (var e = t.takeException(); e != null; e = t.takeException()) {}
+/// 915x412 with [keyboard] taken by the keyboard.
+void _landscape(WidgetTester t, int keyboard) {
+  t.view.devicePixelRatio = 1;
+  t.view.physicalSize = const Size(915, 412);
+  t.view.viewInsets = FakeViewPadding(bottom: keyboard.toDouble());
+  addTearDown(t.view.reset);
 }
 
 void main() {
@@ -80,19 +84,33 @@ void main() {
       (t) async {
     // 915x412 with 300 of keyboard: the layout that paints the card above its
     // own box, so hit testing has to follow the child's offset, not the box.
-    t.view.devicePixelRatio = 1;
-    t.view.physicalSize = const Size(915, 412);
-    t.view.viewInsets = const FakeViewPadding(bottom: 300);
-    addTearDown(t.view.reset);
+    // The body is 112 and the card alone is 113, so the transcript is handed a
+    // zero-height slot - the case that used to overflow the empty state.
+    _landscape(t, 300);
     await _mount(t);
-    // Separate and pre-existing, reported on its own: at 915x412 with a 300
-    // keyboard the transcript column is laid out at zero height and its
-    // content overflows by 71px. That is a layout defect in the squeezed pane,
-    // not in hit testing, so it is drained here rather than fixed or ignored -
-    // this test must fail on the tap and nothing else.
-    _drain(t);
     expect(find.byType(ReevComposerView), findsOneWidget);
     expect(find.byType(TextField).hitTestable(), findsOneWidget,
         reason: 'the card overlaps upward here; a tap must still land on it');
+    expect(t.takeException(), isNull,
+        reason: 'a zero-height transcript must clip and scroll, not overflow');
+  });
+
+  testWidgets('the transcript keeps the room the pane leaves it', (t) async {
+    // 412 - 250 leaves the body 162: the composer takes its natural 143.4 and
+    // the transcript gets 18.6, which is shorter than the empty state it has to
+    // draw. A real height, and no overflow.
+    _landscape(t, 250);
+    await _mount(t);
+    final timeline = t.getSize(find.byType(TimelineView));
+    expect(timeline.height, greaterThan(0),
+        reason: 'the transcript must keep a real height when the pane has room');
+    final composer = t.getSize(find.byType(ReevComposerView));
+    final timelineTop = t.getTopLeft(find.byType(TimelineView)).dy;
+    final composerTop = t.getTopLeft(find.byType(ReevComposerView)).dy;
+    expect(composerTop, greaterThanOrEqualTo(timelineTop + timeline.height - 0.01),
+        reason: 'the card sits below the transcript, never over it');
+    expect(composer.height, greaterThan(0));
+    expect(t.takeException(), isNull,
+        reason: 'the empty state is taller than this slot and must scroll');
   });
 }

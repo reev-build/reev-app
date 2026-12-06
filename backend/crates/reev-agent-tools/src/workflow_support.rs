@@ -294,6 +294,68 @@ pub struct ParseFailure {
     pub detail: String,
 }
 
+/// One save request (`saveWorkflow({cwd, name, scope, ...})`): the body is the script without a
+/// metadata block, plus the metadata the block carries.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SavedWorkflowDraft {
+    pub name: String,
+    pub description: String,
+    pub when_to_use: Option<String>,
+    /// `args` declaration from the tool input (or from the script file's own block).
+    pub args_decl: Option<Value>,
+    pub script: String,
+    /// `project` | `global`
+    pub scope: String,
+    pub overwrite: bool,
+}
+
+/// A landed save.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SavedWrite {
+    pub path: String,
+    pub scope: String,
+    pub overwritten: bool,
+    /// `hides_global` (a project file now shadows a global one) or `hidden_by_project` (a global
+    /// save is shadowed by an existing project file).
+    pub shadowing: Option<String>,
+}
+
+/// Why a save did not land. `TargetExists` is not a failure of the write: it means overwrite has
+/// not been confirmed yet, and the model can retry with `overwrite: true`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SaveFailure {
+    InvalidName(String),
+    ArgsDecl(String),
+    TargetExists(String),
+    /// No archive on this device: the message is written for the model, not for a log.
+    Unsupported(String),
+    Io(String),
+}
+
+/// One row of `listSavedWorkflows`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SavedWorkflowRow {
+    pub name: String,
+    pub description: String,
+    pub when_to_use: Option<String>,
+    pub args_decl: Option<Value>,
+    pub scope: String,
+    pub path: String,
+}
+
+/// A saved file that could not be read (named so it can be fixed, never silently skipped).
+#[derive(Debug, Clone, PartialEq)]
+pub struct InvalidSavedWorkflow {
+    pub path: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SavedWorkflowList {
+    pub workflows: Vec<SavedWorkflowRow>,
+    pub invalid: Vec<InvalidSavedWorkflow>,
+}
+
 /// PINNED: `saved-workflows/{frontmatter,store,args}.ts`.
 pub trait SavedWorkflowFiles: Send + Sync {
     /// `SAVED_WORKFLOW_SENTINEL` (the metadata-block opening marker; the reference error text
@@ -308,6 +370,35 @@ pub trait SavedWorkflowFiles: Send + Sync {
     /// TS `validateWorkflowArgs(declaration, args)`: validated args (defaults applied) or one
     /// error line per problem.
     fn validate_args(&self, declaration: Option<&Value>, args: Option<&Value>) -> Result<Value, Vec<String>>;
+
+    /// `saveWorkflow({cwd, ...})`. A device with no archive returns [`SaveFailure::Unsupported`]
+    /// in words the model can act on (pass the script inline instead), never a bare error.
+    fn save(&self, _cwd: &Path, _draft: &SavedWorkflowDraft) -> Result<SavedWrite, SaveFailure> {
+        Err(SaveFailure::Unsupported(
+            "This device cannot store saved workflows: no workflow archive is configured, so nothing \
+             was written. Pass the script inline to CreateWorkflow instead of saving it."
+                .to_string(),
+        ))
+    }
+
+    /// Both archives (`listSavedWorkflows({cwd})`), project first. The default is names only, for
+    /// an implementation that has no metadata reader.
+    fn list(&self, cwd: &Path) -> SavedWorkflowList {
+        let mut out = SavedWorkflowList::default();
+        for scope in ["project", "global"] {
+            for name in self.list_names(cwd, scope) {
+                out.workflows.push(SavedWorkflowRow {
+                    name,
+                    description: String::new(),
+                    when_to_use: None,
+                    args_decl: None,
+                    scope: scope.to_string(),
+                    path: String::new(),
+                });
+            }
+        }
+        out
+    }
 }
 
 /// TS `DynamicWorkflowRunPort` submit half (`submit`, `defaultConcurrency`). Separate from

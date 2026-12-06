@@ -4,14 +4,17 @@
 //! Actor sessions: the `Driver` is injected (`DriverFactoryFn`); production uses `reev_workflow::actor_driver::ActorDriver`
 //! over the agent engine (see `inproc.rs`), tests use [`UnwiredDriver`], which refuses `create_actor_session`.
 //! Journals are files (`<drafts>/runs/<run id>.jsonl`): unsettled runs resume by replay at startup (`resume_unsettled`).
-//! Not covered (documented): AmendWorkflow (needs the workflow service's `AmendPort`), settled runs' rows after a restart
-//! (the row state is in memory), and saved workflow archives (`NoSavedFiles`: `name` sources resolve to not-found).
+//! Not covered (documented): AmendWorkflow (needs the workflow service's `AmendPort`) and settled runs' rows after a
+//! restart (the row state is in memory). Saved workflow archives are real: the store is injected (`SavedWorkflowFiles`),
+//! `SaveWorkflow`/`ListSavedWorkflows` are registered against it, and the `workflow` hub channel answers `saved` and
+//! `start` on top of `reev_workflow::service::start_saved_workflow`.
 use reev_agent_tools::fill_host::FillHost;
 use reev_agent_tools::run_backend::{DraftStore, FsDraftStore, LiveRuns};
 use reev_agent_tools::run_submit::RunSubmit;
 use reev_agent_tools::workflow_create::CreateWorkflow;
 use reev_agent_tools::workflow_eval_snippet::EvalWorkflowSnippet;
 use reev_agent_tools::workflow_fill::FillWorkflowHole;
+use reev_agent_tools::saved_workflow_tools::{ListSavedWorkflows, SaveWorkflow};
 use reev_agent_tools::workflow_support::*;
 use reev_agent_tools::Registry;
 use reev_services::v4_workflow::{reduce_workflow_runs_state, WorkflowRunProgressEnvelope, WorkflowRunsState, ENTRY_LIMITS};
@@ -136,39 +139,32 @@ impl RunRowSink for StateSink {
     }
 }
 
-struct NoSavedFiles;
-impl SavedWorkflowFiles for NoSavedFiles {
-    fn resolve(&self, _: &Path, _: &str, _: Option<&str>) -> Result<SavedResolved, SavedResolveFailure> {
-        Err(SavedResolveFailure::NotFound)
-    }
-    fn list_names(&self, _: &Path, _: &str) -> Vec<String> {
-        vec![]
-    }
-    fn parse(&self, _: &str) -> Result<ParsedScriptFile, ParseFailure> {
-        Err(ParseFailure { reason: "unsupported".into(), detail: "saved workflow files are not available on this device".into() })
-    }
-    fn validate_args(&self, _: Option<&Value>, args: Option<&Value>) -> Result<Value, Vec<String>> {
-        Ok(args.cloned().unwrap_or_else(|| json!({})))
-    }
-}
-
-
 pub struct WorkflowRuntime {
     pub host: Arc<RunHost>,
     pub live: LiveRuns,
     pub sink: Arc<StateSink>,
     runs_dir: std::path::PathBuf,
     pub actors: ActorRegistry,
+    /// The saved-workflow archive. Injected, never a stub: `CreateWorkflow` resolves `name` sources
+    /// through it, `SaveWorkflow`/`ListSavedWorkflows` write and read it, and the hub's `saved`/`start`
+    /// methods answer from it.
+    files: Arc<dyn SavedWorkflowFiles>,
 }
 
 impl WorkflowRuntime {
     /// `drafts_dir`: where draft scripts live (files_dir/workflows). `publish(event, data)`: host events on channel `workflow`.
-    pub fn new(drafts_dir: &Path, publish: EventSink, driver_factory: DriverFactoryFn) -> Arc<Self> {
-        Self::new_with_actors(drafts_dir, publish, driver_factory, ActorRegistry::new())
+    pub fn new(drafts_dir: &Path, publish: EventSink, driver_factory: DriverFactoryFn, files: Arc<dyn SavedWorkflowFiles>) -> Arc<Self> {
+        Self::new_with_actors(drafts_dir, publish, driver_factory, ActorRegistry::new(), files)
     }
 
     /// As `new`, with the process-wide actor registry the driver factory and the control tools share.
-    pub fn new_with_actors(drafts_dir: &Path, publish: EventSink, driver_factory: DriverFactoryFn, actors: ActorRegistry) -> Arc<Self> {
+    pub fn new_with_actors(
+        drafts_dir: &Path,
+        publish: EventSink,
+        driver_factory: DriverFactoryFn,
+        actors: ActorRegistry,
+        files: Arc<dyn SavedWorkflowFiles>,
+    ) -> Arc<Self> {
         let _ = std::fs::create_dir_all(drafts_dir);
         let runs_dir = drafts_dir.join("runs");
         let _ = std::fs::create_dir_all(&runs_dir);
@@ -197,7 +193,7 @@ impl WorkflowRuntime {
             limits: SandboxLimits::default(),
             id_gen: None,
         });
-        Arc::new(Self { host, live, sink, runs_dir, actors })
+        Arc::new(Self { host, live, sink, runs_dir, actors, files })
     }
 
     /// Resume every run whose journal never settled (call once at startup, after the agent engine is installed).
@@ -218,7 +214,9 @@ impl WorkflowRuntime {
         self.live.stop_reason(run_id).or_else(|| self.sink.settled_stop_reason(run_id))
     }
 
-    /// Backend of the `workflow` hub channel: `runs`, `status {runId}`, `cancel {runId}`.
+    /// Backend of the `workflow` hub channel: `runs`, `status {runId}`, `cancel {runId}`,
+    /// `questions`, and the saved-workflow pair `saved` (list both archives) / `start {name,
+    /// scope?, args?, cwd?}` (launch one through `start_saved_workflow`).
     pub fn call(&self, method: &str, args: &Value) -> Result<Value, String> {
         let run_id = args.get("runId").and_then(Value::as_str);
         match method {
@@ -227,30 +225,161 @@ impl WorkflowRuntime {
             // questions actors escalated to the main agent and nobody has answered yet
             "questions" => Ok(json!({"questions": self.actors.pending_questions()})),
             "cancel" => Ok(json!({"cancelled": self.host.cancel(run_id.ok_or("runId required")?, StopReason::User)})),
+            // Saved workflows, both archives, with the files that could not be read named rather
+            // than skipped (the pane shows them so they can be fixed).
+            "saved" => {
+                let list = self.files.list(&self.cwd_of(args));
+                Ok(json!({
+                    "workflows": list
+                        .workflows
+                        .iter()
+                        .map(|r| json!({
+                            "name": r.name,
+                            "description": r.description,
+                            "whenToUse": r.when_to_use,
+                            "args": r.args_decl,
+                            "scope": r.scope,
+                            "path": r.path,
+                        }))
+                        .collect::<Vec<_>>(),
+                    "invalid": list
+                        .invalid
+                        .iter()
+                        .map(|b| json!({"path": b.path, "reason": b.reason}))
+                        .collect::<Vec<_>>(),
+                }))
+            }
+            "start" => {
+                let name = args.get("name").and_then(Value::as_str).ok_or("name required")?;
+                let scope = args.get("scope").and_then(Value::as_str);
+                let launch_args = args.get("args").filter(|v| !v.is_null());
+                let store = ArchiveStore { files: self.files.clone(), cwd: self.cwd_of(args) };
+                let mut port = LaunchRunPort(self.host.clone());
+                let mut host = HubLaunchHost { n: 0 };
+                match reev_workflow::service::start_saved_workflow(
+                    &store,
+                    &TsFrontEnd,
+                    Some(&mut port),
+                    &mut host,
+                    name,
+                    scope,
+                    launch_args,
+                ) {
+                    Ok((run_id, message)) => Ok(json!({"runId": run_id, "message": message})),
+                    Err(rejected) => Err(rejected.message.unwrap_or_else(|| {
+                        format!("the workflow could not be started ({})", rejected.reason.as_str())
+                    })),
+                }
+            }
             _ => Err(format!("unknown workflow method: {method}")),
         }
     }
 
-    /// Register CreateWorkflow, FillWorkflowHole and EvalWorkflowSnippet. `skill_probe`: whether the dynamic-workflows skill is loaded.
+    /// The workspace a saved-workflow call is about: `cwd` from the request, else the process cwd.
+    fn cwd_of(&self, args: &Value) -> std::path::PathBuf {
+        args.get("cwd")
+            .and_then(Value::as_str)
+            .map(std::path::PathBuf::from)
+            .or_else(|| std::env::current_dir().ok())
+            .unwrap_or_else(|| std::path::PathBuf::from("."))
+    }
+
+    /// Register CreateWorkflow, FillWorkflowHole, EvalWorkflowSnippet, SaveWorkflow and
+    /// ListSavedWorkflows. `skill_probe`: whether the dynamic-workflows skill is loaded.
     pub fn register_tools(self: &Arc<Self>, reg: &mut Registry, skill_probe: Option<SkillProbe>) {
         let analyzer: Arc<dyn WorkflowScriptAnalyzer> = Arc::new(FrontEndAnalyzer(TsFrontEnd));
-        let mut create = CreateWorkflow::new(analyzer.clone(), Arc::new(NoSavedFiles)).with_run_port(Arc::new(RunSubmit::new(self.host.clone())));
+        let mut create = CreateWorkflow::new(analyzer.clone(), self.files.clone())
+            .with_run_port(Arc::new(RunSubmit::new(self.host.clone())));
         let mut fill = FillWorkflowHole::new(analyzer).with_port(Arc::new(FillHost::new(self.live.run_host())));
         let mut eval = EvalWorkflowSnippet::new().with_port(Arc::new(reev_agent_tools::jsrepl::snippet_port::JsReplSnippetPort::new()));
+        // The archive tools: without these the model can describe a saved workflow and never
+        // write or find one (SaveWorkflow had a contract and no handler; ListSavedWorkflows had
+        // neither a handler nor a registered schema).
+        let mut save = SaveWorkflow::new(self.files.clone());
+        let list = ListSavedWorkflows::new(self.files.clone());
         if let Some(p) = skill_probe {
             create = create.with_skill_probe(p.clone());
             fill = fill.with_skill_probe(p.clone());
-            eval = eval.with_skill_probe(p);
+            eval = eval.with_skill_probe(p.clone());
+            save = save.with_skill_probe(p);
         }
         reg.register(Arc::new(create));
         reg.register(Arc::new(fill));
         reg.register(Arc::new(eval));
+        reg.register(Arc::new(save));
+        reg.register(Arc::new(list));
     }
 
     /// Install the hub channel backend.
     pub fn install_hub_handler(self: &Arc<Self>) {
         let me = self.clone();
         reev_hub::set_workflow_handler(Arc::new(move |m, a| me.call(m, a)));
+    }
+}
+
+/// `reev_workflow::service::SavedStore` over the archive, resolved against one workspace.
+struct ArchiveStore {
+    files: Arc<dyn SavedWorkflowFiles>,
+    cwd: std::path::PathBuf,
+}
+
+impl reev_workflow::service::SavedStore for ArchiveStore {
+    fn resolve(&self, name: &str, scope: Option<&str>) -> reev_workflow::service::SavedLookup {
+        use reev_workflow::service::{SavedLookup, SavedWorkflow};
+        match self.files.resolve(&self.cwd, name, scope) {
+            Ok(r) => SavedLookup::Found(SavedWorkflow {
+                name: r.name,
+                scope: r.scope,
+                path: r.path,
+                script: r.script,
+                description: String::new(),
+                args_schema: r.args_decl,
+            }),
+            Err(SavedResolveFailure::InvalidName { detail }) => SavedLookup::InvalidName(detail),
+            Err(SavedResolveFailure::NotFound) => SavedLookup::NotFound,
+            Err(SavedResolveFailure::ParseError { path, detail })
+            | Err(SavedResolveFailure::ReadError { path, detail }) => {
+                SavedLookup::Unreadable { path, detail }
+            }
+        }
+    }
+
+    fn validate_args(
+        &self,
+        schema: Option<&Value>,
+        args: Option<&Value>,
+    ) -> Result<Value, Vec<String>> {
+        self.files.validate_args(schema, args)
+    }
+}
+
+/// `RunPort` over the run host: a launched saved workflow is an ordinary submitted run.
+struct LaunchRunPort(Arc<RunHost>);
+
+impl reev_workflow::service::RunPort for LaunchRunPort {
+    fn submit(&mut self, req: reev_workflow::service::SubmitRequest) -> Result<String, String> {
+        let v = json!({
+            "scriptText": req.script_text,
+            "name": req.name,
+            "args": req.args,
+            "toolCallId": req.tool_call_id,
+            "modelBindings": req.model_bindings,
+        });
+        let submit = reev_workflow::host::SubmitRequest::from_json(&v)?;
+        self.0.submit(submit)
+    }
+}
+
+/// Ids for the launch turn's tool call. The reference mints a fresh id per launch; this only has to
+/// be unique within the process.
+struct HubLaunchHost {
+    n: u64,
+}
+
+impl reev_workflow::service::LaunchHost for HubLaunchHost {
+    fn mint_id(&mut self) -> String {
+        self.n += 1;
+        format!("hub-{}-{}", std::process::id(), self.n)
     }
 }
 
@@ -263,7 +392,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("wf-host-{}-{:?}", std::process::id(), std::thread::current().id()));
         let ev: Arc<Mutex<Vec<(String, Value)>>> = Arc::new(Mutex::new(vec![]));
         let e2 = ev.clone();
-        let rt = WorkflowRuntime::new(&dir, Arc::new(move |n, d| lock(&e2).push((n.to_string(), d))), Box::new(|_| Box::new(UnwiredDriver)));
+        let files: Arc<dyn SavedWorkflowFiles> =
+            Arc::new(reev_agent_tools::saved_workflow_store::FsSavedWorkflows::new(dir.join("home/.zcode/workflows")));
+        let rt = WorkflowRuntime::new(&dir, Arc::new(move |n, d| lock(&e2).push((n.to_string(), d))), Box::new(|_| Box::new(UnwiredDriver)), files);
         (rt, ev, dir)
     }
     fn submit(rt: &WorkflowRuntime, script: &str) -> String {
@@ -323,5 +454,36 @@ mod tests {
             assert!(names.iter().any(|x| x == n), "{n} missing in {names:?}");
         }
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The two hub methods the saved-workflows pane calls: `saved` lists both archives through the
+    /// injected store, and `start` on an unknown name is refused in words the pane can show.
+    #[test]
+    fn hub_lists_saved_workflows_and_refuses_an_unknown_name() {
+        let (rt, _ev, dir) = rt();
+        let files = reev_agent_tools::saved_workflow_store::FsSavedWorkflows::new(dir.join("home/.zcode/workflows"));
+        files
+            .save(
+                &dir,
+                &reev_agent_tools::workflow_support::SavedWorkflowDraft {
+                    name: "nightly".into(),
+                    description: "Audit the repo".into(),
+                    when_to_use: None,
+                    args_decl: None,
+                    script: "return 1;".into(),
+                    scope: "project".into(),
+                    overwrite: false,
+                },
+            )
+            .unwrap();
+        let listed = rt.call("saved", &json!({"cwd": dir.to_string_lossy()})).unwrap();
+        assert_eq!(listed["workflows"][0]["name"], json!("nightly"), "{listed}");
+        assert_eq!(listed["workflows"][0]["scope"], json!("project"));
+        assert_eq!(listed["invalid"], json!([]));
+
+        let err = rt
+            .call("start", &json!({"name": "nope", "cwd": dir.to_string_lossy()}))
+            .unwrap_err();
+        assert!(err.contains("No saved workflow named 'nope'"), "{err}");
     }
 }

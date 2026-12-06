@@ -585,6 +585,11 @@ pub fn build_production_agent(
         let cell = wf_engine.clone();
         let factory_registry = registry.clone();
         let world_files = files_dir.to_path_buf();
+        // Saved workflows live in the app files dir (never the cache dir): global at
+        // `<files>/.zcode/workflows`, project at `<workspace>/.zcode/workflows`.
+        let saved_workflows: Arc<dyn reev_agent_tools::workflow_support::SavedWorkflowFiles> = Arc::new(
+            reev_agent_tools::saved_workflow_store::FsSavedWorkflows::new(files_dir.join(".zcode/workflows")),
+        );
         let wf = crate::workflow_host::WorkflowRuntime::new_with_actors(
             &files_dir.join("workflows"),
             Arc::new(move |ev, data| svc.emit_event("workflow", ev, data)),
@@ -599,6 +604,7 @@ pub fn build_production_agent(
                 Box::new(ActorDriver::new(link.clone(), turns, world, ports))
             }),
             registry.clone(),
+            saved_workflows,
         );
         wf.register_tools(&mut reg, None);
         wf.install_hub_handler();

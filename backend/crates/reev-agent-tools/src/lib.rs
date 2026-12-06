@@ -56,6 +56,8 @@ pub mod workflow_fill;
 pub mod workflow_ctl;
 pub mod workflow_eval_snippet;
 pub mod workflow_support;
+pub mod saved_workflow_store;
+pub mod saved_workflow_tools;
 pub mod glob;
 pub mod jsrepl;
 pub mod mcp_client;

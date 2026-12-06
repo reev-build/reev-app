@@ -13622,6 +13622,10 @@ class ReevL10nAr extends ReevL10n {
   String get settingsModelProviderFollowRecommendedConfig => 'الإعداد الذكي';
 
   @override
+  String get settingsModelProviderSmartConfigSignIn =>
+      'Sign in to an account to use recommended values.';
+
+  @override
   String get settingsModelProviderRestoreConfig => 'استعادة';
 
   @override

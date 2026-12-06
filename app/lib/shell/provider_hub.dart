@@ -35,8 +35,10 @@ String _displayName(Map m) {
   return '${props['displayName'] ?? c['displayName'] ?? ''}';
 }
 
-ProviderModelMeta _metaOf(Map m) {
-  final c = m['config'] is Map ? m['config'] as Map : const {};
+/// One nested model config (the reference's ModelConfigObject shape) as the
+/// metadata the editor edits. Used for the stored config and for the
+/// recommendation the host reports as `inheritedConfig`.
+ProviderModelMeta _metaFromConfig(Map c) {
   final props = c['properties'] is Map ? c['properties'] as Map : const {};
   final spec = c['optionSpecs'] is Map ? c['optionSpecs'] as Map : const {};
   final fmt = props['inputFormat'] is Map ? props['inputFormat'] as Map : const {};
@@ -45,8 +47,6 @@ ProviderModelMeta _metaOf(Map m) {
   return ProviderModelMeta(
     contextWindow: (props['contextWindow'] as num?)?.toInt(),
     maxOutputTokens: (mo['max'] as num?)?.toInt(),
-    // Top-level model.enabled is authoritative; config.enabled only if a rule set it.
-    enabled: m['enabled'] != false && c['enabled'] != false,
     inputModalities: {
       if (fmt['supportsText'] != false) 'text',
       if (fmt['supportsImage'] == true) 'image',
@@ -61,6 +61,47 @@ ProviderModelMeta _metaOf(Map m) {
     supportsJsonSchemaOutput: props['supportsJsonSchemaOutput'] == true,
     supportsNativeWebSearch: props['supportsNativeWebSearch'] == true,
     supportsMidConversationSystem: props['supportsMidConversationSystem'] == true,
+  );
+}
+
+ProviderModelMeta _metaOf(Map m) {
+  final c = m['config'] is Map ? m['config'] as Map : const {};
+  final base = _metaFromConfig(c);
+  final inh = m['inheritedConfig'];
+  return ProviderModelMeta(
+    contextWindow: base.contextWindow,
+    maxOutputTokens: base.maxOutputTokens,
+    // Top-level model.enabled is authoritative; config.enabled only if a rule set it.
+    enabled: m['enabled'] != false && c['enabled'] != false,
+    inputModalities: base.inputModalities,
+    reasoningLevels: base.reasoningLevels,
+    reasoningMapping: base.reasoningMapping,
+    supportsJsonSchemaOutput: base.supportsJsonSchemaOutput,
+    supportsNativeWebSearch: base.supportsNativeWebSearch,
+    supportsMidConversationSystem: base.supportsMidConversationSystem,
+    // Absent means the model follows the recommendation (reference:
+    // `useRecommendedConfig !== false`); a hand-added model reports false.
+    useRecommendedConfig: m['useRecommendedConfig'] != false,
+    inherited: inh is Map ? _metaFromConfig(inh) : null,
+  );
+}
+
+/// Recommended configuration for one model identity (`resolveModelConfig`). A
+/// round trip: null when the host cannot answer, and the editor then shows no
+/// switch rather than a value nobody read.
+Future<ProviderModelResolution?> resolveModelConfig(
+  HostRpc rpc,
+  String providerId,
+  String modelId,
+) async {
+  final r = await rpc('host/provider-settings/resolveModelConfig', {
+    'args': [providerId, modelId],
+  });
+  if (r is! Map) return null;
+  final inh = r['inheritedConfig'];
+  return ProviderModelResolution(
+    inherited: inh is Map ? _metaFromConfig(inh) : null,
+    useRecommendedConfig: r['useRecommendedConfig'] != false,
   );
 }
 

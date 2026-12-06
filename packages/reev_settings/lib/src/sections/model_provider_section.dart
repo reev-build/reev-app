@@ -24,10 +24,15 @@ import 'reasoning_map.dart';
 /// text-only), and an advanced section with ordered reasoning levels and a
 /// reasoning parameter mapping.
 ///
-/// Reference's smart configuration: there is no key-to-provider
-/// auto-detection surface in the reference. Its mechanism is template
-/// prefill -> API key -> model-list fetch, which is what the picker plus
-/// Discover models build here. Every write goes through optional
+/// Smart configuration is the reference's ModelSmartConfigSwitch
+/// (ProviderModelMetadataDialogActions.tsx:57) over
+/// `useRecommendedConfigValue`: the model's recommended values are resolved
+/// from its id, base URL and API format by the host, a field the user edits
+/// stops following them, and the switch decides whether the rest are applied
+/// at all. The editor asks for that baseline on open (resolveModelConfig) and
+/// writes only what the user decided. Template prefill -> API key ->
+/// model-list fetch is a separate flow: it is what the picker plus Discover
+/// models build. Every write goes through optional
 /// SettingsController hooks (`onProvider*`, `onModel*`, `onModelsDiscover`);
 /// without a hook the edit stays local so the screen still works.
 class ModelProviderSection extends StatefulWidget {
@@ -1238,6 +1243,8 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
       isDismissible: false,
       builder: (_) => _ModelEditorSheet(
         l: l,
+        providerId: sel.id,
+        resolve: _c.onModelResolveConfig,
         existing: modelId,
         initialLabel: modelId == null ? '' : (sel.modelLabels[modelId] ?? ''),
         initialMeta: modelId == null
@@ -1253,8 +1260,16 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
             : () async {
                 final err = await _c.onModelAdd!(sel.id, result.id);
                 if (err != null) return err;
-                // The editor's values are the user's own, so the full write
-                // (the same one the edit path makes) is right here.
+                // Same rule as the edit path: a partial write where the host
+                // takes one, so a field he never touched keeps following the
+                // recommendation instead of being frozen by the save.
+                if (result.patch != null && _c.onModelConfigPatch != null) {
+                  return _c.onModelConfigPatch!(
+                    sel.id,
+                    result.id,
+                    result.patch!,
+                  );
+                }
                 return _c.onModelMetaSave?.call(sel.id, result.id, result.meta);
               },
         () => _mutateProvider(
@@ -1270,7 +1285,9 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
       );
     } else {
       await _run(
-        _c.onModelMetaSave == null
+        result.patch != null && _c.onModelConfigPatch != null
+            ? () => _c.onModelConfigPatch!(sel.id, modelId, result.patch!)
+            : _c.onModelMetaSave == null
             ? null
             : () => _c.onModelMetaSave!(sel.id, modelId, result.meta),
         () => _mutateProvider(
@@ -2025,10 +2042,21 @@ class _CapabilityToggle extends StatelessWidget {
 }
 
 class _ModelDraft {
-  const _ModelDraft({required this.id, required this.label, required this.meta});
+  const _ModelDraft({
+    required this.id,
+    required this.label,
+    required this.meta,
+    this.patch,
+  });
   final String id;
   final String label;
   final ProviderModelMeta meta;
+
+  /// What the host is asked to store. With smart configuration on it holds the
+  /// switch and only the fields the user touched, so a field he never touched
+  /// keeps following the recommendation instead of being frozen at today's
+  /// value by the act of saving.
+  final Map<String, Object?>? patch;
 }
 
 /// Reference: ProviderModelMetadataDialog. Model id, display name, context
@@ -2038,14 +2066,22 @@ class _ModelDraft {
 class _ModelEditorSheet extends StatefulWidget {
   const _ModelEditorSheet({
     required this.l,
+    required this.providerId,
     required this.existing,
     required this.initialLabel,
     required this.initialMeta,
+    this.resolve,
   });
   final ReevL10n l;
+  final String providerId;
   final String? existing;
   final String initialLabel;
   final ProviderModelMeta initialMeta;
+
+  /// `provider-settings.resolveModelConfig` through the app's hook. Null hides
+  /// the switch: without a host that can answer, a switch would be a value
+  /// nothing reads.
+  final Future<ProviderModelResolution?> Function(String, String)? resolve;
 
   @override
   State<_ModelEditorSheet> createState() => _ModelEditorSheetState();
@@ -2124,6 +2160,7 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
       } else {
         _levels[index] = value;
       }
+      _touched.add('reasoningLevels');
       _editingLevel = null;
       _levelEdit.clear();
     });
@@ -2141,6 +2178,7 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
     setState(() {
       final value = _levels.removeAt(from);
       _levels.insert(to, value);
+      _touched.add('reasoningLevels');
     });
   }
 
@@ -2152,6 +2190,7 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
       _levels.removeAt(index);
       _editingLevel = null;
       _levelEdit.clear();
+      _touched.add('reasoningLevels');
     });
   }
 
@@ -2233,6 +2272,148 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
   bool _advanced = false;
   String? _error;
 
+  /// Smart configuration. The recommendation, whether the model follows it, and
+  /// the fields the user has edited by hand. Tracking is per field and not one
+  /// dirty flag: a single boolean throws away the difference between a field he
+  /// chose and a field the host suggested, which is the distinction this feature
+  /// exists to show. The set lives in state, so it survives every rebuild.
+  late bool _smart = widget.initialMeta.useRecommendedConfig;
+  late ProviderModelMeta? _baseline = widget.initialMeta.inherited;
+  final Set<String> _touched = <String>{};
+  bool _resolving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.existing != null) {
+      // The row's baseline can be stale (the host's rules move), so ask once on
+      // open rather than trusting what the list was built with.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _resolve());
+    }
+  }
+
+  /// Ask the host for this identity's recommendation. The switch is disabled
+  /// while the round trip is out: a switch that reports a value before the host
+  /// has answered is the same defect as one nothing reads.
+  Future<void> _resolve() async {
+    final resolve = widget.resolve;
+    final id = _id.text.trim();
+    if (resolve == null || id.isEmpty) return;
+    setState(() => _resolving = true);
+    final answer = await resolve(widget.providerId, id);
+    if (!mounted) return;
+    setState(() {
+      _resolving = false;
+      if (answer == null) return;
+      _baseline = answer.inherited;
+      _smart = answer.useRecommendedConfig;
+      _applyBaseline();
+    });
+  }
+
+  /// Fill the fields the user has not touched from the recommendation.
+  void _applyBaseline() {
+    final b = _baseline;
+    if (b == null || !_smart) return;
+    if (!_touched.contains('contextWindow') && b.contextWindow != null) {
+      _context.text = '${b.contextWindow}';
+    }
+    if (!_touched.contains('maxOutputTokens') && b.maxOutputTokens != null) {
+      _maxOutput.text = '${b.maxOutputTokens}';
+    }
+    if (!_touched.contains('inputModalities') && b.inputModalities.isNotEmpty) {
+      _inputs
+        ..clear()
+        ..addAll(b.inputModalities);
+    }
+    if (!_touched.contains('reasoningLevels') && b.reasoningLevels.isNotEmpty) {
+      _levels
+        ..clear()
+        ..addAll(b.reasoningLevels);
+    }
+    if (!_touched.contains('reasoningMapping') &&
+        b.reasoningMapping.isNotEmpty) {
+      _mapping.text = b.reasoningMapping;
+    }
+  }
+
+  /// Reference: ModelSmartConfigSwitch. Off means every field is the user's own;
+  /// on means the untouched ones follow the recommendation. With no baseline
+  /// there is nothing to follow, so the switch shows off and disabled rather
+  /// than claiming a recommendation the host does not have.
+  Widget _smartConfigRow() {
+    final l = widget.l;
+    final c = context.colors;
+    final t = context.typography;
+    final available = _baseline != null && !_resolving;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              // Reference: ModelConfigHelp, the help behind an icon rather than
+              // a paragraph. The text is four lines on a phone and would push
+              // the fields it explains off the sheet.
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      l.settingsModelProviderFollowRecommendedConfig,
+                      style: t.base.copyWith(color: c.foreground),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Tooltip(
+                    message: l.settingsModelProviderHelpFollowRecommendedConfig,
+                    triggerMode: TooltipTriggerMode.tap,
+                    child: Icon(
+                      Icons.info_outline,
+                      size: 16,
+                      color: c.foregroundSubtle,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (_resolving)
+              const Padding(
+                padding: EdgeInsetsDirectional.only(end: 8, top: 4),
+                child: SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+            Switch(
+              key: const ValueKey('smart-config-switch'),
+              value: _smart && _baseline != null,
+              onChanged: available
+                  ? (v) => setState(() {
+                        _smart = v;
+                        // Turning it back on refills only the fields he has not
+                        // touched; turning it off rewrites nothing under him.
+                        if (v) _applyBaseline();
+                      })
+                  : null,
+            ),
+          ],
+        ),
+        // The switch is off because there is no baseline to apply, not because
+        // he chose it. Say what is missing instead of leaving it inert.
+        if (_baseline == null)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(top: 4, end: 8),
+            child: Text(
+              l.settingsModelProviderSmartConfigSignIn,
+              style: t.sm.copyWith(color: c.foregroundSubtle),
+            ),
+          ),
+      ],
+    );
+  }
+
   @override
   void dispose() {
     _id.dispose();
@@ -2299,21 +2480,56 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
       );
       return;
     }
+    final meta = ProviderModelMeta(
+      contextWindow: cw,
+      maxOutputTokens: mo,
+      enabled: widget.initialMeta.enabled,
+      inputModalities: _inputs,
+      reasoningLevels: _levels,
+      reasoningMapping: _mapping.text.trim(),
+      supportsJsonSchemaOutput: _jsonSchemaOutput,
+      supportsNativeWebSearch: _nativeWebSearch,
+      supportsMidConversationSystem: _midConversationSystem,
+      useRecommendedConfig: _smart,
+      inherited: _baseline,
+    );
+    // Following the recommendation means writing only what he decided: the
+    // switch and the fields he touched. A cleared field is written as null,
+    // which is how the host deletes an override. Manual means every field is
+    // his, so all of them are written.
+    final patch = <String, Object?>{
+      'useRecommendedConfig': _smart,
+      if (!_smart) ...{
+        'contextWindow': cw,
+        'maxOutputTokens': mo,
+        'inputModalities': _inputs.toList()..sort(),
+        'reasoningLevels': _levels,
+        'reasoningMapping': _mapping.text.trim(),
+        'supportsJsonSchemaOutput': _jsonSchemaOutput,
+        'supportsNativeWebSearch': _nativeWebSearch,
+        'supportsMidConversationSystem': _midConversationSystem,
+      } else ...{
+        if (_touched.contains('contextWindow')) 'contextWindow': cw,
+        if (_touched.contains('maxOutputTokens')) 'maxOutputTokens': mo,
+        if (_touched.contains('inputModalities'))
+          'inputModalities': _inputs.toList()..sort(),
+        if (_touched.contains('reasoningLevels')) 'reasoningLevels': _levels,
+        if (_touched.contains('reasoningMapping'))
+          'reasoningMapping': _mapping.text.trim(),
+        if (_touched.contains('supportsJsonSchemaOutput'))
+          'supportsJsonSchemaOutput': _jsonSchemaOutput,
+        if (_touched.contains('supportsNativeWebSearch'))
+          'supportsNativeWebSearch': _nativeWebSearch,
+        if (_touched.contains('supportsMidConversationSystem'))
+          'supportsMidConversationSystem': _midConversationSystem,
+      },
+    };
     Navigator.of(context).pop(
       _ModelDraft(
         id: id,
         label: _label.text.trim(),
-        meta: ProviderModelMeta(
-          contextWindow: cw,
-          maxOutputTokens: mo,
-          enabled: widget.initialMeta.enabled,
-          inputModalities: _inputs,
-          reasoningLevels: _levels,
-          reasoningMapping: _mapping.text.trim(),
-          supportsJsonSchemaOutput: _jsonSchemaOutput,
-          supportsNativeWebSearch: _nativeWebSearch,
-          supportsMidConversationSystem: _midConversationSystem,
-        ),
+        meta: meta,
+        patch: patch,
       ),
     );
   }
@@ -2330,11 +2546,15 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
       TextEditingController controller, {
       String? hint,
       bool readOnly = false,
+      String? fieldKey,
     }) {
       final input = ReevTextField(
         controller: controller,
         hint: hint,
         mobileInputSafe: false,
+        onChanged: fieldKey == null
+            ? null
+            : (_) => setState(() => _touched.add(fieldKey)),
       );
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2370,6 +2590,8 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
               style: t.sm.copyWith(color: c.foregroundSubtle),
             ),
             const SizedBox(height: 16),
+            _smartConfigRow(),
+            const SizedBox(height: 16),
             field(
               l.settingsModelProviderModelId,
               _id,
@@ -2378,9 +2600,17 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
             const SizedBox(height: 12),
             field(l.settingsModelProviderModelDisplayName, _label),
             const SizedBox(height: 12),
-            field(l.settingsModelProviderContextWindow, _context),
+            field(
+              l.settingsModelProviderContextWindow,
+              _context,
+              fieldKey: 'contextWindow',
+            ),
             const SizedBox(height: 12),
-            field(l.settingsModelProviderMaxOutputTokens, _maxOutput),
+            field(
+              l.settingsModelProviderMaxOutputTokens,
+              _maxOutput,
+              fieldKey: 'maxOutputTokens',
+            ),
             const SizedBox(height: 16),
             Text(
               l.settingsModelProviderInputModalities,
@@ -2403,6 +2633,7 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
                     selected: _inputs.contains(m),
                     locked: m == 'text',
                     onTap: () => setState(() {
+                      _touched.add('inputModalities');
                       if (_inputs.contains(m)) {
                         _inputs.remove(m);
                       } else {
@@ -2482,19 +2713,28 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
                     label: l.settingsModelProviderSupportsJsonSchemaOutput,
                     selected: _jsonSchemaOutput,
                     onTap: () =>
-                        setState(() => _jsonSchemaOutput = !_jsonSchemaOutput),
+                        setState(() {
+                          _jsonSchemaOutput = !_jsonSchemaOutput;
+                          _touched.add('supportsJsonSchemaOutput');
+                        }),
                   ),
                   _CapabilityToggle(
                     label: l.settingsModelProviderSupportsNativeWebSearch,
                     selected: _nativeWebSearch,
                     onTap: () =>
-                        setState(() => _nativeWebSearch = !_nativeWebSearch),
+                        setState(() {
+                          _nativeWebSearch = !_nativeWebSearch;
+                          _touched.add('supportsNativeWebSearch');
+                        }),
                   ),
                   _CapabilityToggle(
                     label: l.settingsModelProviderSupportsMidConversationSystem,
                     selected: _midConversationSystem,
                     onTap: () => setState(
-                        () => _midConversationSystem = !_midConversationSystem),
+                        () {
+                          _midConversationSystem = !_midConversationSystem;
+                          _touched.add('supportsMidConversationSystem');
+                        }),
                   ),
                 ],
               ),
@@ -2520,6 +2760,7 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
                 l.settingsModelProviderReasoningLevelMapping,
                 _mapping,
                 hint: l.settingsModelProviderReasoningLevelMappingHint,
+                fieldKey: 'reasoningMapping',
               ),
             ],
             if (_error != null) ...[

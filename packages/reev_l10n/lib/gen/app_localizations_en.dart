@@ -13640,6 +13640,10 @@ class ReevL10nEn extends ReevL10n {
       'Smart configuration';
 
   @override
+  String get settingsModelProviderSmartConfigSignIn =>
+      'Sign in to an account to use recommended values.';
+
+  @override
   String get settingsModelProviderRestoreConfig => 'Restore';
 
   @override

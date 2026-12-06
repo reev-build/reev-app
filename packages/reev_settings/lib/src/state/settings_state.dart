@@ -755,6 +755,8 @@ class ProviderModelMeta {
     this.supportsJsonSchemaOutput = false,
     this.supportsNativeWebSearch = false,
     this.supportsMidConversationSystem = false,
+    this.useRecommendedConfig = true,
+    this.inherited,
   });
 
   /// Context capacity in tokens (settingsModelProviderContextWindow).
@@ -785,6 +787,18 @@ class ProviderModelMeta {
   /// A system message may arrive after the conversation has started.
   final bool supportsMidConversationSystem;
 
+  /// Whether this model follows the recommended configuration (host row
+  /// `useRecommendedConfig`). False means every field here is the user's own and
+  /// nothing is refilled from a recommendation.
+  final bool useRecommendedConfig;
+
+  /// The recommendation this model identity inherits (host row
+  /// `inheritedConfig`), or null when the host has no baseline for it - a
+  /// sign-in account provider, or a model id the engine does not know. It is a
+  /// fact about the model, not about [useRecommendedConfig]: the baseline is
+  /// always reported, the flag says whether it is applied.
+  final ProviderModelMeta? inherited;
+
   ProviderModelMeta copyWith({
     int? contextWindow,
     int? maxOutputTokens,
@@ -795,6 +809,8 @@ class ProviderModelMeta {
     bool? supportsJsonSchemaOutput,
     bool? supportsNativeWebSearch,
     bool? supportsMidConversationSystem,
+    bool? useRecommendedConfig,
+    ProviderModelMeta? inherited,
   }) => ProviderModelMeta(
     contextWindow: contextWindow ?? this.contextWindow,
     maxOutputTokens: maxOutputTokens ?? this.maxOutputTokens,
@@ -808,7 +824,21 @@ class ProviderModelMeta {
         supportsNativeWebSearch ?? this.supportsNativeWebSearch,
     supportsMidConversationSystem:
         supportsMidConversationSystem ?? this.supportsMidConversationSystem,
+    useRecommendedConfig: useRecommendedConfig ?? this.useRecommendedConfig,
+    inherited: inherited ?? this.inherited,
   );
+}
+
+/// Answer to `provider-settings.resolveModelConfig`: the recommendation for one
+/// model identity and whether the model follows it. Both come from the host, so
+/// the editor never reports a recommendation it has not read.
+class ProviderModelResolution {
+  const ProviderModelResolution({
+    this.inherited,
+    this.useRecommendedConfig = true,
+  });
+  final ProviderModelMeta? inherited;
+  final bool useRecommendedConfig;
 }
 
 /// One entry of the add-provider template catalog (reference:
@@ -1471,6 +1501,13 @@ class SettingsController extends ChangeNotifier {
     Map<String, Object?> patch,
   )?
       onModelConfigPatch;
+
+  /// Recommended configuration for a model identity (smart configuration).
+  /// A round trip: the editor reports nothing as recommended until this answers,
+  /// so the switch is never shown with a value nobody read. Null hides the
+  /// switch entirely.
+  Future<ProviderModelResolution?> Function(String providerId, String modelId)?
+      onModelResolveConfig;
 
   /// Model discovery: returns the provider's model list, or null when the
   /// backend has no discovery for this provider.

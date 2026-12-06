@@ -77,7 +77,8 @@ abstract class ReevL10n {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegates.
+  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
+  /// and GlobalWidgetsLocalizations.delegate.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -85,7 +86,9 @@ abstract class ReevL10n {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
         delegate,
-        ...GlobalMaterialLocalizations.delegates,
+        GlobalMaterialLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
       ];
 
   /// A list of this localizations delegate's supported locales.
@@ -4589,7 +4592,10 @@ abstract class ReevL10n {
   ///
   /// In en, this message translates to:
   /// **'Artifacts total {actual}, above the limit of {limit}. Reduce artifacts or deselect the affected turn(s).'**
-  String conversationShareIssueArtifactTotalSizeLimit(String actual, String limit);
+  String conversationShareIssueArtifactTotalSizeLimit(
+    String actual,
+    String limit,
+  );
 
   /// Source key: conversationShare.issue.payloadSizeLimit
   ///
@@ -23233,6 +23239,12 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Smart configuration'**
   String get settingsModelProviderFollowRecommendedConfig;
+
+  /// Caption under the disabled smart-configuration switch when the host has no recommendation for this provider (sign-in account providers).
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to an account to use recommended values.'**
+  String get settingsModelProviderSmartConfigSignIn;
 
   /// Source key: settings.modelProvider.restoreConfig
   ///

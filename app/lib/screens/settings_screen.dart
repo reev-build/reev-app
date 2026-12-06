@@ -280,6 +280,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     _c.onModelLabel = (p, m, t) => viaHub((r) => setModelLabel(r, p, m, t));
     _c.onModelMetaSave = (p, m, meta) => viaHub((r) => setModelConfig(r, p, m, meta));
     _c.onModelConfigPatch = (p, m, patch) => viaHub((r) => patchModelConfig(r, p, m, patch));
+    // Smart configuration: the recommendation is a host answer, not something
+    // the editor can guess, so it is a round trip and null means "no answer".
+    _c.onModelResolveConfig = (p, m) async {
+      final rpc = ref.read(hostRpcProvider);
+      if (rpc == null) return null;
+      try {
+        return await resolveModelConfig(rpc, p, m);
+      } catch (_) {
+        return null;
+      }
+    };
     _c.onProviderSetEnabled = (id, v) => viaHub((r) => setProviderEnabled(r, id, v));
     // Signing out is a host call; the list follows the sign-in state through
     // providersListProvider, so the account row leaves the list by itself.

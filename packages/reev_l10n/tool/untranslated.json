@@ -1,6 +1,7 @@
 {
   "ar": [
     "settingsModelProviderDiscoveryContextUnset",
+    "settingsModelProviderSmartConfigSignIn",
     "settingsModelProviderAccountSignedIn",
     "settingsModelProviderAccountSignedInAs",
     "settingsModelProviderAccountUsageNotLoaded",

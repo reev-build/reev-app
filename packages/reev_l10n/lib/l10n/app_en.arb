@@ -17540,6 +17540,10 @@
   "@settingsModelProviderFollowRecommendedConfig": {
     "description": "Source key: settings.modelProvider.followRecommendedConfig"
   },
+  "settingsModelProviderSmartConfigSignIn": "Sign in to an account to use recommended values.",
+  "@settingsModelProviderSmartConfigSignIn": {
+    "description": "Caption under the disabled smart-configuration switch when the host has no recommendation for this provider (sign-in account providers)."
+  },
   "settingsModelProviderRestoreConfig": "Restore",
   "@settingsModelProviderRestoreConfig": {
     "description": "Source key: settings.modelProvider.restoreConfig"

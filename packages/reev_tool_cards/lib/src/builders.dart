@@ -798,7 +798,7 @@ ToolCardSpec buildWorkflow(ToolCallRow r, ToolContext c) {
   }
   return _base(r, c,
       kind: r.status == ToolRowStatus.running
-          ? c.l10n.t('wfValidating')
+          ? 'Validating workflow'
           : c.l10n.t('workflow'),
       icon: Icons.account_tree_outlined,
       detail: r.toolName,

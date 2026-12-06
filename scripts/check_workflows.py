@@ -32,7 +32,10 @@ import sys
 SIGNATURE = (
     "If a pushed workflow shows total_count 0 jobs, conclusion failure, and a run\n"
     "named after the file path instead of the workflow name, the file did not\n"
-    "parse. It did not fail. Look for a duplicate key."
+    "parse. It did not fail.\n"
+    "The fix, in each case above: delete the key named as the duplicate (the later\n"
+    "line), keep the earlier one, commit that deletion, and push again. Do not\n"
+    "add anything else in the same commit - a parse fix is one deletion."
 )
 
 
@@ -57,8 +60,16 @@ def load_strict(text, path):
             key = loader.construct_object(key_node, deep=deep)
             if key in seen:
                 raise ValueError(
-                    "duplicate key %r at line %d (first at line %d)"
-                    % (key, key_node.start_mark.line + 1, seen[key])
+                    "duplicate key %r at line %d (first at line %d): "
+                    "DELETE the %r at line %d, keep the one at line %d"
+                    % (
+                        key,
+                        key_node.start_mark.line + 1,
+                        seen[key],
+                        key,
+                        key_node.start_mark.line + 1,
+                        seen[key],
+                    )
                 )
             seen[key] = key_node.start_mark.line + 1
         return loader.construct_mapping(node, deep=deep)

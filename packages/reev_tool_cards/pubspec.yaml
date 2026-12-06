@@ -13,6 +13,7 @@ dependencies:
     path: ../reev_design
   reev_file_icons:
     path: ../reev_file_icons
+  reev_l10n: {path: ../reev_l10n}
 dev_dependencies:
   flutter_test:
     sdk: flutter

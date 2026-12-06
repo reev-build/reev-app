@@ -53,14 +53,20 @@ List<WorkflowRunRow>? parseWorkflowRuns(Object? displayRaw) {
 
 /// Local HH:MM for today, the ISO date when the run is older: a run from
 /// last week showing "23:26" hides which day it happened.
-String formatRunTime(int ms, {DateTime? now}) {
+/// [formatTime] is the localized clock for a same-day run. Pass one and the
+/// row reads like every other time in the app; leave it out and the pure
+/// function keeps a fixed 24h shape for tests.
+String formatRunTime(int ms, {DateTime? now, String Function(DateTime)? formatTime}) {
   if (ms <= 0) return '';
   final t = DateTime.fromMillisecondsSinceEpoch(ms).toLocal();
   final n = now ?? DateTime.now();
   final sameDay = t.year == n.year && t.month == n.month && t.day == n.day;
   final hhmm =
       '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-  if (sameDay) return hhmm;
+  // A bare HH:mm with no date is a time the user reads, not a log line, so it
+  // takes the localized 12-hour form. The date-bearing branch below stays ISO:
+  // there the date is the point and the shape should not move.
+  if (sameDay) return formatTime == null ? hhmm : formatTime(t);
   return '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')} $hhmm';
 }
 

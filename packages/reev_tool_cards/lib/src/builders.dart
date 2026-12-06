@@ -3,6 +3,7 @@ import 'automation_cards.dart';
 import 'cua.dart';
 import 'workflow_runs.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:reev_l10n/reev_l10n.dart';
 import 'identity.dart';
 import 'model.dart';
 import 'partial_json.dart';
@@ -595,7 +596,8 @@ ToolCardSpec buildWorkflowRuns(ToolCallRow r, ToolContext c) {
         run.ownedByThisSession ? l.t('thisSession') : '',
         run.possiblyInterrupted ? l.t('possiblyInterrupted') : '',
         [
-          formatRunTime(run.updatedAt),
+          formatRunTime(run.updatedAt,
+              formatTime: (d) => formatTime12(d, locale: l.locale)),
           formatTokens(run.spentTokens),
         ].where((e) => e.isNotEmpty).join(' · '),
       ],

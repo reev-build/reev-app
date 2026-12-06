@@ -108,6 +108,18 @@ void main() {
     expect(formatRunTime(older, now: now), '2025-12-04 23:26');
   });
 
+  test('a same-day run takes the localized clock, an older one keeps ISO', () {
+    final now = DateTime(2025, 12, 5, 12);
+    final today = DateTime(2025, 12, 5, 23, 26).millisecondsSinceEpoch;
+    final older = DateTime(2025, 12, 4, 23, 26).millisecondsSinceEpoch;
+    String twelve(DateTime d) => '12h ${d.hour}';
+    // The bare time is what the user reads, so it localizes...
+    expect(formatRunTime(today, now: now, formatTime: twelve), '12h 23');
+    // ...and the date-bearing form does not: there the date is the point and
+    // the shape stays ISO, so the formatter is not consulted at all.
+    expect(formatRunTime(older, now: now, formatTime: twelve), '2025-12-04 23:26');
+  });
+
   test('family is not unknown', () {
     expect(familyOf('ListWorkflowRuns'), ToolFamily.workflowRuns);
   });

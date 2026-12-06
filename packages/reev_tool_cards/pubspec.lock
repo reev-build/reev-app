@@ -246,6 +246,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  reev_l10n:
+    dependency: "direct main"
+    description:
+      path: "../reev_l10n"
+      relative: true
+    source: path
+    version: "0.0.0"
   sky_engine:
     dependency: transitive
     description: flutter

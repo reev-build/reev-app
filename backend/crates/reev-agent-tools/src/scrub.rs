@@ -128,10 +128,12 @@ pub fn scrub_file_content(text: &str) -> (String, usize) {
 pub fn mask_env_values(text: &str) -> (String, usize) {
     static P: OnceLock<Regex> = OnceLock::new();
     let re = P.get_or_init(|| {
-        // `KEY=value`, `export KEY=value`, and the `   12	KEY=value` shape Read returns.
+        // `KEY=value`, `export KEY=value`, and the `   12	KEY=value` shape Read returns. A YAML or
+        // JSON store writes `key: value` and often quotes both sides, so the separator and the value
+        // shape have to cover those too, or a name on the list protects nothing.
         // Only keys that name a credential: a credential store also holds ports and hostnames,
         // and redacting those makes the file uneditable without protecting anything.
-        Regex::new(r"(?im)^(\s*(?:\d+\t)?\s*(?:export\s+)?[A-Za-z0-9_.\-]*(?:api[_\-]?key|secret|token|passw(?:or)?d|passwd|credential|private[_\-]?key|access[_\-]?key)[A-Za-z0-9_.\-]*\s*=\s*)(\S.*)$").expect("env mask pattern")
+        Regex::new(r#"(?im)^(\s*(?:\d+\t)?\s*(?:[{,]\s*)?(?:export\s+)?["']?[A-Za-z0-9_.\-]*(?:api[_\-]?key|secret|token|passw(?:or)?d|passwd|credential|private[_\-]?key|access[_\-]?key|auth)[A-Za-z0-9_.\-]*["']?\s*[:=]\s*)(?:"[^"\r\n]{4,}"|'[^'\r\n]{4,}'|[^\s"',;&]{4,})"#).expect("env mask pattern")
     });
     let n = re.find_iter(text).count();
     (re.replace_all(text, "${1}[REDACTED]").into_owned(), n)
@@ -156,13 +158,19 @@ pub fn is_secret_file(path: &str) -> bool {
     if lower == ".env" || lower.starts_with(".env.") || lower.ends_with(".env") {
         return true;
     }
+    // Names, not shapes. `secrets.yaml` is a store; `config.yaml` with an api_key in it is a file
+    // somebody has to edit, and the negative test beside this list is what keeps the two apart.
     matches!(
         lower.as_str(),
         ".npmrc" | ".netrc" | ".pypirc" | "id_rsa" | "id_ed25519" | "id_ecdsa" | "credentials" | ".htpasswd"
+            | "secrets.yaml" | "secrets.yml" | "credentials.json" | "service-account.json"
     ) || lower.ends_with("_rsa")
         || lower.ends_with(".pem")
         || lower.ends_with(".key")
+        || lower.ends_with(".p12")
+        || lower.ends_with(".pfx")
         || path.contains("/.aws/credentials")
+        || path.contains("/.docker/config.json")
         || path.contains("/.ssh/")
 }
 
@@ -342,6 +350,72 @@ mod tests {
         assert!(!o.is_error, "{}", o.text);
         assert!(o.text.contains("pub api_key: Option<String>"), "source was rewritten: {}", o.text);
         assert!(!o.text.contains("[scrub:"), "nothing was redacted, so nothing should be reported: {}", o.text);
+    }
+
+    /// The list is the whole protection for every tool that does not know which file a line came
+    /// from, so each name is asserted here and the negatives are asserted beside them.
+    #[test]
+    fn the_credential_file_list_names_every_store() {
+        for p in [
+            "/x/.env", "/x/prod.env", "/x/.npmrc", "/x/.netrc", "/x/.pypirc", "/x/id_rsa", "/x/id_ed25519",
+            "/x/tls.pem", "/x/tls.key", "/x/secrets.yaml", "/x/secrets.yml", "/x/credentials.json",
+            "/x/service-account.json", "/x/cert.p12", "/x/cert.pfx", "/x/config/.docker/config.json",
+            "/x/.aws/credentials",
+        ] {
+            assert!(is_secret_file(p), "{p} must be masked by name");
+        }
+        for p in ["/x/config.yaml", "/x/config.json", "/x/package.json", "/x/notes.txt", "/x/main.rs"] {
+            assert!(!is_secret_file(p), "{p} is a config file, not a store, and must stay editable");
+        }
+    }
+
+    /// A store is masked whatever its shape: YAML and JSON write `key: value`, not `key=value`, so
+    /// the masker has to read both separators or the new names would protect nothing. The port on
+    /// the same file stays: masking everything makes the file uneditable and protects nothing.
+    #[test]
+    fn a_credential_store_is_masked_whatever_its_shape() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("config/.docker")).unwrap();
+        std::fs::write(d.path().join("secrets.yaml"), "api_key: plainvalue12345\nport: 8080\n").unwrap();
+        std::fs::write(d.path().join("secrets.yml"), "db_password: hunter2hunter2\n").unwrap();
+        std::fs::write(d.path().join("credentials.json"), "{\"client_secret\": \"plainvalue12345\"}\n").unwrap();
+        std::fs::write(d.path().join("service-account.json"), "{\"private_key\": \"plainvalue12345\"}\n").unwrap();
+        std::fs::write(d.path().join("config/.docker/config.json"), "{\"auth\": \"plainvalue12345\"}\n").unwrap();
+        let ctx = crate::ctx_for_tests(d.path());
+        let r = crate::Registry::with_builtin();
+        for (file, value) in [
+            ("secrets.yaml", "plainvalue12345"),
+            ("secrets.yml", "hunter2hunter2"),
+            ("credentials.json", "plainvalue12345"),
+            ("service-account.json", "plainvalue12345"),
+            ("config/.docker/config.json", "plainvalue12345"),
+        ] {
+            let o = r.execute(&ctx, "Read", serde_json::json!({"file_path": d.path().join(file)}));
+            assert!(!o.is_error, "{file}: {}", o.text);
+            assert!(!o.text.contains(value), "{file}: a credential value reached the model: {}", o.text);
+            assert!(o.text.contains("[scrub:"), "{file}: the model must be told: {}", o.text);
+            if file == "secrets.yaml" {
+                assert!(o.text.contains("8080"), "a port is not a credential and must survive: {}", o.text);
+            }
+        }
+    }
+
+    /// The other direction, and the reason the list is names rather than patterns: a config file that
+    /// merely mentions a credential stays editable. A list that grows without this test eventually
+    /// masks the file somebody needs to edit, and then the masking gets reverted entirely.
+    #[test]
+    fn a_config_file_not_named_for_credentials_stays_verbatim() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("config.yaml"), "api_key: plainvalue12345\n").unwrap();
+        std::fs::write(d.path().join("config.json"), "{\"api_key\": \"plainvalue12345\"}\n").unwrap();
+        let ctx = crate::ctx_for_tests(d.path());
+        let r = crate::Registry::with_builtin();
+        for file in ["config.yaml", "config.json"] {
+            let o = r.execute(&ctx, "Read", serde_json::json!({"file_path": d.path().join(file)}));
+            assert!(!o.is_error, "{file}: {}", o.text);
+            assert!(o.text.contains("plainvalue12345"), "{file}: a config file was rewritten: {}", o.text);
+            assert!(!o.text.contains("[scrub:"), "{file}: nothing was redacted, so nothing is reported: {}", o.text);
+        }
     }
 
     /// Whatever is redacted anywhere, the model is told how many values went missing.

@@ -241,6 +241,27 @@ fn model_error_ends_turn_with_error_and_session_recovers() {
 }
 
 #[test]
+fn an_empty_model_step_adds_no_assistant_row_and_no_completion() {
+    // A step that emits nothing must leave no assistant row and no message.completed: an empty row is a
+    // blank bubble in the app and a completion for a message that does not exist. The turn ends here.
+    // Only three paths continue past an empty step, and each appends a message before it does: the
+    // mailbox drain, a Stop hook, and guide-mode steering. A queued message is not steerable at the end of
+    // a step, so queue mode ends the turn too - which is why the second scripted step below never runs.
+    let steps = vec![vec![], vec![ModelEvent::Text("never".into())]];
+    let (e, m) = engine_with(steps, Arc::new(MemStore::new()));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let msgs = e.handle("session/messages", json!({"sessionId": id})).unwrap();
+    let assistants: Vec<_> = msgs["messages"].as_array().unwrap().iter().filter(|x| x["info"]["role"] == "assistant").collect();
+    assert!(assistants.is_empty(), "an empty step leaves no assistant row: {msgs}");
+    let ev = e.handle("session/events", json!({"sessionId": id})).unwrap();
+    let completed = ev["events"].as_array().unwrap().iter().filter(|x| x["type"] == "message.completed").count();
+    assert_eq!(completed, 0, "no message.completed for a step that produced nothing: {ev}");
+    assert_eq!(m.requests.lock().unwrap().len(), 1, "the turn ends after the empty step instead of asking the model again");
+}
+
+#[test]
 fn persistence_resume_list_fork_across_engines() {
     let dir = tempfile::tempdir().unwrap();
     let store: Arc<dyn SessionStore> = Arc::new(FileStore::new(dir.path()).unwrap());

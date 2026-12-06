@@ -616,32 +616,42 @@ pub fn build_production_agent(
     };
     let egress_policy = Arc::new(reev_agent_tools::egress::EgressPolicy::new());
     seed_fixed_egress_hosts(&egress_policy);
-    // Cron tools (CronCreate/List/Update/Delete) over the extensions scheduler. Gated on the
-    // shell-published device UTC offset (.zcode/tz_offset.json, written before ReevNative.start):
-    // no valid file at startup = the tools are not registered at all, and a read failure at
-    // schedule time refuses with an explicit error. Never a silent UTC schedule (app-shell contract).
+    // Cron tools (CronCreate/List/Update/Delete) over the extensions scheduler, over the
+    // shell-published device UTC offset (.zcode/tz_offset.json, written before ReevNative.start).
+    // Registered unconditionally: a tool that is absent because a small file is malformed is a
+    // capability the model never sees and the user cannot ask about - absent rather than refused.
+    // The refusal belongs on the call, where it can be relayed and acted on: the port re-reads the
+    // offset on every schedule operation and fails with an explicit error, never a silent UTC
+    // schedule (app-shell contract). CronList and CronDelete never read the offset at all, so
+    // gating them cost the user two working tools for a file they have nothing to do with.
     {
         fn now_ms() -> i64 {
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
         }
         let zcode = files_dir.join(".zcode");
+        // Diagnostic only: what the file says right now. Scheduling re-reads it per call, so a file
+        // repaired after this line is picked up without a restart.
         match reev_extensions::tz_offset::live_offset_min(&zcode, now_ms()) {
-            Ok(off) => {
-                log::info!(target: "REEV", "REEV_TZ offset {off}min from .zcode/tz_offset.json; Cron* tools registered");
-                let tz_zcode = zcode.clone();
-                let port: Arc<dyn reev_agent_tools::ports::AutomationPort> = Arc::new(reev_hub::ports_glue::SchedulerAutomationPort::new(
-                    zcode.join("v2"),
-                    workspace.to_string_lossy().into_owned(),
-                    Arc::new(now_ms),
-                    Arc::new(move || reev_extensions::tz_offset::live_offset_min(&tz_zcode, now_ms())),
-                ));
-                reg.register(Arc::new(reev_agent_tools::automation::CronCreateTool { port: port.clone() }));
-                reg.register(Arc::new(reev_agent_tools::automation::CronListTool { port: port.clone() }));
-                reg.register(Arc::new(reev_agent_tools::automation::CronUpdateTool { port: port.clone() }));
-                reg.register(Arc::new(reev_agent_tools::automation::CronDeleteTool { port }));
-            }
-            Err(e) => log::warn!(target: "REEV", "REEV_TZ {e}; Cron* tools NOT registered"),
+            Ok(off) => log::info!(target: "REEV", "REEV_TZ offset {off}min from .zcode/tz_offset.json"),
+            Err(e) => log::warn!(target: "REEV", "REEV_TZ {e}; Cron scheduling will refuse until the file is readable"),
         }
+        let tz_zcode = zcode.clone();
+        let port: Arc<dyn reev_agent_tools::ports::AutomationPort> = Arc::new(reev_hub::ports_glue::SchedulerAutomationPort::new(
+            zcode.join("v2"),
+            workspace.to_string_lossy().into_owned(),
+            Arc::new(now_ms),
+            // The plain sentence first - it is what the model relays - and the reader's own string
+            // after it as the diagnostic detail, path included, for whoever has to fix the file.
+            Arc::new(move || {
+                reev_extensions::tz_offset::live_offset_min(&tz_zcode, now_ms()).map_err(|e| format!(
+                    "Scheduling is unavailable because the app could not read the device timezone, so nothing was scheduled. Diagnostic: {e}"
+                ))
+            }),
+        ));
+        reg.register(Arc::new(reev_agent_tools::automation::CronCreateTool { port: port.clone() }));
+        reg.register(Arc::new(reev_agent_tools::automation::CronListTool { port: port.clone() }));
+        reg.register(Arc::new(reev_agent_tools::automation::CronUpdateTool { port: port.clone() }));
+        reg.register(Arc::new(reev_agent_tools::automation::CronDeleteTool { port }));
     }
     reg.register(Arc::new(WebFetch {
         http: reev_agent_tools::egress::EgressGuard::wrap(Arc::new(UreqHttpClient::with_policy(egress_policy.clone())), egress_policy.clone()),
@@ -776,6 +786,22 @@ pub fn build_production_agent(
                     match std::fs::write(&probe, b"x").and_then(|_| std::fs::remove_file(&probe)) {
                         Ok(()) => probe_ok(format!("records file changes to {}", rec_root.display())),
                         Err(e) => probe_fail(format!("cannot write {}: {e}", rec_root.display())),
+                    }
+                })
+            })
+            .with_probe({
+                // Scheduling refuses when this file cannot be read, and the tools stay registered, so
+                // the refusal is invisible unless something says why. The reader's message already
+                // names the path and what writes it.
+                let tz_dir = files_dir.join(".zcode");
+                Probe::new("device-timezone", "device timezone", move || {
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_millis() as i64)
+                        .unwrap_or(0);
+                    match reev_extensions::tz_offset::live_offset_min(&tz_dir, now) {
+                        Ok(off) => probe_ok(format!("offset {off}min from {}", tz_dir.join("tz_offset.json").display())),
+                        Err(e) => probe_fail(e),
                     }
                 })
             });

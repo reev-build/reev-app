@@ -1290,9 +1290,11 @@ class _State extends ConsumerState<ReevComposerView> {
                     // own width.
                     for (var i = 1; i < items.length; i++)
                       if (items[i] is! SizedBox)
-                        ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 220),
-                            child: items[i]),
+                        Flexible(
+                          child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 220),
+                              child: items[i]),
+                        ),
                 ]),
               ),
             ),

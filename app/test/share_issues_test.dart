@@ -147,11 +147,19 @@ void main() {
       },
       'rows_limit': {'code': 'rows_limit', 'scope': 'conversation', 'actual': 900, 'limit': 500},
       'input_attachment': {'code': 'input_attachment', 'scope': 'turn', 'turnOrdinal': 2},
+      // The wire sends byte counts (FailureIssue.actual/limit are f64), so the
+      // fixture sends bytes; a formatted string here would drop the field and
+      // leave the sentence unbuildable.
+      'artifact_protocol_not_ready': {
+        'code': 'artifact_protocol_not_ready',
+        'scope': 'artifact',
+        'turnOrdinal': 7,
+      },
       'artifact_size_limit': {
         'code': 'artifact_size_limit',
         'scope': 'artifact',
-        'actual': '80 MB',
-        'limit': 64,
+        'actual': 83886080,
+        'limit': 67108864,
         'artifactDisplayName': 'report.pdf',
       },
       'artifact_count_limit': {
@@ -164,8 +172,8 @@ void main() {
       'artifact_total_size_limit': {
         'code': 'artifact_total_size_limit',
         'scope': 'conversation',
-        'actual': '200 MB',
-        'limit': 128
+        'actual': 209715200,
+        'limit': 134217728
       },
       'artifact_type_not_allowed': {
         'code': 'artifact_type_not_allowed',
@@ -218,13 +226,67 @@ void main() {
     expect(shareIssueText(l, issue), contains('chart.png'));
   });
 
+  test('a protocol-not-ready row reads as a sentence from the turn alone',
+      () async {
+    final l = await load('en');
+    // Both wire shapes of this code send the turn and no file name, so the
+    // sentence must not depend on one.
+    final issue = ShareIssue.fromWire(ShareIssueSeverity.blocking, {
+      'code': 'artifact_protocol_not_ready',
+      'scope': 'artifact',
+      'turnOrdinal': 7,
+    })!;
+    final text = shareIssueText(l, issue);
+    expect(text, contains('Turn 7'));
+    expect(text, isNot(contains('artifact_protocol_not_ready')));
+
+    // Without a turn there is nothing to anchor it to, so it degrades to the
+    // facts and the bracketed code rather than reading as a half-built line.
+    final noTurn = ShareIssue.fromWire(ShareIssueSeverity.blocking, {
+      'code': 'artifact_protocol_not_ready',
+      'scope': 'artifact',
+      'artifactDisplayName': 'report.pdf',
+    })!;
+    expect(shareIssueSentence(l, noTurn), isNull);
+    final facts = shareIssueText(l, noTurn);
+    expect(facts, contains('report.pdf'));
+    expect(facts, contains('[artifact_protocol_not_ready]'));
+  });
+
+  test('a size limit reads in units, and a count reads as a whole number',
+      () async {
+    final l = await load('en');
+    // The wire sends bytes, so the sentence must not print the byte count.
+    final size = ShareIssue.fromWire(ShareIssueSeverity.blocking, {
+      'code': 'artifact_size_limit',
+      'scope': 'artifact',
+      'actual': 83886080,
+      'limit': 67108864,
+      'artifactDisplayName': 'report.pdf',
+    })!;
+    final sizeText = shareIssueText(l, size);
+    expect(sizeText, contains('80 MB'));
+    expect(sizeText, isNot(contains('83886080')));
+
+    // A count that arrives as 12.0 must not read as "12.0 rows".
+    final rows = ShareIssue.fromWire(ShareIssueSeverity.blocking, {
+      'code': 'rows_limit',
+      'scope': 'conversation',
+      'actual': 12.0,
+      'limit': 10,
+    })!;
+    final rowsText = shareIssueText(l, rows);
+    expect(rowsText, contains('12 rows'));
+    expect(rowsText, isNot(contains('12.0')));
+  });
+
   test('a code with no sentence degrades to facts and a bracketed code',
       () async {
     final l = await load('en');
-    // artifact_protocol_not_ready is a real blocking code the app has no
-    // message for yet; it must still say something the user can act on.
+    // A code the app has no message for yet (the hub can add one before the app
+    // knows it) must still say something the user can act on.
     final unknown = ShareIssue.fromWire(ShareIssueSeverity.blocking, {
-      'code': 'artifact_protocol_not_ready',
+      'code': 'some_future_code',
       'scope': 'artifact',
       'artifactDisplayName': 'report.pdf',
       'actual': 700,
@@ -234,7 +296,7 @@ void main() {
     final text = shareIssueText(l, unknown);
     expect(text, contains('report.pdf'));
     expect(text, contains('700/500'));
-    expect(text, contains('[artifact_protocol_not_ready]'));
+    expect(text, contains('[some_future_code]'));
 
     // An issue deferred only because its availability is unknown has no
     // sentence either.

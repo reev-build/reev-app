@@ -720,6 +720,7 @@
   "conversationShareIssueArtifactTotalSizeLimit": "مجموع النواتج ⁨{actual}⁩، وهو أعلى من الحد {limit}. قلّل النواتج أو ألغِ تحديد الدورات المتأثرة.",
   "conversationShareIssuePayloadSizeLimit": "حجم طلب المشاركة ⁨{actual}⁩، وهو أعلى من الحد {limit}. قلّل الدورات أو النواتج المحددة.",
   "conversationShareIssueArtifactManifest": "بيان نواتج المعاينة مكرر أو غير مكتمل. أعد إنشاء الملفات وحدّث لوحة المشاركة.",
+  "conversationShareIssueArtifactProtocolNotReady": "الدورة ⁨{turnOrdinal}⁩: تعذّر فتح ملف في هذه الدورة للمشاركة. أعد إنشاء الملف أو ألغِ تحديد الدورة.",
   "conversationShareIssueUploadIncomplete": "إقرار الرفع الخاص بـ ⁨{artifactDisplayName}⁩ لا يطابق الملف. تأكد من أنه لم يتغير وحاول مرة أخرى.",
   "conversationShareIssueInvalidServiceResponse": "أعادت خدمة المشاركة استجابة غير مقروءة. حاول لاحقًا.",
   "conversationShareIssueUnknown": "فشلت المشاركة؛ تعذّر تحديد السبب. أعد المحاولة، وقدّم تفاصيل الخطأ إذا استمرت المشكلة.",

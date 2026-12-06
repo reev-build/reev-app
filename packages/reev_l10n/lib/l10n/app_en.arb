@@ -3334,6 +3334,8 @@
   "@conversationShareIssueArtifactManifest": {
     "description": "Source key: conversationShare.issue.artifactManifest"
   },
+  "conversationShareIssueArtifactProtocolNotReady": "Turn {turnOrdinal}: a file in this turn could not be opened for sharing. Regenerate it or deselect the turn.",
+  "@conversationShareIssueArtifactProtocolNotReady": {"description": "Source key: conversationShare.issue.artifactProtocolNotReady", "placeholders": {"turnOrdinal": {"type": "String"}}},
   "conversationShareIssueUploadIncomplete": "The upload acknowledgement for {artifactDisplayName} does not match the file. Ensure it did not change and try again.",
   "@conversationShareIssueUploadIncomplete": {
     "description": "Source key: conversationShare.issue.uploadIncomplete",

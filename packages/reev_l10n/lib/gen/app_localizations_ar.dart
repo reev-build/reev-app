@@ -2644,6 +2644,11 @@ class ReevL10nAr extends ReevL10n {
       'بيان نواتج المعاينة مكرر أو غير مكتمل. أعد إنشاء الملفات وحدّث لوحة المشاركة.';
 
   @override
+  String conversationShareIssueArtifactProtocolNotReady(String turnOrdinal) {
+    return 'الدورة ⁨$turnOrdinal⁩: تعذّر فتح ملف في هذه الدورة للمشاركة. أعد إنشاء الملف أو ألغِ تحديد الدورة.';
+  }
+
+  @override
   String conversationShareIssueUploadIncomplete(String artifactDisplayName) {
     return 'إقرار الرفع الخاص بـ ⁨$artifactDisplayName⁩ لا يطابق الملف. تأكد من أنه لم يتغير وحاول مرة أخرى.';
   }

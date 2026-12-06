@@ -4603,6 +4603,12 @@ abstract class ReevL10n {
   /// **'The preview artifact manifest is duplicated or incomplete. Regenerate files and refresh the share panel.'**
   String get conversationShareIssueArtifactManifest;
 
+  /// Source key: conversationShare.issue.artifactProtocolNotReady
+  ///
+  /// In en, this message translates to:
+  /// **'Turn {turnOrdinal}: a file in this turn could not be opened for sharing. Regenerate it or deselect the turn.'**
+  String conversationShareIssueArtifactProtocolNotReady(String turnOrdinal);
+
   /// Source key: conversationShare.issue.uploadIncomplete
   ///
   /// In en, this message translates to:

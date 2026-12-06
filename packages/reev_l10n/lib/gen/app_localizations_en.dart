@@ -2624,6 +2624,11 @@ class ReevL10nEn extends ReevL10n {
       'The preview artifact manifest is duplicated or incomplete. Regenerate files and refresh the share panel.';
 
   @override
+  String conversationShareIssueArtifactProtocolNotReady(String turnOrdinal) {
+    return 'Turn $turnOrdinal: a file in this turn could not be opened for sharing. Regenerate it or deselect the turn.';
+  }
+
+  @override
   String conversationShareIssueUploadIncomplete(String artifactDisplayName) {
     return 'The upload acknowledgement for $artifactDisplayName does not match the file. Ensure it did not change and try again.';
   }

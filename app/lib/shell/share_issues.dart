@@ -1,5 +1,7 @@
 import 'package:reev_l10n/reev_l10n.dart';
 
+import 'cache_prune.dart' show formatCacheBytes;
+
 /// How the hub classified a preflight issue. A blocking issue stops the
 /// publish, a warning is content that will be skipped, and a deferred issue is
 /// something the hub re-checks when publishing.
@@ -150,7 +152,6 @@ List<ShareIssue> shareIssuesOf(
 String? shareIssueSentence(ReevL10n l, ShareIssue i) {
   final turn = i.turnOrdinal?.toString();
   final name = i.artifactDisplayName;
-  final actual = i.actual?.toString();
   switch (i.code) {
     // blocking
     case 'invalid_selection':
@@ -158,21 +159,31 @@ String? shareIssueSentence(ReevL10n l, ShareIssue i) {
     case 'no_shareable_content':
       return l.conversationShareIssueNoShareableContent;
     case 'rows_limit':
-      if (actual == null || i.limit == null) return null;
-      return l.conversationShareIssueRowsLimit(actual, i.limit!);
+      if (i.actual == null || i.limit == null) return null;
+      return l.conversationShareIssueRowsLimit(_countText(i.actual!), i.limit!);
     case 'input_attachment':
       return turn == null ? null : l.conversationShareIssueInputAttachment(turn);
     case 'artifact_size_limit':
-      if (actual == null || name == null || i.limit == null) return null;
-      return l.conversationShareIssueArtifactSizeLimit(actual, name, i.limit!);
+      if (i.actual == null || name == null || i.limit == null) return null;
+      return l.conversationShareIssueArtifactSizeLimit(
+          _bytesText(i.actual!), name, i.limit!);
+    case 'artifact_protocol_not_ready':
+      // The hub raises this two ways: a row that references an artifact through
+      // a scheme this share pipeline cannot resolve, and an attachment the
+      // bridge refused to open. Neither carries a file name, so the turn is all
+      // the sentence may rely on.
+      if (turn == null) return null;
+      return l.conversationShareIssueArtifactProtocolNotReady(turn);
     case 'artifact_count_limit':
-      if (actual == null || i.limit == null) return null;
-      return l.conversationShareIssueArtifactCountLimit(actual, i.limit!);
+      if (i.actual == null || i.limit == null) return null;
+      return l.conversationShareIssueArtifactCountLimit(
+          _countText(i.actual!), i.limit!);
     case 'artifact_manifest':
       return l.conversationShareIssueArtifactManifest;
     case 'artifact_total_size_limit':
-      if (actual == null || i.limit == null) return null;
-      return l.conversationShareIssueArtifactTotalSizeLimit(actual, i.limit!);
+      if (i.actual == null || i.limit == null) return null;
+      return l.conversationShareIssueArtifactTotalSizeLimit(
+          _bytesText(i.actual!), i.limit!);
     // skippable
     case 'artifact_type_not_allowed':
       if (turn == null || name == null || i.artifactType == null) return null;
@@ -193,11 +204,21 @@ String? shareIssueSentence(ReevL10n l, ShareIssue i) {
       if (turn == null || name == null) return null;
       return l.conversationShareIssueArtifactReadFailed(name, turn);
   }
-  // No message for this code (artifact_protocol_not_ready and the
-  // availability-"unknown" case are the two known holes), or a field the
-  // sentence needs was missing: the caller keeps the code as a diagnostic.
+  // No message for this code (an issue deferred only because its availability
+  // is "unknown" is the one known hole), or a field the sentence needs was
+  // missing: the caller keeps the code as a diagnostic.
   return null;
 }
+
+/// A byte count as a sentence reads it: a unit, not a raw integer. The wire
+/// sends bytes (FailureIssue.actual is f64), and "83886080" in a sentence about
+/// an 80 MB file is a number no human reads.
+String _bytesText(num v) => formatCacheBytes(v.round());
+
+/// A row or artifact count: whole numbers read as whole numbers, so a count
+/// that arrives as 12.0 on the wire does not reach the sentence as "12.0".
+String _countText(num v) =>
+    v == v.roundToDouble() ? v.round().toString() : v.toString();
 
 /// One issue as a line the user can act on. A code with a sentence reads as
 /// that sentence; a code without one degrades to the facts the hub did send

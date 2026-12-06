@@ -18,3 +18,13 @@ source is a row someone invented.
 | code_search | `reev-agent-tools/src/semantic.rs:978-996` (header line, then per-file blocks of numbered lines) |
 | harness | `reev-agent-tools/src/admin.rs:150-152` ManageHarness get (pretty JSON of rules.ask, rules.deny and tools[]) |
 | db | `reev-agent-tools/src/db_tools.rs:31-39` render_query (pretty JSON of columns, rows, rowCount, elapsedMs; a TRUNCATED header when truncated) |
+
+## Notes
+
+- `harness` is the one family whose body is JSON the user is meant to see: ManageHarness get returns
+  the harness config (rules.ask, rules.deny, tools[]), so a JSON body there is the answer, not a
+  defect. Do not "fix" it the way session_context was fixed.
+- `code_search` and `session_search` both carry structured results in meta while the body is text.
+  The card cannot read meta - ToolCallRow has no field for it - so code_search parses the header
+  line with two regexes and session_search reads only its input. See code_search_header_test.dart
+  for the exact header shape those regexes are pinned to.

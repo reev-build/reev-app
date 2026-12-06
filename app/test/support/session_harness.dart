@@ -125,6 +125,25 @@ Row bashRow({
       'turnId': turnId,
     };
 
+/// A plan-guidance tool call. The plan card replaces the ordinary tool card
+/// and its action opens a plan-detail tab, so this is the second row action the
+/// harness serves.
+Row planRow({
+  String toolCallId = 'tc-plan',
+  String markdown = '# Plan\n- ship it',
+  int rowId = 3,
+  String turnId = 't1',
+}) =>
+    {
+      'rowId': rowId,
+      'kind': 'toolCall',
+      'toolCallId': toolCallId,
+      'toolName': 'EnterPlanMode',
+      'status': 'complete',
+      'input': {'plan': markdown},
+      'turnId': turnId,
+    };
+
 /// A tool call in a family that has no output pane, for the negative case.
 ///
 /// It takes a work id on purpose: with one, the only thing keeping the output

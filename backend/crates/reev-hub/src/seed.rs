@@ -33,6 +33,9 @@ pub fn envelopes_from_messages(msgs: &[Value]) -> Vec<Value> {
     let mut turn = 0u64;
     let mut open = false;
     let mut last_ts = 0u64;
+    // A turn whose saved messages leave work unsettled was cut off by a kill, not finished. Closing it as a
+    // success would be a claim about the past the record does not support.
+    let mut open_unsettled = false;
     let mut push = |out: &mut Vec<Value>, ty: &str, turn: u64, ts: u64, payload: Value| {
         seq += 1;
         out.push(json!({"seq": seq, "timestamp": ts, "turnId": format!("turn_{turn}"), "type": ty, "payload": payload}));
@@ -52,10 +55,11 @@ pub fn envelopes_from_messages(msgs: &[Value]) -> Vec<Value> {
                     continue;
                 }
                 if open {
-                    push(&mut out, "turn.completed", turn, ts, json!({"resultType": "success"}));
+                    close_turn(&mut push, &mut out, turn, ts, open_unsettled);
                 }
                 turn += 1;
                 open = true;
+                open_unsettled = false;
                 push(&mut out, "turn.started", turn, ts, json!({"input": text}));
             }
             Some("assistant") if open => {
@@ -73,6 +77,9 @@ pub fn envelopes_from_messages(msgs: &[Value]) -> Vec<Value> {
                             let st = &p["state"];
                             push(&mut out, "model.streaming", turn, ts, json!({"kind": "tool_call", "toolCallId": id, "toolName": p["tool"], "input": st["input"]}));
                             let status = st["status"].as_str().unwrap_or("");
+                            if status != "completed" && status != "error" {
+                                open_unsettled = true;
+                            }
                             if status == "completed" || status == "error" {
                                 let content = match &st["output"] {
                                     Value::String(s) => s.clone(),
@@ -90,9 +97,25 @@ pub fn envelopes_from_messages(msgs: &[Value]) -> Vec<Value> {
         }
     }
     if open {
-        push(&mut out, "turn.completed", turn, last_ts, json!({"resultType": "success"}));
+        close_turn(&mut push, &mut out, turn, last_ts, open_unsettled);
     }
     out
+}
+
+/// End the open turn the way its own record says it ended. Only a turn whose tool work all settled is a success;
+/// anything left running was cut off.
+fn close_turn(
+    push: &mut impl FnMut(&mut Vec<Value>, &str, u64, u64, Value),
+    out: &mut Vec<Value>,
+    turn: u64,
+    ts: u64,
+    unsettled: bool,
+) {
+    if unsettled {
+        push(out, "turn.interrupted", turn, ts, json!({"resultType": "interrupted"}));
+    } else {
+        push(out, "turn.completed", turn, ts, json!({"resultType": "success"}));
+    }
 }
 
 /// Pure: fold the saved messages of `sid` into a seed.
@@ -116,21 +139,29 @@ pub fn seed_from_messages(sid: &str, msgs: &[Value]) -> SessionSeed {
     seed.rows = snap.rows.window.clone();
     seed.state = snap.state.clone();
     seed.revision = snap.revision;
-    // A turn cut off by a kill never wrote its end event: nothing is running after a relaunch.
-    let running = seed.state.get("control").and_then(|c| c["phase"].as_str()) == Some("running");
-    if running {
-        if let Some(c) = seed.state.get_mut("control") {
-            c["phase"] = json!("idle");
-            c["canStop"] = json!(false);
-            c["activeWorks"] = json!([]);
-        }
-    }
+    normalize_cut_off_turn(&mut seed);
     for r in seed.rows.iter_mut() {
         if r.rest.get("state").and_then(Value::as_str) == Some("streaming") {
             r.rest.insert("state".into(), json!("done"));
         }
     }
     seed
+}
+
+/// A seed whose state still says `running` describes a turn that was cut off: nothing runs after a relaunch, but
+/// "idle" would say it never ran, which the record cannot support either. It ended interrupted, and nothing may be
+/// stopped or shown as active work. `envelopes_from_messages` already closes every turn it builds, so this covers a
+/// seed whose state came from anywhere else - a seed is a public shape, and the next source of one must not be able
+/// to reintroduce "idle".
+pub fn normalize_cut_off_turn(seed: &mut SessionSeed) {
+    let running = seed.state.get("control").and_then(|c| c["phase"].as_str()) == Some("running");
+    if running {
+        if let Some(c) = seed.state.get_mut("control") {
+            c["phase"] = json!("completedInterrupted");
+            c["canStop"] = json!(false);
+            c["activeWorks"] = json!([]);
+        }
+    }
 }
 
 impl SessionProvider for EngineSeedProvider {
@@ -145,4 +176,61 @@ impl SessionProvider for EngineSeedProvider {
 
 pub fn engine_seed_provider(services: ServiceRegistry) -> Arc<dyn SessionProvider> {
     Arc::new(EngineSeedProvider::new(services))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn msg(role: &str, parts: Value, ts: u64) -> Value {
+        json!({"info": {"role": role, "time": {"created": ts}, "semantics": {"origin": "real_user"}}, "parts": parts})
+    }
+
+    fn tool(status: &str) -> Value {
+        json!({"type": "tool", "callId": "call_1", "tool": "Bash",
+               "state": {"status": status, "input": {"command": "ls"}, "output": "a\nb"}})
+    }
+
+    fn phase(seed: &SessionSeed) -> (String, bool) {
+        let c = &seed.state["control"];
+        (c["phase"].as_str().unwrap_or("<none>").to_string(), c["canStop"].as_bool().unwrap_or(true))
+    }
+
+    #[test]
+    fn a_finished_turn_still_seeds_as_completed_success() {
+        // The guard against over-correction: a turn whose work all settled must not be reported as interrupted.
+        let seed = seed_from_messages(
+            "s1",
+            &[
+                msg("user", json!([{"type": "text", "text": "list the files"}]), 1),
+                msg("assistant", json!([{"type": "text", "text": "done"}, tool("completed")]), 2),
+            ],
+        );
+        assert_eq!(phase(&seed), ("completedSuccess".into(), false));
+    }
+
+    #[test]
+    fn a_turn_cut_off_mid_tool_seeds_as_completed_interrupted() {
+        // A tool call with no settled result is what a kill leaves behind. The relaunch must not present that turn
+        // as a success - the record says it was cut off.
+        let seed = seed_from_messages(
+            "s1",
+            &[
+                msg("user", json!([{"type": "text", "text": "run the build"}]), 1),
+                msg("assistant", json!([tool("running")]), 2),
+            ],
+        );
+        assert_eq!(phase(&seed), ("completedInterrupted".into(), false));
+    }
+
+    #[test]
+    fn a_running_state_is_normalized_to_interrupted_not_idle() {
+        let mut seed = SessionSeed::empty("s1");
+        seed.state = serde_json::from_value(json!({"control": {"phase": "running", "canStop": true, "activeWorks": [{"kind": "primaryTurn"}]}})).unwrap();
+        normalize_cut_off_turn(&mut seed);
+        let c = &seed.state["control"];
+        assert_eq!(c["phase"], json!("completedInterrupted"), "cut off, not never-ran");
+        assert_eq!(c["canStop"], json!(false));
+        assert_eq!(c["activeWorks"], json!([]));
+    }
 }

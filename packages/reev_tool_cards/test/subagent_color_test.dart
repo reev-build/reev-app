@@ -6,15 +6,15 @@ import 'package:reev_tool_cards/reev_tool_cards.dart';
 import 'test_fonts.dart';
 
 Widget host(Widget child, {required ThemeData theme}) => MaterialApp(
-  debugShowCheckedModeBanner: false,
-  theme: theme,
-  home: Directionality(
-    textDirection: TextDirection.ltr,
-    child: Scaffold(
-      body: Padding(padding: const EdgeInsets.all(16), child: child),
-    ),
-  ),
-);
+      debugShowCheckedModeBanner: false,
+      theme: theme,
+      home: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Scaffold(
+          body: Padding(padding: const EdgeInsets.all(16), child: child),
+        ),
+      ),
+    );
 
 ToolCallRow agentRow(String type, {String status = 'success'}) =>
     ToolCallRow.fromJson({
@@ -194,6 +194,48 @@ void main() {
         detailColor(t, 'general-purpose'),
         subagentTextColor('red', Brightness.dark),
       );
+    });
+
+    testWidgets('the name is mono and medium, like the reference', (t) async {
+      // AgentNameText sets font-mono and font-medium: a subagent name is an
+      // identifier, not prose. The colour alone left it in the body font.
+      final spec = reg.build(
+        agentRow('explore'),
+        const ToolContext(workspacePath: '/ws'),
+      );
+      await t.pumpWidget(
+        host(
+          ToolCard(id: 'a', spec: spec),
+          theme: ReevTheme.zaiDark(),
+        ),
+      );
+      await t.pump(const Duration(milliseconds: 50));
+      final style = t.widget<Text>(find.text('explore')).style!;
+      // The package-qualified family resolves to packages/reev_design/monospace,
+      // so compare against the same construction rather than the raw name.
+      final expected = TextStyle(
+          fontFamily: ReevTypography.monoFamily, package: 'reev_design');
+      expect(style.fontFamily, expected.fontFamily);
+      expect(style.fontWeight, FontWeight.w500);
+    });
+
+    testWidgets('a plain detail keeps the body font and weight', (t) async {
+      const spec = ToolCardSpec(
+        kindLabel: 'Workflow step',
+        kindDetail: 'compile',
+        status: CardStatus.done,
+        statusLabel: 'Done',
+      );
+      await t.pumpWidget(
+        host(
+          ToolCard(id: 'w', spec: spec),
+          theme: ReevTheme.zaiDark(),
+        ),
+      );
+      await t.pump(const Duration(milliseconds: 50));
+      final style = t.widget<Text>(find.text('compile')).style!;
+      expect(style.fontFamily, isNot(ReevTypography.monoFamily));
+      expect(style.fontWeight, isNot(FontWeight.w500));
     });
 
     testWidgets('a kind detail with no tint keeps the plain card colour', (

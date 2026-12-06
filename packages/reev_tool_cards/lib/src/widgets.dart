@@ -171,13 +171,17 @@ class _ToolCardState extends State<ToolCard> {
         const SizedBox(width: 8),
         Text(
           s.kindDetail!,
-          style: TextStyle(
-            color: tc(
-              s.kindDetailTint == null
-                  ? c.subtlest
-                  : subagentTextColor(s.kindDetailTint!, c.brightness),
-            ),
-          ),
+          // The reference's AgentNameText: font-mono, font-medium, in the
+          // agent's colour. A subagent name is an identifier, not prose.
+          style: s.kindDetailTint == null
+              ? TextStyle(color: tc(c.subtlest))
+              : TextStyle(
+                  color: tc(subagentTextColor(s.kindDetailTint!, c.brightness)),
+                  fontWeight: FontWeight.w500,
+                  fontFamily: ReevTypography.monoFamily,
+                  package: 'reev_design',
+                  fontFamilyFallback: ReevTypography.monoFallback,
+                ),
         ),
       ],
       if (!widget.nameOnly &&

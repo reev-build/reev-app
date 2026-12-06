@@ -98,18 +98,20 @@ printf 'one\ntwo\nthree\nfour\nfive\nsix\n' > app/x.txt
 git diff | with_decl app/x.txt | sed "s/^Base-Commit: .*/Base-Commit: $old_base/" > "$work/moved-base.patch"
 git checkout -q -- .
 out="$(python3 "$guard" "$work/moved-base.patch" 2>&1)"
-if [ $? -ne 0 ] && printf '%s' "$out" | grep -q 'Re-cut it against the head'; then
-  ok "refuses a stale base when this patch's own file changed in the range"
+# This patch's pre-image is verbatim in this tree, so it applies here and cannot revert
+# what landed after its base: the base sha is metadata, the pre-image is the gate.
+if [ $? -eq 0 ] && printf '%s' "$out" | grep -q 'NOTE .*re-cut carrying an older Base-Commit'; then
+  ok "a patch whose own file moved but whose pre-image is verbatim here passes with a NOTE"
 else
-  bad "accepted a patch whose own file moved under it (output: $out)"
+  bad "refused a patch whose pre-image is verbatim in the tree it was read against (output: $out)"
 fi
 if printf '%s' "$out" | grep -q 'app/x.txt'; then
-  ok "the overlap refusal names the file that moved"
+  ok "the overlap NOTE names the file that moved"
 else
-  bad "the overlap refusal does not name the file (output: $out)"
+  bad "the overlap NOTE does not name the file (output: $out)"
 fi
 if python3 "$guard" --allow-stale-base "$work/moved-base.patch" >/dev/null 2>&1; then
-  ok "the overlap refusal can be accepted on the record with --allow-stale-base"
+  ok "--allow-stale-base still accepts the same patch on the record"
 else
   bad "refused an overlap even with --allow-stale-base, which now accepts, never skips"
 fi
@@ -340,6 +342,80 @@ if python3 "$guard" "$work/dupmeta.patch" >"$work/dupmeta.out" 2>&1; then
   bad "accepted a duplicate top-level key next to a multi-line metadata block"
 else
   ok "still rejects a duplicate top-level key beside a multi-line metadata block"
+fi
+
+# 8d. the check is about duplicates inside ONE file, not against the template.
+#     A key that app_en.arb already carries and app_ar.arb does not is the
+#     normal translation, and refusing it made the Arabic catalog unlandable.
+printf '{\n  "settingsExistingKey": "Failed",\n  "settingsOtherKey": "Other"\n}\n' > packages/reev_l10n/lib/l10n/app_ar.arb
+git add -A && git commit -qm arb-ar
+printf '{\n  "settingsExistingKey": "Failed",\n  "settingsOtherKey": "Other",\n  "settingsNewArabicKey": "فشل"\n}\n' > packages/reev_l10n/lib/l10n/app_ar.arb
+git diff | with_decl packages/reev_l10n/lib/l10n/app_ar.arb > "$work/ar-new-key.patch"
+git checkout -q -- .
+if python3 "$guard" "$work/ar-new-key.patch" >"$work/ar-new-key.out" 2>&1; then
+  ok "accepts a new Arabic key whose name already exists in app_en.arb"
+else
+  bad "refused a new Arabic key because the template has it ($(cat "$work/ar-new-key.out"))"
+fi
+
+# 8e. an in-place value edit of a key that already exists is an edit, not a
+#     second entry under that key, and must pass.
+printf '{\n  "settingsExistingKey": "Could not save",\n  "settingsOtherKey": "Other"\n}\n' > packages/reev_l10n/lib/l10n/app_en.arb
+git diff | with_decl packages/reev_l10n/lib/l10n/app_en.arb > "$work/value-edit.patch"
+git checkout -q -- .
+if python3 "$guard" "$work/value-edit.patch" >"$work/value-edit.out" 2>&1; then
+  ok "accepts an in-place value edit of an existing catalog key"
+else
+  bad "refused an in-place value edit as a duplicate key ($(cat "$work/value-edit.out"))"
+fi
+
+# 8f. and the scoping must not weaken it: two entries under one key inside the
+#     file being patched is still a duplicate, in the Arabic catalog too.
+printf '{\n  "settingsExistingKey": "فشل",\n  "settingsExistingKey": "خطأ"\n}\n' > packages/reev_l10n/lib/l10n/app_ar.arb
+git diff | with_decl packages/reev_l10n/lib/l10n/app_ar.arb > "$work/ar-dup.patch"
+git checkout -q -- .
+if python3 "$guard" "$work/ar-dup.patch" >"$work/ar-dup.out" 2>&1; then
+  bad "accepted two entries under one key inside app_ar.arb"
+else
+  ok "still rejects two entries under one key inside the patched file"
+fi
+
+# 8g. a re-cut that keeps an older Base-Commit line is not a stale patch: if every
+#     hunk's pre-image is verbatim in this tree, it cannot revert anything, so it is
+#     a NOTE and it passes. Refusing it for the metadata called a legitimate re-cut
+#     a re-cut.
+printf 'alpha\nbeta\ngamma\n' > app/stale.txt
+git add -A && git commit -qm stale-base
+base_sha="$(git rev-parse HEAD)"
+printf 'alpha\nBETA\ngamma\n' > app/stale.txt
+git add -A && git commit -qm moved-on
+{
+  echo "Declared-Files:"
+  echo "  app/stale.txt"
+  echo "Base-Commit: $base_sha"
+  echo
+  printf 'diff --git a/app/stale.txt b/app/stale.txt\n--- a/app/stale.txt\n+++ b/app/stale.txt\n@@ -1,3 +1,4 @@\n alpha\n BETA\n gamma\n+delta\n'
+} > "$work/recut-stale-line.patch"
+out="$(python3 "$guard" "$work/recut-stale-line.patch" 2>&1)"
+if [ $? -eq 0 ] && printf '%s' "$out" | grep -q "NOTE .*re-cut carrying an older Base-Commit"; then
+  ok "accepts a re-cut whose pre-images are verbatim here but whose Base-Commit line is older"
+else
+  bad "refused a re-cut that only carried an older Base-Commit line (output: $out)"
+fi
+
+# 8h. and it must not weaken the check it replaces: a patch whose own file moved
+#     under it, and whose pre-image is NOT in this tree, is still refused.
+{
+  echo "Declared-Files:"
+  echo "  app/stale.txt"
+  echo "Base-Commit: $base_sha"
+  echo
+  printf 'diff --git a/app/stale.txt b/app/stale.txt\n--- a/app/stale.txt\n+++ b/app/stale.txt\n@@ -1,3 +1,4 @@\n alpha\n beta\n gamma\n+delta\n'
+} > "$work/stale-patch.patch"
+if python3 "$guard" "$work/stale-patch.patch" >"$work/stale-patch.out" 2>&1; then
+  bad "accepted a patch whose pre-image is not in this tree at all"
+else
+  ok "still refuses a patch whose pre-image is not in this tree"
 fi
 
 # 9. a hunk that ends on an added line while the file goes on past it.

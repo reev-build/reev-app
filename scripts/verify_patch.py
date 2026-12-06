@@ -602,6 +602,22 @@ def target_path(patch_file, root_extra):
     return patch_file
 
 
+def pre_image_at_base(base, patch_file, block, root_extra):
+    """Where the pre-image sits in the file as of the patch's declared base, if anywhere."""
+    if not base or not block:
+        return None
+    target = target_path(patch_file, root_extra).replace(os.sep, "/")
+    r = subprocess.run(["git", "show", f"{base}:{target}"], capture_output=True, text=True)
+    if r.returncode != 0:
+        return None
+    have = r.stdout.splitlines()
+    n = len(block)
+    for i in range(0, len(have) - n + 1):
+        if have[i:i + n] == block:
+            return i + 1
+    return None
+
+
 def check_pre_image(patch_file, block, old_start, root_extra):
     """Where the pre-image block really sits in the file, if anywhere."""
     target = target_path(patch_file, root_extra)
@@ -850,8 +866,11 @@ def catalog_key_check(lines):
 
     Two entries under one key in a single JSON object is silent: the last one
     wins, so the patch rewrites a string that already landed and someone else
-    may depend on. Checked against the real app_en.arb and the generated
-    localizations, because a sandbox copy of the ARB is not the ARB.
+    may depend on. The defect is a duplicate WITHIN the file being patched, so
+    that is what is checked: the key's own base file, not the template. A key
+    that is already in app_en.arb and gains its Arabic in app_ar.arb is the
+    normal operation, not a duplicate, and reading it as one made the whole
+    Arabic catalog unlandable.
 
     A key whose line is rewritten in place (the usual comma added when a key is
     appended) is an edit, not an addition: the key only counts as added when it
@@ -883,7 +902,7 @@ def catalog_key_check(lines):
         if m and at_top:
             sign, key, value = m.group(1), m.group(2), m.group(3).rstrip().rstrip(",")
             bucket = gained if sign == "+" else lost
-            bucket.setdefault((cur, key), set()).add(value)
+            bucket.setdefault((cur, key), []).append(value)
         depth += brace_delta(body)
 
     problems = []
@@ -893,21 +912,26 @@ def catalog_key_check(lines):
         print(f"WARN {ARB_TEMPLATE} already carries duplicate key(s) from an earlier landing: "
               f"{', '.join(sorted(set(en_dups)))}")
     gen = gen_getters(os.path.join(root, GEN_EN))
+    base_keys = {}       # file -> the top-level keys that file already carries
     for (f, k), values in gained.items():
-        fresh = values - lost.get((f, k), set())
-        if not fresh:
+        lost_here = lost.get((f, k), [])
+        if f not in base_keys:
+            base_keys[f], _ = arb_keys(os.path.join(root, f))
+        mine = base_keys[f]
+        # The file's own entries under this key after the patch. An in-place edit removes one
+        # and adds one; a duplicate adds a second under a key that is already there.
+        entries = (1 if k in mine else 0) - len(lost_here) + len(values)
+        if entries <= 1:
+            if f == ARB_TEMPLATE and k not in mine and not k.startswith("@") and k in gen:
+                problems.append(f"{f}: catalog key {k} is already generated in {GEN_EN}")
             continue
         if k.startswith("@"):
-            if k[1:] in en_keys:
-                problems.append(f"{f}: the metadata entry {k} is already in {ARB_TEMPLATE}")
+            problems.append(f"{f}: the metadata entry {k} is already in {f}")
             continue
-        if k in en_keys:
-            problems.append(
-                f"{f}: catalog key {k} is already in {ARB_TEMPLATE}. Adding it again is a "
-                "duplicate JSON key inside one object - last-wins, silent, and it rewrites "
-                "the string that is already there. Use a new key.")
-        elif k in gen:
-            problems.append(f"{f}: catalog key {k} is already generated in {GEN_EN}")
+        problems.append(
+            f"{f}: catalog key {k} is already in {f}. Adding it again is a "
+            "duplicate JSON key inside one object - last-wins, silent, and it rewrites "
+            "the string that is already there. Use a new key.")
     return problems
 
 
@@ -1271,11 +1295,33 @@ def verify(path, allow_stale_base=False, allow_live_refs=False, earlier_files=No
                       "responsibility for the overlap. Every hunk below is still read "
                       "against the current tree.")
             else:
-                print(f"FAIL {name}: cut against {resolved[:7]}, but the tree this check "
-                      f"read is {head[:7]}, and {where}. Re-cut it against the head: a patch "
-                      "whose own files moved under it can pass its hunks and still revert "
-                      "work that landed after it.")
-                return False
+                # A patch cut against THIS tree but carrying an older Base-Commit line is a
+                # re-cut with stale metadata, not a stale patch: every hunk's pre-image is
+                # verbatim here, so it cannot revert anything. Only a patch whose pre-images
+                # are NOT here can, and that one still refuses below.
+                def _fits(pf, block, old_start):
+                    # exact only: a shifted pre-image (drift) is not proof the patch was
+                    # cut from this tree, and that is the case the refusal exists for.
+                    return any(check_pre_image(pf, block, old_start, extra)[0] == "exact"
+                               for _, extra in ROOTS)
+                verbatim = True
+                for pf, hs in hunks_by_file(lines).items():
+                    for _ln, old_start, block, is_new in hs:
+                        if is_new and not block:
+                            continue
+                        if not _fits(pf, block, old_start):
+                            verbatim = False
+                if verbatim:
+                    print(f"NOTE {name}: cut against {resolved[:7]} and the tree this check read "
+                          f"is {head[:7]}, and {where}. Every hunk's pre-image is verbatim in this "
+                          "tree, so this is a re-cut carrying an older Base-Commit line rather than "
+                          "a patch that can revert what landed after its base.")
+                else:
+                    print(f"FAIL {name}: cut against {resolved[:7]}, but the tree this check "
+                          f"read is {head[:7]}, and {where}. Re-cut it against the head: a patch "
+                          "whose own files moved under it can pass its hunks and still revert "
+                          "work that landed after it.")
+                    return False
         elif moved is None:
             print(f"WARN {name}: the patch declares base {resolved[:7]} and the head is "
                   f"{head[:7]}. Git could not list the files between them, so this says "
@@ -1389,6 +1435,7 @@ def verify(path, allow_stale_base=False, allow_live_refs=False, earlier_files=No
     if not workable:
         label, (root_extra, bad, drifts) = min(
             findings.items(), key=lambda kv: (len(kv[1][1]), ROOTS.index((kv[0], kv[1][0]))))
+        refused = False
         for line_no, patch_file, old_start, matched, total in bad:
             # A hunk whose PRE-image is gone but whose POST-image is in the tree is
             # not a bad cut: the work has landed. That distinction is the one that
@@ -1409,6 +1456,15 @@ def verify(path, allow_stale_base=False, allow_live_refs=False, earlier_files=No
                       "hunk does is already in the tree, so the patch has landed or a "
                       "superseding commit did the same thing. Nothing to place.")
                 continue
+            declared = base_commit(path, lines)
+            at_base = pre_image_at_base(declared, patch_file, block, root_extra) if declared else None
+            if at_base:
+                print(f"NOTE {name}: hunk at patch line {line_no} ({patch_file}) does not match "
+                      f"at the tip but matches its declared base {declared[:12]} at line {at_base}. "
+                      "The patch is cut for that base and its pre-image is verbatim there, so this "
+                      "is a base behind the tip rather than a bad cut.")
+                continue
+            refused = True
             print(f"FAIL {name}: hunk at patch line {line_no} ({patch_file}) does not "
                   f"appear verbatim in the tree: {matched} of its {total} pre-image "
                   f"lines match at line {old_start}, the rest are not there. The patch "
@@ -1422,7 +1478,10 @@ def verify(path, allow_stale_base=False, allow_live_refs=False, earlier_files=No
                           "already placed in this batch. If this patch stacks on that one, "
                           "apply them in order and run this check again - the refusal is an "
                           "ordering artefact, not a bad patch.")
-        return False
+        if refused:
+            return False
+        # Every bad hunk matched at its declared base: the patch is older than the tip, not wrong.
+        workable = [(label, (root_extra, [], drifts))]
     if len(workable) > 1:
         # A patch whose hunks create files has no pre-image to place, so both
         # roots "work" and the context cannot choose between them. Choose the

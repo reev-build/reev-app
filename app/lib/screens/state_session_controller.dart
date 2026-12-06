@@ -2075,6 +2075,31 @@ class StateSessionController implements pane.SessionPaneController {
         }
       }
     }
+    // A turn that is live but has produced nothing yet: the send is accepted,
+    // its header is open, and there is no tool call, reasoning or answer row to
+    // hang the work group on. The group is what carries the working indicator
+    // (its tail, ReevWorkingIndicator), so without one the screen shows nothing
+    // between the send and the first token - on device that read as the app
+    // having ignored the message. Emit the empty group; it is replaced, not
+    // duplicated, the moment a real group appears for the same turn, because
+    // the turn then has work rows and this branch stops firing.
+    if (live && rows.isNotEmpty) {
+      final tail = '${rows.last['turnId']}';
+      final tailHasWork = rows.any((r) =>
+          '${r['turnId']}' == tail && _workKinds.contains('${r['kind']}'));
+      if (!tailHasWork && !closedTurns.contains(tail)) {
+        final aw = _activeWorkStartMs;
+        if (aw != null) _turnStartMs.putIfAbsent(tail, () => aw);
+        _turnStartMs.putIfAbsent(tail, () => _now().millisecondsSinceEpoch);
+        out.add(pane.WorkedForRow('worked:$tail',
+            seconds: null,
+            running: true,
+            startedAt: DateTime.fromMillisecondsSinceEpoch(_turnStartMs[tail]!),
+            end: endByTurn[tail] ?? pane.WorkedTurnEnd.completed,
+            answered: false,
+            items: const []));
+      }
+    }
     boundTurnTiming({for (final r in rows) '${r['turnId']}'});
     return out;
   }

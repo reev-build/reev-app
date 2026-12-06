@@ -51,6 +51,38 @@ void main() {
     expect(bad, isEmpty, reason: 'empty values: $bad');
   });
 
+  test('every english placeholder survives into arabic', () {
+    final withPlaceholders = gitStringsEn.keys
+        .where((k) => _placeholders(gitStringsEn[k]!).isNotEmpty)
+        .length;
+    expect(withPlaceholders, greaterThan(5),
+        reason: 'placeholder scan found only ' +
+            withPlaceholders.toString() +
+            ' keys carrying placeholders - the check is not reading the catalog');
+    final gaps = <String>[];
+    for (final k in gitStringsEn.keys) {
+      final a = gitStringsAr[k];
+      if (a == null || _placeholderGaps.contains(k)) continue;
+      final want = _placeholders(gitStringsEn[k]!);
+      if (!_placeholders(a).containsAll(want)) {
+        gaps.add('$k: english $want, arabic ${_placeholders(a)}');
+      }
+    }
+    expect(gaps, isEmpty, reason: 'placeholders lost in arabic: $gaps');
+  });
+
+  // git's catalog carries no ICU plurals, so plural-category parity has nothing
+  // to evaluate here. This is a tripwire, not a check: if a plural appears, the
+  // plural test has to be written before it ships.
+  test('the catalog carries no ICU plurals', () {
+    final plural = gitStringsEn.keys
+        .where((k) => gitStringsEn[k]!.contains(', plural'))
+        .toList();
+    expect(plural, isEmpty,
+        reason: 'an ICU plural appeared in gitStringsEn ($plural): write the '
+            'plural-category parity test for this catalog before shipping it');
+  });
+
   test('no Arabic value is still the English string', () {
     final same = <String>[];
     for (final k in gitStringsEn.keys) {
@@ -78,3 +110,24 @@ void main() {
     expect(dead, isEmpty, reason: 'keys nothing reads: $dead');
   });
 }
+
+// ---- placeholder parity -------------------------------------------------------
+// A placeholder that survives in English and vanishes in Arabic is not a wording
+// defect: it is a value that disappears from the screen, or a format call that
+// throws. git's catalog uses brace placeholders ({message}, {files}).
+Set<String> _placeholders(String v) {
+  final s = v.replaceAll("''", '').replaceAll(RegExp(r"'[^']*'"), '');
+  final out = <String>{};
+  for (final m in RegExp(r'\{(\w+)\}').allMatches(s)) {
+    out.add(m.group(1)!);
+  }
+  for (final m in RegExp(r'\{(\w+),\s*plural').allMatches(s)) {
+    out.add(m.group(1)!);
+  }
+  out.removeAll({'zero', 'one', 'two', 'few', 'many', 'other'});
+  return out;
+}
+
+/// Arabic that has lost an English placeholder. Reported to the Arabic sweep on
+/// 2026-12-06; remove a name when its Arabic is corrected.
+const _placeholderGaps = <String>{};

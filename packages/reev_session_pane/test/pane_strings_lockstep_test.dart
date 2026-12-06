@@ -4,6 +4,7 @@
 // and PaneStrings.t returns the key itself when a lookup misses - a missing
 // translation therefore renders as a camelCase id in the UI. Dart has no
 // reflection and the maps are library-private, so this test reads the source.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -76,6 +77,79 @@ void main() {
     expect(bad, isEmpty, reason: 'empty values: $bad');
   });
 
+  test('every english placeholder survives into arabic', () {
+    final withPlaceholders =
+        en.keys.where((k) => _placeholders(en[k]!).isNotEmpty).length;
+    expect(withPlaceholders, greaterThan(5),
+        reason: 'placeholder scan found only ' +
+            withPlaceholders.toString() +
+            ' keys carrying placeholders - the check is not reading the catalog');
+    final gaps = <String>[];
+    en.forEach((k, v) {
+      final a = ar[k];
+      if (a == null || _placeholderGaps.contains(k)) return;
+      final want = _placeholders(v);
+      if (!_placeholders(a).containsAll(want)) {
+        gaps.add('$k: english $want, arabic ${_placeholders(a)}');
+      }
+    });
+    expect(gaps, isEmpty, reason: 'placeholders lost in arabic: $gaps');
+  });
+
+  // The plural tables say "verbatim from app_en.arb / app_ar.arb", so the arb
+  // pair is the source of truth. A dropped CLDR category is not a wording
+  // defect: the pane's CLDR picker then falls through to the wrong form.
+  test('the plural tables match the arb categories and placeholders', () {
+    final arbEn = jsonDecode(
+        File('../reev_l10n/lib/l10n/app_en.arb').readAsStringSync())
+        as Map<String, dynamic>;
+    final arbAr = jsonDecode(
+        File('../reev_l10n/lib/l10n/app_ar.arb').readAsStringSync())
+        as Map<String, dynamic>;
+    final pen = _pluralMap('_pluralsEn');
+    final par = _pluralMap('_pluralsAr');
+    expect(pen, isNotEmpty,
+        reason: 'no plural tables parsed - the check is looking at nothing');
+    expect(pen.length, greaterThan(10),
+        reason: 'only ' +
+            pen.length.toString() +
+            ' plural keys parsed - the tables are not being read');
+    // Control: a form known to carry {count} must come back with it, otherwise
+    // the parser is truncated and every category comparison below is worthless.
+    expect(_placeholders(pen.values.first.values.join(' ')), contains('count'),
+        reason: 'plural parser lost a known {count} - the tables are mis-parsed');
+    final orphan = pen.keys.where((k) => !arbEn.containsKey(k)).toList();
+    expect(orphan, isEmpty,
+        reason: 'plural keys with no arb message to check them against: $orphan');
+    final gaps = <String>[];
+    pen.forEach((k, forms) {
+      final arForms = par[k];
+      if (arForms == null) {
+        gaps.add('$k: no arabic plural table at all');
+        return;
+      }
+      final wantEn = _arbCategories(arbEn[k] as String? ?? '');
+      final gotEn = forms.keys.toSet();
+      if (wantEn.isNotEmpty && !_sameSet(wantEn, gotEn)) {
+        gaps.add('$k (en): arb $wantEn, table $gotEn');
+      }
+      final wantAr = _arbCategories(arbAr[k] as String? ?? '');
+      final gotAr = arForms.keys.toSet();
+      if (wantAr.isNotEmpty && !_sameSet(wantAr, gotAr)) {
+        gaps.add('$k (ar): arb $wantAr, table $gotAr');
+      }
+      // Placeholders are compared across all forms: arabic legitimately drops
+      // {count} from the one/two forms ("once", "twice"), so a per-form
+      // comparison would be a false positive.
+      final allEn = _placeholders(forms.values.join(' '));
+      final allAr = _placeholders(arForms.values.join(' '));
+      if (!allAr.containsAll(allEn)) {
+        gaps.add('$k: english $allEn, arabic $allAr');
+      }
+    });
+    expect(gaps, isEmpty, reason: 'plural tables drifted from the arb: $gaps');
+  });
+
   test('no arabic value is still the english string', () {
     final same = <String>[];
     en.forEach((k, v) {
@@ -91,3 +165,87 @@ void main() {
     expect(same, isEmpty, reason: 'arabic is the english fallback: $same');
   });
 }
+
+// ---- placeholder and plural parity -------------------------------------------
+// A placeholder that survives in English and vanishes in Arabic is not a wording
+// defect: it is a value that disappears from the screen, or a format call that
+// throws. The pane's flat maps use brace placeholders; its counts live in the
+// nested _pluralMap('_pluralsEn')/_pluralMap('_pluralsAr') tables, where the CLDR category is the inner key.
+/// Dart sets compare by identity, so two equal sets are `!=`. Compare contents.
+bool _sameSet(Set<String> a, Set<String> b) =>
+    a.difference(b).isEmpty && b.difference(a).isEmpty;
+
+/// CLDR categories an arb message declares, in the order they appear.
+Set<String> _arbCategories(String v) => {
+      for (final m in RegExp(r'\b(zero|one|two|few|many|other)\s*\{').allMatches(v))
+        m.group(1)!,
+    };
+
+Set<String> _placeholders(String v) {
+  final s = v.replaceAll("''", '').replaceAll(RegExp(r"'[^']*'"), '');
+  final out = <String>{};
+  for (final m in RegExp(r'\{(\w+)\}').allMatches(s)) {
+    out.add(m.group(1)!);
+  }
+  for (final m in RegExp(r'\{(\w+),\s*plural').allMatches(s)) {
+    out.add(m.group(1)!);
+  }
+  out.removeAll({'zero', 'one', 'two', 'few', 'many', 'other'});
+  return out;
+}
+
+/// The nested CLDR plural tables, parsed from source: they are private to the
+/// library, so the test cannot import them. Brace-depth scan, not a regex: the
+/// inner values contain {count}, and a non-greedy pattern stops at that brace.
+Map<String, Map<String, String>> _pluralMap(String name) {
+  final start = _src.indexOf('$name = {');
+  if (start < 0) return {};
+  // Bound the scan to this map's own closing brace: without it the walk runs on
+  // into the next table and silently overwrites the entries with the other
+  // language's categories.
+  final openIdx = _src.indexOf('{', start);
+  var mapDepth = 0;
+  var mapEnd = openIdx;
+  for (var c = openIdx; c < _src.length; c++) {
+    if (_src[c] == '{') mapDepth++;
+    if (_src[c] == '}') mapDepth--;
+    if (mapDepth == 0) {
+      mapEnd = c;
+      break;
+    }
+  }
+  final body = _src.substring(openIdx + 1, mapEnd);
+  final out = <String, Map<String, String>>{};
+  final keyRe = RegExp(r"'([\w.]+)':\s*\{");
+  final pair =
+      RegExp(r"""'(\w+)':\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")""");
+  var i = 0;
+  while (true) {
+    final m = keyRe.firstMatch(body.substring(i));
+    if (m == null) break;
+    final subOpen = i + m.end;
+    var depth = 1;
+    var j = subOpen;
+    while (j < body.length && depth > 0) {
+      if (body[j] == '{') depth++;
+      if (body[j] == '}') depth--;
+      j++;
+    }
+    final sub = body.substring(subOpen, j - 1);
+    out[m.group(1)!] = {
+      for (final p in pair.allMatches(sub))
+        p.group(1)!: (p.group(2) ?? p.group(3) ?? ''),
+    };
+    i = j;
+  }
+  return out;
+}
+
+/// Arabic that has lost an English placeholder. Reported to the Arabic sweep on
+/// 2026-12-06; remove a name when its Arabic is corrected.
+const _placeholderGaps = <String>{
+  // csFilesOne: english is '{count} file changed', arabic is 'ملف واحد تغيّر',
+  // where the count is the word واحد - the same way the arb's arabic one/two
+  // forms drop {count}. Not a defect; listed so the exception is visible.
+  'csFilesOne',
+};

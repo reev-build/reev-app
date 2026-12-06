@@ -60,6 +60,38 @@ void main() {
     expect(missing, isEmpty, reason: 'no arabic for: $missing');
   });
 
+  test('every english interpolation survives into arabic', () {
+    // Parameterised strings ("Continue with $provider") are methods, not
+    // getters, so they are absent from `en`/`ar`; scan the whole class body.
+    final sen = _strings('ReevOnboardingStrings');
+    final sar = _strings('ReevOnboardingStringsAr');
+    final withPlaceholders =
+        sen.keys.where((k) => _placeholders(sen[k]!).isNotEmpty).length;
+    expect(withPlaceholders, greaterThan(5),
+        reason: 'interpolation scan found only ' +
+            withPlaceholders.toString() +
+            ' getters carrying \$placeholders - the check is not reading the catalog');
+    final gaps = <String>[];
+    sen.forEach((k, v) {
+      final a = sar[k];
+      if (a == null || _placeholderGaps.contains(k)) return;
+      final want = _placeholders(v);
+      if (!_placeholders(a).containsAll(want)) {
+        gaps.add('$k: english $want, arabic ${_placeholders(a)}');
+      }
+    });
+    expect(gaps, isEmpty, reason: 'interpolations lost in arabic: $gaps');
+  });
+
+  // onboarding's catalog carries no ICU plural strings, so plural-category
+  // parity has nothing to evaluate here. Tripwire, not a check.
+  test('the catalog carries no ICU plurals', () {
+    final plural = en.keys.where((k) => en[k]!.contains(', plural')).toList();
+    expect(plural, isEmpty,
+        reason: 'an ICU plural appeared in ReevOnboardingStrings ($plural): write '
+            'the plural-category parity test for this catalog before shipping it');
+  });
+
   test('no arabic override is left at the english string', () {
     final same = <String>[];
     en.forEach((k, v) {
@@ -96,3 +128,26 @@ void main() {
     expect(dead, isEmpty, reason: 'getters nothing reads: $dead');
   });
 }
+
+// ---- placeholder parity -------------------------------------------------------
+// A placeholder that survives in English and vanishes in Arabic is not a wording
+// defect: it is a value that disappears from the screen. Onboarding's catalog
+// interpolates in Dart ("Continue with $provider"), not with brace placeholders,
+// so the scan looks for $name and ${name}.
+/// Every string in a class body: plain getters and parameterised methods alike.
+Map<String, String> _strings(String name) {
+  final start = _src.indexOf('class $name ');
+  final next = _src.indexOf('\nclass ', start + 1);
+  final body = _src.substring(start, next < 0 ? _src.length : next);
+  final re = RegExp(
+      r"String\s+(?:get\s+)?(\w+)\s*(?:\([^)]*\))?\s*=>\s*'((?:[^'\\]|\\.)*)'");
+  return {for (final m in re.allMatches(body)) m.group(1)!: m.group(2)!};
+}
+
+Set<String> _placeholders(String v) => {
+      for (final m in RegExp(r'\$\{?(\w+)\}?').allMatches(v)) m.group(1)!,
+    };
+
+/// Arabic that has lost an English placeholder. Reported to the Arabic sweep on
+/// 2026-12-06; remove a name when its Arabic is corrected.
+const _placeholderGaps = <String>{};

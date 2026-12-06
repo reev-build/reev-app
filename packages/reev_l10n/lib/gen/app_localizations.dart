@@ -45541,6 +45541,198 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Retry'**
   String get settingsModelProviderRetry;
+
+  /// No description provided for @connectTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to your server'**
+  String get connectTitle;
+
+  /// No description provided for @connectBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the address and access token of your Reev server.'**
+  String get connectBody;
+
+  /// No description provided for @connectUrlLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Server address'**
+  String get connectUrlLabel;
+
+  /// No description provided for @connectTokenLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Access token'**
+  String get connectTokenLabel;
+
+  /// No description provided for @connectOriginLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Origin (optional)'**
+  String get connectOriginLabel;
+
+  /// No description provided for @connectErrEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the server address.'**
+  String get connectErrEmpty;
+
+  /// No description provided for @connectErrUrl.
+  ///
+  /// In en, this message translates to:
+  /// **'That is not a valid address.'**
+  String get connectErrUrl;
+
+  /// No description provided for @connectErrScheme.
+  ///
+  /// In en, this message translates to:
+  /// **'Use a ws://, wss://, http:// or https:// address.'**
+  String get connectErrScheme;
+
+  /// No description provided for @connectErrToken.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the access token.'**
+  String get connectErrToken;
+
+  /// No description provided for @connectRelayUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Hosted-relay links aren\'\'t supported in this build. Use your server\'\'s direct address and token.'**
+  String get connectRelayUnsupported;
+
+  /// No description provided for @homeWorkspacesLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading workspaces…'**
+  String get homeWorkspacesLoading;
+
+  /// No description provided for @homeWorkspacesEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'This server has no workspaces.'**
+  String get homeWorkspacesEmpty;
+
+  /// No description provided for @homeWorkspacesFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load workspaces.'**
+  String get homeWorkspacesFailed;
+
+  /// No description provided for @homeChangeServer.
+  ///
+  /// In en, this message translates to:
+  /// **'Change server'**
+  String get homeChangeServer;
+
+  /// No description provided for @sidePaneNoWorkspace.
+  ///
+  /// In en, this message translates to:
+  /// **'No active workspace'**
+  String get sidePaneNoWorkspace;
+
+  /// No description provided for @sidePaneTabUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'This tab type is not available yet'**
+  String get sidePaneTabUnavailable;
+
+  /// No description provided for @sidePaneNoFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'No files to show'**
+  String get sidePaneNoFiles;
+
+  /// No description provided for @sidePaneNoFilesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Workspace files appear here once connected'**
+  String get sidePaneNoFilesHint;
+
+  /// No description provided for @sidePaneSemantics.
+  ///
+  /// In en, this message translates to:
+  /// **'Side pane'**
+  String get sidePaneSemantics;
+
+  /// No description provided for @terminalStartFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not start the terminal'**
+  String get terminalStartFailed;
+
+  /// No description provided for @terminalUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Terminal unavailable'**
+  String get terminalUnavailable;
+
+  /// No description provided for @terminalLocalShellHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Interactive local shell. The agent\'\'s command runs appear in the chat, not here.'**
+  String get terminalLocalShellHint;
+
+  /// No description provided for @terminalRun.
+  ///
+  /// In en, this message translates to:
+  /// **'Run'**
+  String get terminalRun;
+
+  /// No description provided for @tableSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved {name}'**
+  String tableSaved(Object name);
+
+  /// No description provided for @userInputHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Type your answer'**
+  String get userInputHint;
+
+  /// No description provided for @userInputSkip.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip'**
+  String get userInputSkip;
+
+  /// No description provided for @userInputOther.
+  ///
+  /// In en, this message translates to:
+  /// **'Other'**
+  String get userInputOther;
+
+  /// No description provided for @userInputDismiss.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss'**
+  String get userInputDismiss;
+
+  /// No description provided for @mdImageLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Image'**
+  String get mdImageLabel;
+
+  /// No description provided for @mdFileLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'File'**
+  String get mdFileLabel;
+
+  /// No description provided for @mdOpenImage.
+  ///
+  /// In en, this message translates to:
+  /// **'Open image full screen'**
+  String get mdOpenImage;
+
+  /// No description provided for @mdTableWrap.
+  ///
+  /// In en, this message translates to:
+  /// **'Toggle cell wrap'**
+  String get mdTableWrap;
 }
 
 class _ReevL10nDelegate extends LocalizationsDelegate<ReevL10n> {

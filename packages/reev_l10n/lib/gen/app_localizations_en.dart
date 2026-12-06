@@ -27547,4 +27547,107 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String get settingsModelProviderRetry => 'Retry';
+
+  @override
+  String get connectTitle => 'Connect to your server';
+
+  @override
+  String get connectBody =>
+      'Enter the address and access token of your Reev server.';
+
+  @override
+  String get connectUrlLabel => 'Server address';
+
+  @override
+  String get connectTokenLabel => 'Access token';
+
+  @override
+  String get connectOriginLabel => 'Origin (optional)';
+
+  @override
+  String get connectErrEmpty => 'Enter the server address.';
+
+  @override
+  String get connectErrUrl => 'That is not a valid address.';
+
+  @override
+  String get connectErrScheme =>
+      'Use a ws://, wss://, http:// or https:// address.';
+
+  @override
+  String get connectErrToken => 'Enter the access token.';
+
+  @override
+  String get connectRelayUnsupported =>
+      'Hosted-relay links aren\'t supported in this build. Use your server\'s direct address and token.';
+
+  @override
+  String get homeWorkspacesLoading => 'Loading workspaces…';
+
+  @override
+  String get homeWorkspacesEmpty => 'This server has no workspaces.';
+
+  @override
+  String get homeWorkspacesFailed => 'Could not load workspaces.';
+
+  @override
+  String get homeChangeServer => 'Change server';
+
+  @override
+  String get sidePaneNoWorkspace => 'No active workspace';
+
+  @override
+  String get sidePaneTabUnavailable => 'This tab type is not available yet';
+
+  @override
+  String get sidePaneNoFiles => 'No files to show';
+
+  @override
+  String get sidePaneNoFilesHint =>
+      'Workspace files appear here once connected';
+
+  @override
+  String get sidePaneSemantics => 'Side pane';
+
+  @override
+  String get terminalStartFailed => 'Could not start the terminal';
+
+  @override
+  String get terminalUnavailable => 'Terminal unavailable';
+
+  @override
+  String get terminalLocalShellHint =>
+      'Interactive local shell. The agent\'s command runs appear in the chat, not here.';
+
+  @override
+  String get terminalRun => 'Run';
+
+  @override
+  String tableSaved(Object name) {
+    return 'Saved $name';
+  }
+
+  @override
+  String get userInputHint => 'Type your answer';
+
+  @override
+  String get userInputSkip => 'Skip';
+
+  @override
+  String get userInputOther => 'Other';
+
+  @override
+  String get userInputDismiss => 'Dismiss';
+
+  @override
+  String get mdImageLabel => 'Image';
+
+  @override
+  String get mdFileLabel => 'File';
+
+  @override
+  String get mdOpenImage => 'Open image full screen';
+
+  @override
+  String get mdTableWrap => 'Toggle cell wrap';
 }

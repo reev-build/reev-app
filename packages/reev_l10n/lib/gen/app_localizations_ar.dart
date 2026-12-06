@@ -28158,4 +28158,105 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsModelProviderRetry => 'إعادة المحاولة';
+
+  @override
+  String get connectTitle => 'الاتصال بالخادم';
+
+  @override
+  String get connectBody => 'أدخل عنوان خادم Reev ورمز الدخول.';
+
+  @override
+  String get connectUrlLabel => 'عنوان الخادم';
+
+  @override
+  String get connectTokenLabel => 'رمز الدخول';
+
+  @override
+  String get connectOriginLabel => 'Origin (اختياري)';
+
+  @override
+  String get connectErrEmpty => 'أدخل عنوان الخادم.';
+
+  @override
+  String get connectErrUrl => 'هذا العنوان غير صالح.';
+
+  @override
+  String get connectErrScheme =>
+      'استخدم عنوانًا يبدأ بـ ws:// أو wss:// أو http:// أو https://.';
+
+  @override
+  String get connectErrToken => 'أدخل رمز الدخول.';
+
+  @override
+  String get connectRelayUnsupported =>
+      'روابط الترحيل المستضاف غير مدعومة في هذا الإصدار. استخدم العنوان المباشر للخادم والرمز.';
+
+  @override
+  String get homeWorkspacesLoading => 'جارٍ تحميل مساحات العمل…';
+
+  @override
+  String get homeWorkspacesEmpty => 'لا توجد مساحات عمل على هذا الخادم.';
+
+  @override
+  String get homeWorkspacesFailed => 'تعذّر تحميل مساحات العمل.';
+
+  @override
+  String get homeChangeServer => 'تغيير الخادم';
+
+  @override
+  String get sidePaneNoWorkspace => 'لا توجد مساحة عمل نشطة';
+
+  @override
+  String get sidePaneTabUnavailable => 'نوع التبويب هذا غير متاح بعد';
+
+  @override
+  String get sidePaneNoFiles => 'لا توجد ملفات للعرض';
+
+  @override
+  String get sidePaneNoFilesHint => 'ستظهر ملفات مساحة العمل هنا بعد الاتصال';
+
+  @override
+  String get sidePaneSemantics => 'اللوحة الجانبية';
+
+  @override
+  String get terminalStartFailed => 'تعذّر بدء الطرفية';
+
+  @override
+  String get terminalUnavailable => 'الطرفية غير متاحة';
+
+  @override
+  String get terminalLocalShellHint =>
+      'طرفية محلية تفاعلية. تظهر عمليات تشغيل أوامر الوكيل في المحادثة وليس هنا.';
+
+  @override
+  String get terminalRun => 'تشغيل';
+
+  @override
+  String tableSaved(Object name) {
+    return 'تم حفظ ⁨$name⁩';
+  }
+
+  @override
+  String get userInputHint => 'اكتب إجابتك';
+
+  @override
+  String get userInputSkip => 'تخطي';
+
+  @override
+  String get userInputOther => 'أخرى';
+
+  @override
+  String get userInputDismiss => 'إغلاق';
+
+  @override
+  String get mdImageLabel => 'صورة';
+
+  @override
+  String get mdFileLabel => 'ملف';
+
+  @override
+  String get mdOpenImage => 'فتح الصورة بملء الشاشة';
+
+  @override
+  String get mdTableWrap => 'تبديل التفاف الخلايا';
 }

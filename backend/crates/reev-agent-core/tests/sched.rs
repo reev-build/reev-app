@@ -65,8 +65,11 @@ fn distinct_calls_never_trigger_the_guard() {
 }
 
 #[test]
-fn parallel_batch_is_counted_and_reported() {
-    // three parallel-safe calls in one step run as one batch (FakeTools: "pwait" is parallel-safe)
+fn parallel_batch_is_accounted_as_one_batch() {
+    // Accounting, not concurrency: this asserts the batch counter and the turn summary, and it stays green
+    // with the batch fully serialized because the counter is incremented before execution. Whether the
+    // calls actually overlap is asserted in engine.rs (parallel_tools_overlap_and_keep_order) from each
+    // call's own start and end. The name says what this checks so nobody reads it as the other thing.
     let steps = vec![
         // distinct inputs: three IDENTICAL calls would (correctly) trip the loop guard instead
         vec![tc("p1", "pwait", json!({"n": 1})), tc("p2", "pwait", json!({"n": 2})), tc("p3", "pwait", json!({"n": 3}))],

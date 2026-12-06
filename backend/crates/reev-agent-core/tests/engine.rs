@@ -204,9 +204,12 @@ fn interrupt_during_tool_keeps_history_valid() {
 }
 
 #[test]
-fn steering_injects_into_running_turn_and_queue_drains() {
+fn steering_injects_into_the_running_turn_and_starts_no_second_turn() {
+    // The old body sent without a delivery and only counted requests, which a queued message draining
+    // into a second turn also produces - it passed with steering switched off. This sends a guide into
+    // a running turn and requires the guide to reach the model inside that same turn.
     let m = Arc::new({
-        let mut m = ScriptedModel::new(vec![vec![ModelEvent::Text("a".into())], vec![ModelEvent::Text("b".into())]]);
+        let mut m = ScriptedModel::new(vec![vec![tc("c1", "echo", json!({"x": 1}))], vec![ModelEvent::Text("b".into())]]);
         m.delay_ms = 80;
         m
     });
@@ -214,12 +217,16 @@ fn steering_injects_into_running_turn_and_queue_drains() {
     let id = new_session(&e);
     e.handle("session/send", json!({"sessionId": id, "text": "first"})).unwrap();
     std::thread::sleep(Duration::from_millis(20));
-    let q = e.handle("session/send", json!({"sessionId": id, "text": "second"})).unwrap();
+    let q = e.handle("session/send", json!({"sessionId": id, "text": "second", "requestedDelivery": "guide"})).unwrap();
     assert_eq!(q["queued"], true);
     assert!(e.wait_idle(&id, Duration::from_secs(5)));
     let reqs = m.requests.lock().unwrap();
     assert_eq!(reqs.len(), 2);
-    assert_eq!(reqs[1].messages.iter().filter(|m| m.role == Role::User).count(), 2);
+    let second: Vec<String> = reqs[1].messages.iter().filter(|x| x.role == Role::User).map(|x| x.text()).collect();
+    assert!(second.iter().any(|t| t.contains("second")), "the guide must be in the next step's request: {second:?}");
+    drop(reqs);
+    let k = kinds(&e, &id);
+    assert_eq!(k.iter().filter(|x| *x == "turn.started").count(), 1, "a steered guide must not start a second turn: {k:?}");
 }
 
 #[test]
@@ -372,21 +379,88 @@ fn notifications_and_inprocess_client_and_extensions() {
 #[test]
 fn phase_machine_matches_cli_table() {
     use TurnPhase::*;
-    assert!(Idle.can_transition_to(ProcessingInput));
-    assert!(!Idle.can_transition_to(Streaming));
-    assert!(Streaming.can_transition_to(SchedulingTools));
-    assert!(AwaitingPermission.can_transition_to(ExecutingTools));
-    assert!(Completing.can_transition_to(Idle) && Error.can_transition_to(Idle));
+    // Every cell, against the reference table (apps/zcode-cli/packages/core/src/agent/turn-state.ts:233,
+    // canTransitionTo). The five cells we knowingly allow and the reference forbids are recorded as
+    // decisions, not left out: each is a loosening, none adds a state the engine needs, and none is
+    // enforced in a release build - the only consumer of the table is the debug_assert in engine.rs.
+    const PHASES: [TurnPhase; 10] =
+        [Idle, ProcessingInput, AwaitingModelResponse, Streaming, SchedulingTools, ExecutingTools, AggregatingResults, AwaitingPermission, Completing, Error];
+    const ALLOWED_DRIFT: [(TurnPhase, TurnPhase); 5] = [
+        (ProcessingInput, Error),      // we allow it; the reference goes ProcessingInput -> Completing
+        (SchedulingTools, Completing), // we allow it; the reference ends a tool step through AggregatingResults
+        (ExecutingTools, Completing),  // same: we can complete straight out of execution
+        (AwaitingPermission, SchedulingTools), // we allow a denied schedule to be rescheduled
+        (AwaitingPermission, Completing),      // and a denied step to complete the turn
+    ];
+    let reference = |from: TurnPhase, to: TurnPhase| -> bool {
+        let ok: &[TurnPhase] = match from {
+            Idle => &[ProcessingInput],
+            ProcessingInput => &[AwaitingModelResponse, Completing],
+            AwaitingModelResponse => &[Streaming, Completing, Error],
+            Streaming => &[SchedulingTools, AggregatingResults, Completing, Error],
+            SchedulingTools => &[ExecutingTools, AwaitingPermission, Error],
+            ExecutingTools => &[AggregatingResults, AwaitingPermission, Error],
+            AggregatingResults => &[AwaitingModelResponse, SchedulingTools, Completing, Error],
+            AwaitingPermission => &[ExecutingTools, Error],
+            Completing => &[Idle],
+            Error => &[Idle],
+        };
+        ok.contains(&to)
+    };
+    let mut wrong = Vec::new();
+    for from in PHASES {
+        for to in PHASES {
+            let ours = from.can_transition_to(to);
+            let theirs = reference(from, to);
+            if ours == theirs {
+                continue;
+            }
+            if theirs {
+                wrong.push(format!("{from:?} -> {to:?}: the reference allows it and we do not"));
+            } else if !ALLOWED_DRIFT.contains(&(from, to)) {
+                wrong.push(format!("{from:?} -> {to:?}: we allow it, the reference does not, and it is not a recorded decision"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "the phase table drifted: {wrong:#?}");
+    for (from, to) in ALLOWED_DRIFT {
+        assert!(from.can_transition_to(to), "a recorded allowance that no longer exists: {from:?} -> {to:?}");
+    }
 }
 
 #[test]
 fn parallel_tools_overlap_and_keep_order() {
-    let (e, _) = engine_with(vec![vec![tc("a", "pwait", json!({"n":1})), tc("b", "pwait", json!({"n":2})), tc("c", "pwait", json!({"n":3})), tc("d", "echo", json!({}))], vec![ModelEvent::Text("ok".into())]], Arc::new(MemStore::new()));
+    // Overlap measured from each call's own start and end, not from the wall clock: a 400 ms bound on a
+    // loaded box fails a correct run, and it passes a serialized loop that happens to be fast. Every call
+    // records when it started and when it finished, and the assertion is that the intervals intersect.
+    struct TimedTools { spans: Mutex<Vec<(std::time::Instant, std::time::Instant)>> }
+    impl ToolRuntime for TimedTools {
+        fn specs(&self) -> Vec<ToolSpec> {
+            ["pwait", "echo"].iter().map(|n| ToolSpec { name: n.to_string(), description: n.to_string(), input_schema: json!({"type": "object"}) }).collect()
+        }
+        fn permission(&self, _c: &ToolCall, _x: &ToolContext) -> PermissionNeed { PermissionNeed::Allow }
+        fn is_mutating(&self, _c: &ToolCall) -> bool { false }
+        fn is_parallel_safe(&self, c: &ToolCall) -> bool { c.name == "pwait" }
+        fn execute(&self, c: &ToolCall, _x: &ToolContext, _k: &Cancel) -> ToolOutput {
+            let start = std::time::Instant::now();
+            if c.name == "pwait" {
+                std::thread::sleep(Duration::from_millis(150));
+            }
+            self.spans.lock().unwrap().push((start, std::time::Instant::now()));
+            ToolOutput { content: format!("ran {}", c.name), is_error: false }
+        }
+    }
+    let tools = Arc::new(TimedTools { spans: Mutex::new(Vec::new()) });
+    let m = Arc::new(ScriptedModel::new(vec![vec![tc("a", "pwait", json!({"n":1})), tc("b", "pwait", json!({"n":2})), tc("c", "pwait", json!({"n":3})), tc("d", "echo", json!({}))], vec![ModelEvent::Text("ok".into())]]));
+    let e = Engine::new(EngineConfig::new(Arc::new(MemStore::new()), m, tools.clone()));
     let id = new_session(&e);
-    let t0 = std::time::Instant::now();
     e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
     assert!(e.wait_idle(&id, Duration::from_secs(5)));
-    assert!(t0.elapsed() < Duration::from_millis(400), "3x150ms ran in parallel: {:?}", t0.elapsed());
+    let spans = tools.spans.lock().unwrap().clone();
+    assert_eq!(spans.len(), 4, "every call ran once: {spans:?}");
+    let overlap = |i: usize| spans.iter().enumerate().filter(|(j, o)| *j != i && o.0 <= spans[i].1 && spans[i].0 <= o.1).count();
+    let widest = (0..spans.len()).map(overlap).max().unwrap_or(0) + 1;
+    assert!(widest >= 2, "the parallel-safe calls never overlapped, so they ran one at a time: {spans:?}");
     let m = e.handle("session/messages", json!({"sessionId": id})).unwrap();
     let ids: Vec<String> = m["messages"].as_array().unwrap().iter().filter(|x| x["role"] == "tool").map(|x| x["parts"][0]["id"].as_str().unwrap().to_string()).collect();
     assert_eq!(ids, ["a", "b", "c", "d"]);
@@ -412,6 +486,7 @@ fn manual_compaction_replaces_old_context_keeps_tail() {
         vec![ModelEvent::Text("a2".into())],
         vec![ModelEvent::Text("ملخص المحادثة".into())], // summarizer call
         vec![ModelEvent::Text("a3".into())],
+        vec![ModelEvent::Text("ملخص تاني".into())], // the second compact's summarizer call
     ];
     let (e, model) = engine_with(steps, Arc::new(MemStore::new()));
     let id = new_session(&e);
@@ -434,7 +509,12 @@ fn manual_compaction_replaces_old_context_keeps_tail() {
     // full history is still readable for the UI
     assert_eq!(e.handle("session/messages", json!({"sessionId": id})).unwrap()["total"], 7);
     drop(reqs);
-    assert!(e.handle("session/compact", json!({"sessionId": id})).is_ok() || true);
+    // A second compact has to be answered, and the answer has to be the one the engine gives. The line
+    // here used to be `is_ok() || true`, which asserted nothing. What it actually does: this session still
+    // holds more than `compact_keep_turns` user turns, so it re-summarizes and spends a second model call
+    // - the extra script step above exists for that call, and without it the test fails with a script error.
+    let again = e.handle("session/compact", json!({"sessionId": id})).expect("a second compact answers");
+    assert_eq!(again["compacted"], true, "a second compact re-summarizes while more than keep_turns remain: {again}");
 }
 
 #[test]
@@ -451,6 +531,49 @@ fn auto_compaction_triggers_on_window() {
     assert!(e.wait_idle(&id, Duration::from_secs(5)));
     let k = kinds(&e, &id);
     assert!(k.contains(&"compact.started".to_string()) && k.contains(&"compact.completed".to_string()), "{k:?}");
+}
+
+#[test]
+fn the_live_model_window_beats_the_configured_one() {
+    // The window is resolved live model first, then cfg, then the default. Nothing tested that: the test
+    // above sets cfg and its model reports no window, so the live branch never ran. Both directions here.
+    struct WindowModel {
+        inner: Arc<ScriptedModel>,
+        window: u64,
+    }
+    impl ModelClient for WindowModel {
+        fn stream_timeout_ms(&self) -> Option<u64> { self.inner.stream_timeout_ms() }
+        fn context_window(&self, _m: Option<&str>, _s: Option<&Value>) -> Option<u64> { Some(self.window) }
+        fn stream(&self, req: &ModelRequest, cancel: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
+            self.inner.stream(req, cancel, emit)
+        }
+    }
+    let run = |model_window: u64, cfg_window: Option<u64>| -> Vec<String> {
+        let inner = Arc::new(ScriptedModel::new(vec![
+            vec![ModelEvent::Text("x".repeat(3000))],
+            vec![ModelEvent::Text("sum".into())],
+            vec![ModelEvent::Text("final".into())],
+            vec![ModelEvent::Text("x".repeat(3000))],
+            vec![ModelEvent::Text("sum".into())],
+            vec![ModelEvent::Text("final".into())],
+        ]));
+        let m = Arc::new(WindowModel { inner, window: model_window });
+        let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m, Arc::new(FakeTools));
+        cfg.context_window = cfg_window.map(|w| w as usize);
+        let e = Engine::new(cfg);
+        let id = new_session(&e);
+        e.handle("session/send", json!({"sessionId": id, "text": "first"})).unwrap();
+        assert!(e.wait_idle(&id, Duration::from_secs(5)));
+        e.handle("session/send", json!({"sessionId": id, "text": "second"})).unwrap();
+        assert!(e.wait_idle(&id, Duration::from_secs(5)));
+        kinds(&e, &id)
+    };
+    // model says small, config says a million: only the model's window can trigger this
+    let k = run(1000, Some(1_000_000));
+    assert!(k.contains(&"compact.started".to_string()), "the model's window must be used, not the config's: {k:?}");
+    // model says a million, config says small: the config must not override the live model either
+    let k = run(1_000_000, Some(1000));
+    assert!(!k.contains(&"compact.started".to_string()), "the live window wins in both directions: {k:?}");
 }
 
 #[test]
@@ -546,6 +669,14 @@ fn request_user_input_cancelled_by_interrupt() {
     std::thread::sleep(Duration::from_millis(150));
     e.handle("session/stop", json!({"sessionId": id})).unwrap();
     assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    // The card has to be answered for the client, not just abandoned: an unresolved card leaves the app
+    // showing a question nobody can answer and the tool waiting for a response that will never come.
+    let ev = e.handle("session/events", json!({"sessionId": id})).unwrap();
+    let resolved: Vec<_> = ev["events"].as_array().unwrap().iter().filter(|x| x["type"] == "userInput.resolved").collect();
+    assert_eq!(resolved.len(), 1, "the interrupted card is resolved exactly once: {ev}");
+    assert_eq!(resolved[0]["data"]["cancelled"], true, "an interrupted card is cancelled, never answered: {ev}");
+    assert_eq!(resolved[0]["data"]["reason"], "interrupted", "{ev}");
+    assert_eq!(e.handle_wire("session/read", json!({"sessionId": id})).unwrap()["projection"]["status"], "idle");
 }
 
 #[test]
@@ -921,6 +1052,20 @@ fn concurrent_sends_and_stops_never_lose_or_overlap_turns() {
     let msgs = e.handle_wire("session/messages", json!({"sessionId": id})).unwrap();
     let users = msgs["messages"].as_array().unwrap().iter().filter(|m| m["info"]["role"] == "user").count();
     assert_eq!(users, 12, "every sent message is kept");
+    // "never overlap": a second turn must not start before the one before it has ended. Walk the
+    // stream and require the turns to nest one deep - two open turns is two answers in one conversation.
+    let ev = e.handle("session/events", json!({"sessionId": id})).unwrap();
+    let mut depth = 0i32;
+    let mut max_depth = 0i32;
+    for x in ev["events"].as_array().unwrap() {
+        match x["type"].as_str().unwrap_or("") {
+            "turn.started" => { depth += 1; max_depth = max_depth.max(depth); }
+            "turn.completed" | "turn.error" | "turn.interrupted" => depth -= 1,
+            _ => {}
+        }
+    }
+    assert_eq!(max_depth, 1, "two turns ran at once in one session: {ev}");
+    assert_eq!(depth, 0, "every turn that started ended: {ev}");
     // phases ended idle and a stop on an idle session is harmless
     e.handle("session/stop", json!({"sessionId": id})).unwrap();
     assert!(e.wait_idle(&id, Duration::from_secs(2)));
@@ -1494,11 +1639,20 @@ fn held_new_tool_answers_not_available_yet() {
 
 #[test]
 fn pending_toolset_change_without_more_requests_is_harmless() {
-    let (e, _m, t) = switch_engine(vec![vec![ModelEvent::Text("a".into())]], 3_600_000);
+    let (e, m, t) = switch_engine(vec![vec![ModelEvent::Text("a".into())]], 3_600_000);
     let id = new_session(&e);
     send_wait(&e, &id, "one");
     t.add("mcp_late");
-    let _ = e.handle("session/close", json!({"sessionId": id}));
+    // "harmless" is a claim about close and about the next session, so both are asserted: the held change
+    // must not fail the close and must not vanish from the session that starts after it.
+    if let Err(x) = e.handle("session/close", json!({"sessionId": id})) {
+        panic!("a held tool-set change must not make close fail: {}", x.message);
+    }
+    let id2 = new_session(&e);
+    send_wait(&e, &id2, "after");
+    let reqs = m.requests.lock().unwrap();
+    let last = reqs.last().unwrap();
+    assert!(last.tools.iter().any(|x| x.name == "mcp_late"), "the tool added while the change was held is in the next session: {:?}", last.tools.iter().map(|t| t.name.clone()).collect::<Vec<_>>());
 }
 
 // ---------- taint rule (threat model P0-2) ----------

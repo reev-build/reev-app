@@ -52,4 +52,11 @@ fn no_mailbox_is_noop() {
     let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
     e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
     assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    // idle is not "nothing happened": the turn has to have run and finished. A session with no mailbox
+    // that stalls before the model call, or ends without completing, also goes idle.
+    let t = texts(&e, &id);
+    assert!(t.iter().any(|x| x == "ok"), "the model's answer is in the transcript: {t:?}");
+    let ev = e.handle("session/events", json!({"sessionId": id})).unwrap();
+    let k: Vec<&str> = ev["events"].as_array().unwrap().iter().map(|x| x["type"].as_str().unwrap()).collect();
+    assert!(k.contains(&"turn.completed"), "the turn completed with no mailbox configured: {k:?}");
 }

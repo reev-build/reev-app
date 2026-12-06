@@ -410,6 +410,30 @@ else
   bad "counted a comment as a reference"
 fi
 
+# --- the built commit message, not the patch it came from --------------------
+# 976cfd22 landed with its whole Declared-Files block inside its subject line: the
+# preamble was inserted before the blank line that ends the Subject block, and the
+# message builder read continuation lines until a blank line. No patch-side check
+# can see that, so the checker reads the message itself.
+printf 'home: the row is served Declared-Files:\n  app/lib/widgets/x.dart\n\nbody\n' > "$work/m-merged.txt"
+if python3 "$guard" --message "$work/m-merged.txt" >/dev/null 2>&1; then
+  bad "a block header swallowed into the subject line was accepted"
+else
+  ok "a block header swallowed into the subject line is rejected"
+fi
+printf 'home: the row is served when the engine answers\n\nBase-Commit: abc1234\n\nbody\n' > "$work/m-clean.txt"
+if python3 "$guard" --message "$work/m-clean.txt" >/dev/null 2>&1; then
+  ok "a one-line subject with the preamble in the body is accepted"
+else
+  bad "rejected a clean message"
+fi
+printf 'home: the row is served\nBase-Commit: abc1234\n\nbody\n' > "$work/m-noblank.txt"
+if python3 "$guard" --message "$work/m-noblank.txt" >/dev/null 2>&1; then
+  bad "a message with no blank line after the subject was accepted"
+else
+  ok "a message with no blank line after the subject is rejected"
+fi
+
 if [ "$fails" -ne 0 ]; then
   echo "patch-guard self-test: $fails failed"
   exit 1

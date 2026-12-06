@@ -1034,11 +1034,49 @@ def verify(path, allow_stale_base=False, allow_live_refs=False):
     return True
 
 
+BLOCK_HEADERS = ("Base-Commit:", "Base-Repo:", "Retargeted-From:", "Declared-Files:",
+                 "Depends-On:", "Scope:")
+
+
+def check_message(path):
+    """Check a commit message this tool built, not the patch it was built from.
+
+    The defect this exists for: a preamble inserted before the blank line that ends
+    the Subject block gets swallowed into the subject by a parser that reads
+    continuation lines until a blank line. 976cfd22 landed with its whole
+    Declared-Files block as part of its subject line for exactly that reason, and no
+    patch-side check could see it. So the built message is read here as text.
+    """
+    text = open(path, encoding="utf-8").read()
+    lines = text.split("\n")
+    subj = lines[0] if lines else ""
+    problems = []
+    if not subj.strip():
+        problems.append("empty subject line")
+    for h in BLOCK_HEADERS:
+        if h in subj:
+            problems.append("subject contains the block header %r" % h)
+    if re.search(r"[A-Za-z][A-Za-z-]*:\s*$", subj):
+        problems.append("subject ends in a colon-terminated block header")
+    if len(subj) > 110:
+        problems.append("subject is %d chars (limit 110)" % len(subj))
+    if len(lines) < 2 or lines[1].strip():
+        problems.append("no blank line between subject and body")
+    if problems:
+        print("MESSAGE FAIL %s: %s" % (os.path.basename(path), "; ".join(problems)))
+        return False
+    print("OK   message %s: subject is one line (%d chars), no block header in it, "
+          "blank line before the body" % (os.path.basename(path), len(subj)))
+    return True
+
+
 def main(argv):
     if len(argv) < 2:
-        print("usage: verify_patch.py PATCH [PATCH...]", file=sys.stderr)
+        print("usage: verify_patch.py PATCH [PATCH...] | --message MSGFILE...", file=sys.stderr)
         return 2
     args = argv[1:]
+    if "--message" in args:
+        return 0 if all(check_message(m) for m in [x for x in args if x != "--message"]) else 1
     if "--triage" in args:
         for a in [x for x in args if x != "--triage"]:
             triage(a)

@@ -68,7 +68,7 @@ fn after_a_retry_ttfb_is_the_winning_attempt_and_total_includes_the_wait() {
     struct Nap;
     impl reev_agent_models::retry::Sleeper for Nap { fn sleep(&self, d: Duration, _: &CancelToken) -> bool { std::thread::sleep(d); true } }
     let url = serve_slow(Duration::from_millis(60), true);
-    let c = client(&url).with_sleeper(Arc::new(Nap)).with_retry(reev_agent_models::retry::RetryPolicy { base: Duration::from_millis(200), jitter: 0.0, overload_factor: 1.0, ..Default::default() });
+    let c = client(&url).with_sleeper(Arc::new(Nap)).with_retry(reev_agent_models::retry::RetryPolicy { base: Duration::from_millis(200), jitter: 0.0, ..Default::default() });
     c.stream_turn(&req(), &CancelToken::new(), &mut |_| {}).unwrap();
     let t = c.last_timings();
     assert_eq!(t.attempts, 2);

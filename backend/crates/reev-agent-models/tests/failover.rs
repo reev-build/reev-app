@@ -108,22 +108,33 @@ fn retry_after_http_date_in_the_past_means_retry_now_and_huge_values_are_capped(
     assert_eq!(*sl.0.lock().unwrap(), vec![Duration::ZERO]);
     let (c, sl, _) = setup(vec![err(429, "{}", vec![("Retry-After", "86400")]), ok(anthropic_stream())], RetryPolicy { max_total_delay: Duration::from_secs(600), ..Default::default() });
     run(&c).0.unwrap();
-    assert_eq!(*sl.0.lock().unwrap(), vec![Duration::from_secs(120)], "one provider hint never stalls a turn for more than 2 minutes");
+    // A day-long hint is the provider stalling us: over the 5-minute reasonable bound AND over the
+    // backoff we would have waited anyway, so the hint is ignored and our own backoff stands
+    // (runner-retry.ts:223-233). It used to be shortened to 120 s instead.
+    assert_eq!(*sl.0.lock().unwrap(), vec![Duration::from_millis(2000)], "an unreasonable hint falls back to our own backoff");
 }
 
 #[test]
-fn overloaded_5xx_family_retries_with_longer_waits_for_overload() {
+fn a_long_hint_inside_the_reasonable_bound_is_obeyed_in_full() {
+    let (c, sl, _) = setup(vec![err(429, "{}", vec![("Retry-After", "180")]), ok(anthropic_stream())], RetryPolicy { max_total_delay: Duration::from_secs(600), ..Default::default() });
+    run(&c).0.unwrap();
+    // Three minutes is under MAX_REASONABLE_RETRY_AFTER (runner-retry.ts:18) and under the backoff we
+    // would have waited anyway, so the provider's own pacing is obeyed. The port used to cut every
+    // hint to 120 s, which retried a minute early into a provider that had asked for three.
+    assert_eq!(*sl.0.lock().unwrap(), vec![Duration::from_secs(180)]);
+}
+
+#[test]
+fn overloaded_5xx_family_retries_with_the_same_backoff_as_any_other_5xx() {
     let (c, sl, seen) = setup(vec![overloaded(), err(503, "unavailable", vec![]), err(502, "bad gateway", vec![]), err(500, "oops", vec![]), ok(anthropic_stream())], Default::default());
     let (r, _, retries) = run(&c);
     r.unwrap();
     assert_eq!((retries, seen.lock().unwrap().len()), (4, 5));
     let d = sl.0.lock().unwrap().clone();
-    // 529 and 503 use the 2.5x overload factor; 502 and 500 do not. The base is the policy default,
-    // 2000 ms - the same DEFAULT_RETRY_BASE_DELAY_MS the reference carries (retry-policy.ts:15) - so
-    // the four waits are 2000*2.5, 2000*2.5*2, 2000*2^2 and 2000*2^3. These numbers were written
-    // against an 800 ms base the policy has never had, which is why they were half of what the code
-    // sleeps.
-    assert_eq!(d, vec![Duration::from_millis(5000), Duration::from_millis(10000), Duration::from_millis(8000), Duration::from_millis(16000)]);
+    // No overload term: the reference's calculateRetryDelay has none (runner-retry.ts:38-56), so 529
+    // and 503 back off exactly like 502 and 500. Base 2000 ms (retry-policy.ts:15), factor 2, so the
+    // four waits are 2000, 4000, 8000, 16000.
+    assert_eq!(d, vec![Duration::from_millis(2000), Duration::from_millis(4000), Duration::from_millis(8000), Duration::from_millis(16000)]);
 }
 
 #[test]

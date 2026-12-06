@@ -86,6 +86,54 @@ fn skills_progressive_disclosure_and_modes() {
 }
 
 #[test]
+fn component_groups_carry_names_and_descriptions_and_absent_kinds_are_absent() {
+    let d = tempfile::tempdir().unwrap();
+    let src = d.path().join("src");
+    fs::create_dir_all(src.join("skills/a")).unwrap();
+    fs::create_dir_all(src.join("agents")).unwrap();
+    fs::create_dir_all(src.join("commands")).unwrap();
+    fs::write(src.join("skills/a/SKILL.md"), "---\nname: a\ndescription: does a thing\n---\nbody").unwrap();
+    fs::write(src.join("agents/reviewer.md"), "---\nname: reviewer\ndescription: reviews a diff\n---\n").unwrap();
+    // No frontmatter name: the file stem stands in rather than an empty row.
+    fs::write(src.join("commands/deploy.md"), "---\ndescription: ships it\n---\nrun").unwrap();
+
+    let groups = bundles::component_groups(&src);
+    let kind = |k: &str| groups.iter().find(|g| g["kind"] == k).cloned();
+
+    let skill = kind("skill").expect("skill group");
+    assert_eq!(skill["count"], 1);
+    assert_eq!(skill["items"][0]["name"], "a");
+    assert_eq!(skill["items"][0]["description"], "does a thing");
+    assert_eq!(kind("agent").unwrap()["items"][0]["description"], "reviews a diff");
+    assert_eq!(kind("command").unwrap()["items"][0]["name"], "deploy");
+    assert_eq!(kind("command").unwrap()["items"][0]["description"], "ships it");
+    // Nothing ships hooks or MCP servers here: absent, not an empty group.
+    assert!(kind("hook").is_none() && kind("mcp").is_none(), "absent kinds must be absent: {groups:?}");
+
+    fs::create_dir_all(src.join("hooks")).unwrap();
+    fs::write(
+        src.join("hooks/hooks.json"),
+        json!({"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo hi"}]}]}})
+            .to_string(),
+    )
+    .unwrap();
+    fs::write(src.join(".mcp.json"), json!({"mcpServers":{"srv":{"url":"https://x.example"}}}).to_string()).unwrap();
+
+    let groups = bundles::component_groups(&src);
+    let kind = |k: &str| groups.iter().find(|g| g["kind"] == k).cloned();
+    let hook = kind("hook").expect("hook group");
+    assert_eq!(hook["count"], 1);
+    assert_eq!(hook["items"][0]["event"], "PreToolUse");
+    assert_eq!(hook["items"][0]["matcher"], "Bash");
+    assert_eq!(hook["items"][0]["command"], "echo hi");
+    assert_eq!(hook["items"][0]["runnable"], true);
+    let mcp = kind("mcp").expect("mcp group");
+    assert_eq!(mcp["count"], 1);
+    assert_eq!(mcp["items"][0]["name"], "srv");
+    assert_eq!(mcp["items"][0]["description"], "https://x.example");
+}
+
+#[test]
 fn bundles_install_enable_uninstall() {
     let d = tempfile::tempdir().unwrap();
     let src = d.path().join("src");

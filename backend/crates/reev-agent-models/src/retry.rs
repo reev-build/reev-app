@@ -2,6 +2,10 @@
 use crate::types::ModelError;
 use std::time::Duration;
 
+/// A provider hint longer than this is the provider stalling us rather than pacing us
+/// (runner-retry.ts:18 `MAX_REASONABLE_RETRY_AFTER_MS = 5 * 60_000`).
+pub const MAX_REASONABLE_RETRY_AFTER: Duration = Duration::from_secs(300);
+
 #[derive(Debug, Clone)]
 pub struct RetryPolicy {
     pub max_attempts: u32,
@@ -13,8 +17,6 @@ pub struct RetryPolicy {
     pub jitter: f64,
     /// Stop retrying when the waits already add up to this much (the provider is not coming back soon: report it).
     pub max_total_delay: Duration,
-    /// Overloaded providers (HTTP 529 / 503) get longer waits: base delay is multiplied by this.
-    pub overload_factor: f64,
 }
 
 /// An environment override for one retry knob, or None when it is unset or unparseable. The knob
@@ -51,18 +53,26 @@ impl Default for RetryPolicy {
             factor: env_f64("REEV_MODEL_RETRY_BACKOFF_FACTOR").unwrap_or(2.0),
             jitter: 0.25,
             max_total_delay: env_ms("REEV_MODEL_RETRY_MAX_TOTAL_MS").unwrap_or(Duration::from_secs(480)),
-            overload_factor: 2.5,
         }
     }
 }
 impl RetryPolicy {
     pub fn none() -> Self { Self { max_attempts: 1, ..Self::default() } }
     /// Delay before retry number `attempt` (1 = first retry). `rand01` in [0,1).
+    ///
+    /// No overload term: an overloaded provider (529/503) backs off exactly like any other retryable
+    /// failure, because the reference's `calculateRetryDelay` has no such term
+    /// (apps/zcode-cli/packages/adapters/src/model/runner-retry.ts:38-56).
     pub fn delay(&self, attempt: u32, err: &ModelError, rand01: f64) -> Duration {
-        if let Some(ra) = err.retry_after() { return ra.min(Duration::from_secs(120)); }
-        let factor = match err { ModelError::Unavailable { status: 529 | 503, .. } => self.overload_factor.max(1.0), _ => 1.0 };
-        let exp = self.base.as_millis() as f64 * factor * self.factor.max(1.0).powi(attempt.saturating_sub(1).min(16) as i32);
-        let capped = exp.min(self.cap.as_millis() as f64);
+        let uncapped = self.base.as_millis() as f64 * self.factor.max(1.0).powi(attempt.saturating_sub(1).min(16) as i32);
+        let capped = uncapped.min(self.cap.as_millis() as f64);
+        // A provider hint is honoured when it is reasonable (runner-retry.ts:223-233): within
+        // MAX_REASONABLE_RETRY_AFTER, or below the backoff we would have waited anyway. A hint longer
+        // than both is the provider stalling us, so our own backoff stands. The port used to shorten
+        // every hint to 120 s, which obeyed a three-minute hint at two minutes.
+        if let Some(ra) = err.retry_after() {
+            if ra <= MAX_REASONABLE_RETRY_AFTER || (ra.as_millis() as f64) < uncapped { return ra; }
+        }
         let j = 1.0 - self.jitter.clamp(0.0, 1.0) * rand01.clamp(0.0, 0.999999);
         Duration::from_millis((capped * j) as u64)
     }
@@ -208,14 +218,14 @@ mod tests {
     /// The formula, pinned to an explicit policy: what Default happens to be is covered by
     /// `defaults_match_reference_budget` below, so an environment override cannot flake this one.
     fn pinned() -> RetryPolicy {
-        RetryPolicy { max_attempts: 11, base: Duration::from_millis(2000), cap: Duration::from_secs(60), factor: 2.0, jitter: 0.0, max_total_delay: Duration::from_secs(480), overload_factor: 2.5 }
+        RetryPolicy { max_attempts: 11, base: Duration::from_millis(2000), cap: Duration::from_secs(60), factor: 2.0, jitter: 0.0, max_total_delay: Duration::from_secs(480) }
     }
     #[test]
-    fn overloaded_waits_longer_and_total_cap_exists() {
+    fn an_overloaded_provider_backs_off_like_any_other_5xx() {
         let p = pinned();
         let busy = ModelError::Unavailable { status: 529, message: "overloaded".into(), retry_after: None };
         let down = ModelError::Unavailable { status: 500, message: "x".into(), retry_after: None };
-        assert_eq!(p.delay(1, &busy, 0.0), Duration::from_millis(5000));
+        assert_eq!(p.delay(1, &busy, 0.0), Duration::from_millis(2000), "no overload term: same wait as a 500");
         assert_eq!(p.delay(1, &down, 0.0), Duration::from_millis(2000));
         assert_eq!(p.max_total_delay, Duration::from_secs(480));
     }

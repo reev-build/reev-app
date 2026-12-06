@@ -29,7 +29,7 @@ mod tests {
             json!({"method": "waitFor", "selector": "#app", "timeoutMs": 5000}),
             json!({"method": "playwrightWaitForTimeout", "timeoutMs": 0}),
             json!({"method": "playwright", "action": {"name": "waitForLoadState", "state": "load"}}),
-            json!({"method": "playwright", "action": {"name": "locator", "selector": "#x", "operation": "count"}}),
+            json!({"method": "playwright", "action": {"name": "waitForTimeout", "timeoutMs": 0}}),
             json!({"method": "browserViewportSet", "width": 1280, "height": 720}),
             json!({"method": "list"}),
         ] {
@@ -123,11 +123,11 @@ mod tests {
         // viewport bounds
         assert!(validate::command(&json!({"method": "browserViewportSet", "width": 100, "height": 720})).is_err());
         assert!(validate::command(&json!({"method": "browserViewportSet", "width": 1280, "height": 4000})).is_err());
-        // selectOption refine: at least one of value/label/index
+        // playwright actions outside the two the host runs are refused outright now, so the old
+        // selectOption refine (which lived on the locator action) has nothing left to refine
         assert!(validate::command(&json!({"method": "playwright", "action": {"name": "locator",
-            "selector": "#s", "operation": "selectOption", "selections": [{}]}})).is_err());
-        assert!(validate::command(&json!({"method": "playwright", "action": {"name": "locator",
-            "selector": "#s", "operation": "selectOption", "selections": [{"label": "L"}]}})).is_ok());
+            "selector": "#s", "operation": "count"}})).is_err());
+        assert!(validate::command(&json!({"method": "playwright", "action": {"name": "domSnapshot"}})).is_err());
         // cuaKeypress min 1 key
         assert!(validate::command(&json!({"method": "cuaKeypress", "keys": []})).is_err());
     }
@@ -649,6 +649,35 @@ mod tests {
 
         let extra: Vec<&String> = impl_ids.iter().filter(|k| !adv.contains_key(*k)).collect();
         assert!(extra.is_empty(), "implemented but not advertised (unreachable by the model): {extra:?}");
+    }
+
+    /// The playwright method carries its real command inside the command: every action arrives as
+    /// method "playwright" with an action name, so `descriptor_and_dispatch_agree_on_the_command_set`
+    /// cannot see it. ReevBrowserHost.kt:129-134 answers only waitForLoadState and waitForTimeout and
+    /// throws Unsupported("playwright.<name>") for every other name, which makes the advertised action
+    /// list a separate surface that drifts on its own. It had: six advertised names had no arm, and a
+    /// seventh the host accepts (waitForTimeout) was not advertised, so playwright.waitForTimeout was
+    /// a validation error on a call the host could have run.
+    const HOST_PLAYWRIGHT_ACTIONS: &[&str] = &["waitForLoadState", "waitForTimeout"];
+
+    #[test]
+    fn playwright_action_list_matches_the_host_dispatch() {
+        let schema = schemas::playwright_action();
+        let mut advertised: Vec<&str> = schema["oneOf"]
+            .as_array()
+            .expect("playwright_action is a oneOf")
+            .iter()
+            .filter_map(|v| v["properties"]["name"]["const"].as_str())
+            .collect();
+        assert!(!advertised.is_empty(), "read no playwright action names - the schema reader is broken");
+        advertised.sort_unstable();
+        let mut host: Vec<&str> = HOST_PLAYWRIGHT_ACTIONS.to_vec();
+        host.sort_unstable();
+        assert_eq!(
+            advertised, host,
+            "playwright action list drifted from ReevBrowserHost.kt:129-134, which runs only \
+             waitForLoadState and waitForTimeout and throws Unsupported for every other name"
+        );
     }
 
     /// Every key the Kotlin dispatch reads off the command object must be declared by some

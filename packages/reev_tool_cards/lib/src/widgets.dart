@@ -736,7 +736,7 @@ class ToolCardBody extends StatelessWidget {
     if (spec.truncated) {
       kids.add(
         Text(
-          l.t('truncated'),
+          spec.truncatedNote(l),
           style: TextStyle(color: c.warning, fontSize: 11),
         ),
       );
@@ -880,7 +880,7 @@ class _ExecutePanelState extends State<_ExecutePanel> {
               ),
               if (s.truncated)
                 Text(
-                  widget.l.t('truncated'),
+                  s.truncatedNote(widget.l),
                   style: TextStyle(color: c.warning, fontSize: 11),
                 ),
             ],

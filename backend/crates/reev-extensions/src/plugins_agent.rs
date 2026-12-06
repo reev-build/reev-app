@@ -693,7 +693,14 @@ impl PluginsAgent {
                     _ => return Err(bad("pluginId or path")),
                 };
                 let diags = match read_manifest(&root) { Ok(_) => vec![], Err(e) => vec![json!({"code": "plugin.manifestInvalid", "message": e, "severity": "error", "pluginId": id})] };
-                Ok(json!({"components": crate::bundles::components(&root), "diagnostics": diags}))
+                // `components` is the old counts-and-names shape, kept for its other readers;
+                // `componentGroups` is what the detail card draws, and a kind this plugin does not ship is
+                // absent from it rather than present and empty.
+                Ok(json!({
+                    "components": crate::bundles::components(&root),
+                    "componentGroups": crate::bundles::component_groups(&root),
+                    "diagnostics": diags
+                }))
             }
             "plugins/restoreBuiltin" => self.restore_builtin(p),
             other => Err(("fault.agent.-32601".into(), format!("method not found: {other}"))),

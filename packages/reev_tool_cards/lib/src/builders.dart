@@ -143,6 +143,13 @@ ToolCardSpec buildExecute(ToolCallRow r, ToolContext c) {
       ? 'Exit code ${d.exitCode}${rawOut.isEmpty ? '' : '\n$rawOut'}'
       : rawOut;
   var st = cardStatusOf(r.status);
+  // The host's own accounting of the capture: `stdoutBytes` is what the command
+  // produced, `stdoutTruncated` says the body is not all of it
+  // (agent-tools/src/bash.rs:725). Without the total a bounded card and a short
+  // one read the same.
+  final meta = r.meta;
+  final producedBytes = meta?['stdoutBytes'];
+  final hostSaysTruncated = meta?['stdoutTruncated'] == true;
   final nonZero = d != null && d.exitCode != null && d.exitCode != 0;
   // original: a non-zero exit is NOT a failed card; output starts with "Exit code N"
   final failedText = r.status == ToolRowStatus.error
@@ -164,7 +171,10 @@ ToolCardSpec buildExecute(ToolCallRow r, ToolContext c) {
     errorText: failedText,
     showFailureStatus: st == CardStatus.failed,
     isRunning: running,
-    truncated: (d?.truncated ?? false) || r.outputTruncated,
+    truncated: (d?.truncated ?? false) || r.outputTruncated || hostSaysTruncated,
+    truncatedBytes: hostSaysTruncated && producedBytes is int && producedBytes > 0
+        ? producedBytes
+        : null,
     forceLtr: true,
   );
 }

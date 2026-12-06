@@ -133,15 +133,34 @@ pub fn generate_command_file(
     }
 }
 
-pub fn list_commands(dir: &Path, disabled: &HashSet<String>) -> Vec<Value> {
+/// Every command file under `dir`, recursively: subdirectories are walked, entries whose name starts
+/// with "." are skipped, and the extension match is case-insensitive. Mirrors
+/// discoverPluginCommandsRecursive (reference commandsService.ts:801), which both the plugin source and
+/// the user/project source go through. The flat read this replaces could not see
+/// `<root>/commands/ops/restart.md`, so a nested command was drawn by the UI and loaded by nothing.
+fn command_files(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(rd) = fs::read_dir(dir) else {
-        return vec![];
+        return;
     };
-    let mut files: Vec<PathBuf> = rd
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("md")))
-        .collect();
+    for e in rd.flatten() {
+        if e.file_name().to_string_lossy().starts_with('.') {
+            continue;
+        }
+        let Ok(ft) = e.file_type() else {
+            continue;
+        };
+        let p = e.path();
+        if ft.is_dir() {
+            command_files(&p, out);
+        } else if ft.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("md")) {
+            out.push(p);
+        }
+    }
+}
+
+pub fn list_commands(dir: &Path, disabled: &HashSet<String>) -> Vec<Value> {
+    let mut files: Vec<PathBuf> = vec![];
+    command_files(dir, &mut files);
     files.sort();
     files
         .iter()

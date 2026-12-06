@@ -99,44 +99,22 @@ schema_cache! {
     recording_output_path => json!({"type": "string", "minLength": 1, "maxLength": 2_000, "pattern": "\\S"});
 }
 
-fn locator_operation() -> Value {
-    json!({"enum": ["allTextContents", "click", "count", "dblclick", "downloadMedia", "evaluate",
-        "fill", "getAttribute", "innerText", "isEnabled", "isVisible", "press", "selectOption",
-        "setChecked", "textContent", "waitFor"]})
-}
+
 fn pw_timeout() -> Value { int_pos() }
-fn select_option() -> Value {
-    let mut s = strict(json!({"value": string(), "label": string(), "index": opt_int(Some(0), None)}), &[]);
-    // refine: at least one of value/label/index
-    s["anyOf"] = json!([{"required": ["value"]}, {"required": ["label"]}, {"required": ["index"]}]);
-    s
-}
 
 schema_cache! {
+    // Only the two action names ReevBrowserHost.kt:129-134 can run. Every other name was advertised
+    // and then threw Unsupported("playwright.<name>"), which is the model being offered a command the
+    // host cannot answer. The JS runtime keeps its wider playwright surface behind capability checks;
+    // see the TRIMMED header in jsrepl/browser_runtime.js. Adding a name here without a dispatch arm
+    // fails playwright_action_list_matches_the_host_dispatch.
     playwright_action => json!({"oneOf": [
-        strict(json!({"name": {"const": "domSnapshot"}}), &["name"]),
-        strict(json!({"name": {"const": "elementScreenshot"}, "x": num(), "y": num(),
-            "includeNonInteractable": boolean()}), &["name", "x", "y"]),
         strict(json!({"name": {"const": "waitForLoadState"},
             "state": {"enum": ["load", "domcontentloaded", "networkidle"]}, "timeoutMs": pw_timeout()}), &["name"]),
-        strict(json!({"name": {"const": "waitForURL"}, "url": string_min1(),
-            "waitUntil": {"enum": ["load", "domcontentloaded", "networkidle", "commit"]},
-            "timeoutMs": pw_timeout()}), &["name", "url"]),
-        strict(json!({"name": {"const": "waitForEvent"},
-            "event": {"enum": ["download", "filechooser"]}, "timeoutMs": pw_timeout()}), &["name", "event"]),
-        strict(json!({"name": {"const": "downloadPath"}, "downloadId": string_min1(),
-            "timeoutMs": pw_timeout()}), &["name", "downloadId"]),
-        strict(json!({"name": {"const": "fileChooserSetFiles"}, "fileChooserId": string_min1(),
-            "files": {"type": "array", "items": string(), "minItems": 1}, "timeoutMs": pw_timeout()}),
-            &["name", "fileChooserId", "files"]),
-        strict(json!({"name": {"const": "locator"}, "selector": string_min1(),
-            "operation": locator_operation(), "value": true, "arg": true,
-            "expression": string_min1(), "expressionKind": {"enum": ["string", "function"]},
-            "attribute": string_min1(), "checked": boolean(), "replace": boolean(), "force": boolean(),
-            "button": mouse_button(), "modifiers": {"type": "array", "items": key_modifier()},
-            "state": {"enum": ["attached", "detached", "visible", "hidden"]},
-            "selections": {"type": "array", "items": select_option(), "minItems": 1},
-            "timeoutMs": pw_timeout()}), &["name", "selector", "operation"]),
+        // 0 is legal: the host coerces into 0..=30_000 and the JS runtime accepts a non-negative
+        // integer, so a minimum of 1 would refuse a call both sides can run.
+        strict(json!({"name": {"const": "waitForTimeout"}, "timeoutMs": opt_int(Some(0), Some(30_000))}),
+            &["name", "timeoutMs"]),
     ]});
 }
 

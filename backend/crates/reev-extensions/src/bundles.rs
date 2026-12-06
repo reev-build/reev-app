@@ -40,6 +40,113 @@ pub fn components(root: &Path) -> Value {
     })
 }
 
+/// Components a bundle contributes, in the shape the plugin detail's component card consumes: one group per
+/// kind, each with the authoritative count and one item per component (the reference's
+/// PluginComponentGroups.tsx:7-22 - `{kind, count, items:[{name, description}]}`).
+///
+/// A kind the bundle does not contribute is ABSENT, not an empty group. "This plugin ships no MCP servers" and
+/// "we could not read its MCP servers" are different facts, and a card that draws them the same is lying about
+/// one of them. Kinds we have no producer for (`lsp`) are therefore absent too, never invented.
+///
+/// Cost: one small file read per component - the SKILL.md the walk has already located, the frontmatter of each
+/// agent and command - plus one JSON read each for hooks and MCP servers. No recursion beyond the existing
+/// skill walk, no network, nothing cached.
+pub fn component_groups(root: &Path) -> Vec<Value> {
+    let by_name = |a: &Value, b: &Value| {
+        a["name"].as_str().unwrap_or("").cmp(b["name"].as_str().unwrap_or(""))
+    };
+    let mut groups: Vec<Value> = vec![];
+
+    // walk_skill_paths yields paths to the SKILL.md files themselves (skills.rs:59 pushes
+    // dir.join(SKILL_FILE_NAME)), so these are read as files - joining the name again would ask for
+    // ".../SKILL.md/SKILL.md", fail, and leave every bundle describing zero skills without saying so.
+    let mut skills: Vec<Value> = crate::skills::walk_skill_paths(&root.join("skills"))
+        .into_iter()
+        .filter_map(|p| {
+            let text = fs::read_to_string(&p).ok()?;
+            let s = crate::skills::parse_skill(&text, &p, "plugin");
+            Some(json!({"name": s.name, "description": s.description}))
+        })
+        .collect();
+    skills.sort_by(by_name);
+    if !skills.is_empty() {
+        groups.push(json!({"kind": "skill", "count": skills.len(), "items": skills}));
+    }
+
+    for (kind, dir) in [("agent", "agents"), ("command", "commands")] {
+        let mut items: Vec<Value> = fs::read_dir(root.join(dir))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "md"))
+            .filter_map(|p| {
+                let text = fs::read_to_string(&p).ok()?;
+                let (fm, _) = crate::frontmatter::split(&text);
+                let m = fm.as_deref().map(crate::frontmatter::parse_loose).unwrap_or_default();
+                let name = crate::frontmatter::get_str(&m, "name")
+                    .filter(|n| !n.trim().is_empty())
+                    .unwrap_or_else(|| p.file_stem().map(|f| f.to_string_lossy().to_string()).unwrap_or_default());
+                let description = crate::frontmatter::get_str(&m, "description").unwrap_or_default();
+                Some(json!({"name": name, "description": description}))
+            })
+            .collect();
+        items.sort_by(by_name);
+        if !items.is_empty() {
+            groups.push(json!({"kind": kind, "count": items.len(), "items": items}));
+        }
+    }
+
+    if let Some(cfg) = bundle_hooks(root) {
+        let items: Vec<Value> = crate::hooks::from_legacy(&cfg, "plugin", "plugin")
+            .into_iter()
+            .map(|h| {
+                let event = h["event"].as_str().unwrap_or("");
+                let command = h["command"].as_str().unwrap_or("");
+                // Runnable is a fact about the handler, not about the field we happen to print: an http,
+                // prompt or builtin handler runs without a command line.
+                let runnable = !command.is_empty()
+                    || h.get("url").is_some()
+                    || h.get("prompt").is_some()
+                    || h.get("builtin").is_some();
+                let mut o = json!({
+                    "name": event,
+                    "description": command,
+                    "event": event,
+                    "command": command,
+                    "runnable": runnable,
+                });
+                if let Some(m) = h.get("matcher") {
+                    o["matcher"] = m.clone();
+                }
+                o
+            })
+            .collect();
+        if !items.is_empty() {
+            groups.push(json!({"kind": "hook", "count": items.len(), "items": items}));
+        }
+    }
+
+    let mcp = bundle_mcp(root);
+    if !mcp.is_empty() {
+        let mut items: Vec<Value> = mcp
+            .iter()
+            .map(|(name, cfg)| {
+                let d = cfg
+                    .get("url")
+                    .and_then(|v| v.as_str())
+                    .or_else(|| cfg.get("command").and_then(|v| v.as_str()))
+                    .unwrap_or("");
+                json!({"name": name, "description": d})
+            })
+            .collect();
+        items.sort_by(by_name);
+        groups.push(json!({"kind": "mcp", "count": items.len(), "items": items}));
+    }
+
+    groups
+}
+
 /// Hook config shipped by the bundle (`hooks/hooks.json` or `hooks.json`).
 pub fn bundle_hooks(root: &Path) -> Option<Value> {
     for p in ["hooks/hooks.json", "hooks.json"] { if let Ok(t) = fs::read_to_string(root.join(p)) { return serde_json::from_str(&t).ok() } }

@@ -2,6 +2,19 @@ import 'package:flutter/widgets.dart';
 
 import 'model.dart';
 
+/// Bytes as a reader counts them: 1023 B, 1.5 KB, 879 KB, 4.8 MB. Powers of
+/// 1024, one decimal below 100 of a unit, a whole number above it, so the note
+/// stays short and never claims more precision than a log's size deserves.
+String formatByteCount(int n) {
+  if (n < 1024) return '$n B';
+  final kb = n / 1024;
+  if (kb < 100) return '${kb.toStringAsFixed(1)} KB';
+  if (kb < 1024) return '${kb.round()} KB';
+  final mb = kb / 1024;
+  if (mb < 100) return '${mb.toStringAsFixed(1)} MB';
+  return '${mb.round()} MB';
+}
+
 /// Strings for card labels. Ids are stable; en + ar only.
 class ToolStrings {
   final String locale;
@@ -505,6 +518,16 @@ class ToolCardSpec {
   final String? bodyText;
   final String? errorText;
   final bool truncated;
+
+  /// Size of the WHOLE output when the host said it, for the truncated note.
+  /// A bounded body with no total reads exactly like a short one: "Output
+  /// truncated" alone cannot tell 4 KB of 4 KB from 4 KB of 900 KB. The
+  /// reference keeps the two together - execution-output-preview.ts carries
+  /// `text` (bounded, 4096 chars) next to `totalBytes` and `totalLines` - and
+  /// the host already sends them on the bash result meta
+  /// (agent-tools/src/bash.rs:725 `stdoutTruncated` / `stdoutBytes`, where
+  /// `stdoutBytes` is what the command produced, not what was kept).
+  final int? truncatedBytes;
   final bool autoOpen;
   final bool autoCollapseOnComplete;
   final bool forceLtr; // commands/paths stay LTR in RTL layout
@@ -549,6 +572,7 @@ class ToolCardSpec {
     this.bodyText,
     this.errorText,
     this.truncated = false,
+    this.truncatedBytes,
     this.autoOpen = false,
     this.autoCollapseOnComplete = false,
     this.forceLtr = true,
@@ -570,6 +594,16 @@ class ToolCardSpec {
     this.automationRecurring,
     this.rowless = false,
   });
+
+  /// The truncated note: the approved word alone, or the word plus the true
+  /// size of the output when the host sent one. No new words in either
+  /// language - `truncated` is already approved in en and ar, and the size is
+  /// a number with a unit symbol.
+  String truncatedNote(ToolStrings l) {
+    final b = truncatedBytes;
+    if (b == null || b <= 0) return l.t('truncated');
+    return '${l.t('truncated')} \u00b7 ${formatByteCount(b)}';
+  }
 
   bool get hasBody =>
       canToggle &&

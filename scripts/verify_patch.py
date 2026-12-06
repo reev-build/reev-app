@@ -971,8 +971,11 @@ def verify(path, allow_stale_base=False, allow_live_refs=False):
     head = head_sha()
     if resolved is not None and resolved != head:
         if allow_stale_base:
-            print(f"WARN {name}: cut against {resolved[:7]}, head is {head[:7]} - allowed "
-                  "for this landing, the hunks are still checked below")
+            print(f"WARN {name}: the patch declares base {resolved[:7]} and the head is "
+                  f"{head[:7]}. The base is PROVENANCE ONLY: every hunk below is checked "
+                  "against the current tree, not against the declared base, so this "
+                  "warning does not weaken the check. Nothing here was verified against a "
+                  "tree that is no longer the tree.")
         else:
             print(f"FAIL {name}: cut against {resolved[:7]}, but the head is {head[:7]}. "
                   "Re-cut it against the head: a patch from a stale base can pass its own "

@@ -102,7 +102,10 @@ impl HttpModelClient {
         let max = self.resolved.info.max_output_tokens.map_or(req.max_output_tokens, |c| req.max_output_tokens.min(c)).max(1);
         let mut body = self.resolved.maps.apply(&base, level.as_deref(), max).map_err(|e| ModelError::Config(e.to_string()))?;
         // Signed thinking may only travel on a request that still declares thinking, and the level that decides that is
-        // written by the maps above - so this runs here, after them, never in the protocol builder.
+        // written by the maps above - so this runs here, after them, never in the protocol builder. Anthropic-only by
+        // construction: Gemini's thoughtSignature is keyed to the model version, not to a declared level, and is
+        // required on the replayed part whatever the request declares - stripping there would cause the 400 it
+        // prevents here. Our Gemini builders also never write a disabled thinking config, so the case cannot arise.
         if self.endpoint.api_type == ApiType::AnthropicMessages {
             anthropic::strip_thinking_unless_declared(&mut body);
         }

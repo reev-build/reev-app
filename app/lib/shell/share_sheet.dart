@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../l10n/app_localization.dart';
 import 'share_error.dart';
 import 'share_hub.dart';
+import 'share_issues.dart';
 
 /// Publish-share bottom sheet (ext delta-41): preflight -> title + access
 /// mode -> publish (progress events) -> success row (copy/open). Retries
@@ -133,7 +134,17 @@ class _State extends ConsumerState<ShareSheet> {
         final failure = s.phase == SharePhase.failed
             ? shareFailureFor(r, s.error)
             : const ShareFailure();
-        final canShare = ack && failure.canRetry && mode != null;
+        // The hub's preflight issues, grouped by turn and capped where it caps
+        // them. A blocking issue is content that cannot be shared at all, so
+        // Share goes inert instead of sending a publish that is certain to
+        // fail; warnings are files that will be skipped and deferred ones are
+        // re-checked at publish.
+        final issueGroups = {
+          for (final sev in ShareIssueSeverity.values)
+            sev: shareIssueGroups(s.preflight, sev),
+        };
+        final blocked = issueGroups[ShareIssueSeverity.blocking]!.isNotEmpty;
+        final canShare = ack && failure.canRetry && mode != null && !blocked;
         body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (failure.stillWorking) ...[
             ReevBanner(
@@ -165,6 +176,37 @@ class _State extends ConsumerState<ShareSheet> {
               dense: true,
             ),
           const SizedBox(height: 12),
+          // Preflight issues, blocking first. Each section says what the group
+          // means; inside it the issues stay grouped by turn, because "which
+          // turn has the problem" is what a blocked share is asking. Nothing
+          // here prints a wire code.
+          for (final severity in ShareIssueSeverity.values)
+            if (issueGroups[severity]!.isNotEmpty) ...[
+              ReevBanner(
+                  kind: severity == ShareIssueSeverity.blocking
+                      ? ReevBannerKind.warning
+                      : ReevBannerKind.info,
+                  message: shareIssueHeading(r, severity)),
+              for (final group in issueGroups[severity]!)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(top: 2),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final issue in group.issues)
+                        if (shareIssueText(r, issue).isNotEmpty)
+                          Padding(
+                            padding:
+                                const EdgeInsetsDirectional.only(start: 8, top: 2),
+                            child: Text(shareIssueText(r, issue),
+                                style: type.sm
+                                    .copyWith(color: colors.foregroundSubtle)),
+                          ),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 8),
+            ],
           // Disclosure (reference parity): the areas to review, then a tick the
           // user gives themselves. Publish is disabled until it exists, and the
           // hub receives the moment of the tick, never the preflight moment.

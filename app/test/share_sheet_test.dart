@@ -25,6 +25,11 @@ class FakeRpc {
   Object? publishError;
   /// What getCapabilities answers. The service's own values, narrowed.
   List<String> accessModes = ['private', 'public_readonly', 'public_importable'];
+  /// Warnings the preflight answers with (files that will be skipped).
+  List<Map<String, dynamic>> skippableWarnings = const [];
+  /// Blocking issues the preflight answers with, in the hub's FailureIssue
+  /// shape (code and scope are the only guaranteed fields).
+  List<Map<String, dynamic>> blockingIssues = const [];
   Future<Object?> call(String method, Map<String, dynamic> p) async {
     calls.add(method);
     params.add(p);
@@ -37,8 +42,8 @@ class FakeRpc {
         'revision': 1,
         'logEpoch': 1,
         'capabilitiesFingerprint': 'fp-1',
-        'blockingIssues': [],
-        'skippableWarnings': [],
+        'blockingIssues': blockingIssues,
+        'skippableWarnings': skippableWarnings,
         'deferredIssues': [],
         'supportedArtifactTypes': ['markdown'],
         'turnResults': <Map<String, dynamic>>[],
@@ -192,6 +197,54 @@ void main() {
     expect(share, findsOneWidget);
     expect(t.widget<ReevButton>(share).onPressed, isNull);
     expect(rpc.publishes, isEmpty);
+  });
+
+  testWidgets('a blocking preflight issue stops the publish and says why',
+      (t) async {
+    final rpc = FakeRpc()
+      ..blockingIssues = [
+        {'code': 'invalid_selection', 'scope': 'conversation'},
+      ];
+    await mount(t, rpc);
+
+    expect(find.text('Some content cannot be shared. Fix the issues below first.'),
+        findsOneWidget);
+
+    await t.ensureVisible(find.byType(ReevCheckbox));
+    await t.pump();
+    await t.tap(find.byType(ReevCheckbox));
+    await t.pump();
+    final share = find.widgetWithText(ReevButton, 'Share');
+    expect(t.widget<ReevButton>(share).onPressed, isNull);
+    await t.tap(share, warnIfMissed: false);
+    await t.pump();
+    expect(rpc.publishes, isEmpty);
+  });
+
+  testWidgets('a skipped file is named, and does not stop the publish',
+      (t) async {
+    final rpc = FakeRpc()
+      ..skippableWarnings = [
+        {
+          'code': 'artifact_not_allowed',
+          'scope': 'artifact',
+          'artifactDisplayName': 'report.pdf',
+        },
+      ];
+    await mount(t, rpc);
+
+    expect(find.text('Files will be skipped · Details'), findsOneWidget);
+    expect(find.text('report.pdf'), findsOneWidget);
+
+    await t.ensureVisible(find.byType(ReevCheckbox));
+    await t.pump();
+    await t.tap(find.byType(ReevCheckbox));
+    await t.pump();
+    await t.ensureVisible(find.widgetWithText(ReevButton, 'Share'));
+    await t.pump();
+    await t.tap(find.widgetWithText(ReevButton, 'Share'));
+    await t.pump();
+    expect(rpc.publishes, hasLength(1));
   });
 
   testWidgets('a failed share shows a sentence, not the raw hub text', (t) async {

@@ -481,6 +481,12 @@ impl RunHost {
         lock(&self.live).contains_key(run_id)
     }
 
+    /// How many runs are live right now. The launch guard asks this before submitting another run:
+    /// `is_live` answers about one id, and nothing else on this type answers "is the host busy".
+    pub fn live_count(&self) -> usize {
+        lock(&self.live).len()
+    }
+
     /// Wait for the runner of `run_id` to finish (tests, shutdown).
     pub fn join(&self, run_id: &str, timeout: std::time::Duration) -> bool {
         let s = lock(&self.live).get(run_id).map(|l| l.signal.clone());

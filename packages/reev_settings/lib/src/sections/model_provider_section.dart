@@ -2509,11 +2509,14 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
       );
       return;
     }
-    // Reference (ProviderModelMetadata.resolveProviderModelDraftCommit): a
-    // level list may not be saved unless its map passes validateComplete, so a
-    // map the engine could not compile is refused here instead of persisting
-    // levels that can never reach a request.
-    if (_levels.isNotEmpty && reasoningMapProblem(_mapping.text) != null) {
+    // An empty mapping is not a broken one: it means this model has no
+    // mapping. That is a state both sides already handle - the host deletes the
+    // key on a null (setPersonalModelConfig) and the resolver defaults a
+    // missing map to `{}` (rules.rs finish), so nothing is compiled and no
+    // field is written to the body. Only text that does not compile is refused
+    // here, so a map the engine could not compile never gets persisted.
+    final mapping = _mapping.text.trim();
+    if (mapping.isNotEmpty && reasoningMapProblem(mapping) != null) {
       setState(
         () => _error =
             l.settingsModelProviderModelMetadataInvalidReasoningLevelMap,
@@ -2526,7 +2529,7 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
       enabled: widget.initialMeta.enabled,
       inputModalities: _inputs,
       reasoningLevels: _levels,
-      reasoningMapping: _mapping.text.trim(),
+      reasoningMapping: mapping,
       supportsJsonSchemaOutput: _jsonSchemaOutput,
       supportsNativeWebSearch: _nativeWebSearch,
       supportsMidConversationSystem: _midConversationSystem,
@@ -2544,7 +2547,9 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
         'maxOutputTokens': mo,
         'inputModalities': _inputs.toList()..sort(),
         'reasoningLevels': _levels,
-        'reasoningMapping': _mapping.text.trim(),
+        // Empty means no mapping: null deletes the stored one instead of
+        // storing an empty expression, which the resolver would try to compile.
+        'reasoningMapping': mapping.isEmpty ? null : mapping,
         'supportsJsonSchemaOutput': _jsonSchemaOutput,
         'supportsNativeWebSearch': _nativeWebSearch,
         'supportsMidConversationSystem': _midConversationSystem,
@@ -2555,7 +2560,7 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
           'inputModalities': _inputs.toList()..sort(),
         if (_touched.contains('reasoningLevels')) 'reasoningLevels': _levels,
         if (_touched.contains('reasoningMapping'))
-          'reasoningMapping': _mapping.text.trim(),
+          'reasoningMapping': mapping.isEmpty ? null : mapping,
         if (_touched.contains('supportsJsonSchemaOutput'))
           'supportsJsonSchemaOutput': _jsonSchemaOutput,
         if (_touched.contains('supportsNativeWebSearch'))

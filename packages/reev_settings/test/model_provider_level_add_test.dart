@@ -123,7 +123,7 @@ void main() {
       expect(realException(t), isNull);
     });
 
-    testWidgets('$lang: save is refused while the mapping is blank', (t) async {
+    testWidgets('$lang: a blank mapping saves and writes no mapping', (t) async {
       final c = SettingsController.fixture();
       ProviderModelMeta? saved;
       c.onModelMetaSave = (p, m, meta) async {
@@ -132,32 +132,11 @@ void main() {
       };
       final l = await _openLevels(t, rtl: rtl, controller: c);
 
-      // Levels exist (low, high) but the mapping field is empty.
-      await t.tap(
-        find.descendant(
-          of: find.byType(BottomSheet),
-          matching: find.text(l.settingsModelProviderSave),
-        ),
-      );
-      await t.pumpAndSettle();
-      expect(saved, isNull);
-      expect(find.byType(BottomSheet), findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byType(BottomSheet),
-          matching: find.text(
-            l.settingsModelProviderModelMetadataInvalidReasoningLevelMap,
-          ),
-        ),
-        findsOneWidget,
-      );
-
-      // Filling the mapping lets the same save through.
-      final fields = find.descendant(
-        of: find.byType(BottomSheet),
-        matching: find.byType(EditableText),
-      );
-      await t.enterText(fields.last, '{"reasoning_effort":"low"}');
+      // Levels exist (low, high) and the mapping field was never filled. An
+      // empty mapping is not an invalid one: it means this model has no
+      // mapping, the host deletes the key on a null (setPersonalModelConfig)
+      // and the resolver defaults a missing map to `{}`, so nothing is
+      // compiled. The save goes through and carries no mapping.
       await t.tap(
         find.descendant(
           of: find.byType(BottomSheet),
@@ -166,7 +145,9 @@ void main() {
       );
       await t.pumpAndSettle();
       expect(find.byType(BottomSheet), findsNothing);
-      expect(saved?.reasoningMapping, '{"reasoning_effort":"low"}');
+      expect(saved, isNotNull, reason: 'a blank mapping must not block the save');
+      expect(saved?.reasoningLevels, ['low', 'high']);
+      expect(saved?.reasoningMapping, '');
       expect(realException(t), isNull);
     });
 

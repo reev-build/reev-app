@@ -84,7 +84,7 @@ class LaunchPrefs {
 Future<LaunchPrefs?> readLaunchPrefs() async {
   try {
     final dir = await getApplicationSupportDirectory();
-    final kv = await FileKvStore.open(File('${dir.path}/reev_prefs.json'));
+    final kv = await FileKvStore.open(File('${dir.path}/$kvFileName'));
     final code = kv.getItem(AppearanceKeys.locale);
     return LaunchPrefs(
         kv: kv, locale: code == null ? null : Locale(code));
@@ -132,7 +132,7 @@ Future<LaunchReady> bootReevApp(
     // The fallback path: the preference was not readable before the frame, so
     // read it now and hand it to the splash once.
     final dir = await getApplicationSupportDirectory();
-    kv = await FileKvStore.open(File('${dir.path}/reev_prefs.json'));
+    kv = await FileKvStore.open(File('${dir.path}/$kvFileName'));
     final code = kv.getItem(AppearanceKeys.locale);
     if (code != null && code.isNotEmpty) onLocale?.call(Locale(code));
   }

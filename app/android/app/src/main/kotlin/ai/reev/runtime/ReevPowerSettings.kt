@@ -11,6 +11,12 @@ import java.io.File
  *  a hub that is not up yet would otherwise leave the hub balanced while the
  *  setting says something else, with nothing reporting the disagreement.
  *
+ *  The file name, the blob key and the two field names are a contract with the
+ *  Dart writer, pinned by app/test/kv_prefs_contract_test.dart. If that test
+ *  fails, this reader is what has to change with it - a renamed key would
+ *  otherwise fall through to the balanced fallback and look like a missing
+ *  file rather than a moved format.
+ *
  *  This reads the same blob the Dart boot push reads - the app's kv file, key
  *  reev.settings.prefs.v2 - rather than keeping a second copy of the rules. The
  *  three accepted values match the engine's PowerMode::parse; anything else is

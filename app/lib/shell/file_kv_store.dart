@@ -4,6 +4,12 @@ import 'dart:io';
 
 import 'package:reev_state/reev_state.dart';
 
+/// The kv file's name. The Android host reads the power setting out of this
+/// same file by hand (ReevPowerSettings.kt), so the name and the key below are
+/// a contract between Dart and Kotlin, pinned by
+/// app/test/kv_prefs_contract_test.dart.
+const kvFileName = 'reev_prefs.json';
+
 /// KvStore backed by one JSON file. Reads are synchronous (loaded once at
 /// startup), writes are serialized and atomic (temp file + rename).
 ///

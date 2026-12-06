@@ -464,7 +464,10 @@ ToolCardSpec buildSubmitResult(ToolCallRow r, ToolContext c) {
   return _sectionCard(r, c,
       kind: kind,
       icon: Icons.assignment_turned_in_outlined,
-      primary: (preview == null || preview.isEmpty) ? 'submit_result' : preview,
+      // No result yet is a state, not a name: the kind already says "Submitting result", and the
+      // literal wire name that used to stand here ("submit_result") was the Rust type printed
+      // where a person reads. Empty until there is a result to summarise.
+      primary: (preview == null || preview.isEmpty) ? '' : preview,
       sections: (!rejected && hasResult)
           ? [
               [l.t('secResult'), bodyText, isProse ? 'prose' : 'code']
@@ -804,15 +807,29 @@ ToolCardSpec buildMcp(ToolCallRow r, ToolContext c) {
   final d = r.display is McpDisplay ? r.display as McpDisplay : null;
   final server = d?.serverName.isNotEmpty == true ? d!.serverName : srv;
   final serverLabel = server.isEmpty ? '' : formatMcpServerLabel(server);
-  final toolName = d?.toolName.isNotEmpty == true ? d!.toolName : tool;
   final input = effectiveInput(r);
+  // DeferredToolCall is the MCP proxy: the contract makes `name` and `input` required, and the
+  // wire name belongs to the proxy rather than to the tool the user called. So when the display
+  // carries no tool name, the input's `name` is the answer; without it the primary used to read
+  // "Deferredtoolcall", the identifier with its first letter raised, on a card in either
+  // language. A card with no summary is better than a card that names the proxy: the body still
+  // holds the call and its result.
+  final proxied = tool.toLowerCase() == 'deferredtoolcall';
+  final fromInput = _s(input['name']).trim();
+  final toolName = d?.toolName.isNotEmpty == true
+      ? d!.toolName
+      : proxied && fromInput.isNotEmpty
+          ? fromInput
+          : tool;
   final summaryOnly = r.status == ToolRowStatus.pendingApproval ||
       r.status == ToolRowStatus.cancelled;
   return _base(r, c,
       kind: c.l10n.t('mcp'),
       icon: Icons.extension_outlined,
       detail: serverLabel.isEmpty ? null : serverLabel,
-      primary: formatMcpToolLabel(toolName, serverLabel),
+      primary: proxied && toolName.toLowerCase() == 'deferredtoolcall'
+          ? ''
+          : formatMcpToolLabel(toolName, serverLabel),
       secondary:
           r.status == ToolRowStatus.cancelled ? c.l10n.t('stopped') : null,
       separator: true,

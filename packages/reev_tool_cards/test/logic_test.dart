@@ -411,6 +411,7 @@ void main() {
 
   wireNameChipTests();
   dbWireNameChipTests();
+  wireNamePrimaryTests();
 
   test('open state LRU bounded', () {
     final s = OpenStateStore(capacity: 3);
@@ -475,6 +476,67 @@ void dbWireNameChipTests() {
         expect(s.kindDetail, isNull);
         expect(s.kindLabel, isNotEmpty);
       }
+    });
+  }
+}
+
+// Two rows printed a wire identifier in the primary rather than the chip, so the chip sweep
+// missed them: SubmitResult with no result yet fell back to the literal "submit_result", and the
+// MCP proxy card printed "Deferredtoolcall" when its display carried no tool name. Both are the
+// same defect - an identifier where a person reads - and neither needed a new word: the kind
+// already says what a result row is doing, and the proxied tool's name is in the input the
+// contract requires.
+void wireNamePrimaryTests() {
+  const ctx = ToolContext(l10n: ToolStrings('en'));
+  const ar = ToolContext(l10n: ToolStrings('ar'));
+  final reg = ToolRendererRegistry();
+  for (final c in [ctx, ar]) {
+    test('SubmitResult with no result says nothing, not "submit_result"', () {
+      final r = ToolCallRow.fromJson({
+        'toolCallId': 's1',
+        'toolName': 'SubmitResult',
+        'status': 'running',
+        'input': <String, Object?>{},
+      });
+      final s = reg.build(r, c);
+      expect(s.primaryText, '');
+      expect(s.kindLabel, isNotEmpty);
+    });
+
+    test('SubmitResult with a result still summarises it', () {
+      final r = ToolCallRow.fromJson({
+        'toolCallId': 's2',
+        'toolName': 'SubmitResult',
+        'status': 'success',
+        'input': {'result': 'the answer'},
+      });
+      expect(reg.build(r, c).primaryText, 'the answer');
+    });
+
+    test('DeferredToolCall names the tool it proxied, not itself', () {
+      final r = ToolCallRow.fromJson({
+        'toolCallId': 'm1',
+        'toolName': 'DeferredToolCall',
+        'status': 'success',
+        'input': {'name': 'linear_create_issue', 'input': {'title': 'x'}},
+        'output': {'text': 'ok'},
+      });
+      final s = reg.build(r, c);
+      expect(s.primaryText.toLowerCase(), contains('linear'));
+      expect(s.primaryText.toLowerCase(), isNot(contains('deferred')));
+    });
+
+    test('DeferredToolCall with no name in the input says nothing', () {
+      final r = ToolCallRow.fromJson({
+        'toolCallId': 'm2',
+        'toolName': 'DeferredToolCall',
+        'status': 'success',
+        'input': <String, Object?>{},
+        'output': {'text': 'ok'},
+      });
+      final s = reg.build(r, c);
+      expect(s.primaryText.toLowerCase(), isNot(contains('deferred')));
+      expect(s.primaryText, '');
     });
   }
 }

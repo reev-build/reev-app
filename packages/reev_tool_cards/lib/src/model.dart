@@ -379,7 +379,13 @@ class ToolCallRow {
       outputText: _str(out?['text']),
       outputTruncated: out?['truncated'] == true,
       display: ToolDisplay.decode(display),
-      errorMessage: _str(err?['message']),
+      // An empty message is no message: the host writes "" when a failed
+      // call's content was empty, and `??` would stop there with nothing to
+      // show while the output text sat behind it.
+      errorMessage: switch (_str(err?['message'])) {
+        final m? when m.isNotEmpty => m,
+        _ => null,
+      },
       outputPreview: ExecutionOutputPreview.parse(j['outputPreview']),
       backgrounded: j['backgrounded'] == true,
       startedAt: _int(j['startedAt']),

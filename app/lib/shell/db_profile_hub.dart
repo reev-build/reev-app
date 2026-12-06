@@ -23,12 +23,31 @@ final dbProfileProvider = FutureProvider<DbProfileBundle?>((ref) async {
   );
 });
 
-/// 2P composer mode is offered only while the hub reports it usable
-/// (profile saved, secret ready, last test ok).
-final twopAvailableProvider = Provider<bool>(
-  (ref) =>
-      ref.watch(dbProfileProvider).valueOrNull?.availability.available ?? false,
-);
+/// Whether the composer offers 2P Mode.
+///
+/// It is NOT gated on a saved profile or a successful test. The host registers the eight Db tools
+/// unconditionally (backend/crates/reev-android/src/inproc.rs:614-621), and each one refuses at call
+/// time with the specific cause and the fix: no profile / no saved password / the pool is down
+/// (backend/crates/reev-agent-tools/src/db_tools.rs:23-43). Gating the whole mode on a working
+/// connection hid the feature behind a test that needs a server the user may not have yet, so the
+/// composer offered no 2P at all and the report came back as "the database tools do not exist"
+/// (Ahmed, 2026-12-06 14:47). His ruling the same afternoon: the tools show with no profile and
+/// refuse with the named cause.
+///
+/// The one case the mode stays out of the menu is a platform with no db-profile hub: the provider
+/// above answers null there, and nothing in that build can serve a Db tool.
+final twopAvailableProvider = Provider<bool>((ref) {
+  return ref.watch(dbProfileProvider).when(
+        // A bundle - even the empty one the form renders before anything is saved - means the host
+        // answered the channel, so the tools exist and will name their own refusal.
+        data: (bundle) => bundle != null,
+        // The channel exists and failed. Offering the mode is still right and the tools report the
+        // cause; hiding it would turn a hub error into "this build has no database tools".
+        error: (_, __) => true,
+        // Before the hub answers, do not offer a mode this platform may not have.
+        loading: () => false,
+      );
+});
 
 Map<String, dynamic> dbProfileWire(DbProfileDraft d, {bool forTest = false}) => {
       if (!forTest) 'engine': 'mssql',

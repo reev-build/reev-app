@@ -40,4 +40,90 @@ void main() {
       });
     }
   }
+
+  // Direction handling is structural, so it is asserted rather than left to a
+  // frame: a chevron is chosen by direction and the turn follows the same
+  // direction, and no Transform mirroring is used anywhere.
+  Widget card(TextDirection dir, String locale, ToolCallRow row) => MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: ReevTheme.zaiDark(),
+      home: Directionality(
+          textDirection: dir,
+          child: Scaffold(
+              body: SizedBox(
+                  width: 360,
+                  child: ToolCard(
+                      id: row.toolCallId,
+                      spec: reg.build(row, ToolContext(
+                          workspacePath: '/ws', l10n: ToolStrings(locale))))))));
+
+  final bash = r('b1', 'Bash', 'success', {'command': 'flutter test'});
+
+  Finder chevron() => find.byWidgetPredicate((w) =>
+      w is Icon &&
+      (w.icon == Icons.chevron_right || w.icon == Icons.chevron_left));
+
+  double turnsOf(WidgetTester t) => t
+      .widget<AnimatedRotation>(find.ancestor(
+          of: chevron(), matching: find.byType(AnimatedRotation)))
+      .turns;
+
+  for (final dir in [TextDirection.ltr, TextDirection.rtl]) {
+    final name = dir == TextDirection.ltr ? 'en' : 'ar';
+    testWidgets('$name: closed chevron points along the reading direction',
+        (t) async {
+      await t.pumpWidget(card(dir, name, bash));
+      await t.pump(const Duration(milliseconds: 250));
+      expect(t.widget<Icon>(chevron()).icon,
+          dir == TextDirection.ltr ? Icons.chevron_right : Icons.chevron_left);
+      expect(turnsOf(t), 0);
+    });
+
+    testWidgets('$name: open chevron points down', (t) async {
+      await t.pumpWidget(card(dir, name, bash));
+      await t.tap(find.text('flutter test'));
+      await t.pump(const Duration(milliseconds: 250));
+      // Down is clockwise from the closed chevron in a left-to-right layout
+      // and counter-clockwise in a right-to-left one. Mirroring the icon and
+      // then turning it clockwise is what pointed it up in Arabic.
+      expect(turnsOf(t), dir == TextDirection.ltr ? 0.25 : -0.25);
+    });
+  }
+
+  testWidgets('the turn group header mirrors the same way', (t) async {
+    await t.pumpWidget(MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: ReevTheme.zaiDark(),
+        home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Scaffold(
+                body: SizedBox(
+                    width: 360,
+                    child: TurnGroupHeader(
+                        state: TurnState.workedNoDuration,
+                        duration: const Duration(seconds: 9),
+                        toolCount: 2,
+                        l10n: ToolStrings('ar'),
+                        child: const SizedBox(height: 1)))))));
+    await t.pump(const Duration(milliseconds: 250));
+    expect(t.widget<Icon>(chevron()).icon, Icons.chevron_left);
+    await t.tap(find.byKey(const Key('worked-for')));
+    await t.pump(const Duration(milliseconds: 250));
+    expect(turnsOf(t), -0.25);
+  });
+
+  // A card title is user-visible text: it comes from the catalog, so the same
+  // row reads Arabic in Arabic. A literal here cannot be translated at all.
+  testWidgets('a card title comes from the catalog, not a literal', (t) async {
+    final running =
+        r('w1', 'SaveWorkflow', 'running', {'name': 'nightly'});
+    expect(reg.build(running, const ToolContext(workspacePath: '/ws')).kindLabel,
+        'Validating workflow');
+    expect(
+        reg
+            .build(running,
+                const ToolContext(workspacePath: '/ws', l10n: ToolStrings('ar')))
+            .kindLabel,
+        'جارٍ التحقق من سير العمل');
+  });
 }

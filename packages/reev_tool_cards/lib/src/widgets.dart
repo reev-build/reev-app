@@ -256,15 +256,25 @@ class _ToolCardState extends State<ToolCard> {
               s.status == CardStatus.failed)) ...[
         const SizedBox(width: 4),
         AnimatedRotation(
-            turns: _open ? 0.25 : 0,
+            // A chevron points along the reading direction and turns down to
+            // open: left-to-right turns clockwise, right-to-left turns the
+            // other way, so the open chevron points down in both. Choosing the
+            // icon by direction and the sign of the turn by direction keeps
+            // that true; mirroring the icon and then rotating it clockwise
+            // pointed it up in Arabic.
+            turns: _open
+                ? (Directionality.of(context) == TextDirection.rtl
+                    ? -0.25
+                    : 0.25)
+                : 0,
             duration:
                 context.motion.effective(const Duration(milliseconds: 200)),
-            child: Directionality.of(context) == TextDirection.rtl
-                ? Transform.flip(
-                    flipX: true,
-                    child:
-                        Icon(Icons.chevron_right, size: 16, color: c.subtlest))
-                : Icon(Icons.chevron_right, size: 16, color: c.subtlest)),
+            child: Icon(
+                Directionality.of(context) == TextDirection.rtl
+                    ? Icons.chevron_left
+                    : Icons.chevron_right,
+                size: 16,
+                color: c.subtlest)),
       ],
     ]);
     final header = Semantics(
@@ -338,13 +348,11 @@ class _ToolCardState extends State<ToolCard> {
                         turns: _open ? 0.5 : 0,
                         duration: context.motion
                             .effective(const Duration(milliseconds: 200)),
-                        child: Directionality.of(context) == TextDirection.rtl
-                            ? Transform.flip(
-                                flipX: true,
-                                child: Icon(Icons.keyboard_arrow_down,
-                                    size: 16, color: c.subtle))
-                            : Icon(Icons.keyboard_arrow_down,
-                                size: 16, color: c.subtle)),
+                        // A down chevron is symmetric across the vertical
+                        // axis: mirroring it changed nothing and only made the
+                        // direction handling look deliberate.
+                        child: Icon(Icons.keyboard_arrow_down,
+                            size: 16, color: c.subtle)),
                 ]),
               ),
             ),
@@ -872,7 +880,9 @@ class TodoList extends StatelessWidget {
                   t['status'] == 'completed'
                       ? Icons.check_circle_outline
                       : t['status'] == 'in_progress'
-                          ? Icons.arrow_forward
+                          ? (Directionality.of(context) == TextDirection.rtl
+                              ? Icons.arrow_back
+                              : Icons.arrow_forward)
                           : Icons.circle_outlined,
                   size: 14,
                   color: t['status'] == 'completed' ? c.success : c.subtlest),

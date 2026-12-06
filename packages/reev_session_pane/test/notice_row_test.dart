@@ -27,6 +27,29 @@ const _long =
     'MCP connection management is not available in this client, so this server '
     'was not changed. Nothing was sent to the model.';
 
+/// Where a captured frame goes: the first candidate directory that can
+/// actually be created. /downloads/notice-frames is where a developer finds it;
+/// a CI runner refuses /downloads with errno 13, so the capture falls back to
+/// the system temp directory rather than failing the case on a directory it
+/// cannot create. REEV_SHOT_DIR overrides both.
+Directory _shotDir() {
+  final override = Platform.environment['REEV_SHOT_DIR'];
+  final candidates = <Directory>[
+    if (override != null && override.isNotEmpty)
+      Directory('$override/notice-frames'),
+    Directory('/downloads/notice-frames'),
+    Directory('${Directory.systemTemp.path}/reev-notice-frames'),
+  ];
+  for (final dir in candidates) {
+    try {
+      return dir..createSync(recursive: true);
+    } on FileSystemException {
+      continue;
+    }
+  }
+  throw StateError('no writable directory for the notice frame');
+}
+
 void main() {
   setUpAll(loadReevTestFonts);
 
@@ -52,8 +75,8 @@ void main() {
       final b = t.renderObject<RenderRepaintBoundary>(find.byKey(const Key('shot')));
       final img = await b.toImage(pixelRatio: 2);
       final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
-      Directory('/downloads/notice-frames').createSync(recursive: true);
-      File('/downloads/notice-frames/notice-390-dark.png')
+      final dir = _shotDir();
+      File('${dir.path}/notice-390-dark.png')
           .writeAsBytesSync(bytes!.buffer.asUint8List());
     });
   });

@@ -26,6 +26,7 @@ pub const GET_WORKFLOW_RUN: &str = "GetWorkflowRun";
 /// description names it, and reev-android has a test that the two numbers agree.
 pub const RUN_LIST_CAP: usize = 8;
 
+pub const LIST_MIN_LIMIT: usize = 1;
 pub const LIST_DEFAULT_LIMIT: usize = 20;
 pub const LIST_MAX_LIMIT: usize = 50;
 
@@ -49,6 +50,24 @@ pub trait WorkflowRunsPort: Send + Sync {
     fn list(&self) -> Vec<Value>;
     /// One run, or `None` when this host has never tracked that id.
     fn detail(&self, run_id: &str) -> Option<WorkflowRunDetail>;
+}
+
+/// `limit` the way the reference prepares it: clamped into [1, 50] before any schema sees it
+/// (list-workflow-runs.ts:104-113). The reference does this in `preprocess` and its comment says
+/// why - a clamp written after the schema check is dead code, because the schema's own min/max
+/// refuse the value first. This tool had exactly that shape: validated at the top, clamped below,
+/// so `limit: 999` was an error the model had to recover from instead of fifty runs and a line
+/// saying how many it left out. A value that is not a finite number is left alone: it is the
+/// schema's business, and the reference passes it through untouched too.
+fn clamp_limit(input: &Value) -> Value {
+    let mut out = input.clone();
+    if let Some(n) = out.get("limit").and_then(Value::as_f64) {
+        if n.is_finite() {
+            let n = n.trunc().max(LIST_MIN_LIMIT as f64).min(LIST_MAX_LIMIT as f64) as u64;
+            out["limit"] = json!(n);
+        }
+    }
+    out
 }
 
 fn parse(name: &str, input: &Value) -> Result<(), String> {
@@ -90,6 +109,8 @@ impl Tool for ListWorkflowRuns {
     }
 
     fn call(&self, _ctx: &ToolCtx, input: Value) -> ToolResult {
+        // Clamp first, then check: the other order makes the clamp unreachable (see clamp_limit).
+        let input = clamp_limit(&input);
         parse(LIST_WORKFLOW_RUNS, &input).map_err(crate::ToolError::Failed)?;
         // Canonical input carries `statuses` (an array; the simple layer's single `status` is
         // adapted to it before the tool runs). Omitted = every run.
@@ -97,7 +118,9 @@ impl Tool for ListWorkflowRuns {
             .as_array()
             .map(|a| a.iter().filter_map(|v| v.as_str()).map(|s| s.to_ascii_lowercase()).filter(|s| s != "all").collect())
             .filter(|v: &Vec<String>| !v.is_empty());
-        let limit = input["limit"].as_u64().map(|n| n as usize).unwrap_or(LIST_DEFAULT_LIMIT).clamp(1, LIST_MAX_LIMIT);
+        // Inside [1, 50] already (clamp_limit) or absent, which is the default: this is a default
+        // read, not a second clamp that could never fire.
+        let limit = input["limit"].as_u64().map(|n| n as usize).unwrap_or(LIST_DEFAULT_LIMIT);
 
         let all = self.port.list();
         let matched: Vec<Value> = all
@@ -353,5 +376,30 @@ mod tests {
             "the model-facing description has to name the {RUN_LIST_CAP}-run cap, else it promises an archive: {d}"
         );
         let _ = t;
+    }
+
+    /// The reference clamps `limit` before its schema sees it and pins that in its tests
+    /// (list-workflow-runs.ts:104-113). This tool used to validate first and clamp second, which
+    /// made the clamp unreachable and turned an out-of-range ask into an error the model had to
+    /// recover from. The clamp is only honest if it can be reached, so this is the test that says
+    /// it is.
+    #[test]
+    fn an_out_of_range_limit_is_clamped_and_said_not_refused() {
+        let rows: Vec<Value> = (0..120).map(|i| row(&format!("r{i}"), "running", None)).collect();
+        let t = ListWorkflowRuns { port: Arc::new(Fake { rows, detail: None }) };
+        // over the ceiling: fifty shown, and the line says how many were left out
+        let out = t.call(&ctx(), json!({"limit": 999})).unwrap();
+        assert_eq!(out.meta["runs"].as_array().unwrap().len(), 50);
+        assert_eq!(out.meta["matched"], json!(120));
+        assert!(out.text.contains("70 more match"), "{}", out.text);
+        // under the floor: one run, not an error
+        let out = t.call(&ctx(), json!({"limit": 0})).unwrap();
+        assert_eq!(out.meta["runs"].as_array().unwrap().len(), 1);
+        // a fraction truncates, as the reference's Math.trunc does
+        let out = t.call(&ctx(), json!({"limit": 2.9})).unwrap();
+        assert_eq!(out.meta["runs"].as_array().unwrap().len(), 2);
+        // a non-number is still the schema's business: the clamp passes it through untouched
+        let e = t.call(&ctx(), json!({"limit": "many"})).unwrap_err().to_string();
+        assert!(e.contains("limit"), "{e}");
     }
 }

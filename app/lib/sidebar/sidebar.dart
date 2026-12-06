@@ -216,18 +216,21 @@ class ReevSidebar extends StatelessWidget {
                 if (onSearch != null)
                   _IconTap(
                       key: const ValueKey('sb.search'),
+                      pressScale: true,
                       label: r.commandCenterOpen,
                       icon: Icons.search,
                       onTap: onSearch!),
                 if (onViewMenu != null)
                   _IconTap(
                       key: const ValueKey('sb.view'),
+                      pressScale: true,
                       label: r.projectView,
                       icon: Icons.filter_list,
                       onTap: onViewMenu!),
                 if (onClose != null)
                   _IconTap(
                       key: const ValueKey('sb.close'),
+                      pressScale: true,
                       label: r.commonClose,
                       icon: Icons.close,
                       onTap: onClose!),
@@ -597,10 +600,21 @@ class _TaskCard extends StatelessWidget {
 }
 
 class _IconTap extends StatelessWidget {
-  const _IconTap({super.key, required this.label, required this.icon, required this.onTap});
+  const _IconTap({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.onTap,
+    this.pressScale = false,
+  });
   final String label;
   final IconData icon;
   final VoidCallback onTap;
+
+  /// Whether the icon scales while held. The reference gives this to the three
+  /// header buttons only (MobileProjectSidebarHeader.tsx:40, 50, 84); its
+  /// footer settings button and its row actions carry no scale.
+  final bool pressScale;
   @override
   Widget build(BuildContext context) => Semantics(
         container: true,
@@ -611,11 +625,26 @@ class _IconTap extends StatelessWidget {
         child: GestureDetector(
           onTap: onTap,
           behavior: HitTestBehavior.opaque,
-          child: SizedBox(
-            width: 48,
-            height: 48,
-            child: Icon(icon, size: 20, color: context.colors.foregroundSubtle),
-          ),
+          // The reference's header buttons carry `active:scale-95` next to
+          // `transition-colors` (MobileProjectSidebarHeader.tsx:40, 50, 84), so
+          // the press scale snaps and only the colour would fade. The hit area
+          // stays 48x48; the icon is what scales.
+          child: pressScale
+              ? ReevPressScale(
+                  pressedScale: 0.95,
+                  child: SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: Icon(icon,
+                        size: 20, color: context.colors.foregroundSubtle),
+                  ),
+                )
+              : SizedBox(
+                  width: 48,
+                  height: 48,
+                  child:
+                      Icon(icon, size: 20, color: context.colors.foregroundSubtle),
+                ),
         ),
       );
 }

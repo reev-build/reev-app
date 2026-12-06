@@ -35,6 +35,7 @@ export 'src/widgets/reev_timeline.dart';
 export 'src/widgets/reev_composer.dart';
 export 'src/widgets/reev_composer_parts.dart';
 export 'src/tokens/reev_bidi.dart';
+export 'src/widgets/reev_press_scale.dart';
 export 'src/widgets/reev_focus.dart';
 export 'src/widgets/reev_pill_list.dart';
 export 'src/widgets/reev_sidebar.dart';

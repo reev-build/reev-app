@@ -1027,11 +1027,19 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
   Widget _composerBody(BuildContext context, ComposerSlot slot,
       dynamic base) {
+    // Reference geometry (packages/ui/src/v4/ConversationComposer.tsx:
+    // 2283-2287): the dock sits at the transcript's floor - 8px from the
+    // sides and 10px below the input on a phone, 16px and 1rem from @md -
+    // plus the safe-area inset in both. The numbers this replaces (7.5 left,
+    // 21.7 right, 26.4 below) came from a video of the old app and left the
+    // input 26.4 above the edge and 7px off centre; the reference is the
+    // authority. The inset is not double-counted: the shell puts the side
+    // panel in a SafeArea, not the session route.
+    final wide = MediaQuery.sizeOf(context).width >= 768;
+    final side = wide ? 16.0 : 8.0;
+    final below = (wide ? 16.0 : 10.0) + MediaQuery.paddingOf(context).bottom;
     return _ComposerFit(
-      // Old-app geometry (spec): box margin 7.5 left, 21.7 right. Bottom:
-      // the box floats 26.4pt above the screen edge (video: box bottom at
-      // 822px of 850, x 0.9424).
-      padding: const EdgeInsetsDirectional.fromSTEB(7.5, 4, 21.7, 26.4),
+      padding: EdgeInsetsDirectional.fromSTEB(side, 4, side, below),
       child: ReevComposerView(
         cardStyle: conversationComposerCardStyle(context),
         composerKey: ComposerKey(base.workspace, base.scope, widget.sessionId),

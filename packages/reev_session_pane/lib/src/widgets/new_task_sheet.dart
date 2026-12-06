@@ -375,6 +375,10 @@ class _GroupHeader extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsetsDirectional.only(start: 15.1, end: 11.3),
         child: Row(children: [
+          // Ungated on purpose, and safe only while this sheet is unmounted in
+          // the app: nothing supplies NewTaskSheet's two toggles from app/lib,
+          // so mounting it there would leave these group headers looking
+          // tappable and doing nothing. Gate this InkWell the day it is mounted.
           InkWell(
             onTap: onToggle,
             borderRadius: BorderRadius.circular(7.5),

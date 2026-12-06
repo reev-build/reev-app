@@ -1,5 +1,6 @@
 package dev.reev.reev_app
 
+import ai.reev.runtime.ReevPdfPlugin
 import ai.reev.runtime.ReevPlugin
 import ai.reev.runtime.ReevShortcutPlugin
 import ai.reev.runtime.ReevSharePlugin
@@ -18,6 +19,8 @@ class MainActivity : FlutterActivity() {
         flutterEngine.plugins.add(ReevPlugin())
         // MethodChannel reev/tts: offline TextToSpeech bridge (voice decision 2026-12-03).
         flutterEngine.plugins.add(ReevTtsPlugin())
+        // MethodChannel reev/pdf: PdfRenderer bridge for the document pane's PDF pages.
+        flutterEngine.plugins.add(ReevPdfPlugin())
         flutterEngine.plugins.add(ReevShortcutPlugin())
         // MethodChannel reev/speech: SpeechRecognizer bridge (voice input).
         flutterEngine.plugins.add(ReevSpeechPlugin())

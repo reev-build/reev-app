@@ -21,6 +21,7 @@ import 'all_files_access.dart';
 import 'files_ops.dart';
 import 'file_image_preview.dart';
 import 'doc_preview_host.dart';
+import 'pdf_render_preview.dart';
 import 'runtime_channel.dart';
 import 'package:reev_doc_preview/reev_doc_preview.dart' show DocumentPreviewPane;
 import 'host_watcher.dart';
@@ -530,10 +531,6 @@ class _Files extends ConsumerStatefulWidget {
   ConsumerState<_Files> createState() => _FilesState();
 }
 
-/// A PDF by extension. The doc preview resolves the kind from the bytes, but
-/// this branch only decides which widget to build, before any read.
-bool _isPdf(String path) => path.toLowerCase().endsWith('.pdf');
-
 class _FilesState extends ConsumerState<_Files> {
   FileTreeController? _c;
   ViewerSource? _source;
@@ -855,34 +852,29 @@ class _FilesState extends ConsumerState<_Files> {
                 }
                 final host = docPreviewHostFor(rpc);
                 final labels = docLabelsOf(ctx, ctx.r);
-                // PDF preview needs the pdfrx platform view, which lives in
-                // reev_pdf_preview. That package is not wired into the app
-                // yet, so a PDF gets an honest one-line state instead of a
-                // spinner or a blank pane. Every other document kind is
-                // unchanged.
-                if (_isPdf(_source!.path)) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          Localizations.localeOf(ctx).languageCode == 'ar'
-                              ? 'معاينة PDF غير متاحة بعد.'
-                              : 'PDF preview is not available yet.',
-                          key: const ValueKey('pdf-unavailable'),
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
-                    ),
-                  );
-                }
+                final r = ctx.r;
                 return DocumentPreviewPane(
                   key: ValueKey('doc:${_source!.path}'),
                   path: _source!.path,
                   host: host,
                   dark: Theme.of(ctx).brightness == Brightness.dark,
                   labels: labels,
+                  // A PDF is rendered by Android's own PdfRenderer through
+                  // reev/pdf; the host read above still runs, so the size cap
+                  // applies to a PDF like any other document.
+                  pdfBuilder: (_) => PdfRenderPreview(
+                    key: ValueKey('pdf:${_source!.path}'),
+                    path: _source!.path,
+                    labels: PdfRenderLabels(
+                      previousPage: r.codeViewerPdfPreviousPage,
+                      nextPage: r.codeViewerPdfNextPage,
+                      pageInput: r.codeViewerPdfPageInput,
+                      zoomIn: r.codeViewerPdfZoomIn,
+                      zoomOut: r.codeViewerPdfZoomOut,
+                      loading: labels.loading,
+                      loadError: labels.loadError,
+                    ),
+                  ),
                 );
               }
             : null,

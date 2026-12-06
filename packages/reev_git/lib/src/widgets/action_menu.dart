@@ -126,6 +126,10 @@ class _GitActionButtonState extends State<GitActionButton> {
                   maxWidth: widget.statusRow ? double.infinity : 220,
                 ),
                 child: Center(
+                  // Shrink-wrap the trigger: a bare Center fills the 220px
+                  // max width, so a compact header (iconOnly) still measured
+                  // 220px and starved the branch trigger beside it.
+                  widthFactor: 1,
                   child: Container(
                     height: 32,
                     padding: const EdgeInsetsDirectional.symmetric(

@@ -41,8 +41,11 @@ void main() {
     expect(calls['subagent/cancel'], [
       {'childSessionId': 'child-9'}
     ]);
+    // Same handler family as stop: the service reads `runId` (rpc.rs:1494),
+    // so this assertion used to pin the broken payload - the suite was green
+    // while the handoff found no run.
     expect(calls['host/subagent-runs/handoff'], [
-      {'id': 'r2'}
+      {'runId': 'r2'}
     ]);
     expect(calls['host/subagent-runs/policySet'], [
       {'thresholdPct': 70, 'action': 'handoff', 'maxDepth': 5}

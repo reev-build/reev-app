@@ -405,7 +405,11 @@ class SubagentRunsController extends Notifier<SubagentRunsState> {
     final rpc = _rpc;
     if (rpc == null) return;
     try {
-      await rpc('host/subagent-runs/handoff', {'id': id});
+      // The service reads `runId` (reev-extensions rpc.rs:1494). A payload
+      // keyed `id` is accepted by the transport and then finds no run, so the
+      // call looks sent and does nothing - the same defect stop had three
+      // lines up, fixed there and missed here.
+      await rpc('host/subagent-runs/handoff', {'runId': id});
     } finally {
       unawaited(refresh());
     }

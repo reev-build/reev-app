@@ -805,12 +805,18 @@ jobs:
         # The tool surface is where the sweep's fixes land, and it was the one
         # crate the gate never ran tests for: it compiled only as a dependency
         # of reev-hub, reev-agent-models, reev-supervisor and reev-android, so
-        # a green run there meant "compiles", never "passes". --features quickjs
-        # is not optional: the js tool is registered only under that feature, so
-        # without it simple::tests::surface_is_core_only fails on "js must stay
-        # advertised to the model". The feature is scoped to this one package
-        # rather than added to the multi-package line above, where it would have
-        # to apply to crates that do not have it.
+        # a green run there meant "compiles", never "passes". The feature is
+        # scoped to this one package rather than added to the multi-package line
+        # above, where it would have to apply to crates that do not have it.
+        #
+        # This comment used to say --features quickjs was not optional, because
+        # simple::tests::surface_is_core_only asserted `js` was advertised
+        # unconditionally and failed without the feature. That assertion was
+        # later made cfg-aware - simple.rs:1070 asserts names.contains("js") ==
+        # cfg!(feature = "quickjs") - so the plain build now passes it by
+        # asserting `js` is ABSENT rather than by not running. The constraint is
+        # gone; the step below runs that configuration. Do not delete it as
+        # redundant on the strength of this comment's old wording.
         working-directory: backend
         run: cargo test --no-fail-fast -p reev-agent-tools --lib --tests --features quickjs,auth
       - name: cargo test reev-agent-tools without quickjs
@@ -827,9 +833,9 @@ jobs:
         # does not reduce it, while a filter on a name that has moved runs zero
         # tests and exits 0 - the same silent pass as a skipped check.
         #
-        # The note above about surface_is_core_only is stale: its assertion is
-        # cfg-gated now (simple.rs:1070), so the plain build passes it by
-        # asserting the absence of js rather than by never running.
+        # The step above is why this one can exist at all: its comment used to
+        # claim the plain build fails surface_is_core_only, which stopped being
+        # true when that assertion was cfg-gated (simple.rs:1070).
         working-directory: backend
         run: cargo test --no-fail-fast -p reev-agent-tools --lib
       - name: cargo test data and safety crates

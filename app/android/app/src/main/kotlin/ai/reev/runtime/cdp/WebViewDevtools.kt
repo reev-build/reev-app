@@ -20,8 +20,8 @@ object WebViewDevtools {
             .distinct()
     }.getOrDefault(emptyList())
 
-    /** This process's WebView socket, falling back to the only one the kernel reports. */
-    fun socketName(pid: Int = android.os.Process.myPid()): String? {
+    /** The WebView socket for [pid], falling back to the only one the kernel reports. */
+    fun socketName(pid: Int): String? {
         val names = socketNames()
         return names.firstOrNull { it.endsWith("_$pid") } ?: names.singleOrNull() ?: names.firstOrNull()
     }

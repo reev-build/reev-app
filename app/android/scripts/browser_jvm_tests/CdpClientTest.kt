@@ -235,6 +235,38 @@ fun main() {
     }
     s6.await(); s6.close()
 
+    // ---- 7. the production transport is a seam, so it can be driven from here ----------------
+    // AbstractUnixTransport cannot open an Android LocalSocket on a plain JVM, which is why the
+    // socket is injected rather than created inside it: this exercises the real class over a
+    // loopback pipe, including the close that has to reach the socket rather than just the streams.
+    val s7 = FakeServer { c ->
+        c.acceptHandshake()
+        c.readFrame()
+        c.sendText("""{"id":1,"result":{"via":"connector"}}""")
+        c.readFrame()
+    }
+    s7.start()
+    run {
+        val sock = Socket("127.0.0.1", s7.port)
+        val transport = AbstractUnixTransport(
+            "unused-by-the-fake-server",
+            AbstractUnixTransport.Connector { _, _ ->
+                AbstractUnixTransport.Pipe(sock.getInputStream(), sock.getOutputStream()) { sock.close() }
+            },
+        )
+        transport.connect()
+        val ws = CdpWebSocket(transport, "/devtools/page/test")
+        ws.handshake()
+        val session = CdpSession(ws, timeoutMs = 2000)
+        session.start()
+        val result = session.call("Page.enable")
+        check("AbstractUnixTransport carries a session over an injected pipe",
+            result.contains("\"via\":\"connector\""), result)
+        session.close()
+        check("closing the transport closes the socket the connector opened", sock.isClosed)
+    }
+    s7.await(); s7.close()
+
     println()
     println("cdp client: $checks checks, $failures failed")
     if (failures != 0) kotlin.system.exitProcess(1)

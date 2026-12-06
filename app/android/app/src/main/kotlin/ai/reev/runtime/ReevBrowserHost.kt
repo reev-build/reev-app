@@ -458,11 +458,24 @@ class ReevBrowserHost(
         }
     }
 
+    /**
+     * The Android half of the DevTools transport, kept here on purpose: the cdp package stays free
+     * of Android imports so its harness can compile and run it on a plain JVM (linux-gates
+     * kotlin-overrides). One LocalSocket in the abstract namespace, plus the close the streams
+     * cannot do.
+     */
+    private fun devtoolsConnector() = AbstractUnixTransport.Connector { name, soTimeoutMs ->
+        val s = android.net.LocalSocket()
+        if (soTimeoutMs > 0) s.soTimeout = soTimeoutMs
+        s.connect(android.net.LocalSocketAddress(name, android.net.LocalSocketAddress.Namespace.ABSTRACT))
+        AbstractUnixTransport.Pipe(s.inputStream, s.outputStream) { runCatching { s.close() } }
+    }
+
     private fun cdpSession(key: String): CdpSession? {
         synchronized(cdpSessions) { cdpSessions[key]?.let { return it } }
-        val name = WebViewDevtools.socketName() ?: return null
+        val name = WebViewDevtools.socketName(android.os.Process.myPid()) ?: return null
         val target = try {
-            val probe = AbstractUnixTransport(name, 4_000)
+            val probe = AbstractUnixTransport(name, devtoolsConnector(), 4_000)
             probe.connect()
             try { WebViewDevtools.targetFor(probe, onUi { tab(key).web.url ?: "" }) } finally { probe.close() }
         } catch (e: Exception) {
@@ -470,7 +483,7 @@ class ReevBrowserHost(
             null
         }
         if (target == null) return null
-        val transport = AbstractUnixTransport(name, 15_000)
+        val transport = AbstractUnixTransport(name, devtoolsConnector(), 15_000)
         return try {
             transport.connect()
             val ws = CdpWebSocket(transport, "/devtools/page/${target.id}")

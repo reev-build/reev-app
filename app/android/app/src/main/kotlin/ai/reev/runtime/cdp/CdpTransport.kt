@@ -6,9 +6,10 @@ import java.io.OutputStream
 /**
  * Byte pipe to the WebView's DevTools server. The rest of the client never learns which one it got.
  *
- * Production is [ai.reev.runtime.cdp.AbstractUnixTransport] (Android, `LocalSocket` in the abstract
- * namespace); tests use [StreamTransport] over a loopback TCP socket, because the WebSocket and
- * session layers above this interface do not care what carries the bytes.
+ * Production is [AbstractUnixTransport], over a pipe the host opens (on Android a `LocalSocket` in
+ * the abstract namespace, handed in as its Connector so this package stays Android-free and
+ * JVM-testable); the harness uses [StreamTransport] over a loopback TCP socket, because the
+ * WebSocket and session layers above this interface do not care what carries the bytes.
  */
 interface CdpTransport {
     fun connect()

@@ -1,6 +1,17 @@
 #!/usr/bin/env python3
 """Check a patch against the real tree before it is allowed to land.
 
+RUN THIS COPY, NOT YOUR OWN. A lane with a private copy of this file is running
+whatever that copy said on the day it was taken, and the checks below have been
+fixed several times; four false refusals in one night came from four copies at
+four different ages. If this copy and the tip disagree, the tip is the one that
+is right - check with:
+
+    git rev-parse HEAD:scripts/verify_patch.py
+    git hash-object scripts/verify_patch.py
+
+The script says so itself when it can: see check_self_age() below.
+
 Four checks, in this order. Each one exists because a patch got past the one
 before it:
 
@@ -89,6 +100,31 @@ def strip_mbox_signature(lines):
         if lines[i].rstrip() == "--":
             return lines[:i]
     return lines
+
+
+def check_self_age():
+    """Say so when this copy is not the tip's copy.
+
+    Silent when the two agree, when git is unavailable, or when the file is not
+    tracked - a warning that fires on every run in a scratch tree would be noise,
+    and noise is how a real warning gets skimmed.
+    """
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        rel = os.path.relpath(os.path.abspath(__file__), repo_root())
+        mine = subprocess.run(["git", "hash-object", os.path.abspath(__file__)],
+                              cwd=here, capture_output=True, text=True)
+        tip = subprocess.run(["git", "rev-parse", "HEAD:" + rel.replace(os.sep, "/")],
+                             cwd=here, capture_output=True, text=True)
+        if mine.returncode or tip.returncode:
+            return
+        if mine.stdout.strip() and tip.stdout.strip() and mine.stdout.strip() != tip.stdout.strip():
+            print(f"NOTE: this verify_patch.py is not the tip's copy "
+                  f"(mine {mine.stdout.strip()[:10]}, tip {tip.stdout.strip()[:10]}). "
+                  "The tip is the one that is right; a stale copy keeps reporting "
+                  "bugs that were fixed.")
+    except Exception:
+        return
 
 
 def placeholders(lines):
@@ -1434,6 +1470,7 @@ def check_message(path):
 
 
 def main(argv):
+    check_self_age()
     if len(argv) < 2:
         print("usage: verify_patch.py PATCH [PATCH...] | --message MSGFILE...", file=sys.stderr)
         return 2

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/rendering.dart';
 import '../tokens/reev_bidi.dart';
 import 'package:material_ui/material_ui.dart';
@@ -332,99 +334,118 @@ class ReevSidebarProjectHeader extends StatelessWidget {
                     padding: const EdgeInsetsDirectional.symmetric(
                       horizontal: 10,
                     ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          expanded
-                              ? Icons.folder_open_outlined
-                              : Icons.folder_outlined,
-                          size: 16,
-                          color: c.foregroundSubtle,
-                        ),
-                        const SizedBox(width: ReevSpacing.s2),
-                        Flexible(
-                          child: BidiText(
-                            name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: t.base.copyWith(
-                              color: c.foreground,
-                              fontWeight: FontWeight.w500,
-                            ),
+                    child: LayoutBuilder(builder: (ctx, cons) {
+                      // 35% of the header, capped at 96.
+                      final tagCap = math.min(96.0, cons.maxWidth * 0.35);
+                      return Row(
+                        children: [
+                          Icon(
+                            expanded
+                                ? Icons.folder_open_outlined
+                                : Icons.folder_outlined,
+                            size: 16,
+                            color: c.foregroundSubtle,
                           ),
-                        ),
-                        if (hostTag != null) ...[
                           const SizedBox(width: ReevSpacing.s2),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 96),
-                            child: Text(
-                              hostTag!,
+                          // The name is the identifier; the tag is secondary.
+                          // Sharing the header 3:1 (name:tag) instead of
+                          // flexible-name-plus-a-flat-96dp-tag keeps the name
+                          // whole at default text size and lets the tag
+                          // ellipsize first as text grows. The before/after
+                          // fractions are asserted in
+                          // test/sidebar_header_share_test.dart.
+                          Expanded(
+                            flex: 3,
+                            child: BidiText(
+                              name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
+                              style: t.base.copyWith(
+                                color: c.foreground,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                          if (hostTag != null) ...[
+                            const SizedBox(width: ReevSpacing.s2),
+                            // A flat 96 dp cap reserves 96 dp even when the
+                            // tag only wants 76, and the name pays for it.
+                            // min(96, 35% of the header) makes the cap a share
+                            // instead, so the tag gives way first and the name
+                            // keeps its room.
+                            Flexible(
+                              flex: 1,
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(maxWidth: tagCap),
+                                child: Text(
+                                  hostTag!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: t.xs.copyWith(
+                                    color: reevLegibleText(
+                                      c.foregroundSubtlest,
+                                      c.sidebar,
+                                      c.foreground,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                          if (pinned) ...[
+                            const SizedBox(width: ReevSpacing.s1),
+                            Icon(
+                              Icons.push_pin_outlined,
+                              size: 12,
+                              color: c.foregroundSubtle,
+                            ),
+                          ],
+                          if (unread) ...[
+                            const SizedBox(width: ReevSpacing.s2),
+                            Container(
+                              width: 6,
+                              height: 6,
+                              decoration: BoxDecoration(
+                                color: c.iconBlue,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ],
+                          Container(
+                            padding: const EdgeInsetsDirectional.symmetric(
+                              horizontal: 6,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: c.foreground.withValues(alpha: 0.07),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              '$count',
                               style: t.xs.copyWith(
                                 color: reevLegibleText(
-                                  c.foregroundSubtlest,
+                                  c.foregroundSubtle,
                                   c.sidebar,
                                   c.foreground,
                                 ),
                               ),
                             ),
                           ),
-                        ],
-                        if (pinned) ...[
                           const SizedBox(width: ReevSpacing.s1),
-                          Icon(
-                            Icons.push_pin_outlined,
-                            size: 12,
-                            color: c.foregroundSubtle,
-                          ),
-                        ],
-                        if (unread) ...[
-                          const SizedBox(width: ReevSpacing.s2),
-                          Container(
-                            width: 6,
-                            height: 6,
-                            decoration: BoxDecoration(
-                              color: c.iconBlue,
-                              shape: BoxShape.circle,
+                          AnimatedRotation(
+                            turns: expanded ? 0 : -0.25,
+                            duration: context.motion.reduceMotion
+                                ? Duration.zero
+                                : ReevMotion.baseD,
+                            child: Icon(
+                              Icons.expand_more,
+                              size: 16,
+                              color: c.foregroundSubtle,
                             ),
                           ),
                         ],
-                        const Spacer(),
-                        Container(
-                          padding: const EdgeInsetsDirectional.symmetric(
-                            horizontal: 6,
-                            vertical: 1,
-                          ),
-                          decoration: BoxDecoration(
-                            color: c.foreground.withValues(alpha: 0.07),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            '$count',
-                            style: t.xs.copyWith(
-                              color: reevLegibleText(
-                                c.foregroundSubtle,
-                                c.sidebar,
-                                c.foreground,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: ReevSpacing.s1),
-                        AnimatedRotation(
-                          turns: expanded ? 0 : -0.25,
-                          duration: context.motion.reduceMotion
-                              ? Duration.zero
-                              : ReevMotion.baseD,
-                          child: Icon(
-                            Icons.expand_more,
-                            size: 16,
-                            color: c.foregroundSubtle,
-                          ),
-                        ),
-                      ],
-                    ),
+                      );
+                    }),
                   ),
                 ),
               ),

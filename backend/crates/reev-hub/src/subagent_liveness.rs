@@ -33,8 +33,17 @@ impl RunLiveness for LiveFromEngine {
 }
 
 /// Install the probe over `engine`.
-pub fn install(engine: reev_agent_core::Engine) {
+///
+/// This overwrites: a second install in the same process replaces the first and the previous probe
+/// is gone with no way back. So a test that installs its own probe owns this process static until it
+/// calls `clear_liveness`, and a test that installs without clearing answers from whichever probe
+/// went in last - a passing test reading the wrong engine rather than a crash.
+///
+/// Returns whether a probe was already installed, so a boot path can assert it replaced nothing.
+pub fn install(engine: reev_agent_core::Engine) -> bool {
+    let replaced = subagent_runs::liveness().is_some();
     subagent_runs::set_liveness(Arc::new(LiveFromEngine(Arc::new(engine))));
+    replaced
 }
 
 #[cfg(test)]
@@ -46,6 +55,11 @@ mod tests {
     use serde_json::json;
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
+
+    /// `install` writes one process-wide static, so the tests that write it take turns: without this
+    /// one test's `clear_liveness` lands inside another's install, and the replace assertion below
+    /// would be a coin flip.
+    static SERIAL: Mutex<()> = Mutex::new(());
 
     fn engine(steps: Vec<Vec<ModelEvent>>) -> Engine {
         Engine::new(EngineConfig::new(Arc::new(MemStore::new()), Arc::new(ScriptedModel::new(steps)), Arc::new(FakeTools)))
@@ -59,9 +73,11 @@ mod tests {
     /// child reads `Live` while it is held. The derivation follows live state, not the row.
     #[test]
     fn the_probe_follows_the_engines_live_map() {
+        let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         subagent_runs::clear_liveness();
         let eng = engine(vec![]);
-        install(eng.clone());
+        assert!(!install(eng.clone()), "the first install replaces nothing");
+        assert!(install(eng.clone()), "a second install replaces the first, and says so");
         let probe = subagent_runs::liveness().expect("install must leave a probe in place");
 
         assert_eq!(probe.probe("ses_never_started"), Liveness::Gone, "a child the engine does not hold is gone, not unknown");
@@ -79,6 +95,7 @@ mod tests {
     /// child is parked, and the state drops by itself once the permission is granted.
     #[test]
     fn a_child_parked_on_a_permission_reads_waiting_and_then_live_again() {
+        let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         subagent_runs::clear_liveness();
         let eng = engine(vec![
             vec![ModelEvent::ToolCall(ToolCall { id: "c1".into(), name: "write".into(), input: json!({"path": "x"}) })],

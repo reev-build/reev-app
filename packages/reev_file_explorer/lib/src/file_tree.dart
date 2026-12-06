@@ -711,6 +711,10 @@ class _MoreMenu extends StatelessWidget {
         ),
         PopupMenuItem(
           value: 1,
+          // Disabled rather than dead when the host supplies no callback: a
+          // menu item that looks live and does nothing is the defect this
+          // whole round is about.
+          enabled: onCopyPath != null,
           height: 36,
           child: Row(
             children: [

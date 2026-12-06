@@ -635,6 +635,15 @@ class _FilesState extends ConsumerState<_Files> {
   /// listing already absolute; the relative form is that path with the
   /// workspace root removed, not the row's display name, because a compacted
   /// chain draws several segments in one label.
+  /// The workspace menu's "Copy path": the root of the tree on screen.
+  Future<void> _copyWorkspacePath() async {
+    final ws = widget.workspacePath;
+    if (ws == null) return;
+    await Clipboard.setData(ClipboardData(text: ws));
+    if (!mounted) return;
+    ReevToaster.show(context, message: context.r.startupGlobalCopied);
+  }
+
   Future<void> _copyRowPath(TreeRow row, {required bool absolute}) async {
     var p = row.path;
     final ws = widget.workspacePath;
@@ -949,6 +958,7 @@ class _FilesState extends ConsumerState<_Files> {
                 unavailableText: widget.strings.viewerImageUnavailable),
         onNavigate: _openViewer,
         onMenuAction: _onMenu,
+        onCopyWorkspacePath: _copyWorkspacePath,
         onEdit: canEdit ? _startEdit : null,
         editorBuilder: _editing ? _editor : null,
         onCloseViewer: () => setState(() {

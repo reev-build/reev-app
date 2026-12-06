@@ -31,6 +31,7 @@ class FileManagerPane extends StatefulWidget {
     this.onOpenExternal,
     this.onOpenBrowserUrl,
     this.onMenuAction,
+    this.onCopyWorkspacePath,
     this.onEdit,
     this.editorBuilder,
   });
@@ -51,6 +52,7 @@ class FileManagerPane extends StatefulWidget {
   final VoidCallback? onOpenExternal;
   final ValueChanged<String>? onOpenBrowserUrl;
   final void Function(TreeRow, RowMenuAction)? onMenuAction;
+  final VoidCallback? onCopyWorkspacePath;
   final VoidCallback? onEdit;
 
   /// When set (and a file is open) replaces the read-only viewer.
@@ -111,6 +113,7 @@ class _FileManagerPaneState extends State<FileManagerPane> {
               controller: widget.controller,
               strings: s,
               onOpenBrowserUrl: widget.onOpenBrowserUrl,
+              onCopyWorkspacePath: widget.onCopyWorkspacePath,
               onMenuAction: widget.onMenuAction,
               activePreviewPath: widget.source?.path,
               onOpenPreview: (src) {

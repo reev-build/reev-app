@@ -169,6 +169,37 @@ void main() {
     expect(actions, [RowMenuAction.copyRelativePath]);
   });
 
+  testWidgets('the workspace menu copies the workspace path when the host wires it',
+      (t) async {
+    final c = await buildController();
+    var copies = 0;
+    await t.pumpWidget(host(
+      FileTree(controller: c, strings: en, onCopyWorkspacePath: () => copies++),
+      theme: lightTheme(), width: 320, height: 600,
+    ));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip(en.more));
+    await t.pumpAndSettle();
+    await t.tap(find.text(en.copyPath));
+    await t.pumpAndSettle();
+    expect(copies, 1);
+  });
+
+  testWidgets('without a host callback the workspace copy item is drawn disabled',
+      (t) async {
+    final c = await buildController();
+    await t.pumpWidget(tree(c));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip(en.more));
+    await t.pumpAndSettle();
+    final item = t.widget<PopupMenuItem<int>>(find.ancestor(
+      of: find.text(en.copyPath),
+      matching: find.byType(PopupMenuItem<int>),
+    ));
+    // A drawn item with no destination is disabled, not silently dead.
+    expect(item.enabled, isFalse);
+  });
+
   testWidgets('sticky open folders appear after scrolling a long tree', (t) async {
     final big = <String, List<TreeNode>>{
       ws: [d('a', 0)],

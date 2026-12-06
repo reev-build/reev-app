@@ -143,6 +143,46 @@ pub const EVENTS_MAX_BYTES: u64 = 8 * 1024 * 1024;
 /// transport, the transcript is `messages.jsonl`.
 pub const WIRE_SPILL_MAX_BYTES: u64 = 8 * 1024 * 1024;
 
+/// Put a tool result's output back onto its persisted `tool.result` event from the transcript.
+///
+/// A `tool.result` event used to carry a second full copy of the output that `messages.jsonl` already holds, which
+/// doubled the disk cost of every shell-heavy turn. The event no longer needs that copy, but readers of a resumed
+/// session still need the bytes: `events_after` serves these events straight to a reconnecting client, and the wire
+/// rebuild reads `output` to build `result.content`. Both read the events this function returns, so the transcript's
+/// copy is restored here, by tool call id, at the one place that reads both files.
+///
+/// Only a missing or empty `output` is filled, and only when the transcript still has something to fill it with. A
+/// microcompacted result is empty in the message log too - that is the point of microcompaction - so it stays empty
+/// here rather than being invented. An event that already carries output is left exactly as it is.
+fn hydrate_tool_output(messages: &[Message], events: &mut [Event]) {
+    let mut by_id: HashMap<&str, &str> = HashMap::new();
+    for m in messages {
+        for p in &m.parts {
+            if let Part::ToolResult { id, output, .. } = p {
+                if !output.is_empty() {
+                    by_id.insert(id.as_str(), output.as_str());
+                }
+            }
+        }
+    }
+    if by_id.is_empty() {
+        return;
+    }
+    for ev in events.iter_mut() {
+        if ev.kind != "tool.result" {
+            continue;
+        }
+        let Some(call_id) = ev.data.get("id").and_then(|v| v.as_str()) else { continue };
+        let carried = ev.data.get("output").and_then(|v| v.as_str()).map_or(false, |s| !s.is_empty());
+        if carried {
+            continue;
+        }
+        if let Some(out) = by_id.get(call_id) {
+            ev.data["output"] = serde_json::Value::String((*out).to_string());
+        }
+    }
+}
+
 /// Keep the newest `max_bytes` of a JSONL file. Line offsets are collected first, so memory is bounded by the
 /// line count and not by the file size, then the chosen tail is written to a temp file and renamed: a kill
 /// mid-roll leaves either the old file or the new one, never a half-written one. Returns whether it rolled.
@@ -373,7 +413,10 @@ impl SessionStore for FileStore {
         let d = self.dir(id)?;
         let Ok(raw) = fs::read(d.join("meta.json")) else { return Ok(None) };
         let meta: SessionMeta = serde_json::from_slice(&raw).map_err(std::io::Error::other)?;
-        Ok(Some(Loaded { meta, messages: Self::read_jsonl(d.join("messages.jsonl")), events: Self::read_jsonl(d.join("events.jsonl")) }))
+        let messages: Vec<Message> = Self::read_jsonl(d.join("messages.jsonl"));
+        let mut events: Vec<Event> = Self::read_jsonl(d.join("events.jsonl"));
+        hydrate_tool_output(&messages, &mut events);
+        Ok(Some(Loaded { meta, messages, events }))
     }
     fn list(&self) -> std::io::Result<Vec<SessionMeta>> {
         let mut out = vec![];

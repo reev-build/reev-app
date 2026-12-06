@@ -84,12 +84,31 @@ for k in keys:
 for k in ar:
     if not k.startswith('@') and k not in en: errs.append(f'{k}: ar key not in en template')
 if strict and untranslated: errs.append(f'--strict: {len(untranslated)} untranslated non-deferred keys (first 5: {untranslated[:5]})')
+# pending-review keys are required and not written yet. They used to WARN, and that
+# is how an Arabic user came to see English on the models page while this gate said
+# fine: a WARN nobody reads is not a check. They fail now, and the list is printed
+# grouped by namespace so it is on screen in the job summary rather than in a count.
+# The list can only shrink by translating the key - adding a marker does not silence
+# it, and a marker left on a key that is translated or gone is itself a failure - so
+# it cannot become a place where new misses get parked.
+pending_by_ns={}
+for k in pending: pending_by_ns.setdefault(nsof(k) or '(no namespace)',[]).append(k)
+for ns,ks in sorted(pending_by_ns.items()):
+    for k in sorted(ks): errs.append(f'pending-review key has no Arabic: {k} (namespace {ns})')
+for k in sorted(pending_review):
+    if k not in en: errs.append(f'pending-review marker on {k}: not in app_en.arb, remove the marker')
+    elif k in ar: errs.append(f'pending-review marker on {k}: already has Arabic, remove the marker')
 deferred=len([1 for v in status.values() if v=='phase2'])
 print(f'keys={len(keys)} translated={len([k for k in keys if k in ar])} untranslated_non_deferred={len(untranslated)} deferred={deferred} pending_review={len(pending)} errors={len(errs)}')
 for e in errs[:50]: print('FAIL',e)
-for k in sorted(pending): print(f'WARN pending-review (no Arabic yet): {k}')
-for k in sorted(pending_review):
-    if k not in en: print(f'WARN pending-review marker on {k}: not in app_en.arb, remove the marker')
-    elif k in ar: print(f'WARN pending-review marker on {k}: already has Arabic, remove the marker')
-if pending_review: print(f'WARN {len(pending)} key(s) pending review')
+if len(errs)>50: print(f'FAIL ... {len(errs)-50} more (the summary below is complete)')
+summary=[]
+if pending_by_ns:
+    summary.append(f'### i18n: {len(pending)} key(s) marked pending-review still have no Arabic')
+    for ns,ks in sorted(pending_by_ns.items()):
+        summary.append(f'- **{ns}** ({len(ks)}): '+', '.join(sorted(ks)))
+for line in summary: print(line)
+gh=os.environ.get('GITHUB_STEP_SUMMARY')
+if gh and summary:
+    with open(gh,'a') as fh: fh.write('\n'.join(summary)+'\n')
 sys.exit(1 if errs else 0)

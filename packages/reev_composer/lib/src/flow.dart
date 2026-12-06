@@ -273,6 +273,11 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
     HeldDisposition? disposition,
     List<String>? expectedHeldQueueItemIds,
     String? text,
+    // Structured context the view holds as chips. They are serialized into
+    // [text] before it gets here, so their number cannot be recovered from it;
+    // the view is the only place that knows. Null means "the view did not say",
+    // and then the draft's own mention is the only context this class can see.
+    int? contextAttachmentCount,
     int retryAttempt = 0,
   }) async {
     _retry?.cancel();
@@ -290,7 +295,8 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
     final slashRefusal = visibleSlashCommandRefusal(
       text ?? draft.text,
       attachments: uploads.length,
-      contextAttachments: draft.mention == null ? 0 : 1,
+      contextAttachments:
+          contextAttachmentCount ?? (draft.mention == null ? 0 : 1),
     );
     if (slashRefusal != null) {
       // A notice in the transcript, not a send error: nothing failed, the send

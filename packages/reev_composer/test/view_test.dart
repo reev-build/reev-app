@@ -1079,4 +1079,15 @@ void main() {
     expect(h.port.sent.single.modelSelection!['modelId'], 'glm');
   });
 
+  test('contextChipCount counts context and not the command chip', () {
+    final c = ReevComposerController();
+    c.insertChip(const ReevComposerChip(
+        kind: ReevChipKind.file, label: 'a.png', id: '/w/a.png'));
+    c.insertChip(const ReevComposerChip(
+        kind: ReevChipKind.command, label: 'compact'));
+    c.insertChip(const ReevComposerChip(
+        kind: ReevChipKind.skill, label: 'pdf', id: '/s/pdf/SKILL.md'));
+    expect(contextChipCount(c), 2,
+        reason: 'the command chip is the command, not context');
+  });
 }

@@ -23,6 +23,17 @@ import 'suggestions.dart';
 /// The composer's red send-failure line. 'blocked' and the two known causes
 /// have their own strings; anything else is the generic line plus the raw
 /// technical reason in parentheses (isolated so it stays LTR inside Arabic).
+/// Structured context the draft carries as chips, for the slash-command gate.
+///
+/// The command chip is the command itself, not context: a user who picked
+/// /compact from the menu has one chip and no attachment. Everything else -
+/// file, skill, subagent, session, plugin - is context the reference refuses to
+/// run a visible slash command over (v4/slashCommands.ts:52-56), and it has to
+/// be counted here because the markdown serializer turns each of them into
+/// links and words before the flow ever sees the text.
+int contextChipCount(ReevComposerController c) =>
+    c.chips.where((chip) => chip.kind != ReevChipKind.command).length;
+
 String sendErrorText(ComposerLabels l, String? error, String? detail) {
   switch (error) {
     case 'blocked':
@@ -1422,6 +1433,10 @@ class _State extends ConsumerState<ReevComposerView> {
           unawaited(flow
               .submit(
                 text: serializeComposerMarkdown(_c),
+                // Every chip that is not the command itself is structured
+                // context: the slash gate needs their number, and by the time
+                // the markdown reaches the flow they are just links and words.
+                contextAttachmentCount: contextChipCount(_c),
                 // Mid-turn steering: a live turn takes the message as
                 // guidance (Ahmed: guide is the default, matching the
                 // reference); an idle session starts a fresh turn. The

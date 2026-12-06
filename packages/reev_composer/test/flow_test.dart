@@ -661,6 +661,18 @@ void draftPromotionTests() {
       expect(e.port.sent.single.text, '/compact');
     });
 
+    test('a context chip counts as an attachment for the gate', () async {
+      // The view passes the chip count: by the time the markdown reaches the
+      // flow every chip is a link or a word, so the number cannot be recovered
+      // from the text.
+      final e = Env();
+      await e.live();
+      e.draftN.setText('/compact');
+      final r = await e.flow.submit(contextAttachmentCount: 1);
+      expect(e.port.sent, isEmpty);
+      expect(r, SubmitResult.notSent);
+    });
+
     test('ordinary text with an attachment still sends', () async {
       final e = Env();
       await e.live();

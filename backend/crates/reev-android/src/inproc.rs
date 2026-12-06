@@ -881,24 +881,14 @@ pub fn build_production_agent(
             let st = signin.clone();
             let refreshing = Arc::new(std::sync::atomic::AtomicBool::new(false));
             tokens.set_account_state(std::sync::Arc::new(move || {
-                let s = st.status();
-                if s["signedIn"] != serde_json::json!(true) {
-                    return Vec::new();
-                }
-                if st.quota_is_stale() && !refreshing.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                    let w = st.clone();
-                    let done = refreshing.clone();
+                let w = st.clone();
+                let done = refreshing.clone();
+                chatgpt_account_rows(&st, &refreshing, move || {
                     std::thread::spawn(move || {
                         let _ = w.quota(&serde_json::json!({}));
                         done.store(false, std::sync::atomic::Ordering::SeqCst);
                     });
-                }
-                let usage = st.cached_quota().filter(|q| q["success"] == serde_json::json!(true)).unwrap_or(serde_json::Value::Null);
-                vec![serde_json::json!({
-                    "providerId": reev_agent_models::chatgpt_signin::PLAN_PROVIDER_ID,
-                    "access": {"type": "chatgpt-account", "accountType": "chatgpt"},
-                    "account": {"signedIn": true, "email": s["email"], "planUsageGranted": s["planUsageGranted"], "usage": usage}
-                })]
+                })
             }));
             let warm = signin.clone();
             std::thread::spawn(move || { let _ = warm.quota(&serde_json::json!({})); });
@@ -1291,6 +1281,30 @@ fn publish_chatgpt_credential_changes(
             }
         });
     }));
+}
+
+/// The ChatGPT account row the settings view renders, and the one refresh it asks for when the read on hand is
+/// older than the cache window. Lifted out of the view closure so the decision can be tested on its own: a stale
+/// read that never triggers a new one is the false "limit reached" bug wearing a different hat. `refresh` is
+/// called at most once per view while a refresh is in flight, and it owns clearing the flag when it finishes.
+fn chatgpt_account_rows(
+    st: &reev_agent_models::chatgpt_signin::ChatGptSignIn,
+    refreshing: &std::sync::atomic::AtomicBool,
+    refresh: impl FnOnce(),
+) -> Vec<serde_json::Value> {
+    let s = st.status();
+    if s["signedIn"] != serde_json::json!(true) {
+        return Vec::new();
+    }
+    if st.quota_is_stale() && !refreshing.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        refresh();
+    }
+    let usage = st.cached_quota().filter(|q| q["success"] == serde_json::json!(true)).unwrap_or(serde_json::Value::Null);
+    vec![serde_json::json!({
+        "providerId": reev_agent_models::chatgpt_signin::PLAN_PROVIDER_ID,
+        "access": {"type": "chatgpt-account", "accountType": "chatgpt"},
+        "account": {"signedIn": true, "email": s["email"], "planUsageGranted": s["planUsageGranted"], "usage": usage}
+    })]
 }
 
 #[cfg(test)]
@@ -1887,5 +1901,80 @@ mod credential_change_tests {
             seen.lock().unwrap()
         );
         let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
+#[cfg(test)]
+mod chatgpt_account_rows_tests {
+    //! The refresh decision, on its own. The card is only as good as the read behind it, and the read is only
+    //! replaced when the view asks for a new one - the one thing here that can silently stop happening.
+    use super::*;
+    use reev_agent_auth::token::{AccountInfo, MemoryTokenStore, TokenSet};
+    use std::sync::atomic::AtomicBool;
+
+    /// A sign-in handle over an empty token store, optionally with the session a real sign-in would have saved.
+    fn signin(signed_in: bool) -> reev_agent_models::chatgpt_signin::ChatGptSignIn {
+        let auth = Arc::new(reev_agent_auth::manager::AuthManager::new(Arc::new(MemoryTokenStore::default())));
+        if signed_in {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs();
+            auth.save(
+                reev_agent_auth::chatgpt::PROVIDER_KEY,
+                &TokenSet {
+                    provider: "chatgpt".into(),
+                    client_id: Some("client-1".into()),
+                    access_token: "at-secret".into(),
+                    refresh_token: Some("rt-secret".into()),
+                    id_token: None,
+                    expires_at: now + 3600,
+                    scopes: ["openid", "email"].iter().map(|s| s.to_string()).collect(),
+                    account: AccountInfo { email: Some("a@b.c".into()), subject: None, account_id: Some("acct-1".into()) },
+                    extra: Default::default(),
+                },
+            )
+            .unwrap();
+        }
+        reev_agent_models::chatgpt_signin::ChatGptSignIn::new_codex(
+            auth,
+            Arc::new(reev_agent_auth::codex_legacy::CodexLegacy::default()),
+            Arc::new(reev_agent_auth::http::Http::new("reev/reev-agent-auth")),
+            None,
+        )
+    }
+
+    #[test]
+    fn a_read_nobody_has_taken_asks_for_one_and_serves_no_numbers() {
+        let st = signin(true);
+        let refreshing = AtomicBool::new(false);
+        let mut asked = 0;
+        let rows = chatgpt_account_rows(&st, &refreshing, || asked += 1);
+        assert_eq!(asked, 1, "with no read at all the view must ask for one");
+        assert_eq!(rows.len(), 1, "a signed-in account always publishes its row");
+        assert_eq!(rows[0]["providerId"], serde_json::json!(reev_agent_models::chatgpt_signin::PLAN_PROVIDER_ID));
+        assert_eq!(rows[0]["account"]["usage"], serde_json::Value::Null, "nothing read yet: the card gets no numbers");
+        assert!(refreshing.load(std::sync::atomic::Ordering::SeqCst), "the flag is held until the refresh finishes");
+    }
+
+    #[test]
+    fn a_refresh_already_in_flight_is_not_asked_for_again() {
+        let st = signin(true);
+        let refreshing = AtomicBool::new(true);
+        let mut asked = 0;
+        let rows = chatgpt_account_rows(&st, &refreshing, || asked += 1);
+        assert_eq!(asked, 0, "one refresh at a time, however often the view is built");
+        assert_eq!(rows.len(), 1);
+    }
+
+    #[test]
+    fn signed_out_publishes_nothing_and_asks_for_nothing() {
+        let st = signin(false);
+        let refreshing = AtomicBool::new(false);
+        let mut asked = 0;
+        let rows = chatgpt_account_rows(&st, &refreshing, || asked += 1);
+        assert!(rows.is_empty(), "signed out means no account row");
+        assert_eq!(asked, 0, "nothing to read, so nothing to refresh");
+        assert!(!refreshing.load(std::sync::atomic::Ordering::SeqCst));
     }
 }

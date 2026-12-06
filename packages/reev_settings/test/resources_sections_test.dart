@@ -26,6 +26,26 @@ void main() {
           ..commands = items
           ..commandsLoad = const LoadState(LoadPhase.ready);
 
+    testWidgets('plugin badge shows the name, never the scope string',
+        (t) async {
+      final c = commandsController([
+        const CommandItem(name: 'deploy', scope: 'plugin', pluginName: 'Ops'),
+        // The shape the guard exists for: a row that carries the plugin
+        // identity in its scope, as skills rows do.
+        const CommandItem(name: 'ship', scope: 'plugin:ops@mkt'),
+      ]);
+      await pumpAt(
+        t,
+        settingsApp(section: SettingsSectionId.commands, controller: c),
+        phone,
+      );
+      expect(find.text('Ops'), findsOneWidget);
+      expect(find.text('Plugin'), findsOneWidget);
+      expect(find.text('plugin:ops@mkt'), findsNothing);
+      expect(find.textContaining('ops@mkt'), findsNothing);
+      expect(realException(t), isNull);
+    });
+
     testWidgets('shows loading while the hub has not answered', (t) async {
       final c = SettingsController.fixture()
         ..commandsLoad = const LoadState(LoadPhase.connecting);

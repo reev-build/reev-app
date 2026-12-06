@@ -22,6 +22,36 @@ void main() {
       expect(s.rows.window.length, 2);
       expect(s.rows.totalCount, 2);
     });
+    // A row id is unique in the projection, so the same id arriving twice is
+    // one row. The pane builds one GlobalKey per row.id, and two rows sharing
+    // a key is an assertion in debug and undefined reparenting in release.
+    test('an append of an id already in the window is that row, not a second', () {
+      final s = snap(1, [userRow(1), asstRow(2, 'he')]);
+      final again = applyDelta(s, {'op': 'row.appended', 'row': asstRow(2, 'hello')});
+      expect(again.rows.window.length, 2, reason: 'one id, one row');
+      expect(again.rows.totalCount, 2, reason: 'a duplicate is not a new row');
+      expect(again.rows.window[1]['text'], 'hello', reason: 'the later arrival wins');
+      expect(identical(again.rows.window[0], s.rows.window[0]), isTrue,
+          reason: 'the rows around it are untouched');
+      expect(s.rows.window[1]['text'], 'he', reason: 'input is never mutated');
+    });
+    // thinking, then text, then thinking again: three rows, in wire order. The
+    // second reasoning row must be its own row and not appended into the first
+    // one - that conflation is what put reasoning and answer in one slot.
+    test('a second reasoning row after the answer is its own row, in order', () {
+      var t = snap(1, []);
+      for (final r in const [
+        {'rowId': 1, 'kind': 'reasoning', 'text': 'first', 'turnId': 't1'},
+        {'rowId': 2, 'kind': 'assistantText', 'text': 'said', 'turnId': 't1'},
+        {'rowId': 3, 'kind': 'reasoning', 'text': 'second', 'turnId': 't1'},
+      ]) {
+        t = applyDelta(t, {'op': 'row.appended', 'row': r});
+      }
+      expect([for (final r in t.rows.window) r['kind']],
+          ['reasoning', 'assistantText', 'reasoning']);
+      expect([for (final r in t.rows.window) r['text']],
+          ['first', 'said', 'second']);
+    });
     test('upsert/delta on unloaded row are no-ops (same reference)', () {
       final s = snap(1, [asstRow(5, 'a')]);
       expect(identical(applyDelta(s, {'op': 'row.upserted', 'row': asstRow(9, 'z')}), s), isTrue);

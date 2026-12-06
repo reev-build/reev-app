@@ -246,6 +246,52 @@ void main() {
     expect(find.text('x1'), findsOneWidget);
   });
 
+  testWidgets('detail Scope field names the plugin, never its id', (t) async {
+    final c = SettingsController.fixture()
+      ..skills = const [
+        SkillItem(
+          name: 'a1',
+          scope: 'plugin',
+          pluginId: 'zcode-guide@zcode-plugins-official',
+          pluginName: 'Zcode Guide',
+        ),
+        SkillItem(
+          name: 'x1',
+          scope: 'plugin',
+          pluginId: 'anon@mkt',
+        ),
+      ];
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.skill, controller: c),
+      phone,
+    );
+    // A named plugin row: the Scope field carries the plugin's name.
+    await t.tap(find.text('a1'));
+    await t.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(Dialog),
+        matching: find.text('Zcode Guide'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('zcode-guide@'), findsNothing);
+    await t.tap(find.byIcon(Icons.close));
+    await t.pumpAndSettle();
+    // A plugin row the registry gave no name: the localised label, still not
+    // the id. The prefix match in _scopeLabel is what keeps this branch
+    // reachable at all.
+    await t.tap(find.text('x1'));
+    await t.pumpAndSettle();
+    expect(
+      find.descendant(of: find.byType(Dialog), matching: find.text('Plugin')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('anon@'), findsNothing);
+    expect(realException(t), isNull);
+  });
+
   testWidgets('search hides Installed when only plugin skills match',
       (t) async {
     final c = SettingsController.fixture()

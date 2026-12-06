@@ -245,8 +245,14 @@ mod tests {
         assert_eq!(err, "mobile browser command timeout: reload");
         assert_eq!(exec.pending_count(), 0);
 
-        // invalid backend result -> execution_error result, not a relay error
-        let b2 = bridge.clone();
+        // The invalid-result half runs on its own executor with a generous budget. One executor was
+        // asserting two different things: the timeout case above SHOULD time out at 100 ms, while
+        // this case is about a response with a missing field and should never time out at all. A
+        // 100 ms budget made the helper thread's 5 ms poll load-bearing, which is a race on a
+        // loaded runner, not a property of the code. The timeout case below still uses 100 ms.
+        let bridge2 = FakeBridge::new();
+        let exec2 = executor::MobileBrowserExecutor::new(bridge2.clone(), Some(5000), None);
+        let b2 = bridge2.clone();
         let h = std::thread::spawn(move || {
             for _ in 0..100 {
                 if let Some(line) = b2.sent.lock().unwrap().last() {
@@ -259,14 +265,16 @@ mod tests {
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
         });
-        let result = exec.execute(json!({"method": "back"}), &ctx()).unwrap();
+        let result = exec2.execute(json!({"method": "back"}), &ctx()).unwrap();
         h.join().unwrap();
         assert_eq!(result["ok"], false);
         assert_eq!(result["error"]["code"], "execution_error");
         assert!(result["error"]["message"].as_str().unwrap().starts_with("browser backend returned invalid result:"));
 
         exec.dispose();
+        exec2.dispose();
         assert!(exec.execute(json!({"method": "back"}), &ctx()).is_err());
+        assert!(exec2.execute(json!({"method": "back"}), &ctx()).is_err());
     }
 
     #[test]

@@ -8,11 +8,18 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+/// The store root is unique per call, not per millisecond. Three tests in this binary are
+/// threads of one process, so `pid + now_ms()` alone hands two of them the same directory when
+/// they start inside the same millisecond, and then one test's session shows up in another's
+/// `session/list` (delete_purges_the_directory_and_the_listing read 1 where it expected 0).
+static ROOT_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 fn file_engine(steps: Vec<Vec<ModelEvent>>, delay_ms: u64) -> (Engine, PathBuf) {
     let root = std::env::temp_dir().join(format!(
-        "reev-del-{}-{}",
+        "reev-del-{}-{}-{}",
         std::process::id(),
-        now_ms()
+        now_ms(),
+        ROOT_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
     ));
     let store = FileStore::new(&root).unwrap();
     let m = ScriptedModel::new(steps);
@@ -85,4 +92,26 @@ fn delete_mid_turn_purges_after_the_turn_exits() {
         std::thread::sleep(Duration::from_millis(100));
     }
     assert!(session_files(&root, &id).is_empty(), "deferred purge must still remove every byte: {:?}", session_files(&root, &id));
+}
+
+/// Two engines never share a store root: a collision is what turned the delete test red on CI,
+/// with the session it expected to have deleted replaced in the listing by another test's.
+#[test]
+fn every_engine_gets_its_own_root() {
+    use std::sync::{Arc, Barrier};
+    let n = 8;
+    let barrier = Arc::new(Barrier::new(n));
+    let handles: Vec<_> = (0..n)
+        .map(|_| {
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                barrier.wait();
+                let (_e, root) = file_engine(vec![], 0);
+                root
+            })
+        })
+        .collect();
+    let roots: Vec<PathBuf> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+    let distinct: std::collections::HashSet<&PathBuf> = roots.iter().collect();
+    assert_eq!(distinct.len(), n, "{} engines produced {} distinct roots: {:?}", n, distinct.len(), roots);
 }

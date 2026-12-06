@@ -8,6 +8,22 @@ ConversationSnapshot applyDelta(ConversationSnapshot s, Map<String, dynamic> d) 
     case 'row.appended':
       {
         final row = d['row'] as Row;
+        // A row id is unique in the projection, so an append carrying an id
+        // that is already in the window is the same row arriving twice, not a
+        // second row. The pane keys every row on its id (timeline.dart builds
+        // one GlobalKey per row.id), so a duplicated id hands two widgets one
+        // key: an assertion in debug and undefined reparenting in release. The
+        // wire dedupes the one producer of duplicates we know of (a tool.call
+        // repeated without a dedupe by id); this is the projection refusing to
+        // depend on that. The later arrival wins and the counts do not move -
+        // the row was counted when it first arrived, and a duplicate is not a
+        // new row however it is spelled.
+        final i = s.rows.window.indexWhere((r) => rowId(r) == rowId(row));
+        if (i != -1) {
+          final w = [...s.rows.window];
+          w[i] = row;
+          return s.copyWith(rows: s.rows.copyWith(window: w));
+        }
         return s.copyWith(
           rows: s.rows.copyWith(
             window: [...s.rows.window, row],

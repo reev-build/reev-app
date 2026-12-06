@@ -278,6 +278,17 @@ class _CommandsSectionState extends State<CommandsSection> {
     );
   }
 
+  /// Badge text for a non-user command. A plugin row shows the plugin's name; a plugin row without one
+  /// shows the localised "Plugin" label. Never the raw scope: a row's scope may carry the plugin identity
+  /// (`plugin:<pluginId>`, the same form skills rows arrive in), and an internal identifier must not reach
+  /// the screen the first time the data is shaped differently from what we expect today. Non-plugin scopes
+  /// keep their short scope word.
+  String _commandBadge(CommandItem i, String pluginLabel) {
+    if (!i.scope.startsWith('plugin')) return i.scope;
+    final n = i.pluginName;
+    return (n == null || n.isEmpty) ? pluginLabel : n;
+  }
+
   Widget _row(BuildContext context, CommandItem i, bool writable) {
     final l = widget.scope.l;
     final c = widget.scope.c;
@@ -292,7 +303,7 @@ class _CommandsSectionState extends State<CommandsSection> {
         if (i.scopeIsWorkspace)
           _scopeBadge(widget.scope, workspace: true)
         else if (i.scope != 'user')
-          SettingsBadge(i.pluginName ?? i.scope),
+          SettingsBadge(_commandBadge(i, l.settingsSkillsScopePlugin)),
       ],
       trailing: c.onCommandToggle != null &&
               (i.scope == 'user' || i.scopeIsWorkspace) &&

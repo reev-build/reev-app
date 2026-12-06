@@ -2122,7 +2122,7 @@ abstract class ReevL10n {
   /// **'Bridge status'**
   String get settingsExecutionStatus;
 
-  /// Source key: settings.execution.status.guestFailed
+  /// Shown under Bridge status when the Debian guest failed to start. Consequence first, then the reason. The error is a raw diagnostic and is never translated; there is no fix line until the app can tell a transient failure from a permanent one.
   ///
   /// In en, this message translates to:
   /// **'Commands are running in the built-in shell. The Debian container did not start: {error}.'**

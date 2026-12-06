@@ -11,10 +11,20 @@ StateSessionController controller({DateTime Function()? now}) =>
       now: now,
     );
 
-ConversationState stateWith(List<Row> rows) => ConversationState(
+ConversationState stateWith(List<Row> rows, {bool canStop = false}) =>
+    ConversationState(
       status: ConversationStatus.live,
       snapshot: ConversationSnapshot(
-          seq: 1, rows: RowsWindow(window: rows, totalCount: rows.length)),
+          seq: 1,
+          rows: RowsWindow(window: rows, totalCount: rows.length),
+          // A turn that is genuinely mid-flight always has control.canStop
+          // set on the wire (the bridge raises it at turn.started); a group
+          // is only live while it is there.
+          rest: canStop
+              ? {
+                  'control': {'canStop': true}
+                }
+              : const {}),
     );
 
 List<Row> turnRows({bool running = false, bool withAnswer = true}) => [
@@ -53,12 +63,14 @@ void main() {
   test('running group while a tool is still running', () {
     var ms = 1000000;
     final c = controller(now: () => DateTime.fromMillisecondsSinceEpoch(ms));
-    c.update(stateWith(turnRows(running: true, withAnswer: false)));
+    c.update(stateWith(turnRows(running: true, withAnswer: false),
+        canStop: true));
     final g = c.state.value.rows.whereType<WorkedForRow>().single;
     expect(g.running, isTrue);
     expect(g.seconds, 0);
     ms += 4000;
-    c.update(stateWith(turnRows(running: true, withAnswer: false)));
+    c.update(stateWith(turnRows(running: true, withAnswer: false),
+        canStop: true));
     final g2 = c.state.value.rows.whereType<WorkedForRow>().single;
     expect(g2.seconds, 4);
     // Freeze on completion: the answer's arrival marks the end of work.

@@ -990,13 +990,17 @@ class StateSessionController implements pane.SessionPaneController {
     // expands to one row per message so a reader can point at a single one.
     // A row with no bot-group source comes through untouched.
     final expanded = expandBotGroupRows(annotated);
+    final canStop = acked && rawCanStop;
+    // Rows of a turn that is over must not keep saying they are live; the
+    // settled copy feeds both the pane groups and the raw store the host row
+    // view renders from, so the two never disagree about a card's state.
+    final settled = _settleFinishedTurnRows(expanded, live: canStop);
     _raw
       ..clear()
-      ..addEntries(expanded.map((r) => MapEntry('${r['rowId']}', r)));
+      ..addEntries(settled.map((r) => MapEntry('${r['rowId']}', r)));
     _markFailedTurnRow(control);
     _pushUsage(snap);
     _activeWorkStartMs = workStartMs;
-    final canStop = acked && rawCanStop;
     _state.value = pane.SessionPaneState(
       title: _headerTitle,
       connecting: !acked && st.status != rs.ConversationStatus.error,
@@ -1013,7 +1017,7 @@ class StateSessionController implements pane.SessionPaneController {
       // buildPlanModel keeps `plan.items` as-is).
       tasks: _planTasks(snap),
       rows: _applyReasoningVisibility(_lastTimelineRows = _withNotices([
-        ..._withFailedAssistantRow(_groupedRows(expanded, live: canStop)),
+        ..._withFailedAssistantRow(_groupedRows(settled, live: canStop)),
         // Live child sessions from the v4 subagent projection. The row id IS
         // the engine's childSessionId, so the tap opens the session the
         // engine mounted (never a host-side run id).
@@ -1524,6 +1528,60 @@ class StateSessionController implements pane.SessionPaneController {
     return false;
   }
 
+  /// A turn is over once its turnHeader closed (completedSuccess /
+  /// completedInterrupted / failed), once a later turn exists in the window
+  /// (turns are sequential: the bridge closes one before the next starts),
+  /// or whenever the session cannot be stopped (no live work at all). The
+  /// engine settles open text and reasoning rows on close (v4_bridge
+  /// close_open), but a tool row whose result never arrived keeps status
+  /// running on the wire forever - after an interrupt, a crash, or in a
+  /// session stored before turn headers existed - and a row that says
+  /// running holds its work group open and spins forever. Such rows are
+  /// rewritten here, on copies (the raw wire maps are shared, never
+  /// mutated): a running/pending tool call becomes cancelled, which the
+  /// tool card renders as "Stopped" (builders.dart:761), and a stuck
+  /// streaming text or reasoning row becomes complete. Rows waiting on the
+  /// user (awaitingApproval and the like) are NEVER touched: an unanswered
+  /// approval must stay actionable, and a failed row is already terminal.
+  /// A late result still wins: the next snapshot carries the true status
+  /// and nothing here rewrites a success.
+  static List<rs.Row> _settleFinishedTurnRows(List<rs.Row> rows,
+      {required bool live}) {
+    if (rows.isEmpty) return rows;
+    final closed = <String>{};
+    for (final r in rows) {
+      if ('${r['kind']}' != 'turnHeader') continue;
+      final s = '${r['state'] ?? ''}';
+      if (s == 'completedSuccess' ||
+          s == 'completedInterrupted' ||
+          s == 'failed') {
+        closed.add('${r['turnId']}');
+      }
+    }
+    final lastTurn = '${rows.last['turnId']}';
+    bool over(String turn) => closed.contains(turn) || turn != lastTurn || !live;
+    List<rs.Row>? out;
+    for (var i = 0; i < rows.length; i++) {
+      final r = rows[i];
+      final kind = '${r['kind']}';
+      if (kind != 'toolCall' && kind != 'reasoning' && kind != 'assistantText') {
+        continue;
+      }
+      if (!over('${r['turnId']}')) continue;
+      if (kind == 'toolCall') {
+        final status = '${r['status'] ?? ''}';
+        if (status != 'running' && status != 'pending') continue;
+        out ??= List<rs.Row>.of(rows);
+        out[i] = {...r, 'status': 'cancelled'};
+      } else {
+        if (r['state'] != 'streaming') continue;
+        out ??= List<rs.Row>.of(rows);
+        out[i] = {...r, 'state': 'complete'};
+      }
+    }
+    return out ?? rows;
+  }
+
   /// Seconds the group shows. While the turn runs that is wall time since it
   /// started; once it is over it is the turn's own stored duration when the
   /// header carries one, because a clock that starts when the row is first
@@ -1721,6 +1779,9 @@ class StateSessionController implements pane.SessionPaneController {
     final endByTurn = <String, pane.WorkedTurnEnd>{};
     // The turn's own duration, from the same header row. Absent while it runs.
     final durationByTurn = <String, int>{};
+    // Turns whose header has closed. A closed header outranks anything its
+    // rows say: the turn can never be live again.
+    final closedTurns = <String>{};
     for (final r in rows) {
       if ('${r['kind']}' != 'turnHeader') continue;
       final state = '${r['state'] ?? ''}';
@@ -1731,6 +1792,11 @@ class StateSessionController implements pane.SessionPaneController {
               : pane.WorkedTurnEnd.completed;
       final ms = r['durationMs'];
       if (ms is num) durationByTurn['${r['turnId']}'] = ms.toInt();
+      if (state == 'completedSuccess' ||
+          state == 'completedInterrupted' ||
+          state == 'failed') {
+        closedTurns.add('${r['turnId']}');
+      }
     }
     var i = 0;
     while (i < rows.length) {
@@ -1754,7 +1820,6 @@ class StateSessionController implements pane.SessionPaneController {
       }
       final turn = '${r['turnId']}';
       final items = <pane.ConversationRow>[];
-      var running = false;
       var j = i;
       for (; j < rows.length; j++) {
         final rj = rows[j];
@@ -1770,17 +1835,17 @@ class StateSessionController implements pane.SessionPaneController {
         }
         if (!_workKinds.contains(k)) break;
         items.add(skeleton(rj));
-        if (k == 'toolCall' &&
-            (rj['status'] == 'running' || rj['status'] == 'pending')) {
-          running = true;
-        }
-        if (rj['state'] == 'streaming') running = true;
       }
-      // The newest group is the live turn while the session can still be
-      // stopped, even in the gap where no tool is running and no row is
-      // streaming. Without this the group (and every tool card inside it)
-      // folds between tool rounds and re-opens on the next delta.
-      if (!running && live && j >= rows.length) running = true;
+      // A group may be live only in a turn that can still be live: the
+      // window's tail turn, in a session that can be stopped, whose header
+      // has not closed. A "running" row anywhere else is stale - its result
+      // never came or the session was restored - and the settle pass has
+      // already rewritten it; this gate keeps the forced-tail rule from
+      // reviving a turn the header already closed, and keeps an old turn's
+      // group from ticking off the new turn's activeWorks start. Row-level
+      // liveness is deliberately NOT read here: trusting it is the defect
+      // this gate fixes.
+      final running = live && j >= rows.length && !closedTurns.contains(turn);
       // A running turn takes its start from the server's activeWorks entry
       // when present (also what the frozen duration is measured from).
       final aw = _activeWorkStartMs;

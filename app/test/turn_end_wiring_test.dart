@@ -14,14 +14,15 @@ StateSessionController controller() => StateSessionController(
       stopFn: () async {},
     );
 
-void _feed(StateSessionController c, List<Row> rows) => c.update(
+void _feed(StateSessionController c, List<Row> rows, {bool canStop = false}) =>
+    c.update(
       ConversationState(
         status: ConversationStatus.live,
         snapshot: ConversationSnapshot(
           seq: 1,
           rows: RowsWindow(window: rows, totalCount: rows.length),
           rest: {
-            'control': {'canStop': false},
+            'control': {'canStop': canStop},
           },
         ),
       ),
@@ -96,7 +97,11 @@ void main() {
 
   test('a still-streaming answer does not count as answered', () {
     final c = controller();
-    _feed(c, _turn('completedSuccess', extra: [
+    // The production shape of a streaming answer: the turn is live (header
+    // open, canStop set). A closed header with a still-streaming answer
+    // never comes off the wire - close_open settles text rows before the
+    // header closes - and the controller now settles such rows itself.
+    _feed(c, _turn('running', extra: [
       {
         'rowId': 4,
         'kind': 'assistantText',
@@ -104,7 +109,7 @@ void main() {
         'turnId': 't1',
         'state': 'streaming'
       },
-    ]));
+    ]), canStop: true);
     expect(_group(c).answered, isFalse);
     c.dispose();
   });

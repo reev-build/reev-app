@@ -737,6 +737,20 @@ impl HubRuntime {
         // The hub's HTTP layer needs the engine handle for the question switch: the route writes the file and then
         // tells the running registry, so a change reaches a live engine instead of waiting for the next start.
         let http_engine = inproc_engine.clone();
+        // The derived stores' only bound-enforcer: the FTS WAL fold, the snapshot prune and the materialized
+        // attachment sweep. Every one of them had a bound and, in production, no caller at all, so none of them
+        // ever ran on a device. Started before the hub thread so the first pass lands at boot rather than ten
+        // minutes in; the loop keeps its own tick after that.
+        match reev_hub::maintenance::start(
+            reev_hub::maintenance::MaintenancePaths::for_device(&files_root, &data_dir),
+            reev_hub::maintenance::MAINTENANCE_INTERVAL,
+            Some(Arc::new(|r: &reev_hub::maintenance::MaintenanceReport| {
+                log::info!(target: "REEV", "REEV_MAINTENANCE {r:?}");
+            })),
+        ) {
+            Ok(_) => log::info!(target: "REEV", "REEV_MAINTENANCE started"),
+            Err(e) => log::warn!(target: "REEV", "REEV_MAINTENANCE unavailable: {e}"),
+        }
         let thread = std::thread::Builder::new()
             .name("reev-hub".into())
             .spawn(move || {

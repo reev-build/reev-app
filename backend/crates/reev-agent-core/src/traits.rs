@@ -51,6 +51,11 @@ pub enum ModelEvent {
         /// draws "attempt of max", and a denominator guessed at any layer would be a number we invented.
         max_attempts: u32,
     },
+    /// The transport gave up on a read: no byte arrived within the read timeout that request was running
+    /// under. `idle_ms` is measured from the last byte this client received and `timeout_ms` is the
+    /// transport's own effective value, never a configured default. Reporting only: the failure that
+    /// follows travels its own path, and a caller that ignores this event loses nothing but the report.
+    Stalled { idle_ms: u64, timeout_ms: u64 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

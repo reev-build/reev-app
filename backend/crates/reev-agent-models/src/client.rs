@@ -405,12 +405,16 @@ impl HttpModelClient {
         let mut err: Option<ModelError> = None;
         let mut complete = false;
         let sent = std::time::Instant::now();
+        // The last moment a byte arrived. A read that outlives the transport's timeout is the only stall
+        // this client can see, and the clock is the only way to tell it from any other IO error.
+        let mut last_chunk_at = sent;
         let mut ttfb: Option<u64> = None;
         // First bytes of the body and the count of SSE events, kept only to tell "200 with a JSON body" apart from a
         // stream that started and then died - the two need different answers (see wrong_shape).
         let mut events = 0usize;
         let mut head: Vec<u8> = Vec::new();
         let res = self.transport.post_stream(&HttpRequest { url: &url, headers: &headers, body }, &mut |chunk| {
+            last_chunk_at = std::time::Instant::now();
             if ttfb.is_none() { ttfb = Some(sent.elapsed().as_millis() as u64); }
             if head.len() < 4096 { let n = (4096 - head.len()).min(chunk.len()); head.extend_from_slice(&chunk[..n]); }
             if cancel.is_cancelled() { err = Some(ModelError::Cancelled); return false; }
@@ -438,7 +442,17 @@ impl HttpModelClient {
                 }
                 return (Err(classify_http(status, &body, retry_after)), false, Tail::Clean);
             }
-            Err(TransportError::Io(m)) => return (Err(ModelError::Network(m)), emitted, Tail::Clean),
+            Err(TransportError::Io(m)) => {
+                // The transport gave up a read. When it can state the timeout it was running under and the
+                // silence is at least that long, this was a stall and the caller gets to say so; when it
+                // cannot state one nothing is reported, because an idle time with no threshold to compare it
+                // to is not a finding. Either way the failure below is the same failure as before.
+                if let Some(timeout_ms) = self.transport.read_timeout_ms(&url) {
+                    let idle_ms = last_chunk_at.elapsed().as_millis() as u64;
+                    if idle_ms >= timeout_ms { sink(StreamEvent::Stalled { idle_ms, timeout_ms }); }
+                }
+                return (Err(ModelError::Network(m)), emitted, Tail::Clean);
+            }
             Ok(()) => {}
         }
         if cancel.is_cancelled() { return (Err(ModelError::Cancelled), emitted, Tail::Clean); }

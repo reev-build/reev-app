@@ -1989,3 +1989,49 @@ fn permission_answer_content_reaches_execute_with_adjustments() {
         assert_eq!(seen[0].1, want, "answer {answer}");
     }
 }
+
+/// Emits a stall and then fails, so both halves of the contract are in one turn: the report and the error.
+struct StallThenFail;
+impl ModelClient for StallThenFail {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
+    fn stream(&self, _r: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
+        emit(ModelEvent::Stalled { idle_ms: 45_000, timeout_ms: 40_000 });
+        Err(ModelError { kind: "network".into(), message: "read timed out".into(), retryable: false })
+    }
+}
+
+fn telemetry_of(m: Arc<dyn ModelClient>) -> Vec<Value> {
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m, Arc::new(FakeTools));
+    cfg.hooks = None;
+    let e = Engine::new(cfg);
+    let tele: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let t2 = tele.clone();
+    let c = InProcessClient::new(e.clone());
+    c.set_notification_handler(Arc::new(move |m, p| {
+        if m == "session/telemetry" { t2.lock().unwrap().push(p["fact"].clone()); }
+    }));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "ازيك"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    e.close_session(&id).unwrap();
+    let out = tele.lock().unwrap().clone();
+    out
+}
+
+#[test]
+fn a_stall_is_reported_as_a_model_request_status_and_the_turn_still_finishes() {
+    let steps = vec![vec![ModelEvent::Stalled { idle_ms: 45_000, timeout_ms: 40_000 }, ModelEvent::Text("ok".into())]];
+    let t = telemetry_of(Arc::new(ScriptedModel::new(steps)));
+    let st: Vec<&str> = t.iter().filter(|f| f["kind"] == "model.request.status").map(|f| f["status"].as_str().unwrap()).collect();
+    assert_eq!(st, vec!["model_request_started", "model_stream_stalled", "model_request_completed"], "a stall is a status of its own, not a failure: {t:?}");
+    let stall = t.iter().find(|f| f["status"] == "model_stream_stalled").unwrap();
+    assert_eq!((stall["idleMs"].as_u64(), stall["timeoutMs"].as_u64()), (Some(45_000), Some(40_000)), "the numbers the client measured and the transport stated: {stall}");
+    assert_eq!(stall["requestId"], t.iter().find(|f| f["status"] == "model_request_started").unwrap()["requestId"], "one request, one id across its statuses");
+}
+
+#[test]
+fn a_stall_does_not_replace_the_failure_that_follows_it() {
+    let t = telemetry_of(Arc::new(StallThenFail));
+    let st: Vec<&str> = t.iter().filter(|f| f["kind"] == "model.request.status").map(|f| f["status"].as_str().unwrap()).collect();
+    assert_eq!(st, vec!["model_request_started", "model_stream_stalled", "model_request_failed"], "the report and the failure both land: {t:?}");
+}

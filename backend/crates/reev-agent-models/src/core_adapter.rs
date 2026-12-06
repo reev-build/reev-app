@@ -335,6 +335,7 @@ impl CoreModelClient {
                 // ToolCallArgsDelta stayed invisible to the UI until they were found by hand.
                 // Usage is forwarded once, from the returned TurnResult below (which carries the sum
                 // over retries), so the streamed copy is deliberately not emitted twice.
+                t::StreamEvent::Stalled { idle_ms, timeout_ms } => emit(c::ModelEvent::Stalled { idle_ms, timeout_ms }),
                 t::StreamEvent::Usage(_) => {}
                 // The retry announcement, delivered before the sleep rather than after it. d305 dropped
                 // this on purpose because core had no event to carry it; that event exists now, so this

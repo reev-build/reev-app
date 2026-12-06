@@ -144,6 +144,10 @@ pub enum StreamEvent {
     /// retries): it rides here because this is the only place that knows it, and the line the client draws
     /// says "attempt of max" - a denominator the renderer cannot invent.
     Retrying { attempt: u32, delay: Duration, reason: String, status: Option<u16>, retry_after: Option<Duration>, max_attempts: u32 },
+    /// A read outlived the transport's read timeout for this request. Emitted before the failure is
+    /// returned, so the wait has an explanation on its way out; `idle_ms` is measured on this client's
+    /// clock from the last byte it received, `timeout_ms` is the value the transport stated for this URL.
+    Stalled { idle_ms: u64, timeout_ms: u64 },
 }
 
 /// Completed assistant turn. `content` is Anthropic-shaped blocks, ready to append to history.

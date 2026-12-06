@@ -1807,12 +1807,26 @@ impl Engine {
             let mut first_chunk_ms = 0u64; // time of the first streamed event: ttfb for the recorder
             let mut step_usage = Usage::default();
             let n_events = std::cell::Cell::new(0u32);
+            // Built before the stream so the closure that projects events can report on the same request:
+            // a stall is a fact about this request, and a fact needs its requestId while the call is running.
+            let rid = new_id("req");
+            let (prov, mid) = match &req.model_selection {
+                Some(sel) => (sel["providerId"].as_str().unwrap_or("").to_string(), sel["modelId"].as_str().unwrap_or("").to_string()),
+                None => (String::new(), meta.model.clone().unwrap_or_default()),
+            };
+            let fact = |status: &str, extra: Value| {
+                let mut f = json!({"kind": "model.request.status", "requestId": rid, "status": status, "providerId": prov, "modelId": mid, "transport": "http", "attempt": 1, "maxAttempts": 1, "turnId": turn_id});
+                for (k, v) in extra.as_object().cloned().unwrap_or_default() {
+                    f[k] = v;
+                }
+                f
+            };
             let res = {
                 let mut emit = |ev: ModelEvent| {
                     n_events.set(n_events.get() + 1);
                     // A retry notice is not the first chunk: the wait that follows produces no tokens, so
                     // counting it here would report ttft for a request that has not answered yet.
-                    if first_chunk_ms == 0 && !matches!(ev, ModelEvent::Usage(_) | ModelEvent::RetryScheduled { .. }) {
+                    if first_chunk_ms == 0 && !matches!(ev, ModelEvent::Usage(_) | ModelEvent::RetryScheduled { .. } | ModelEvent::Stalled { .. }) {
                         first_chunk_ms = now_ms();
                     }
                     if !streaming {
@@ -1844,6 +1858,13 @@ impl Engine {
                             // The provider refused and the client is about to wait. Without this the turn
                             // says nothing at all until the retry lands, for as long as the hint allows.
                             self.emit(s, "model.retry", json!({"turnId": turn_id, "delayMs": delay_ms, "nextAttempt": next_attempt, "reason": reason, "statusCode": status_code, "retryAfterMs": retry_after_ms, "maxAttempts": max_attempts}));
+                        }
+                        ModelEvent::Stalled { idle_ms, timeout_ms } => {
+                            // Reporting only: the read that produced this is already failing, and the error
+                            // path below is untouched. Both numbers come from the request that stalled - the
+                            // idle measured on the client's clock and the timeout the transport stated for it -
+                            // so nothing here is a configured default wearing the name of an effective value.
+                            self.telemetry(&sid, fact("model_stream_stalled", json!({"idleMs": idle_ms, "timeoutMs": timeout_ms})));
                         }
                         ModelEvent::Usage(u) => {
                             turn_usage.add(&u);
@@ -1880,20 +1901,8 @@ impl Engine {
                         }
                     }
                 };
-                let rid = new_id("req");
-                let (prov, mid) = match &req.model_selection {
-                    Some(sel) => (sel["providerId"].as_str().unwrap_or("").to_string(), sel["modelId"].as_str().unwrap_or("").to_string()),
-                    None => (String::new(), meta.model.clone().unwrap_or_default()),
-                };
                 let t0 = now_ms();
-                let fact = |status: &str, extra: Value| {
-                    let mut f = json!({"kind": "model.request.status", "requestId": rid, "status": status, "providerId": prov, "modelId": mid, "transport": "http", "attempt": 1, "maxAttempts": 1, "turnId": turn_id});
-                    for (k, v) in extra.as_object().cloned().unwrap_or_default() {
-                        f[k] = v;
-                    }
-                    f
-                };
-                self.telemetry(&sid, fact("model_request_started", json!({})));
+            self.telemetry(&sid, fact("model_request_started", json!({})));
                 let mut r = self.0.cfg.model.stream(&req, &cancel, &mut emit);
                 // execution selection failed before anything streamed: same turn continues on the original model
                 if let (Err(e), Some(x)) = (&r, &exec) {

@@ -194,6 +194,17 @@ suspecting the change - `refs/heads/wip-stack` is what a bare HEAD used to hand 
 `wip-stack` has not been deleted or renamed. It carries nothing unique (`ahead_by: 0`), but removing a
 branch is not a decision to take quietly, so it is flagged here instead.
 
+## "Five patches failed" and "five patches were already in" look identical in a run log
+
+The BE lane's maintenance series arrived as six patches. Five of them - bumpnote, ftsrecover, feedcap,
+storeroll2, rowspill - were already in `batch-rb2` byte for byte, which it established by reading the tree
+file by file rather than by trying to apply them. A lane that tried to apply them would have reported five
+failures, and a reader of the run log would have seen five reds and concluded the branch rejected its work.
+
+Before treating a patch that will not apply as a rejected change, check whether the change is already
+present: `git apply --check -R` against the tree proves a delivered patch is in place byte for byte, and it
+is faster and safer than reading a diff by eye.
+
 ## Where the evidence lives
 
 - `/downloads/placement-log.tsv` - every placement, one line each.

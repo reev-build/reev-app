@@ -456,27 +456,74 @@ def repo_root():
 
 
 def arb_keys(path):
-    """Every key in an ARB file, and any key that appears in it twice."""
-    keys, dups, seen = set(), [], set()
+    """Every TOP-LEVEL key in an ARB file, and any key that appears twice in one object.
+
+    Top-level only, both ways round. A catalog key is a key of the file's root
+    object; nested objects reuse names like "type", "description" and
+    "placeholders" under every key that has metadata, so counting those as
+    catalog keys makes a new key look like it collides with the metadata block
+    of an old one.
+    """
+    keys, dups = set(), []
     if not os.path.isfile(path):
         return keys, dups
 
     def hook(pairs):
-        # One object's keys only: nested objects reuse names like "type" and
-        # "description" all over the ARB, and that is not a duplicate.
+        # One object's keys only: a duplicate is two entries under one key in the
+        # same object, at whatever depth that object sits.
         local = set()
         for k, _v in pairs:
             if k in local:
                 dups.append(k)
             local.add(k)
-            seen.add(k)
         return dict(pairs)
 
     try:
-        json.load(open(path, encoding="utf-8"), object_pairs_hook=hook)
+        data = json.load(open(path, encoding="utf-8"), object_pairs_hook=hook)
+        if isinstance(data, dict):
+            keys = set(data.keys())
     except Exception as exc:
         print(f"WARN cannot parse {path}: {exc}")
-    return seen, dups
+    return keys, dups
+
+
+def brace_delta(text):
+    """Net object/array depth change of one line, ignoring braces inside strings.
+
+    ARB message values carry ICU placeholders - "Hello {name}" - so counting
+    every brace on the line would read a string as structure.
+    """
+    delta, in_str, esc = 0, False, False
+    for ch in text:
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch in "{[":
+            delta += 1
+        elif ch in "}]":
+            delta -= 1
+    return delta
+
+
+def depth_at(path, lineno):
+    """Object depth at the start of 1-based line `lineno` of `path` (0 if unreadable)."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            depth = 0
+            for i, line in enumerate(fh, 1):
+                if i >= lineno:
+                    break
+                depth += brace_delta(line)
+            return depth
+    except Exception:
+        return 0
 
 
 def gen_getters(path):
@@ -487,6 +534,13 @@ def gen_getters(path):
 
 def catalog_key_check(lines):
     """A patch may not add a catalog key that is already in the ARB.
+
+    Top-level object keys only. A catalog key is a key of the ARB's root object;
+    the nested keys inside an @-metadata block ("description", "placeholders",
+    "type", "turnOrdinal") are not catalog keys, and reading them as if they
+    were makes the house style for any key with placeholders - metadata written
+    across several lines - fail as a duplicate of itself. One-line metadata and
+    multi-line metadata are the same JSON and must pass the same way.
 
     Two entries under one key in a single JSON object is silent: the last one
     wins, so the patch rewrites a string that already landed and someone else
@@ -501,18 +555,30 @@ def catalog_key_check(lines):
     gained = {}          # (file, key) -> set of values the patch adds
     lost = {}            # (file, key) -> set of values the patch removes
     cur = None
+    depth = 0            # object depth at the start of the line being read
     for line in lines:
         if line.startswith("diff --git "):
             cur = line.split(" b/")[-1].strip()
+            depth = 0
             continue
-        if not cur or not cur.endswith(".arb") or line.startswith(("+++", "---")):
+        if not cur or line.startswith(("+++", "---")):
             continue
+        if line.startswith("@@"):
+            # Seed the depth from the base file, so "top level" means the root
+            # object even when the hunk starts inside a nested one.
+            h = re.match(r"@@ -(\d+)", line)
+            depth = depth_at(os.path.join(root, cur), int(h.group(1))) if h else 0
+            continue
+        if not cur.endswith(".arb"):
+            continue
+        at_top = depth == 1
+        body = line[1:]
         m = re.match(r'([-+])\s*"([^"]+)"\s*:\s*(.*)$', line)
-        if not m:
-            continue
-        sign, key, value = m.group(1), m.group(2), m.group(3).rstrip().rstrip(",")
-        bucket = gained if sign == "+" else lost
-        bucket.setdefault((cur, key), set()).add(value)
+        if m and at_top:
+            sign, key, value = m.group(1), m.group(2), m.group(3).rstrip().rstrip(",")
+            bucket = gained if sign == "+" else lost
+            bucket.setdefault((cur, key), set()).add(value)
+        depth += brace_delta(body)
 
     problems = []
     en_keys, en_dups = arb_keys(os.path.join(root, ARB_TEMPLATE))

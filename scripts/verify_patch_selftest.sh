@@ -197,6 +197,32 @@ else
   bad "rejected a patch that adds a new catalog key ($(cat "$work/newkey.out"))"
 fi
 
+# 8b. metadata written across several lines is the same JSON as metadata on one
+#     line: a new key whose @-block spans lines must not be read as re-adding
+#     the nested names ("description", "placeholders", "type") that an older
+#     key's block already carries. The catalog check is about top-level keys.
+printf '{\n  "settingsExistingKey": "Failed",\n  "@settingsExistingKey": {\n    "description": "Existing",\n    "placeholders": {\n      "type": "String"\n    }\n  }\n}\n' > packages/reev_l10n/lib/l10n/app_en.arb
+git add -A && git commit -qm arb-meta
+printf '{\n  "settingsExistingKey": "Failed",\n  "@settingsExistingKey": {\n    "description": "Existing",\n    "placeholders": {\n      "type": "String"\n    }\n  },\n  "settingsMultiMeta": "Hi {name}",\n  "@settingsMultiMeta": {\n    "description": "Greeting",\n    "placeholders": {\n      "name": {\n        "type": "String"\n      }\n    }\n  }\n}\n' > packages/reev_l10n/lib/l10n/app_en.arb
+git diff | with_decl packages/reev_l10n/lib/l10n/app_en.arb > "$work/multimeta.patch"
+git checkout -q -- .
+if python3 "$guard" "$work/multimeta.patch" >"$work/multimeta.out" 2>&1; then
+  ok "accepts a new catalog key whose @-metadata is written across several lines"
+else
+  bad "refused multi-line @-metadata as duplicate catalog keys ($(cat "$work/multimeta.out"))"
+fi
+
+# 8c. and the scoping must not weaken the check: a second top-level entry under
+#     an existing key is still a duplicate, metadata block or not.
+printf '{\n  "settingsExistingKey": "Failed",\n  "settingsExistingKey": "Again",\n  "@settingsExistingKey": {\n    "description": "Existing",\n    "placeholders": {\n      "type": "String"\n    }\n  }\n}\n' > packages/reev_l10n/lib/l10n/app_en.arb
+git diff | with_decl packages/reev_l10n/lib/l10n/app_en.arb > "$work/dupmeta.patch"
+git checkout -q -- .
+if python3 "$guard" "$work/dupmeta.patch" >"$work/dupmeta.out" 2>&1; then
+  bad "accepted a duplicate top-level key next to a multi-line metadata block"
+else
+  ok "still rejects a duplicate top-level key beside a multi-line metadata block"
+fi
+
 # 9. a hunk that ends on an added line while the file goes on past it.
 #    git apply cannot anchor the end of such a hunk and refuses the whole patch
 #    even though every context line is in the tree, which is what a lane patch

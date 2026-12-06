@@ -62,4 +62,27 @@ void main() {
     expect(await tapAt(t, const Locale('ar'), 0.5), 2);
     expect(await tapAt(t, const Locale('en'), 0.5), 2);
   });
+
+  testWidgets('the effort row keeps label before value in both directions',
+      (t) async {
+    // The tap test asserts the value a tap produces, so a refactor that
+    // swapped the Row's children would keep it green while the row read
+    // "Max Effort" in English. Pin the order too: the label leads in the
+    // reading direction and the value sits between it and the spacer.
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(scene(const Locale('en'), null));
+    await t.pumpAndSettle();
+    final enLabel = t.getRect(find.text('Effort'));
+    final enValue = t.getRect(find.text('Medium'));
+    expect(enLabel.left, lessThan(enValue.left),
+        reason: 'en: label first, then value');
+
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(scene(const Locale('ar'), null));
+    await t.pumpAndSettle();
+    final arLabel = t.getRect(find.text('\u0627\u0644\u062c\u0647\u062f'));
+    final arValue = t.getRect(find.text('Medium'));
+    expect(arLabel.left, greaterThan(arValue.left),
+        reason: 'ar: label at the right, value to its left');
+  });
 }

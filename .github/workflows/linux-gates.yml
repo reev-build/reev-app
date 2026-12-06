@@ -1360,6 +1360,17 @@ jobs:
             echo "HARNESS: no JVM harness found under app/android/scripts"
             exit 3
           fi
+          # Not just "found at least one". A rename that takes the set from four harnesses to
+          # three leaves this job green on the three that remain, and the fourth stops running
+          # for months with no red to notice. Named rather than counted, so the log says which
+          # harness went quiet instead of making the reader diff a list.
+          for want in CdpClientTest PrivateAddressPolicyTest StealthOverridesTest WorkspacePreviewServerTest; do
+            if ! printf '%s\n' "$tests" | grep -qx ".*/$want.kt"; then
+              echo "HARNESS: $want.kt is not under app/android/scripts - renamed, moved or deleted, so it did not run."
+              echo "If it was retired on purpose, take it out of this list in the same commit; do not leave it silently unrun."
+              exit 3
+            fi
+          done
           runtime=""
           for f in StealthOverrides.kt PrivateAddressPolicy.kt WorkspacePreviewServer.kt; do
             if [ -f "$rdir/$f" ]; then runtime="$runtime $rdir/$f"; fi

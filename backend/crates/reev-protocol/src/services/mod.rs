@@ -923,7 +923,11 @@ mod tests {
         // engine command clients are told to reach is session/toolMedia under its own name. The forward
         // entry goes instead; a client and its entry land in one change, and the gate proves both ends
         // when they do.
-        assert_eq!(methods.len(), 179);
+        // 180 is 179 plus git-checkpoint listCheckpoints (host/git-checkpoint/listCheckpoints), added by
+        // bad1e76e "git-checkpoint: listCheckpoints, so a timeline has ids to draw". A method registered
+        // together with its client is exactly what this census is here to notice, so the number moves and
+        // the method is named below rather than only counted.
+        assert_eq!(methods.len(), 180);
         for m in [
             "host/file/readdir",
             "host/git/getRepositorySummary",
@@ -934,6 +938,7 @@ mod tests {
             "host/media-preview/prepare",
             "host/onboarding-record/shouldOnboard",
             "host/feedback/getDeviceSnapshot",
+            "host/git-checkpoint/listCheckpoints",
         ] {
             assert!(methods.contains(&m), "missing {m}");
         }

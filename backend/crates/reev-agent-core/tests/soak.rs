@@ -57,11 +57,37 @@ fn ten_thousand_turns_stay_bounded_and_reload_identically() {
     eprintln!("10k: rss_kb={marks:?} max_req_msgs={}", m.max_msgs.lock().unwrap());
     // 1. compaction keeps the model-facing view small however long the session is
     assert!(*m.max_msgs.lock().unwrap() < 150, "request history stays bounded");
-    // 2. resident memory: after warm-up (first fifth) growth is a few KB per turn at most (history rows + counters)
+    // 2. resident memory: bounded after warm-up, and flat at the end.
+    //
+    // The per-turn rate is printed but not asserted. RSS moves in allocator-arena steps, so a rate
+    // taken over a window that contains a step measures the step, not the growth. Two runs of the
+    // same code disagree about it: 1.67 KB/turn at 94f791ab, failing by 0.17, and 0.83 KB/turn at
+    // 258f3adf, passing - the series at 258f3adf ran 19836 -> 44540 kB in two steps (29068 -> 34380
+    // around turn 4500, 40404 -> 44540 around turn 6000) and then did not move for the last 2500
+    // turns. A real per-turn leak would keep moving in the tail; this one did not.
     let per_turn_kb = marks[19].saturating_sub(marks[9]) as f64 / (n as f64 * 0.5);
     assert!(e.resident_rows(&id) < 1000, "resident rows capped");
-    // RSS moves in allocator-arena steps of 2-3 MB (plateaus between them); a real per-turn leak is >2 KB/turn
-    assert!(per_turn_kb < 1.5, "resident growth {per_turn_kb:.2} KB/turn: {marks:?}");
+    // Bounded: 10160 kB measured from the warm-up baseline to the last sample. 20 MB allows one more
+    // allocator step of the largest size seen (6.5 MB) with room to spare and not two of them.
+    let post_warmup_kb = marks[19].saturating_sub(marks[4]);
+    assert!(
+        post_warmup_kb < 20_000,
+        "resident growth after warm-up {post_warmup_kb} kB (per-turn {per_turn_kb:.2} KB/turn): {marks:?}"
+    );
+    // Flat at the end: over the last quarter of the run the set moved 0 kB. A genuine climb of the
+    // size this test exists to catch - 1.5 KB/turn - is 3.75 MB over that quarter, so 2 MB fails it
+    // with headroom, and it is the bound that catches a steady leak starting late, which the envelope
+    // above would still pass. A single allocator step landing this late would also fail, on purpose:
+    // after 7500 warm turns a new arena is worth a look, and the series is in the message so a reader
+    // can tell the two apart. A flat tail is evidence against a steady per-turn leak, not proof that
+    // nothing is retained anywhere.
+    let tail = &marks[marks.len() * 3 / 4..];
+    let tail_spread_kb = tail.iter().max().unwrap().saturating_sub(*tail.iter().min().unwrap());
+    assert!(
+        tail_spread_kb < 2_000,
+        "resident set still moving at the end: {tail_spread_kb} kB across the last {} samples (per-turn {per_turn_kb:.2} KB/turn): {marks:?}",
+        tail.len()
+    );
     // 3. wire rows: the replay is the spill's bounded tail plus the resident window, served without gaps.
     // The spill is bounded on purpose (WIRE_SPILL_MAX_BYTES): a long session cannot replay from seq 1, so
     // the response says where its window starts (firstSeq) instead of letting the client guess. What must

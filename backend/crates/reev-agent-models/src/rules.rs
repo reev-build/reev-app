@@ -97,6 +97,42 @@ pub fn expand_flat_model_config(cfg: &Value) -> Value {
     Value::Object(out)
 }
 
+/// `normalizeBaseURLForRuleMatch` (model-config.ts:548-559): a base URL is matched with its host lowercased
+/// and a default port and trailing slashes dropped, because those do not change which provider it is. Path and
+/// query case are part of the identity and stay as sent, and nothing is percent-decoded: a provider whose path
+/// is case-sensitive is real, and "normalising" it would be the same class of bug in the other direction.
+fn normalize_base_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let Some((scheme, rest)) = trimmed.split_once("://") else {
+        return trimmed.trim_end_matches('/').to_string();
+    };
+    let scheme_lower = scheme.to_ascii_lowercase();
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, tail) = rest.split_at(end);
+    let (userinfo, hostport) = match authority.rsplit_once('@') { Some((u, h)) => (Some(u), h), None => (None, authority) };
+    let (host, port) = if hostport.starts_with('[') {
+        let close = hostport.find(']').unwrap_or(hostport.len().saturating_sub(1));
+        (hostport[..=close].to_string(), hostport.get(close + 1..).and_then(|r| r.strip_prefix(':')).map(String::from))
+    } else {
+        match hostport.rsplit_once(':') {
+            Some((h, p)) if !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()) => (h.to_string(), Some(p.to_string())),
+            _ => (hostport.to_string(), None),
+        }
+    };
+    let port = port.filter(|p| !matches!((scheme_lower.as_str(), p.as_str()), ("http", "80") | ("https", "443")));
+    let path_end = tail.find(['?', '#']).unwrap_or(tail.len());
+    let (path, suffix) = tail.split_at(path_end);
+    let mut out = String::new();
+    out.push_str(&scheme_lower);
+    out.push_str("://");
+    if let Some(u) = userinfo { out.push_str(u); out.push('@'); }
+    out.push_str(&host.to_ascii_lowercase());
+    if let Some(p) = port { out.push(':'); out.push_str(&p); }
+    out.push_str(path.trim_end_matches('/'));
+    out.push_str(suffix);
+    out
+}
+
 impl ModelRules {
     /// Parsed once per process (the JSON is large and `rules()` is called per catalog/model lookup);
     /// callers get a cheap-to-own clone.
@@ -151,6 +187,8 @@ impl ModelRules {
     /// The three regex-rule layers (model, model-api, provider-site) plus the capability-source mark.
     fn base_config(&self, model_id: &str, api: ApiType, base_url: &str) -> Value {
         let mut cfg = json!({});
+        let base_url = normalize_base_url(base_url);
+        let base_url = base_url.as_str();
         let api_s = api.as_str();
         for r in &self.model_rules {
             if is_match(r["modelMatch"].as_str(), model_id, true) { deep_merge(&mut cfg, &r["config"]); }

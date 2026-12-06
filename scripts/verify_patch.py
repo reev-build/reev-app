@@ -219,8 +219,18 @@ def already_applied_state(lines):
                 target = target_path(patch_file, root_extra)
                 added = added_lines(lines, line_no)
                 removed = removed_lines(lines, line_no)
-                if is_new and not block:
-                    here = os.path.isfile(target)
+                if is_new:
+                    # A file-creating hunk's post-image is the file existing WITH
+                    # those contents. A file at that path whose contents differ is a
+                    # conflict to look at, not an already-applied patch, and its
+                    # pre-image block is empty by construction so the "no block"
+                    # shortcut cannot be used here.
+                    if not os.path.isfile(target):
+                        here = False
+                    elif added:
+                        here = read_lines(target)[:len(added)] == added
+                    else:
+                        here = True
                 elif not os.path.isfile(target):
                     here = False
                 elif added:

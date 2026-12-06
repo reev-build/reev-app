@@ -723,6 +723,38 @@ fn git_checkpoint_create_diff_restore_delete() {
     let c2 = ok(&r, "host/git-checkpoint/createCheckpoint", json!({"workspacePath": wsp}));
     let id2 = c2["checkpointId"].as_str().unwrap().to_string();
 
+    // The client cannot draw a timeline without ids, and nothing enumerated the manifests: one JSON file
+    // per checkpoint under <data>/.zcode/v2/checkpoints/<hash>/, read only by id until now. The file
+    // channel cannot fill the gap either - readTextFile needs a path, and directory listing is gated to
+    // workspace roots while these live under the app's data dir.
+    let hash_dir = {
+        let base = data.path().join(".zcode").join("v2").join("checkpoints");
+        let mut dirs = fs::read_dir(&base).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_dir());
+        let d = dirs.next().expect("one hash directory for one workspace");
+        assert!(dirs.next().is_none(), "one workspace, one directory");
+        d
+    };
+    // A bad file in the directory must be skipped, not fail the list: one corrupt write cannot hide the
+    // timeline that is still there. Both shapes are covered - unparseable, and parseable but not a
+    // workspace manifest.
+    fs::write(hash_dir.join("0000-garbage.json"), "not json at all").unwrap();
+    fs::write(hash_dir.join("0001-other-scope.json"), "{\"scope\":\"elsewhere\"}").unwrap();
+    let listed = ok(&r, "host/git-checkpoint/listCheckpoints", json!({"workspacePath": wsp}));
+    let rows = listed.as_array().unwrap();
+    assert_eq!(rows.len(), 2, "the two real manifests and neither junk file: {listed}");
+    assert_eq!(rows[0]["checkpointId"], json!(id2), "newest first: {listed}");
+    assert_eq!(rows[1]["checkpointId"], json!(id1), "{listed}");
+    let created: Vec<u64> = rows.iter().map(|r| r["createdAt"].as_u64().unwrap()).collect();
+    assert!(created[0] > created[1], "sorted by createdAt, descending: {listed}");
+    // The row carries everything a timeline row needs, not just the id.
+    assert_eq!(rows[0]["scope"], json!("workspace"));
+    assert!(rows[0]["refName"].as_str().unwrap().starts_with("refs/zcode/checkpoints/"));
+    assert_eq!(rows[0]["workspacePath"], json!(wsp));
+    // A workspace with no checkpoints answers with an empty list rather than an error: "nothing yet" and
+    // "this host cannot tell you" are different answers and only one of them is true here.
+    let none = ok(&r, "host/git-checkpoint/listCheckpoints", json!({"workspacePath": "/nonexistent/reev-workspace"}));
+    assert_eq!(none, json!([]));
+
     let diff = ok(
         &r,
         "host/git-checkpoint/diffCheckpoints",

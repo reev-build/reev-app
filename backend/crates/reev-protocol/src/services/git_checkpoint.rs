@@ -348,6 +348,46 @@ fn store_load(workspace_path: &str, id: &str) -> Option<Meta> {
     Meta::from_json(&serde_json::from_str::<Value>(&raw).ok()?)
 }
 
+/// Every checkpoint this workspace has, newest first.
+///
+/// The directory is the index: one JSON manifest per checkpoint under
+/// `<data>/.zcode/v2/checkpoints/<sha256(workspacePath)[..12]>/<id>.json`, written by `store_save` and
+/// until now read only by id (`store_load`). Nothing enumerated it, so a client could not build a
+/// timeline: it had no ids to ask about, and the file channel could not help because `readTextFile`
+/// needs a path and directory listing is gated to workspace roots while these manifests live under the
+/// app's data dir.
+///
+/// Two files are skipped rather than fatal: one that does not parse, and one whose `workspacePath` is a
+/// different workspace (a manifest copied into the wrong hash directory would otherwise offer a restore
+/// that must then fail). A single bad write cannot be allowed to hide the timeline that is still there.
+fn store_list(workspace_path: &str) -> Result<Vec<Meta>, String> {
+    let dir = checkpoints_dir()?.join(workspace_hash(workspace_path));
+    let rd = match fs::read_dir(&dir) {
+        Ok(r) => r,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.to_string()),
+    };
+    let mut out: Vec<Meta> = Vec::new();
+    for ent in rd {
+        let Ok(ent) = ent else { continue };
+        let path = ent.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        let Ok(raw) = fs::read_to_string(&path) else { continue };
+        let Ok(v) = serde_json::from_str::<Value>(&raw) else { continue };
+        let Some(m) = Meta::from_json(&v) else { continue };
+        if m.workspace_path != workspace_path {
+            continue;
+        }
+        out.push(m);
+    }
+    // Newest first, and the id breaks a tie so two checkpoints taken in the same millisecond still have
+    // one stable order rather than whatever the directory happened to yield.
+    out.sort_by(|a, b| b.created_at.cmp(&a.created_at).then_with(|| a.checkpoint_id.cmp(&b.checkpoint_id)));
+    Ok(out)
+}
+
 fn store_delete(workspace_path: &str, id: &str) -> Result<(), String> {
     let path = manifest_path(workspace_path, id)?;
     match fs::remove_file(path) {
@@ -628,7 +668,7 @@ impl Service for GitCheckpointService {
     }
 
     fn commands(&self) -> &'static [&'static str] {
-        &["createCheckpoint", "diffCheckpoints", "restoreBetweenCheckpoints", "deleteCheckpoint"]
+        &["createCheckpoint", "listCheckpoints", "diffCheckpoints", "restoreBetweenCheckpoints", "deleteCheckpoint"]
     }
 
     fn call(&self, cmd: &str, p: Value) -> SvcResult {
@@ -641,6 +681,10 @@ impl Service for GitCheckpointService {
                     let meta = create_checkpoint(ws)?;
                     store_save(&meta)?;
                     Ok(meta.to_json())
+                }
+                "listCheckpoints" => {
+                    let metas = store_list(ws)?;
+                    Ok(Value::Array(metas.iter().map(Meta::to_json).collect()))
                 }
                 "diffCheckpoints" => {
                     let from = load_checkpoint(ws, req(o, "fromCheckpointId")?)?;

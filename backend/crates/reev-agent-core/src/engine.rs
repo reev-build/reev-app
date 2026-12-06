@@ -664,6 +664,26 @@ enum Decision {
     Deny(String),
 }
 
+/// The durable form of an event: what `append_event` writes, which is not always what the session holds.
+///
+/// A tool result is the one event whose payload can be megabytes, and the same bytes are already stored
+/// in full on the message row for that call, so the event log keeps the size and drops the text. Only the
+/// persisted copy is rewritten: the copy in the session's ring and the live wire event keep every byte,
+/// so streaming is unchanged. A reader that rebuilds from the event log gets the row instead.
+fn persisted_event(ev: &Event) -> std::borrow::Cow<'_, Event> {
+    if ev.kind != "tool.result" {
+        return std::borrow::Cow::Borrowed(ev);
+    }
+    let Some(out) = ev.data["output"].as_str().filter(|o| !o.is_empty()) else { return std::borrow::Cow::Borrowed(ev) };
+    let bytes = out.len();
+    let mut data = ev.data.clone();
+    if let Some(o) = data.as_object_mut() {
+        o.remove("output");
+        o.insert("outputBytes".into(), json!(bytes));
+    }
+    std::borrow::Cow::Owned(Event { seq: ev.seq, ts: ev.ts, kind: ev.kind.clone(), data })
+}
+
 impl Engine {
     pub fn new(mut cfg: EngineConfig) -> Self {
         let live_limits = cfg.subagent_limits.clone();
@@ -3572,7 +3592,7 @@ impl Engine {
         let ev = Event { seq, ts: now_ms(), kind: kind.to_string(), data };
         let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
         if !kind.ends_with(".delta") {
-            let _ = self.0.cfg.store.append_event(&sid, &ev);
+            let _ = self.0.cfg.store.append_event(&sid, &persisted_event(&ev));
         }
         {
             let mut v = s.events.lock().unwrap_or_else(|e| e.into_inner());

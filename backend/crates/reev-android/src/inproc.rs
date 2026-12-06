@@ -643,9 +643,8 @@ pub fn build_production_agent(
             // The plain sentence first - it is what the model relays - and the reader's own string
             // after it as the diagnostic detail, path included, for whoever has to fix the file.
             Arc::new(move || {
-                reev_extensions::tz_offset::live_offset_min(&tz_zcode, now_ms()).map_err(|e| format!(
-                    "Scheduling is unavailable because the app could not read the device timezone, so nothing was scheduled. Diagnostic: {e}"
-                ))
+                reev_extensions::tz_offset::live_offset_min(&tz_zcode, now_ms())
+                    .map_err(|e| reev_extensions::tz_offset::schedule_refusal(&e))
             }),
         ));
         reg.register(Arc::new(reev_agent_tools::automation::CronCreateTool { port: port.clone() }));
@@ -791,8 +790,10 @@ pub fn build_production_agent(
             })
             .with_probe({
                 // Scheduling refuses when this file cannot be read, and the tools stay registered, so
-                // the refusal is invisible unless something says why. The reader's message already
-                // names the path and what writes it.
+                // the refusal is invisible unless something says why. This probe calls the same reader
+                // the port calls, on the same path, and shows the same sentence the port would show -
+                // not a second reading of the file and not a second wording of the refusal. A probe
+                // that paraphrases the failure is a probe that can disagree with the schedule path.
                 let tz_dir = files_dir.join(".zcode");
                 Probe::new("device-timezone", "device timezone", move || {
                     let now = std::time::SystemTime::now()
@@ -801,7 +802,7 @@ pub fn build_production_agent(
                         .unwrap_or(0);
                     match reev_extensions::tz_offset::live_offset_min(&tz_dir, now) {
                         Ok(off) => probe_ok(format!("offset {off}min from {}", tz_dir.join("tz_offset.json").display())),
-                        Err(e) => probe_fail(e),
+                        Err(e) => probe_fail(reev_extensions::tz_offset::schedule_refusal(&e)),
                     }
                 })
             });

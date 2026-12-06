@@ -20,6 +20,14 @@ typedef TableSaver = Future<bool> Function(String fileName, String csv);
 
 final tableSaverProvider = Provider<TableSaver?>((_) => null);
 
+/// The toast a table save produces. The sentence follows the outcome, because
+/// a file written where nobody can reach it is not a download: [shared] is the
+/// saver's answer, not an assumption about it.
+String tableSaveToast(Locale locale, String name, {required bool shared}) =>
+    shared
+        ? lookupScreensL10n(locale).tableSaved(name)
+        : lookupReevL10n(locale).markdownTableDownloadFailed;
+
 /// Writes [csv] as UTF-8 (the text already starts with U+FEFF, so the file
 /// has the EF BB BF BOM) under [dir], de-duplicating the name.
 Future<File> writeCsv(Directory dir, String fileName, String csv) async {
@@ -59,9 +67,7 @@ MdContext markdownContextFor(
             ? null
             : (name, csv) async {
                 final shared = await saver(name, csv);
-                notifyToast(shared
-                    ? lookupScreensL10n(Locale(languageCode)).tableSaved(name)
-                    : lookupReevL10n(Locale(languageCode)).markdownTableDownloadFailed);
+                notifyToast(tableSaveToast(Locale(languageCode), name, shared: shared));
               },
       ),
     );

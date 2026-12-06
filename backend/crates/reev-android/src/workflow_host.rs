@@ -536,6 +536,49 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// The contract offers ten workflow tools; this asserts that every one of them has a handler in
+    /// the registry this host builds. `tools_register_into_a_registry` checks three names by hand,
+    /// which is why ResumeWorkflowRun could sit in the contract, be offered to the model, and have
+    /// no handler while every test in the tree passed.
+    ///
+    /// The list below is what may be missing, with the blocker named, and it is compared both ways:
+    /// a new unregistered tool fails this test, and registering one of these fails it too until the
+    /// entry comes off the list with it. Source text cannot answer this question - a name in a
+    /// schema or a doc comment is not a handler, and toolset_coverage.rs says so in its own header -
+    /// so the answer is read from the registry itself.
+    #[test]
+    fn every_contract_workflow_tool_has_a_handler() {
+        const KNOWN_UNREGISTERED: &[(&str, &str)] = &[
+            (
+                "AmendWorkflow",
+                "workflow: needs a production AmendPort (reev-workflow/src/service.rs:411, five methods); the only impl in the tree is a test Host in workflow_amend_host.rs:137",
+            ),
+            (
+                "ResumeWorkflowRun",
+                "workflow: with_resume_workflow_run has no caller outside workflow_resume.rs's own tests (lines 98, 116), so the tool is built and never assembled",
+            ),
+        ];
+        let (rt, _ev, dir) = rt();
+        let mut reg = Registry::with_builtin();
+        rt.register_tools(&mut reg, None);
+        let names = reg.names();
+        let mut missing: Vec<&str> = reev_agent_tools::contract::all()
+            .iter()
+            .map(|c| c.name.as_str())
+            .filter(|n| n.contains("Workflow"))
+            .filter(|n| !names.iter().any(|x| x == n))
+            .collect();
+        missing.sort_unstable();
+        let mut expected: Vec<&str> = KNOWN_UNREGISTERED.iter().map(|(n, _)| *n).collect();
+        expected.sort_unstable();
+        assert_eq!(
+            missing, expected,
+            "the workflow contract offers {} tool(s) this host does not serve: {:?}. Each one is a tool the model is told it can call and cannot, so the turn fails instead of the feature simply being absent. Known and accepted, with the blocker named: {:?}. A name new to that list needs a handler or an entry with its blocker; a known name that is now registered needs its entry removed.",
+            missing.len(), missing, KNOWN_UNREGISTERED
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn tools_register_into_a_registry() {
         let (rt, _ev, dir) = rt();

@@ -586,42 +586,82 @@ class SettingsSearchField extends StatelessWidget {
   final String hint;
   final String clearLabel;
   final ValueChanged<String>? onChanged;
+
+  /// Reference geometry (the settings list search): h-9, rounded-xl, the search
+  /// icon at left-3 size-4, and a ghost icon-sm rounded-full clear control
+  /// inset at right-1, with pr-9 on the text when the clear control is showing.
+  /// The height is a minimum, not a fixed 36, so a large text scale grows the
+  /// field instead of clipping the hint.
+  static const double _height = 36;
+  static const double _iconBox = 32;
+  static const double _inset = 12;
+  static const double _endInset = 4;
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final clearable = controller.text.isNotEmpty;
     return ListenableBuilder(
       listenable: controller,
-      builder: (context, _) => TextField(
-        controller: controller,
-        onChanged: onChanged,
-        style: context.typography.mobileInputSafe.copyWith(color: c.foreground),
-        decoration: InputDecoration(
-          hintText: hint,
-          hintStyle: context.typography.base.copyWith(
-            color: c.foregroundSubtle,
-          ),
-          filled: true,
-          fillColor: c.input,
-          isDense: true,
-          prefixIcon: Icon(Icons.search, size: 18, color: c.foregroundSubtle),
-          suffixIcon: controller.text.isEmpty
-              ? null
-              : IconButton(
-                  tooltip: clearLabel,
-                  icon: Icon(Icons.close, size: 16, color: c.foregroundSubtle),
-                  onPressed: () {
-                    controller.clear();
-                    onChanged?.call('');
-                  },
-                ),
-          contentPadding: const EdgeInsetsDirectional.symmetric(vertical: 12),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: context.shape.xlRadius,
-            borderSide: BorderSide(color: c.inputBorder),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: context.shape.xlRadius,
-            borderSide: BorderSide(color: c.inputBorderFocused, width: 2),
+      builder: (context, _) => ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: _height),
+        child: TextField(
+          controller: controller,
+          onChanged: onChanged,
+          style: context.typography.mobileInputSafe.copyWith(color: c.foreground),
+          decoration: InputDecoration(
+            hintText: hint,
+            hintStyle: context.typography.base.copyWith(color: c.foregroundSubtle),
+            filled: true,
+            fillColor: c.input,
+            isDense: true,
+            prefixIcon: Padding(
+              padding: const EdgeInsetsDirectional.only(start: _inset),
+              child: Icon(Icons.search, size: 16, color: c.foregroundSubtle),
+            ),
+            prefixIconConstraints: const BoxConstraints(
+              minWidth: _inset + _iconBox,
+              minHeight: _height,
+            ),
+            suffixIcon: clearable
+                ? Padding(
+                    padding: const EdgeInsetsDirectional.only(end: _endInset),
+                    child: IconButton(
+                      tooltip: clearLabel,
+                      icon: Icon(Icons.close, size: 14, color: c.foregroundSubtle),
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints.tightFor(
+                          width: 28, height: 28),
+                      style: IconButton.styleFrom(
+                        shape: const CircleBorder(),
+                        backgroundColor: Colors.transparent,
+                        minimumSize: const Size(28, 28),
+                      ),
+                      onPressed: () {
+                        controller.clear();
+                        onChanged?.call('');
+                      },
+                    ),
+                  )
+                : null,
+            suffixIconConstraints: const BoxConstraints(
+              minWidth: _endInset + 28,
+              minHeight: _height,
+            ),
+            contentPadding: EdgeInsetsDirectional.only(
+              top: 10,
+              bottom: 10,
+              end: clearable ? _iconBox : 0,
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: context.shape.xlRadius,
+              borderSide: BorderSide(color: c.inputBorder),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: context.shape.xlRadius,
+              borderSide: BorderSide(color: c.inputBorderFocused, width: 2),
+            ),
           ),
         ),
       ),

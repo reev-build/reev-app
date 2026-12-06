@@ -155,6 +155,20 @@ pub struct WorkflowRuntime {
 /// live runs (`LiveRuns`). The two sources are deliberately different: the list is the app's tracked
 /// runs - the same rows the run panel shows, capped by the reducer - and the detail is the run itself,
 /// so state, waiting holes and pending questions come from one backend.
+/// `ResumeWorkflowRun` over the run host: the same script replays from the journal, journaled sites
+/// settle from it and only the unfinished work reruns. The host's refusals (already live, already
+/// settled, no journal for the id, changed script hash) are the useful half of a failure here - they
+/// are what tells the model to amend the run or start a fresh one - so they pass through unchanged.
+struct ResumeHost {
+    host: Arc<RunHost>,
+}
+
+impl reev_agent_tools::ports::ResumeWorkflowPort for ResumeHost {
+    fn resume(&self, run_id: &str) -> Result<String, String> {
+        self.host.resume(run_id)
+    }
+}
+
 pub struct RunsReadPort {
     sink: Arc<StateSink>,
     live: LiveRuns,
@@ -382,6 +396,12 @@ impl WorkflowRuntime {
             Arc::new(RunsReadPort::new(self.sink.clone(), self.live.clone()));
         reg.register(Arc::new(reev_agent_tools::workflow_runs::ListWorkflowRuns { port: runs.clone() }));
         reg.register(Arc::new(reev_agent_tools::workflow_runs::GetWorkflowRun { port: runs }));
+        // ResumeWorkflowRun: `RunHost::resume` has existed (and been tested) while the tool was declared
+        // in the contract and registered nowhere, so the model was offered a name the registry did not
+        // hold. One call site is all it ever needed.
+        reg.register(Arc::new(reev_agent_tools::workflow_resume::ResumeWorkflowRun {
+            port: Arc::new(ResumeHost { host: self.host.clone() }),
+        }));
     }
 
     /// Install the hub channel backend.
@@ -585,7 +605,19 @@ mod tests {
         let mut reg = Registry::with_builtin();
         rt.register_tools(&mut reg, None);
         let names = reg.names();
-        for n in ["CreateWorkflow", "FillWorkflowHole", "EvalWorkflowSnippet"] {
+        // The whole workflow family the contract declares, in one assertion: what this function
+        // registers IS what the model is offered (`AgentTools::specs` reads the registry), so a name
+        // missing here is a capability the model cannot see and cannot call.
+        for n in [
+            "CreateWorkflow",
+            "FillWorkflowHole",
+            "EvalWorkflowSnippet",
+            "SaveWorkflow",
+            "ListSavedWorkflows",
+            "ListWorkflowRuns",
+            "GetWorkflowRun",
+            "ResumeWorkflowRun",
+        ] {
             assert!(names.iter().any(|x| x == n), "{n} missing in {names:?}");
         }
         let _ = std::fs::remove_dir_all(dir);

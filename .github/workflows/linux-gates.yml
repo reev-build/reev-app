@@ -996,6 +996,37 @@ jobs:
       - name: cargo check aarch64-linux-android (reev-agent-models)
         working-directory: backend
         run: cargo check -p reev-agent-models --target aarch64-linux-android
+  android-host-rust:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    # The crate the APK actually ships. android-aarch64 above checks
+    # reev-agent-models, which is the model stack and not this crate: that job was
+    # green all night while reev-android did not compile for an android target at
+    # all. This job runs cargo-ndk, the same tool the APK build uses, and the same
+    # --no-default-features, because a gate that builds with defaults would be
+    # green while the APK is red - which is the failure this job exists to catch.
+    # It reports and is not a required check yet.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: "never"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.90.0
+        with: { targets: "aarch64-linux-android" }
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with: { ndk-version: r28c, add-to-path: false }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: "backend -> target", key: "host-rust" }
+      - uses: taiki-e/install-action@v2
+        with: { tool: cargo-ndk }
+      - name: cargo check reev-android for arm64-v8a (the APK's own feature set)
+        working-directory: backend
+        env: { ANDROID_NDK_HOME: "${{ steps.ndk.outputs.ndk-path }}" }
+        run: cargo ndk -t arm64-v8a check -p reev-android --no-default-features
   patch-guard:
     # Every patch lands through scripts/verify_patch.py, so the checker itself is
     # gated: its self-test runs here on every push, and every patch parked in

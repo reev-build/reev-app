@@ -7599,5 +7599,6 @@
   "mdFileLabel": "ملف",
   "mdOpenImage": "فتح الصورة بملء الشاشة",
   "mdTableWrap": "تبديل التفاف الخلايا",
-  "settingsModelProviderSmartConfigSignIn": "سجّل الدخول إلى حساب لاستخدام القيم الموصى بها."
+  "settingsModelProviderSmartConfigSignIn": "سجّل الدخول إلى حساب لاستخدام القيم الموصى بها.",
+  "settingsModelProviderAccountUsageAge": "آخر تحديث ⁨{age}⁩"
 }

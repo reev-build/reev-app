@@ -45736,6 +45736,12 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Toggle cell wrap'**
   String get mdTableWrap;
+
+  /// How old the usage reading is. {age} arrives pre-formatted by the caller (5m, 2h).
+  ///
+  /// In en, this message translates to:
+  /// **'Updated {age} ago'**
+  String settingsModelProviderAccountUsageAge(String age);
 }
 
 class _ReevL10nDelegate extends LocalizationsDelegate<ReevL10n> {

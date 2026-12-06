@@ -35031,5 +35031,14 @@
   "mdImageLabel": "Image",
   "mdFileLabel": "File",
   "mdOpenImage": "Open image full screen",
-  "mdTableWrap": "Toggle cell wrap"
+  "mdTableWrap": "Toggle cell wrap",
+  "settingsModelProviderAccountUsageAge": "Updated {age} ago",
+  "@settingsModelProviderAccountUsageAge": {
+    "description": "How old the usage reading is. {age} arrives pre-formatted by the caller (5m, 2h).",
+    "placeholders": {
+      "age": {
+        "type": "String"
+      }
+    }
+  }
 }

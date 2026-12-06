@@ -27879,4 +27879,9 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String get mdTableWrap => 'Toggle cell wrap';
+
+  @override
+  String settingsModelProviderAccountUsageAge(String age) {
+    return 'Updated $age ago';
+  }
 }

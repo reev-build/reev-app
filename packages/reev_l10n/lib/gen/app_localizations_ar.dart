@@ -28476,4 +28476,9 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get mdTableWrap => 'تبديل التفاف الخلايا';
+
+  @override
+  String settingsModelProviderAccountUsageAge(String age) {
+    return 'آخر تحديث ⁨$age⁩';
+  }
 }

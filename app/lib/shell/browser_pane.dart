@@ -78,6 +78,9 @@ class _BrowserPaneState extends State<BrowserPane> {
   @override
   void initState() {
     super.initState();
+    // The requested URL renders on the first frame. Waiting for the host's answer
+    // would flash the empty state on every tab that already knows where it is going.
+    _url = normalizeAddressInput(widget.initialUrl ?? '');
     _draft.text = widget.initialUrl ?? '';
     _boot();
   }
@@ -107,7 +110,9 @@ class _BrowserPaneState extends State<BrowserPane> {
     setState(() {
       _supported = s?.supported ?? false;
       _workspaceKey = s?.workspaceKey;
-      _url = _nonEmpty(s?.url);
+      // The host's URL wins only when it has one: on mount it usually has no page
+      // yet, and clobbering the requested URL would drop the bar drawn for it.
+      _url = _nonEmpty(s?.url) ?? _url;
     });
     if (!_supported) return;
     // The agent can drive the page while the pane is open, so the bar follows
@@ -115,7 +120,9 @@ class _BrowserPaneState extends State<BrowserPane> {
     _poll?.cancel();
     _poll = Timer.periodic(_pollInterval, (_) => _refresh());
     final wanted = normalizeAddressInput(widget.initialUrl ?? '');
-    if (wanted != null && wanted != _url) await _navigate(wanted);
+    // Navigate even when the bar already shows this URL: the seeding above is local
+    // state, and the host has not been sent anywhere yet.
+    if (wanted != null) await _navigate(wanted);
   }
 
   Future<void> _refresh() async {
@@ -124,7 +131,9 @@ class _BrowserPaneState extends State<BrowserPane> {
     final s = await _browser.state(key);
     if (!mounted || s == null || !s.supported) return;
     final url = _nonEmpty(s.url);
-    if (url != _url) setState(() => _url = url);
+    // Never clear the bar to nothing: an empty answer means "no page yet", not
+    // "forget where this tab was pointed".
+    if (url != null && url != _url) setState(() => _url = url);
   }
 
   Future<void> _navigate(String raw) async {

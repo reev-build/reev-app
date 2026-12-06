@@ -150,6 +150,9 @@ void main() {
             },
             output: '- deploy (workspace): ...'),
         ctx);
-    expect(s.kindDetail, '3');
+    // Deliberate departure (2026-12-06): the count moved from the detail chip to
+    // the summary line, where list-saved-workflows-presentation.tsx draws it.
+    expect(s.kindDetail, isNull);
+    expect(s.primaryText, '3 workflows');
   });
 }

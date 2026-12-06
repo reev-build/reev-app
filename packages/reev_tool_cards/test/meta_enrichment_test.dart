@@ -72,7 +72,10 @@ void main() {
     }));
     expect(s.kindDetail, '2');
     expect(s.kindLabel, 'Saved workflows');
-    expect(s.bodyText, _body);
+    // Deliberate departure (2026-12-06): the body is a section now, so that a row
+    // with a display can draw one row per saved workflow. Without a display it is
+    // still the tool's own text, unchanged.
+    expect(s.bodyData.cast<List<String>>().single[1], _body);
   });
 
   test('arm A - meta stripped, text intact: identity unchanged, chip gone', () {
@@ -94,8 +97,8 @@ void main() {
     final s = build(row(text: cut));
     expect(s.kindDetail, isNull);
     expect(s.kindLabel, 'Saved workflows');
-    expect(s.bodyKind, BodyKind.code);
-    expect(s.bodyText, cut);
+    expect(s.bodyKind, BodyKind.sections);
+    expect(s.bodyData.cast<List<String>>().single[1], cut);
     // Nothing about the identity came from the part that was cut away.
     expect(s.primaryText, baseline.primaryText);
     expect(s.status, baseline.status);

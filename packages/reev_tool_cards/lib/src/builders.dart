@@ -1335,15 +1335,14 @@ ToolCardSpec buildWorkflow(ToolCallRow r, ToolContext c) {
   if (tn == 'saveworkflow') {
     return buildSaveWorkflow(r, c);
   }
+  // ListSavedWorkflows (saved_workflow_tools.rs:263-296; list-saved-workflows-presentation.tsx:
+  // ListSavedWorkflowsPresentation). The answer is the saved list itself: one row per workflow -
+  // its name, its scope, its description, the arguments it takes - and the files that could not
+  // be read after them. The body used to be the tool's own text, which put the whole listing in a
+  // mono block and left a chip to carry a count scraped from meta; the display carries the list,
+  // so the card draws it.
   if (tn == 'listsavedworkflows') {
-    return _base(
-      r,
-      c,
-      kind: c.l10n.t(_inFlight(r.status) ? 'wfSavedListing' : 'wfSavedListed'),
-      icon: Icons.account_tree_outlined,
-      detail: _displayCount(r, 'workflows') ?? _savedWorkflowCount(r.meta),
-      body: BodyKind.code,
-    );
+    return buildSavedWorkflowList(r, c);
   }
   // SaveWorkflow, AmendWorkflow and EvalWorkflowSnippet land here, and the chip used to be
   // `r.toolName` - the wire identifier, printed under the kind in either language, so an Arabic
@@ -1360,6 +1359,101 @@ ToolCardSpec buildWorkflow(ToolCallRow r, ToolContext c) {
         : c.l10n.t('workflow'),
     icon: Icons.account_tree_outlined,
     primary: _s(i['name'] ?? i['run_id'] ?? i['id']),
+  );
+}
+
+/// ListSavedWorkflows (list-saved-workflows-presentation.tsx: ListSavedWorkflowsPresentation).
+/// One row per saved workflow: the name heads the row, then the scope, the description and the
+/// arguments it takes. Files that could not be read follow, each on its own line - the reference
+/// keeps them visible on purpose rather than dropping them silently.
+///
+/// The count is the summary line, as the reference draws it, and the empty sentence takes its
+/// place on a host with none. Without a display the row keeps the tool's own text and a count
+/// from meta, which is the state every reloaded row is in.
+ToolCardSpec buildSavedWorkflowList(ToolCallRow r, ToolContext c) {
+  final g = c.l10n.generated;
+  final failed = r.status == ToolRowStatus.error;
+  final raw =
+      r.display is OtherDisplay ? (r.display as OtherDisplay).raw : null;
+  final workflows = <Map>[];
+  if (raw != null && raw['workflows'] is List) {
+    for (final w in raw['workflows'] as List) {
+      if (w is Map) workflows.add(w);
+    }
+  }
+  final invalid = <Map>[];
+  if (raw != null && raw['invalid'] is List) {
+    for (final v in raw['invalid'] as List) {
+      if (v is Map) invalid.add(v);
+    }
+  }
+  final sections = <List<String>>[];
+  if (raw != null) {
+    for (final w in workflows) {
+      final name = _text(w['name']) ?? '';
+      if (name.isEmpty) continue;
+      final scope = _text(w['scope']) ?? '';
+      final lines = <String>[];
+      // The reference tags a global workflow with a short "Global" badge. Neither catalog has
+      // that short word - the global string is the full sentence - so a global row carries the
+      // sentence on its own line and a project row carries the project word.
+      if (scope == 'global') {
+        lines.add(g.chatToolCallWorkflowSaveScopeGlobal);
+      } else if (scope == 'project') {
+        lines.add(g.chatPermissionWorkflowSavedScopeProject);
+      } else if (scope.isNotEmpty) {
+        lines.add(scope);
+      }
+      final description = _text(w['description']);
+      if (description != null && description.isNotEmpty) lines.add(description);
+      final args = <String>[];
+      if (w['argNames'] is List) {
+        for (final a in w['argNames'] as List) {
+          if (a is String && a.isNotEmpty) args.add(a);
+        }
+      }
+      if (args.isNotEmpty) lines.add(args.join(' \u00b7 '));
+      sections.add([name, lines.join('\n'), 'prose']);
+    }
+    // The invalid-list header stays absent by the owner's earlier call; each unread file still
+    // says which one it is and why, on its own line.
+    for (final v in invalid) {
+      final path = _text(v['path']) ?? '';
+      if (path.isEmpty) continue;
+      final reason = _text(v['reason']);
+      sections.add(
+          ['', reason == null || reason.isEmpty ? path : '$path: $reason', 'error']);
+    }
+  } else if (!failed) {
+    final out = r.outputText ?? '';
+    if (out.trim().isNotEmpty) sections.add(['', out, 'code']);
+  }
+  final metaCount = _savedWorkflowCount(r.meta);
+  return ToolCardSpec(
+    icon: Icons.account_tree_outlined,
+    kindLabel: c.l10n.t(_inFlight(r.status) ? 'wfSavedListing' : 'wfSavedListed'),
+    primaryText: failed && workflows.isEmpty
+        ? ''
+        : (raw != null
+            ? (workflows.isEmpty
+                ? g.chatToolCallWorkflowListEmpty
+                : g.chatToolCallWorkflowListCount(workflows.length))
+            : ''),
+    // A count read from meta stays on the chip: it is enrichment, and a row that
+    // gains it must not change the fields the row identifies itself by. The
+    // summary line's count is the display's own list length, which is the
+    // reference's placement.
+    kindDetail: raw == null ? metaCount : null,
+    status: cardStatusOf(r.status),
+    statusLabel: '',
+    copyErrorLabel: g.chatToolCallCopyError,
+    copyErrorCopiedLabel: g.chatToolCallCopyErrorCopied,
+    errorText: failed ? (r.errorMessage ?? _text(r.outputText)) : null,
+    showFailureStatus: failed,
+    bodyKind: BodyKind.sections,
+    bodyData: sections,
+    canToggle: sections.isNotEmpty,
+    isRunning: r.status == ToolRowStatus.running,
   );
 }
 

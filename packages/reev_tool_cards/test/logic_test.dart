@@ -224,22 +224,31 @@ void main() {
     });
     test('the body is the list', () {
       final s = reg.build(rows['saved_workflows']!, ctx);
-      expect(s.bodyKind, BodyKind.code);
-      expect(s.bodyText, contains('- deploy (project): Ships the service'));
-      expect(s.bodyText, contains('When to use: at release time.'));
-      expect(s.bodyText, contains('Args: env (string, required).'));
-      expect(s.bodyText, contains('- review (global): Reviews a diff'));
+      // Deliberate departure (2026-12-06): the body is a section so a row with a
+      // display can draw one row per saved workflow. Without a display it is still
+      // the tool's own lines, as they were.
+      expect(s.bodyKind, BodyKind.sections);
+      final body = s.bodyData.cast<List<String>>().single[1];
+      expect(body, contains('- deploy (project): Ships the service'));
+      expect(body, contains('When to use: at release time.'));
+      expect(body, contains('Args: env (string, required).'));
+      expect(body, contains('- review (global): Reviews a diff'));
     });
     test('the empty state is a sentence in the body, not a list of zero', () {
       final s = reg.build(rows['saved_workflows_empty']!, ctx);
       expect(s.kindDetail, isNull);
+      // Deliberate departure (2026-12-06): this fixture row carries no display and
+      // no meta list, so there is no count to claim and the summary line stays
+      // empty; the tool's own empty sentence stays in the body.
       expect(s.primaryText, '');
-      expect(s.bodyText, startsWith('There are no saved workflows yet'));
+      expect(s.bodyData.cast<List<String>>().single[1],
+          startsWith('There are no saved workflows yet'));
     });
     test('unreadable files keep their own section', () {
       final s = reg.build(rows['saved_workflows_unreadable']!, ctx);
-      expect(s.bodyText, contains('These saved files could not be read:'));
-      expect(s.bodyText, contains('/ws/.reev/workflows/broken.md'));
+      final body = s.bodyData.cast<List<String>>().single[1];
+      expect(body, contains('These saved files could not be read:'));
+      expect(body, contains('/ws/.reev/workflows/broken.md'));
     });
     test('arabic kind, no wire name', () {
       final ar = reg.build(rows['saved_workflows']!,

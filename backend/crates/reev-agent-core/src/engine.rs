@@ -3057,7 +3057,15 @@ impl Engine {
     pub(crate) fn run_plain_subagent(&self, parent: &Arc<Session>, cancel: &Cancel, req: &SubagentRequest, started: Option<&dyn Fn(&str, &str)>) -> Result<String, String> {
         let pm = parent.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
         // Gate on what the session IS, not on whether it has a parent: lineage was a proxy for kind, and it read
-        // every fork as a child. A Subagent and a WorkflowActor still cannot spawn; a fork can.
+        // every fork as a child. A Subagent and a WorkflowActor still cannot spawn; a fork can - the reference
+        // builds a fork a real subagent port and lets it spawn, and its child is a subagent_child with the port
+        // off, so depth is 1 from any root and a fork does not reset it.
+        //
+        // Two notes for whoever changes this next. `!= Main` frees a fork only because a fork is stamped Main:
+        // give forks a kind of their own and this refuses them, which the reference does not. And the reference's
+        // own test is `kind == Subagent`, so this is stricter than the reference for a WorkflowActor - it refuses
+        // that one through the tool allowlist instead. That last part is the parity lane's inference, not its
+        // measurement.
         if pm.kind() != SessionKind::Main {
             return Err("subagents cannot spawn subagents".into());
         }

@@ -19,6 +19,13 @@ on:
     # same tree is pushed to the gate repo, and a push there must not spend a
     # second run producing the same verdict.
     branches: [wip-stack, batch-rb2]
+# If this workflow ever stops running, the symptom is specific and worth
+# recognising: a run appears, finishes in about nineteen seconds, three
+# independent jobs (changes, patch-guard, rust-test-compile) report failure, and
+# the log archive is EMPTY rather than short. That is not a test failure and not
+# a YAML error - it is the jobs never reaching a runner, which is what a
+# private-repo minutes boundary looks like. Seen on 2026-12-06 in
+# ahmedabdo29cc-otlobx/reev-app, run 47613224184.
 # A push never cancels a gate that is already running: the group is per commit,
 # so every pushed head keeps its own verdict. Every run executes all three
 # jobs: the `changes` job no longer filters by path.

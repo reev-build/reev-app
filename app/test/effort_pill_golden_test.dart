@@ -134,4 +134,85 @@ void main() {
     await expectLater(
         find.byKey(const Key('shot')), matchesGoldenFile('goldens/effort_pill_en.png'));
   });
+  testWidgets('effort pill shows the Arabic level word', (t) async {
+    goldenFileComparator = _TolerantGolden(
+        Uri.parse('${Directory.current.path}/test/effort_pill_golden_test.dart'));
+    // A wide phone: the row has room for both the model name and the effort
+    // word, which is what this image is here to pin. The narrow row (effort
+    // word dropped, name kept) is covered by toolbar_fit_test.dart, where the
+    // assertion is the ladder's order rather than pixels.
+    t.view.physicalSize = const Size(1500, 2400);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+
+    final tr = RecordingWsTransport();
+    final c = ProviderContainer(overrides: [
+      localeProvider.overrideWith((_) => const Locale('ar')),
+      modelCatalogProvider.overrideWithValue(const ModelCatalog(
+          [ProviderOption('deepseek', 'DeepSeek')], [
+        ModelOption('deepseek', 'deepseek-v3.2', 'deepseek-v3.2',
+            thoughtLevels: ['low', 'medium', 'high'],
+            thoughtValues: ['low', 'medium', 'high'],
+            defaultThought: 'medium')
+      ])),
+      activeWorkspaceIdProvider.overrideWith((_) => 'ws-1'),
+      composerCommandsProvider.overrideWithValue(cmds(tr)),
+      composerPortProvider.overrideWithValue(FakePort()),
+      conversationTransportProvider.overrideWithValue(tr),
+      activeComposerBaseProvider.overrideWith((_) => (
+            workspace: const WorkspaceKey('/w'),
+            scope: scope,
+          )),
+    ]);
+    addTearDown(c.dispose);
+    c.read(composerDraftProvider(scope).notifier).update((d) => d.copyWith(
+        modelSelection: {
+          'providerId': 'deepseek',
+          'modelId': 'deepseek-v3.2',
+          'thought': 1,
+        }));
+
+    await t.pumpWidget(UncontrolledProviderScope(
+      container: c,
+      child: MaterialApp(
+        theme: ReevTheme.zaiDark(),
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('en'), Locale('ar')],
+        localizationsDelegates: const [
+          ...ReevL10n.localizationsDelegates,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        home: Builder(builder: (context) => Scaffold(
+          resizeToAvoidBottomInset: false,
+          body: RepaintBoundary(
+            key: const Key('shot'),
+            child: MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                  padding: const EdgeInsets.only(top: 36),
+                  viewPadding: const EdgeInsets.only(top: 36)),
+              child: HomeScreen(
+                composerKey: const ComposerKey(WorkspaceKey('/w'),
+                    ComposerScope('mobile', 'host', null), null),
+                onManageModels: () {},
+                accessControl: const SizedBox(width: 48, height: 48),
+                onBrowseFolder: () {},
+                onOpenAutomations: () {},
+                greetingClock: () => DateTime(2026, 1, 1, 11, 26),
+              ),
+            ),
+          ),
+        )),
+      ),
+    ));
+    for (var i = 0; i < 8; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    // Same assertion in Arabic: the catalog word, never the raw level id and
+    // never the English word. This is the coverage the English master lacked.
+    expect(find.text('متوسط'), findsWidgets);
+    expect(find.text('medium'), findsNothing);
+    expect(find.text('Medium'), findsNothing);
+    await expectLater(
+        find.byKey(const Key('shot')), matchesGoldenFile('goldens/effort_pill_ar.png'));
+  });
 }

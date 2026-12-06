@@ -692,7 +692,228 @@ ToolCardSpec buildWorkflowDraftRow(ToolCallRow r, ToolContext c) {
   );
 }
 
-/// Safety net: every unrecognised tool.
+// ---------------------------------------------------------------------------
+// Our own tools: no reference renderer exists for any of these, so each family
+// gets a card here in the same summary-row language as the ported families
+// above - a kind label, the call's own words, and the tool's output as the body.
+// ---------------------------------------------------------------------------
+
+int? _firstInt(String? text, RegExp re) {
+  final m = re.firstMatch(text ?? '');
+  return m == null ? null : int.tryParse(m.group(1) ?? '');
+}
+
+/// CodeSearch (semantic.rs): the head of the text already states mode, hits and
+/// files ("CodeSearch "q" (hybrid): 3 result(s) from 12 files / 800 chunks"), so
+/// the summary repeats those as counts instead of a second sentence.
+ToolCardSpec buildCodeSearch(ToolCallRow r, ToolContext c) {
+  final i = effectiveInput(r);
+  final q = _s(i['query']).trim();
+  final mode = _s(i['mode']).trim();
+  final text = r.outputText ?? '';
+  final hits = _firstInt(text, RegExp(r'(\d+)\s+result'));
+  final files = _firstInt(text, RegExp(r'from\s+(\d+)\s+files'));
+  final bits = <String>[
+    if (mode.isNotEmpty) mode,
+    if (hits != null) '$hits ${c.l10n.t(hits == 1 ? 'result1' : 'resultN')}',
+    if (files != null) '$files ${c.l10n.t(files == 1 ? 'file1' : 'fileN')}',
+  ];
+  return _base(r, c,
+      kind:
+          _inFlight(r.status) ? c.l10n.t('codeSearching') : c.l10n.t('codeSearch'),
+      icon: Icons.search,
+      primary: _clip(q, 120),
+      secondary: bits.isEmpty ? null : bits.join(' · '),
+      forceLtr: false);
+}
+
+/// RepoMap: the call's own words are the directory and the focus terms; the body
+/// is the outline itself.
+ToolCardSpec buildRepoMap(ToolCallRow r, ToolContext c) {
+  final i = effectiveInput(r);
+  final p = _s(i['path']).trim();
+  final focus = (i['focus'] is List ? i['focus'] as List : const [])
+      .whereType<String>()
+      .map((e) => e.trim())
+      .where((e) => e.isNotEmpty)
+      .toList();
+  final where = p.isNotEmpty
+      ? relPath(p, c.workspacePath)
+      : (c.workspacePath.isEmpty ? '.' : basename(c.workspacePath));
+  return _base(r, c,
+      kind: _inFlight(r.status) ? c.l10n.t('repoMapping') : c.l10n.t('repoMap'),
+      icon: Icons.account_tree_outlined,
+      primary: where,
+      secondary: focus.isEmpty ? null : _clip(focus.join(', '), 80),
+      forceLtr: false);
+}
+
+ToolCardSpec buildSessionSearch(ToolCallRow r, ToolContext c) {
+  final i = effectiveInput(r);
+  final q = _s(i['query']).trim();
+  final role = _s(i['role']).trim();
+  final bits = <String>[
+    if (_s(i['scope']) == 'this') c.l10n.t('scopeThis'),
+    if (role.isNotEmpty) role,
+  ];
+  return _base(r, c,
+      kind: _inFlight(r.status)
+          ? c.l10n.t('sessionSearching')
+          : c.l10n.t('sessionSearch'),
+      icon: Icons.history,
+      primary: _clip(q, 120),
+      secondary: bits.isEmpty ? null : bits.join(' · '),
+      forceLtr: false);
+}
+
+ToolCardSpec buildSessionContext(ToolCallRow r, ToolContext c) {
+  final i = effectiveInput(r);
+  final q = _s(i['query']).trim();
+  final strategy = _s(i['strategy']).trim();
+  return _base(r, c,
+      kind: c.l10n.t('sessionContext'),
+      icon: Icons.forum_outlined,
+      primary: _clip(q, 120),
+      secondary: strategy.isEmpty ? null : strategy,
+      forceLtr: false);
+}
+
+/// Recall: restores a tool result the engine cleared from the context, by id.
+ToolCardSpec buildRecall(ToolCallRow r, ToolContext c) {
+  final i = effectiveInput(r);
+  final offset = i['offset'];
+  return _base(r, c,
+      kind: _inFlight(r.status) ? c.l10n.t('recalling') : c.l10n.t('recall'),
+      icon: Icons.restore,
+      primary: _s(i['id']).trim(),
+      secondary:
+          offset is num && offset != 0 ? '${c.l10n.t('offset')} $offset' : null);
+}
+
+ToolCardSpec buildDoctor(ToolCallRow r, ToolContext c) {
+  final check = _s(effectiveInput(r)['check']).trim();
+  return _base(r, c,
+      kind: c.l10n.t('doctor'),
+      icon: Icons.medical_services_outlined,
+      primary: check.isEmpty ? c.l10n.t('allChecks') : check,
+      forceLtr: false);
+}
+
+ToolCardSpec buildProviders(ToolCallRow r, ToolContext c) {
+  final i = effectiveInput(r);
+  final action = _s(i['action']).trim();
+  final id = _s(i['id']).trim();
+  return _base(r, c,
+      kind: c.l10n.t('providers'),
+      icon: Icons.dns_outlined,
+      primary: [action, if (id.isNotEmpty) id].join(' · '),
+      forceLtr: false);
+}
+
+ToolCardSpec buildHarness(ToolCallRow r, ToolContext c) {
+  final i = effectiveInput(r);
+  final action = _s(i['action']).trim();
+  final tool = i['tool'] is Map ? i['tool'] as Map : const {};
+  final target = _s(i['rule']).isNotEmpty
+      ? _s(i['rule'])
+      : _s(tool['name']).isNotEmpty
+          ? _s(tool['name'])
+          : _s(i['name']);
+  final ruleKind = _s(i['kind']).trim();
+  return _base(r, c,
+      kind: c.l10n.t('harness'),
+      icon: Icons.tune,
+      primary: target.isEmpty ? action : '$action · ${_clip(target, 80)}',
+      secondary: ruleKind.isEmpty ? null : ruleKind,
+      forceLtr: false);
+}
+
+/// The Db family (db_tools.rs): one card, the tool name as the kind detail, the
+/// call's identifying input as the summary, the table text as the body.
+ToolCardSpec buildDb(ToolCallRow r, ToolContext c) {
+  final i = effectiveInput(r);
+  final (String primary, String? secondary) =
+      switch (r.toolName.toLowerCase()) {
+    'dbquery' => (_clip(_s(i['sql']), 120), null),
+    'dbschema' => (_s(i['scope']).trim(), null),
+    'dbsearch' => (
+        _clip(_s(i['query']), 120),
+        _s(i['entityType']).isEmpty ? null : _s(i['entityType'])
+      ),
+    'dbprofile' => (
+        _s(i['entityId']),
+        _s(i['entityType']).isEmpty ? null : _s(i['entityType'])
+      ),
+    'dblookup' => (
+        _clip(_s(i['value']).isNotEmpty ? _s(i['value']) : _s(i['id']), 120),
+        _s(i['entityType']).isEmpty ? null : _s(i['entityType'])
+      ),
+    'dbrelation' => ('${_s(i['fromTable'])} → ${_s(i['toTable'])}', null),
+    'dbstatus' => (
+        _s(i['entityType']).isEmpty ? c.l10n.t('database') : _s(i['entityType']),
+        null
+      ),
+    _ => ('', null),
+  };
+  return _base(r, c,
+      kind: c.l10n.t('database'),
+      icon: Icons.storage,
+      detail: r.toolName,
+      primary: primary,
+      secondary: secondary,
+      forceLtr: true);
+}
+
+/// GoalRead (goal_read.rs): the session goal, or `{"goal": null}` when unset.
+ToolCardSpec buildGoal(ToolCallRow r, ToolContext c) {
+  final parsed = _tryJson(r.outputText ?? '');
+  final g = parsed is Map ? parsed['goal'] : null;
+  var primary = c.l10n.t('noGoal');
+  String? body;
+  if (g is Map) {
+    primary = _text(g['title']) ??
+        _text(g['objective']) ??
+        _text(g['text']) ??
+        _text(g['goal']) ??
+        c.l10n.t('goal');
+    body = _text(g['objective']) ??
+        _text(g['text']) ??
+        const JsonEncoder.withIndent('  ').convert(g);
+  } else if (g is String && g.trim().isNotEmpty) {
+    primary = _clip(g, 120);
+    body = g;
+  }
+  return _base(r, c,
+      kind: c.l10n.t('goal'),
+      icon: Icons.flag_outlined,
+      primary: _clip(primary, 120),
+      body: body == null ? BodyKind.none : BodyKind.text,
+      bodyText: body,
+      forceLtr: false);
+}
+
+/// MemoryWrite is not registered in the engine yet; the card is here so the day
+/// it is wired it does not render raw.
+ToolCardSpec buildMemoryWrite(ToolCallRow r, ToolContext c) {
+  final i = effectiveInput(r);
+  var primary = '';
+  for (final k in ['title', 'key', 'content', 'text', 'value']) {
+    final v = _s(i[k]);
+    if (v.isNotEmpty) {
+      primary = v;
+      break;
+    }
+  }
+  return _base(r, c,
+      kind: c.l10n.t('memory'),
+      icon: Icons.memory,
+      primary: _clip(primary, 120),
+      forceLtr: false);
+}
+
+/// Safety net: every unrecognised tool. The row still has to say what the tool
+/// is and what it answered, so a name we have not mapped yet degrades to this
+/// generic card (name + one-line result) instead of the raw call payload.
 ToolCardSpec buildFallback(ToolCallRow r, ToolContext c) => _base(r, c,
     kind: c.l10n.t('tool'),
     icon: Icons.build_outlined,
@@ -724,5 +945,16 @@ SpecBuilder builderFor(ToolFamily f) => switch (f) {
       ToolFamily.workflowQuestion => buildWorkflowQuestion,
       ToolFamily.escalate => buildEscalate,
       ToolFamily.automation => buildAutomation,
+      ToolFamily.codeSearch => buildCodeSearch,
+      ToolFamily.repoMap => buildRepoMap,
+      ToolFamily.sessionSearch => buildSessionSearch,
+      ToolFamily.sessionContext => buildSessionContext,
+      ToolFamily.recall => buildRecall,
+      ToolFamily.doctor => buildDoctor,
+      ToolFamily.harness => buildHarness,
+      ToolFamily.providers => buildProviders,
+      ToolFamily.db => buildDb,
+      ToolFamily.goal => buildGoal,
+      ToolFamily.memoryWrite => buildMemoryWrite,
       ToolFamily.unknown => buildFallback,
     };

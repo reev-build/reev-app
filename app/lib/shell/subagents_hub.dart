@@ -106,13 +106,13 @@ class SubagentRunData {
   /// no cursor (subagent_runs.rs:173, rpc.rs:1365).
   ///
   /// `lost` is terminal: the child is gone without a terminal report (process
-  /// died, session dropped). `cancelled` is what the lifecycle reports for a
-  /// run the user stopped (the store may also say `stopped`). A value missing
-  /// from this set does not just misplace the row, it keeps a dead child in the
-  /// Running section with a live Stop button on it.
+  /// died, session dropped). A user stop is `stopped` and arrives as
+  /// `subagent.finished` with a cancelled flag, not as a status word, so there
+  /// is deliberately no `cancelled` member here: it would be a status with no
+  /// producer. A value missing from this set does not just misplace the row, it
+  /// keeps a dead child in the Running section with a live Stop button on it.
   bool get isEnded => const {
         'stopped',
-        'cancelled',
         'done',
         'failed',
         'lost',

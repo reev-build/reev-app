@@ -89,21 +89,6 @@ void main() {
     expect(find.byIcon(Icons.stop_circle_outlined), findsNothing);
   });
 
-  testWidgets('a cancelled run is ended, not running', (t) async {
-    _runs = [
-      {
-        'id': 'r1',
-        'name': 'Stopped by the user',
-        'state': 'cancelled',
-        'childSessionId': 'c1',
-        'parentSessionId': 'p1',
-      },
-    ];
-    await _pump(t);
-    expect(find.text('Ended · 1'), findsOneWidget);
-    expect(find.text('Cancelled'), findsOneWidget);
-  });
-
   testWidgets('the ended section reveals what already arrived', (t) async {
     _runs = [
       for (var i = 0; i < 25; i++)

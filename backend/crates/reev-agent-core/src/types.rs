@@ -27,6 +27,21 @@ pub fn new_id(prefix: &str) -> String {
     format!("{prefix}_{:x}{:04x}{:x}", t, n & 0xffff, std::process::id())
 }
 
+/// The id of a permission request. It has to be unique across process restarts, not just within one: a
+/// notification outlives the process that posted it, so a per-process counter hands the next process's
+/// first request the same id the stale notification is holding, and a tap on that notification answers a
+/// request it was never about. `new_id` carries the mint instant and the pid, so two processes cannot
+/// mint the same one even if both start from an empty counter.
+pub fn perm_id() -> String {
+    new_id("perm")
+}
+
+/// The id of a user-input request. Same rule as `perm_id`, for the same reason: the answer can arrive
+/// after the process that asked is gone.
+pub fn input_id() -> String {
+    new_id("input")
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Part {
@@ -413,5 +428,43 @@ impl SessionMeta {
         } else {
             SessionKind::Main
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The property, not the format: a permission id has to be unique across process restarts, because a
+    /// notification outlives the process that posted it. Two mints never collide, and the id carries the
+    /// instant it was minted at and the pid - so a fresh process starting from an empty counter mints from
+    /// a new instant and a different pid, which is exactly the collision a per-process counter allowed.
+    #[test]
+    fn a_perm_id_is_unique_and_carries_its_mint_instant() {
+        let before = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as u64;
+        let a = perm_id();
+        let b = perm_id();
+        let after = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as u64;
+        assert_ne!(a, b, "two mints are never the same id");
+        let pid = format!("{:x}", std::process::id());
+        for id in [&a, &b] {
+            let rest = id.strip_prefix("perm_").expect("a permission id carries its own prefix");
+            assert!(rest.ends_with(&pid), "the pid is part of the id, so two processes cannot share one: {id}");
+            // the leading run is the mint instant in hex; it is a real instant, not a counter from zero
+            let t = u64::from_str_radix(&rest[..rest.len() - pid.len() - 4], 16).expect("the instant is hex");
+            assert!(t >= before && t <= after, "the instant leads the id and is the mint time: {id}");
+        }
+    }
+
+    /// A thousand in one process: the counter alone would pass this, which is why the test above pins the
+    /// instant and the pid. Together they are the property that survives a restart.
+    #[test]
+    fn a_thousand_perm_ids_are_all_distinct() {
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..1000 {
+            assert!(seen.insert(perm_id()), "duplicate permission id");
+        }
+        assert_eq!(seen.len(), 1000);
+        assert!(input_id().starts_with("input_"), "the user-input ids carry their own prefix");
     }
 }

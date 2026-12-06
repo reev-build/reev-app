@@ -606,7 +606,6 @@ pub(crate) struct Inner {
     coalescer: Mutex<Option<Arc<crate::coalesce::StreamCoalescer>>>,
     host: Mutex<Option<HostRequestFn>>,
     pending: Mutex<HashMap<String, Sender<Result<Value, (i64, String)>>>>,
-    next_req: AtomicU64,
     running_children: std::sync::atomic::AtomicUsize,
     live_limits: Mutex<subwatch::SubagentLimits>,
     proposals: Mutex<HashMap<String, memwrite::Proposal>>,
@@ -847,7 +846,6 @@ impl Engine {
             coalescer: Mutex::default(),
             host: Mutex::default(),
             pending: Mutex::default(),
-            next_req: AtomicU64::new(1),
             running_children: std::sync::atomic::AtomicUsize::new(0),
             live_limits: Mutex::new(live_limits),
             proposals: Mutex::default(),
@@ -3098,7 +3096,7 @@ impl Engine {
         let mode0 = s.meta.lock().unwrap_or_else(|e| e.into_inner()).mode;
         self.hook(s, &HookEvent::Notification { message: format!("{} needs permission: {title}", call.name) }, mode0);
         let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
-        let rid = format!("perm-{}", self.0.next_req.fetch_add(1, Ordering::SeqCst));
+        let rid = perm_id();
         let (tx, rx) = channel();
         self.0.pending.lock().unwrap_or_else(|e| e.into_inner()).insert(rid.clone(), tx);
         s.pending_perms.lock().unwrap_or_else(|e| e.into_inner()).push(rid.clone());
@@ -3305,7 +3303,7 @@ impl Engine {
         let cancelled = |why: &str| UserInputResponse { action: "cancel".into(), content: None, reason: Some(why.into()) };
         let Some(host) = self.0.host.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return cancelled("no host available") };
         let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
-        let rid = format!("input-{}", self.0.next_req.fetch_add(1, Ordering::SeqCst));
+        let rid = input_id();
         let (tx, rx) = channel();
         self.0.pending.lock().unwrap_or_else(|e| e.into_inner()).insert(rid.clone(), tx);
         *s.status.lock().unwrap_or_else(|e| e.into_inner()) = Status::WaitingPermission;

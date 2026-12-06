@@ -82,7 +82,7 @@ impl Engine {
     pub fn host_approval(&self, session_id: Option<&str>, tool_name: &str, title: &str, detail: &str) -> bool {
         let Some(host) = self.0.host.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return false };
         let s = session_id.and_then(|id| self.get(id).ok());
-        let rid = format!("perm-{}", self.0.next_req.fetch_add(1, Ordering::SeqCst));
+        let rid = perm_id();
         let (tx, rx) = channel();
         self.0.pending.lock().unwrap_or_else(|e| e.into_inner()).insert(rid.clone(), tx);
         let params = json!({"requestId": rid, "sessionId": session_id, "toolName": tool_name, "input": {"detail": detail},

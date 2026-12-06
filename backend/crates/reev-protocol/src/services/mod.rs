@@ -852,48 +852,6 @@ impl Service for ZCodeSessionService {
 mod tests {
     use super::*;
 
-    /// The gate. `commands()` is a hand-written list and each service's `call` is a hand-written match,
-    /// and nothing makes them agree. `dispatch` refuses anything not declared, so a command that is
-    /// implemented but undeclared is silently unreachable, while a command that is declared but not
-    /// implemented falls through to whatever the service's catch-all does. This walks every registered
-    /// service and every command it declares and names the ones that never reach a handler.
-    #[test]
-    fn every_declared_command_reaches_a_handler() {
-        let reg = ServiceRegistry::with_defaults();
-        let mut broken = vec![];
-        for s in reg.services() {
-            for cmd in s.commands() {
-                // An empty payload is enough: the question is whether the name reaches a handler at all,
-                // not whether the handler likes the arguments it was handed.
-                // A command the session service forwards to the engine has no local arm on purpose:
-                // `cli_method_for` is that half of the dispatch, and a declared command with no local
-                // arm and no forwarding entry is the one that never reaches anything.
-                let delegated = s.channel() == "zcode-session" && cli_method_for(cmd).is_some();
-                if let Err((code, msg)) = s.call(cmd, json!({})) {
-                    if !delegated && (code.contains("unknownCommand") || msg.contains("unknown command")) {
-                        broken.push(format!("{}/{} -> {code}: {msg}", s.channel(), cmd));
-                    }
-                }
-            }
-        }
-        assert!(broken.is_empty(), "declared but not dispatched:\n  {}", broken.join("\n  "));
-    }
-
-    /// The other direction, for the one service that has a forwarding table: a command with a CLI method
-    /// that the service does not declare is unreachable, because `dispatch` refuses anything the list
-    /// does not carry - the caller gets unknownCommand for a command that exists.
-    #[test]
-    fn every_forwarded_command_is_declared() {
-        let reg = ServiceRegistry::with_defaults();
-        let session = reg.get("zcode-session").expect("the session service is registered");
-        let undeclared: Vec<&str> = CLI_METHODS
-            .iter()
-            .map(|(c, _)| *c)
-            .filter(|c| !session.commands().contains(c))
-            .collect();
-        assert!(undeclared.is_empty(), "forwarded but not declared, so unreachable through dispatch:\n  {undeclared:?}");
-    }
-
     /// A name declared twice makes the surface read larger than it is, and one of the two entries is a
     /// command nobody can reach twice.
     #[test]
@@ -930,6 +888,11 @@ mod tests {
             .dispatch("v4/ping", json!({}))
             .is_none());
     }
+    /// This counts the methods of `ServiceRegistry::with_defaults()` - 14 services, 179 methods. It is
+    /// NOT the production surface: `reev_hub::build_registry` hands the host 68 services and 541 methods
+    /// (measured at fd51fdf1), because the hub registers the settings, task-group, extension and agent
+    /// layers on top. The command-surface gate runs over that registry, in
+    /// reev-hub/tests/surface_gate.rs, precisely because a gate here would prove 21% of the services.
     #[test]
     fn methods_probe_lists_all_registered() {
         let r = ServiceRegistry::with_defaults();

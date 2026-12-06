@@ -66,6 +66,12 @@ impl SearchProvider for ChainSearch {
 
 pub const MAX_FETCH_BYTES: usize = 5 * 1024 * 1024;
 pub const MAX_FETCH_CHARS: usize = 100_000;
+/// The ceiling the contract declares for this tool's reply, in BYTES. The cap above is in
+/// CHARACTERS, and a character is up to 4 bytes in UTF-8 (2 for Arabic), so a byte ceiling equal
+/// to the character cap silently halves an Arabic page while leaving an English one whole. This is
+/// the true worst case for a two-byte script, and `the_declared_ceiling_covers_the_worst_case`
+/// holds it to the contract so the two numbers cannot drift apart.
+pub const DECLARED_MAX_OUTPUT_BYTES: usize = 2 * MAX_FETCH_CHARS;
 /// Stated in the contract and handed to the client, so the number a model sees is the number the
 /// fetch is actually bounded by.
 pub const FETCH_TIMEOUT_MS: u64 = 60_000;
@@ -448,7 +454,7 @@ impl Tool for WebFetch {
         if truncated {
             text = text.chars().take(MAX_FETCH_CHARS).collect::<String>()
                 + &format!(
-                    "\n[content truncated: the first {MAX_FETCH_CHARS} of {total_chars} characters are above; the remaining {} were not returned. Fetch a narrower URL (a section or an anchor) or ask for a specific part to get the rest.]",
+                    "\n[content truncated: the first {MAX_FETCH_CHARS} of {total_chars} characters are above; the remaining {} characters were not returned. Fetch a narrower URL (a section or an anchor) or ask for a specific part to get the rest.]",
                     total_chars - MAX_FETCH_CHARS
                 );
         }
@@ -461,7 +467,12 @@ impl Tool for WebFetch {
         } else {
             String::new()
         };
-        Ok(ToolOutput::ok(format!("{head}{moved}{text}")).with_meta(json!({
+        // Both units, because the cap is on characters and the contract declares bytes: a reader
+        // must never have to infer one from the other.
+        let body = format!("{head}{moved}{text}");
+        let chars_returned = body.chars().count();
+        let bytes_returned = body.len();
+        Ok(ToolOutput::ok(body).with_meta(json!({
             "reason": if truncated { "truncated" } else { "ok" },
             "url":resp.final_url,
             "redirects": if resp.final_url != url && !resp.final_url.is_empty() { json!([{"from":url,"to":resp.final_url,"status":resp.status}]) } else { json!([]) },
@@ -471,6 +482,8 @@ impl Tool for WebFetch {
             "bytes":resp.body.len(),
             "truncated":truncated,
             "chars":total_chars,
+            "charsReturned":chars_returned,
+            "bytesReturned":bytes_returned,
             "timeoutMs":FETCH_TIMEOUT_MS
         })))
     }
@@ -987,5 +1000,39 @@ mod tests {
         assert!(d.contains("NOT answered here"), "the prompt's role is stated: {d}");
         assert!(!d.contains("small fast model"), "we do not run a model here: {d}");
         assert!(!d.contains("cached for 15 minutes"), "we do not cache: {d}");
+    }
+
+    /// The declared ceiling used to be 100,000 BYTES while the cap it describes is 100,000
+    /// CHARACTERS. Arabic is two bytes per character, so this tool could return twice what the
+    /// contract promised, and a reader that sized by the declaration would cut the page in half.
+    /// The ceiling is now the worst case for a two-byte script, and this holds it to the code.
+    #[test]
+    fn the_declared_ceiling_covers_the_worst_case() {
+        let c = crate::contract::all().iter().find(|c| c.name == "WebFetch").expect("WebFetch is in the catalog");
+        let declared = c.meta["maxOutputBytes"].as_u64().expect("a byte ceiling") as usize;
+        assert_eq!(declared, DECLARED_MAX_OUTPUT_BYTES, "the contract and the code state one number");
+        assert!(declared >= 2 * MAX_FETCH_CHARS, "a two-byte script fills {declared} bytes at the cap");
+    }
+
+    /// Arabic is what this user writes all day, at two bytes per character. A page of exactly
+    /// 100,000 characters must come back whole, unbroken, and fit the ceiling the contract declares;
+    /// without this the raise is a number with no proof behind it. Measured at the tool boundary:
+    /// the executor's own context trim runs after this and is a separate bound.
+    #[test]
+    fn a_hundred_thousand_arabic_characters_come_back_whole() {
+        let page: &'static str = Box::leak("\u{0645}".repeat(MAX_FETCH_CHARS).into_boxed_str());
+        let tool = WebFetch { http: Arc::new(Fake(page, "text/plain", "")), allow_private: false };
+        let o = crate::Tool::call(&tool, &ctx_for_tests(std::path::Path::new("/tmp")), json!({"url": "https://example.com/ar"})).expect("the fetch succeeds");
+        assert!(!o.is_error, "{}", o.text);
+        assert!(!o.text.contains("[content truncated"), "a page at the cap is not truncated");
+        assert!(!o.text.contains('\u{FFFD}'), "no character was split at a boundary");
+        assert_eq!(o.text.chars().count(), MAX_FETCH_CHARS, "every character came back");
+        assert_eq!(o.text.len(), 2 * MAX_FETCH_CHARS, "two bytes each");
+        assert_eq!(o.meta["reason"], json!("ok"), "{}", o.meta);
+        assert_eq!(o.meta["charsReturned"], json!(MAX_FETCH_CHARS), "the character count is stated: {}", o.meta);
+        assert_eq!(o.meta["bytesReturned"], json!(2 * MAX_FETCH_CHARS), "the byte count is stated beside it: {}", o.meta);
+        let c = crate::contract::all().iter().find(|c| c.name == "WebFetch").expect("WebFetch is in the catalog");
+        let declared = c.meta["maxOutputBytes"].as_u64().expect("a byte ceiling");
+        assert!(declared >= o.text.len() as u64, "the declared ceiling {declared} must cover the {} bytes returned", o.text.len());
     }
 }

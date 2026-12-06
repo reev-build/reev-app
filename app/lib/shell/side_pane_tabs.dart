@@ -47,12 +47,42 @@ import 'conflict_pane.dart';
 import 'blame_pane.dart';
 import 'slots.dart';
 
-/// Kinds of tab the app can host in the side pane today. The original also
-/// has browser, browser-permissions, treemapping, whiteboard, model
-/// trajectory, plugin market, developer tools, web view, browser-use,
-/// bash output, subagent, selection chat, plan detail, plugin UI and
-/// workflow tabs: those open a labelled placeholder until their tracks land.
+/// Kinds of tab the app can host in the side pane today.
+///
+/// The reference has twenty-five (lib/workspaceSidePane.ts:584-608, dispatched in
+/// AnimatedSidePanePanel.tsx:1197-1481). Ours is that set renamed, split, and cut down: files,
+/// review, plan, bashOutput, selectionChat, subagent, plugin and other are the reference's
+/// file-manager, git, plan-detail, bash-output, selection-side-chat, subagent-session, plugin-ui
+/// and new-tab; history, graph, conflict and blame are tabs we split out of its single git kind,
+/// and diff out of its single code-viewer kind. Thirteen reference kinds have no counterpart here
+/// (browser-use, browser-permissions, web-view, treemapping, whiteboard, model-trajectory,
+/// plugin-market, developer-tools, and the five workflow kinds), and none of them is a placeholder
+/// in this enum: a kind that is not in the list below does not exist as a tab at all.
 enum PaneTabKind { files, review, terminal, diff, code, history, graph, conflict, blame, browser, plan, bashOutput, selectionChat, subagent, subagentDirectory, plugin, other }
+
+/// Kinds whose body renders real content. [PaneTabKind.other] is deliberately absent: it is the
+/// new-tab launcher when untitled and an "unavailable" stub when it carries a title, which is why
+/// the launcher filters its rows on this set rather than on a per-row flag. The equality test in
+/// test/side_pane_kind_surface_test.dart requires this set to be the enum minus `other`, so a new
+/// kind forces a decision instead of defaulting into the launcher.
+const Set<PaneTabKind> paneKindsWithRealContent = {
+  PaneTabKind.files,
+  PaneTabKind.review,
+  PaneTabKind.terminal,
+  PaneTabKind.diff,
+  PaneTabKind.code,
+  PaneTabKind.history,
+  PaneTabKind.graph,
+  PaneTabKind.conflict,
+  PaneTabKind.blame,
+  PaneTabKind.browser,
+  PaneTabKind.plan,
+  PaneTabKind.bashOutput,
+  PaneTabKind.selectionChat,
+  PaneTabKind.subagent,
+  PaneTabKind.subagentDirectory,
+  PaneTabKind.plugin,
+};
 
 class PaneTab {
   const PaneTab(this.id, this.kind, this.title,
@@ -1075,25 +1105,25 @@ class _NewTab extends ConsumerWidget {
     final sideChatReady = ref.watch(activeSessionIdProvider) != null &&
         ref.watch(rs.conversationTransportProvider)
             is rs.ReevWsConversationTransport;
-    final items = <(String, IconData, String, bool, void Function())>[
-      ('files', Icons.folder_open, strings.fileManagerTitle, true,
+    final items = <(String, PaneTabKind, IconData, String, bool, void Function())>[
+      ('files', PaneTabKind.files, Icons.folder_open, strings.fileManagerTitle, true,
           () => n.open(const PaneTab('files', PaneTabKind.files, ''))),
-      ('review', Icons.difference_outlined, strings.tabReview, true,
+      ('review', PaneTabKind.review, Icons.difference_outlined, strings.tabReview, true,
           () => n.open(PaneTab('review', PaneTabKind.review, strings.tabReview))),
-      ('terminal', Icons.terminal, context.r.terminalTitle, true,
+      ('terminal', PaneTabKind.terminal, Icons.terminal, context.r.terminalTitle, true,
           () => n.open(PaneTab('terminal', PaneTabKind.terminal, context.r.terminalTitle))),
-      ('browser', Icons.language, context.r.browserTitle, true,
+      ('browser', PaneTabKind.browser, Icons.language, context.r.browserTitle, true,
           () => n.open(PaneTab('browser', PaneTabKind.browser, context.r.browserTitle))),
       // Side chat needs a live WS conversation; hidden (not disabled) when
       // the hub cannot create one.
       if (sideChatReady)
-        ('selectionChat', Icons.chat_bubble_outline,
+        ('selectionChat', PaneTabKind.selectionChat, Icons.chat_bubble_outline,
             context.r.sidePaneSelectionChat, true,
             () => _openSelectionSideChat(context, ref)),
       // Subagent directory needs a conversation to list children for; hidden
       // (not disabled) without one, like the side chat above.
       if (ref.watch(activeSessionIdProvider) != null)
-        ('subagentdir', Icons.account_tree_outlined,
+        ('subagentdir', PaneTabKind.subagentDirectory, Icons.account_tree_outlined,
             context.r.sidePaneSubagentDirectory, true, () {
           final sid = ref.read(activeSessionIdProvider)!;
           n.open(PaneTab('subagentdir.$sid', PaneTabKind.subagentDirectory,
@@ -1101,14 +1131,21 @@ class _NewTab extends ConsumerWidget {
               sessionId: sid));
         }),
     ];
-    // Only kinds that can open are offered: a row that leads to the
-    // unavailable stub is worse than no row.
-    final entries = [
-      for (final (id, icon, label, enabled, _) in items)
-        if (enabled) pane.NewTabEntry(id: id, icon: icon, name: label, description: ''),
+    // A row is offered only when its kind can render and its prerequisites hold. The kind filter
+    // is paneKindsWithRealContent, not the per-row flag alone, so a row that would open the
+    // unavailable stub cannot be added by flipping `enabled` to true.
+    final offered = [
+      for (final row in items)
+        if (row.$5 && paneKindsWithRealContent.contains(row.$2)) row,
     ];
+    final entries = [
+      for (final (id, _, icon, label, _, _) in offered)
+        pane.NewTabEntry(id: id, icon: icon, name: label, description: ''),
+    ];
+    // Built from offered, not items: the enabled gate lives in that filter now,
+    // so building this from items re-opens the stub for disabled rows.
     final openById = {
-      for (final (id, _, _, enabled, onTap) in items) id: (enabled, onTap),
+      for (final (id, _, _, _, _, onTap) in offered) id: onTap,
     };
     return pane.NewTabLauncher(
       builtinTabs: entries,
@@ -1123,10 +1160,7 @@ class _NewTab extends ConsumerWidget {
       fillWidth: true,
       onAddTab: () => n.add(),
       onClose: tabId == null ? null : () => n.close(tabId!),
-      onOpenTab: (id) {
-        final e = openById[id];
-        if (e != null && e.$1) e.$2();
-      },
+      onOpenTab: (id) => openById[id]?.call(),
     );
   }
 }

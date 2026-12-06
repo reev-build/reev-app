@@ -725,15 +725,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           }
         }
       }
-      final ok = await setPluginEnabled(ref, item, v);
+      // setPluginEnabled answers with the host's reason on failure and null on success
+      // (host/plugins/setPluginEnabled -> plugins/setEnabled), so a NON-NULL reason IS the failure
+      // and the name says which side of the branch it is. The reason is returned to the caller, which
+      // only tests it for null and puts the switch back; the toast stays on the localized sentence
+      // on purpose - the host's reason is English prose, and putting it on screen would drop an
+      // English technical sentence into an Arabic UI. Localizing host failures is the host's fix
+      // (reason codes, not sentences), not this call site's.
+      final reason = await setPluginEnabled(ref, item, v);
       ref.invalidate(pluginsListProvider);
-      if (!ok) {
+      if (reason != null) {
         if (mounted) {
           ReevToaster.show(context,
               message: hubErrorText(context, 'fault.service.unavailable'),
               kind: ReevToastKind.warning);
         }
-        return hubErrorText(context, 'fault.service.unavailable');
+        return reason;
       }
       return null;
     }

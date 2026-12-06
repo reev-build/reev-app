@@ -108,8 +108,8 @@ fn manager_enables_sampling_only_for_allowed_servers_even_if_config_claims_it() 
         source: reev_extensions::mcp::Source::Zcode, path: Default::default() };
     let (g, _, _) = gate(&["yes"], true, Policy::default());
     let m = McpManager::from_records_sampling(&[rec("yes"), rec("no")], None, &reev_agent_tools::mcp_remote::NoSecrets, Some(g));
-    assert_eq!(m.clients.len(), 2, "{:?}", m.skipped);
-    let get = |n: &str| m.clients.iter().find(|c| c.server == n).unwrap().clone();
+    assert_eq!(m.clients().len(), 2, "{:?}", m.skipped());
+    let get = |n: &str| m.clients().into_iter().find(|c| c.server == n).unwrap().clone();
     assert_eq!(ask(&get("yes"), req("hi"))["result"]["content"]["text"], "echo:hi");
     assert_eq!(ask(&get("no"), req("hi"))["raw"], "NOCAP", "the server's own config cannot turn sampling on");
 }

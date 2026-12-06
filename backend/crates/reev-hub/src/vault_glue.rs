@@ -53,7 +53,9 @@ pub fn build_mcp_manager(home: &std::path::Path, cwd: Option<&std::path::Path>, 
     // The session's workspace counts: a server declared in the project must reach the model, not only
     // the ones in the user's own config.
     let records = reev_extensions::mcp::effective_servers(home, cwd);
-    reev_agent_tools::mcp_client::McpManager::from_records_with(&records, cwd, vault)
+    // The resolver is kept, not just used once: `mcp/session/connect` opens a server after start, and
+    // `${vault:NAME}` in that server's config can only be resolved by the vault the manager holds.
+    reev_agent_tools::mcp_client::McpManager::from_records_shared(&records, cwd, std::sync::Arc::new(vault.clone()), None)
 }
 
 #[cfg(test)]

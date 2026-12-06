@@ -254,6 +254,12 @@ impl AgentTools {
     pub fn register_tool(&self, tool: Arc<dyn crate::Tool>) {
         crate::write_recover(&self.registry).register(tool);
     }
+    /// Take a tool back out of the live registry; the next specs() read stops advertising it. Used by the
+    /// MCP disconnect path, which has to remove a server's tools together with the server, or the model
+    /// keeps calling tools whose transport is closed.
+    pub fn unregister_tool(&self, name: &str) {
+        crate::write_recover(&self.registry).unregister(name);
+    }
     /// Register ToolSearch over the host's live tool catalog.
     pub fn with_tool_search(self, catalog: Arc<dyn crate::ports::ToolSearchCatalog>) -> Self {
         crate::write_recover(&self.registry).register(Arc::new(crate::catalog::ToolSearch { catalog }));

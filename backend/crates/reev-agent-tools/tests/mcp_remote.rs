@@ -171,7 +171,7 @@ fn manager_uses_remote_transport() {
     let m = start();
     let rec = reev_extensions::mcp::Record { name: "r".into(), config: json!({"url": format!("{}/mcp", m.addr)}), enabled: true, source: reev_extensions::mcp::Source::Zcode, path: "x".into() };
     let mgr = McpManager::from_records(&[rec], None);
-    assert_eq!(mgr.clients.len(), 1);
+    assert_eq!(mgr.clients().len(), 1);
     assert_eq!(mgr.tools().len(), 1);
     let _: &dyn McpTransport = &HttpTransport::new("http://x", vec![], None);
 }

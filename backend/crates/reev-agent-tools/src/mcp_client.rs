@@ -7,7 +7,8 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Sender};
-use std::sync::{Arc, Mutex};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -545,9 +546,18 @@ impl Tool for McpTool {
 
 /// Connected servers + failures, built from `reev_extensions::mcp` records.
 pub struct McpManager {
-    pub clients: Vec<Arc<McpClient>>,
+    clients: RwLock<Vec<Arc<McpClient>>>,
     /// `(server, reason)` for servers that were disabled, remote-only or failed to start
-    pub skipped: Vec<(String, String)>,
+    skipped: RwLock<Vec<(String, String)>>,
+    /// Where stdio servers are spawned. Kept so a server connected after start spawns in the same place
+    /// the ones built at start did.
+    cwd: Option<PathBuf>,
+    /// `${vault:...}` resolution for a server connected after start. `None` when the manager was built
+    /// from a borrowed resolver: such a manager lists and disconnects as usual, but a connect is refused
+    /// by name rather than sending a literal `${vault:...}` to a server.
+    resolver: Option<Arc<dyn crate::mcp_remote::SecretResolver>>,
+    /// The sampling gate's decision, carried to servers connected after start.
+    sampling: Option<Arc<crate::mcp_sampling::SamplingGate>>,
 }
 
 impl McpManager {
@@ -563,52 +573,120 @@ impl McpManager {
     /// Like `from_records_with`; stdio servers the user allowed in `sampling` get the sampling capability and a handler.
     /// Which servers may sample is the gate's decision (host-side user setting), never the server's own config.
     pub fn from_records_sampling(records: &[reev_extensions::mcp::Record], cwd: Option<&std::path::Path>, resolver: &dyn crate::mcp_remote::SecretResolver, sampling: Option<Arc<crate::mcp_sampling::SamplingGate>>) -> Self {
-        let mut clients = vec![];
-        let mut skipped = vec![];
+        let m = Self::empty(cwd, None, sampling);
         for r in records {
-            if !r.enabled {
-                skipped.push((r.name.clone(), "disabled".into()));
-                continue;
-            }
-            let config = if r.config.to_string().contains("${vault:") {
-                match crate::mcp_remote::resolve_secrets(&r.config, resolver) {
-                    Ok(c) => c,
-                    Err(e) => { skipped.push((r.name.clone(), e)); continue; }
-                }
-            } else { r.config.clone() };
-            let r = &reev_extensions::mcp::Record { config, ..r.clone() };
-            let Some(cmd) = r.config.get("command").and_then(Value::as_str) else {
-                match crate::mcp_remote::connect_remote_with(&r.name, &r.config, resolver) {
-                    Ok(c) => clients.push(Arc::new(c)),
-                    Err(e) => skipped.push((r.name.clone(), e)),
-                }
-                continue;
-            };
-            let args: Vec<String> = r.config.get("args").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
-            let env: Vec<(String, String)> = r.config.get("env").and_then(Value::as_object).map(|o| o.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string()))).collect()).unwrap_or_default();
-            let gate = sampling.clone().filter(|g| g.allows(&r.name));
-            let handler: Option<ServerRequestHandler> = gate.map(|g| { let name = r.name.clone(); Arc::new(move |m: &str, p: &Value| g.handle(&name, m, p)) as ServerRequestHandler });
-            let want = handler.is_some();
-            match StdioTransport::spawn_with_handler(cmd, &args, &env, cwd, handler).and_then(|t| McpClient::connect_with(&r.name, Arc::new(t), want)) {
-                Ok(c) => clients.push(Arc::new(c)),
-                Err(e) => skipped.push((r.name.clone(), e)),
+            if let Err(e) = m.attach(r, resolver) {
+                crate::write_recover(&m.skipped).push((r.name.clone(), e));
             }
         }
-        Self { clients, skipped }
+        m
     }
+
+    /// Like `from_records_sampling`, but keeps the resolver, so a server can be connected after start. A
+    /// manager built from a borrowed resolver cannot: the vault is the only thing that turns
+    /// `${vault:NAME}` into a secret, and a manager that drops it can never open a server it was not
+    /// handed at build time. This is the constructor the device and hub builds use.
+    pub fn from_records_shared(records: &[reev_extensions::mcp::Record], cwd: Option<&std::path::Path>, resolver: Arc<dyn crate::mcp_remote::SecretResolver>, sampling: Option<Arc<crate::mcp_sampling::SamplingGate>>) -> Self {
+        let m = Self::empty(cwd, Some(resolver.clone()), sampling);
+        for r in records {
+            if let Err(e) = m.attach(r, resolver.as_ref()) {
+                crate::write_recover(&m.skipped).push((r.name.clone(), e));
+            }
+        }
+        m
+    }
+
+    fn empty(cwd: Option<&std::path::Path>, resolver: Option<Arc<dyn crate::mcp_remote::SecretResolver>>, sampling: Option<Arc<crate::mcp_sampling::SamplingGate>>) -> Self {
+        Self { clients: RwLock::new(vec![]), skipped: RwLock::new(vec![]), cwd: cwd.map(|p| p.to_path_buf()), resolver, sampling }
+    }
+
+    /// Connect one record and keep the client. `Ok(tool count)`; `Err(reason)` for a disabled server or a
+    /// failed attempt, which the caller records in `skipped`.
+    fn attach(&self, r: &reev_extensions::mcp::Record, resolver: &dyn crate::mcp_remote::SecretResolver) -> Result<usize, String> {
+        if !r.enabled {
+            return Err("disabled".into());
+        }
+        let config = if r.config.to_string().contains("${vault:") {
+            crate::mcp_remote::resolve_secrets(&r.config, resolver)?
+        } else { r.config.clone() };
+        let r = &reev_extensions::mcp::Record { config, ..r.clone() };
+        let Some(cmd) = r.config.get("command").and_then(Value::as_str) else {
+            let c = crate::mcp_remote::connect_remote_with(&r.name, &r.config, resolver)?;
+            let n = c.tools.len();
+            crate::write_recover(&self.clients).push(Arc::new(c));
+            return Ok(n);
+        };
+        let args: Vec<String> = r.config.get("args").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
+        let env: Vec<(String, String)> = r.config.get("env").and_then(Value::as_object).map(|o| o.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string()))).collect()).unwrap_or_default();
+        let gate = self.sampling.clone().filter(|g| g.allows(&r.name));
+        let handler: Option<ServerRequestHandler> = gate.map(|g| { let name = r.name.clone(); Arc::new(move |m: &str, p: &Value| g.handle(&name, m, p)) as ServerRequestHandler });
+        let want = handler.is_some();
+        let c = StdioTransport::spawn_with_handler(cmd, &args, &env, self.cwd.as_deref(), handler)
+            .and_then(|t| McpClient::connect_with(&r.name, Arc::new(t), want))?;
+        let n = c.tools.len();
+        crate::write_recover(&self.clients).push(Arc::new(c));
+        Ok(n)
+    }
+
+    /// Connect a server that was not in the config the manager was built from. Session only: nothing is
+    /// written to the config, so a restart comes back to what the files say.
+    pub fn connect(&self, r: &reev_extensions::mcp::Record) -> Result<usize, String> {
+        let Some(resolver) = self.resolver.clone() else {
+            return Err("cannot connect a server after start: this manager was built without a secret resolver".to_string());
+        };
+        if crate::read_recover(&self.clients).iter().any(|c| c.server == r.name) {
+            return Err(format!("MCP server already connected: {}", r.name));
+        }
+        let out = self.attach(r, resolver.as_ref());
+        if let Err(e) = &out {
+            crate::write_recover(&self.skipped).push((r.name.clone(), e.clone()));
+        }
+        out
+    }
+
+    /// Close one server and forget it. The tool names it contributed are read from the client BEFORE it is
+    /// closed and returned, so the caller can unregister exactly those: after `close` the manager has
+    /// nothing left to ask, and a caller that guesses leaves a dead tool behind.
+    pub fn disconnect(&self, server: &str) -> Result<Vec<String>, String> {
+        let taken = {
+            let mut clients = crate::write_recover(&self.clients);
+            let Some(pos) = clients.iter().position(|c| c.server == server) else {
+                return Err(format!("MCP server is not connected: {server}"));
+            };
+            clients.remove(pos)
+        };
+        let names: Vec<String> = taken.as_tools().into_iter().map(|t| t.name().to_string()).collect();
+        taken.close();
+        Ok(names)
+    }
+
+    /// The clients this manager holds, as a snapshot: a connect or disconnect after this call is not in it.
+    pub fn clients(&self) -> Vec<Arc<McpClient>> {
+        crate::read_recover(&self.clients).clone()
+    }
+
+    /// `(server, reason)` for everything that did not connect, at build time or since.
+    pub fn skipped(&self) -> Vec<(String, String)> {
+        crate::read_recover(&self.skipped).clone()
+    }
+
     pub fn tools(&self) -> Vec<Arc<dyn Tool>> {
-        self.clients.iter().flat_map(|c| c.as_tools()).collect()
+        crate::read_recover(&self.clients).iter().flat_map(|c| c.as_tools()).collect()
     }
     /// `host/mcp-apps/uiMessage {serverName, message}`: forward to the named connected server. The reply is the
     /// server's result; host-to-iframe notifications come back through the engine's `mcp-apps/uiMessage` notify.
     pub fn ui_message(&self, server: &str, message: &Value) -> Result<Value, String> {
-        let c = self.clients.iter().find(|c| c.server == server).ok_or_else(|| format!("MCP server not connected: {server}"))?;
+        let c = {
+            let clients = crate::read_recover(&self.clients);
+            clients.iter().find(|c| c.server == server).cloned()
+        }
+        .ok_or_else(|| format!("MCP server not connected: {server}"))?;
         c.forward_ui_message(message, DEFAULT_CALL_TIMEOUT)
     }
     /// Route servers' `ui/message` notifications (host-to-iframe) to `notify("mcp-apps/uiMessage", {toolCallId, message})`.
     /// Notifications without a string `toolCallId` and a `message` are dropped. Safe to call after connect.
     pub fn wire_ui_notifications(&self, notify: Arc<dyn Fn(&str, Value) + Send + Sync>) {
-        for c in &self.clients {
+        for c in crate::read_recover(&self.clients).iter() {
             let n = notify.clone();
             c.set_notification_handler(Some(Arc::new(move |m: &str, p: &Value| {
                 if m != "ui/message" {
@@ -625,7 +703,7 @@ impl McpManager {
     pub fn tools_pinned(&self, pins: &reev_extensions::pinning::Pins) -> (Vec<Arc<dyn Tool>>, Vec<(String, String, &'static str)>) {
         use reev_extensions::pinning::Status;
         let (mut ok, mut withheld) = (vec![], vec![]);
-        for c in &self.clients {
+        for c in crate::read_recover(&self.clients).iter() {
             let infos: Vec<Value> = c.tools.iter().map(|t| serde_json::json!({"name": t.name, "description": t.description, "inputSchema": t.input_schema})).collect();
             let st = pins.check(&c.server, &infos);
             let all = c.as_tools();
@@ -643,7 +721,7 @@ impl McpManager {
     /// ([{name, description, inputSchema}]). The pin gate must only ever hash these,
     /// never a caller-supplied tools array.
     pub fn tool_infos(&self) -> Vec<(String, Vec<Value>)> {
-        self.clients.iter().map(|c| (
+        crate::read_recover(&self.clients).iter().map(|c| (
             c.server.clone(),
             c.tools.iter().map(|t| serde_json::json!({"name": t.name, "description": t.description, "inputSchema": t.input_schema})).collect(),
         )).collect()
@@ -651,10 +729,10 @@ impl McpManager {
     /// The live tools of one server, in the same order as its tool_infos entry
     /// (the order tools_pinned already relies on), for registration after pin approval.
     pub fn tools_for(&self, server: &str) -> Vec<Arc<dyn Tool>> {
-        self.clients.iter().filter(|c| c.server == server).flat_map(|c| c.as_tools()).collect()
+        crate::read_recover(&self.clients).iter().filter(|c| c.server == server).flat_map(|c| c.as_tools()).collect()
     }
     pub fn close(&self) {
-        for c in &self.clients {
+        for c in crate::read_recover(&self.clients).iter() {
             c.close();
         }
     }
@@ -887,4 +965,95 @@ done
         m.wire_ui_notifications(Arc::new(move |k, v| { let _ = tx.lock().unwrap().send((k.to_string(), v)); }));
         assert!(rx.try_recv().is_err());
     }
+
+    fn late_record(name: &str) -> reev_extensions::mcp::Record {
+        reev_extensions::mcp::Record {
+            name: name.into(),
+            config: json!({"command": "sh", "args": ["-c", FAKE]}),
+            enabled: true,
+            source: reev_extensions::mcp::Source::Zcode,
+            path: Default::default(),
+        }
+    }
+
+    fn empty_manager() -> McpManager {
+        McpManager::from_records_shared(&[], None, Arc::new(crate::mcp_remote::NoSecrets), None)
+    }
+
+    /// Connect after start puts a server on the manager; disconnect takes the server and the exact tool
+    /// names it contributed, read before the close.
+    #[test]
+    fn connect_and_disconnect_move_a_server_and_its_tools() {
+        let mgr = empty_manager();
+        assert_eq!(mgr.tools().len(), 0);
+        let rec = late_record("late");
+        assert_eq!(mgr.connect(&rec).unwrap(), 2, "the fake server offers two tools");
+        assert_eq!(mgr.tools().len(), 2);
+        assert_eq!(mgr.clients().len(), 1);
+
+        let err = mgr.connect(&rec).unwrap_err();
+        assert!(err.contains("already connected"), "{err}");
+
+        let names = mgr.disconnect("late").unwrap();
+        assert_eq!(names.len(), 2, "{names:?}");
+        assert!(names.iter().all(|n| n.starts_with("mcp__late__")), "{names:?}");
+        assert_eq!(mgr.tools().len(), 0, "the client is gone, so its tools are gone with it");
+        assert_eq!(mgr.clients().len(), 0);
+
+        let err = mgr.disconnect("late").unwrap_err();
+        assert!(err.contains("MCP server is not connected: late"), "{err}");
+    }
+
+    /// A manager built from a borrowed resolver cannot open a server after start, and says so instead of
+    /// handing the server a literal `${vault:...}`.
+    #[test]
+    fn a_manager_without_a_resolver_refuses_to_connect() {
+        let mgr = McpManager::from_records(&[], None);
+        let err = mgr.connect(&late_record("nope")).unwrap_err();
+        assert!(err.contains("without a secret resolver"), "{err}");
+        assert_eq!(mgr.skipped().len(), 1, "the refusal is recorded like any other failure");
+    }
+
+    /// The pin system's whole point: a server connected at runtime contributes nothing to the model's
+    /// surface until its tools are approved, and a disconnect takes them back off.
+    #[test]
+    fn a_new_servers_tools_stay_off_the_surface_until_approved() {
+        use reev_agent_core::traits::ToolRuntime;
+        let d = tempfile::tempdir().unwrap();
+        let pins = reev_extensions::pinning::Pins::new(&d.path().join("v2"));
+        let mgr = empty_manager();
+        mgr.connect(&late_record("gate")).unwrap();
+
+        // Deferral off: this asserts what is registered, not which tools the catalog chose to defer.
+        let cfg = crate::runtime::ToolsConfig {
+            tool_search: crate::tool_search_host::ToolSearchConfig::off(),
+            ..Default::default()
+        };
+        let tools = Arc::new(crate::runtime::AgentTools::new(Registry::new(), cfg));
+        let (ok, withheld) = mgr.tools_pinned(&pins);
+        assert_eq!(ok.len(), 0, "nothing reaches the surface before approval");
+        assert_eq!(withheld.len(), 2, "{withheld:?}");
+        assert!(withheld.iter().all(|(_, _, w)| *w == "new"), "{withheld:?}");
+        assert!(tools.specs().is_empty(), "an unapproved tool must not be advertised");
+
+        let infos = mgr.tool_infos().into_iter().find(|(s, _)| s == "gate").expect("connected").1;
+        assert_eq!(pins.approve("gate", &infos, None).unwrap(), 2);
+
+        let (ok, withheld) = mgr.tools_pinned(&pins);
+        assert_eq!(ok.len(), 2, "{withheld:?}");
+        assert!(withheld.is_empty());
+        for t in ok {
+            tools.register_tool(t);
+        }
+        let names: Vec<String> = tools.specs().into_iter().map(|s| s.name).collect();
+        assert!(names.iter().any(|n| n == "mcp__gate__say_hi"), "{names:?}");
+        assert!(names.iter().any(|n| n == "mcp__gate__boom"), "{names:?}");
+
+        for n in mgr.disconnect("gate").unwrap() {
+            tools.unregister_tool(&n);
+        }
+        let names: Vec<String> = tools.specs().into_iter().map(|s| s.name).collect();
+        assert!(!names.iter().any(|n| n.starts_with("mcp__gate__")), "disconnect takes the tools off the surface: {names:?}");
+    }
+
 }

@@ -1,0 +1,18 @@
+name: reev_test_support
+description: Test-only helpers shared by the packages that cut REEV goldens. Test bindings live here, and here only, so a release build cannot reach them.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ">=3.12.0 <4.0.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  # Test-only, by construction: this package is a dev dependency of the packages
+  # whose tests use it, so flutter_test stays out of a release build's config.
+  flutter_test:
+    sdk: flutter
+  reev_design:
+    path: ../reev_design
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  material_ui: ^1.12.0

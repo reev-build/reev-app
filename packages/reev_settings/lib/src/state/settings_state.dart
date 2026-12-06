@@ -1626,6 +1626,11 @@ class SettingsController extends ChangeNotifier {
   Future<String?> Function(McpServerItem item)? onMcpDelete;
   Future<void> Function()? onMcpRefresh;
 
+  /// Opens the MCP import dialog (mcp-sync listLocalUserMcpCandidates +
+  /// importMcpServers). The set is the names already on screen, so a candidate
+  /// the host would skip says so before it is picked instead of after.
+  void Function(Set<String> existingNames)? onMcpImport;
+
   /// Withheld MCP tools (host/mcp-pins/pending). Approve releases them to
   /// the live runtime (host/mcp-pins/approveLive); names == null approves
   /// every pending tool of the server. Returns an error text or null.

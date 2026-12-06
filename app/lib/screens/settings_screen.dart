@@ -646,6 +646,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       // and a hub failure surfaces where the action happened.
       await ref.read(mcpServersProvider.future);
     };
+    // Import the MCP servers another agent left on this machine (mcp-sync
+    // listLocalUserMcpCandidates + importMcpServers). The dialog owns the scan,
+    // the selection and the per-row outcome; the page reloads once it closes,
+    // so a row that appears is one the hub actually wrote.
+    _c.onMcpImport = (existingNames) async {
+      final rpc = ref.read(hostRpcProvider);
+      if (rpc == null) return;
+      await showMcpImportDialog(
+        context,
+        existingNames: existingNames,
+        loadCandidates: () => listMcpImportCandidates(rpc),
+        importServers: (chosen) => importMcpServers(rpc, chosen),
+      );
+      await _c.onMcpRefresh?.call();
+    };
     // Slash commands (host/commands): form edits ride the hub file
     // commands; every mutation reloads the list so rows reflect the parsed
     // file, and a toggle failure reloads (reverting the optimistic row).

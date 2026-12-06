@@ -14,8 +14,9 @@ import 'forms.dart';
 /// (zcode v4.0.0 McpSettingsSection.tsx + McpServerList.tsx +
 /// McpFailurePresentation.tsx):
 ///
-/// - Installed group (title + count) with header actions
-///   refresh / new (import: backend exists, dialog deferred - flagged).
+/// - Installed group (title + count) with header actions refresh / new, and
+///   import: the MCP servers another agent left on this machine, read through
+///   mcp-sync listLocalUserMcpCandidates and written by importMcpServers.
 /// - Rows: cable icon in a size-9 bg-background tile with a size-4 status
 ///   dot on the corner that carries the status reason tooltip, name +
 ///   scope badge + tool-count chip, description `type - command args` /
@@ -232,6 +233,12 @@ class _McpSectionState extends State<McpSection> {
               refreshing: _busy,
               onNew: () => _openForm(null),
               newLabel: l.settingsMcpCreateOpen,
+              // Drawn only when the host wiring is present: a menu item that
+              // opens nothing is the dead button this section refuses.
+              onImport: _c.onMcpImport == null
+                  ? null
+                  : () => _c.onMcpImport!(
+                      {for (final i in all) i.name.toLowerCase()}),
             ),
           ),
           // Withheld-tool approval gate (pinning): above the list, per the
@@ -266,12 +273,26 @@ class _McpSectionState extends State<McpSection> {
               icon: Icons.cable_outlined,
               title: l.settingsPluginMcpEmptyInstalledTitle,
               body: l.settingsPluginMcpEmptyInstalledDescription,
-              // Import stays out until the import channel exists (no dead
-              // button); the header's add action is the one real action here,
-              // and it carries the same label so the action has one name.
-              action: ReevButton(
-                label: l.settingsMcpCreateOpen,
-                onPressed: () => _openForm(null),
+              // Two real actions, no dead ones: write one by hand, or import
+              // the servers another agent left on this machine. The import
+              // button is drawn only when the host wiring is present, and the
+              // add action keeps the same label the header uses so the action
+              // has one name.
+              action: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ReevButton(
+                    label: l.settingsMcpCreateOpen,
+                    onPressed: () => _openForm(null),
+                  ),
+                  if (_c.onMcpImport != null) ...[
+                    const SizedBox(width: 8),
+                    ReevButton(
+                      label: l.settingsMcpImportAction,
+                      onPressed: () => _c.onMcpImport!(const <String>{}),
+                    ),
+                  ],
+                ],
               ),
             )
           else if (shown.isEmpty)

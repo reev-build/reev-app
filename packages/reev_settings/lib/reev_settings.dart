@@ -15,3 +15,4 @@ export 'src/widgets/parts.dart';
 export 'src/widgets/skill_import_dialog.dart';
 export 'src/widgets/plugin_component_groups.dart';
 export 'src/sections/forms.dart';
+export 'src/widgets/mcp_import_dialog.dart';

@@ -18,6 +18,47 @@ import 'host_services.dart';
 Map<String, Object?> _asMap(Object? v) =>
     v is Map ? v.cast<String, Object?>() : const {};
 
+/// Candidates for the MCP import dialog (host/mcp-sync/
+/// listLocalUserMcpCandidates): the servers another agent left on this machine.
+///
+/// The host answers every server it can see - the hub's own `zcode` file, the
+/// cross-agent `agents` file, and `plugin` servers - so only `agents` is kept.
+/// The other two are already this app's: importing them would either skip on
+/// the name or duplicate a plugin's server under the same name.
+Future<List<McpImportCandidate>> listMcpImportCandidates(HostRpc rpc) async {
+  final res = await rpc('host/mcp-sync/listLocalUserMcpCandidates', const {});
+  final rows = _asMap(res)['candidates'];
+  final out = <McpImportCandidate>[];
+  for (final r in rows is List ? rows : const []) {
+    final k = McpImportCandidate.fromRow(r);
+    if (k != null && k.source == 'agents') out.add(k);
+  }
+  return out;
+}
+
+/// Import the chosen servers (host/mcp-sync/importMcpServers): add the ones
+/// missing by name to the hub's own config, skip the rest, and answer one row
+/// per server with the host's own reason when one fails.
+///
+/// `localHomeDir` is the home the configs were read from. This app and the hub
+/// share a machine, so passing the hub's own home makes the host's path rewrite
+/// an identity: a server's args still point at the files they pointed at before.
+Future<List<McpImportResult>> importMcpServers(
+  HostRpc rpc,
+  List<McpImportCandidate> chosen,
+) async {
+  final info = _asMap(await rpc('host/system/info', const {}));
+  final res = await rpc('host/mcp-sync/importMcpServers', {
+    'servers': [
+      for (final k in chosen)
+        {'name': k.name, 'config': k.config, 'enabled': k.enabled},
+    ],
+    'localHomeDir': '${info['homedir'] ?? '/'}',
+  });
+  final rows = _asMap(res)['results'];
+  return [for (final r in rows is List ? rows : const []) ?McpImportResult.fromRow(r)];
+}
+
 /// Loads the persisted servers (mcp-sync) and merges live statuses
 /// (mcp/list, reference merge rules in mcpStoreStatusList.ts) through the
 /// shared mapping (reev_settings mcpServerItemFromHub): the section tests

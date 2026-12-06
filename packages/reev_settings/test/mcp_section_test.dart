@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart'
     show AlertDialog, FilledButton, Icons, MaterialApp, SelectableText, Theme;
-import 'package:reev_design/reev_design.dart' show ReevColors, ReevSwitch;
+import 'package:reev_design/reev_design.dart' show ReevButton, ReevColors, ReevSwitch;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_settings/reev_settings.dart';
 
@@ -349,6 +349,24 @@ void main() {
     expect(find.text('Add MCP server'), findsWidgets);
     expect(find.text('New MCP server'), findsNothing);
     expect(find.text('Import'), findsNothing);
+  });
+
+  testWidgets('import appears only with host wiring, and names what is on screen',
+      (t) async {
+    final c = SettingsController.fixture();
+    Set<String>? seen;
+    c.onMcpImport = (names) => seen = names;
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.mcp, controller: c),
+      phone,
+    );
+    // No servers yet, so the empty state is the place the action shows. Scoped
+    // to the button: the header's overflow menu carries an "Import" item too,
+    // and a bare finder would be ambiguous the moment that menu is open.
+    await t.tap(find.widgetWithText(ReevButton, 'Import'));
+    await t.pumpAndSettle();
+    expect(seen, isEmpty);
   });
 
   testWidgets('delete confirm is destructive', (t) async {

@@ -210,7 +210,8 @@ impl TurnPhase {
 }
 
 /// What a session is, as the tools layer sees it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SessionKind {
     #[default]
     Main,
@@ -266,6 +267,12 @@ pub struct SessionMeta {
     pub usage: Usage,
     #[serde(default)]
     pub parent_session_id: Option<String>,
+    /// What this session is, written when it is created and persisted with the meta so it survives a restart.
+    /// None on a meta saved before the field existed: `kind()` then answers what this type answered before there
+    /// was a field, so an old row is never relabelled by a default. Lineage (`parent_session_id`) is not kind - a
+    /// fork has a parent and is a root the user owns.
+    #[serde(default)]
+    pub kind: Option<SessionKind>,
     /// A dynamic-workflow actor session (created by `Engine::create_actor_session`): the only kind that sees and may call
     /// `submit_result` / `escalate`.
     #[serde(default)]
@@ -377,7 +384,28 @@ impl RpcError {
 }
 
 impl SessionMeta {
+    /// What this session is. The field wins; a meta saved before it existed falls back to the derivation this
+    /// type used before the field, which is the answer those rows already had.
     pub fn kind(&self) -> SessionKind {
+        self.kind.unwrap_or_else(|| self.derived_kind())
+    }
+    /// The label the protocol calls this: a child run and a workflow actor are both "subagent" to a reader
+    /// (something to open, not a root), a fork keeps the parent that shows where it came from, and a root is
+    /// "interactive". One function for every surface that prints it, so the row and the pane cannot disagree.
+    pub fn kind_label(&self) -> &'static str {
+        match self.kind {
+            Some(SessionKind::Subagent) | Some(SessionKind::WorkflowActor) => "subagent",
+            // a meta saved before the field existed keeps the label it had: the parent test is the old answer
+            Some(SessionKind::Main) | None => {
+                if self.parent_session_id.is_some() {
+                    "fork"
+                } else {
+                    "interactive"
+                }
+            }
+        }
+    }
+    fn derived_kind(&self) -> SessionKind {
         if self.workflow_actor {
             SessionKind::WorkflowActor
         } else if self.parent_session_id.is_some() {

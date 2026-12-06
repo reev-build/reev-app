@@ -810,6 +810,14 @@ impl Engine {
             }
             None => new_id("ses"),
         };
+        // What this session is, decided once at creation: a child of the Agent tool, a workflow actor, or a root.
+        let kind = Some(if actor {
+            SessionKind::WorkflowActor
+        } else if parent.is_some() {
+            SessionKind::Subagent
+        } else {
+            SessionKind::Main
+        });
         let meta = SessionMeta {
             session_id,
             title: title.clone().unwrap_or_default(),
@@ -825,6 +833,7 @@ impl Engine {
             turn_count: 0,
             usage: Usage::default(),
             parent_session_id: parent,
+            kind,
             workflow_actor: actor,
             system_suffix: system_suffix.filter(|x| !x.trim().is_empty()),
             system_override: system_override.filter(|x| !x.trim().is_empty()),
@@ -1035,6 +1044,10 @@ impl Engine {
         let now = now_ms();
         meta.session_id = new_id("ses");
         meta.parent_session_id = Some(id.to_string());
+        // A fork is a root the user owns, not a child run. It keeps parent_session_id as lineage - the row shows
+        // where it came from - but its kind is Main: inherited, a fork of a subagent would come back a Subagent
+        // and lose the ability to spawn children of its own.
+        meta.kind = Some(SessionKind::Main);
         meta.created_at = now;
         meta.updated_at = now;
         meta.message_count = cut;
@@ -3043,7 +3056,9 @@ impl Engine {
     /// Plain (no policy port) child run. `started` receives `(childSessionId, "")` once the child exists.
     pub(crate) fn run_plain_subagent(&self, parent: &Arc<Session>, cancel: &Cancel, req: &SubagentRequest, started: Option<&dyn Fn(&str, &str)>) -> Result<String, String> {
         let pm = parent.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if pm.parent_session_id.is_some() {
+        // Gate on what the session IS, not on whether it has a parent: lineage was a proxy for kind, and it read
+        // every fork as a child. A Subagent and a WorkflowActor still cannot spawn; a fork can.
+        if pm.kind() != SessionKind::Main {
             return Err("subagents cannot spawn subagents".into());
         }
         let title = if req.description.is_empty() { req.agent_type.clone() } else { req.description.clone() };

@@ -96,7 +96,7 @@ pub fn info(m: &SessionMeta, st: Status) -> Value {
     };
     let mut v = json!({
         "sessionId": m.session_id, "workspace": ws,
-        "sessionKind": if m.parent_session_id.is_some() { "fork" } else { "interactive" },
+        "sessionKind": m.kind_label(),
         "title": m.title, "titleSource": if m.title.is_empty() { "default" } else if m.title_is_auto { "first_input" } else { "custom" },
         "mode": m.mode.as_str(), "status": status, "cwd": m.cwd,
         "createdAt": m.created_at, "updatedAt": m.updated_at,
@@ -118,22 +118,21 @@ pub fn info(m: &SessionMeta, st: Status) -> Value {
     v
 }
 
-/// `info` plus what a live subagent child adds. The session record alone cannot tell a subagent child
-/// from a fork: `fork_session` sets the same `parent_session_id` (engine.rs:943), and `info` reports both
-/// as "fork". A live run is the honest marker until `SessionMeta` carries one.
+/// `info` plus what a live subagent child adds. What the session IS comes from its kind, not from whether a run
+/// record happens to be installed: a child with no run record is still a subagent, it just has no run to point
+/// at. The run record adds which agent it is and which run it belongs to.
 ///
-/// Limit, deliberately stated: a child with no run record (the runs port is not installed) still reports
-/// as "fork". `contextPct` is not here either, because it lives in the run store, not the session;
-/// `subagent-runs/list` is its source.
+/// Limit, deliberately stated: a child with no live run record carries no `agentType`, `runId` or `depth`.
+/// `contextPct` is not here either, because it lives in the run store, not the session; `subagent-runs/list`
+/// is its source.
 pub fn info_live(m: &SessionMeta, st: Status, live: Option<&Arc<Session>>) -> Value {
     let mut v = info(m, st);
-    if m.parent_session_id.is_none() {
+    if m.kind() != SessionKind::Subagent {
         return v;
     }
     let Some(s) = live else { return v };
     let run = s.sub_run.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let Some(run) = run else { return v };
-    v["sessionKind"] = json!("subagent");
     v["agentType"] = json!(run.agent);
     v["runId"] = json!(run.run_id);
     v["depth"] = json!(run.depth);
@@ -384,10 +383,12 @@ impl Engine {
             }
             "session/subagents" => {
                 let parent = sid(&p)?.to_string();
-                let mut v: Vec<SessionMeta> = self.0.cfg.store.list().map_err(crate::engine::io_err)?.into_iter().filter(|m| m.parent_session_id.as_deref() == Some(parent.as_str())).collect();
+                // Children are subagent runs. A fork has this parent as lineage and is not one: it is a root the
+                // user owns, listed in its own right, so it must not appear here as a child to be reported on.
+                let mut v: Vec<SessionMeta> = self.0.cfg.store.list().map_err(crate::engine::io_err)?.into_iter().filter(|m| m.kind() == SessionKind::Subagent && m.parent_session_id.as_deref() == Some(parent.as_str())).collect();
                 for (k, x) in self.0.sessions.lock().unwrap_or_else(|e| e.into_inner()).iter() {
                     let m = x.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                    if m.parent_session_id.as_deref() == Some(parent.as_str()) {
+                    if m.kind() == SessionKind::Subagent && m.parent_session_id.as_deref() == Some(parent.as_str()) {
                         v.retain(|y| y.session_id != *k);
                         v.push(m);
                     }
@@ -522,16 +523,22 @@ mod row_identity_tests {
         assert_eq!(row(&e, &p)["sessionKind"], json!("interactive"));
     }
 
-    /// The known limit, pinned so nobody reads more into the row than it carries: without a run record the
-    /// child is still indistinguishable from a fork.
+    /// The kind is the session's own, not a run record's: a child whose run record is not installed is still a
+    /// subagent, it just has no agent or run to name. This replaces the pin that read a child as a fork until
+    /// `SessionMeta` carried a kind - it now does, and a fork is the only thing that reads "fork".
     #[test]
-    fn a_child_without_a_run_still_reports_as_a_fork() {
+    fn a_child_without_a_run_is_a_subagent_with_no_run_details() {
         let e = engine();
         let p = e.handle("session/create", json!({"cwd": "/tmp"})).unwrap()["sessionId"].as_str().unwrap().to_string();
         let c = child(&e, &p);
         let r = row(&e, &c);
-        assert_eq!(r["sessionKind"], json!("fork"));
+        assert_eq!(r["sessionKind"], json!("subagent"));
         assert!(r.get("runId").is_none());
         assert!(r.get("agentType").is_none());
+        // and a fork of the root still reads "fork", with its parent named
+        let f = e.fork_session(&p, crate::engine::ForkTarget::LatestCheckpoint, None).unwrap();
+        let fid = f["forkedSessionId"].as_str().unwrap().to_string();
+        assert_eq!(row(&e, &fid)["sessionKind"], json!("fork"));
+        assert_eq!(row(&e, &fid)["parentSessionId"], json!(p));
     }
 }

@@ -109,7 +109,7 @@ fn session_obj(m: &SessionMeta, st: Status) -> Value {
     let mut v = json!({
         "createdAt": m.created_at, "mode": m.mode.as_str(), "model": model_obj(m, m.thought_level.is_some()),
         "traceId": trace_id(&m.session_id), "sessionId": m.session_id,
-        "sessionKind": if m.parent_session_id.is_some() { "fork" } else { "interactive" },
+        "sessionKind": m.kind_label(),
         "status": status_str(st), "target": Value::Null, "title": m.title, "updatedAt": m.updated_at,
         "workspace": workspace(m),
     });

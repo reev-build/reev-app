@@ -292,6 +292,42 @@ void main() {
     expect(find.byKey(const ValueKey('taskctx.markUnread')), findsNothing);
   });
 
+
+  for (final scale in [1.6, 2.0]) {
+    testWidgets('the diff column grows instead of overflowing at ${scale}x', (t) async {
+      t.view.physicalSize = const Size(390 * 3, 844 * 3);
+      t.view.devicePixelRatio = 3;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(MaterialApp(
+        theme: ReevTheme.zaiDark(),
+        locale: const Locale('en'),
+        supportedLocales: AppL10n.supportedLocales,
+        localizationsDelegates: AppL10n.delegates,
+        debugShowCheckedModeBanner: false,
+        builder: (c, child) => MediaQuery(
+            data: MediaQuery.of(c)
+                .copyWith(textScaler: TextScaler.linear(scale), disableAnimations: true),
+            child: child!),
+        home: Scaffold(
+          body: SizedBox(
+            width: 390,
+            height: 844,
+            child: _sidebar(const [
+              SidebarTask(
+                  id: 'a', title: 'Migrate the task index', added: 128, removed: 41, time: '1h'),
+            ]),
+          ),
+        ),
+      ));
+      await t.pump(const Duration(milliseconds: 200));
+      // A fixed 92dp column overflowed the card here: 1.1px at 1.6, 23px at 2.0.
+      expect(t.takeException(), isNull);
+      final removed = t.getRect(find.text('-41'));
+      expect(removed.right, lessThanOrEqualTo(378.5)); // card inner right edge
+      expect(removed.right - removed.left, greaterThan(0));
+    });
+  }
+
   testWidgets('flat list: dot appears with the flag and clears without it', (t) async {
     await t.pumpWidget(_wrap(_sidebar(const [
       SidebarTask(id: 'a', title: 'Fix the login redirect bug'),

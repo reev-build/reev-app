@@ -548,9 +548,18 @@ class _TaskCard extends StatelessWidget {
                     // so nothing shifts between rows.
                     if (task.added > 0 || task.removed > 0) ...[
                       const SizedBox(width: 8),
-                      SizedBox(
-                        width: 92,
+                      // 92 is the column's MINIMUM, not its width: at 1.0 and
+                      // 1.3 text scale "· +128 -41" fits in 92 and every row
+                      // shares the same trailing edge. At 1.6 it is 1.1 px
+                      // wider than 92 and at 2.0 23 px wider, so a fixed box
+                      // overflowed the card (RenderFlex overflow, measured
+                      // 2026-12-06). Growing instead of overflowing costs the
+                      // title that width, which it gives up anyway when it
+                      // truncates.
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(minWidth: 92),
                         child: Row(
+                            mainAxisSize: MainAxisSize.min,
                             mainAxisAlignment: MainAxisAlignment.end,
                             children: [
                               Text('· ',

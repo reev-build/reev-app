@@ -17,7 +17,13 @@ void main() {
       'js', 'EnterPlanMode', 'ExitPlanMode', 'CronCreate',
       'escalate', 'submit_result', 'ApplyPatch', 'MultiEdit',
       'mcp__fs__read', 'mcp__computer_use__left_click',
-      'mcp__plugin_zcode_cua_computer_use__type', 'TotallyUnknownTool',
+      'mcp__plugin_zcode_cua_computer_use__type',
+      // Our own tools, plus the shared ones the family map used to miss.
+      'CodeSearch', 'RepoMap', 'SessionSearch', 'ReadSessionContext', 'Recall',
+      'Doctor', 'ManageHarness', 'ManageProviders', 'DbQuery', 'DbSchema',
+      'DbSearch', 'DbProfile', 'DbRules', 'DbLookup', 'DbRelation', 'DbStatus',
+      'GoalRead', 'MemoryWrite', 'AmendWorkflow', 'SaveWorkflow', 'js_reset',
+      'js_add_node_module_dir', 'TotallyUnknownTool',
     ]) {
       final row = ToolCallRow.fromJson({
         'toolCallId': 'c-$name',

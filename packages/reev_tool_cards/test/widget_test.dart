@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart';
 import 'package:reev_design/reev_design.dart';
 import 'test_fonts.dart';
+import 'support/strings.dart';
 
 Map<String, ToolCallRow> load() {
   final m = jsonDecode(File('test/fixtures/rows.json').readAsStringSync())
@@ -37,7 +38,7 @@ void main() {
       (t) async {
     for (final e in rows.entries) {
       await t
-          .pumpWidget(host(ToolCard(id: e.key, spec: reg.build(e.value, ctx))));
+          .pumpWidget(host(ToolCard(l10n: stringsFor('en'), id: e.key, spec: reg.build(e.value, ctx))));
       expect(tester(t), isNull, reason: e.key);
       expect(find.byType(ToolCard), findsOneWidget);
     }
@@ -45,7 +46,7 @@ void main() {
 
   testWidgets('bash card expands to show output; tap toggles', (t) async {
     await t.pumpWidget(
-        host(ToolCard(id: 'a', spec: reg.build(rows['bash_ok']!, ctx))));
+        host(ToolCard(l10n: stringsFor('en'), id: 'a', spec: reg.build(rows['bash_ok']!, ctx))));
     expect(find.text('ls -la'), findsOneWidget);
     expect(find.text('a\nb'), findsNothing);
     await t.tap(find.text('ls -la'));
@@ -60,7 +61,7 @@ void main() {
   testWidgets('todo is open by default and never truncates long text',
       (t) async {
     await t.pumpWidget(
-        host(ToolCard(id: 'a', spec: reg.build(rows['todo']!, ctx)), w: 300));
+        host(ToolCard(l10n: stringsFor('en'), id: 'a', spec: reg.build(rows['todo']!, ctx)), w: 300));
     await t.tap(find.text('Todo'));
     await t.pumpAndSettle();
     final full = find.textContaining('must never be truncated');
@@ -72,7 +73,7 @@ void main() {
 
   testWidgets('failed card shows error text', (t) async {
     await t.pumpWidget(
-        host(ToolCard(id: 'a', spec: reg.build(rows['unknown']!, ctx))));
+        host(ToolCard(l10n: stringsFor('en'), id: 'a', spec: reg.build(rows['unknown']!, ctx))));
     await t.pumpAndSettle();
     // DELIBERATE DEPARTURE (user ruling, 2026-12-06) from the reference
     // (ToolLayout.tsx:241-290), where the card was not force-opened and the
@@ -84,7 +85,7 @@ void main() {
 
   testWidgets('edit card shows diff lines and +/- count', (t) async {
     await t.pumpWidget(
-        host(ToolCard(id: 'a', spec: reg.build(rows['edit']!, ctx))));
+        host(ToolCard(l10n: stringsFor('en'), id: 'a', spec: reg.build(rows['edit']!, ctx))));
     expect(find.text('+2 -1'), findsOneWidget);
     await t.tap(find.text('a.dart'));
     await t.pumpAndSettle();
@@ -94,7 +95,7 @@ void main() {
 
   testWidgets('RTL Arabic: label localized, command stays LTR', (t) async {
     await t.pumpWidget(host(
-        ToolCard(id: 'a', spec: reg.build(rows['bash_ok']!, arCtx)),
+        ToolCard(l10n: stringsFor('en'), id: 'a', spec: reg.build(rows['bash_ok']!, arCtx)),
         dir: TextDirection.rtl));
     expect(find.text('الطرفية'), findsOneWidget);
     final cmd = t.widget<Text>(find.text('ls -la'));
@@ -109,7 +110,7 @@ void main() {
         status: ToolRowStatus.success,
         input: {'command': 'cat big'},
         outputText: big);
-    await t.pumpWidget(host(ToolCard(id: 'b', spec: reg.build(row, ctx))));
+    await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), id: 'b', spec: reg.build(row, ctx))));
     await t.tap(find.text('cat big'));
     await t.pumpAndSettle();
     final tx = t.widget<Text>(find.textContaining('xxxx'));
@@ -143,7 +144,7 @@ void main() {
 
   testWidgets('agent summary action fires with child id', (t) async {
     String? got;
-    await t.pumpWidget(host(ToolCard(
+    await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), 
         id: 'a',
         spec: reg.build(rows['agent_done']!, ctx),
         onSummaryAction: (id) => got = id)));
@@ -191,7 +192,7 @@ void main() {
                   padding: const EdgeInsets.all(16),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     for (final k in keys)
-                      ToolCard(
+                      ToolCard(l10n: stringsFor('en'), 
                           key: ValueKey(k),
                           id: k,
                           spec: reg.build(rows[k]!, ctx))
@@ -286,7 +287,7 @@ void extraTests() {
   });
 
   testWidgets('running kind label shimmers without exceptions', (t) async {
-    await t.pumpWidget(host(ToolCard(
+    await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), 
         id: 'x',
         spec: reg.build(mk('x', 'Bash', {'command': 'sleep 1'}, ToolRowStatus.running), ctx))));
     await t.pump(const Duration(milliseconds: 700));

@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart';
 import 'package:reev_design/reev_design.dart';
 import 'test_fonts.dart';
+import 'support/strings.dart';
 
 Map<String, ToolCallRow> load() {
   final m = jsonDecode(File('test/fixtures/rows.json').readAsStringSync())
@@ -32,7 +33,7 @@ void main() {
   testWidgets('an expanded card stays expanded across a remount', (t) async {
     final store = OpenStateStore();
     final spec = reg.build(rows['bash_ok']!, ctx);
-    await t.pumpWidget(host(ToolCard(id: 'a', spec: spec, store: store)));
+    await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), id: 'a', spec: spec, store: store)));
     expect(find.text('a\nb'), findsNothing);
 
     await t.tap(find.text('ls -la'));
@@ -41,24 +42,24 @@ void main() {
 
     // The row scrolls out of the mounted window and back in.
     await t.pumpWidget(host(const SizedBox.shrink()));
-    await t.pumpWidget(host(ToolCard(id: 'a', spec: spec, store: store)));
+    await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), id: 'a', spec: spec, store: store)));
     expect(find.text('a\nb'), findsOneWidget,
         reason: 'the user opened this card; a remount must not close it');
 
     // A different card in the same list is unaffected.
     await t.pumpWidget(host(
-        ToolCard(id: 'b', spec: reg.build(rows['bash_ok']!, ctx), store: store)));
+        ToolCard(l10n: stringsFor('en'), id: 'b', spec: reg.build(rows['bash_ok']!, ctx), store: store)));
     expect(find.text('a\nb'), findsNothing);
   });
 
   testWidgets('without a store the card follows the auto rules', (t) async {
     final spec = reg.build(rows['bash_ok']!, ctx);
-    await t.pumpWidget(host(ToolCard(id: 'a', spec: spec)));
+    await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), id: 'a', spec: spec)));
     await t.tap(find.text('ls -la'));
     await t.pumpAndSettle();
     expect(find.text('a\nb'), findsOneWidget);
     await t.pumpWidget(host(const SizedBox.shrink()));
-    await t.pumpWidget(host(ToolCard(id: 'a', spec: spec)));
+    await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), id: 'a', spec: spec)));
     expect(find.text('a\nb'), findsNothing,
         reason: 'no store: state is only the widget, so it resets');
   });

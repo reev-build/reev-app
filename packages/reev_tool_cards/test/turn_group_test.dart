@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart';
+import 'support/strings.dart';
 
 void main() {
   test('formatWorkDuration matches workDuration.ts', () {
@@ -16,6 +17,7 @@ void main() {
         theme: ReevTheme.zaiLight(),
         home: const Scaffold(
             body: TurnGroupHeader(
+                l10n: const ToolStrings('en'),
                 state: TurnState.worked,
                 duration: Duration(seconds: 1),
                 child: Text('inner')))));

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart';
 import 'test_fonts.dart';
+import 'support/strings.dart';
 
 ToolCallRow r(String id, String tool, String status, Map<String, Object?> input,
         {Map<String, Object?>? extra}) =>
@@ -34,7 +35,7 @@ void main() {
   // label already says "Running" (execute.tsx:351-360), so the word appeared
   // beside itself.
   testWidgets('a running Bash card says Running once, not twice', (t) async {
-    await t.pumpWidget(host(ToolCard(
+    await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), 
       id: 'run',
       spec: reg.build(
           r('run', 'Bash', 'running', {'command': 'flutter test'}), ctx),
@@ -44,7 +45,7 @@ void main() {
   });
 
   testWidgets('a completed card carries no status word', (t) async {
-    await t.pumpWidget(host(ToolCard(
+    await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), 
       id: 'done',
       spec: reg.build(
           r('done', 'Bash', 'success', {
@@ -62,7 +63,7 @@ void main() {
   // Reference ToolLayout.tsx:241-290 - the word is the status word; the error
   // lives in the tooltip behind it, not in the word.
   testWidgets('a failed card shows the status word, not the error', (t) async {
-    await t.pumpWidget(host(ToolCard(
+    await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), 
       id: 'fail',
       spec: reg.build(
           r('fail', 'Read', 'error', {
@@ -89,7 +90,7 @@ void main() {
     addTearDown(() => t.binding.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, null));
 
-    await t.pumpWidget(host(ToolCard(
+    await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), 
       id: 'fail',
       spec: reg.build(
           r('fail', 'Read', 'error', {
@@ -127,7 +128,7 @@ void main() {
   // their word in every state (send-message, respond-to-coordinator, task-stop,
   // task-output, resume-workflow-run).
   testWidgets('a renderer that asks for a status word keeps it', (t) async {
-    await t.pumpWidget(host(ToolCard(
+    await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), 
       id: 'msg',
       spec: ToolCardSpec(
         kindLabel: 'Message',
@@ -215,7 +216,7 @@ void main() {
   }
   testWidgets('completed explicit outcome is inline, with no repeated kind',
       (t) async {
-    await t.pumpWidget(host(const ToolCard(
+    await t.pumpWidget(host(const ToolCard(l10n: const ToolStrings('en'), 
         id: 'x',
         spec: ToolCardSpec(
             kindLabel: 'Task output',
@@ -226,7 +227,7 @@ void main() {
     expect(find.text('Task output'), findsOneWidget);
   });
   testWidgets('empty explicit label creates no word', (t) async {
-    await t.pumpWidget(host(const ToolCard(
+    await t.pumpWidget(host(const ToolCard(l10n: const ToolStrings('en'), 
         id: 'x',
         spec: ToolCardSpec(
             kindLabel: 'Task output',

@@ -19,6 +19,15 @@ import 'workflow_timeline/settings_change_row.dart';
 import 'pane_markdown.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart' as tc;
 
+/// One place the pane decides which language the cards speak.
+///
+/// Three sites used to answer this question three ways: two passed the
+/// ToolContext's own strings and one rebuilt them from the locale by hand.
+/// Two ways to do one thing is how the next site gets forgotten, so the
+/// hand-built one now goes through here too.
+tc.ToolStrings _toolStrings(BuildContext context) =>
+    tc.ToolStrings(Localizations.localeOf(context).languageCode);
+
 /// Immutable context handed to every row (rowContext in the React code).
 /// Nullable callbacks drive whether buttons render.
 class RowRenderContext extends InheritedWidget {
@@ -737,7 +746,7 @@ class _WorkedForState extends State<_WorkedFor> {
               _remember();
             }),
             showToolCount: false,
-            l10n: tc.ToolStrings(Localizations.localeOf(context).languageCode),
+            l10n: _toolStrings(context),
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch, children: body),
           ),
@@ -793,8 +802,7 @@ Widget _toolItems(BuildContext context, RowRenderContext rc,
     return toolRowsFor(context, items, segmentRunning: running);
   }
   final registry = tc.ToolRendererRegistry();
-  final tctx = tc.ToolContext(
-      l10n: tc.ToolStrings(Localizations.localeOf(context).languageCode));
+  final tctx = tc.ToolContext(l10n: _toolStrings(context));
   final byId = <String, ToolCallRow>{for (final r in items) r.id: r};
 
   // Keyed by row id: a card's state (its expanded body) belongs to that call,
@@ -860,9 +868,8 @@ Widget _toolItems(BuildContext context, RowRenderContext rc,
 /// (ToolCallBlocks/renderers/cua-group.tsx) inside the turn wrapper.
 Widget toolRowsFor(BuildContext context, List<ToolCallRow> rows,
     {bool segmentRunning = false, tc.TurnInfo? turn}) {
-  final locale = Localizations.localeOf(context).languageCode;
   final registry = tc.ToolRendererRegistry();
-  final ctx = tc.ToolContext(l10n: tc.ToolStrings(locale));
+  final ctx = tc.ToolContext(l10n: _toolStrings(context));
   if (!rows.any(isCuaToolRow)) {
     return tc.ToolRowList(
       rows: [for (final r in rows) adaptToolRow(r)],

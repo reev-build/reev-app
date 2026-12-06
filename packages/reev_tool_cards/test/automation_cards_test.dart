@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart';
 import 'test_fonts.dart';
+import 'support/strings.dart';
 
 Widget app(Widget w, {bool ar = false}) => MaterialApp(
     debugShowCheckedModeBanner: false,
@@ -36,13 +37,13 @@ void main() {
 
   testWidgets('open pill passes id; disabled without handler', (t) async {
     String? got;
-    await t.pumpWidget(app(AutomationCard(
+    await t.pumpWidget(app(AutomationCard(l10n: stringsFor('en'), 
         summary: const AutomationSummary(id: 'a1', title: 'Nightly', cronExpr: '0 9 * * *'),
         onOpen: (i) => got = i)));
     await t.tap(find.text('Go to scheduled tasks'));
     expect(got, 'a1');
     expect(find.text('Daily at 9:00 AM'), findsOneWidget);
-    await t.pumpWidget(app(const AutomationCard(summary: AutomationSummary(title: 'x', cronExpr: '0 9 * * *'))));
+    await t.pumpWidget(app(const AutomationCard(l10n: const ToolStrings('en'), summary: AutomationSummary(title: 'x', cronExpr: '0 9 * * *'))));
     await t.tap(find.text('Go to scheduled tasks'), warnIfMissed: false);
     expect(got, 'a1');
   });

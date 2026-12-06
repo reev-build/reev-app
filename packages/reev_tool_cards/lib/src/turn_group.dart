@@ -57,7 +57,7 @@ class TurnGroupHeader extends StatefulWidget {
     this.onOpenChanged,
     this.toolCount = 0,
     this.showToolCount = true,
-    this.l10n = const ToolStrings('en'),
+    required this.l10n,
   });
   @override
   State<TurnGroupHeader> createState() => _TurnGroupHeaderState();

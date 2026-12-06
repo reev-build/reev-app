@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart';
 import 'package:reev_design/reev_design.dart';
 import 'test_fonts.dart';
+import 'support/strings.dart';
 
 ToolCallRow row(String name, Map<String, Object?> input, String status, {String? out, String? err}) =>
     ToolCallRow.fromJson({
@@ -50,7 +51,7 @@ void main() {
                 body: SingleChildScrollView(
                     child: Column(children: [
               for (final r in rows)
-                ToolCard(id: '${rows.indexOf(r)}', spec: reg.build(r, ctx)),
+                ToolCard(l10n: stringsFor('en'), id: '${rows.indexOf(r)}', spec: reg.build(r, ctx)),
             ]))),
           ),
         ));

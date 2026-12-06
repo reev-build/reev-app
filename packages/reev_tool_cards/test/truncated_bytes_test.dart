@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart';
 import 'test_fonts.dart';
+import 'support/strings.dart';
 
 ToolCallRow bash({Map<String, Object?>? meta}) => ToolCallRow.fromJson({
       'toolCallId': 'c1',
@@ -83,7 +84,7 @@ void main() {
       truncatedBytes: 900000,
       autoOpen: true,
     );
-    await t.pumpWidget(host(ToolCard(id: 'c1', spec: spec)));
+    await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), id: 'c1', spec: spec)));
     await t.pump();
     expect(find.textContaining('879 KB'), findsOneWidget);
   });

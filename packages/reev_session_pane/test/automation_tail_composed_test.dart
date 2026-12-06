@@ -10,13 +10,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart' as tc;
+import 'package:reev_test_support/testing.dart';
+import 'support/strings.dart';
 
 const _input =
     '{"task":"Post the standup summary to #eng","cron":"0 9 * * 1-5"}';
 const _output = '{"automationId":"a1","title":"Weekday standup",'
     '"cronExpr":"0 9 * * 1-5","recurring":true}';
 
-Future<void> _pump(WidgetTester t) async {
+/// Pumps the composed path in a named language. No default: a harness
+/// that quietly supplies English would let every test below pass without
+/// ever rendering Arabic.
+Future<void> _pump(WidgetTester t, {required String language}) async {
   t.view.physicalSize = const Size(360, 800);
   t.view.devicePixelRatio = 1.0;
   addTearDown(t.view.reset);
@@ -33,6 +38,11 @@ Future<void> _pump(WidgetTester t) async {
   final registry = tc.ToolRendererRegistry();
   await t.pumpWidget(MaterialApp(
     theme: ReevTheme.zaiDark(),
+    locale: Locale(language),
+    // Without ar in supportedLocales the app falls back to en and the frame
+    // is not Arabic at all - the failure the guard is meant to catch, one
+    // level down in the harness.
+    supportedLocales: const [Locale('en'), Locale('ar')],
     localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
     home: SessionPane(
       controller: c,
@@ -44,7 +54,7 @@ Future<void> _pump(WidgetTester t) async {
         if (row is! ToolCallRow) return null;
         final tctx = tc.ToolContext(
             l10n: tc.ToolStrings(Localizations.localeOf(ctx).languageCode));
-        return tc.ToolCard(
+        return tc.ToolCard(l10n: stringsFor(language), 
           key: ValueKey('tool.${row.id}'),
           id: row.id,
           spec: registry.build(adaptToolRow(row), tctx),
@@ -58,13 +68,27 @@ Future<void> _pump(WidgetTester t) async {
 void main() {
   testWidgets('CronCreate draws its automation tail on the composed path',
       (t) async {
-    await _pump(t);
+    await _pump(t, language: 'en');
     expect(find.byType(tc.AutomationCard), findsOneWidget);
     expect(find.text('Weekday standup'), findsOneWidget);
   });
 
+  testWidgets('the composed automation tail speaks Arabic on the same path',
+      (t) async {
+    await _pump(t, language: 'ar');
+    // Populated first: an absence or a direction assertion on an empty frame
+    // proves nothing, so the card has to be there before anything is read.
+    expect(find.byType(tc.AutomationCard), findsOneWidget);
+    // The guard asserts the Arabic render: rtl, and a string only the Arabic
+    // catalog can hold. Both labels below come from the card's own ToolStrings,
+    // which is what the card used to drop on the way in.
+    expectArabicRender(t, subject: find.byType(SessionPane),
+        text: 'كل يوم عمل الساعة 9:00 ص');
+    expect(find.text('الانتقال إلى المهام المجدولة'), findsOneWidget);
+  });
+
   testWidgets('the composed automation row renders (frame)', (t) async {
-    await _pump(t);
+    await _pump(t, language: 'en');
     await expectLater(find.byType(SessionPane),
         matchesGoldenFile(
             'goldens/automation_tail_composed_dark_360x800.png'));

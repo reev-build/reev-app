@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart';
 import 'test_fonts.dart';
+import 'support/strings.dart';
 
 Widget host(Widget child) => MaterialApp(
       theme: ReevTheme.zaiLight(),
@@ -34,7 +35,7 @@ void main() {
   const ctx = ToolContext(workspacePath: '/ws');
   Future<void> show(WidgetTester t, ToolCallRow r,
       {OpenStateStore? store, Key? key}) async {
-    await t.pumpWidget(host(ToolCard(
+    await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), 
         key: key, id: 'a', spec: reg.build(r, ctx), store: store)));
     await t.pump();
     await t.pump(const Duration(milliseconds: 400));

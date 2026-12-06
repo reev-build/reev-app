@@ -78,6 +78,13 @@ class ToolCard extends StatefulWidget {
 
   /// Row min height. 28 = tight list; the whole row is the tap target.
   final double rowHeight;
+
+  /// The strings this card's own labels come from. Required, not defaulted:
+  /// a card that cannot know the language must not guess one, or it renders
+  /// English inside an Arabic app and no test that asserts the strings it was
+  /// handed can see it. That is exactly how the automation tail shipped
+  /// English in Arabic.
+  final ToolStrings l10n;
   const ToolCard({
     super.key,
     required this.spec,
@@ -89,6 +96,7 @@ class ToolCard extends StatefulWidget {
     this.nameOnly = false,
     this.subLabel,
     this.rowHeight = 44,
+    required this.l10n,
   });
   @override
   State<ToolCard> createState() => _ToolCardState();
@@ -472,6 +480,7 @@ class _ToolCardState extends State<ToolCard> {
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: AutomationCard(
+                    l10n: widget.l10n,
                     summary: AutomationSummary(
                       title: s.automationTitle,
                       cronExpr: s.automationCron,
@@ -1576,6 +1585,7 @@ class ToolGroupCard extends StatelessWidget {
       key: ValueKey(group.key),
       id: group.key,
       spec: spec,
+      l10n: ctx.l10n,
       store: store,
       childrenBody: _TreeIndent(
         child: childBuilder?.call(context, group.rows) ??
@@ -1587,6 +1597,7 @@ class ToolGroupCard extends StatelessWidget {
                     key: ValueKey(r.toolCallId),
                     id: r.toolCallId,
                     spec: registry.build(r, ctx),
+                    l10n: ctx.l10n,
                     store: store,
                     showIcon: group.kind == GroupKind.cua,
                     onSummaryAction: onSummaryAction,
@@ -1642,6 +1653,7 @@ class ToolRowList extends StatelessWidget {
                 key: ValueKey(row.toolCallId),
                 id: row.toolCallId,
                 spec: registry.build(row, ctx),
+                l10n: ctx.l10n,
                 nameOnly: nameOnly,
                 subLabel: row.subLabel,
                 rowHeight: nameOnly ? 28 : 44,

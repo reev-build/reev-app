@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart';
 import 'test_fonts.dart';
+import 'support/strings.dart';
 
 void main() {
   setUpAll(loadTestFonts);
@@ -20,7 +21,7 @@ void main() {
           padding: const EdgeInsets.all(16),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            ToolCard(
+            ToolCard(l10n: stringsFor('en'), 
               id: 'run',
               spec: reg.build(
                   ToolCallRow.fromJson({
@@ -31,7 +32,7 @@ void main() {
                   }),
                   ctx),
             ),
-            ToolCard(
+            ToolCard(l10n: stringsFor('en'), 
               id: 'fail',
               spec: reg.build(
                   ToolCallRow.fromJson({
@@ -46,7 +47,7 @@ void main() {
                   }),
                   ctx),
             ),
-            ToolCard(
+            ToolCard(l10n: stringsFor('en'), 
               id: 'msg',
               spec: ToolCardSpec(
                 kindLabel: 'Task output',

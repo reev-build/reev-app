@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart';
 import 'package:reev_design/reev_design.dart';
 import 'test_fonts.dart';
+import 'support/strings.dart';
 
 const _p = 'mcp__plugin_zcode-cua_computer-use__';
 ToolCallRow r(String n, Map<String, Object?> input, String status,
@@ -48,7 +49,7 @@ void main() {
                 body: SingleChildScrollView(
                     child: Column(children: [
               for (var k = 0; k < rs.length; k++)
-                ToolCard(id: '$k', spec: reg.build(rs[k], ctx), nameOnly: false),
+                ToolCard(l10n: stringsFor('en'), id: '$k', spec: reg.build(rs[k], ctx), nameOnly: false),
               ToolRowList(rows: rs.sublist(0, 3), registry: reg, ctx: ctx, nameOnly: false),
             ]))),
           ),

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart';
 import 'test_fonts.dart';
+import 'support/strings.dart';
 
 ToolCallRow r(String id, String tool, String status, Map<String, Object?> input,
         {Map<String, Object?>? extra}) =>
@@ -27,22 +28,22 @@ void main() {
   final reg = ToolRendererRegistry();
 
   List<ToolCard> cards(ToolContext ctx) => [
-        ToolCard(
+        ToolCard(l10n: stringsFor('en'), 
             id: 'run',
             spec: reg.build(r('run', 'Bash', 'running', {'command': 'flutter test'}), ctx)),
-        ToolCard(
+        ToolCard(l10n: stringsFor('en'), 
             id: 'done',
             spec: reg.build(
                 r('done', 'Bash', 'success', {'command': 'flutter test'},
                     extra: {'output': {'text': 'ok'}}),
                 ctx)),
-        ToolCard(
+        ToolCard(l10n: stringsFor('en'), 
             id: 'fail',
             spec: reg.build(
                 r('fail', 'Read', 'error', {'file_path': '/ws/lib/main.dart'},
                     extra: {'error': {'code': 'E', 'message': 'not found'}}),
                 ctx)),
-        ToolCard(
+        ToolCard(l10n: stringsFor('en'), 
             id: 'stop',
             spec: reg.build(r('stop', 'Grep', 'cancelled', {'pattern': 'foo'}), ctx)),
       ];

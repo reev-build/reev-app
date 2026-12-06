@@ -18,7 +18,7 @@ class PlanCard extends StatefulWidget {
     required this.markdown,
     this.planFilePath,
     this.onOpenDetail,
-    this.l10n = const ToolStrings('en'),
+    required this.l10n,
   });
 
   @override

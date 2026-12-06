@@ -28,7 +28,7 @@ class PermissionPrompt extends StatefulWidget {
     this.dir,
     this.added = 0,
     this.removed = 0,
-    this.l10n = const ToolStrings('en'),
+    required this.l10n,
   });
 
   /// The 4 standard choices from the original (Allow / Always / Full access / Deny).

@@ -21,6 +21,10 @@ dev_dependencies:
   flutter_localizations:
     sdk: flutter
   flutter_lints: any
+  # Test-only bindings (Arabic render guard). A dev dependency keeps
+  # flutter_test out of the release build.
+  reev_test_support:
+    path: ../reev_test_support
 
 flutter:
   uses-material-design: true

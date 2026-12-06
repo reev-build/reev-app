@@ -4,6 +4,7 @@ import 'package:reev_design/reev_design.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart';
 
 import 'test_fonts.dart';
+import 'support/strings.dart';
 
 Widget host(Widget child, {required ThemeData theme}) => MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -132,7 +133,7 @@ void main() {
           Builder(
             builder: (ctx) {
               captured = ToolCardTheme.of(ctx);
-              return ToolCard(id: 'a', spec: spec);
+              return ToolCard(l10n: stringsFor('en'), id: 'a', spec: spec);
             },
           ),
           theme: ReevTheme.zaiDark(),
@@ -153,7 +154,7 @@ void main() {
       );
       await t.pumpWidget(
         host(
-          ToolCard(id: 'a', spec: spec),
+          ToolCard(l10n: stringsFor('en'), id: 'a', spec: spec),
           theme: ReevTheme.zaiLight(),
         ),
       );
@@ -178,8 +179,8 @@ void main() {
         host(
           Column(
             children: [
-              ToolCard(id: 'e', spec: explore),
-              ToolCard(id: 'g', spec: general),
+              ToolCard(l10n: stringsFor('en'), id: 'e', spec: explore),
+              ToolCard(l10n: stringsFor('en'), id: 'g', spec: general),
             ],
           ),
           theme: ReevTheme.zaiDark(),
@@ -205,7 +206,7 @@ void main() {
       );
       await t.pumpWidget(
         host(
-          ToolCard(id: 'a', spec: spec),
+          ToolCard(l10n: stringsFor('en'), id: 'a', spec: spec),
           theme: ReevTheme.zaiDark(),
         ),
       );
@@ -228,7 +229,7 @@ void main() {
       );
       await t.pumpWidget(
         host(
-          ToolCard(id: 'w', spec: spec),
+          ToolCard(l10n: stringsFor('en'), id: 'w', spec: spec),
           theme: ReevTheme.zaiDark(),
         ),
       );
@@ -255,7 +256,7 @@ void main() {
           Builder(
             builder: (ctx) {
               captured = ToolCardTheme.of(ctx);
-              return ToolCard(id: 'w', spec: spec);
+              return ToolCard(l10n: stringsFor('en'), id: 'w', spec: spec);
             },
           ),
           theme: ReevTheme.zaiDark(),

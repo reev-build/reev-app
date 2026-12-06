@@ -8,6 +8,7 @@ import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart';
 import 'test_fonts.dart';
+import 'support/strings.dart';
 
 ToolCallRow r(String id, String tool, String status, Map<String, Object?> input) =>
     ToolCallRow.fromJson(
@@ -74,7 +75,7 @@ void main() {
           child: Scaffold(
               body: SizedBox(
                   width: 360,
-                  child: ToolCard(
+                  child: ToolCard(l10n: stringsFor('en'), 
                       id: row.toolCallId,
                       spec: reg.build(row, ToolContext(
                           workspacePath: '/ws', l10n: ToolStrings(locale))))))));

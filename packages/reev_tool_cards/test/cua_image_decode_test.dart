@@ -8,6 +8,7 @@ import 'package:reev_design/reev_design.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart';
 
 import 'test_fonts.dart';
+import 'support/strings.dart';
 
 /// A real PNG of [w]x[h] (filter 0, truecolor), so the decode below is a
 /// genuine full-resolution bitmap and not a stub.
@@ -96,7 +97,7 @@ void main() {
             textDirection: TextDirection.ltr,
             child: Scaffold(
                 body: SingleChildScrollView(
-                    child: ToolCard(id: 'shot-1', spec: reg.build(row, ctx)))),
+                    child: ToolCard(l10n: stringsFor('en'), id: 'shot-1', spec: reg.build(row, ctx)))),
           ),
         );
 
@@ -147,7 +148,7 @@ void main() {
             textDirection: TextDirection.ltr,
             child: Scaffold(
                 body: SingleChildScrollView(
-                    child: ToolCard(
+                    child: ToolCard(l10n: stringsFor('en'), 
                         id: 'shot-1',
                         spec: reg.build(_screenshotRow(b64, 160, 120), ctx)))),
           ),
@@ -189,7 +190,7 @@ void main() {
         textDirection: TextDirection.ltr,
         child: Scaffold(
             body: SingleChildScrollView(
-                child: ToolCard(id: 'shot-1', spec: reg.build(row, ctx)))),
+                child: ToolCard(l10n: stringsFor('en'), id: 'shot-1', spec: reg.build(row, ctx)))),
       ),
     ));
     await t.pumpAndSettle();

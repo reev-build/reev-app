@@ -128,7 +128,7 @@ class AutomationCard extends StatelessWidget {
     super.key,
     required this.summary,
     this.onOpen,
-    this.l10n = const ToolStrings('en'),
+    required this.l10n,
   });
 
   @override

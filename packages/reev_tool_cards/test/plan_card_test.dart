@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart';
 import 'test_fonts.dart';
+import 'support/strings.dart';
 
 const md = '# Plan\n\nIntro text here.\n\n## Steps\n- Port the cards\n- Add tests\n- Ship tgz\n';
 
@@ -26,7 +27,7 @@ void main() {
       if (c.method == 'Clipboard.setData') clip = (c.arguments as Map)['text'] as String?;
       return null;
     });
-    await t.pumpWidget(app(PlanCard(
+    await t.pumpWidget(app(PlanCard(l10n: stringsFor('en'), 
         markdown: md, planFilePath: '/ws/.plans/refactor.md', onOpenDetail: () => opened++)));
     expect(find.text('refactor.md'), findsOneWidget);
     await t.tap(find.text('View full plan'));

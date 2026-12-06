@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart';
 import 'test_fonts.dart';
+import 'support/strings.dart';
 
 Widget host(Widget child) => MaterialApp(
       theme: ReevTheme.zaiLight(),
@@ -115,7 +116,7 @@ void main() {
   group('following', () {
     String lines(int n) => [for (var i = 1; i <= n; i++) 'line $i'].join('\n');
 
-    Widget card(int n) => host(ToolCard(
+    Widget card(int n) => host(ToolCard(l10n: stringsFor('en'), 
         id: 'a',
         spec: reg.build(
             row('running',
@@ -170,7 +171,7 @@ void main() {
 
   group('the window element', () {
     testWidgets('a running row carries the preview id', (t) async {
-      await t.pumpWidget(host(ToolCard(
+      await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), 
           id: 'a',
           spec: reg.build(
               row('running',
@@ -186,7 +187,7 @@ void main() {
 
     testWidgets('a settled row carries the result id', (t) async {
       await t.pumpWidget(host(
-          ToolCard(id: 'a', spec: reg.build(row('success'), ctx))));
+          ToolCard(l10n: stringsFor('en'), id: 'a', spec: reg.build(row('success'), ctx))));
       await t.tap(find.text('npm test').first);
       await t.pumpAndSettle();
       expect(find.byKey(const Key('bash-result-output')), findsOneWidget);

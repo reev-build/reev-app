@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart';
 import 'test_fonts.dart';
+import 'support/strings.dart';
 
 Widget host(Widget child) => MaterialApp(
       theme: ReevTheme.zaiLight(),
@@ -30,7 +31,7 @@ void main() {
   const ctx = ToolContext(workspacePath: '/ws');
 
   testWidgets('a running command with no output says nothing', (t) async {
-    await t.pumpWidget(host(ToolCard(id: 'a', spec: reg.build(bash('running'), ctx))));
+    await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), id: 'a', spec: reg.build(bash('running'), ctx))));
     await t.tap(find.text('sleep 5').first);
     // A running card animates, so settle would never return; two frames is
     // enough for the panel to build.
@@ -41,7 +42,7 @@ void main() {
   });
 
   testWidgets('a finished command with no output says No output.', (t) async {
-    await t.pumpWidget(host(ToolCard(id: 'a', spec: reg.build(bash('success'), ctx))));
+    await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), id: 'a', spec: reg.build(bash('success'), ctx))));
     await t.tap(find.text('sleep 5').first);
     await t.pumpAndSettle();
     expect(find.text('No output.'), findsOneWidget);
@@ -56,7 +57,7 @@ void main() {
       'input': {'command': 'ls'},
       'output': {'text': 'a\nb'},
     });
-    await t.pumpWidget(host(ToolCard(id: 'a', spec: reg.build(row, ctx))));
+    await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), id: 'a', spec: reg.build(row, ctx))));
     await t.tap(find.text('ls').first);
     await t.pumpAndSettle();
     expect(find.text('a\nb'), findsOneWidget);

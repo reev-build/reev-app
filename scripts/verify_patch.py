@@ -128,7 +128,12 @@ def declared_files(path, lines):
             # declared files, and reading them as such is the trap that cost a lane
             # three attempts because git strips the trailing blank line that used to
             # end the block.
-            if re.match(r"^\s*\d+ files? changed", line.strip()) or re.match(r"^\s*\S+ \| \d+", line):
+            stripped = line.strip()
+            if (re.match(r"^\s*\d+ files? changed", stripped)
+                    or re.match(r"^\s*\S+ \| \d+", stripped)
+                    or stripped == "---"          # format-patch's separator
+                    or stripped.startswith("-- ")  # a signature separator
+                    or stripped.startswith("diff --git")):
                 collecting = False
                 continue
             if re.match(r"^[A-Za-z][A-Za-z0-9-]*:", line.strip()):

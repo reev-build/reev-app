@@ -817,7 +817,7 @@ done
         let d = tempfile::tempdir().unwrap();
         let t = StdioTransport::spawn("sh", &["-c".into(), FAKE.into()], &[], None).unwrap();
         let c = Arc::new(McpClient::connect("srv", Arc::new(t)).unwrap());
-        let m = McpManager { clients: vec![c.clone()], skipped: vec![] };
+        let m = McpManager { clients: vec![c.clone()].into(), skipped: vec![].into(), records: vec![].into(), cwd: None, resolver: None, sampling: None };
         let pins = reev_extensions::pinning::Pins::new(d.path());
         let (ok, withheld) = m.tools_pinned(&pins);
         assert!(ok.is_empty() && withheld.len() == 2 && withheld[0].2 == "new");
@@ -983,7 +983,7 @@ done
         assert!(c.forward_ui_message(&json!({"id":2,"method":"tools/call","params":{"name":"plot"}}), Duration::from_secs(1)).is_ok());
         assert!(c.forward_ui_message(&json!({"id":3,"method":"sampling/createMessage"}), Duration::from_secs(1)).is_err());
         assert!(c.forward_ui_message(&json!({"id":4}), Duration::from_secs(1)).is_err());
-        let m = McpManager { clients: vec![Arc::new(c)], skipped: vec![] };
+        let m = McpManager { clients: vec![Arc::new(c)].into(), skipped: vec![].into(), records: vec![].into(), cwd: None, resolver: None, sampling: None };
         assert!(m.ui_message("nope", &json!({"method":"ping"})).is_err());
         assert!(m.ui_message("chart", &json!({"id":1,"method":"ping"})).is_ok());
     }
@@ -993,7 +993,7 @@ done
         let (tx, rx) = std::sync::mpsc::channel::<(String, Value)>();
         let tx = Mutex::new(tx);
         let c = client(json!({}), None);
-        let m = McpManager { clients: vec![Arc::new(c)], skipped: vec![] };
+        let m = McpManager { clients: vec![Arc::new(c)].into(), skipped: vec![].into(), records: vec![].into(), cwd: None, resolver: None, sampling: None };
         // transports without notification support ignore the handler; the routing closure is exercised directly
         m.wire_ui_notifications(Arc::new(move |k, v| { let _ = tx.lock().unwrap().send((k.to_string(), v)); }));
         assert!(rx.try_recv().is_err());

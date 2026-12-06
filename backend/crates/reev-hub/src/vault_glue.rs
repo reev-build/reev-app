@@ -56,6 +56,9 @@ pub fn build_mcp_manager(home: &std::path::Path, cwd: Option<&std::path::Path>, 
     // The resolver is kept, not just used once: `mcp/session/connect` opens a server after start, and
     // `${vault:NAME}` in that server's config can only be resolved by the vault the manager holds.
     reev_agent_tools::mcp_client::McpManager::from_records_shared(&records, cwd, std::sync::Arc::new(vault.clone()), None)
+        // The config root as well, so a server added in settings while the session runs can be connected
+        // without a restart: `connect_named` re-reads the effective servers from here before resolving a name.
+        .with_home(home)
 }
 
 #[cfg(test)]

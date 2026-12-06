@@ -562,6 +562,10 @@ pub struct McpManager {
     resolver: Option<Arc<dyn crate::mcp_remote::SecretResolver>>,
     /// The sampling gate's decision, carried to servers connected after start.
     sampling: Option<Arc<crate::mcp_sampling::SamplingGate>>,
+    /// The config root the manager was built from, when it was given one. `refresh_records` re-reads the
+    /// effective servers from here, so a server added while the session is running can be connected
+    /// without a restart.
+    home: Option<PathBuf>,
 }
 
 impl McpManager {
@@ -603,7 +607,28 @@ impl McpManager {
     }
 
     fn empty(cwd: Option<&std::path::Path>, resolver: Option<Arc<dyn crate::mcp_remote::SecretResolver>>, sampling: Option<Arc<crate::mcp_sampling::SamplingGate>>) -> Self {
-        Self { clients: RwLock::new(vec![]), skipped: RwLock::new(vec![]), records: RwLock::new(vec![]), cwd: cwd.map(|p| p.to_path_buf()), resolver, sampling }
+        Self { clients: RwLock::new(vec![]), skipped: RwLock::new(vec![]), records: RwLock::new(vec![]), cwd: cwd.map(|p| p.to_path_buf()), resolver, sampling, home: None }
+    }
+
+    /// Give the manager the config root it was built from, so `refresh_records` can re-read it. Called by
+    /// the host that builds it from the user's config; a manager built from a bare record list keeps it.
+    pub fn with_home(mut self, home: &std::path::Path) -> Self {
+        self.home = Some(home.to_path_buf());
+        self
+    }
+
+    /// Re-read the effective servers from the config the manager was built from, and return how many there
+    /// are now. Same function the build used (`effective_servers`, with the manager's own cwd), so the
+    /// refreshed set cannot disagree with the one the manager started with; a manager built without a home
+    /// keeps the records it was handed.
+    pub fn refresh_records(&self) -> usize {
+        let Some(home) = self.home.clone() else {
+            return crate::read_recover(&self.records).len();
+        };
+        let recs = reev_extensions::mcp::effective_servers(&home, self.cwd.as_deref());
+        let n = recs.len();
+        *crate::write_recover(&self.records) = recs;
+        n
     }
 
     /// Connect one record and keep the client. `Ok(tool count)`; `Err(reason)` for a disabled server or a
@@ -668,6 +693,8 @@ impl McpManager {
     /// (which gates what starts with the session) is not consulted: the reference's `connectServer` connects
     /// the config it is handed and leaves the flag to `connectConfiguredServers`.
     pub fn connect_named(&self, server: &str) -> Result<usize, String> {
+        // A server added to the config since the build is connectable now, not after a restart.
+        self.refresh_records();
         let r = self.record(server).ok_or_else(|| format!("MCP server is not configured: {server}"))?;
         self.connect(&reev_extensions::mcp::Record { enabled: true, ..r })
     }
@@ -1119,6 +1146,25 @@ done
         let err = mgr.connect_named("one").unwrap_err();
         assert!(!err.contains("not configured"), "the record was not resolved: {err}");
         assert!(!mgr.is_connected("one"), "a refused port must not read as connected");
+    }
+
+    #[test]
+    fn a_server_added_to_the_config_after_the_build_can_be_connected() {
+        // Built from an empty set, then the config gains a server: the refresh hook is what makes it
+        // connectable in the same session instead of "not configured" until a restart.
+        let t = tempfile::tempdir().unwrap();
+        let cfg_dir = t.path().join(".zcode").join("cli");
+        std::fs::create_dir_all(&cfg_dir).unwrap();
+        let mgr = McpManager::from_records(&[], None).with_home(t.path());
+        assert_eq!(mgr.connect_named("late").unwrap_err(), "MCP server is not configured: late");
+        std::fs::write(
+            cfg_dir.join("config.json"),
+            json!({"mcp": {"servers": {"late": {"type": "http", "url": "http://127.0.0.1:1/mcp"}}}}).to_string(),
+        )
+        .unwrap();
+        let err = mgr.connect_named("late").unwrap_err();
+        assert!(!err.contains("not configured"), "the config was not re-read: {err}");
+        assert_eq!(mgr.configured().len(), 1, "{:?}", mgr.configured());
     }
 
 }

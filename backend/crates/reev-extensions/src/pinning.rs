@@ -92,6 +92,17 @@ pub trait LivePins: Send + Sync {
     /// then release the newly approved tools into the live tool registry.
     /// Returns {"approved": n, "registered": [tool names that went live]}.
     fn approve_live(&self, server: &str, names: Option<&[String]>) -> Result<Value, String>;
+    /// Connect a configured server into the live manager and put only its approved tools on the model's
+    /// surface (`/mcp connect`). Returns the server's status object, the same one `mcp/list` reports.
+    /// A host that holds no live manager answers with an error instead of pretending it connected.
+    fn connect_live(&self, _server: &str) -> Result<Value, String> {
+        Err("this host has no live MCP manager".to_string())
+    }
+    /// Close a connected server and take its tools off the model's surface. `None` = the server was not
+    /// connected, which the caller reports as "not connected" rather than as an error.
+    fn disconnect_live(&self, _server: &str) -> Result<Option<Value>, String> {
+        Err("this host has no live MCP manager".to_string())
+    }
 }
 
 static LIVE: std::sync::RwLock<Option<std::sync::Arc<dyn LivePins>>> = std::sync::RwLock::new(None);

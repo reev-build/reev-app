@@ -926,7 +926,7 @@ pub fn register_all(reg: &mut ServiceRegistry, home: PathBuf) {
     reg.register(Arc::new(InstructionsSvc(env.clone())));
     reg.register(Arc::new(SchedulerSvc(env.clone())));
     reg.register(Arc::new(StarterCatalogSvc(env.clone())));
-    reg.register(Arc::new(McpPinsSvc(env.clone())));
+    reg.register(Arc::new(McpPinsSvc(env.clone(), Default::default())));
     reg.register(Arc::new(PluginReviewSvc(env.clone())));
     reg.register(Arc::new(SkillsLiveSvc(env.clone(), Default::default())));
     reg.register(Arc::new(PluginRegistrySvc(env.clone())));
@@ -1093,10 +1093,19 @@ impl Service for SkillsLiveSvc {
 }
 
 // ---------------------------------------------------------------- mcp-pins (tool pinning, approval gate)
-pub struct McpPinsSvc(pub Env);
+pub struct McpPinsSvc(pub Env, pub std::sync::Mutex<Option<reev_protocol::services::EventSink>>);
+impl McpPinsSvc {
+    /// Broadcast on the host's event channel. The shape is the one the startup path already uses
+    /// (`emit_event("mcp", "pinsWithheld", {count, names})`), so one event has one shape.
+    fn emit(&self, channel: &str, event: &str, data: Value) {
+        let sink = self.1.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(f) = sink { f(channel, event, data); }
+    }
+}
 impl Service for McpPinsSvc {
     fn channel(&self) -> &'static str { "mcp-pins" }
-    fn commands(&self) -> &'static [&'static str] { &["status", "approve", "revoke", "filterApproved", "pending", "approveLive"] }
+    fn set_event_sink(&self, sink: reev_protocol::services::EventSink) { *self.1.lock().unwrap_or_else(|e| e.into_inner()) = Some(sink); }
+    fn commands(&self) -> &'static [&'static str] { &["status", "approve", "revoke", "filterApproved", "pending", "approveLive", "connectLive", "disconnectLive"] }
     fn call(&self, c: &str, p: Value) -> SvcResult {
         // Live commands first: they answer from the host's running McpManager, so they need no
         // caller-supplied tools array (the client cannot self-attest) and pending takes no args.
@@ -1116,6 +1125,31 @@ impl Service for McpPinsSvc {
                     Some(l) => l.approve_live(server, only.as_deref()).map_err(|e| bad(&e)),
                     None => Err(svc_err("fault.service.unavailable", "no live MCP manager in this build")),
                 };
+            }
+            // `/mcp connect <server>` and `/mcp disconnect <server>`, on the channel that already answers
+            // from the running manager. A connect puts only approved tools on the model's surface, and the
+            // withheld ones are broadcast as the same `pinsWithheld` event the startup path emits, so the
+            // approval UI updates without waiting for a poll.
+            "connectLive" => {
+                let server = s(&p, "server")?;
+                let live = crate::pinning::live().ok_or_else(|| svc_err("fault.service.unavailable", "no live MCP manager in this build"))?;
+                let v = live.connect_live(server).map_err(|e| bad(&e))?;
+                let withheld: Vec<Value> = v.get("withheld").and_then(|w| w.as_array()).cloned().unwrap_or_default();
+                if !withheld.is_empty() {
+                    let names: Vec<String> = withheld
+                        .iter()
+                        .map(|w| format!("{}/{} ({})", server, w["tool"].as_str().unwrap_or_default(), w["status"].as_str().unwrap_or_default()))
+                        .collect();
+                    self.emit("mcp", "pinsWithheld", json!({"count": names.len(), "names": names}));
+                }
+                return Ok(v);
+            }
+            "disconnectLive" => {
+                let server = s(&p, "server")?;
+                let live = crate::pinning::live().ok_or_else(|| svc_err("fault.service.unavailable", "no live MCP manager in this build"))?;
+                // `null` is the reference's `undefined`: the server was not connected, which the caller
+                // reports as "not connected" rather than as an error.
+                return Ok(live.disconnect_live(server).map_err(|e| bad(&e))?.unwrap_or(Value::Null));
             }
             _ => {}
         }
@@ -1414,5 +1448,113 @@ impl Service for SubagentRunsSvc {
         };
         self.flush(ev);
         out
+    }
+}
+
+#[cfg(test)]
+mod live_session_tests {
+    use super::*;
+    use crate::pinning::{clear_live, set_live, LivePins};
+    use std::sync::{Arc, Mutex};
+
+    /// The live gate is process-wide, so these tests take turns: one installing a fake must not be read
+    /// by another that expects none.
+    static GATE: Mutex<()> = Mutex::new(());
+
+    fn guard() -> std::sync::MutexGuard<'static, ()> {
+        GATE.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    struct Fake {
+        connect: Result<Value, String>,
+        disconnect: Result<Option<Value>, String>,
+    }
+
+    impl LivePins for Fake {
+        fn pending(&self) -> Vec<Value> {
+            vec![]
+        }
+        fn approve_live(&self, _server: &str, _names: Option<&[String]>) -> Result<Value, String> {
+            Ok(Value::Null)
+        }
+        fn connect_live(&self, _server: &str) -> Result<Value, String> {
+            self.connect.clone()
+        }
+        fn disconnect_live(&self, _server: &str) -> Result<Option<Value>, String> {
+            self.disconnect.clone()
+        }
+    }
+
+    type Seen = Arc<Mutex<Vec<(String, String, Value)>>>;
+
+    fn svc() -> (McpPinsSvc, Seen) {
+        let s = McpPinsSvc(Env { home: PathBuf::from("/nonexistent-reev-home") }, Default::default());
+        let seen: Seen = Arc::new(Mutex::new(vec![]));
+        let sink = seen.clone();
+        s.set_event_sink(Arc::new(move |c: &str, e: &str, d: Value| {
+            sink.lock().unwrap_or_else(|e| e.into_inner()).push((c.to_string(), e.to_string(), d))
+        }));
+        (s, seen)
+    }
+
+    #[test]
+    fn a_host_with_no_manager_says_so_instead_of_pretending() {
+        let _g = guard();
+        clear_live();
+        let (s, _) = svc();
+        for c in ["connectLive", "disconnectLive"] {
+            let e = s.call(c, json!({"server": "s1"})).unwrap_err();
+            assert_eq!(e.0, "fault.service.unavailable", "{c}: {e:?}");
+        }
+    }
+
+    #[test]
+    fn a_connect_routes_to_the_live_gate_and_broadcasts_the_withheld_tools() {
+        let _g = guard();
+        clear_live();
+        let (s, seen) = svc();
+        set_live(Arc::new(Fake {
+            connect: Ok(json!({
+                "server": "s1", "status": "connected", "transport": "http", "toolCount": 2, "updatedAt": "2026-12-06T00:00:00.000Z",
+                "registered": [], "withheld": [{"tool": "one", "status": "new"}, {"tool": "two", "status": "changed"}],
+            })),
+            disconnect: Ok(None),
+        }));
+        let v = s.call("connectLive", json!({"server": "s1"})).expect("connect");
+        assert_eq!(v["status"], "connected");
+        assert_eq!(v["withheld"].as_array().map(|a| a.len()), Some(2), "{v}");
+        // The same event the startup path emits: channel "mcp", event "pinsWithheld", {count, names}.
+        let events = seen.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        assert_eq!(events.len(), 1, "{events:?}");
+        assert_eq!(events[0].0, "mcp");
+        assert_eq!(events[0].1, "pinsWithheld");
+        assert_eq!(events[0].2["count"], 2);
+        assert_eq!(events[0].2["names"][0], "s1/one (new)");
+        assert_eq!(events[0].2["names"][1], "s1/two (changed)");
+        clear_live();
+    }
+
+    #[test]
+    fn a_connect_that_withholds_nothing_broadcasts_nothing() {
+        let _g = guard();
+        clear_live();
+        let (s, seen) = svc();
+        set_live(Arc::new(Fake {
+            connect: Ok(json!({"server": "s1", "status": "connected", "toolCount": 1, "withheld": []})),
+            disconnect: Ok(None),
+        }));
+        s.call("connectLive", json!({"server": "s1"})).expect("connect");
+        assert!(seen.lock().unwrap_or_else(|e| e.into_inner()).is_empty(), "a clean connect must not announce withheld tools");
+        clear_live();
+    }
+
+    #[test]
+    fn a_disconnect_of_a_server_that_was_not_connected_answers_null() {
+        let _g = guard();
+        clear_live();
+        let (s, _) = svc();
+        set_live(Arc::new(Fake { connect: Ok(Value::Null), disconnect: Ok(None) }));
+        assert_eq!(s.call("disconnectLive", json!({"server": "s1"})).expect("call"), Value::Null);
+        clear_live();
     }
 }

@@ -140,6 +140,16 @@ impl LivePins for LiveMcpPins {
         }
         Ok(json!({"approved": approved, "registered": registered}))
     }
+
+    /// The work lives in the inherent methods; the trait is how a host that holds only
+    /// `Arc<dyn LivePins>` (the mcp-pins channel) reaches it.
+    fn connect_live(&self, server: &str) -> Result<Value, String> {
+        LiveMcpPins::connect_live(self, server)
+    }
+
+    fn disconnect_live(&self, server: &str) -> Result<Option<Value>, String> {
+        LiveMcpPins::disconnect_live(self, server)
+    }
 }
 
 #[cfg(test)]

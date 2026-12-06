@@ -29,12 +29,15 @@ fn normalization_rules() {
     assert_eq!(normalize("کی"), "كي".replace('ي', "ي"));
     assert_eq!(normalize("١٢٣ ۴۵۶"), "123 456");
     assert_eq!(normalize("HeLLo\u{200f}"), "hello");
-    assert_eq!(normalize("مدرسة"), "مدرسة");
-    assert_eq!(normalize_with_ta("مدرسة"), "مدرسه");
+    // Ta marbuta -> heh is the default since backend/docs/arabic-search-eval.md measured it at no
+    // precision cost (macro recall 0.71 -> 0.84, F1 0.81 -> 0.89, precision flat 0.94). The opt-out
+    // is what the second line pins, so the default and its escape hatch are both asserted.
+    assert_eq!(normalize("مدرسة"), "مدرسه");
+    assert_eq!(normalize_without_ta("مدرسة"), "مدرسة");
     assert_eq!(tokens("قال: «مُرحبًا» يا 3ـأصدقاء"), vec!["قال", "مرحبا", "يا", "3اصدقاء"]);
 }
-fn normalize_with_ta(s: &str) -> String {
-    reev_fts::norm::normalize_with(s, &NormOptions { fold_ta_marbuta: true, ..Default::default() })
+fn normalize_without_ta(s: &str) -> String {
+    reev_fts::norm::normalize_with(s, &NormOptions { fold_ta_marbuta: false, ..Default::default() })
 }
 
 #[test]
@@ -203,9 +206,16 @@ fn a_fully_quoted_find_query_searches_for_the_text_inside() {
     assert_eq!(quoted.len(), 3, "quoting a word searches for the word, not for the quote characters");
     assert_eq!(quoted.iter().map(|m| m.message_id.as_str()).collect::<Vec<_>>(), vec!["a", "b", "b"]);
     assert_eq!(ix.find_in_session("s", "  \"payment\"  ", 100).unwrap().len(), 3, "surrounding space is fine");
-    // anything that is not one fully quoted run stays literal, rather than being half-stripped
-    assert!(ix.find_in_session("s", "payment\"", 100).unwrap().is_empty());
-    assert!(ix.find_in_session("s", "\"payment", 100).unwrap().is_empty());
+    // Anything that is not one fully quoted run stays literal, rather than being half-stripped.
+    // The fixture's second message is `he said "payment" twice: payment`, so the literal `payment"`
+    // and `"payment` each occur exactly once. One hit is the proof that the query stayed literal:
+    // three would mean it was half-stripped to `payment`, which is the failure these lines catch.
+    let trailing_quote = ix.find_in_session("s", "payment\"", 100).unwrap();
+    assert_eq!(trailing_quote.len(), 1, "a half-quoted query stays literal: {trailing_quote:?}");
+    assert_eq!(trailing_quote[0].message_id, "b");
+    let leading_quote = ix.find_in_session("s", "\"payment", 100).unwrap();
+    assert_eq!(leading_quote.len(), 1, "a half-quoted query stays literal: {leading_quote:?}");
+    assert_eq!(leading_quote[0].message_id, "b");
     assert!(ix.find_in_session("s", "\"payment\" \"sheet\"", 100).unwrap().is_empty(), "two quoted runs stay literal");
     assert!(ix.find_in_session("s", "\"\"", 100).unwrap().is_empty(), "an empty quoted query matches nothing");
 }

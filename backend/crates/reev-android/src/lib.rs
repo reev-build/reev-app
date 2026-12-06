@@ -388,34 +388,94 @@ impl HubRuntime {
         }
     }
 
-    /// Copy the bundle into place: build the whole tree in a staging dir, then publish by rename, so a
-    /// reader sees the previous complete bundle or the new one and never a half-copied mix.
+    /// Copy the bundle into place so that any index.json a reader can open names skills whose bodies are
+    /// already on disk. Bodies first, each one written beside its target and renamed over it (a half-written
+    /// SKILL.md is the same defect as a missing one); index.json last, swapped the same way; prune only
+    /// after the swap, and only what the new index does not name.
+    ///
+    /// The previous shape staged the tree and swapped the whole directory with two renames. That is atomic
+    /// per rename but not across them: between `rename(dest, old)` and `rename(staging, dest)` there is no
+    /// dest at all, so a reader that opened index.json a moment earlier and then looked for a body found a
+    /// complete index and an empty directory. The tree was never half-copied - it briefly did not exist -
+    /// which is the intermittent empty skills list on device.
     fn copy_bundle(src: &std::path::Path, data_dir: &std::path::Path) -> std::io::Result<()> {
-        let assets = data_dir.join(".zcode").join("assets");
         let dest = Self::bundle_dest(data_dir);
-        let staging = assets.join(".builtin_skills.staging");
-        let old = assets.join(".builtin_skills.old");
-        fs::create_dir_all(&assets)?;
-        let _ = fs::remove_dir_all(&staging);
-        Self::copy_dir(src, &staging)?;
-        if dest.exists() {
-            let _ = fs::remove_dir_all(&old);
-            fs::rename(&dest, &old)?;
-        }
-        fs::rename(&staging, &dest)?;
-        let _ = fs::remove_dir_all(&old);
+        fs::create_dir_all(&dest)?;
+        let kept = Self::publish_bodies(src, &dest)?;
+        Self::copy_file_atomic(&src.join("index.json"), &dest.join("index.json"))?;
+        Self::prune_removed(&dest, &kept);
         Ok(())
     }
 
-    fn copy_dir(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+    /// Every body the source carries, published under `dest` and never removed. Safe to call on its own:
+    /// that is the state a publish killed before the index swap leaves behind, and it must stay readable.
+    ///
+    /// Returns the top-level names it published, which is what the prune keeps. The names come from the same
+    /// place that writes the directories - the bundle source - not from index.json: the builder names each
+    /// directory after the skill's id (scripts/build-builtin-skills.mjs:248 copies to `join(out, s.id)` and
+    /// :256 writes the same `s.id` into the index), and the shipped bundle is 51 ids and 51 directories with
+    /// no exception either way. Reading the ids back out of the index would make a bundle whose index has a
+    /// shape we did not expect prune to an empty keep-set, and wiping the bundle is worse than the stale
+    /// directories it was cleaning up.
+    fn publish_bodies(src: &std::path::Path, dest: &std::path::Path) -> std::io::Result<std::collections::HashSet<String>> {
+        let mut kept = std::collections::HashSet::new();
+        for ent in fs::read_dir(src)? {
+            let ent = ent?;
+            if ent.file_name() == std::ffi::OsStr::new("index.json") { continue }
+            let target = dest.join(ent.file_name());
+            if ent.file_type()?.is_dir() {
+                Self::copy_tree_atomic(&ent.path(), &target)?;
+            } else {
+                Self::copy_file_atomic(&ent.path(), &target)?;
+            }
+            kept.insert(ent.file_name().to_string_lossy().to_string());
+        }
+        Ok(kept)
+    }
+
+    /// Remove what this publish did not put there. Called only after the index swap: pruning first would
+    /// delete bodies the currently-readable index still refers to, which is the same torn read from the
+    /// other side. An empty keep-set prunes nothing - a publish that carried no bodies tells us nothing
+    /// about what belongs on disk, and wiping the bundle would empty the skills list for good.
+    fn prune_removed(dest: &std::path::Path, kept: &std::collections::HashSet<String>) {
+        if kept.is_empty() { return }
+        let Ok(rd) = fs::read_dir(dest) else { return };
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            if name == "index.json" || kept.contains(&name) { continue }
+            if name.ends_with(".tmp") {
+                // A publish killed mid-write leaves its scratch file here; it is ours to remove.
+                let _ = fs::remove_file(e.path());
+            } else if e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                let _ = fs::remove_dir_all(e.path());
+            }
+        }
+    }
+
+    fn copy_tree_atomic(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
         fs::create_dir_all(dst)?;
         for ent in fs::read_dir(src)? {
             let ent = ent?;
             let (s, d) = (ent.path(), dst.join(ent.file_name()));
-            if ent.file_type()?.is_dir() { Self::copy_dir(&s, &d)?; } else { fs::copy(&s, &d)?; }
+            if ent.file_type()?.is_dir() {
+                Self::copy_tree_atomic(&s, &d)?;
+            } else {
+                Self::copy_file_atomic(&s, &d)?;
+            }
         }
         Ok(())
     }
+
+    /// Write beside the target and rename over it, so no reader ever sees a partially written file.
+    fn copy_file_atomic(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+        let mut tmp = dst.as_os_str().to_owned();
+        tmp.push(".tmp");
+        let tmp = std::path::PathBuf::from(tmp);
+        fs::copy(src, &tmp)?;
+        fs::rename(&tmp, dst)?;
+        Ok(())
+    }
+
 
     fn start_inner(cfg: StartConfig, model: Option<Arc<dyn reev_agent_core::ModelClient>>) -> Result<Self, String> {
         let t_start = std::time::Instant::now();
@@ -1208,6 +1268,35 @@ mod bundled_skills_tests {
         stop.store(true, Ordering::Relaxed);
         let reads = reader.join().unwrap();
         assert!(reads > 0, "the reader never observed a complete bundle");
+    }
+
+    /// The property the staged swap used to provide, restated in the new order: a publish killed after the
+    /// bodies are copied and before the index swap leaves the old index readable with every body it names
+    /// still on disk. Nothing the readable index refers to may disappear.
+    #[test]
+    fn a_publish_killed_before_the_index_swap_leaves_the_old_bundle_readable() {
+        let t = tempfile::tempdir().unwrap();
+        let files = t.path().join("files");
+        let src = files.join("assets").join("builtin_skills");
+        fs::create_dir_all(src.join("s0")).unwrap();
+        fs::write(src.join("s0").join("SKILL.md"), "v0").unwrap();
+        fs::write(src.join("index.json"), r#"{"skills":[{"id":"s0"}]}"#).unwrap();
+        crate::HubRuntime::seed_builtin_skills(&files);
+        let dest = crate::HubRuntime::bundle_dest(&files);
+        // A newer bundle in the source: bodies published, index swap never reached.
+        fs::create_dir_all(src.join("s1")).unwrap();
+        fs::write(src.join("s1").join("SKILL.md"), "v1").unwrap();
+        fs::write(src.join("index.json"), r#"{"skills":[{"id":"s0"},{"id":"s1"}]}"#).unwrap();
+        let kept = crate::HubRuntime::publish_bodies(&src, &dest).unwrap();
+        assert!(kept.contains("s0") && kept.contains("s1"), "the publish reports what it put there: {kept:?}");
+        let idx: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(dest.join("index.json")).unwrap()).unwrap();
+        let named = idx["skills"].as_array().unwrap();
+        assert_eq!(named.len(), 1, "the index was not swapped: {idx}");
+        for e in named {
+            let id = e["id"].as_str().unwrap();
+            assert!(dest.join(id).join("SKILL.md").is_file(), "the readable index names {id} with no body");
+        }
     }
 
     /// A publish killed between its two renames leaves the previous tree at `.builtin_skills.old` with

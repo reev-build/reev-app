@@ -101,8 +101,10 @@ fn hamza_seat_fold_is_opt_in_and_unifies_both_seats() {
     // on: both seats fold to waw, so the legal spelling variants unify
     assert_eq!(normalize_with("مسؤول مسئول", &hz), "مسوول مسوول");
     assert_eq!(normalize_with("سؤال شؤون تفاؤل", &hz), "سوال شوون تفاول");
-    // hamza on the line (ء) and alef-seat hamza are untouched
-    assert_eq!(normalize_with("قراءة جزء أحمد", &hz), "قراءة جزء احمد");
+    // Hamza on the line (ء) and alef-seat hamza are untouched by this option. The ta marbuta in
+    // قراءة still folds, because that is the default fold and a different rule: this line is about
+    // what the hamza option does not touch.
+    assert_eq!(normalize_with("قراءة جزء أحمد", &hz), "قراءه جزء احمد");
     // distinct option key -> index rebuilds
     assert_ne!(norm_key(&hz), norm_key(&NormOptions::default()));
 }

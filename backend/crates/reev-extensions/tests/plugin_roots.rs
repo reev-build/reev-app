@@ -145,7 +145,22 @@ fn plugin_skills_flow_into_rpc_list() {
     reev_extensions::rpc::register_all(&mut reg, home.to_path_buf());
     let r = reg.dispatch("host/skills/list", json!({})).expect("method").expect("ok");
     let skills = r["skills"].as_array().unwrap();
-    assert!(skills.iter().any(|s| s["name"] == "guide" && s["scope"] == "plugin"));
+    // The scope is `plugin:<pluginId>`, and a plugin id is `<name>@<source>`: the row names the plugin and
+    // the registry it came from, which is what keeps two plugins shipping one skill name apart. Assert the
+    // shape rather than today's literal, so a second plugin or a second source does not make this test
+    // assert something untrue; the id pins the exact string, because the id is what setEnabled and the
+    // tools switch on.
+    let plugin_row = |s: &serde_json::Value| -> bool {
+        let scope = s["scope"].as_str().unwrap_or_default();
+        let id = s["id"].as_str().unwrap_or_default();
+        scope.starts_with("plugin:")
+            && scope.contains("zcode-guide")
+            && id.starts_with(&format!("{scope}:"))
+            && id.ends_with(":guide")
+    };
+    let guide = skills.iter().find(|s| s["name"] == "guide").expect("the plugin's skill is listed");
+    assert!(plugin_row(guide), "unexpected row for guide: {guide}");
+    assert_eq!(guide["id"], "plugin:zcode-guide@zcode-plugins-official:guide");
     // suppressed → gone
     fs::create_dir_all(home.join(".zcode").join("cli")).unwrap();
     fs::write(
@@ -154,5 +169,5 @@ fn plugin_skills_flow_into_rpc_list() {
     )
     .unwrap();
     let r = reg.dispatch("host/skills/list", json!({})).expect("method").expect("ok");
-    assert!(!r["skills"].as_array().unwrap().iter().any(|s| s["scope"] == "plugin"));
+    assert!(!r["skills"].as_array().unwrap().iter().any(|s| plugin_row(s)));
 }

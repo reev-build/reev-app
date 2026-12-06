@@ -254,6 +254,15 @@ fn collapse_rows(list: Vec<Value>) -> Vec<Value> {
     out
 }
 
+/// Two roots are the same directory when their canonical paths match. A root that does not exist yet
+/// canonicalizes to Err, so it is compared as written.
+fn same_dir(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => a == b,
+    }
+}
+
 pub struct Registry {
     options: RegistryOptions,
     cache: HashMap<String, Value>,
@@ -290,7 +299,13 @@ impl Registry {
         let user_dir = self.options.user_skills_dir.clone();
         let skills_dir = self.options.skills_dir.clone();
         self.discover(&user_dir, "user");
-        self.discover(&skills_dir, "workspace");
+        // A workspace rooted at the user's own skills directory (a home-directory workspace, which is
+        // what the service builds when no workspacePath is given) would be discovered twice, and the
+        // second pass would relabel the user's skill "workspace" - the row would be theirs while the
+        // scope said otherwise. One directory, one scope: the narrower one wins.
+        if !same_dir(&user_dir, &skills_dir) {
+            self.discover(&skills_dir, "workspace");
+        }
         self.discover_plugin_skills();
         self.apply_model_enabled();
         self.initialized = true;

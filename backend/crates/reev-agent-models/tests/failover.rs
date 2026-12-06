@@ -118,8 +118,12 @@ fn overloaded_5xx_family_retries_with_longer_waits_for_overload() {
     r.unwrap();
     assert_eq!((retries, seen.lock().unwrap().len()), (4, 5));
     let d = sl.0.lock().unwrap().clone();
-    // 529 and 503 use the 2.5x overload factor; 502 and 500 do not.
-    assert_eq!(d, vec![Duration::from_millis(2000), Duration::from_millis(4000), Duration::from_millis(3200), Duration::from_millis(6400)]);
+    // 529 and 503 use the 2.5x overload factor; 502 and 500 do not. The base is the policy default,
+    // 2000 ms - the same DEFAULT_RETRY_BASE_DELAY_MS the reference carries (retry-policy.ts:15) - so
+    // the four waits are 2000*2.5, 2000*2.5*2, 2000*2^2 and 2000*2^3. These numbers were written
+    // against an 800 ms base the policy has never had, which is why they were half of what the code
+    // sleeps.
+    assert_eq!(d, vec![Duration::from_millis(5000), Duration::from_millis(10000), Duration::from_millis(8000), Duration::from_millis(16000)]);
 }
 
 #[test]

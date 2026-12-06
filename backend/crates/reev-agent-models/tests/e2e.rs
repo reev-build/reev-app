@@ -232,7 +232,10 @@ fn retries_529_then_succeeds_with_retry_after_and_backoff() {
     assert_eq!(r.text(), "مرحبا يا أحمد");
     assert_eq!(retries, 2);
     assert_eq!(seen.lock().unwrap().len(), 3);
-    assert_eq!(*sl.0.lock().unwrap(), vec![Duration::from_secs(3), Duration::from_millis(1600)]);
+    // 3 s is the 529's own Retry-After; the 500 that follows is attempt 2 of the default policy, so
+    // 2000 ms * 2. The second value used to read 1600 ms, which is the same arithmetic on an 800 ms
+    // base the policy does not have.
+    assert_eq!(*sl.0.lock().unwrap(), vec![Duration::from_secs(3), Duration::from_millis(4000)]);
 }
 
 #[test]

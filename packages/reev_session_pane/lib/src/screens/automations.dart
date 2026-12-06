@@ -559,9 +559,18 @@ class MockAutomationsSource implements AutomationsSource {
 
 /// Automations page: segmented Automations | Inbox (with unread badge).
 class AutomationsScreen extends StatefulWidget {
-  const AutomationsScreen({super.key, required this.source, DateTime? now})
+  const AutomationsScreen({super.key, required this.source, DateTime? now,
+      this.workflowsTab, this.workflowsTabLabel})
       : _now = now;
   final AutomationsSource source;
+
+  /// Body of an optional third tab, injected by the app (app/lib/router.dart) so this package
+  /// keeps no riverpod or hub dependency. Absent means the screen is exactly the two-tab
+  /// Automations | Inbox page it has always been.
+  final Widget? workflowsTab;
+
+  /// That tab's label, from the app's own l10n table. Both or neither.
+  final String? workflowsTabLabel;
   final DateTime? _now;
   @override
   State<AutomationsScreen> createState() => _AutomationsScreenState();
@@ -571,6 +580,8 @@ class _AutomationsScreenState extends State<AutomationsScreen> {
   ReevViewState _state = ReevViewState.loading;
   AutomationsData _d = const AutomationsData();
   int _tab = 0;
+  bool get _hasWorkflows =>
+      widget.workflowsTab != null && widget.workflowsTabLabel != null;
   DateTime get _now => widget._now ?? DateTime.now();
 
   @override
@@ -649,6 +660,8 @@ class _AutomationsScreenState extends State<AutomationsScreen> {
       title: s.t('autoTitle'),
       backLabel: s.t('back'),
       actions: [
+        // The add button edits automations; it has nothing to do on the workflows tab.
+        if (_tab != 2)
         Semantics(
           button: true,
           label: s.t('newAuto'),
@@ -686,10 +699,23 @@ class _AutomationsScreenState extends State<AutomationsScreen> {
                 onTap: () => setState(() => _tab = 1),
               ),
             ),
+            if (_hasWorkflows) ...[
+              const SizedBox(width: ReevSpacing.s2),
+              Expanded(
+                child: _Tab(
+                  key: const Key('tab-workflows'),
+                  label: widget.workflowsTabLabel!,
+                  selected: _tab == 2,
+                  onTap: () => setState(() => _tab = 2),
+                ),
+              ),
+            ],
           ]),
         ),
         Expanded(
-          child: _tab == 0
+          child: _tab == 2
+              ? widget.workflowsTab!
+              : _tab == 0
               ? ReevAutomationsView(
                   state: _state,
                   automations: [

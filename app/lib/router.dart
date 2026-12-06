@@ -16,6 +16,7 @@ import 'screens/subagents_screen.dart';
 import 'screens/settings_screen.dart';
 import 'shell/host_services.dart' show hostRpcProvider;
 import 'shell/marketplace_hub.dart' show HubAutomationsSource;
+import 'shell/saved_workflows_section.dart';
 import 'shell/notifications_center.dart';
 import 'shell/slots.dart';
 import 'shell/workspace_shell.dart';
@@ -100,11 +101,18 @@ GoRouter buildRouter({String initialLocation = Routes.home}) => GoRouter(
               path: Routes.automations,
               builder: (c, s) {
                 final cont = ProviderScope.containerOf(c);
+                // A workflow archive is read per workspace path, so with no workspace open there
+                // is nothing to list and the tab is not offered: the same null the notifications
+                // route below treats as a placeholder.
+                final ws = cont.read(activeComposerBaseProvider)?.workspace;
                 return AutomationsScreen(
                   source: HubAutomationsSource(
                     () => cont.read(hostRpcProvider),
                     () => cont.read(activeComposerBaseProvider)?.workspace.path,
                   ),
+                  workflowsTab:
+                      ws == null ? null : SavedWorkflowsSection(workspace: ws),
+                  workflowsTabLabel: ws == null ? null : c.r.workflowsHubSectionTitle,
                 );
               },
             ),

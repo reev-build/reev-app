@@ -42,19 +42,47 @@ void main() {
     expect(rows[1]['description'], 'Global sweep');
   });
 
-  test('no transport reads as an empty archive, not a throw', () async {
-    final repo = SavedWorkflowsHubRepository(null);
-    expect(await repo.list(const WorkspaceKey('/w'), ''), isEmpty);
+  test('the files the hub could not read come back from the same reply', () async {
+    var reads = 0;
+    final repo = SavedWorkflowsHubRepository((method, params) async {
+      reads++;
+      return {
+        'workflows': [
+          {'name': 'ok', 'scope': 'project', 'path': '/w/.zcode/workflows/ok.dwf.ts'},
+        ],
+        'invalid': [
+          {'path': '/w/.zcode/workflows/broken.dwf.ts', 'reason': 'unterminated: never closed'},
+        ],
+      };
+    });
+
+    final rows = await repo.list(const WorkspaceKey('/w'), '');
+    // One read, both halves: dropping `invalid` would be a partial view of a reply we already hold.
+    expect(reads, 1);
+    expect(rows.length, 2);
+    expect(rows.last['invalid'], isTrue);
+    expect(rows.last['path'], '/w/.zcode/workflows/broken.dwf.ts');
+    expect(rows.last['reason'], 'unterminated: never closed');
+    // Distinct id from the saved file it is not.
+    expect(rows.map((r) => r['id']).toSet().length, 2);
   });
 
-  test('start sends the workspace and returns the run id', () async {
+  test('no transport is an error, not an empty archive', () async {
+    final repo = SavedWorkflowsHubRepository(null);
+    // `savedWorkflowsProvider` renders what this returns: `[]` would say "no saved workflows"
+    // to a user whose transport is simply not up yet.
+    expect(() => repo.list(const WorkspaceKey('/w'), ''), throwsA(isA<StateError>()));
+  });
+
+  test('start sends the workspace and returns the host run id and message', () async {
     final sent = <Map<String, dynamic>>[];
-    final runId = await startSavedWorkflow((method, params) async {
+    final launch = await startSavedWorkflow((method, params) async {
       expect(method, 'host/workflow/start');
       sent.add(params);
       return {'runId': 'run_1', 'message': 'Started'};
     }, cwd: '/w', name: 'nightly', scope: 'project', args: {'depth': 3});
-    expect(runId, 'run_1');
+    expect(launch.runId, 'run_1');
+    expect(launch.message, 'Started');
     expect(sent.single, {'cwd': '/w', 'name': 'nightly', 'scope': 'project', 'args': {'depth': 3}});
   });
 

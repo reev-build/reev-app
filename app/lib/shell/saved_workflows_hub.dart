@@ -19,15 +19,29 @@ class SavedWorkflowsHubRepository extends ResourceRepository<Json> {
 
   final HostRpc? _rpc;
 
-  /// One row per saved file, both archives, project first (the hub's order). `id` is
-  /// `scope:name`, which is what the archive itself keys a workflow on: a project file and a
-  /// global file may share a name, and the project one is the one that runs there.
+  /// One list holding both halves of the single `saved` reply: a row per saved file, both
+  /// archives, project first (the hub's order), then the files the hub could not read, marked
+  /// `invalid` and carrying the host's own reason.
+  ///
+  /// One read, both halves: `workflow/saved` returns `{workflows, invalid}` together, and a
+  /// second read taken later could disagree with the first. Dropping `invalid` is not caution,
+  /// it is a partial view of a reply we already hold.
+  ///
+  /// `id` is `scope:name`, which is what the archive itself keys a workflow on: a project file
+  /// and a global file may share a name, and the project one is the one that runs there.
   @override
   Future<List<Json>> list(WorkspaceKey key, String scope) async {
     final rpc = _rpc;
-    if (rpc == null) return const [];
+    // A missing transport is not an empty archive. `savedWorkflowsProvider` renders whatever this
+    // returns, and `[]` would tell the user "you have no saved workflows" when the truth is that
+    // nothing has been asked yet (tests and fixtures have no WS transport: host_services.dart:9).
+    if (rpc == null) throw StateError('host/workflow/saved: no transport');
     final res = await rpc('host/workflow/saved', {'cwd': key.path});
-    final rows = res is Map && res['workflows'] is List ? res['workflows'] as List : const [];
+    if (res is! Map) {
+      throw StateError('host/workflow/saved: reply is not an object: $res');
+    }
+    final rows = res['workflows'] is List ? res['workflows'] as List : const [];
+    final invalid = res['invalid'] is List ? res['invalid'] as List : const [];
     return [
       for (final e in rows)
         if (e is Map)
@@ -40,13 +54,35 @@ class SavedWorkflowsHubRepository extends ResourceRepository<Json> {
             'scope': '${e['scope'] ?? 'project'}',
             'path': '${e['path'] ?? ''}',
           },
+      for (final e in invalid)
+        if (e is Map)
+          <String, dynamic>{
+            'id': 'invalid:${e['path'] ?? ''}',
+            'name': '',
+            'description': '',
+            'scope': '',
+            'path': '${e['path'] ?? ''}',
+            // The host's words, not a code: saved_workflow_store.rs:199/215 build these as
+            // sentences ("it could not be read: ...", "<reason>: <detail>"), so there is no
+            // enum to localize here without changing the wire.
+            'reason': '${e['reason'] ?? ''}',
+            'invalid': true,
+          },
     ];
   }
 }
 
-/// Launches a saved workflow through the same channel. Returns the new run id, or throws the
-/// host's own reason (`No saved workflow named 'x'`, a bad argument list, `session_busy`).
-Future<String> startSavedWorkflow(
+/// What the host answered a launch with: the run id, and its own words about the start.
+///
+/// The message travels because the host sends it (`workflow_host.rs:448` `{runId, message}`) and
+/// it is the only thing there is to show: `start` returns no session id, so run-then-switch-to-
+/// the-new-run (what the reference does) cannot be expressed from here yet.
+typedef SavedWorkflowLaunch = ({String runId, String message});
+
+/// Launches a saved workflow through the same channel. Returns the host's run id and message, or
+/// throws the host's own reason (`No saved workflow named 'x'`, a bad argument list,
+/// `session_busy`).
+Future<SavedWorkflowLaunch> startSavedWorkflow(
   HostRpc rpc, {
   required String cwd,
   required String name,
@@ -56,12 +92,13 @@ Future<String> startSavedWorkflow(
   final res = await rpc('host/workflow/start', {
     'cwd': cwd,
     'name': name,
-    if (scope != null) 'scope': scope,
+    if (scope != null && scope.isNotEmpty) 'scope': scope,
     if (args != null && args.isNotEmpty) 'args': args,
   });
-  final runId = res is Map ? '${res['runId'] ?? ''}' : '';
+  final m = res is Map ? res : const {};
+  final runId = '${m['runId'] ?? ''}';
   if (runId.isEmpty) throw StateError('the host did not return a run id');
-  return runId;
+  return (runId: runId, message: '${m['message'] ?? ''}');
 }
 
 /// The binding `savedWorkflowsProvider` has been missing: it was built on

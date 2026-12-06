@@ -1095,6 +1095,15 @@ class StateSessionController implements pane.SessionPaneController {
     // backwards.
     final endedRecent =
         ended.length > 6 ? ended.sublist(ended.length - 6) : ended;
+    // A title is read only for a running child or one of the newest six ended
+    // ones. The ended list is in mount order and only grows at its end, so a
+    // child that has fallen out of the newest six never re-enters it. Its title
+    // is dead weight and is dropped here, so the map is bounded by the live
+    // children plus six, not by every child the session ever spawned.
+    final needed = {...running, ...endedRecent};
+    if (_childTitles.length > needed.length) {
+      _childTitles.removeWhere((id, _) => !needed.contains(id));
+    }
     for (final id in endedRecent) {
       // A child whose title was never observed would render as an engine id,
       // which no user should ever see. Suppressed until the projection carries
@@ -1342,6 +1351,57 @@ class StateSessionController implements pane.SessionPaneController {
   // _turnFrozenSec freezes the elapsed seconds once the turn stops running.
   final Map<String, int> _turnStartMs = {};
   final Map<String, int> _turnFrozenSec = {};
+
+  /// How many turns of timing are kept. The wire carries no turn timestamps, so
+  /// these two maps are the only record of how long a turn took: dropping a
+  /// turn's entry loses a duration that cannot be recovered, and the turn reads
+  /// "Worked for 0s" if it comes back into view. So nothing is dropped until
+  /// there are more than this many turns, and a turn in the current window is
+  /// never dropped.
+  static const int turnTimingCap = 512;
+
+  /// Drops the oldest turns' timing once more than [turnTimingCap] are held.
+  /// Maps keep insertion order, so the oldest-first walk is the oldest turn
+  /// first. Turns in [inWindow] stay whatever their age.
+  @visibleForTesting
+  void boundTurnTiming(Set<String> inWindow) {
+    if (_turnStartMs.length <= turnTimingCap &&
+        _turnFrozenSec.length <= turnTimingCap) {
+      return;
+    }
+    void trim(Map<String, int> m) {
+      var excess = m.length - turnTimingCap;
+      if (excess <= 0) return;
+      final drop = <String>[];
+      for (final k in m.keys) {
+        if (excess == 0) break;
+        if (inWindow.contains(k)) continue;
+        drop.add(k);
+        excess--;
+      }
+      drop.forEach(m.remove);
+    }
+
+    trim(_turnStartMs);
+    trim(_turnFrozenSec);
+  }
+
+  @visibleForTesting
+  Map<String, String> get childTitlesForTest => _childTitles;
+
+  @visibleForTesting
+  List<pane.SubagentRow> subagentRowsForTest(rs.ConversationSnapshot? snap) =>
+      _subagentRows(snap);
+
+  @visibleForTesting
+  int get turnTimingEntries => _turnStartMs.length;
+
+  @visibleForTesting
+  int get turnFrozenEntries => _turnFrozenSec.length;
+
+  @visibleForTesting
+  int turnSecondsForTest(String turn, bool running) =>
+      _turnSeconds(turn, running);
 
   /// o125 (optional): control.activeWorks[0].startedAt in epoch ms, or null.
   int? _activeWorkStartMs;
@@ -1639,6 +1699,7 @@ class StateSessionController implements pane.SessionPaneController {
           items: items));
       i = j;
     }
+    boundTurnTiming({for (final r in rows) '${r['turnId']}'});
     return out;
   }
 

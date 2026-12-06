@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, visibleForTesting;
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
@@ -66,6 +66,27 @@ class _TimelineViewState extends State<TimelineView> {
   // Turn navigator (query map): keys per mounted row, the query at the reading
   // position, and a memoised item list.
   final _rowKeys = <String, GlobalKey>{};
+
+  /// A GlobalKey is only useful while its row exists. Entries are added for
+  /// every row ever laid out and were never removed, so a long session kept one
+  /// per row it had ever shown. Called when the row list changes. The O(rows)
+  /// scan runs only when a row can have left the list: there are more keys than
+  /// rows, or the first row is no longer the same one (the window slid or the
+  /// list was replaced). A streaming delta changes neither, so it never scans.
+  /// Rows that left from the middle or the end without either sign are not
+  /// caught until one of them happens; that is the known limit.
+  @visibleForTesting
+  int get debugRowKeyCount => _rowKeys.length;
+
+  void _pruneRowKeys(List<ConversationRow> previous) {
+    final rows = widget.rows;
+    final slid = previous.isNotEmpty &&
+        rows.isNotEmpty &&
+        previous.first.id != rows.first.id;
+    if (!slid && _rowKeys.length <= rows.length) return;
+    final live = {for (final r in rows) r.id};
+    _rowKeys.removeWhere((id, _) => !live.contains(id));
+  }
 
   /// Open state of the turn groups; outlives rows the lazy list disposes.
   final _groupMemo = GroupOpenStore();
@@ -147,6 +168,7 @@ class _TimelineViewState extends State<TimelineView> {
   @override
   void didUpdateWidget(TimelineView old) {
     super.didUpdateWidget(old);
+    if (!identical(old.rows, widget.rows)) _pruneRowKeys(old.rows);
     if (_frozenLastId == null || identical(old.rows, widget.rows)) return;
     // The user sent a message: show it.
     final oldIds = {for (final r in old.rows) r.id};

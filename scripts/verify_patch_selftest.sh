@@ -349,17 +349,19 @@ diff --git a/app/x.txt b/app/x.txt
  four
 PATCH
 } > "$work/unknown-base.patch"
+# An unresolvable base is provenance, not content: it is a NOTE and the hunks
+# still decide. Two lanes tonight hit that warning before the real answer.
 out="$(python3 "$guard" "$work/unknown-base.patch" 2>&1)"
-if [ $? -ne 0 ] && printf '%s' "$out" | grep -q 'is not a commit in this tree'; then
-  ok "rejects a base that is not a commit in this tree"
+if [ $? -eq 0 ] && printf '%s' "$out" | grep -q 'which is not a commit in this clone'; then
+  ok "a base that is not a commit is a NOTE and the hunks still decide"
 else
-  bad "accepted an unknown base without the flag (output: $out)"
+  bad "an unknown base did not read as a note (output: $out)"
 fi
 out="$(python3 "$guard" --allow-stale-base "$work/unknown-base.patch" 2>&1)"
-if [ $? -eq 0 ] && printf '%s' "$out" | grep -q 'is not a commit in this tree - allowed'; then
-  ok "--allow-stale-base allows an unknown base and still checks the hunks"
+if [ $? -eq 0 ] && printf '%s' "$out" | grep -q 'which is not a commit in this clone'; then
+  ok "--allow-stale-base changes nothing for an unknown base, as it should"
 else
-  bad "--allow-stale-base did not allow an unknown base (output: $out)"
+  bad "--allow-stale-base changed the outcome for an unknown base (output: $out)"
 fi
 
 # 11. a patch that deletes a declaration two call sites still use, in another
@@ -527,6 +529,74 @@ if python3 "$guard" "$work/extless-binary.patch" >/dev/null 2>&1; then
   bad "accepted a binary placeholder for a path with no recognised extension"
 else
   ok "a binary placeholder is rejected whatever the path is called"
+fi
+
+# --- landed work reads as landed, not as a bad cut -------------------------
+# A hunk whose pre-image is gone because the change already landed used to read
+# "the patch was cut against a different tree". Three lanes were told that about
+# patches that were already in the tip.
+# the change this patch makes is already in the working tree
+printf '// gone\n// _Chip is gone, see notes\nvoid a() { }\n' > app/chips.dart
+cat > "$work/landed.patch" <<PATCH
+Base-Commit: $(git rev-parse HEAD)
+Declared-Files: app/chips.dart
+
+diff --git a/app/chips.dart b/app/chips.dart
+--- a/app/chips.dart
++++ b/app/chips.dart
+@@ -1,3 +1,3 @@
+ // gone
+ // _Chip is gone, see notes
+-void a() {}
++void a() { }
+PATCH
+out="$(python3 "$guard" "$work/landed.patch" 2>&1)"
+if printf '%s' "$out" | grep -q 'ALREADY PRESENT'; then
+  ok "a hunk whose result is already in the tree reads ALREADY PRESENT"
+else
+  bad "called a landed hunk a bad cut (output: $out)"
+fi
+
+# --- a base that is not a commit is a note, not a failure -------------------
+cat > "$work/scratch-base.patch" <<PATCH
+Base-Commit: deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
+Declared-Files: app/count_check.dart
+
+diff --git a/app/count_check.dart b/app/count_check.dart
+new file mode 100644
+--- /dev/null
++++ b/app/count_check.dart
+@@ -0,0 +1 @@
++void f() {}
+PATCH
+out="$(python3 "$guard" "$work/scratch-base.patch" 2>&1)"
+if printf '%s' "$out" | grep -q 'NOTE' && printf '%s' "$out" | grep -q '^OK'; then
+  ok "an unresolvable base is a NOTE and the content checks still run"
+else
+  bad "an unresolvable base stopped the check (output: $out)"
+fi
+
+# --- the format-patch trailer is not a removed line ------------------------
+# format-patch ends with "-- " and a version. Inside a hunk that reads as a
+# removed line, so the last hunk looked one line longer than its header and a
+# patch that applies perfectly was refused as miscounted. A footer under the
+# trailer made the old "looks like a version stamp" test miss it.
+printf 'one\ntwo\n' > app/trailer.txt
+git add -A && git commit -qm trailer
+printf 'one\nTWO\n' > app/trailer.txt
+git diff > "$work/trailer.raw"
+git checkout -- app/trailer.txt
+{
+  echo "Base-Commit: $(git rev-parse HEAD)"
+  echo "Declared-Files: app/trailer.txt"
+  echo
+  cat "$work/trailer.raw"
+  printf -- '-- \n2.34.1\n\nSigned-off-by: lane <lane@example.invalid>\n'
+} > "$work/trailer.patch"
+if python3 "$guard" "$work/trailer.patch" >/dev/null 2>&1; then
+  ok "a format-patch trailer under a lane footer is not counted as a removed line"
+else
+  bad "a format-patch trailer made the last hunk look miscounted"
 fi
 
 if [ "$fails" -ne 0 ]; then

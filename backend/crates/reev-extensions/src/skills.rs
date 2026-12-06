@@ -99,6 +99,30 @@ impl Skill {
     }
 }
 
+/// The one place that decides a SKILL.md is malformed rather than merely badly described.
+///
+/// `parse_skill` is deliberately lenient: a header that is absent, or that parses but says something
+/// odd, falls back to the directory name. This is the narrower line - a document that opens with `---`
+/// and never closes it loses its whole header, so it is malformed, and both the import and the scan
+/// ask this function rather than each deciding for themselves.
+pub fn skill_md_defect(content: &str) -> Option<String> {
+    let n = content.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    if n.lines().next().map(str::trim) == Some("---") && frontmatter::split(&n).0.is_none() {
+        return Some("SKILL.md opens with --- but its frontmatter is never closed".to_string());
+    }
+    None
+}
+
+/// `parse_skill`, refusing a malformed document instead of falling back. The caller that can report a
+/// reason (the import, on its row) uses this; the scan keeps `parse_skill` so a skill already on disk
+/// does not vanish from the catalog over a header it can no longer show.
+pub fn parse_skill_checked(content: &str, path: &Path, scope: &str) -> Result<Skill, String> {
+    if let Some(why) = skill_md_defect(content) {
+        return Err(why);
+    }
+    Ok(parse_skill(content, path, scope))
+}
+
 /// Parse a SKILL.md. Missing frontmatter falls back to the directory name (no diagnostic).
 pub fn parse_skill(content: &str, path: &Path, scope: &str) -> Skill {
     let (fm, body) = frontmatter::split(content);
@@ -290,6 +314,42 @@ mod tests {
             enabled: true,
             shadowed: Vec::new(),
         }
+    }
+
+    /// The scan is a read, not a write: a malformed SKILL.md stays listed, under its directory name,
+    /// because a file the user cannot see is a file they cannot fix. Refusing it is the import's job -
+    /// same check, different decision, and this is the test that pins which side does which.
+    #[test]
+    fn the_scan_lists_a_malformed_skill_md_under_its_directory_name() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("skills");
+        fs::create_dir_all(root.join("good")).unwrap();
+        fs::write(root.join("good").join("SKILL.md"), "---\nname: good\n---\nBody.\n").unwrap();
+        // The header names it something else, so a listed name equal to the directory proves the
+        // unclosed header was dropped rather than parsed.
+        fs::create_dir_all(root.join("broken")).unwrap();
+        fs::write(root.join("broken").join("SKILL.md"), "---\nname: not-the-dir-name\nBody.\n").unwrap();
+        let out = list_skills(&[("user".to_string(), root)], &HashSet::new());
+        assert_eq!(out.len(), 2, "the scan lists what is on disk: {out:?}");
+        let broken = out.iter().find(|s| s.path.ends_with("broken/SKILL.md")).expect("the malformed skill is still listed");
+        assert_eq!(broken.name, "broken", "an unclosed header is dropped, not parsed: {}", broken.name);
+        assert!(out.iter().any(|s| s.name == "good"), "{out:?}");
+    }
+
+    /// The narrow line, asserted from both sides: an unclosed header is malformed, and everything
+    /// `parse_skill` already tolerates stays a fallback.
+    #[test]
+    fn only_an_unclosed_frontmatter_is_malformed() {
+        assert!(skill_md_defect("---\nname: a\n\nBody.\n").is_some());
+        assert!(skill_md_defect("---\r\nname: a\r\n\r\nBody.\r\n").is_some());
+        assert!(skill_md_defect("---\nname: a\ndescription: b\n---\n\nBody.\n").is_none());
+        // No header at all is the documented fallback, not a defect.
+        assert!(skill_md_defect("Just a body.\n").is_none());
+        // A header that parses but says something odd is a fallback too.
+        assert!(skill_md_defect("---\n: : :\n---\nBody.\n").is_none());
+        // The checked parse refuses the one it should, with the reason the import row shows.
+        let err = parse_skill_checked("---\nname: a\n\nBody.\n", Path::new("/x/user/a/SKILL.md"), "user").unwrap_err();
+        assert!(err.contains("never closed"), "{err}");
     }
 
     /// The case that catches an order-dependent implementation: the lower-precedence copy is

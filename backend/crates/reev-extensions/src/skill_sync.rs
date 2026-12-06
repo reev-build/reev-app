@@ -169,20 +169,18 @@ fn require_writable(storage: &Path) -> Result<(), String> {
 /// cannot name an arbitrary path. Existing directories and existing skill names are skipped, not
 /// overwritten, exactly as `import` does.
 /// Why a candidate cannot be imported, if it cannot. Checked before the copy so a skill that would
-/// land unreadable fails on its own row instead of reporting `synced` and only breaking later, when
-/// the registry parses it and the caller is no longer holding this list.
+/// land unreadable or malformed fails on its own row instead of reporting `synced` and only breaking
+/// later, when the registry parses it and the caller is no longer holding this list.
+///
+/// The malformed-header rule is not decided here: it is `skills::skill_md_defect`, so the import and
+/// the scan cannot answer differently about the same file. What is local to the import is only the
+/// read: a file that cannot be read as UTF-8 has no header to judge.
 fn refuse_reason(src: &Path) -> Option<String> {
     let p = src.join("SKILL.md");
     let Ok(text) = fs::read_to_string(&p) else {
         return Some(format!("SKILL.md is missing or not readable as UTF-8: {}", p.to_string_lossy()));
     };
-    let n = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
-    // `split` reports no frontmatter for both "there is none" and "it never closes". Only the second
-    // is a defect: a document that opens with --- and never closes it loses its whole header.
-    if n.lines().next().map(str::trim) == Some("---") && frontmatter::split(&n).0.is_none() {
-        return Some("SKILL.md opens with --- but its frontmatter is never closed".to_string());
-    }
-    None
+    skills::parse_skill_checked(&text, &p, "user").err()
 }
 
 pub fn import_local(storage: &Path, home: &Path, names: &[String], max: u64) -> Result<Value, String> {

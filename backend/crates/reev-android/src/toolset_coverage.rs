@@ -12,6 +12,13 @@
 //! That is exactly how `ReplyToChannel` read as "known" while the only thing naming it was the
 //! list of things nothing serves.
 //!
+//! `ReplyToChannel` is gone from the contract as of this change. The reference does implement it -
+//! `reply-to-channel.ts` replies into the current Feishu/Lark conversation with native mentions via
+//! `context.topicResourcePort.reply`, with a permission-service entry and tests - and this tree has
+//! neither a channel to reply into nor a topic-resource port, so the entry advertised a capability
+//! that could only ever refuse. Removing it is the gap record; building it is a feature with its own
+//! scoping (a channel model, mention resolution, a port) and not a line in a sweep.
+//!
 //! Reachability is a different question, and source text cannot answer it: macro-declared tools
 //! (`CronCreateTool`, the `Db*` family) declare their names inside a macro, and the host registers
 //! several tools through variables (`reg.register(Arc::new(fill))`), so the strict matchers miss real
@@ -26,9 +33,11 @@ mod tests {
     /// Contract entries that this tree neither builds in nor gives a schema, each with the reason.
     /// Compared for equality both ways: a new unknown entry fails the test, and building or deleting
     /// one of these fails it too until the entry comes off the list.
-    const KNOWN_UNKNOWN: &[(&str, &str)] = &[
-        ("ReplyToChannel", "reference Feishu/Lark tool, no device equivalent; schema removed in d302"),
-    ];
+    /// Empty, and that is the point. It held `ReplyToChannel`, a contract entry the reference backs
+    /// with a real handler and this tree never could: the entry is gone from contract/tools.json now,
+    /// so there is nothing left to name. A new entry that lands in the contract with no schema and no
+    /// registration fails this test until someone either builds it or removes it and writes down why.
+    const KNOWN_UNKNOWN: &[(&str, &str)] = &[];
 
     /// Source roots that can name a contract tool, relative to this crate.
     const ROOTS: &[&str] = &["src", "../reev-agent-tools/src"];
@@ -151,37 +160,39 @@ mod tests {
         }
     }
 
-    /// The red this guard was tightened for, kept as a test so the tightening cannot quietly
-    /// loosen again: `ReplyToChannel` has no schema and no built-in registration, and the only
-    /// thing in this tree that spelled its name was the list of tools nothing serves.
+    /// The guard as it stands today: no contract entry is unserved, and the list of known-unknowns is
+    /// empty. It used to hold `ReplyToChannel`; that entry is removed from the contract, so this test
+    /// now proves the empty case rather than the named one.
     #[test]
-    fn reply_to_channel_is_known_unserved_not_served() {
+    fn no_contract_tool_is_unserved_today() {
         let code = tree_code();
         let unknown = unaccounted(&contract_names(), &builtin(), &code);
         assert_eq!(
             unknown,
-            vec!["ReplyToChannel".to_string()],
-            "one contract tool is unserved by this tree, and the guard has to say which"
+            Vec::<String>::new(),
+            "a contract entry with no schema and no registration: build it, or remove it and record why"
         );
-        let accepted = check(&contract_names(), &builtin(), &code).expect("a named known-unknown entry is accepted");
-        assert_eq!(accepted, unknown, "accepted as known-unserved, not as served");
+        let accepted = check(&contract_names(), &builtin(), &code).expect("an empty known-unknown list is accepted");
+        assert!(accepted.is_empty(), "accepted as known-unserved, not as served");
     }
 
-    /// A skip list naming a tool is not a schema entry. Both halves: the same name inside the
-    /// declaration is invisible to the guard (so the known-unknown entry stands), and the same
-    /// name in a code position is a schema entry (so the entry has to come off the list).
+    /// A skip list naming a tool is not a schema entry. Both halves, proved on the accounting itself
+    /// rather than through the known-unknown list: the same name inside the declaration is not
+    /// evidence, and the same name in a code position is.
     #[test]
     fn a_skip_list_mention_is_not_a_schema_entry() {
         let no_builtin = BTreeSet::new();
-        let skip_list = "const EXPECTED_SKIPS: &[&str] = &[\n    \"ReplyToChannel\",\n];\n";
-        assert!(
-            check(&["ReplyToChannel"], &no_builtin, &[code_only(skip_list)]).is_ok(),
-            "a name that appears only in the skip list stays known-unserved"
+        let skip_list = "const EXPECTED_SKIPS: &[&str] = &[\n    \"SomeSkippedTool\",\n];\n";
+        assert_eq!(
+            unaccounted(&["SomeSkippedTool"], &no_builtin, &[code_only(skip_list)]),
+            vec!["SomeSkippedTool".to_string()],
+            "a name that appears only in the skip list is not a schema entry"
         );
-        let schema_entry = "fn name(&self) -> &str { \"ReplyToChannel\" }\n";
-        let err = check(&["ReplyToChannel"], &no_builtin, &[code_only(schema_entry)])
-            .expect_err("a schema entry has to fail the known-unknown list");
-        assert!(err.contains("the tree now names them"), "{err}");
+        let schema_entry = "fn name(&self) -> &str { \"SomeSkippedTool\" }\n";
+        assert!(
+            unaccounted(&["SomeSkippedTool"], &no_builtin, &[code_only(schema_entry)]).is_empty(),
+            "a name in a code position is a schema entry"
+        );
     }
 
     /// And a name that only prose mentions goes red, so a comment cannot stand in for an entry.

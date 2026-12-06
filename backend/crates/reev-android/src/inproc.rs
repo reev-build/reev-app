@@ -723,7 +723,14 @@ pub fn build_production_agent(
     // each model's reasoning levels to the composer. `catalog` is the hub directory's own shape
     // ({ref, label, providerLabel, contextWindow, supportsImage, reasoning:{levels,defaultLevel}});
     // no second directory and no second spelling of a level.
-    tokens.set_model_catalog(serde_json::Value::Array(dir.catalog(&dir.rules())));
+    // A source, not a value: the hourly rules feed above replaces the rules the directory
+    // answers with, and the snapshot reads this on every build, so an installed ruleset reaches
+    // the composer without a restart. Publishing the value here was a startup snapshot that
+    // never changed again.
+    {
+        let d = dir.clone();
+        tokens.set_model_catalog_source(std::sync::Arc::new(move || serde_json::Value::Array(d.catalog(&d.rules()))));
+    }
     // SSRF decision: provider base URLs come from user/remote config, so the model stack resolves
     // through the net_guard block list; a provider whose configured baseUrl is intentionally local
     // (private/loopback literal or localhost/.lan/.local/.internal) is opted in via allow_local.

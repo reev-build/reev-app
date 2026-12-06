@@ -496,7 +496,12 @@ mod tests {
         assert!(!c.flag("needsApproval"));
         assert_eq!(c.max_output_bytes(), Some(4096));
         assert!(get("ListModels").is_some());
-        assert_eq!(all().len(), 52);
+        // 51, not the reference's 52: `ReplyToChannel` was removed from this file on purpose. The
+        // reference implements it (a reply into the current Feishu/Lark conversation with native
+        // mentions, through a topic-resource port), and this tree has no channel to reply into and no
+        // such port, so the entry promised a tool nothing here can serve. The count stays exact so the
+        // next removal is a decision someone has to make here rather than a number that drifts.
+        assert_eq!(all().len(), 51);
         assert!(get("Nope").is_none());
     }
 

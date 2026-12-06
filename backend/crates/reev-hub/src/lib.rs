@@ -118,14 +118,16 @@ pub fn build_registry_with_agent_shared(
     agent: Arc<dyn reev_agent_core::AgentClient>,
     services: Option<Arc<reev_services::rpc::Services>>,
 ) -> ServiceRegistry {
-    // Read the catalog before `services` is handed on: it is published by the host that
-    // owns the provider directory, and a host that publishes none keeps today's behaviour.
-    let model_catalog = services.as_ref().and_then(|s| s.model_catalog()).cloned();
+    // Take the catalog source before `services` is handed on: it is published by the host
+    // that owns the provider directory, and a host that publishes none keeps today's
+    // behaviour. The source, not its value: the session reads it per snapshot, so a ruleset
+    // installed after startup reaches the composer without a restart.
+    let model_catalog = services.as_ref().and_then(|s| s.model_catalog_source());
     let mut r = build_registry_shared(b, services);
     let backend = Arc::new(reev_protocol::services::AgentBackend::new(agent));
     let mut session = reev_protocol::services::ZCodeSessionService::with_backend(backend.clone());
-    if let Some(catalog) = model_catalog {
-        session = session.with_model_catalog(catalog);
+    if let Some(source) = model_catalog {
+        session = session.with_model_catalog_source(source);
     }
     r.register(Arc::new(session));
     // overlay49: client-side model-switch contract on channel `session` (shares the same engine backend)

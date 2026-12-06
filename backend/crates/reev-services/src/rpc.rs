@@ -40,13 +40,19 @@ pub const DISPATCH_CHANNELS: &[(&str, &[&str])] = &[
 /// Push sink: `(channel, event, data)`.
 pub type EventSink = Arc<dyn Fn(&str, &str, Value) + Send + Sync>;
 
+/// Model catalog source: read on demand, not captured once at startup. The
+/// provider directory's ruleset is refreshed at runtime (the hourly rules feed),
+/// so a value frozen when the host published it goes stale and the composer never
+/// gains a model or a reasoning level until the app restarts.
+pub type ModelCatalogSource = Arc<dyn Fn() -> Value + Send + Sync>;
+
 pub struct Services {
     sink: Arc<std::sync::Mutex<Option<EventSink>>>,
-    /// Model catalog published by the host that owns the provider directory
-    /// (the production agent builds it). Written once at startup and only read
-    /// afterwards, so it is a one-shot cell rather than a lock. Absent, the
-    /// session snapshot carries no available models.
-    model_catalog: std::sync::OnceLock<Value>,
+    /// Model catalog source published by the host that owns the provider
+    /// directory (the production agent builds it). Published once at startup and
+    /// read per snapshot afterwards, so it is a one-shot cell rather than a lock.
+    /// Absent, the session snapshot carries no available models.
+    model_catalog: std::sync::OnceLock<ModelCatalogSource>,
     pub settings: SettingService,
     pub credentials: Arc<CredentialService>,
     pub providers: ProviderConfigService,
@@ -112,15 +118,27 @@ impl Services {
         self.gen_ui_output_root = Some(output_root);
     }
 
-    /// Publish the model catalog once, at startup. Later calls are ignored: the
-    /// catalog is a startup fact, not mutable state.
+    /// Publish a fixed model catalog once, at startup. Later calls are ignored.
+    /// A host whose catalog can change publishes a source instead.
     pub fn set_model_catalog(&self, catalog: Value) {
-        let _ = self.model_catalog.set(catalog);
+        self.set_model_catalog_source(Arc::new(move || catalog.clone()));
     }
 
-    /// The catalog published by the host, or None when no host published one.
-    pub fn model_catalog(&self) -> Option<&Value> {
-        self.model_catalog.get()
+    /// Publish a catalog source once, at startup. Later calls are ignored. It is
+    /// read every time a session snapshot is built, so a ruleset installed after
+    /// startup reaches the composer without a restart.
+    pub fn set_model_catalog_source(&self, source: ModelCatalogSource) {
+        let _ = self.model_catalog.set(source);
+    }
+
+    /// The source published by the host, or None when no host published one.
+    pub fn model_catalog_source(&self) -> Option<ModelCatalogSource> {
+        self.model_catalog.get().cloned()
+    }
+
+    /// The catalog as it stands now, read through the published source.
+    pub fn model_catalog_value(&self) -> Option<Value> {
+        self.model_catalog.get().map(|read| read())
     }
 
     pub fn set_event_sink(&self, sink: EventSink) {

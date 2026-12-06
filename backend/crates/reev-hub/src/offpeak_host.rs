@@ -312,8 +312,17 @@ impl OffPeakHost {
         let deps = OffPeakDeps {
             repo: repo.clone(),
             api,
-            resolve_model_selection: Box::new(move |model, reasoning| resolve_selection(sel_svc.model_catalog(), model, reasoning)),
-            provider_name: Box::new(move || provider_name(name_svc.model_catalog(), &current_family(&name_svc))),
+            // Read the catalog per call, like the session snapshot does: the directory's
+            // ruleset is refreshed while the app runs, and an idle-time model installed after
+            // startup has to be resolvable without a restart.
+            resolve_model_selection: Box::new(move |model, reasoning| {
+                let catalog = sel_svc.model_catalog_value();
+                resolve_selection(catalog.as_ref(), model, reasoning)
+            }),
+            provider_name: Box::new(move || {
+                let catalog = name_svc.model_catalog_value();
+                provider_name(catalog.as_ref(), &current_family(&name_svc))
+            }),
             request_scheduler_wake: Some(Box::new({
                 let hooks = hooks.clone();
                 move || hooks.wake()

@@ -286,6 +286,30 @@ fn link_key(href: &str) -> String {
     }
 }
 
+/// Tracking parameters change nothing about the content, but they make one page look like a
+/// different URL to every cache, log and dedupe. Strip them from what we fetch, keep everything else.
+fn without_tracking(url: &str) -> String {
+    let Some(q) = url.find('?') else { return url.to_string() };
+    let (head, rest) = url.split_at(q + 1);
+    let (query, frag) = match rest.find('#') {
+        Some(i) => (&rest[..i], &rest[i..]),
+        None => (rest, ""),
+    };
+    let kept: Vec<&str> = query
+        .split('&')
+        .filter(|p| !p.is_empty())
+        .filter(|p| {
+            let name = p.split('=').next().unwrap_or("").to_lowercase();
+            !TRACKING.iter().any(|t| name.starts_with(t))
+        })
+        .collect();
+    if kept.is_empty() {
+        format!("{}{}", head.trim_end_matches('?'), frag)
+    } else {
+        format!("{}{}{}", head, kept.join("&"), frag)
+    }
+}
+
 /// What the model should do about a status code. A bare "HTTP 404" makes it retry the same URL;
 /// each line here names the state and the next move.
 fn status_advice(status: u16) -> &'static str {
@@ -342,7 +366,9 @@ impl Tool for WebFetch {
         input.get("url").and_then(Value::as_str).map(str::to_string)
     }
     fn call(&self, _ctx: &ToolCtx, input: Value) -> ToolResult {
-        let url = str_arg(&input, "url")?.trim();
+        let requested = str_arg(&input, "url")?.trim().to_string();
+        let url = without_tracking(&requested);
+        let url = url.as_str();
         if !(url.starts_with("http://") || url.starts_with("https://")) {
             return Err(ToolError::InvalidInput("only http(s) URLs are supported".into()));
         }
@@ -375,7 +401,17 @@ impl Tool for WebFetch {
         }
         let ct = resp.content_type.to_lowercase();
         if !(ct.is_empty() || ct.starts_with("text/") || ct.contains("json") || ct.contains("xml") || ct.contains("javascript")) {
-            return Err(ToolError::InvalidInput(format!("unsupported content type: {}", resp.content_type)));
+            // "unsupported content type" is a wall with no door. Each class says what to use instead.
+            let advice = if ct.contains("pdf") {
+                "this is a PDF, and WebFetch returns readable text - it does not convert PDFs. Download it with Bash (`curl -L -o page.pdf <url>`) and open it with the Read tool"
+            } else if ct.starts_with("image/") {
+                "this is an image, and WebFetch returns text. Download it and view it with the Read tool"
+            } else if ct.starts_with("audio/") || ct.starts_with("video/") {
+                "this is audio or video, and WebFetch returns text. Download it and use the media tooling"
+            } else {
+                "WebFetch returns readable text only. Download the file with Bash and open it with the Read tool"
+            };
+            return Err(ToolError::InvalidInput(format!("unsupported content type {}: {advice}", resp.content_type)));
         }
         let raw = String::from_utf8_lossy(&resp.body).into_owned();
         let mut text = if ct.contains("html") || (ct.is_empty() && raw.trim_start().starts_with('<')) { html_to_text(&raw) } else { raw };
@@ -408,7 +444,7 @@ impl Tool for WebFetch {
         } else {
             String::new()
         };
-        Ok(ToolOutput::ok(format!("{head}{moved}{text}")).with_meta(json!({"url":resp.final_url,"status":resp.status,"bytes":resp.body.len(),"truncated":truncated,"chars":total_chars})))
+        Ok(ToolOutput::ok(format!("{head}{moved}{text}")).with_meta(json!({"url":resp.final_url,"status":resp.status,"requested":requested,"bytes":resp.body.len(),"truncated":truncated,"chars":total_chars})))
     }
 }
 
@@ -590,6 +626,7 @@ mod chain_tests {
 mod tests {
     use super::*;
     use crate::{ctx_for_tests, Registry};
+    use std::sync::Mutex;
 
     struct Fake(&'static str, &'static str, &'static str);
     impl HttpClient for Fake {
@@ -812,5 +849,55 @@ mod tests {
         let o = fetch_with(Arc::new(Fake("<p>hi</p>", "text/html", "https://example.com/other")), "https://example.com/x");
         assert!(!o.is_error, "{}", o.text);
         assert!(o.text.contains("[final URL after redirects: https://example.com/other]"), "{}", o.text);
+    }
+
+    struct Recorder(Arc<Mutex<Vec<String>>>);
+    impl HttpClient for Recorder {
+        fn get(&self, url: &str, _: usize) -> Result<HttpResponse, String> {
+            self.0.lock().unwrap().push(url.to_string());
+            Ok(HttpResponse { status: 200, final_url: url.to_string(), content_type: "text/html".into(), body: b"<p>ok</p>".to_vec(), redirect_location: None })
+        }
+    }
+
+    struct Typed(&'static str);
+    impl HttpClient for Typed {
+        fn get(&self, url: &str, _: usize) -> Result<HttpResponse, String> {
+            Ok(HttpResponse { status: 200, final_url: url.to_string(), content_type: self.0.into(), body: b"%PDF-1.7".to_vec(), redirect_location: None })
+        }
+    }
+
+    #[test]
+    fn tracking_parameters_are_stripped_before_the_fetch() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let o = fetch_with(Arc::new(Recorder(seen.clone())), "https://example.com/p?utm_source=x&id=2&fbclid=z#top");
+        assert!(!o.is_error, "{}", o.text);
+        let got = seen.lock().unwrap().clone();
+        assert_eq!(got, vec!["https://example.com/p?id=2#top".to_string()], "tracking params go, everything else stays");
+        assert_eq!(o.meta["requested"], json!("https://example.com/p?utm_source=x&id=2&fbclid=z#top"), "the URL the model asked for is still recorded");
+    }
+
+    #[test]
+    fn a_pdf_says_what_to_do_instead_of_just_refusing() {
+        let o = fetch_with(Arc::new(Typed("application/pdf")), "https://example.com/doc.pdf");
+        assert!(o.is_error, "{}", o.text);
+        assert!(o.text.contains("PDF"), "{}", o.text);
+        assert!(o.text.contains("Read tool"), "the way out must be named: {}", o.text);
+    }
+
+    #[test]
+    fn a_link_heavy_page_comes_back_complete_and_untruncated() {
+        // The harm this pins: a page whose links dominated the budget lost 46% of itself to a
+        // footer that listed them. 913 destinations, and the page must arrive whole.
+        let mut html = String::from("<html><body>");
+        for i in 0..913 {
+            html.push_str(&format!("<p>paragraph {i} with <a href=\"https://ex.com/{i}\">link {i}</a></p>"));
+        }
+        html.push_str("</body></html>");
+        let body: &'static str = Box::leak(html.into_boxed_str());
+        let o = fetch_with(Arc::new(Fake(body, "text/html", "")), "https://example.com/many");
+        assert!(!o.is_error, "{}", o.text);
+        assert!(!o.text.contains("[content truncated"), "the page must arrive whole");
+        assert!(o.text.chars().count() <= MAX_FETCH_CHARS, "{}", o.text.chars().count());
+        assert!(o.text.contains("Links: 913 distinct destinations, not listed."), "the count is stated instead of a list: {}", &o.text[o.text.len().saturating_sub(200)..]);
     }
 }

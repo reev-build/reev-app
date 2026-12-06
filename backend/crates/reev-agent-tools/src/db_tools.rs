@@ -73,7 +73,7 @@ impl Tool for DbQueryTool {
             .into()
     }
     fn input_schema(&self) -> Value {
-        json!({"type":"object","properties":{"sql":{"type":"string","description":"A single read-only SELECT statement"}},"required":["sql"],"additionalProperties":false})
+        json!({"type":"object","properties":{"sql":{"type":"string","maxLength":100000,"description":"A single read-only SELECT statement (max 100,000 characters, the reference's cap)"}},"required":["sql"],"additionalProperties":false})
     }
     fn kind(&self) -> ToolKind {
         ToolKind::Read
@@ -210,8 +210,8 @@ impl Tool for DbSearchTool {
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{
-            "query":{"type":"string","description":"Name fragment (one or more parts), police number, or phone fragment. Arabic spelling variants are handled automatically."},
-            "limit":{"type":"number","description":"Max rows to display (1-50, default 15). The true total is always reported separately."},
+            "query":{"type":"string","maxLength":300,"description":"Name fragment (one or more parts), police number, or phone fragment. Arabic spelling variants are handled automatically. Max 300 characters."},
+            "limit":{"type":"number","minimum":1,"maximum":50,"description":"Max rows to display (1-50, default 15). The true total is always reported separately."},
             "entityType":{"type":"string","enum":ENTITY_TYPES,"description":"Which entity table to search. Omit to search ALL five entity types (rows are tagged with their type). Use this to avoid cross-type id collisions."}
         },"required":["query"],"additionalProperties":false})
     }
@@ -466,7 +466,7 @@ impl Tool for DbLookupTool {
             "entityType":{"type":"string","enum":ENTITY_TYPES,"description":"The main entity whose reference tables to search."},
             "id":{"type":"number","description":"Translate this Id into its display name (searches all lookups)."},
             "value":{"type":"string","description":"Search reference names by this fragment (Arabic-normalized)."},
-            "limit":{"type":"number","description":"Max matches (1-50, default 20)."}
+            "limit":{"type":"number","minimum":1,"maximum":50,"description":"Max matches (1-50, default 20)."}
         },"required":["entityType"],"additionalProperties":false})
     }
     fn kind(&self) -> ToolKind {

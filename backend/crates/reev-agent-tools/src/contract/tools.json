@@ -4406,6 +4406,7 @@
    "properties": {
     "sql": {
      "type": "string",
+     "maxLength": 100000,
      "description": "The SELECT statement to execute (T-SQL)."
     },
     "includeDeparted": {
@@ -4597,10 +4598,13 @@
    "properties": {
     "query": {
      "type": "string",
+     "maxLength": 300,
      "description": "Name fragment (one or more parts), police number, or phone fragment. Arabic spelling variants are handled automatically."
     },
     "limit": {
      "type": "number",
+     "minimum": 1,
+     "maximum": 50,
      "description": "Max rows to display (1-50, default 15). The true total is always reported separately."
     },
     "entityType": {
@@ -4917,9 +4921,14 @@
     },
     "limit": {
      "type": "number",
+     "minimum": 1,
+     "maximum": 50,
      "description": "Max matches (1-50, default 20)."
     }
    },
+   "required": [
+    "entityType"
+   ],
    "additionalProperties": false
   },
   "outputSchema": {

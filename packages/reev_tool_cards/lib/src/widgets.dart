@@ -24,6 +24,15 @@ import 'identity.dart';
 import 'turn_group.dart';
 
 /// Bounded LRU of expanded state keyed by toolCallId (no global ever-growing map).
+/// Open/collapsed state per tool call, kept across rebuilds.
+///
+/// Keyed by toolCallId, so two rows that share an id share one entry and one
+/// ValueKey: the second overwrites the first, and the symptom is a card
+/// closing itself for no visible reason. The ids have to stay unique.
+///
+/// The capacity is a window, not a preference: a long turn has to keep its
+/// open cards, and a card older than the window silently returns to its
+/// autoOpen default (test/open_state_store_test.dart pins the number).
 class OpenStateStore {
   final int capacity;
   final _m = <String, bool>{};

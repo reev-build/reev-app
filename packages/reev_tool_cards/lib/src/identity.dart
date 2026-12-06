@@ -104,9 +104,34 @@ const _names = <String, ToolFamily>{
   // arrive through the mcp__node_repl__ prefix above.
   'amendworkflow': ToolFamily.workflow,
   'saveworkflow': ToolFamily.workflow,
+  // The rest of the contract surface that had no family: a run detail and a
+  // run resume read and act on a run, a saved-workflow listing is about the
+  // workflows themselves, a model listing is the provider directory, a tool
+  // search is a search, a channel reply is a message, an off-peak listing is
+  // the off-peak family, and a deferred call is a call into a tool reached
+  // through the deferred registry, which is what the mcp card draws.
+  'getworkflowrun': ToolFamily.workflowRuns,
+  'resumeworkflowrun': ToolFamily.workflowRuns,
+  'listsavedworkflows': ToolFamily.workflow,
+  'listmodels': ToolFamily.providers,
+  'toolsearch': ToolFamily.search,
+  // Provisional: ReplyToChannel's schema is being deleted from the tree as dead
+  // code, so this family may have nothing to draw soon. Left mapped because a
+  // tool that still exists should not render as raw JSON.
+  'replytochannel': ToolFamily.message,
+  'offpeaklist': ToolFamily.offPeak,
+  // Provisional: nothing in the tree describes this tool's result shape, so the
+  // mcp card is a guess at its shape rather than a rendering of it. Replace it
+  // with a dedicated card once the result shape exists.
+  'deferredtoolcall': ToolFamily.mcp,
   'jsreset': ToolFamily.nodeRepl,
   'jsaddnodemoduledir': ToolFamily.nodeRepl,
 };
+
+/// Every name the map knows, lowercased. The coverage test uses it to prove
+/// each family is reachable from something, including our own tools, which the
+/// reference contract does not name.
+Iterable<String> get mappedToolNames => _names.keys;
 
 ToolFamily familyOf(String toolName) {
   final cn = toolName.toLowerCase().replaceAll('-', '_');

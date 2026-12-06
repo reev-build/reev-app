@@ -1089,6 +1089,7 @@ ToolCardSpec buildDoctor(ToolCallRow r, ToolContext c) {
 }
 
 ToolCardSpec buildProviders(ToolCallRow r, ToolContext c) {
+  if (r.toolName.toLowerCase() == 'listmodels') return buildModelCatalog(r, c);
   final i = effectiveInput(r);
   final action = _s(i['action']).trim();
   final id = _s(i['id']).trim();
@@ -1097,6 +1098,46 @@ ToolCardSpec buildProviders(ToolCallRow r, ToolContext c) {
       icon: Icons.dns_outlined,
       primary: [action, if (id.isNotEmpty) id].join(' · '),
       forceLtr: false);
+}
+
+/// ListModels (catalog.rs:367-410). The tool answers inside its own envelope - `<models
+/// count="N">`, one line per model, `</models>` - and the row drew the envelope as prose, which
+/// is the one part of that answer nobody asked to read. The count it carries goes to the detail
+/// chip, which was empty; the lines stay exactly as the tool wrote them.
+///
+/// `[current]` and `[disabled: reason]` are left in the lines on purpose. They are the fields
+/// ListModels already returns in meta (`current`, `reasoningLevels`, `disabledReason`), so the
+/// card that should read them is the one that gets meta, not a regex here: parsing them out of
+/// prose today means un-teaching it tomorrow.
+///
+/// The kind is still the providers label. The word this row wants - "Models" - is not in either
+/// catalog yet and is with the owner; when it lands this is a one-line change, and this cut does
+/// not touch it.
+ToolCardSpec buildModelCatalog(ToolCallRow r, ToolContext c) => _base(r, c,
+    kind: c.l10n.t('providers'),
+    icon: Icons.dns_outlined,
+    detail: _modelsCount(r.outputText ?? ''),
+    body: BodyKind.code,
+    bodyText: _modelsLines(r.outputText ?? ''));
+
+/// The number inside `<models count="N">`, or null when the tool did not answer in its envelope.
+String? _modelsCount(String raw) {
+  final m = RegExp(r'<models count="(\d+)">').firstMatch(raw);
+  return m?.group(1);
+}
+
+/// The same answer without the envelope: the opening tag and the closing tag are the tool's
+/// framing, and every line between them is the answer, verbatim.
+String _modelsLines(String raw) {
+  final lines = raw.split('\n');
+  final out = <String>[];
+  for (var i = 0; i < lines.length; i++) {
+    final t = lines[i].trim();
+    if (i == 0 && RegExp(r'^<models count="\d+">$').hasMatch(t)) continue;
+    if (t == '</models>') continue;
+    out.add(lines[i]);
+  }
+  return out.join('\n').trim();
 }
 
 ToolCardSpec buildHarness(ToolCallRow r, ToolContext c) {

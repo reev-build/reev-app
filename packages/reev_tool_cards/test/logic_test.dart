@@ -244,6 +244,46 @@ void main() {
     });
   });
 
+  group('model catalog', () {
+    // ListModels answers inside its own envelope (catalog.rs:367-410): `<models count="N">`, one
+    // line per model, `</models>`. The envelope is the tool's framing and the row used to draw it
+    // as prose; the count it carries goes to the chip, which was empty. The marks inside the lines
+    // stay exactly as written - meta carries `current` and `disabledReason` as fields, and that is
+    // the path meant to replace them, not a regex here.
+    test('the count moves to the chip and the envelope leaves the body', () {
+      final s = reg.build(rows['list_models']!, ctx);
+      expect(s.kindDetail, '3');
+      expect(s.bodyKind, BodyKind.code);
+      expect(s.bodyText, isNot(contains('<models')));
+      expect(s.bodyText, isNot(contains('</models>')));
+      expect(s.bodyText, startsWith('openai/gpt-5'));
+    });
+    test('the marks inside the lines are untouched', () {
+      final s = reg.build(rows['list_models']!, ctx);
+      expect(s.bodyText, contains('[current]'));
+      expect(s.bodyText, contains('[disabled: no api key]'));
+      expect(s.bodyText, contains('levels: low,high (default low)'));
+    });
+    test('the empty host keeps its sentence and a zero chip', () {
+      final s = reg.build(rows['list_models_empty']!, ctx);
+      expect(s.kindDetail, '0');
+      expect(s.bodyText, startsWith('No models are configured on this host.'));
+      expect(s.bodyText, isNot(contains('<models')));
+    });
+    test('no envelope, no chip, body untouched', () {
+      final r = ToolCallRow.fromJson({
+        'toolCallId': 'lm-bad',
+        'toolName': 'ListModels',
+        'status': 'success',
+        'input': <String, Object?> {},
+        'output': {'text': 'ListModels returned an invalid result.'},
+      });
+      final s = reg.build(r, ctx);
+      expect(s.kindDetail, isNull);
+      expect(s.bodyText, 'ListModels returned an invalid result.');
+    });
+  });
+
   group('grouper', () {
     ToolCallRow r(String id, String name, [Map<String, Object?>? inp]) =>
         ToolCallRow(

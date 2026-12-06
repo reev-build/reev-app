@@ -430,5 +430,23 @@
     "output": {
       "text": "- deploy (project): Ships the service and tags the release.\nThese saved files could not be read:\n- /ws/.reev/workflows/broken.md: line 3: expected a mapping"
     }
+  },
+  "list_models": {
+    "toolCallId": "t_lm",
+    "toolName": "ListModels",
+    "status": "success",
+    "input": {},
+    "output": {
+      "text": "<models count=\"3\">\nopenai/gpt-5 — OpenAI; levels: low,high (default low) [current]\nanthropic/claude — Anthropic\nlocal/llama [disabled: no api key]\n</models>"
+    }
+  },
+  "list_models_empty": {
+    "toolCallId": "t_lm_empty",
+    "toolName": "ListModels",
+    "status": "success",
+    "input": {},
+    "output": {
+      "text": "<models count=\"0\">\nNo models are configured on this host. Omit `subagent_model`: the workflow's subagents run on the session model.\n</models>"
+    }
   }
 }

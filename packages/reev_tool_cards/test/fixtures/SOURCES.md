@@ -75,3 +75,10 @@ source is a row someone invented.
   them; the empty-state sentence when there are none; and a second `- path: reason` list for files
   that would not read. The card renders no count, and the fixture is why: that second list means a
   count would have to know where the first one ends.
+
+- `list_models`, `list_models_empty`: `ListModels` (`catalog.rs:367-410`). The tool answers inside
+  `<models count="N">` ... `</models>` with one line per model, `[current]` and
+  `[disabled: reason]` appended to the line they belong to; a host with no catalog answers
+  `<models count="0">` and one sentence. The card drops the envelope, puts the count on the chip
+  and keeps every line verbatim, marks included: `current` and `disabledReason` are fields in the
+  tool's meta, so the card that should read them is the one that gets meta.

@@ -819,6 +819,7 @@ jobs:
           fi
           exit 0
       - name: cargo test reev-agent-tools
+        if: always()
         # The tool surface is where the sweep's fixes land, and it was the one
         # crate the gate never ran tests for: it compiled only as a dependency
         # of reev-hub, reev-agent-models, reev-supervisor and reev-android, so
@@ -837,6 +838,15 @@ jobs:
         working-directory: backend
         run: cargo test --no-fail-fast -p reev-agent-tools --lib --tests --features quickjs,auth
       - name: cargo test reev-agent-tools without quickjs
+        # if: always() is not decoration. Without it, one failing step skips every
+        # step after it, and a skipped step is indistinguishable from a green one in
+        # any summary that does not list steps - which is most of them. On 2026-12-06
+        # a single failure in the first cargo test step skipped nine later suites,
+        # including both reev-agent-tools configurations, and the job still read as
+        # "nine failing tests" rather than "nine failing tests and nine suites that
+        # never ran". The job still fails when any step fails: always() changes when a
+        # step runs, not whether its failure counts.
+        if: always()
         # The other configuration, and the reason it needs its own step: the js
         # tool is registered only under `quickjs` (lib.rs:652), so anything that
         # pins the registered or advertised set has an arm that exists in one
@@ -856,6 +866,7 @@ jobs:
         working-directory: backend
         run: cargo test --no-fail-fast -p reev-agent-tools --lib
       - name: cargo test data and safety crates
+        if: always()
         # Ordered by what a failure costs. reev-data first: migrations, backup
         # roundtrip, crash migrate, downgrade, golden - data loss is the most
         # expensive bug we can ship. Then snapshots: crash, torn writes,
@@ -865,17 +876,21 @@ jobs:
         working-directory: backend
         run: cargo test --no-fail-fast -p reev-data -p reev-snapshots
       - name: cargo test workflow and search crates
+        if: always()
         working-directory: backend
         run: cargo test --no-fail-fast -p reev-workflow -p reev-agent-auth -p reev-highlight -p reev-index -p reev-search
       - name: cargo test reev-context
+        if: always()
         # Its own step: 68 tests, about a minute on one CPU.
         working-directory: backend
         run: cargo test --no-fail-fast -p reev-context
       - name: cargo test android probe and smoke
+        if: always()
         # One test each, last on purpose.
         working-directory: backend
         run: cargo test --no-fail-fast -p reev-android-probe -p reev-android-smoke
       - name: crates with no tests
+        if: always()
         # A static count of #[test] per crate, printed so a green suite can
         # never be read as coverage it does not have. reev-core and
         # reev-agent-tools-bench have none: green there means compiles.
@@ -898,6 +913,7 @@ jobs:
           echo "  workspace total #[test]: $total"
           if [ "$total" -lt 400 ]; then echo "::error::workspace #[test] total is $total, below the 400 floor - a run that executes nothing must not look green"; exit 1; fi
       - name: reev-android shipping config
+        if: always()
         # The APK ships --no-default-features (codemagic.yaml). This step executes
         # that configuration; it does not merely compile it. It is bound to
         # wip-stack, so it does NOT run for a batch-rb2 push: rust-shipped.yml runs
@@ -909,6 +925,7 @@ jobs:
           cargo test --no-fail-fast --locked -p reev-android --no-default-features --test host
       - name: reev-android default config
         if: always()
+        if: always()
         # Not what ships, kept because it is what most local builds use. 8 tests
         # with node, 7 without.
         working-directory: backend
@@ -916,6 +933,7 @@ jobs:
           echo "feature config: default features (node on - not what ships)"
           cargo test --no-fail-fast --locked -p reev-android --test host
       - name: reev cli subcommands run
+        if: always()
         # Every CLI subcommand is EXECUTED here, not just compiled. The lanes that
         # write them have no cargo, so this step is the first time a subcommand ever
         # runs - the tests they ship construct their own fixtures and prove the wiring,

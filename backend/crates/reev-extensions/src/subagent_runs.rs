@@ -522,13 +522,15 @@ mod write_throttle_tests {
         feed(&st, json!({}));
         let first = file(&dir);
         assert!(first.contains("\"running\""), "the new run reached the disk");
-        feed(&st, json!({"tokensUsed": 999999, "turns": 7}));
+        // Under thresholdPct (40% of 200000 = 80000): a report that crosses the threshold arms an
+        // action, and an armed action is a change that matters, so the file is rewritten on purpose.
+        feed(&st, json!({"tokensUsed": 50000, "turns": 7}));
         assert_eq!(first, file(&dir), "a metrics-only report rewrote the file");
         // the numbers are not lost: the next change that matters flushes them
         let mut ev = Events::default();
         st.run_finished("run-ses_a", "done", &mut ev).unwrap();
         let third = file(&dir);
-        assert!(third.contains("999999"), "the flush carried the latest metrics");
+        assert!(third.contains("50000"), "the flush carried the latest metrics");
         assert!(third.contains("\"done\""), "and the status change");
     }
 

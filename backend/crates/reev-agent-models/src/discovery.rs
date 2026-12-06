@@ -172,7 +172,7 @@ fn details(id: String, e: &Value) -> Value {
 
 fn provider_error(body: &[u8]) -> String {
     let v: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
-    let m = v["error"].as_str().or_else(|| v["error"]["message"].as_str()).or_else(|| v["message"].as_str()).unwrap_or("");
+    let m = v["error"].as_str().or_else(|| v["error"]["message"].as_str()).or_else(|| v["message"].as_str()).or_else(|| v["detail"].as_str()).unwrap_or("");
     m.trim().to_string()
 }
 
@@ -248,7 +248,7 @@ pub fn test_model(input: &Value, http: &dyn DiscoveryHttp) -> Result<Value, Stri
         "openai-responses" => (
             join(&base, "responses"),
             vec![h("authorization", &format!("Bearer {key}")), json_h],
-            json!({"model": model, "input": "ping", "max_output_tokens": 16}),
+            json!({"model": model, "input": [{"role":"user","content":[{"type":"input_text","text":"ping"}]}], "max_output_tokens": 16}),
         ),
         _ => {
             let path = format!("models/{}:generateContent", enc(model));
@@ -267,7 +267,9 @@ pub fn test_model(input: &Value, http: &dyn DiscoveryHttp) -> Result<Value, Stri
     };
     if (200..300).contains(&resp.status) { return Ok(json!({"success": true})); }
     // 400 can just mean the ping does not fit this model (image/audio models): re-check with a no-generation model lookup.
-    if resp.status == 400 && (fmt == "openai-chat-completions" || fmt == "openai-responses") {
+    // Not for openai-responses: /responses takes the same shape for every model it serves, so a 400 there is a real
+    // answer about this model, and reporting success from the lookup would green-light a model whose every turn fails.
+    if resp.status == 400 && fmt == "openai-chat-completions" {
         if let Some(pu) = join(&base, &format!("models/{}", enc(model))) {
             match fetch(http, DReq { method: "GET", url: pu, headers: vec![h("authorization", &format!("Bearer {key}"))], body: None, timeout: MODEL_TEST_TIMEOUT }) {
                 Ok(p) if (200..300).contains(&p.status) => return Ok(json!({"success": true})),
@@ -491,6 +493,26 @@ mod tests {
         let m = Mock::new(|_| st(400, json!({"error":{"message":"x"}})));
         test_model(&json!({"baseUrl":"https://a.example","apiKey":"k","modelId":"m","apiFormat":"anthropic-messages"}), &m).unwrap();
         assert_eq!(m.urls().len(), 1);
+    }
+    #[test]
+    fn responses_probe_sends_input_as_a_list_of_items() {
+        let m = Mock::new(|_| ok(json!({})));
+        let r = test_model(&json!({"baseUrl":"https://chatgpt.com/backend-api/codex","apiKey":"k","modelId":"gpt-6-luna","apiFormat":"openai-responses"}), &m).unwrap();
+        assert_eq!(r, json!({"success":true}));
+        let s = m.seen.lock().unwrap();
+        assert_eq!((s[0].0.as_str(), s[0].1.as_str()), ("POST", "https://chatgpt.com/backend-api/codex/responses"));
+        let b: Value = serde_json::from_str(&s[0].3).unwrap();
+        assert!(b["input"].is_array(), "input must be a list of items, got {}", b["input"]);
+        assert_eq!(b["input"], json!([{"role":"user","content":[{"type":"input_text","text":"ping"}]}]));
+        assert_eq!(b["max_output_tokens"], json!(16));
+    }
+    #[test]
+    fn responses_400_is_reported_instead_of_masked_by_the_model_lookup() {
+        let m = Mock::new(|r| if r.method == "POST" { st(400, json!({"detail":"Input must be a list"})) } else { ok(json!({"id":"gpt-6-luna"})) });
+        let v = test_model(&json!({"baseUrl":"https://chatgpt.com/backend-api/codex","apiKey":"k","modelId":"gpt-6-luna","apiFormat":"openai-responses"}), &m).unwrap();
+        assert_eq!(v["success"], json!(false), "{v}");
+        assert_eq!(v["error"]["message"], "Input must be a list");
+        assert_eq!(m.urls(), ["POST https://chatgpt.com/backend-api/codex/responses"], "a 400 on /responses must not be re-checked as a model lookup");
     }
     #[test]
     fn proxy_resolution_matches_reference_order() {

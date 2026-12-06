@@ -47,6 +47,22 @@ git checkout -q -- .
 if python3 "$guard" "$work/good-root.patch" >/dev/null; then ok "accepts a declared patch at the repo root"; else bad "rejected a good root patch"; fi
 if python3 "$guard" "$work/good-backend.patch" >/dev/null; then ok "accepts a declared patch at the backend/ prefix"; else bad "rejected a good backend patch"; fi
 
+# 1b. format-patch's trailing "-- " signature is an mbox trailer, not a diff
+#     line. Read as one, it makes the last hunk look a line longer on the old
+#     side than its header declares, and a patch that applies perfectly is
+#     refused as miscounted. The same bytes with and without it must both pass.
+{ cat "$work/good-root.patch"; printf -- '-- \n2.43.0\n\n'; } > "$work/good-root-sig.patch"
+if python3 "$guard" "$work/good-root-sig.patch" >"$work/good-root-sig.out" 2>&1; then
+  ok "accepts a patch carrying format-patch's -- signature trailer"
+else
+  bad "refused a patch carrying format-patch's -- signature trailer ($(head -2 "$work/good-root-sig.out"))"
+fi
+if python3 "$guard" "$work/good-root.patch" >/dev/null 2>&1; then
+  ok "accepts the same patch cut with --no-signature"
+else
+  bad "refused the same patch cut with --no-signature"
+fi
+
 # 2b. a two-file patch: each file's hunks must be checked against its own file
 printf 'one\ntwo\nthree\nfour\nfive\nsix\n' > app/x.txt
 printf 'fn a() {}\nfn b() {}\nfn c() {}\n' > backend/crates/thing/src/lib.rs

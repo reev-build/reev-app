@@ -50,7 +50,33 @@ ROOTS = [("repo root", []), ("backend/", ["-p1", "--directory=backend"])]
 
 def read_lines(path):
     with open(path, "r", encoding="utf-8", errors="replace") as f:
-        return f.read().splitlines()
+        return strip_mbox_signature(f.read().splitlines())
+
+
+def strip_mbox_signature(lines):
+    """Drop git format-patch's trailing signature block, if the patch has one.
+
+    format-patch ends every patch with the mbox trailer: a line `-- ` and the
+    version that cut it. Inside a hunk that line reads as a removed line, so the
+    last hunk looks one old-side line longer than its header declares and a patch
+    that applies perfectly is refused as miscounted - "declares -6 +14 but emits
+    7 old-side and 14 new-side lines". The trailer is not part of the diff, so it
+    goes before anything counts lines.
+
+    Only the last three non-blank lines are considered, and only when what
+    follows the `-- ` line looks like a version stamp, so a hunk whose final
+    removed line happens to be `-- ` is not mistaken for a signature.
+    """
+    end = len(lines)
+    while end > 0 and not lines[end - 1].strip():
+        end -= 1
+    for i in range(end - 1, max(end - 4, -1), -1):
+        if lines[i].rstrip() != "--":
+            continue
+        after = [l.strip() for l in lines[i + 1:end] if l.strip()]
+        if all(re.fullmatch(r"[\w.+~-]+", l) for l in after):
+            return lines[:i]
+    return lines
 
 
 def placeholders(lines):

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_l10n/reev_l10n.dart';
 
+import '../state/db_pool_idle_wire.dart';
 import '../state/permission_timeout_wire.dart';
 import '../state/settings_state.dart';
 import '../widgets/parts.dart';
@@ -17,6 +18,7 @@ class SettingsEnv {
     this.isRemoteWorkspace = false,
     this.powerWire,
     this.permissionTimeoutWire,
+    this.dbPoolIdleWire,
   });
   final bool isDesktop,
       isWindows,
@@ -34,6 +36,11 @@ class SettingsEnv {
   /// no route (desktop, a fixture): the row then renders nothing, because a
   /// control with nowhere to write is not a control.
   final PermissionTimeoutWire? permissionTimeoutWire;
+
+  /// Read or write the 2P pool idle window through the hub. Null when there is
+  /// no route (desktop, a fixture): the row then renders nothing, because a
+  /// control with nowhere to write is not a control.
+  final DbPoolIdleWire? dbPoolIdleWire;
 }
 
 /// What every section builder receives.

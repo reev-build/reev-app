@@ -4,6 +4,7 @@ import 'package:reev_design/reev_design.dart';
 import '../state/settings_state.dart';
 import '../widgets/parts.dart';
 import 'common.dart';
+import 'db_pool_idle_section.dart';
 import 'db_profile_section.dart';
 import 'execution_section.dart';
 import 'power_section.dart';
@@ -379,6 +380,11 @@ class GeneralSection extends StatelessWidget {
         // and a failed fetch means the form plus the failure on it. It never
         // disappears because something underneath it failed.
         DbProfileSection(scope: scope),
+        // The 2P pool's idle window, directly under the block it belongs to. Gated on the route like
+        // the permission-timeout row above: no route means no row. It stays visible with no profile
+        // configured because the value is what the worker reads at every idle check, and this row is
+        // the only way to set it.
+        if (env.dbPoolIdleWire != null) DbPoolIdleSection(scope: scope),
       ],
     );
   }

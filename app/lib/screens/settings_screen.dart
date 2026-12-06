@@ -37,6 +37,7 @@ import '../shell/settings_prefs.dart';
 import '../shell/subagent_limits.dart';
 import '../shell/budget_hub.dart';
 import '../shell/usage_hub.dart';
+import '../shell/db_pool_idle_hub.dart';
 import '../shell/permission_timeout_hub.dart';
 import '../shell/storage_usage.dart';
 import '../shell/hub_native.dart' show HubNative;
@@ -47,7 +48,8 @@ import 'storage_usage_page.dart';
 SettingsEnv settingsEnvFor(TargetPlatform platform,
     {bool isWeb = false,
     PowerSettingsWire? powerWire,
-    PermissionTimeoutWire? permissionTimeoutWire}) {
+    PermissionTimeoutWire? permissionTimeoutWire,
+    DbPoolIdleWire? dbPoolIdleWire}) {
   final desktop = !isWeb &&
       (platform == TargetPlatform.macOS ||
           platform == TargetPlatform.windows ||
@@ -59,6 +61,7 @@ SettingsEnv settingsEnvFor(TargetPlatform platform,
     isMac: platform == TargetPlatform.macOS,
     powerWire: powerWire,
     permissionTimeoutWire: permissionTimeoutWire,
+    dbPoolIdleWire: dbPoolIdleWire,
   );
 }
 
@@ -1094,6 +1097,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 ? null
                 : (seconds) =>
                     permissionTimeout(ref.read(hubHttpProvider), seconds),
+            // The 2P pool's idle window: read on mount, written on save, and the
+            // row refills from the route's answer so the file stays the truth.
+            dbPoolIdleWire: kIsWeb
+                ? null
+                : (minutes) =>
+                    dbPoolIdle(ref.read(hubHttpProvider), minutes),
           ),
           onHubChanged: (h) {
             if (h != _atHub) setState(() => _atHub = h);

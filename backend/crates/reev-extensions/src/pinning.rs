@@ -103,6 +103,12 @@ pub trait LivePins: Send + Sync {
     fn disconnect_live(&self, _server: &str) -> Result<Option<Value>, String> {
         Err("this host has no live MCP manager".to_string())
     }
+    /// Status of every configured server, keyed by name, in the shape `mcp/list` reports: what `/mcp list`
+    /// prints. `None` = this host cannot say, and the command answers that instead of an empty list that
+    /// looks like "no servers configured".
+    fn list_statuses(&self) -> Option<Value> {
+        None
+    }
 }
 
 static LIVE: std::sync::RwLock<Option<std::sync::Arc<dyn LivePins>>> = std::sync::RwLock::new(None);

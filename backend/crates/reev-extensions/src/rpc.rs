@@ -909,6 +909,10 @@ impl Service for MentionCatalogSvc {
 
 /// Register every extension channel into an existing hub registry.
 pub fn register_all(reg: &mut ServiceRegistry, home: PathBuf) {
+    // Client-side slash commands that need the live gate (`/mcp`). Installing here rather than in a host
+    // means every build that has the extension layer answers the command, and the protocol keeps no
+    // dependency on the manager.
+    crate::slash::install_client_slash_commands();
     let env = Env { home };
     reg.register(Arc::new(SkillsSvc(env.clone())));
     reg.register(Arc::new(SubagentsSvc(env.clone())));

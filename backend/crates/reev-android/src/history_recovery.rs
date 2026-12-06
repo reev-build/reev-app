@@ -42,8 +42,16 @@ pub fn snapshot() -> Vec<Note> {
 }
 
 /// The sentence the shell can show, or None when nothing was repaired or lost.
+///
+/// One per process by design: a boot recovers once and the shell says it once. What that sentence
+/// says is `describe_notes`, which takes the notes it is describing - so a reader (or a test) asks
+/// about the notes it holds, not about whatever else this process happened to record.
 pub fn describe() -> Option<String> {
-    let all = snapshot();
+    describe_notes(&snapshot())
+}
+
+/// The sentence for a set of notes, or None when none of them repaired or lost anything.
+pub fn describe_notes(all: &[Note]) -> Option<String> {
     let lost: usize = all.iter().map(|n| n.entries_lost).sum();
     let recreated = all.iter().any(|n| n.action == "recreated");
     let restored = all.iter().any(|n| n.action == "restoredBackup");
@@ -65,14 +73,19 @@ mod tests {
 
     #[test]
     fn silence_when_nothing_happened_and_a_sentence_when_something_did() {
+        // The sentence is computed from the notes the caller holds. It used to be computed from the
+        // process-wide set, so a repair recorded by another test's boot could turn this red, and the
+        // "recreated" note below could turn someone else's assertion red in turn.
+        let mut notes: Vec<Note> = Vec::new();
+        assert_eq!(describe_notes(&notes), None, "no notes at all describes nothing");
         // a healthy boot records "none" and describes nothing
-        record(Note { store: "snapshots", action: "none", entries_lost: 0, reason: None });
-        assert_eq!(describe(), None);
+        notes.push(Note { store: "snapshots", action: "none", entries_lost: 0, reason: None });
+        assert_eq!(describe_notes(&notes), None);
         // a restored backup is worth one sentence, a recreation is worth a stronger one
-        record(Note { store: "snapshots", action: "restoredBackup", entries_lost: 0, reason: Some("quick_check: malformed".into()) });
-        assert!(describe().unwrap().contains("repaired"));
-        record(Note { store: "fts", action: "recreated", entries_lost: 7, reason: Some("damaged".into()) });
-        let s = describe().unwrap();
+        notes.push(Note { store: "snapshots", action: "restoredBackup", entries_lost: 0, reason: Some("quick_check: malformed".into()) });
+        assert!(describe_notes(&notes).unwrap().contains("repaired"));
+        notes.push(Note { store: "fts", action: "recreated", entries_lost: 7, reason: Some("damaged".into()) });
+        let s = describe_notes(&notes).unwrap();
         assert!(s.contains("reset") && s.contains("7"), "{s}");
     }
 }

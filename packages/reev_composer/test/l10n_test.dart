@@ -26,4 +26,27 @@ void main() {
     expect(RegExp(r'[\u0600-\u06FF]').hasMatch(c.heldTitle), isTrue);
     expect(RegExp(r'[\u0600-\u06FF]').hasMatch(c.remove('x')), isTrue);
   });
+
+  // The mic labels and the failure line are catalog keys that already carry
+  // Arabic. They were simply never passed, so the widget's English stand-ins
+  // (view.dart:119-121 'Dictate' / 'Voice input failed.') shipped instead.
+  test('mic and voice-failure labels come from the catalog, not the stand-ins',
+      () async {
+    final en = await ReevL10n.delegate.load(const Locale('en'));
+    final ar = await ReevL10n.delegate.load(const Locale('ar'));
+    final ce = composerLabelsFrom(en);
+    final ca = composerLabelsFrom(ar);
+
+    expect(ce.mic, en.composerMic);
+    expect(ce.micStop, en.composerMicStop);
+    expect(ce.speechFailed, en.composerSpeechFailed);
+
+    final arabic = RegExp(r'[\u0600-\u06FF]');
+    expect(arabic.hasMatch(ca.mic), isTrue, reason: 'mic tooltip: ${ca.mic}');
+    expect(arabic.hasMatch(ca.micStop), isTrue, reason: 'stop: ${ca.micStop}');
+    expect(arabic.hasMatch(ca.speechFailed), isTrue,
+        reason: 'failure line: ${ca.speechFailed}');
+    expect(ca.mic, isNot('Dictate'));
+    expect(ca.speechFailed, isNot('Voice input failed.'));
+  });
 }

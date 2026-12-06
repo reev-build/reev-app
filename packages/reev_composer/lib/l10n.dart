@@ -52,4 +52,10 @@ ComposerLabels composerLabelsFrom(
       contextDescription: l.chatContextUsageDescription,
       contextUsage: (used, total) => l.chatContextUsage(total, used),
       contextCacheHitRate: l.chatContextUsageCacheHitRate,
+      // Already in the catalog and Arabic is translated; the widget's own
+      // defaults are English stand-ins, so leaving them unpassed showed
+      // 'Dictate' and 'Voice input failed.' in an Arabic composer.
+      mic: l.composerMic,
+      micStop: l.composerMicStop,
+      speechFailed: l.composerSpeechFailed,
     );

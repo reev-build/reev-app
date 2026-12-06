@@ -983,9 +983,15 @@ class StateSessionController implements pane.SessionPaneController {
     // is the case the foreground service exists for.
     final acked = conversationAcked(snap);
     final phase = control is Map ? '${control['phase'] ?? ''}' : '';
+    // Guides are not queued input: the engine admitted them to steer the
+    // running turn, and the reference pulls them out of the queue projection
+    // for exactly that reason (pendingGuideProjection.ts:19). They are
+    // excluded from the order, the cards, the count and the paused banner, so
+    // a message waiting to steer never looks like a message waiting its turn.
+    final queueItems = snap?.queueItems ?? const <Map<String, dynamic>>[];
     _queueOrder = [
-      for (final q in snap?.queueItems ?? const <Map<String, dynamic>>[])
-        '${q['queueItemId']}'
+      for (final q in queueItems)
+        if (!_isPendingGuide(q)) '${q['queueItemId']}'
     ];
     // Reference ConversationAssistantTextActions: a turn is one reply, so
     // only the turn's TAIL assistant segment shows the action bar and its
@@ -1033,9 +1039,10 @@ class StateSessionController implements pane.SessionPaneController {
         for (final a in _subagentRows(snap)) a,
         // Queued (not yet sent) user messages render as cards after the
         // timeline rows, like the original bottom-dock queue panel.
-        for (final q in snap?.queueItems ?? const <Map<String, dynamic>>[])
-          pane.QueuedInputRow('queue:${q['queueItemId']}',
-              text: '${q['text'] ?? ''}'),
+        for (final q in queueItems)
+          if (!_isPendingGuide(q))
+            pane.QueuedInputRow('queue:${q['queueItemId']}',
+                text: '${q['text'] ?? ''}'),
       ])),
       // An approval prompt is shown exactly when the server says one is pending. It is never suppressed
       // locally: a prompt that vanishes while the run still waits on it is how a turn hangs for hours.
@@ -1053,14 +1060,14 @@ class StateSessionController implements pane.SessionPaneController {
       // Original queue panel: paused banner only while items wait.
       queuePaused: (snap?.rest['queue'] is Map &&
               (snap!.rest['queue'] as Map)['autoDrain'] == false) &&
-          (snap.queueItems.isNotEmpty),
+          queueItems.any((q) => !_isPendingGuide(q)),
       // Engine payload banners (session.updated), merged on every rebuild.
       banners: _engineBanners.values.toList(),
       quotaBanner: _quotaInfo(snap?.rest['quotaBanner']),
       running: acked && phase == 'running',
       goalObjective: _goalObjective(snap),
       goalIteration: _goalIteration(snap),
-      queued: snap?.queueItems.length ?? 0,
+      queued: queueItems.where((q) => !_isPendingGuide(q)).length,
       backgroundWorks: _backgroundWorkItems(snap),
       goalStatus: _goalStatus(snap),
       runningBash: _runningBashCount(snap),
@@ -1463,6 +1470,22 @@ class StateSessionController implements pane.SessionPaneController {
     }
     usageCacheFn?.call(rate);
     fn(used.toInt(), size.toInt());
+  }
+
+  /// A queue item the engine admitted as a guide - a message sent to steer the
+  /// turn that is already running. Wire shape: `delivery { requested, admitted,
+  /// fallbackReasonCode? }` (zcode-protocol-v4/input-intent.ts:35-41), minted
+  /// engine-side at engine.rs:175-184.
+  ///
+  /// Read `delivery.admitted`, never `delivery`: the field is an object on the
+  /// wire this contract describes and a bare string on today's, so while the
+  /// object is absent this returns false for every item and the whole filter is
+  /// a no-op - which is today's behaviour, and correct the day the object lands.
+  /// A filter written against the bare string would work today and break
+  /// silently on the switch.
+  static bool _isPendingGuide(Map<String, dynamic> item) {
+    final delivery = item['delivery'];
+    return delivery is Map && delivery['admitted'] == 'guide';
   }
 
   /// `snapshot.plan.items` -> pane tasks: `{id, content, status}` with

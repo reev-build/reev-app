@@ -260,14 +260,19 @@ impl OffPeakHost {
         let auth = Arc::new(AccountRequestAuthService::new(backend.clone()));
         let api = Arc::new(OffPeakHttpClient {
             http,
-            // UNVERIFIED AGAINST THE SERVICE: the ticket API's host is inferred, not read off the reference.
-            // What the tree does say: the client appends `/api/v1/off-peak{ticket...}` and the off-peak
-            // provider rules publish `https://zcode.z.ai/api/v1/off-peak/anthropic`, so the zcode origin is
-            // the only host that carries that prefix. No reference checkout was available to confirm it, and
-            // an origin that reads as settled is how a 404 becomes a mystery later - so it is overridable
-            // (`ZCODE_BASE_URL` / `ZCODE_ENDPOINT_ORIGIN`, as for every other zcode origin here) and it is
-            // named here as unconfirmed. If the ticket service turns out to live on bigmodel.cn or api.z.ai,
-            // this one line is the whole change.
+            // The ticket API lives on the runtime zcode endpoint origin, not on a model provider host.
+            // Read off the reference chain: the client appends the path to one origin
+            // (`${origin}/api/v1/off-peak${path}`, offPeakServerClient.ts:165); that origin is injected
+            // (resolveOrigin :130, wired in node.ts:2968-2976); the resolver returns
+            // `new URL(buildRuntimeZCodeApiUrl(env, "/")).origin` (offPeakRuntimeModel.ts:337), whose only
+            // other branch is the localhost mock gateway under ZCODE_OFFPEAK_MOCK; and
+            // buildRuntimeZCodeApiUrl -> resolveRuntimeZCodeEndpointOrigin defaults to
+            // DEFAULT_ZCODE_ENDPOINT_ORIGIN = "https://zcode.z.ai" (zcodeEndpoint.ts:3, :205-233).
+            // The ZAI/BigModel split never moves the host: it changes the credentials and headers on the
+            // request (X-Coding-Plan-Api-Key plus bigmodel-organization/bigmodel-project), which is what
+            // `credentials` below is for. Overrides, in order: ZCODE_BASE_URL, ZCODE_ENDPOINT_ORIGIN, then
+            // ZCODE_PRODUCTION_BASE_URL / ZCODE_TEST_BASE_URL by ZCODE_ENV - which is exactly what
+            // `oauth_providers::zcode_origin` implements, so this line is that helper.
             origin: Box::new(move || oauth_providers::zcode_origin(&env).unwrap_or_else(|_| "https://zcode.z.ai".into())),
             credentials: Box::new({
                 let services = services.clone();

@@ -10,6 +10,8 @@
 //! `start` on top of `reev_workflow::service::start_saved_workflow`.
 use reev_agent_tools::fill_host::FillHost;
 use reev_agent_tools::run_backend::{DraftStore, FsDraftStore, LiveRuns};
+use reev_agent_tools::workflow_amend::AmendWorkflow;
+use reev_agent_tools::workflow_amend_host::WorkflowAmendAdapter;
 use reev_agent_tools::run_submit::RunSubmit;
 use reev_agent_tools::workflow_create::CreateWorkflow;
 use reev_agent_tools::workflow_eval_snippet::EvalWorkflowSnippet;
@@ -155,6 +157,104 @@ pub struct WorkflowRuntime {
 /// live runs (`LiveRuns`). The two sources are deliberately different: the list is the app's tracked
 /// runs - the same rows the run panel shows, capped by the reducer - and the detail is the run itself,
 /// so state, waiting holes and pending questions come from one backend.
+/// `service::AmendPort` over the run host and its journal.
+///
+/// Four of the five methods read state the host already holds; `amend` is the only write: it mints a
+/// successor run from the predecessor's stored script and supersedes the predecessor.
+///
+/// `get_task` reads TWO sources, which the next reader will otherwise assume is one:
+/// - the journal record answers parent session, status, superseded_by, name and the concurrency cap;
+/// - `subagent_model` and `model_bindings` are not in the record - they are launch fields, and the
+///   app's reduced run row (the same row the runs pane shows) is where they survive.
+///
+/// A run whose row has been evicted from the reducer, or whose journal predates the record, therefore
+/// reports those two as `None`. The amend service then reads a requested model as changed and mints a
+/// successor instead of answering Unchanged: the safe direction, since it does the work rather than
+/// refusing a real change. `amend_with_a_model_whose_launch_row_is_gone_mints_a_successor` pins it.
+struct AmendHost {
+    host: Arc<RunHost>,
+    sink: Arc<StateSink>,
+}
+
+fn snapshot_of(rec: &reev_workflow::types::RunRecord, row: Option<&Value>) -> reev_workflow::service::RunSnapshot {
+    let field = |k: &str| row.and_then(|r| r.get(k)).filter(|v| !v.is_null()).cloned();
+    reev_workflow::service::RunSnapshot {
+        parent_session_id: rec.parent_session_id.clone(),
+        run_status: rec.status,
+        superseded_by: rec.superseded_by.clone(),
+        name: rec.name.clone(),
+        subagent_model: field("subagentModel").and_then(|v| v.as_str().map(str::to_string)),
+        max_concurrency: rec.caps.map(|c| c.max_concurrency),
+        model_bindings: field("modelBindings"),
+    }
+}
+
+impl reev_workflow::service::AmendPort for AmendHost {
+    fn get_task(&self, run_id: &str) -> Option<reev_workflow::service::RunSnapshot> {
+        let rec = self.host.journal(run_id).get_run(run_id)?;
+        let row = self.sink.run(run_id);
+        Some(snapshot_of(&rec, row.as_ref()))
+    }
+    fn get_script(&self, run_id: &str) -> Option<String> {
+        self.host.journal(run_id).get_run(run_id)?.script_text.filter(|s| !s.is_empty())
+    }
+    fn default_concurrency(&self) -> Option<u32> {
+        Some(self.host.default_concurrency())
+    }
+    fn retune_concurrency(&mut self, run_id: &str, max_concurrency: Option<u32>) -> Option<reev_workflow::service::RetuneAnswer> {
+        let default_concurrency = self.host.default_concurrency();
+        let next = max_concurrency.unwrap_or(default_concurrency);
+        let (previous, changed) = self.host.with_engine(run_id, |e| {
+            let previous = e.caps().max_concurrency;
+            (previous, e.set_max_concurrency(next as f64))
+        })?;
+        Some(if changed {
+            reev_workflow::service::RetuneAnswer::Ok { previous, max_concurrency: next, default_concurrency }
+        } else {
+            reev_workflow::service::RetuneAnswer::Unchanged
+        })
+    }
+    fn amend(&mut self, req: reev_workflow::service::AmendRequest) -> Result<reev_workflow::service::AmendAnswer, String> {
+        let predecessor = &req.predecessor_run_id;
+        let rec = self
+            .host
+            .journal(predecessor)
+            .get_run(predecessor)
+            .ok_or_else(|| format!("No journal for run {predecessor}."))?;
+        let mut launch_extra = Map::new();
+        if let Some(m) = req.subagent_model.clone() {
+            launch_extra.insert("subagentModel".into(), json!(m));
+        }
+        if let Some(b) = req.model_bindings.clone() {
+            launch_extra.insert("modelBindings".into(), b);
+        }
+        let submit = reev_workflow::host::SubmitRequest {
+            script_text: req.script_text,
+            cwd: rec.cwd,
+            name: rec.name,
+            // `inherit_args` is what makes an amend a change of settings rather than a fresh run.
+            args: if req.inherit_args { rec.args } else { None },
+            parent_session_id: rec.parent_session_id,
+            tool_call_id: Some(req.tool_call_id.clone()),
+            script_path: None,
+            max_concurrency: req.max_concurrency,
+            launch_extra,
+        };
+        // Submit the successor FIRST. A submit that fails must leave the predecessor live and unstopped;
+        // superseding first would turn a refused amend into a dead run with nothing to replace it.
+        let successor = self.host.submit(submit)?;
+        // Then supersede. A live predecessor is stopped with the reason and the successor's id, which is
+        // what makes its row read `superseded` rather than `stopped`; a settled one is left alone (the
+        // service refuses a completed predecessor before reaching here).
+        if self.host.is_live(predecessor) {
+            self.host.with_engine(predecessor, |e| {
+                e.stop(reev_workflow::types::StopReason::Superseded, None, Some(successor.clone()))
+            });
+        }
+        Ok(reev_workflow::service::AmendAnswer::Ok { run_id: successor, superseded_run_id: Some(predecessor.clone()) })
+    }
+}
+
 /// `ResumeWorkflowRun` over the run host: the same script replays from the journal, journaled sites
 /// settle from it and only the unfinished work reruns. The host's refusals (already live, already
 /// settled, no journal for the id, changed script hash) are the useful half of a failure here - they
@@ -371,18 +471,26 @@ impl WorkflowRuntime {
         let analyzer: Arc<dyn WorkflowScriptAnalyzer> = Arc::new(FrontEndAnalyzer(TsFrontEnd));
         let mut create = CreateWorkflow::new(analyzer.clone(), self.files.clone())
             .with_run_port(Arc::new(RunSubmit::new(self.host.clone())));
-        let mut fill = FillWorkflowHole::new(analyzer).with_port(Arc::new(FillHost::new(self.live.run_host())));
+        let mut fill = FillWorkflowHole::new(analyzer.clone()).with_port(Arc::new(FillHost::new(self.live.run_host())));
         let mut eval = EvalWorkflowSnippet::new().with_port(Arc::new(reev_agent_tools::jsrepl::snippet_port::JsReplSnippetPort::new()));
         // The archive tools: without these the model can describe a saved workflow and never
         // write or find one (SaveWorkflow had a contract and no handler; ListSavedWorkflows had
         // neither a handler nor a registered schema).
         let mut save = SaveWorkflow::new(self.files.clone());
         let list = ListSavedWorkflows::new(self.files.clone());
+        // AmendWorkflow: the five-method port over the run host and its journal, with the two resolvers
+        // the adapter takes (a stopped run's real stop reason, and the draft a run was launched from).
+        let mut amend = AmendWorkflow::new(analyzer, self.files.clone()).with_run_port(Arc::new(
+            WorkflowAmendAdapter::new(AmendHost { host: self.host.clone(), sink: self.sink.clone() })
+                .with_stop_reason(self.live.stop_reason_fn())
+                .with_script_path(self.live.script_path_fn()),
+        ));
         if let Some(p) = skill_probe {
             create = create.with_skill_probe(p.clone());
             fill = fill.with_skill_probe(p.clone());
             eval = eval.with_skill_probe(p.clone());
-            save = save.with_skill_probe(p);
+            save = save.with_skill_probe(p.clone());
+            amend = amend.with_skill_probe(p);
         }
         reg.register(Arc::new(create));
         reg.register(Arc::new(fill));
@@ -402,6 +510,9 @@ impl WorkflowRuntime {
         reg.register(Arc::new(reev_agent_tools::workflow_resume::ResumeWorkflowRun {
             port: Arc::new(ResumeHost { host: self.host.clone() }),
         }));
+        // The last unregistered workflow tool: declared in the contract since the beginning, and the
+        // port it needs is the five methods on `AmendHost` above.
+        reg.register(Arc::new(amend));
     }
 
     /// Install the hub channel backend.
@@ -653,6 +764,113 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// The record read-back has to happen on a host whose journal is the device's own: a fresh
+    /// in-memory journal per call proves nothing about production, which is what the FileJournal is.
+    #[test]
+    fn amend_reads_a_settled_runs_record_from_the_file_journal() {
+        use reev_workflow::service::AmendPort;
+        let (rt, _ev, dir) = rt();
+        let id = submit(&rt, "return 1;");
+        assert!(rt.host.join(&id, Duration::from_secs(10)));
+        let h = AmendHost { host: rt.host.clone(), sink: rt.sink.clone() };
+        let snap = h.get_task(&id).expect("the file journal answers after settlement");
+        assert_eq!(snap.parent_session_id.as_deref(), Some("s1"));
+        assert_eq!(snap.run_status, Some(reev_workflow::types::RunStatus::Completed));
+        assert!(snap.superseded_by.is_none());
+        assert_eq!(h.get_script(&id).as_deref(), Some("return 1;"));
+        assert_eq!(h.default_concurrency(), Some(rt.host.default_concurrency()));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The ordering constraint, tested on the path that can break it: a successor that fails to submit
+    /// must leave the predecessor live and unstopped. Superseding first would turn a refused amend into
+    /// a dead run with nothing to replace it.
+    #[test]
+    fn a_refused_amend_leaves_the_predecessor_live_and_unstopped() {
+        use reev_workflow::service::{AmendPort, AmendRequest};
+        let (rt, ev, dir) = rt();
+        let id = submit(&rt, "const v = await hole<number>(\"how many\", \"pick\");\nreturn v;");
+        let t = Instant::now();
+        while !lock(&ev).iter().any(|(n, _)| n == "holeReached") {
+            assert!(t.elapsed() < Duration::from_secs(10), "no holeReached event");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(rt.host.is_live(&id));
+        let mut h = AmendHost { host: rt.host.clone(), sink: rt.sink.clone() };
+        let attempt = h.amend(AmendRequest {
+                script_text: "interface A { x: Foo }\nreturn 1;".into(),
+                predecessor_run_id: id.clone(),
+                tool_call_id: "t1".into(),
+                max_concurrency: None,
+                subagent_model: None,
+                model_bindings: None,
+                inherit_args: true,
+            });
+        let err = match attempt {
+            Err(e) => e,
+            Ok(_) => panic!("a successor whose script does not compile must be refused"),
+        };
+        assert!(!err.is_empty(), "the host's refusal has to say something");
+        assert!(rt.host.is_live(&id), "a refused amend must leave the predecessor running");
+        assert_eq!(rt.call("cancel", &json!({"runId": id})).unwrap()["cancelled"], true);
+        assert!(rt.host.join(&id, Duration::from_secs(10)));
+        assert_eq!(rt.stop_reason(&id).as_deref(), Some("user"), "never superseded by a refused amend");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The behaviour a missing launch row creates, named for its reason: a run whose launch row is gone
+    /// cannot prove its model is unchanged, so amending with a model set mints a successor instead of
+    /// answering Unchanged. Doing the work beats refusing a real change - and this is a documented,
+    /// tested behaviour rather than a note, because a behaviour nobody can find in the tests becomes a
+    /// bug report at 3am.
+    #[test]
+    fn amend_with_a_model_whose_launch_row_is_gone_mints_a_successor() {
+        use reev_workflow::service::{amend_workflow_run_settings, AmendInput, Analysis, ScriptFrontEnd, Tri};
+        // A model the service can canonicalise: with no catalog it refuses a *requested* model
+        // (SUBAGENT_MODEL_UNAVAILABLE), which is a different refusal than the one under test.
+        struct Cat;
+        impl reev_workflow::service::ModelCatalog for Cat {
+            fn resolve(&self, text: &str) -> Result<String, String> {
+                Ok(text.to_string())
+            }
+        }
+        struct Fe;
+        impl ScriptFrontEnd for Fe {
+            fn analyze(&self, _s: &str, _b: Option<&Value>) -> Analysis {
+                Analysis { ok: true, diagnostics: vec![], script_hash: "h".into(), warnings: vec![], fanout_names: vec![], unbound_models: vec![], model_bindings: None }
+            }
+        }
+        let (rt, ev, dir) = rt();
+        let id = submit(&rt, "const v = await hole<number>(\"how many\", \"pick\");\nreturn v;");
+        let t = Instant::now();
+        while !lock(&ev).iter().any(|(n, _)| n == "holeReached") {
+            assert!(t.elapsed() < Duration::from_secs(10), "no holeReached event");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(rt.call("cancel", &json!({"runId": id})).unwrap()["cancelled"], true);
+        assert!(rt.host.join(&id, Duration::from_secs(10)));
+        // A sink that never saw the run: the journal record still answers, the launch fields are gone.
+        let blind: Arc<StateSink> = StateSink::new(Arc::new(|_, _| {}));
+        let mut h = AmendHost { host: rt.host.clone(), sink: blind };
+        let mut mint = || "m1".to_string();
+        let out = amend_workflow_run_settings(
+            Some(&mut h),
+            &Fe,
+            Some(&Cat),
+            "s1",
+            &mut mint,
+            AmendInput { run_id: &id, subagent_model: Tri::Value("provider/model"), max_concurrency: Tri::Omitted },
+        );
+        let ok = out.expect("a run with no launch row must still be amendable");
+        assert!(!ok.retuned, "a model change is not a retune");
+        assert_eq!(ok.superseded_run_id.as_deref(), Some(id.as_str()), "the predecessor is superseded, not replaced silently");
+        assert_ne!(ok.run_id, id, "a successor run, not the same id");
+        // The successor re-runs the same script, so it parks at its own hole: live, not settled.
+        assert!(rt.host.is_live(&ok.run_id), "the successor is the run that now owns the work");
+        let _ = rt.call("cancel", &json!({"runId": ok.run_id.clone()}));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn tools_register_into_a_registry() {
         let (rt, _ev, dir) = rt();
@@ -671,6 +889,7 @@ mod tests {
             "ListWorkflowRuns",
             "GetWorkflowRun",
             "ResumeWorkflowRun",
+            "AmendWorkflow",
         ] {
             assert!(names.iter().any(|x| x == n), "{n} missing in {names:?}");
         }

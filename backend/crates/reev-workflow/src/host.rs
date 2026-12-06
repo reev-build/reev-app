@@ -310,6 +310,26 @@ impl RunHost {
         Arc::new(RunHost { cfg, live: Arc::new(Mutex::new(HashMap::new())), seq: AtomicU64::new(0) })
     }
 
+    /// The journal for one run: its record and its events. This is the only way to read a run the host
+    /// no longer holds live, which is what an amend has to do - a predecessor is usually stopped or
+    /// finished by the time someone amends it.
+    pub fn journal(&self, run_id: &str) -> Box<dyn Journal> {
+        (self.cfg.journal_factory)(run_id)
+    }
+
+    /// Run `f` against a live run's engine, then wake the runner. `None` when the run is not live here:
+    /// callers must read that as "not live", not as a failure (a settled run has no engine to change).
+    pub fn with_engine<R>(&self, run_id: &str, f: impl FnOnce(&mut Engine) -> R) -> Option<R> {
+        let (engine, signal) = {
+            let live = lock(&self.live);
+            let l = live.get(run_id)?;
+            (l.engine.clone(), l.signal.clone())
+        };
+        let out = f(&mut lock(&engine));
+        signal.wake();
+        Some(out)
+    }
+
     pub fn default_concurrency(&self) -> u32 {
         self.cfg.default_concurrency
     }

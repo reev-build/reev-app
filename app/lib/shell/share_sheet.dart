@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,7 +7,21 @@ import 'package:reev_state/reev_state.dart' hide Row;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/app_localization.dart';
+import 'hub_error_text.dart';
 import 'share_hub.dart';
+
+/// A failed share as the user reads it. A hub fault (`reev.error.<CODE>`)
+/// gets the sentence the app already has for that code; anything else gets
+/// [fallback] - the generic "could not generate the link" line - instead of a
+/// raw exception string or a cause nobody verified. The raw text still goes to
+/// the log, so a support report can name what the hub actually said.
+String shareFailureText(BuildContext context, String? error,
+    {required String fallback}) {
+  final raw = error?.trim() ?? '';
+  if (raw.isEmpty) return fallback;
+  debugPrint('[reev.share] failed: $raw');
+  return hubErrorText(context, raw, fallback: fallback);
+}
 
 /// Publish-share bottom sheet (ext delta-41): preflight -> title + access
 /// mode -> publish (progress events) -> success row (copy/open). Retries
@@ -132,7 +147,8 @@ class _State extends ConsumerState<ShareSheet> {
           if (s.phase == SharePhase.failed) ...[
             ReevBanner(
                 kind: ReevBannerKind.destructive,
-                message: s.error ?? r.conversationShareErrorServiceUnavailable,
+                message: shareFailureText(context, s.error,
+                    fallback: r.conversationSharePublishFailed),
                 dismissTooltip: r.chatElicitationDismiss,
                 onDismiss: () {}),
             const SizedBox(height: 8),

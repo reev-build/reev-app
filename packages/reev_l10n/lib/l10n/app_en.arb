@@ -35077,4 +35077,50 @@
   "@commonUnitSeconds": {
     "description": "Unit label beside a whole-number field that holds a count of seconds."
   }
+,
+  "settingsDbPoolIdleTitle": "Warm connection idle timeout",
+  "@settingsDbPoolIdleTitle": {
+    "description": "Settings row title: how long a warm database connection may sit unused before the worker closes it."
+  },
+  "settingsDbPoolIdleSubtitle": "Close a warm 2P database connection after it sits unused this long. 0 keeps it open until the app closes.",
+  "@settingsDbPoolIdleSubtitle": {
+    "description": "Settings row subtitle for the warm-connection idle window."
+  },
+  "settingsDbPoolIdleDefaultLabel": "Default: {minutes} minutes",
+  "@settingsDbPoolIdleDefaultLabel": {
+    "description": "Shown under the db-pool field when the settings file holds no value of its own.",
+    "placeholders": {
+      "minutes": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsDbPoolIdleNeverClosesLabel": "Never closes by age",
+  "@settingsDbPoolIdleNeverClosesLabel": {
+    "description": "Shown when the stored value is 0: the connection is kept until the app closes."
+  },
+  "settingsDbPoolIdleInvalidNumber": "Enter a whole number of minutes from {min} to {max}.",
+  "@settingsDbPoolIdleInvalidNumber": {
+    "description": "Refusal for a non-number in the db-pool field; the accepted range comes from the worker.",
+    "placeholders": {
+      "min": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsDbPoolIdleCannotSave": "Cannot save right now. The idle timeout is unchanged.",
+  "@settingsDbPoolIdleCannotSave": {
+    "description": "Shown when the settings route is unreachable; the field must not silently revert."
+  },
+  "settingsDbPoolIdleIgnored": "The stored value is not a usable number of minutes, so the default applies.",
+  "@settingsDbPoolIdleIgnored": {
+    "description": "Shown when the file holds something the rule cannot use."
+  },
+  "commonUnitMinutes": "minutes",
+  "@commonUnitMinutes": {
+    "description": "Unit label beside a whole-number field that holds a count of minutes."
+  }
 }

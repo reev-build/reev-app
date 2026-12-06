@@ -23,53 +23,10 @@ import 'package:reev_design/reev_design.dart';
 import '../state/db_pool_idle_wire.dart';
 import 'common.dart';
 
-/// The row's words. Defaults are English, the same as the permission-timeout row, and are meant to be
-/// replaced by the l10n batch; the placeholders are named so a translation can reorder them.
-class DbPoolIdleStrings {
-  const DbPoolIdleStrings({
-    this.title = 'Warm connection idle timeout',
-    this.subtitle =
-        'Close a warm 2P database connection after it sits unused this long. 0 keeps it open until the app closes.',
-    this.defaultLabel = 'Default: {minutes} minutes',
-    this.savedLabel = 'Saved',
-    this.neverClosesLabel = 'Never closes by age',
-    this.saveLabel = 'Save',
-    this.invalidNumber = 'Enter a whole number of minutes from {min} to {max}.',
-    this.cannotSave =
-        'Cannot save right now. The idle timeout is unchanged.',
-    this.ignored =
-        'The stored value is not a usable number of minutes, so the default applies.',
-    this.unit = 'minutes',
-  });
-
-  final String title;
-  final String subtitle;
-
-  /// Shown under the field when the file has no value of its own.
-  final String defaultLabel;
-  final String savedLabel;
-  final String neverClosesLabel;
-  final String saveLabel;
-  final String invalidNumber;
-  final String cannotSave;
-
-  /// Shown when the file holds something the rule cannot use.
-  final String ignored;
-  final String unit;
-
-  String _fill(String s, Map<String, String> v) =>
-      v.entries.fold(s, (out, e) => out.replaceAll('{${e.key}}', e.value));
-}
-
 class DbPoolIdleSection extends StatefulWidget {
-  const DbPoolIdleSection({
-    super.key,
-    required this.scope,
-    this.strings = const DbPoolIdleStrings(),
-  });
+  const DbPoolIdleSection({super.key, required this.scope});
 
   final SectionScope scope;
-  final DbPoolIdleStrings strings;
 
   @override
   State<DbPoolIdleSection> createState() => _DbPoolIdleSectionState();
@@ -102,16 +59,19 @@ class _DbPoolIdleSectionState extends State<DbPoolIdleSection> {
   /// The note for a value the route reported, in the order that keeps a fault from looking like a
   /// decision.
   ({String? text, bool isError}) _noteFor(DbPoolIdleValue v) {
-    final s = widget.strings;
-    if (v.fault != null) return (text: s.ignored, isError: true);
+    final l = widget.scope.l;
+    if (v.fault != null)
+      return (text: l.settingsDbPoolIdleIgnored, isError: true);
     if (v.isDefault) {
       return (
-        text: s._fill(s.defaultLabel, {'minutes': '${v.minutes}'}),
+        text: l.settingsDbPoolIdleDefaultLabel('${v.minutes}'),
         isError: false,
       );
     }
-    if (v.neverCloses) return (text: s.neverClosesLabel, isError: false);
-    return (text: s.savedLabel, isError: false);
+    if (v.neverCloses) {
+      return (text: l.settingsDbPoolIdleNeverClosesLabel, isError: false);
+    }
+    return (text: l.commonSaved, isError: false);
   }
 
   void _apply(DbPoolIdleValue v) {
@@ -139,7 +99,7 @@ class _DbPoolIdleSectionState extends State<DbPoolIdleSection> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _note = widget.strings.cannotSave;
+        _note = widget.scope.l.settingsDbPoolIdleCannotSave;
         _noteIsError = true;
       });
     }
@@ -154,10 +114,10 @@ class _DbPoolIdleSectionState extends State<DbPoolIdleSection> {
     // with the file.
     if (typed == null) {
       setState(() {
-        _note = widget.strings._fill(widget.strings.invalidNumber, {
-          'min': '$dbPoolIdleMinMinutes',
-          'max': '$dbPoolIdleMaxMinutes',
-        });
+        _note = widget.scope.l.settingsDbPoolIdleInvalidNumber(
+          '$dbPoolIdleMinMinutes',
+          '$dbPoolIdleMaxMinutes',
+        );
         _noteIsError = true;
       });
       return;
@@ -176,10 +136,10 @@ class _DbPoolIdleSectionState extends State<DbPoolIdleSection> {
       setState(() {
         _saving = false;
         _note = e.message.isEmpty
-            ? widget.strings._fill(widget.strings.invalidNumber, {
-                'min': '${e.min}',
-                'max': '${e.max}',
-              })
+            ? widget.scope.l.settingsDbPoolIdleInvalidNumber(
+                '${e.min}',
+                '${e.max}',
+              )
             : e.message;
         _noteIsError = true;
       });
@@ -188,7 +148,7 @@ class _DbPoolIdleSectionState extends State<DbPoolIdleSection> {
       setState(() {
         _saving = false;
         // Never silently revert: say it did not save.
-        _note = widget.strings.cannotSave;
+        _note = widget.scope.l.settingsDbPoolIdleCannotSave;
         _noteIsError = true;
       });
     }
@@ -214,7 +174,7 @@ class _DbPoolIdleSectionState extends State<DbPoolIdleSection> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            widget.strings.title,
+            widget.scope.l.settingsDbPoolIdleTitle,
             style: t.base.copyWith(
               color: colors.foreground,
               fontWeight: FontWeight.w500,
@@ -222,7 +182,7 @@ class _DbPoolIdleSectionState extends State<DbPoolIdleSection> {
           ),
           const SizedBox(height: 4),
           Text(
-            widget.strings.subtitle,
+            widget.scope.l.settingsDbPoolIdleSubtitle,
             style: t.sm.copyWith(color: colors.foregroundSubtle, height: 1.4),
           ),
           const SizedBox(height: 12),
@@ -246,7 +206,7 @@ class _DbPoolIdleSectionState extends State<DbPoolIdleSection> {
               ),
               const SizedBox(width: 8),
               Text(
-                widget.strings.unit,
+                widget.scope.l.commonUnitMinutes,
                 style: t.sm.copyWith(color: colors.foregroundSubtle),
               ),
               const Spacer(),
@@ -263,7 +223,7 @@ class _DbPoolIdleSectionState extends State<DbPoolIdleSection> {
                 TextButton(
                   key: const Key('db-pool-idle-save'),
                   onPressed: _loading ? null : _save,
-                  child: Text(widget.strings.saveLabel),
+                  child: Text(widget.scope.l.commonSave),
                 ),
             ],
           ),

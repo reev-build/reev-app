@@ -7606,4 +7606,13 @@
   "settingsPermissionTimeoutCannotSave": "لا يمكن الحفظ الآن. لم تتغير المهلة الحالية.",
   "commonSaved": "تم الحفظ",
   "commonUnitSeconds": "ثانية"
+,
+  "settingsDbPoolIdleTitle": "مهلة خمول الاتصال الدافئ",
+  "settingsDbPoolIdleSubtitle": "أغلق اتصال قاعدة بيانات 2P الدافئ بعد بقائه دون استخدام هذه المدة. القيمة 0 تبقيه مفتوحًا حتى إغلاق التطبيق.",
+  "settingsDbPoolIdleDefaultLabel": "الافتراضي: {minutes} دقيقة",
+  "settingsDbPoolIdleNeverClosesLabel": "لا يُغلق بمرور الوقت",
+  "settingsDbPoolIdleInvalidNumber": "أدخل عددًا صحيحًا من الدقائق بين {min} و{max}.",
+  "settingsDbPoolIdleCannotSave": "لا يمكن الحفظ الآن. لم تتغير مهلة الخمول.",
+  "settingsDbPoolIdleIgnored": "القيمة المخزّنة ليست عددًا صحيحًا من الدقائق، لذا يُطبَّق الافتراضي.",
+  "commonUnitMinutes": "دقيقة"
 }

@@ -1,4 +1,5 @@
-import 'package:flutter/widgets.dart' show Key, Size, Widget;
+import 'package:flutter/widgets.dart'
+    show Directionality, Key, Size, TextDirection, Widget;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' show TextField;
 import 'package:reev_settings/reev_settings.dart';
@@ -38,13 +39,9 @@ void main() {
   const saveKey = Key('db-pool-idle-save');
 
   Widget app(_ScriptedWire wire) => settingsApp(
-        section: SettingsSectionId.general,
-        env: SettingsEnv(
-          isDesktop: true,
-          isMac: true,
-          dbPoolIdleWire: wire.call,
-        ),
-      );
+    section: SettingsSectionId.general,
+    env: SettingsEnv(isDesktop: true, isMac: true, dbPoolIdleWire: wire.call),
+  );
 
   testWidgets('a value the file does not hold is labelled as the default', (
     t,
@@ -205,5 +202,57 @@ void main() {
 
     expect(find.byKey(fieldKey), findsNothing);
     expect(wire.reads, 0);
+  });
+
+  testWidgets('Arabic 390: the row speaks Arabic and the English words are gone', (
+    t,
+  ) async {
+    final wire = _ScriptedWire(
+      file: const DbPoolIdleValue(minutes: 90, isDefault: true),
+    );
+    await pumpAt(
+      t,
+      settingsApp(
+        section: SettingsSectionId.general,
+        env: SettingsEnv(
+          isDesktop: true,
+          isMac: true,
+          dbPoolIdleWire: wire.call,
+        ),
+        rtl: true,
+      ),
+      phone,
+    );
+
+    final row = find.byKey(fieldKey);
+    expect(row, findsOneWidget);
+    expect(
+      Directionality.of(t.element(row)),
+      TextDirection.rtl,
+      reason:
+          'an Arabic row laid out left-to-right is a picture of the English one',
+    );
+    // Title, unit and the default note all come from the catalog now; the two
+    // English strings below are what a section still holding its own defaults
+    // renders instead.
+    expect(find.text('مهلة خمول الاتصال الدافئ'), findsOneWidget);
+    expect(find.text('دقيقة'), findsOneWidget);
+    expect(find.text('الافتراضي: 90 دقيقة'), findsOneWidget);
+    expect(find.text('Warm connection idle timeout'), findsNothing);
+    expect(find.text('Default: 90 minutes'), findsNothing);
+
+    // The refusal carries two placeholders. In Arabic they have to land in the
+    // Arabic sentence, with the worker's own range and nothing written.
+    await t.enterText(find.byKey(fieldKey), 'abc');
+    await t.ensureVisible(find.byKey(saveKey));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(saveKey));
+    await t.pumpAndSettle();
+    expect(
+      find.text('أدخل عددًا صحيحًا من الدقائق بين 0 و1440.'),
+      findsOneWidget,
+    );
+    expect(wire.writes, isEmpty);
+    expect(realException(t), isNull);
   });
 }

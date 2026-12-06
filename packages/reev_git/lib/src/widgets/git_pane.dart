@@ -78,13 +78,11 @@ class GitPane extends StatefulWidget {
     super.key,
     required this.controller,
     this.actions = const GitFileActions(),
-    this.onFileLongPressExtra,
     this.reviewNotes,
   });
 
   final GitRepositoryController controller;
   final GitFileActions actions;
-  final void Function(GitFileChange change)? onFileLongPressExtra;
 
   /// Review-note sketch: enables the "Add note" entry on diff lines.
   final GitReviewNotesController? reviewNotes;

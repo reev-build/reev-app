@@ -278,7 +278,7 @@ class _ArgRow extends StatelessWidget {
     final label = Row(children: [
       Expanded(
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Flexible(child: Text(field.name, style: ty.bodyMedium)),
+          Flexible(child: Text(field.name, style: context.typography.monoBase)),
           if (field.required)
             Padding(
               padding: const EdgeInsetsDirectional.only(start: ReevSpacing.s2),
@@ -340,7 +340,9 @@ class _ArgRow extends StatelessWidget {
         ),
       if (error != null)
         Padding(
-          padding: const EdgeInsetsDirectional.only(top: 2),
+          // Same horizontal inset as the field's own content: the eye compares the error with the
+          // text in the field, and flush-to-border reads as a 12px overshoot.
+          padding: const EdgeInsetsDirectional.fromSTEB(12, 2, 12, 0),
           child: Text(error!,
               key: Key('workflow-launch-arg-error-${field.name}'), style: errorStyle),
         ),

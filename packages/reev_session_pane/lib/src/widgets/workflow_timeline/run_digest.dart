@@ -353,6 +353,12 @@ class _WorkflowRunDigestState extends State<WorkflowRunDigest> {
               child: WorkflowArtifactStrip(
                 key: const Key('workflow-digest-artifacts'),
                 artifacts: widget.artifacts,
+                // No opener, no control: the link variant draws the icon and the
+                // name with no gesture and no hover underline, so the strip stays
+                // information instead of a button that does nothing when tapped.
+                variant: widget.onOpenArtifact == null
+                    ? WorkflowArtifactPillVariant.link
+                    : WorkflowArtifactPillVariant.pill,
                 onOpenArtifact: widget.onOpenArtifact,
               ),
             ),

@@ -1017,7 +1017,8 @@ class StateSessionController implements pane.SessionPaneController {
       // buildPlanModel keeps `plan.items` as-is).
       tasks: _planTasks(snap),
       rows: _applyReasoningVisibility(_lastTimelineRows = _withNotices([
-        ..._withFailedAssistantRow(_groupedRows(settled, live: canStop)),
+        ..._withFailedAssistantRow(
+            _withWorkflowDigests(_groupedRows(settled, live: canStop), settled, snap)),
         // Live child sessions from the v4 subagent projection. The row id IS
         // the engine's childSessionId, so the tap opens the session the
         // engine mounted (never a host-side run id).
@@ -1881,6 +1882,100 @@ class StateSessionController implements pane.SessionPaneController {
     }
     boundTurnTiming({for (final r in rows) '${r['turnId']}'});
     return out;
+  }
+
+  /// Appends each workflow run's digest at the tail of the turn that launched
+  /// it, keyed on the run's `toolCallId`.
+  ///
+  /// A digest is a turn-tail summary, not a unit of work, so it is inserted
+  /// after the turn's group rather than into it: `_groupedRows` only turns the
+  /// rows it scans into work items, so a row added after that scan can never
+  /// reach the group builder or its skeleton fallback.
+  List<pane.ConversationRow> _withWorkflowDigests(
+      List<pane.ConversationRow> rows,
+      List<rs.Row> wire,
+      rs.ConversationSnapshot? snap) {
+    final runs = snap?.workflowRuns?['runs'];
+    if (runs is! List || runs.isEmpty || rows.isEmpty) return rows;
+    final turnOfRow = <String, String>{};
+    final launchName = <String, String>{};
+    final amendInput = <String, Map>{};
+    for (final r in wire) {
+      final id = '${r['rowId'] ?? ''}';
+      final turn = '${r['turnId'] ?? ''}';
+      if (id.isEmpty || turn.isEmpty) continue;
+      turnOfRow[id] = turn;
+      if (r['kind'] == 'toolCall') {
+        final input = r['input'];
+        final n = _workTitle(input is Map ? input : null);
+        if (n != null) launchName[id] = n;
+        // An amend launches the run it revises, so its call is the record that
+        // the user changed a setting for this run.
+        if ('${r['toolName'] ?? r['name'] ?? ''}' == 'AmendWorkflow' &&
+            input is Map) {
+          amendInput[id] = input;
+        }
+      }
+    }
+    final lastOfTurn = <String, int>{};
+    for (var i = 0; i < rows.length; i++) {
+      final id = rows[i].id;
+      final turn = turnOfRow[id] ??
+          (id.startsWith('worked:')
+              ? id.substring('worked:'.length).split('#').first
+              : null);
+      if (turn != null) lastOfTurn[turn] = i;
+    }
+    final at = <int, List<pane.ConversationRow>>{};
+    for (final raw in runs) {
+      if (raw is! Map) continue;
+      final run = pane.parseWorkflowRun(raw);
+      if (run == null) continue;
+      final runId = '${raw['runId'] ?? ''}';
+      if (runId.isEmpty) continue;
+      final toolCallId =
+          raw['toolCallId'] is String ? raw['toolCallId'] as String : null;
+      final turn = toolCallId == null ? null : turnOfRow[toolCallId];
+      final index = turn == null ? rows.length - 1 : lastOfTurn[turn];
+      if (index == null) continue;
+      final amend = toolCallId == null ? null : amendInput[toolCallId];
+      at.putIfAbsent(index, () => []).add(pane.WorkflowRunRow(
+            'workflow:$runId',
+            runId: runId,
+            name: (toolCallId == null ? null : launchName[toolCallId]) ??
+                _workTitle(raw) ??
+                runId,
+            run: run,
+            toolCallId: toolCallId,
+            artifacts: pane.parseWorkflowRunArtifacts(raw['artifacts']),
+            truncated: raw['truncated'] == true,
+            nodesTotal: (raw['nodesTotal'] as num?)?.toInt(),
+            settingsAmend: amend == null
+                ? null
+                : pane.amendMetaFromToolInput(amend,
+                    newRun: run, predecessor: _runById(runs, amend['runId'])),
+          ));
+    }
+    if (at.isEmpty) return rows;
+    final out = List<pane.ConversationRow>.of(rows);
+    final keys = at.keys.toList()..sort((a, b) => b.compareTo(a));
+    for (final k in keys) {
+      out.insertAll(k + 1, at[k]!);
+    }
+    return out;
+  }
+
+  /// One run of the projection by id; null when the projection does not carry
+  /// it (an amend whose predecessor fell out of the window has no "from" side,
+  /// and the row says only what it does know).
+  static pane.WorkflowRun? _runById(List runs, Object? id) {
+    if (id is! String || id.isEmpty) return null;
+    for (final r in runs) {
+      if (r is Map && '${r['runId'] ?? ''}' == id) {
+        return pane.parseWorkflowRun(r);
+      }
+    }
+    return null;
   }
 
   /// Puts the failed turn's assistant row back where it belongs: after the

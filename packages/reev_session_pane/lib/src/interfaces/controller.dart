@@ -190,6 +190,9 @@ class SessionPaneHost {
     this.onRetryStronger,
     this.retryStrongerRowId,
     this.onRetryMessage,
+    this.onOpenWorkflowRun,
+    this.onResumeWorkflow,
+    this.onCancelWorkflow,
   });
   final VoidCallback? onOpenWorkspace;
   final void Function(String rowId)? onEditUserMessage;
@@ -215,4 +218,16 @@ class SessionPaneHost {
   final VoidCallback? onToggleSidePane;
   final void Function(String id)? onOpenSubagent;
   final void Function(String id)? onOpenArtifact;
+
+  /// Open a workflow run's details; a [phaseId] lands the details page on that
+  /// station.
+  final void Function(String runId, {String? phaseId})? onOpenWorkflowRun;
+
+  /// Resume a stopped run. The digest renders the control only when the run's
+  /// own `resumable` flag is true and this is given - the flag is the whole
+  /// gate, never a heuristic on top of it.
+  final void Function(String runId)? onResumeWorkflow;
+
+  /// Stop a running run. Shares the digest's header slot with resume.
+  final void Function(String runId)? onCancelWorkflow;
 }

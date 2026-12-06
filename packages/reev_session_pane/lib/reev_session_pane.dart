@@ -65,6 +65,8 @@ export 'src/widgets/save_workflow_permission.dart';
 export 'src/logic/workflow_input.dart';
 export 'src/logic/remote_connection_error.dart';
 export 'src/logic/workflow_graph.dart';
+export 'src/logic/workflow_amend_meta.dart';
+export 'src/logic/workflow_run_parse.dart';
 export 'src/logic/timeline_bands.dart';
 export 'src/logic/workflow_run_save.dart';
 export 'src/widgets/workflow_run_save.dart';

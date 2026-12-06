@@ -216,7 +216,7 @@ pub fn build_registry_shared(b: Bootstrap, services: Option<Arc<reev_services::r
     // so a method missing here is a method the app can never call.
     r.register(Arc::new(reev_protocol::services_backend::FnChannel::new(
         "workflow",
-        &["runs", "status", "cancel", "questions", "saved", "start"],
+        &["runs", "status", "cancel", "resume", "questions", "saved", "start"],
         Box::new(|c, a, _| workflow_call(c, a)),
     )));
     let vault = vault_glue::install(credentials.clone());

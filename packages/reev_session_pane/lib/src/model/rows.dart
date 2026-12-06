@@ -1,5 +1,9 @@
 import 'package:flutter/foundation.dart' show listEquals;
 
+import '../logic/workflow_artifacts.dart' show WorkflowCompletionArtifact;
+import '../logic/workflow_graph.dart' show WorkflowRun;
+import '../logic/workflow_settings_change.dart' show WorkflowSettingsAmendMeta;
+
 /// Conversation rows (see sessionpane-decomposition.md section 1).
 /// Unknown kinds must render nothing (forward compatibility).
 sealed class ConversationRow {
@@ -335,4 +339,51 @@ class WorkedForRow extends ConversationRow {
   @override
   int get hashCode => Object.hash(WorkedForRow, id, Object.hashAll(items),
       running, startedAt, end, answered, loadingBlocked);
+}
+
+/// One workflow run's digest at the turn tail. The reference renders the run
+/// card under the turn that launched the run; here the controller emits this
+/// row keyed on the run's `toolCallId`, so the digest lands at the tail of the
+/// turn that started it.
+///
+/// The row carries the projection the host already sends (`workflowRuns.runs`)
+/// and invents nothing. `run.resumable` is the whole resume gate.
+class WorkflowRunRow extends ConversationRow {
+  const WorkflowRunRow(super.id,
+      {required this.runId,
+      required this.name,
+      required this.run,
+      this.toolCallId,
+      this.artifacts = const [],
+      this.truncated = false,
+      this.nodesTotal,
+      this.settingsAmend,
+      this.settingsAmendAtMs,
+      this.settingsProviderName});
+
+  final String runId;
+
+  /// Workflow display name for the digest header.
+  final String name;
+
+  /// The live projection's run (v4 `workflowRuns.runs[i]`).
+  final WorkflowRun run;
+
+  /// The tool call that launched this run. The digest's stage line needs the
+  /// launching row's graph; the renderer resolves it by this id.
+  final String? toolCallId;
+
+  /// `run.artifacts`, resolved to completion artifacts (artifact strip).
+  final List<WorkflowCompletionArtifact> artifacts;
+
+  /// The instance table stopped at the maxNodes boundary.
+  final bool truncated;
+
+  /// In-table + out-of-table step total; null = the listed nodes are all.
+  final int? nodesTotal;
+
+  /// The run's settings amendment, rendered as its own row above the digest.
+  final WorkflowSettingsAmendMeta? settingsAmend;
+  final int? settingsAmendAtMs;
+  final String? Function(String providerId)? settingsProviderName;
 }

@@ -225,6 +225,13 @@ impl WorkflowRuntime {
             // questions actors escalated to the main agent and nobody has answered yet
             "questions" => Ok(json!({"questions": self.actors.pending_questions()})),
             "cancel" => Ok(json!({"cancelled": self.host.cancel(run_id.ok_or("runId required")?, StopReason::User)})),
+            // Resume a stopped run from its journal (`RunHost::resume`): the same script replays,
+            // journaled sites settle from the journal and only unfinished work reruns. The host's own
+            // reason comes back for a run that is live, already settled, journal-less or changed.
+            "resume" => self
+                .host
+                .resume(run_id.ok_or("runId required")?)
+                .map(|id| json!({"runId": id})),
             // Saved workflows, both archives, with the files that could not be read named rather
             // than skipped (the pane shows them so they can be fixed).
             "saved" => {
@@ -413,6 +420,17 @@ mod tests {
         assert!(lock(&ev).iter().any(|(n, d)| n == "runSettled" && d["runId"] == json!(id)));
         assert!(!rt.host.is_live(&id));
         assert!(rt.call("bogus", &Value::Null).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn resume_is_reachable_and_answers_the_hosts_own_reason() {
+        let (rt, _ev, dir) = rt();
+        // No journal for this id: the arm is reachable from the channel and the reason is the run
+        // host's own, not a channel-level stub.
+        let err = rt.call("resume", &json!({"runId": "nope"})).unwrap_err();
+        assert!(err.contains("No journal for run nope"), "{err}");
+        assert!(rt.call("resume", &Value::Null).is_err(), "runId is required");
         let _ = std::fs::remove_dir_all(dir);
     }
 

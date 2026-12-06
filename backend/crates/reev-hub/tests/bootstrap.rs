@@ -176,6 +176,7 @@ fn workflow_channel_declares_every_command_the_handler_answers() {
         "host/workflow/runs",
         "host/workflow/status",
         "host/workflow/cancel",
+        "host/workflow/resume",
         "host/workflow/questions",
         "host/workflow/saved",
         "host/workflow/start",

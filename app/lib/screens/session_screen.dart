@@ -1308,6 +1308,14 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               onRetryStronger: ref.read(hostRpcProvider) == null
                   ? null
                   : (rowId) => _retryStronger(context, rowId),
+              // Resume a stopped run through the workflow channel. The digest draws
+              // the control only when the run's own `resumable` flag is true, and the
+              // host answers with its own reason (already live, already settled, no
+              // journal, changed script) rather than a bare failure.
+              onResumeWorkflow: ref.read(hostRpcProvider) == null
+                  ? null
+                  : (runId) => ref.read(hostRpcProvider)!(
+                      'host/workflow/resume', {'runId': runId}),
               retryStrongerRowId: _retryStrongerRowId(st),
             ),
     );

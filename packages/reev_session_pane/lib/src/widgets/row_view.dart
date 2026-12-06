@@ -14,6 +14,8 @@ import 'cua_group.dart';
 import 'gen_ui_card.dart';
 import 'group_open_memo.dart';
 import 'min_hit_target.dart';
+import 'workflow_timeline/run_digest.dart';
+import 'workflow_timeline/settings_change_row.dart';
 import 'pane_markdown.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart' as tc;
 
@@ -436,6 +438,44 @@ class RowView extends StatelessWidget {
                 child: Text(r.label, style: th.textTheme.labelSmall)),
             const Expanded(child: Divider()),
           ]),
+        ),
+      WorkflowRunRow r => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // The run's settings amendment is its own row above the digest,
+            // as the reference draws it.
+            if (r.settingsAmend != null)
+              WorkflowSettingsChangeRow(
+                amend: r.settingsAmend!,
+                atMs: r.settingsAmendAtMs,
+                providerName: r.settingsProviderName,
+              ),
+            WorkflowRunDigest(
+              key: ValueKey(r.id),
+              name: r.name,
+              runId: r.runId,
+              summary: WorkflowRunDigestSummary(
+                  runId: r.runId,
+                  run: r.run,
+                  toolCallId: r.toolCallId,
+                  truncated: r.truncated,
+                  nodesTotal: r.nodesTotal),
+              pendingQuestions: r.run.pendingQuestions.length,
+              artifacts: r.artifacts,
+              onOpenRun: rc.host.onOpenWorkflowRun == null
+                  ? null
+                  : ({String? phaseId}) =>
+                      rc.host.onOpenWorkflowRun!(r.runId, phaseId: phaseId),
+              // The run's own flag is the whole gate: no heuristic on top.
+              onResume: r.run.resumable == true && rc.host.onResumeWorkflow != null
+                  ? () => rc.host.onResumeWorkflow!(r.runId)
+                  : null,
+              onCancel: rc.host.onCancelWorkflow == null
+                  ? null
+                  : () => rc.host.onCancelWorkflow!(r.runId),
+              onOpenArtifact: rc.host.onOpenArtifact,
+            ),
+          ],
         ),
       UnknownRow() => const SizedBox.shrink(),
     };

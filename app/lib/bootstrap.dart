@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' hide Row;
+import 'package:path_provider/path_provider.dart';
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart'
@@ -31,6 +32,8 @@ import 'shell/hub_error_text.dart';
 import 'shell/connection.dart';
 import 'shell/hub_http.dart';
 import 'shell/power_hub.dart';
+import 'shell/cache_prune.dart';
+import 'shell/hub_native.dart';
 import 'shell/settings_prefs.dart';
 import 'shell/hub_boot.dart';
 import 'shell/connection_store.dart';
@@ -371,6 +374,30 @@ class _ConnectedState extends ConsumerState<_Connected> {
   void initState() {
     super.initState();
     unawaited(_fetch());
+    // The cache trim runs once, after the first frame: the launch must not wait
+    // for a directory walk, and it needs this scope's host RPC.
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_trimCache()));
+  }
+
+  /// Trim the app cache to its cap, once per launch.
+  ///
+  /// Silent by design: it reports through cache_prune's own result notifier,
+  /// which the storage page reads. It never fails the launch - an app with a
+  /// large cache still runs, an app that cannot start does not.
+  Future<void> _trimCache() async {
+    if (kReevDemo) return;
+    final rpc = ref.read(hostRpcProvider);
+    // No transport yet: nothing to ask, so nothing is deleted. The next launch
+    // tries again; a prune on a guess is how someone's attachment disappears.
+    if (rpc == null) return;
+    try {
+      final d = await HubNative.dirs(
+          getApplicationSupportDirectory, getTemporaryDirectory);
+      await pruneCacheOnBoot(
+          rpc: rpc, filesDir: d.filesDir, cacheDir: d.cacheDir);
+    } catch (e) {
+      debugPrint('REEV cache: trim skipped: $e');
+    }
   }
 
   String? _savedWorkspace() {

@@ -246,6 +246,25 @@ the patch names.
 Neither is out of scope, which is why both went in. The rule exists for the case where the diffstat shows a
 deletion in a file the patch was not about.
 
+### A stack is composed before it is forwarded, not after
+
+Each patch in a multi-patch stack can be verified against its own base and the stack still not exist. The MCP
+cut is the case: the connect/disconnect pair was cut and checked on its own base, and the lane's own
+mcp-list-and-status patch restructures `McpStatus::list` into `decide` and `spawn_attempt`, so the pair does
+not apply on top of it - the `user_off` guard had no loop left to sit in. Every individual check passed and
+the composition was never built.
+
+So: a multi-patch stack gets composed on a pristine copy of the base, in the order it will be placed, and the
+result diffed against the lane's own tree, before the first patch of the stack is forwarded. A stack whose
+patches only work in an order nobody wrote down is not a stack.
+
+State of the MCP stack in this tree, recorded so the next person does not have to rediscover it: the
+connect/disconnect manager (`0f39c1d`) and live (`dfe423a`) halves are placed. `mcp-list-and-status` is NOT -
+it was never placed. `mcp_status.rs` therefore still has the old shape: `fn list(&self, params)` at :271 with
+the `user_off` check inline at :310, and the associated `fn list(servers, mode)` at :382; there is no `decide`
+and no `spawn_attempt` anywhere. A delta that assumes those two functions exist cannot apply here, and the
+fix is not to re-cut over a placed commit.
+
 ## Where the evidence lives
 
 - `/downloads/placement-log.tsv` - every placement, one line each.

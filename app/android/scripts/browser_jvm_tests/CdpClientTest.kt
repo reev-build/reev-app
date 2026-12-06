@@ -106,6 +106,14 @@ private class Conn(private val s: Socket) : AutoCloseable {
         output.write(byteArrayOf((0xF1).toByte(), 0x00)); output.flush()
     }
 
+    /** Answer a plain HTTP request (the /json/list probe) and hang up, as the DevTools server does. */
+    fun sendHttp(body: String) {
+        val bytes = body.toByteArray()
+        output.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" +
+            "Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n").toByteArray())
+        output.write(bytes); output.flush()
+    }
+
     override fun close() = s.close()
 }
 
@@ -263,9 +271,51 @@ fun main() {
         check("AbstractUnixTransport carries a session over an injected pipe",
             result.contains("\"via\":\"connector\""), result)
         session.close()
+        // session.close() sends the close frame; it is the transport's close that has to reach the
+        // socket itself, which is the part a streams-only transport cannot do.
+        transport.close()
         check("closing the transport closes the socket the connector opened", sock.isClosed)
     }
     s7.await(); s7.close()
+
+    // ---- 8. target discovery: /json/list, parsed without Android's org.json ------------------
+    // WebViewDevtools is in the JVM-tested set, so it has to work with nothing but the JDK. That
+    // is the property this covers: the parsing is CdpEnvelope's, not org.json's.
+    val list = """[{"id":"AA11","url":"https://a.example/","title":"A","type":"page"},""" +
+        """{"id":"BB22","url":"https://b.example/x","title":"B","type":"page"}]"""
+    val s8 = FakeServer { c ->
+        c.readHandshake()
+        c.sendHttp(list)
+    }
+    s8.start()
+    run {
+        val sock = Socket("127.0.0.1", s8.port)
+        val t = StreamTransport(sock.getInputStream(), sock.getOutputStream())
+        val targets = WebViewDevtools.targets(t)
+        check("devtools list parses every target", targets.size == 2, targets.toString())
+        check("devtools target ids and urls",
+            targets[0].id == "AA11" && targets[1].id == "BB22" && targets[1].url == "https://b.example/x",
+            targets.toString())
+        runCatching { t.close() }
+        runCatching { sock.close() }
+    }
+    s8.await(); s8.close()
+
+    // ---- 9. targetFor picks by url, and falls back to the only target ------------------------
+    val s9 = FakeServer { c ->
+        c.readHandshake()
+        c.sendHttp(list)
+    }
+    s9.start()
+    run {
+        val sock = Socket("127.0.0.1", s9.port)
+        val t = StreamTransport(sock.getInputStream(), sock.getOutputStream())
+        val picked = WebViewDevtools.targetFor(t, "https://b.example/x")
+        check("targetFor picks the target whose url matches", picked?.id == "BB22", picked.toString())
+        runCatching { t.close() }
+        runCatching { sock.close() }
+    }
+    s9.await(); s9.close()
 
     println()
     println("cdp client: $checks checks, $failures failed")

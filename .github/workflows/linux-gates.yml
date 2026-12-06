@@ -1285,10 +1285,12 @@ jobs:
           echo "UNRUN: arm64 proot guest proof - $arch runner, aarch64-only staging, no arm64 runner in this repo"
 
   kotlin-overrides:
-    # The JVM-testable half of the browser host: StealthOverrides.kt and
-    # PrivateAddressPolicy.kt are deliberately Android-free so they compile and run on a plain
-    # JVM. This job is the only place that half is checked without an emulator, and it is the
-    # reason those two files must stay free of Android imports. Cheap, so it runs every time.
+    # The JVM-testable half of the browser host: StealthOverrides.kt,
+    # PrivateAddressPolicy.kt, WorkspacePreviewServer.kt and everything under cdp/. The set is
+    # defined by one property - it compiles with nothing but the JDK on the classpath - and this
+    # job checks that property directly rather than by grepping imports, because org.json is
+    # Android-only and is not an android.* import. This is the only place that half is checked
+    # without an emulator. Cheap, so it runs every time.
     needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -1315,36 +1317,38 @@ jobs:
           fi
           unzip -q "$RUNNER_TEMP/kc.zip" -d "$RUNNER_TEMP/kc"
           echo "$RUNNER_TEMP/kc/kotlinc/bin" >> "$GITHUB_PATH"
-      - name: the JVM-tested half stays Android-free
+      - name: the JVM-tested half compiles without the Android SDK
+        # The property, checked as itself instead of as a proxy for itself. The old check grepped
+        # for `import android.`, which cannot see org.json - Android-only, but not an android.*
+        # import - so org.json reached a JVM-tested file, this step said "all 9 files are
+        # Android-free", and the harness compile one step later went red on it instead.
         run: |
           set -e
-          rc=0
-          found=0
-          for f in app/android/app/src/main/kotlin/ai/reev/runtime/StealthOverrides.kt \
-                   app/android/app/src/main/kotlin/ai/reev/runtime/PrivateAddressPolicy.kt \
-                   app/android/app/src/main/kotlin/ai/reev/runtime/WorkspacePreviewServer.kt \
-                   app/android/app/src/main/kotlin/ai/reev/runtime/cdp/*.kt; do
+          rdir=app/android/app/src/main/kotlin/ai/reev/runtime
+          files=""
+          for f in "$rdir/StealthOverrides.kt" "$rdir/PrivateAddressPolicy.kt" "$rdir/WorkspacePreviewServer.kt"; do
             [ -f "$f" ] || continue
-            found=$((found + 1))
-            # The reference, not the import. A fully-qualified android.os.Process.myPid()
-            # written inline has no import line, so an import grep passes it and the harness
-            # compile is what fails - which is how WebViewDevtools.kt got through. Comment
-            # lines are skipped: a comment naming an Android API is documentation, not a
-            # dependency, and a rule that cannot tell those apart is a rule someone disables.
-            hits="$(grep -nE '(^|[^[:alnum:]_.])android\.[a-z]' "$f" | grep -vE '^[0-9]+:[[:space:]]*(//|\*|/\*)' || true)"
-            if [ -n "$hits" ]; then
-              echo "$hits"
-              echo "$f references Android, so it can no longer be tested on the JVM."
-              echo "Keep the Android call in ReevBrowserHost.kt and this file to pure Kotlin."
-              rc=1
-            fi
+            files="$files $f"
           done
-          if [ "$found" -eq 0 ]; then
-            echo "HARNESS: neither JVM-tested file exists - this job is guarding nothing"
+          for f in "$rdir"/cdp/*.kt; do
+            [ -f "$f" ] || continue
+            files="$files $f"
+          done
+          if [ -z "$files" ]; then
+            echo "HARNESS: no JVM-tested file found - this job is guarding nothing"
             exit 3
           fi
-          if [ "$rc" -eq 0 ]; then echo "ok: all $found JVM-tested files are Android-free"; fi
-          exit "$rc"
+          n=$(echo $files | wc -w)
+          # Name the set the glob covers, so a file moving into cdp/ is visible in this log rather
+          # than discovered as a red in the next step.
+          for f in $files; do echo "  jvm-tested: $f"; done
+          if ! kotlinc $files -d "$RUNNER_TEMP/jvmhalf" > "$RUNNER_TEMP/jvmhalf.log" 2>&1; then
+            cat "$RUNNER_TEMP/jvmhalf.log"
+            echo "HARNESS: the files above must compile with no Android SDK on the classpath."
+            echo "Keep the Android call in ReevBrowserHost.kt and this file to pure Kotlin."
+            exit 1
+          fi
+          echo "ok: all $n JVM-tested files compile with nothing but the JDK"
       - name: compile and run the JVM harnesses
         run: |
           set -e

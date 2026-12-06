@@ -36,19 +36,72 @@ void main() {
     expect(s.primaryMono, isTrue);
   });
 
-  test('resume keeps the tool output as its body, and has none without it', () {
-    final withBody = reg.build(
+  // One test per state: in flight and done are different claims about what the
+  // agent is doing, and separate tests identify which claim failed.
+  test('a resume in flight says it is resuming', () {
+    final running = reg.build(
+        row('ResumeWorkflowRun', 'running',
+            display: {'kind': 'resume_workflow_run', 'runId': 'run_42'}),
+        ctx);
+    expect(running.kindLabel, 'Resuming workflow run');
+    expect(running.isRunning, isTrue);
+  });
+
+  test('a resume that returned says the run was resumed', () {
+    final done = reg.build(
+        row('ResumeWorkflowRun', 'success',
+            display: {'kind': 'resume_workflow_run', 'runId': 'run_42'}),
+        ctx);
+    expect(done.kindLabel, 'Workflow run resumed');
+    expect(done.isRunning, isFalse);
+  });
+
+  test('a resume display says it runs in the background and explains what that means',
+      () {
+    final s = reg.build(
         row('ResumeWorkflowRun', 'success',
             display: {'kind': 'resume_workflow_run', 'runId': 'run_42'},
             output: 'resumed from step 4'),
         ctx);
+    expect(s.statusLabel, 'Running in background');
+    expect(s.bodyKind, BodyKind.text);
+    expect(s.bodyText, startsWith('The run continues under the same run ID'));
+    // The tool's own sentence is not the body when the display is there: the
+    // hint is, because that is the state the reference draws.
+    expect(s.bodyText, isNot('resumed from step 4'));
+  });
+
+  test('resume without a display keeps the tool output as its body', () {
+    final withBody =
+        reg.build(row('ResumeWorkflowRun', 'success', output: 'resumed from step 4'), ctx);
     expect(withBody.bodyText, 'resumed from step 4');
-    final bare = reg.build(
-        row('ResumeWorkflowRun', 'success',
-            display: {'kind': 'resume_workflow_run', 'runId': 'run_42'}),
-        ctx);
+    expect(withBody.bodyKind, BodyKind.code);
+    expect(withBody.statusLabel, '');
+    final bare = reg.build(row('ResumeWorkflowRun', 'success'), ctx);
     expect(bare.bodyKind, BodyKind.none);
     expect(bare.canToggle, isFalse);
+  });
+
+  test('models and saved workflows take the listing word while they run', () {
+    expect(reg.build(row('ListModels', 'running'), ctx).kindLabel, 'Listing models');
+    expect(reg.build(row('ListModels', 'success'), ctx).kindLabel, 'Available models');
+    expect(reg.build(row('ListSavedWorkflows', 'running'), ctx).kindLabel,
+        'Listing saved workflows');
+    expect(reg.build(row('ListSavedWorkflows', 'success'), ctx).kindLabel,
+        'Saved workflows');
+  });
+
+  test('the kind words are the reference\'s own in Arabic too', () {
+    // A wrong Arabic word would pass a parity test that only checks the key sets,
+    // so these pin the sentences the catalog carries, not the presence of a key.
+    final arCtx = ToolContext(workspacePath: '/ws', l10n: ToolStrings('ar'));
+    final resume = reg.build(
+        row('ResumeWorkflowRun', 'running',
+            display: {'kind': 'resume_workflow_run', 'runId': 'run_42'}),
+        arCtx);
+    expect(resume.kindLabel, 'جارٍ استئناف تشغيل مسار العمل');
+    expect(reg.build(row('ListModels', 'success'), arCtx).kindLabel, 'النماذج المتاحة');
+    expect(reg.build(row('ListSavedWorkflows', 'running'), arCtx).kindLabel, 'جارٍ سرد مسارات العمل المحفوظة');
   });
 
   test('models counts the display list, not the tool envelope', () {

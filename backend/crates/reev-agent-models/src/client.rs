@@ -20,7 +20,6 @@ pub struct HttpModelClient {
     sleeper: Arc<dyn Sleeper>,
     resolved: ResolvedModel,
     gzip_min: Option<usize>,
-    on_retry: Option<Arc<dyn Fn(u32, std::time::Duration, &str) + Send + Sync>>,
     cache_policy: Option<(crate::cache_policy::CachePolicy, Option<String>)>,
     last: std::sync::Mutex<crate::timing::Timings>,
     connect_ms: u64,
@@ -45,7 +44,7 @@ struct LiveStep {
 impl HttpModelClient {
     pub fn new(endpoint: ModelEndpoint, auth: Arc<dyn AuthSource>, transport: Arc<dyn HttpTransport>, rules: &ModelRules) -> Result<Self, ModelError> {
         let resolved = rules.resolve(&endpoint.model_id, endpoint.api_type, &endpoint.base_url)?;
-        Ok(Self { endpoint, auth, transport, retry: RetryPolicy::default(), sleeper: Arc::new(RealSleeper), resolved, cache_policy: None, gzip_min: None, on_retry: None, last: Default::default(), connect_ms: 0, switched_base: Default::default(), live: Arc::new(crate::live_ws::TungsteniteTransport::default()), live_transcribe: Default::default(), sessions: None, session: None })
+        Ok(Self { endpoint, auth, transport, retry: RetryPolicy::default(), sleeper: Arc::new(RealSleeper), resolved, cache_policy: None, gzip_min: None, last: Default::default(), connect_ms: 0, switched_base: Default::default(), live: Arc::new(crate::live_ws::TungsteniteTransport::default()), live_transcribe: Default::default(), sessions: None, session: None })
     }
     /// Default HTTPS transport (ureq + rustls/ring) and the built-in rules.
     #[cfg(feature = "net")]
@@ -59,7 +58,6 @@ impl HttpModelClient {
     /// (first-party APIs do not document request compression). Saves upload bytes on cellular for long histories.
     pub fn with_gzip(mut self, min_bytes: usize) -> Self { self.gzip_min = Some(min_bytes); self }
     /// Called before each backoff sleep: (attempt, delay, reason). Early provider error reporting for the UI.
-    pub fn on_retry(mut self, f: impl Fn(u32, std::time::Duration, &str) + Send + Sync + 'static) -> Self { self.on_retry = Some(Arc::new(f)); self }
     /// Connect cost to attribute to this client's first request (from `ConnectProbe::probe_connect`).
     pub fn with_connect_ms(mut self, ms: u64) -> Self { self.connect_ms = ms; self }
     /// Timings of the last `stream_turn`: ttfb of the attempt that produced the result, total including retries.
@@ -331,7 +329,7 @@ impl HttpModelClient {
                         if let Some(next) = openai::strip_rejected_param(&body, *status, message) {
                             strips += 1;
                             body = next;
-                            sink(StreamEvent::Retrying { attempt, delay: std::time::Duration::ZERO, reason: format!("removed a parameter the server refused: {message}") });
+                            sink(StreamEvent::Retrying { attempt, delay: std::time::Duration::ZERO, reason: format!("removed a parameter the server refused: {message}"), status: Some(*status), retry_after: None });
                             continue;
                         }
                     }
@@ -366,8 +364,7 @@ impl HttpModelClient {
             let delay = self.retry.delay(attempt, &e, rand01());
             if waited + delay > self.retry.max_total_delay { return (Err(e), Tail::Clean); }
             waited += delay;
-            if let Some(f) = &self.on_retry { f(attempt, delay, &e.to_string()); }
-            sink(StreamEvent::Retrying { attempt, delay, reason: e.to_string() });
+            sink(StreamEvent::Retrying { attempt, delay, reason: e.to_string(), status: e.http_status(), retry_after: e.retry_after() });
             if !self.sleeper.sleep(delay, cancel) { return (Err(ModelError::Cancelled), Tail::Clean); }
         }
     }

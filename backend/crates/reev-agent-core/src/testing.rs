@@ -76,7 +76,7 @@ impl ToolRuntime for FakeTools {
         }
         if c.name == "agent" {
             return match &ctx.subagents {
-                Some(b) => match (b.0)(SubagentRequest { description: "d".into(), prompt: c.input["p"].as_str().unwrap_or("").into(), agent_type: "general".into() }) {
+                Some(b) => match (b.0)(SubagentRequest { description: "d".into(), prompt: c.input["p"].as_str().unwrap_or("").into(), agent_type: "general".into(), parent_tool_call_id: String::new() }) {
                     Ok(t) => ToolOutput { content: t, is_error: false },
                     Err(e) => ToolOutput { content: e, is_error: true },
                 },

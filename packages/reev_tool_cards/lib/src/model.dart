@@ -237,6 +237,69 @@ class OtherDisplay extends ToolDisplay {
   const OtherDisplay(this.kind, this.raw);
 }
 
+/// The Bash card's bounded live output window, as the host sends it
+/// (shared/src/execution-output-preview.ts, a `.strict()` schema).
+///
+/// `text` and `fullText` carry the same tail window at the schema's 4 KiB cap:
+/// the redundancy is the schema's, not a mistake. What must never happen is a
+/// head window labelled "full" - the host drops the middle and says so through
+/// [linesEstimated].
+class ExecutionOutputPreview {
+  const ExecutionOutputPreview({
+    required this.text,
+    required this.fullText,
+    required this.totalLines,
+    required this.totalBytes,
+    required this.linesEstimated,
+  });
+
+  static const maxCharacters = 4096;
+
+  final String text;
+  final String fullText;
+  final int totalLines;
+  final int totalBytes;
+
+  /// True when lines were dropped from the middle, so [totalLines] is exact
+  /// but the window is not contiguous.
+  final bool linesEstimated;
+
+  /// Strict, like the schema: exactly these five keys, the right types, the
+  /// caps respected. Anything else is not a preview, and the card then falls
+  /// back to the result text rather than rendering a half-understood object.
+  static ExecutionOutputPreview? parse(Object? raw) {
+    if (raw is! Map) return null;
+    const keys = {
+      'text',
+      'fullText',
+      'totalLines',
+      'totalBytes',
+      'linesEstimated',
+    };
+    if (raw.keys.length != keys.length) return null;
+    for (final k in raw.keys) {
+      if (!keys.contains(k)) return null;
+    }
+    final text = raw['text'];
+    final fullText = raw['fullText'];
+    final totalLines = raw['totalLines'];
+    final totalBytes = raw['totalBytes'];
+    final estimated = raw['linesEstimated'];
+    if (text is! String || text.length > maxCharacters) return null;
+    if (fullText is! String || fullText.length > maxCharacters) return null;
+    if (totalLines is! int || totalLines < 0) return null;
+    if (totalBytes is! int || totalBytes < 0) return null;
+    if (estimated is! bool) return null;
+    return ExecutionOutputPreview(
+      text: text,
+      fullText: fullText,
+      totalLines: totalLines,
+      totalBytes: totalBytes,
+      linesEstimated: estimated,
+    );
+  }
+}
+
 class ToolCallRow {
   final String toolCallId, toolName;
   final ToolRowStatus status;
@@ -246,7 +309,9 @@ class ToolCallRow {
   final bool outputTruncated;
   final ToolDisplay? display;
   final String? errorMessage;
-  final String? outputPreview;
+  /// The live output window while a command runs; null once it stops, which
+  /// is what keeps a finished row from showing a stale preview.
+  final ExecutionOutputPreview? outputPreview;
   final bool backgrounded;
   final int? startedAt, endedAt;
 
@@ -315,7 +380,7 @@ class ToolCallRow {
       outputTruncated: out?['truncated'] == true,
       display: ToolDisplay.decode(display),
       errorMessage: _str(err?['message']),
-      outputPreview: _str(j['outputPreview']),
+      outputPreview: ExecutionOutputPreview.parse(j['outputPreview']),
       backgrounded: j['backgrounded'] == true,
       startedAt: _int(j['startedAt']),
       endedAt: _int(j['endedAt']),

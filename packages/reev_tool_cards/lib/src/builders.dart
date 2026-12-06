@@ -137,9 +137,18 @@ ToolCardSpec buildExecute(ToolCallRow r, ToolContext c) {
   final dispOut = d == null
       ? ''
       : [d.stdout, d.stderr].where((e) => e.isNotEmpty).join('\n');
-  final rawOut = dispOut.isNotEmpty
-      ? dispOut
-      : ((running ? r.outputPreview : r.outputText) ?? '');
+  // The reference's precedence (execute.tsx:280-287, :313-317): the live
+  // preview's fullText while running, else the failure text, else the result.
+  // The preview is only read while running - the host drops the key when the
+  // row stops - so a finished card can never paint a stale window.
+  final preview = running ? r.outputPreview : null;
+  final resultText = dispOut.isNotEmpty ? dispOut : (r.outputText ?? '');
+  // A failed row's visible text is its error, or the result when there is no
+  // error (execute.tsx:286-287 `failureVisibleText`).
+  final failureText = r.status == ToolRowStatus.error
+      ? (r.errorMessage ?? resultText)
+      : null;
+  final rawOut = preview?.fullText ?? failureText ?? resultText;
   // original ExecuteOutput prepends "Exit code N" for non-zero exits
   final out = (d != null && d.exitCode != null && d.exitCode != 0)
       ? 'Exit code ${d.exitCode}${rawOut.isEmpty ? '' : '\n$rawOut'}'
@@ -154,9 +163,7 @@ ToolCardSpec buildExecute(ToolCallRow r, ToolContext c) {
   final hostSaysTruncated = meta?['stdoutTruncated'] == true;
   final nonZero = d != null && d.exitCode != null && d.exitCode != 0;
   // original: a non-zero exit is NOT a failed card; output starts with "Exit code N"
-  final failedText = r.status == ToolRowStatus.error
-      ? (r.errorMessage ?? r.outputText ?? '')
-      : null;
+  final failedText = failureText;
   return ToolCardSpec(
     icon: Icons.terminal,
     // original: kindLabel "Running" while running, else "Terminal"
@@ -347,9 +354,13 @@ ToolCardSpec buildTodo(ToolCallRow r, ToolContext c) {
 ToolCardSpec buildAgent(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
   final complete = r.status != ToolRowStatus.inputStreaming;
-  final type = _s(i['subagent_type']).isNotEmpty
-      ? _s(i['subagent_type'])
-      : (complete ? 'general' : '');
+  final out = _agentOutputRecord(r);
+  // The kind detail is the agent's own name, in the reference's precedence
+  // (agentHelpers.ts:147-175): the result's name, then the nickname, then the
+  // input's. A streaming row whose input is half a JSON document has no name
+  // yet and says nothing rather than claiming "general-purpose" and then
+  // jumping to the real type on the next frame.
+  final type = _agentKindLabel(i, out, complete);
   // original agent.tsx: label "SubAgent", agent name as kindDetail, canToggle=false,
   // whole row opens the child session (side pane / drawer on phones).
   return _base(
@@ -360,12 +371,96 @@ ToolCardSpec buildAgent(ToolCallRow r, ToolContext c) {
     detail: type.isEmpty ? null : type,
     // The agent's name is its identity: same name, same colour, everywhere.
     detailTint: type.isEmpty ? null : resolveSubagentColorName(type),
-    primary: _clip(_s(i['description']), 120),
+    primary: _clip(_agentPrimaryText(i, out, c), 120),
     body: BodyKind.none,
     canToggle: false,
     forceLtr: false,
     action: r.toolCallId,
   );
+}
+
+/// The result as a record, when the output text is a JSON object. The
+/// reference reads the same thing through `readRecordFromUnknown`
+/// (agentHelpers.ts:100-107); anything unparsable is simply absent.
+Map<String, dynamic>? _agentOutputRecord(ToolCallRow r) {
+  final text = (r.outputText ?? '').trim();
+  if (text.isEmpty) return null;
+  try {
+    final decoded = jsonDecode(text);
+    return decoded is Map<String, dynamic> ? decoded : null;
+  } on FormatException {
+    return null;
+  }
+}
+
+String? _firstString(Map? m, List<String> keys) {
+  if (m == null) return null;
+  for (final k in keys) {
+    final v = m[k];
+    if (v is String && v.trim().isNotEmpty) return v.trim();
+  }
+  return null;
+}
+
+/// agentHelpers.ts:112-124: the nickname the runtime gave the child, if any.
+String? _agentNickname(Map<String, dynamic> input, Map<String, dynamic>? out) =>
+    _firstString(input, const ['nickname']) ??
+    _firstString(out, const ['nickname']);
+
+/// agentHelpers.ts:228-270, `getAgentPrimaryText`, minus the branches our rows
+/// cannot carry: the raw `_meta` record and the row's `title` are not on our
+/// wire (the bridge sends toolName, input, output, status), so the chain here
+/// starts at the nickname and ends at the reference's own fallback label.
+String _agentPrimaryText(
+    Map<String, dynamic> i, Map<String, dynamic>? out, ToolContext c) {
+  final nickname = _agentNickname(i, out);
+  if (nickname != null) return nickname;
+  final description = _firstString(i, const ['description']);
+  if (description != null) return description;
+  final subagentType = _firstString(i, const ['subagent_type']);
+  if (subagentType != null) return subagentType;
+  final agentType = _firstString(i, const ['agent_type']);
+  if (agentType != null) return agentType;
+  final outDescription = _firstString(out, const ['description', 'summary', 'message']);
+  if (outDescription != null) return outDescription;
+  final outName = _firstString(out, const [
+    'agentType',
+    'agent_type',
+    'subagentType',
+    'subagent_type',
+    'name',
+    'nickname',
+  ]);
+  if (outName != null) return outName;
+  // The reference's stable fallback term (agent.tsx:206,
+  // chat.toolCall.agent.fallback), so a nameless child is never a blank row.
+  return c.l10n.t('chat.toolCall.agent.fallback');
+}
+
+/// agentHelpers.ts:147-175, `getAgentKindLabel`. `general-purpose` is the
+/// reference's own constant, shown only when the input is complete and still
+/// carries no name.
+String _agentKindLabel(
+    Map<String, dynamic> i, Map<String, dynamic>? out, bool complete) {
+  final explicit = _firstString(out, const [
+        'agentType',
+        'agent_type',
+        'subagentType',
+        'subagent_type',
+        'name',
+        'nickname',
+      ]) ??
+      _agentNickname(i, out) ??
+      _firstString(i, const [
+        'agentType',
+        'agent_type',
+        'subagent_type',
+        'subagentType',
+        'name',
+        'nickname',
+      ]);
+  if (explicit != null) return explicit;
+  return complete ? 'general-purpose' : '';
 }
 
 ToolCardSpec buildSkill(ToolCallRow r, ToolContext c) {
@@ -697,32 +792,38 @@ ToolCardSpec buildWorkflowRun(ToolCallRow r, ToolContext c) {
   );
 }
 
-/// ResumeWorkflowRun. The reference draws two states: a compact run card when the host has
-/// joined the run, and a collapsed row when it has not. This port has the collapsed row, and
-/// only the part of it that needs no new words: the run id from the display, in mono, and the
-/// tool's own output as the body when there is one.
+/// ResumeWorkflowRun's unjoined fallback. A display is the tool's result, not
+/// a workflowRun projection join. The compact joined-run card is not built here.
 ///
-/// The label words (resume, resuming, in background, and the hint that explains what resuming
-/// means) are in neither catalog. They are with the owner, so this cut does not invent them and
-/// the kind stays the run family's existing label until they land.
+/// Display present: run id in mono, the background label and the localized hint.
+/// Without a display: the input id when present and the tool's own output.
+/// The four words come from the reference locale catalogs.
+/// chatToolCallWorkflowResumeRun{Resuming,Label,InBackground,Hint}
+/// (app_en.arb:25606, :25610, :25614, :25618; app_ar.arb:2046, :2047, :2048, :2049).
 ToolCardSpec buildWorkflowResume(ToolCallRow r, ToolContext c) {
+  final l = c.l10n;
   final raw =
       r.display is OtherDisplay ? (r.display as OtherDisplay).raw : null;
   final failed = r.status == ToolRowStatus.error;
+  final hasDisplay = !failed && raw != null;
   final runId = _text(raw?['runId']) ?? _s(effectiveInput(r)['run_id']);
-  final body = (r.outputText ?? '').trim();
+  final output = (r.outputText ?? '').trim();
   return ToolCardSpec(
     icon: Icons.history,
-    kindLabel: c.l10n.t(_inFlight(r.status) ? 'runsListing' : 'runsTitle'),
+    kindLabel: l.t(_inFlight(r.status) ? 'wfResumeResuming' : 'wfResumeLabel'),
     primaryText: runId,
     primaryMono: true,
     status: cardStatusOf(r.status),
-    statusLabel: failed ? statusLabel(CardStatus.failed, c.l10n) : '',
+    statusLabel: hasDisplay
+        ? l.t('wfResumeInBackground')
+        : (failed ? statusLabel(CardStatus.failed, c.l10n) : ''),
     errorText: null,
     showFailureStatus: failed,
-    bodyKind: body.isEmpty ? BodyKind.none : BodyKind.code,
-    bodyText: body.isEmpty ? null : body,
-    canToggle: body.isNotEmpty,
+    bodyKind: hasDisplay
+        ? BodyKind.text
+        : (output.isEmpty ? BodyKind.none : BodyKind.code),
+    bodyText: hasDisplay ? l.t('wfResumeHint') : (output.isEmpty ? null : output),
+    canToggle: hasDisplay || output.isNotEmpty,
     isRunning: r.status == ToolRowStatus.running,
   );
 }
@@ -1045,11 +1146,14 @@ ToolCardSpec buildWorkflow(ToolCallRow r, ToolContext c) {
   // inherits the RTL paragraph direction and moves each line's leading "- " to the other end
   // ("deploy (project): ... required) -"). The same body the workflow run lines use keeps the
   // lines as the tool wrote them.
+  // chatToolCallWorkflowListListing / ListListed, app_en.arb:24747, :24751;
+  // app_ar.arb:1988, :1989. This patch changes header words only. The body
+  // remains the tool's own output, including its empty-state sentence.
   if (tn == 'listsavedworkflows') {
     return _base(
       r,
       c,
-      kind: c.l10n.t('workflow'),
+      kind: c.l10n.t(_inFlight(r.status) ? 'wfSavedListing' : 'wfSavedListed'),
       icon: Icons.account_tree_outlined,
       detail: _displayCount(r, 'workflows') ?? _savedWorkflowCount(r.meta),
       body: BodyKind.code,
@@ -1429,10 +1533,13 @@ ToolCardSpec buildProviders(ToolCallRow r, ToolContext c) {
 /// The kind is still the providers label. The word this row wants - "Models" - is not in either
 /// catalog yet and is with the owner; when it lands this is a one-line change, and this cut does
 /// not touch it.
+// chatToolCallWorkflowModelsListing / ModelsListed, app_en.arb:24759, :24763;
+// app_ar.arb:1991, :1992. A failed call still says the listed word, as the reference does:
+// the red badge carries the failure, and the reference has no third word for it.
 ToolCardSpec buildModelCatalog(ToolCallRow r, ToolContext c) => _base(
       r,
       c,
-      kind: c.l10n.t('providers'),
+      kind: c.l10n.t(_inFlight(r.status) ? 'modelsListing' : 'modelsListed'),
       icon: Icons.dns_outlined,
       detail: _displayCount(r, 'models'),
       body: BodyKind.code,

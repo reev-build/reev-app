@@ -73,6 +73,10 @@ const _en = <String, String>{
   // file changes drew the raw key on the capsule (fixed in d238).
   'chat.statusPanel.changes': 'Changes',
   'chat.statusPanel.planFallback': 'Plan',
+  // Status panel Plans section (reference chat.statusPanel.sessionPlans and
+  // openPlan). Values copied from the ported catalog, not drafted here.
+  'chat.statusPanel.sessionPlans': 'Plans',
+  'chat.statusPanel.openPlan': 'Open plan: {title}',
   'chat.statusPanel.endedWorkflows': 'Ended workflows',
   'chat.summaryPanel.runningBackgroundTasksMiniValue': '{count} background',
   'chat.statusPanel.runningAgentsValue': '{count} running',
@@ -199,6 +203,8 @@ const _ar = <String, String>{
   'chat.summaryPanel.displayModeAuto': 'توسيع تلقائي',
   'chat.statusPanel.changes': 'التغييرات',
   'chat.statusPanel.planFallback': 'خطة',
+  'chat.statusPanel.sessionPlans': 'الخطط',
+  'chat.statusPanel.openPlan': 'فتح الخطة: {title}',
   'chat.statusPanel.endedWorkflows': 'مسارات العمل المنتهية',
   'chat.summaryPanel.runningBackgroundTasksMiniValue': '{count} في الخلفية',
   'chat.statusPanel.runningAgentsValue': '{count} قيد التشغيل',

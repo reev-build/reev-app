@@ -41,7 +41,13 @@
     "input": {
       "command": "npm test"
     },
-    "outputPreview": "running tests..."
+    "outputPreview": {
+      "text": "running tests...",
+      "fullText": "running tests...",
+      "totalLines": 1,
+      "totalBytes": 16,
+      "linesEstimated": false
+    }
   },
   "read": {
     "toolCallId": "t4",

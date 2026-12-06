@@ -70,7 +70,7 @@ fn a_real_spawn_shows_up_in_the_parents_subagent_projection() {
     // Seeded empty, so "no children" is an answer and not a missing key.
     assert_eq!(block(&p)["running"], json!([]), "the seed carries the block");
 
-    let spawned = e.spawn_subagent(&sid, SubagentRequest { description: "Look at the parser".into(), prompt: "p".into(), agent_type: "Explore".into() }, true).unwrap();
+    let spawned = e.spawn_subagent(&sid, SubagentRequest { description: "Look at the parser".into(), prompt: "p".into(), agent_type: "Explore".into(), parent_tool_call_id: String::new() }, true).unwrap();
     feed(&e, &b, &mut p, &sid, 0);
 
     let blk = block(&p);
@@ -94,7 +94,7 @@ fn a_finished_child_leaves_running_and_counts_in_ended_total() {
     let (e, sid) = engine(vec![vec![ModelEvent::Text("تم".into())]], 800);
     let b = V4Bridge::new();
     let mut p = publisher(&sid);
-    let spawned = e.spawn_subagent(&sid, SubagentRequest { description: "Look at the parser".into(), prompt: "p".into(), agent_type: "Explore".into() }, true).unwrap();
+    let spawned = e.spawn_subagent(&sid, SubagentRequest { description: "Look at the parser".into(), prompt: "p".into(), agent_type: "Explore".into(), parent_tool_call_id: String::new() }, true).unwrap();
     let mut seen = feed(&e, &b, &mut p, &sid, 0);
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
@@ -165,4 +165,48 @@ fn a_repeated_progress_event_moves_nothing() {
     apply(&b, &mut p, &json!({"sessionId": "s1", "event": {"type": "subagent.progress", "seq": 3, "timestamp": 3_000,
         "payload": {"childSessionId": "ses_c", "step": 3, "tool": "Bash", "tokens": 20, "costUsd": 0.0, "elapsedMs": 9}}}));
     assert_eq!(block(&p)["revision"].as_u64().unwrap(), after, "the same tool is not a move: {}", block(&p));
+}
+
+/// The pairing key the client needs: a child launched by an Agent tool call carries that call's id all
+/// the way to `subagents.running[]`, and a child launched with no parent call carries an empty id that
+/// pairs with nothing. Both cases are asserted because the client's rule is "no id, no pairing": an
+/// absent key and an empty one look the same to a strict reader and must not look the same on the wire.
+#[test]
+fn a_child_carries_the_parent_tool_call_it_was_launched_from() {
+    let (e, sid) = engine(vec![vec![ModelEvent::Text("تم".into())]], 800);
+    let b = V4Bridge::new();
+    let mut p = publisher(&sid);
+    let with_parent = e
+        .spawn_subagent(
+            &sid,
+            SubagentRequest {
+                description: "Look at the parser".into(),
+                prompt: "p".into(),
+                agent_type: "Explore".into(),
+                parent_tool_call_id: "call_abc123".into(),
+            },
+            true,
+        )
+        .unwrap();
+    feed(&e, &b, &mut p, &sid, 0);
+    let blk = block(&p);
+    let row = blk["running"]
+        .as_array()
+        .and_then(|a| a.iter().find(|r| r["childSessionId"] == json!(with_parent.child_session_id)))
+        .unwrap_or_else(|| panic!("the child must be in the strip: {blk}"))
+        .clone();
+    assert_eq!(row["parentToolCallId"], json!("call_abc123"), "the row carries the parent call id: {blk}");
+
+    // No parent call: the key is present and empty, never absent and never fabricated.
+    let no_parent = e
+        .spawn_subagent(&sid, SubagentRequest { description: "Top level".into(), prompt: "p".into(), agent_type: "Explore".into(), parent_tool_call_id: String::new() }, true)
+        .unwrap();
+    feed(&e, &b, &mut p, &sid, 0);
+    let blk = block(&p);
+    let row = blk["running"]
+        .as_array()
+        .and_then(|a| a.iter().find(|r| r["childSessionId"] == json!(no_parent.child_session_id)))
+        .unwrap_or_else(|| panic!("the child must be in the strip: {blk}"))
+        .clone();
+    assert_eq!(row["parentToolCallId"], json!(""), "an empty parent id is a value, not a missing key: {blk}");
 }

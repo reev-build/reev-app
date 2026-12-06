@@ -71,7 +71,7 @@ void main() {
       'invalid': <Object?>[],
     }));
     expect(s.kindDetail, '2');
-    expect(s.kindLabel, 'Workflow');
+    expect(s.kindLabel, 'Saved workflows');
     expect(s.bodyText, _body);
   });
 
@@ -93,7 +93,7 @@ void main() {
     final cut = _body.substring(0, _body.indexOf('before merging anything'));
     final s = build(row(text: cut));
     expect(s.kindDetail, isNull);
-    expect(s.kindLabel, 'Workflow');
+    expect(s.kindLabel, 'Saved workflows');
     expect(s.bodyKind, BodyKind.code);
     expect(s.bodyText, cut);
     // Nothing about the identity came from the part that was cut away.

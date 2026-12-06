@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 fn req() -> SubagentRequest {
-    SubagentRequest { description: "d".into(), prompt: "p".into(), agent_type: "general".into() }
+    SubagentRequest { description: "d".into(), prompt: "p".into(), agent_type: "general".into(), parent_tool_call_id: String::new() }
 }
 
 fn eng(steps: Vec<Vec<ModelEvent>>) -> (Engine, String) {

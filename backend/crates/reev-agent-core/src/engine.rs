@@ -3277,7 +3277,7 @@ impl Engine {
         let cid = v["sessionId"].as_str().or_else(|| v.pointer("/session/sessionId").and_then(Value::as_str)).ok_or("no child id")?.to_string();
         let child = self.get(&cid).map_err(|e| e.message)?;
         child.meta.lock().unwrap_or_else(|e| e.into_inner()).plan_enabled = pm.plan_enabled;
-        self.emit_subagent(parent, "subagent.started", json!({"childSessionId": cid, "agentType": req.agent_type, "description": req.description}));
+        self.emit_subagent(parent, "subagent.started", json!({"childSessionId": cid, "agentType": req.agent_type, "description": req.description, "parentToolCallId": req.parent_tool_call_id}));
         if let Some(f) = started {
             f(&cid, "");
         }

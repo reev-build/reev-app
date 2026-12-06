@@ -138,8 +138,10 @@ pub enum StreamEvent {
     ToolCallArgsDelta { id: String, json_fragment: String },
     ToolCallDone { id: String, name: String, input: Value },
     Usage(Usage),
-    /// A retry is about to be slept; no content from the failed attempt was delivered.
-    Retrying { attempt: u32, delay: Duration, reason: String },
+    /// A retry is about to be slept; no content from the failed attempt was delivered. `status` and
+    /// `retry_after` are what the failure kept: absent means the error did not retain them (a 429 keeps the
+    /// hint but not the code), never zero.
+    Retrying { attempt: u32, delay: Duration, reason: String, status: Option<u16>, retry_after: Option<Duration> },
 }
 
 /// Completed assistant turn. `content` is Anthropic-shaped blocks, ready to append to history.
@@ -197,6 +199,15 @@ pub enum ModelError {
 impl ModelError {
     pub fn is_retryable(&self) -> bool {
         matches!(self, Self::RateLimited { .. } | Self::Unavailable { .. } | Self::Network(_) | Self::Stream(_))
+    }
+    /// The HTTP status the provider answered with, when the error kept it. A 429 does not: `classify_http`
+    /// maps it to `RateLimited`, which carries the hint but not the code, so `None` here means "the code was
+    /// not retained", never "there was no code".
+    pub fn http_status(&self) -> Option<u16> {
+        match self {
+            Self::Auth { status, .. } | Self::Unavailable { status, .. } | Self::BadRequest { status, .. } => Some(*status),
+            _ => None,
+        }
     }
     pub fn retry_after(&self) -> Option<Duration> {
         match self {

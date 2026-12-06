@@ -871,18 +871,16 @@ class _ExecutePanelState extends State<_ExecutePanel> {
                     1,
                   ],
                 ).createShader(r),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 100),
-                  child: SingleChildScrollView(
-                    reverse: s.isRunning,
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: Text(
-                        out.isEmpty ? widget.l.t('noOutput') : out,
-                        style: mono(c.subtle).copyWith(fontSize: 14),
-                      ),
-                    ),
-                  ),
+                child: _ExecuteOutput(
+                  // The reference draws "No output." only once the row has
+                  // stopped (execute.tsx:318-326); a running command with
+                  // nothing yet says nothing rather than claiming it produced
+                  // none.
+                  text: out.isEmpty
+                      ? (s.isRunning ? '' : widget.l.t('noOutput'))
+                      : out,
+                  running: s.isRunning,
+                  style: mono(c.subtle).copyWith(fontSize: 14),
                 ),
               ),
               if (s.truncated)
@@ -896,6 +894,122 @@ class _ExecutePanelState extends State<_ExecutePanel> {
       ),
     );
   }
+}
+
+/// The Bash card's output window: five lines tall, pinned to the bottom while
+/// the command runs, and frozen the moment the reader scrolls up - ported from
+/// ExecuteOutput.tsx.
+///
+/// The freeze is not a nicety. A tail window grows every few hundred
+/// milliseconds; without it, a reader who scrolls back to read earlier output
+/// is yanked to the bottom on the next frame. Returning to within 8px of the
+/// bottom resumes following, which is the reference's own threshold.
+class _ExecuteOutput extends StatefulWidget {
+  const _ExecuteOutput({
+    required this.text,
+    required this.running,
+    required this.style,
+  });
+
+  final String text;
+  final bool running;
+  final TextStyle style;
+
+  @override
+  State<_ExecuteOutput> createState() => _ExecuteOutputState();
+}
+
+class _ExecuteOutputState extends State<_ExecuteOutput> {
+  final ScrollController _scroll = ScrollController();
+
+  /// Pinning only starts once the row has actually run, so a finished row does
+  /// not jump to the bottom on mount (ExecuteOutput.tsx `hasStreamed`).
+  bool _hasStreamed = false;
+
+  /// The text the reader froze on, or null while following.
+  String? _frozen;
+
+  double _previous = 0;
+
+  bool get _following => _frozen == null;
+  String get _display => _frozen ?? widget.text;
+
+  bool get _atBottom {
+    if (!_scroll.hasClients) return true;
+    final p = _scroll.position;
+    return p.maxScrollExtent - p.pixels <= 8;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _hasStreamed = widget.running;
+    _scroll.addListener(_onScroll);
+    // A window that opens while the command is already running starts at the
+    // bottom, not the top: the preview is a tail, and a head-first view of a
+    // tail is exactly the failure this card must not have.
+    if (_hasStreamed) _pinToBottom();
+  }
+
+  void _pinToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      _previous = _scroll.position.pixels;
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _ExecuteOutput old) {
+    super.didUpdateWidget(old);
+    if (widget.running) _hasStreamed = true;
+    if (!_hasStreamed || !_following) return;
+    _pinToBottom();
+  }
+
+  void _onScroll() {
+    if (!_scroll.hasClients) return;
+    final pixels = _scroll.position.pixels;
+    // Freeze on any position away from the bottom while the command runs. The
+    // reference also compares against the previous offset, which exists to keep
+    // a shrinking tail window from reading as a user scroll; our window only
+    // grows while running and freezing stops when it stops, so the simpler
+    // test is the safe one here.
+    if (widget.running && _hasStreamed && _following && !_atBottom) {
+      setState(() => _frozen = _display);
+    } else if (!_following && _atBottom) {
+      setState(() => _frozen = null);
+    }
+    _previous = pixels;
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 100),
+        child: SingleChildScrollView(
+          // The reference's own id for this viewport (ExecuteOutput.tsx).
+          key: const Key('bash-output-scroll'),
+          controller: _scroll,
+          child: SizedBox(
+            width: double.infinity,
+            child: Text(
+              _display,
+              // Two ids for one element, as in the reference: the running
+              // window and the settled result are told apart by tests.
+              key: Key(widget.running
+                  ? 'bash-output-preview-full'
+                  : 'bash-result-output'),
+              style: widget.style,
+            ),
+          ),
+        ),
+      );
 }
 
 /// Never puts a huge string in one Text: preview is capped, "show more" pages in.

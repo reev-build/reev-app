@@ -11,6 +11,21 @@ class TaskItem {
   final TaskStatus status;
 }
 
+/// One row of the status panel's Plans section (a settled plan tool call).
+class SessionPlanItem {
+  const SessionPlanItem({
+    required this.toolCallId,
+    required this.markdown,
+    this.title,
+  });
+
+  final String toolCallId;
+  final String markdown;
+
+  /// Derived from the markdown; null falls back to the "Plan" label.
+  final String? title;
+}
+
 /// Composer access modes (original GLM set, user ruling 7:34): Plan
 /// (read-only planning, no mutating hooks), Ask before changes (default),
 /// Autonomous (guarded), 2P (read-only remote DB analysis; original shows it
@@ -245,6 +260,7 @@ class SessionPaneState {
     this.runningBash = 0,
     this.runningSubagent = 0,
     this.sessionPlanTitle,
+    this.sessionPlans = const <SessionPlanItem>[],
     this.workflowRuns = const [],
     this.runningAgents = const [],
     this.endedAgents = 0,
@@ -319,6 +335,9 @@ class SessionPaneState {
 
   /// Latest saved plan title, when the projection has one.
   final String? sessionPlanTitle;
+
+  /// The session's plans, newest first (status panel Plans section).
+  final List<SessionPlanItem> sessionPlans;
 
   /// Running workflow runs (status card Workflows section).
   final List<BackgroundWorkItem> workflowRuns;

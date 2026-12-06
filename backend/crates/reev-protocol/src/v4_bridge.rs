@@ -51,10 +51,18 @@ impl Subagents {
         // No stop target: a subagent has no background work id (only bash tasks enter
         // projection.backgroundJobs), so the client must not draw a Stop control for it. The
         // consumer reads an absent `cancellable` as true, so it is said out loud instead of left out.
+        // `parentToolCallId` is always present so the client has one shape to read: it pairs an Agent
+        // tool-call row with a running child by matching this against the row's toolCallId, and an empty
+        // id pairs with nothing, which is the right answer for a top-level spawn. Note what this does NOT
+        // do: an event that arrives without the field becomes "", so a producer that drops it upstream is
+        // indistinguishable here from a top-level spawn. The engine side has to keep emitting it; the
+        // bridge cannot tell the difference.
+        let parent_call = d["parentToolCallId"].as_str().unwrap_or("");
         self.running.push(json!({
             "childSessionId": cid,
             "title": title,
             "subagentType": agent,
+            "parentToolCallId": parent_call,
             "startedAt": ts,
             "cancellable": false,
         }));
@@ -122,6 +130,10 @@ struct Sess {
     /// What this bridge saw of the current turn, so a close with no start before it can be told
     /// apart from the second close of a turn it saw begin.
     phase: TurnPhase,
+    /// The retry the turn is waiting on, as the control object carries it (`apiRetry`). Null when no
+    /// attempt is waiting: set from model.retry before the sleep, cleared by the first content of the
+    /// next attempt or by the turn ending, so a stale notice cannot outlive the wait it describes.
+    api_retry: Value,
 }
 
 #[derive(Default)]
@@ -137,11 +149,11 @@ fn patch(k: &str, v: Value) -> Delta {
     m.insert(k.into(), v);
     Delta::StateUpdated { patch: m }
 }
-fn control(phase: &str, can_stop: bool, err: Value, works: &[Value]) -> Delta {
+fn control(phase: &str, can_stop: bool, err: Value, works: &[Value], api_retry: &Value) -> Delta {
     patch(
         "control",
         json!({"phase": phase, "sessionEnded": false, "canStop": can_stop, "stopState": "none",
-               "stopTargetKind": null, "activeWorks": works, "lastError": err, "apiRetry": null}),
+               "stopTargetKind": null, "activeWorks": works, "lastError": err, "apiRetry": api_retry}),
     )
 }
 
@@ -365,7 +377,7 @@ impl V4Bridge {
                 st.turn_header = Some((rid, ts));
                 st.phase = TurnPhase::Started;
                 out.push(Delta::RowAppended { row: base(rid, json!({"kind": "turnHeader", "origin": "userInput", "state": "running", "startedAt": ts, "turnIndex": st.turns})) });
-                out.push(control("running", true, Value::Null, &st.works));
+                out.push(control("running", true, Value::Null, &st.works, &st.api_retry));
                 let text = d["input"].as_str().map(str::to_string)
                     .or_else(|| d["input"]["text"].as_str().map(str::to_string)).unwrap_or_default();
                 if !text.is_empty() && publisher_last_user != Some(text.as_str()) {
@@ -403,7 +415,26 @@ impl V4Bridge {
                 }
                 st.last_user = None;
             }
+            // The retry the turn is waiting on. Published as part of the control object, which is the first
+            // path the reference reads for it (payload.apiRetry, zcodeSessionApiRetry.ts:111), and sent
+            // before the sleep: an announcement that arrives when the retry fires tells the user nothing.
+            "model.retry" => {
+                let mut m = Map::new();
+                m.insert("delayMs".into(), d["delayMs"].clone());
+                m.insert("nextAttempt".into(), d["nextAttempt"].clone());
+                m.insert("reason".into(), d["reason"].clone());
+                if let Some(c) = d.get("statusCode").filter(|v| !v.is_null()) { m.insert("statusCode".into(), c.clone()); }
+                if let Some(r) = d.get("retryAfterMs").filter(|v| !v.is_null()) { m.insert("retryAfterMs".into(), r.clone()); }
+                st.api_retry = Value::Object(m);
+                out.push(control("running", true, Value::Null, &st.works, &st.api_retry));
+            }
             "text.delta" | "reasoning.delta" => {
+                // Content from the next attempt: the wait it described is over, and a notice left behind
+                // would keep showing a retry that already happened.
+                if !st.api_retry.is_null() {
+                    st.api_retry = Value::Null;
+                    out.push(control("running", true, Value::Null, &st.works, &st.api_retry));
+                }
                 let reasoning = kind == "reasoning.delta";
                 // One open row per stream: opening or continuing one kind closes the other kind's
                 // row first, or reasoning -> text -> reasoning folds the second reasoning into the
@@ -582,7 +613,7 @@ impl V4Bridge {
                 out.push(patch("pendingInteractions", Value::Array(st.pending.clone())));
             }
             "model.error" => {
-                out.push(control("running", true, json!({"kind": d["kind"], "message": d["message"]}), &st.works));
+                out.push(control("running", true, json!({"kind": d["kind"], "message": d["message"]}), &st.works, &st.api_retry));
             }
             "turn.completed" | "turn.interrupted" | "turn.error" => {
                 close_open(st, if kind == "turn.interrupted" { "interrupted" } else { "complete" }, ts, &mut out);
@@ -667,7 +698,8 @@ impl V4Bridge {
                 // every consumer of the control phase would read that as a clean finish.
                 let control_phase = if row_state == "failed" { "error" } else { row_state };
                 st.works = vec![];
-                out.push(control(control_phase, false, err, &st.works));
+                st.api_retry = Value::Null;
+                out.push(control(control_phase, false, err, &st.works, &st.api_retry));
             }
             "title.updated" => {
                 out.push(patch("meta", json!({"title": d["title"], "titleSource": "generated"})));
@@ -835,6 +867,29 @@ mod tests {
     }
     fn delta(t: &str) -> Value {
         json!({"kind": "text_delta", "delta": t, "done": false})
+    }
+
+    fn control_of(d: &[Delta]) -> Option<Value> {
+        d.iter().find_map(|x| match x {
+            Delta::StateUpdated { patch } => patch.get("control").cloned(),
+            _ => None,
+        })
+    }
+
+    /// A retry that waits five minutes must be visible while it waits, and gone once the next attempt
+    /// answers: the announcement rides the control object, the first path the reference reads for it.
+    #[test]
+    fn a_retry_is_published_in_control_and_cleared_by_the_next_content() {
+        let b = V4Bridge::default();
+        let d = run(&b, ev("model.retry", 1, json!({"turnId": "t1", "delayMs": 180000, "nextAttempt": 2, "reason": "rate limited: {}", "statusCode": null, "retryAfterMs": 180000})));
+        let c = control_of(&d).expect("a control patch carries the retry");
+        assert_eq!(c["apiRetry"]["delayMs"], json!(180000), "{c}");
+        assert_eq!(c["apiRetry"]["nextAttempt"], json!(2), "{c}");
+        assert_eq!(c["apiRetry"]["retryAfterMs"], json!(180000), "{c}");
+        assert!(c["apiRetry"].get("statusCode").is_none(), "absent, not null: {c}");
+        let d = run(&b, ev("model.streaming", 2, json!({"kind": "text_delta", "delta": "hi", "done": false})));
+        let c = control_of(&d).expect("content clears the notice");
+        assert!(c["apiRetry"].is_null(), "the wait is over, the notice goes: {c}");
     }
     fn failed_tool_row(b: &V4Bridge, result: Value) -> Value {
         run(b, ev("model.streaming", 1, json!({"kind": "tool_call", "toolCallId": "c1", "toolName": "bash", "input": {"command": "make"}})));

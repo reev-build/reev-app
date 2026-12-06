@@ -125,6 +125,9 @@ impl SubagentPort for DevicePort {
             description: request["description"].as_str().unwrap_or_default().to_string(),
             prompt: prompt.clone(),
             agent_type: request["agentType"].as_str().unwrap_or("general-purpose").to_string(),
+            // Carried by the Agent tool's launch request (reev-agent-tools/src/agent.rs:71). Absent for a
+            // spawn with no parent call: that is an empty id, not a reason to drop the key downstream.
+            parent_tool_call_id: request["parentToolCallId"].as_str().unwrap_or_default().to_string(),
         };
         // The engine owns the child: model/mode/workspace inheritance, policy run registration, depth + concurrency
         // limits, progress and cancel. We only add the agentId namespace (for SendMessage) on top.

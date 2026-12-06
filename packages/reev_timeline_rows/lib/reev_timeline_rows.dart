@@ -9,6 +9,7 @@ export 'src/marker_rows.dart';
 export 'src/message_rows.dart';
 export 'src/work_rows.dart';
 export 'src/status_display_mode.dart';
+export 'src/plan_directory.dart';
 export 'src/surfaces.dart';
 export 'src/row_view.dart';
 export 'src/bot_group.dart';

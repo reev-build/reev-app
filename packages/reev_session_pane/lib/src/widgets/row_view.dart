@@ -962,7 +962,7 @@ tc.ToolCallRow adaptToolRow(ToolCallRow r) => tc.ToolCallRow(
       endedAt: (r.payload['endedAt'] as num?)?.toInt(),
       outputText: r.payload['output'] as String?,
       errorMessage: r.payload['error'] as String?,
-      outputPreview: r.payload['preview'] as String?,
+      outputPreview: tc.ExecutionOutputPreview.parse(r.payload['preview']),
       // The tool's own structured result meta. The bridge carries it only
       // while the result is live, so a reloaded row has none; a meta that is
       // not a map is not meta, and dropping it keeps the row drawing.

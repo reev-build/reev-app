@@ -865,6 +865,30 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
             ),
           ));
         }
+        // An Agent call that launched a live child opens that child in a
+        // side tab, the same route the subagent row takes (reference
+        // SubagentSessionSidePane). The id comes from the engine's pairing
+        // key, applied on the row by the controller, so a call with no live
+        // child shows nothing rather than a dead control. Read-only panes
+        // keep no action at all.
+        final childId = '${raw['childSessionId'] ?? ''}';
+        final showChildAction = !widget.readOnly &&
+            childId.isNotEmpty &&
+            tc.familyOf(call.toolName) == tc.ToolFamily.agent;
+        if (showChildAction) {
+          extras.add(Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              key: ValueKey('agent-open-child.${call.toolCallId}'),
+              icon: const Icon(Icons.open_in_new, size: 16),
+              // The reference's own label for this action
+              // (chat.toolCall.agent.openInSidePane, agent.tsx:222-236), ported
+              // and until now unreferenced.
+              label: Text(tctx.l10n.t('chat.toolCall.agent.openInSidePane')),
+              onPressed: () => _openChildSession(childId),
+            ),
+          ));
+        }
         if (timedOut) {
           // The collapsed card says only "Failed", and the prompt that
           // expired is gone from the dock by the time the denial lands. So the
@@ -1272,6 +1296,33 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       workingSince: _workingSince(st),
       // Reference ConversationStatusPanel plan section: the todo list lives at
       // the top of the pane, not only in the header chip.
+      // Reference SessionPlansStatusSection: a directory of this session's
+      // plans, newest first, each opening the plan detail tab. Read-only panes
+      // keep the rows and lose the action.
+      sessionPlans: [
+        for (final p in st.sessionPlans)
+          ReevSessionPlanItem(
+            rowId: 0,
+            toolCallId: p.toolCallId,
+            markdown: p.markdown,
+            title: p.title,
+          ),
+      ],
+      onOpenSessionPlan: widget.readOnly
+          ? null
+          : (item) {
+              ref.read(paneTabsProvider.notifier).open(
+                    PaneTab(
+                      'plan.${item.toolCallId}',
+                      PaneTabKind.plan,
+                      item.title ?? context.r.chatStatusPanelPlanFallback,
+                      sessionId: widget.sessionId,
+                      toolCallId: item.toolCallId,
+                      initialMarkdown: item.markdown,
+                    ),
+                  );
+              ref.read(chromeProvider.notifier).openSidePane();
+            },
       plan: [
         for (final t in st.tasks)
           ReevPlanItem(

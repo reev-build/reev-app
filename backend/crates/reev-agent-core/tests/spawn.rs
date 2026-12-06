@@ -17,7 +17,7 @@ impl SubagentRunsPort for Port {
 }
 
 fn req() -> SubagentRequest {
-    SubagentRequest { description: "d".into(), prompt: "لخص".into(), agent_type: "general".into() }
+    SubagentRequest { description: "d".into(), prompt: "لخص".into(), agent_type: "general".into(), parent_tool_call_id: String::new() }
 }
 
 fn eng(steps: Vec<Vec<ModelEvent>>, delay: u64, port: Option<Arc<Port>>) -> (Engine, String) {

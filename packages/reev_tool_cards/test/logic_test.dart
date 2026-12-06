@@ -125,7 +125,10 @@ void main() {
       expect(s.kindDetail, isNull);
       expect(s.primaryText, 'Explore the rep');
       final d = reg.build(rows['agent_done']!, ctx);
-      expect(d.kindDetail, 'general');
+      // The reference's own default (agentHelpers.ts:12
+      // DEFAULT_AGENT_TYPE_LABEL), shown only when the input is complete and
+      // still names no agent.
+      expect(d.kindDetail, 'general-purpose');
       expect(d.summaryActionId, 't8');
     });
     test('mcp', () {
@@ -213,7 +216,9 @@ void main() {
     // would have to know where the first list ends.
     test('the wire name does not reach the row', () {
       final s = reg.build(rows['saved_workflows']!, ctx);
-      expect(s.kindLabel, 'Workflow');
+      // The reference's own word for a finished list: chatToolCallWorkflowListListed,
+      // app_en.arb:24751.
+      expect(s.kindLabel, 'Saved workflows');
       expect(s.kindDetail, isNull);
       expect(s.primaryText, '');
     });
@@ -239,7 +244,7 @@ void main() {
     test('arabic kind, no wire name', () {
       final ar = reg.build(rows['saved_workflows']!,
           ToolContext(workspacePath: '/ws', l10n: ToolStrings('ar')));
-      expect(ar.kindLabel, 'سير عمل');
+      expect(ar.kindLabel, 'مسارات العمل المحفوظة');
       expect(ar.kindDetail, isNull);
     });
   });

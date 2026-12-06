@@ -142,7 +142,7 @@ impl Engine {
             child.meta.lock().unwrap_or_else(|e| e.into_inner()).plan_enabled = pm.plan_enabled;
             let rid = run_id.clone().unwrap_or_else(|| format!("run-{cid}"));
             *child.sub_run.lock().unwrap_or_else(|e| e.into_inner()) = Some(SubRun { run_id: rid.clone(), agent: req.agent_type.clone(), depth, ..Default::default() });
-            self.emit_subagent(parent, "subagent.started", json!({"childSessionId": cid, "agentType": req.agent_type, "description": req.description, "runId": rid, "depth": depth}));
+            self.emit_subagent(parent, "subagent.started", json!({"childSessionId": cid, "agentType": req.agent_type, "description": req.description, "parentToolCallId": req.parent_tool_call_id, "runId": rid, "depth": depth}));
             if let Some(f) = started {
                 f(&cid, &rid);
             }

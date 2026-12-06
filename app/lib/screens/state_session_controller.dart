@@ -11,7 +11,7 @@ import 'package:reev_session_pane/reev_session_pane.dart' as pane;
 import 'package:reev_settings/reev_settings.dart' show BudgetExceeded;
 import 'package:reev_state/reev_state.dart' as rs;
 import 'package:reev_timeline_rows/reev_timeline_rows.dart'
-    show expandBotGroupRows, isBotGroupBatchRow;
+    show expandBotGroupRows, isBotGroupBatchRow, sessionPlanItems;
 
 import '../shell/access_mode.dart';
 import '../shell/workflow_permission_header.dart';
@@ -973,6 +973,13 @@ class StateSessionController implements pane.SessionPaneController {
     final rows = _cleanReminderRows(
             snap?.rows.window ?? const <rs.Row>[])
         .toList();
+    // The engine's own pairing key, applied once, before grouping: an Agent
+    // tool call that launched a live child is annotated with that child's
+    // childSessionId, so the host can offer the action that opens it. The key
+    // is `parentToolCallId` on the subagent projection (reference
+    // rows.ts:266, conversationAssistantWorkItems.ts:203/229/233) - the tool
+    // call that spawned the child - never the title and never spawn order.
+    _attachChildSessions(rows, snap);
     final control = snap?.rest['control'];
     _mapProviderError(control);
     final rawCanStop = control is Map && control['canStop'] == true;
@@ -1015,6 +1022,9 @@ class StateSessionController implements pane.SessionPaneController {
     _markFailedTurnRow(control);
     _pushUsage(snap);
     _activeWorkStartMs = workStartMs;
+    // The status panel's Plans section: settled plan tool calls, newest first,
+    // each opening the plan tab. The capsule's title is the newest one's.
+    final plans = sessionPlanItems(settled);
     _state.value = pane.SessionPaneState(
       title: _headerTitle,
       connecting: !acked && st.status != rs.ConversationStatus.error,
@@ -1077,7 +1087,15 @@ class StateSessionController implements pane.SessionPaneController {
       // extracts a title from their markdown; this app's plan rows carry no
       // title field, so the card's saved-plan line stays absent rather than
       // showing a guessed name.
-      sessionPlanTitle: null,
+      sessionPlans: [
+        for (final p in plans)
+          pane.SessionPlanItem(
+            toolCallId: p.toolCallId,
+            markdown: p.markdown,
+            title: p.title,
+          ),
+      ],
+      sessionPlanTitle: plans.isEmpty ? null : plans.first.title,
       workflowRuns: [
         for (final w in _backgroundWorkItems(snap))
           if (w.kind == 'workflow') w,
@@ -1088,6 +1106,31 @@ class StateSessionController implements pane.SessionPaneController {
       ],
       endedAgents: _endedSubagentCount(snap),
     );
+  }
+
+  /// childSessionId per Agent tool call, from the engine's pairing key.
+  /// A row with no live child carries nothing, so a settled, reloaded or
+  /// plain-path row (whose launch carries no tool-call id at all) offers no
+  /// action instead of a control that opens an empty pane.
+  static void _attachChildSessions(
+      List<rs.Row> rows, rs.ConversationSnapshot? snap) {
+    if (snap == null) return;
+    final byCall = <String, String>{};
+    for (final a in snap.runningSubagents) {
+      final child = '${a['childSessionId'] ?? ''}';
+      final parent = '${a['parentToolCallId'] ?? ''}';
+      if (child.isEmpty || parent.isEmpty) continue;
+      byCall[parent] = child;
+    }
+    if (byCall.isEmpty) return;
+    for (var i = 0; i < rows.length; i++) {
+      final r = rows[i];
+      if (r['kind'] != 'toolCall') continue;
+      final child = byCall['${r['toolCallId'] ?? ''}'];
+      if (child == null) continue;
+      // Copied, never mutated: these maps are the snapshot's own.
+      rows[i] = {...r, 'childSessionId': child};
+    }
   }
 
   /// Titles seen while a child was running, so its row keeps the same label
@@ -2167,7 +2210,11 @@ class StateSessionController implements pane.SessionPaneController {
               if (r['status'] != null) 'status': '${r['status']}',
               if (r['output'] != null) 'output': '${r['output']}',
               if (r['error'] != null) 'error': '${r['error']}',
-              if (r['outputPreview'] != null) 'preview': '${r['outputPreview']}',
+              // The bounded live output window (execution-output-preview.ts).
+              // Carried as the wire sent it: stringifying it here would hand
+              // the card a map's Dart toString instead of JSON, and the strict
+              // parse would then drop every preview.
+              if (r['outputPreview'] != null) 'preview': r['outputPreview'],
               // o125 (optional): server sub-label, startedAt/endedAt.
               if (r['subLabel'] is String) 'subLabel': r['subLabel'],
               // The tool's own result meta (v4_bridge.rs:447-449), live only: it is

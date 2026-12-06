@@ -147,6 +147,11 @@ pub struct SubagentRequest {
     pub description: String,
     pub prompt: String,
     pub agent_type: String,
+    /// The parent's tool call that launched this child, so a client can pair the Agent row it is
+    /// rendering with the child session it started. Empty when there is no parent call (a top-level
+    /// spawn): empty is a legitimate value and every hop passes it through rather than dropping the key,
+    /// because the client's pairing rule is "no id, no pairing", not "no key, guess".
+    pub parent_tool_call_id: String,
 }
 
 type SubFn = std::sync::Arc<dyn Fn(SubagentRequest) -> Result<String, String> + Send + Sync>;

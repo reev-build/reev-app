@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
+import 'plan_directory.dart';
 import 'status_display_mode.dart';
 import 'strings.dart';
 
@@ -921,6 +922,104 @@ Widget? buildReevStatusMetric(
 
 /// The collapsed panel: one line inside a rounded shell
 /// (ConversationStatusPanel.tsx:1992-2005, `max-h-8.5 w-max`).
+/// The status panel's Plans section: a directory of the plans this session
+/// produced, newest first. Each row opens the plan detail tab - the same tab
+/// the plan card opens - so this is a way back to a plan, not a second viewer.
+///
+/// Reference: SessionPlansStatusSection (ConversationStatusPanel.tsx:814-860).
+class ReevStatusSessionPlansSection extends StatelessWidget {
+  const ReevStatusSessionPlansSection({
+    super.key,
+    required this.items,
+    this.onOpen,
+  });
+
+  final List<ReevSessionPlanItem> items;
+
+  /// Null in a read-only host: every row renders disabled, exactly like the
+  /// reference's `canOpen` gate, and never disappears.
+  final void Function(ReevSessionPlanItem item)? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    if (items.isEmpty) return const SizedBox.shrink();
+    final colors = context.colors;
+    final t = ReevRowStrings.of(context);
+    final sm = context.typography.sm;
+    final canOpen = onOpen != null;
+    return Semantics(
+      container: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: 32,
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                t.call('chat.statusPanel.sessionPlans'),
+                key: const Key('status-session-plans-header'),
+                style: context.typography.base.copyWith(
+                  color: colors.foregroundSubtle,
+                ),
+              ),
+            ),
+          ),
+          for (final item in items)
+            _sessionPlanRow(context, t, sm, colors, item, canOpen),
+        ],
+      ),
+    );
+  }
+
+  Widget _sessionPlanRow(
+    BuildContext context,
+    ReevRowStrings t,
+    TextStyle sm,
+    dynamic colors,
+    ReevSessionPlanItem item,
+    bool canOpen,
+  ) {
+    final title = item.title ?? t.call('chat.statusPanel.planFallback');
+    final label = t.call('chat.statusPanel.openPlan', {'title': title});
+    return Semantics(
+      button: true,
+      enabled: canOpen,
+      label: label,
+      child: InkWell(
+        key: Key('session-plan-${item.toolCallId}'),
+        onTap: canOpen ? () => onOpen!(item) : null,
+        borderRadius: context.shape.mdRadius,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 32),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
+            child: Row(
+              children: [
+                Icon(Icons.checklist,
+                    size: 16, color: colors.foregroundSubtle as Color),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: sm.copyWith(
+                      color: canOpen
+                          ? colors.foreground
+                          : colors.foregroundSubtle,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class ReevStatusCapsule extends StatelessWidget {
   const ReevStatusCapsule({
     super.key,
@@ -1016,6 +1115,8 @@ class ReevStatusPanel extends StatefulWidget {
     this.runningBash = 0,
     this.runningSubagent = 0,
     this.sessionPlanTitle,
+    this.sessionPlans = const <ReevSessionPlanItem>[],
+    this.onOpenSessionPlan,
     this.endedWorkflows = 0,
     this.workflowRuns = const <ReevWorkflowRunItem>[],
     this.runningAgents = const <ReevRunningAgentItem>[],
@@ -1049,6 +1150,15 @@ class ReevStatusPanel extends StatefulWidget {
 
   /// Title of the session's latest saved plan, when the projection has one.
   final String? sessionPlanTitle;
+
+  /// The session's plans, newest first (reference `model.sessionPlans`).
+  /// Empty hides the section entirely, like the reference
+  /// (`if (!sessionPlans) return null`).
+  final List<ReevSessionPlanItem> sessionPlans;
+
+  /// Opens a plan in the plan detail tab. Null in a read-only host, and then
+  /// the rows render disabled rather than vanishing.
+  final void Function(ReevSessionPlanItem item)? onOpenSessionPlan;
 
   /// Finished workflow runs. Keeps the capsule (and the run directory behind
   /// it) reachable in a session whose only history is finished work.
@@ -1142,6 +1252,7 @@ class _ReevStatusPanelState extends State<ReevStatusPanel> {
     final queued = widget.queued;
     final works = widget.works;
     final plan = widget.plan;
+    final sessionPlans = widget.sessionPlans;
     final workingSince = widget.workingSince;
     final motion = context.motion.effective(const Duration(milliseconds: 300));
     if (!_expanded) {
@@ -1274,6 +1385,15 @@ class _ReevStatusPanelState extends State<ReevStatusPanel> {
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                         style: sm.copyWith(color: colors.foregroundSubtle),
+                      ),
+                    ],
+                    if (sessionPlans.isNotEmpty) ...[
+                      const SizedBox(height: ReevSpacing.s2),
+                      Divider(height: 1, color: colors.cardBorder),
+                      const SizedBox(height: ReevSpacing.s1),
+                      ReevStatusSessionPlansSection(
+                        items: sessionPlans,
+                        onOpen: widget.onOpenSessionPlan,
                       ),
                     ],
                     if (plan.isNotEmpty) ...[

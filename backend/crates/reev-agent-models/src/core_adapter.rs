@@ -24,7 +24,6 @@ pub struct CoreModelClient {
     /// Demo repo root for the built-in `mock` provider (absolute path).
     /// Called before every retry backoff: (attempt, delay, reason). The host shows it as an early provider error.
     #[allow(clippy::type_complexity)] // retry listener callback
-    pub retry_listener: std::sync::Mutex<Option<Arc<dyn Fn(u32, std::time::Duration, &str) + Send + Sync>>>,
     /// Gzip request bodies of at least this many bytes (opt-in, gateways that accept it).
     pub gzip_min: std::sync::Mutex<Option<usize>>,
     pub mock_root: std::sync::Mutex<String>,
@@ -46,7 +45,7 @@ pub struct CoreModelClient {
 }
 impl CoreModelClient {
     pub fn new(directory: Arc<ProviderDirectory>, oauth: Option<Arc<dyn TokenSource>>, transport: Arc<dyn HttpTransport>) -> Self {
-        Self { directory, oauth, transport, retry: RetryPolicy::default(), default_max_output: 32_000, cache_policy: std::sync::Mutex::new(crate::cache_policy::CachePolicy::standard()), retry_listener: Default::default(), gzip_min: Default::default(), mock_root: std::sync::Mutex::new(std::env::var("REEV_DEMO_ROOT").unwrap_or_else(|_| "/data/local/tmp/reev-demo".into())), connect_probe: Default::default(), last_timings: Default::default(), schema_stats: Default::default(), max_tokens: Default::default(), probe_enabled: Default::default(), media_resolver: Default::default(), unauthorized_hook: Default::default(), live_sessions: Default::default() }
+        Self { directory, oauth, transport, retry: RetryPolicy::default(), default_max_output: 32_000, cache_policy: std::sync::Mutex::new(crate::cache_policy::CachePolicy::standard()), gzip_min: Default::default(), mock_root: std::sync::Mutex::new(std::env::var("REEV_DEMO_ROOT").unwrap_or_else(|_| "/data/local/tmp/reev-demo".into())), connect_probe: Default::default(), last_timings: Default::default(), schema_stats: Default::default(), max_tokens: Default::default(), probe_enabled: Default::default(), media_resolver: Default::default(), unauthorized_hook: Default::default(), live_sessions: Default::default() }
     }
     #[cfg(feature = "net")]
     pub fn with_defaults(directory: Arc<ProviderDirectory>, oauth: Option<Arc<dyn TokenSource>>) -> Self {
@@ -207,7 +206,6 @@ pub fn cache_key(session_id: &str) -> Option<String> {
 fn lock_policy(m: &std::sync::Mutex<crate::cache_policy::CachePolicy>) -> crate::cache_policy::CachePolicy { m.lock().unwrap_or_else(|e| e.into_inner()).clone() }
 
 impl CoreModelClient {
-    pub fn on_retry(&self, f: impl Fn(u32, std::time::Duration, &str) + Send + Sync + 'static) { *self.retry_listener.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(f)); }
     /// Enable the once-per-host connect probe (`Timings::connect_ms`).
     pub fn set_connect_probe(&self, on: bool) { self.probe_enabled.store(on, Ordering::SeqCst); }
     /// Timings of the last real call (ttfb of the winning attempt, connect cost if this was the first request to its host).
@@ -258,7 +256,6 @@ impl CoreModelClient {
         let mut client = client;
         if let Some(m) = mapping_override { client = client.with_reasoning_mapping(Some(m)).map_err(map_err)?; }
         if let Some(m) = *self.gzip_min.lock().unwrap_or_else(|e| e.into_inner()) { client = client.with_gzip(m); }
-        if let Some(f) = self.retry_listener.lock().unwrap_or_else(|e| e.into_inner()).clone() { client = client.on_retry(move |a, d, r| f(a, d, r)); }
         let mut info = t::ModelProvider::model_info(&client);
         // Same precedence as the catalog (directory.rs): user-configured levels from the Settings model
         // editor win over the resolved rule/provider levels, so a level the composer offered validates here.
@@ -327,9 +324,18 @@ impl CoreModelClient {
                 // Usage is forwarded once, from the returned TurnResult below (which carries the sum
                 // over retries), so the streamed copy is deliberately not emitted twice.
                 t::StreamEvent::Usage(_) => {}
-                // Retrying is client-side only: it says an attempt was slept, and the core has no
-                // retry event to carry it.
-                t::StreamEvent::Retrying { .. } => {}
+                // The retry announcement, delivered before the sleep rather than after it. d305 dropped
+                // this on purpose because core had no event to carry it; that event exists now, so this
+                // replaces the drop instead of adding a second channel beside it.
+                // status_code and retry_after_ms carry what the failure kept: a 429 keeps the hint and not the
+                // code, a 503 keeps both. Absent means not retained, never zero.
+                t::StreamEvent::Retrying { attempt, delay, reason, status, retry_after } => emit(c::ModelEvent::RetryScheduled {
+                    delay_ms: delay.as_millis() as u64,
+                    next_attempt: attempt.saturating_add(1),
+                    reason,
+                    status_code: status,
+                    retry_after_ms: retry_after.map(|d| d.as_millis() as u64),
+                }),
             });
             if let Ok(r) = &res {
                 let hit = matches!(r.stop_reason, t::StopReason::MaxTokens);

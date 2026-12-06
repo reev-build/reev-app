@@ -4,16 +4,19 @@ import 'dart:io';
 import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_design/reev_design.dart';
+import 'package:reev_l10n/reev_l10n.dart' show lookupReevL10n;
 import 'package:reev_markdown/reev_markdown.dart';
 import 'package:reev_screens/reev_screens.dart';
 
 import '../l10n/package_strings.dart';
 import '../router.dart' show rootKey;
 
-/// Saves a table CSV (UTF-8 BOM already included in the text). Null = no
-/// "Download CSV" button. main.dart installs [saveCsvToDownloads]; the real
-/// build should hand the file to the share sheet (share_plus) after writing.
-typedef TableSaver = Future<void> Function(String fileName, String csv);
+/// Saves a table CSV (UTF-8 BOM already included in the text) and reports
+/// whether the user can actually get the file: true when it was handed to the
+/// system chooser with a read grant. Null = no "Download CSV" button. A saved
+/// file nobody can reach is not a download, so the toast follows the answer
+/// instead of assuming it.
+typedef TableSaver = Future<bool> Function(String fileName, String csv);
 
 final tableSaverProvider = Provider<TableSaver?>((_) => null);
 
@@ -55,8 +58,10 @@ MdContext markdownContextFor(
         onSaveTable: saver == null
             ? null
             : (name, csv) async {
-                await saver(name, csv);
-                notifyToast(lookupScreensL10n(Locale(languageCode)).tableSaved(name));
+                final shared = await saver(name, csv);
+                notifyToast(shared
+                    ? lookupScreensL10n(Locale(languageCode)).tableSaved(name)
+                    : lookupReevL10n(Locale(languageCode)).markdownTableDownloadFailed);
               },
       ),
     );

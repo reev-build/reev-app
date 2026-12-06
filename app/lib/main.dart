@@ -113,7 +113,15 @@ Future<void> main() async {
       embeddedReset: () => ReevRuntimeChannel().resetLocalState(),
       tableSaver: (name, csv) async {
         final tmp = await getTemporaryDirectory();
-        await writeCsv(Directory('${tmp.path}/tables'), name, csv);
+        final f = await writeCsv(Directory('${tmp.path}/tables'), name, csv);
+        // A cache path is not reachable from a file manager, so the file leaves
+        // the app the way every other file does: the system chooser, with a
+        // FileProvider read grant (reev_file_paths.xml serves root-path '.').
+        // The user picks where it lands; nothing is written to a guessed
+        // public directory, which on Android 13 means MediaStore and a
+        // platform change. False means no chooser: the caller says so instead
+        // of claiming the table was saved.
+        return ReevRuntimeChannel().openExternal(f.path);
       },
     ),
   ));

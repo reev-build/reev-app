@@ -9,7 +9,7 @@ components, `docs/git/ui-shell.md`, `docs/ui/header-git-branch-switcher.md`).
 - `GitBranchSwitcher` (picker, create dialog, blocked and commit switch-assist dialogs)
 - `GitGraphPane`, `showGitGraphDialog` (lane layout port of layoutAlgorithm.ts, CustomPainter, RTL mirrored)
 - `GitHeaderCapsule` (+/- totals, opens the pane)
-- `GitConflictList` / `GitConflictFileView` + `GitConflictController`; `GitConflictChannelService` is the wire adapter for GIT_CONFLICT_API v1 (docs/GIT_CONFLICT_API.md). Stale files reload and show `git.conflict.reloaded`.
+- `GitConflictList` / `GitConflictFileView` + `GitConflictController`; `GitConflictChannelService` is the wire adapter; the contract is the four methods in `conflict.dart`. Stale files reload and show `git.conflict.reloaded`.
 - `GitHistoryView` (commit list + detail), `GitBlameView` + `GitBlameController` + `GitBlameService`, `showGitWorktreeSheet` / `GitWorktreeSheetBody` + `GitWorktreeController` + `GitWorktreeService` (contract in docs/GIT_BLAME_WORKTREE_API.md)
 - Graph paging: skip by default. `GitGraphController(useCursor: true)` pages by `afterHash` when the service implements `GitGraphCursorService` (linear or main lane only; a bad cursor falls back to skip).
 - `GitLargePatch` (virtualized diff for patches over `largePatchChars`), `getCommitGraphViaChannel` / `parseGitCommitGraph` (wire adapter for `getCommitGraph`, page size `gitGraphPageSize` = 200 = backend cap)

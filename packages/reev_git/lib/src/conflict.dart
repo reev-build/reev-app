@@ -55,7 +55,9 @@ class GitConflictHunk {
       );
 }
 
-/// Service contract for conflict resolution. See docs/GIT_CONFLICT_API.md.
+/// Service contract for conflict resolution. This file is the spec: the four
+/// methods below are `host/git/listConflicts`, `getConflictHunks`,
+/// `resolveHunk` and `markResolved`, served by `services/git_conflict.rs`.
 /// Kept separate from [GitService] so hosts without the backend can omit it.
 abstract interface class GitConflictService {
   Future<List<GitConflictFile>> listConflicts(String workspacePath);

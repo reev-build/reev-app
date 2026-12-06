@@ -12,7 +12,13 @@ on:
         type: boolean
         default: false
   push:
-    branches: [wip-stack]
+    # batch-rb2 is the branch this work is actually pushed to. A gate that only
+    # runs on wip-stack is a gate nobody's push reaches, and tonight that cost
+    # four app reds discovered twenty minutes after they landed instead of at the
+    # push. The repository condition below is what keeps the mirror honest: the
+    # same tree is pushed to the gate repo, and a push there must not spend a
+    # second run producing the same verdict.
+    branches: [wip-stack, batch-rb2]
 # A push never cancels a gate that is already running: the group is per commit,
 # so every pushed head keeps its own verdict. Every run executes all three
 # jobs: the `changes` job no longer filters by path.
@@ -21,6 +27,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   changes:
+    if: github.repository == 'ahmedabdo29cc-otlobx/reev-app'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -1053,6 +1060,7 @@ jobs:
         env: { ANDROID_NDK_HOME: "${{ steps.ndk.outputs.ndk-path }}" }
         run: cargo ndk -t arm64-v8a check -p reev-android --no-default-features
   patch-guard:
+    if: github.repository == 'ahmedabdo29cc-otlobx/reev-app'
     # Every patch lands through scripts/verify_patch.py, so the checker itself is
     # gated: its self-test runs here on every push, and every patch parked in
     # patches/ is checked against this checkout. A patch cut against a skeleton
@@ -1532,6 +1540,7 @@ jobs:
   # for anything. This job only compiles, prints every target that failed, and
   # exits 5 so the reason can never be read as a failed assertion.
   rust-test-compile:
+    if: github.repository == 'ahmedabdo29cc-otlobx/reev-app'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

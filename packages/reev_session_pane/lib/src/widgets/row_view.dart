@@ -963,7 +963,17 @@ tc.ToolCallRow adaptToolRow(ToolCallRow r) => tc.ToolCallRow(
       outputText: r.payload['output'] as String?,
       errorMessage: r.payload['error'] as String?,
       outputPreview: r.payload['preview'] as String?,
+      // The tool's own structured result meta. The bridge carries it only
+      // while the result is live, so a reloaded row has none; a meta that is
+      // not a map is not meta, and dropping it keeps the row drawing.
+      meta: _mapOrNull(r.payload['meta']),
     );
+
+/// A payload field that has to be a map. Anything else is not it.
+Map<String, Object?>? _mapOrNull(Object? raw) {
+  if (raw is! Map) return null;
+  return {for (final e in raw.entries) '${e.key}': e.value};
+}
 
 /// 16px glyph with a 44px hit area (original: copy / pencil / fork / anchor).
 class _MiniIcon extends StatelessWidget {

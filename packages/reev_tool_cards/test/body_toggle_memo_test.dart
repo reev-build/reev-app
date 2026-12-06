@@ -27,7 +27,12 @@ void main() {
   Future<void> mount(WidgetTester t, ToolCallRow r, OpenStateStore store,
       {Key? key}) async {
     await t.pumpWidget(host(
-        ToolCard(key: key, id: r.toolCallId, spec: reg.build(r, ctx), store: store)));
+        ToolCard(
+            key: key,
+            id: r.toolCallId,
+            spec: reg.build(r, ctx),
+            store: store,
+            l10n: en)));
     await t.pump();
     await t.pump(const Duration(seconds: 1)); // let the route settle
   }

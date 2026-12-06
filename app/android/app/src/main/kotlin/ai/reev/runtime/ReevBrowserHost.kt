@@ -31,6 +31,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class ReevBrowserHost(
     private val ctx: Context,
@@ -40,6 +41,8 @@ class ReevBrowserHost(
     private val privateAddressAllowlist: Set<String> = emptySet(),
 ) {
     private val ui = Handler(Looper.getMainLooper())
+    /** True once the process-wide WebView debug toggle has been applied; see enableWebContentsDebugging. */
+    private val debuggingEnabled = AtomicBoolean(false)
     private class Tab(val web: WebView, val key: String) { val console = ArrayDeque<String>() }
     private val tabs = HashMap<String, Tab>() // workspaceKey -> single-tab backend
     /** Resolved-address refusal (DNS rebinding). Hosts on its allowlist skip the lookup; empty
@@ -66,10 +69,26 @@ class ReevBrowserHost(
         // The pane attaches this WebView now, and an attached, hardware-accelerated WebView draws
         // through the renderer's surface, so `draw(Canvas)` captures nothing. The capture that
         // survives that is Page.captureScreenshot over the WebView's own DevTools socket, which
-        // only exists when debugging is enabled. Set here, before the first tab: tabs are lazy
-        // (see tab()), so this still runs before any WebView is constructed.
-        WebView.setWebContentsDebuggingEnabled(true)
+        // only exists when debugging is enabled. It has to be on before the first WebView exists:
+        // tabs are lazy (see tab()), so the pane's first surface() is that deadline.
+        //
+        // Not called on this thread. WebView.setWebContentsDebuggingEnabled is a UI-thread call -
+        // the framework throws "Toggling of Web Contents Debugging must be done on the UI thread"
+        // anywhere else - and this constructor runs off-main by design: ReevRuntimeService builds
+        // it inside io.execute {}, and the JNI attach path reaches it on the engine thread. The
+        // engine start path is not moved for a WebView-wide setting: the toggle is posted to the
+        // main looper here, and hardened() applies it inline on the UI thread before it builds a
+        // WebView, so the ordering above holds whichever path gets there first.
+        ui.post { enableWebContentsDebugging() }
         current = this
+    }
+
+    /** Applies the process-wide WebView debug toggle, once, on the main looper. Called from the
+     *  init post and from hardened()'s UI-thread block; whichever runs first applies it and the
+     *  other is a no-op, so the DevTools socket the capture path needs exists for every WebView. */
+    private fun enableWebContentsDebugging() {
+        if (!debuggingEnabled.compareAndSet(false, true)) return
+        WebView.setWebContentsDebuggingEnabled(true)
     }
 
     /** Called from JNI (engine thread). Wiring: `ReevNative.browserAttach(ReevBrowserHost(ctx, reply = { ReevNative.browserReply(it) }))`.
@@ -166,6 +185,9 @@ class ReevBrowserHost(
     private fun hardened(key: String): WebView {
         var w: WebView? = null
         onUi {
+            // Process-wide, UI-thread only, and needed before this WebView exists: the DevTools
+            // socket the capture path uses is created with the WebView, not on demand.
+            enableWebContentsDebugging()
             // per-workspace isolated storage; the suffix can only be set once per process, so it is chosen at first use
             val web = WebView(ctx)
             web.settings.apply {

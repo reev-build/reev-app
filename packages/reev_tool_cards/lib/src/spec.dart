@@ -123,6 +123,11 @@ class ToolStrings {
     'planCopy': 'Copy',
     'planCopied': 'Copied',
     'fetching': 'Fetching',
+    'offpeakTitle': 'Idle-time task',
+    'offpeakQueued': 'Queued for idle-time compute',
+    'offpeakPosition': '#{position} in queue',
+    'offpeakSession': 'Runs in this session',
+    'offpeakOpen': 'Go to idle-time tasks',
     'runsListing': 'Listing workflow runs',
     'runsTitle': 'Workflow runs',
     'runsOne': '1 run',
@@ -286,6 +291,11 @@ class ToolStrings {
     'repl': 'Node',
     'tool': 'أداة',
     'automation': 'أتمتة',
+    'offpeakTitle': 'مهمة وقت الخمول',
+    'offpeakQueued': 'في انتظار وقت الخمول',
+    'offpeakPosition': 'الترتيب {position} في الطابور',
+    'offpeakSession': 'تعمل في هذه الجلسة',
+    'offpeakOpen': 'الانتقال إلى مهام وقت الخمول',
     'runsListing': 'جارٍ عرض تشغيلات سير العمل',
     'runsTitle': 'تشغيلات سير العمل',
     'runsOne': 'تشغيل واحد',
@@ -450,7 +460,8 @@ enum BodyKind {
   children,
   execute,
   mcp,
-  runs
+  runs,
+  offpeak
 }
 
 /// Immutable description every card produces. Pure data so cards are unit-testable.
@@ -484,6 +495,10 @@ class ToolCardSpec {
   final String? primaryTag; // pill after the primary text (CUA action target)
   final String? expandedPrimaryText; // shown instead of primaryText when open
 
+  /// Reference OffPeakCreateTaskCard replaces the row entirely: no summary
+  /// line, no header, no chevron - the body is the card.
+  final bool rowless;
+
   const ToolCardSpec({
     this.icon,
     required this.kindLabel,
@@ -511,6 +526,7 @@ class ToolCardSpec {
     this.primaryTag,
     this.separator = false,
     this.fileChip = false,
+    this.rowless = false,
   });
 
   bool get hasBody =>

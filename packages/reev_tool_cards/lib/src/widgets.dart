@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'builders.dart';
 import 'cua.dart';
+import 'offpeak_card.dart';
 import 'workflow_runs.dart';
 import 'cua_image_cache.dart';
 import 'package:reev_design/reev_design.dart';
@@ -347,6 +348,12 @@ class _ToolCardState extends State<ToolCard> {
               ),
             ),
           );
+    if (s.rowless) {
+      return RepaintBoundary(
+          child: DefaultTextStyle.merge(
+              style: context.typography.base.copyWith(fontSize: 13),
+              child: ToolCardBody(spec: s)));
+    }
     return RepaintBoundary(
         child: DefaultTextStyle.merge(
       style: context.typography.base.copyWith(fontSize: 13),
@@ -572,6 +579,11 @@ class ToolCardBody extends StatelessWidget {
             ]));
       case BodyKind.execute:
         return _ExecutePanel(spec: spec, l: l);
+      case BodyKind.offpeak:
+        return OffPeakTaskCard(
+            title: spec.bodyData[0] as String,
+            statusLine: spec.bodyData[1] as String,
+            openLabel: spec.bodyData[2] as String);
       case BodyKind.runs:
         return WorkflowRunsBody(rows: spec.bodyData.cast<List<String>>());
       case BodyKind.mcp:

@@ -470,6 +470,59 @@ ToolCardSpec buildWorkflowQuestion(ToolCallRow r, ToolContext c) {
       failTooltip: outcome);
 }
 
+/// offpeak-create: the reference draws a card in place of the row, so this
+/// spec is rowless. Its data is the tool's own result - {"task": {...},
+/// "message": ...} from automation.rs:201-207 - and the button has no handler
+/// to call, which is exactly the disabled state the reference draws at 50%.
+ToolCardSpec buildOffPeak(ToolCallRow r, ToolContext c) {
+  final l = c.l10n;
+  final failed = r.status == ToolRowStatus.error;
+  Map? task;
+  final out = r.outputText?.trim() ?? '';
+  if (out.startsWith('{')) {
+    try {
+      final m = jsonDecode(out);
+      if (m is Map) {
+        final t = m['task'];
+        task = t is Map ? t : m;
+      }
+    } catch (_) {}
+  }
+  if (failed || task == null) {
+    return ToolCardSpec(
+      icon: Icons.bedtime_outlined,
+      kindLabel: l.t('offpeakTitle'),
+      primaryText: _oneLine(_text(r.outputText) ?? ''),
+      status: cardStatusOf(r.status),
+      statusLabel: failed ? statusLabel(CardStatus.failed, c.l10n) : '',
+      errorText: failed ? (r.errorMessage ?? _text(r.outputText)) : null,
+      showFailureStatus: failed,
+      bodyKind: failed ? BodyKind.code : BodyKind.none,
+      bodyText: failed ? (r.outputText ?? '') : null,
+      isRunning: r.status == ToolRowStatus.running,
+    );
+  }
+  final title = _text(task['name']) ?? _text(task['title']) ?? '';
+  final pos = task['queuePosition'];
+  final status = pos is num
+      ? l.t('offpeakPosition').replaceAll('{position}', '${pos.toInt()}')
+      : l.t('offpeakQueued');
+  return ToolCardSpec(
+    icon: Icons.bedtime_outlined,
+    kindLabel: l.t('offpeakTitle'),
+    status: cardStatusOf(r.status),
+    statusLabel: '',
+    bodyKind: BodyKind.offpeak,
+    bodyData: [
+      title.isEmpty ? l.t('offpeakTitle') : title,
+      '$status · ${l.t('offpeakSession')}',
+      l.t('offpeakOpen'),
+    ],
+    canToggle: false,
+    rowless: true,
+  );
+}
+
 /// list-workflow-runs: a history row that expands into one line per run.
 /// The display payload carries the runs (tool_display.rs:581-583); without one
 /// the raw output is shown in a mono block rather than an invented list.
@@ -1097,6 +1150,7 @@ SpecBuilder builderFor(ToolFamily f) => switch (f) {
       ToolFamily.automation => buildAutomation,
       ToolFamily.ask => buildAsk,
       ToolFamily.workflowRuns => buildWorkflowRuns,
+      ToolFamily.offPeak => buildOffPeak,
       ToolFamily.codeSearch => buildCodeSearch,
       ToolFamily.repoMap => buildRepoMap,
       ToolFamily.sessionSearch => buildSessionSearch,

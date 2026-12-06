@@ -1269,7 +1269,8 @@ async fn notifier_fires_once_for_approval_needed_and_run_completed() {
     t.hub.publish("s1", vec![ctl("completedSuccess")]).unwrap();
     t.hub.publish("s1", vec![ctl("completedSuccess")]).unwrap();
     let n = seen.lock().unwrap().clone();
-    assert_eq!(n.len(), 2, "{n:?}");
+    // approvalNeeded, then the resolution for the request that left the pending set, then runCompleted.
+    assert_eq!(n.len(), 3, "{n:?}");
     assert_eq!(n[0]["kind"], "approvalNeeded");
     assert_eq!(n[0]["interactionId"], "i1");
     assert_eq!(n[0]["toolName"], "bash", "toolName comes from the row's payload");
@@ -1277,8 +1278,40 @@ async fn notifier_fires_once_for_approval_needed_and_run_completed() {
     assert_eq!(n[0]["options"], json!([{"optionId": "allow_once", "kind": "allowOnce"},
                                        {"optionId": "deny", "kind": "deny"}]), "{:?}", n[0]);
     assert!(!n[0].to_string().contains("Allow once"), "a label never leaves Rust: {}", n[0]);
-    assert_eq!(n[1]["kind"], "runCompleted");
-    assert_eq!(n[1]["phase"], "completedSuccess");
+    assert_eq!(n[1]["kind"], "approvalResolved", "the request left pendingInteractions, so its notification goes");
+    assert_eq!(n[1]["interactionId"], "i1");
+    assert_eq!(n[2]["kind"], "runCompleted");
+    assert_eq!(n[2]["phase"], "completedSuccess");
+}
+
+/// The notification for an answered request has to disappear, and only that one: he answers in the app, the
+/// shade keeps a live-looking Allow and Deny, and a tap a minute later is refused as "no longer valid" - which
+/// reads as a broken app rather than a stale control. A cancel-all would pass a weaker test and would also
+/// hide a bug where the wrong notification disappears, so this asserts the id that left and not the one that
+/// is still waiting.
+#[tokio::test]
+async fn a_request_that_leaves_the_pending_set_is_named_in_its_own_resolution() {
+    let seen = Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+    let s2 = seen.clone();
+    let t = start_cfg(move |cfg| cfg.notifier = Some(Arc::new(move |n: Value| s2.lock().unwrap().push(n)))).await;
+    let st = |k: &str, v: Value| Delta::StateUpdated { patch: serde_json::from_value(json!({ k: v })).unwrap() };
+    let row = |id: &str| {
+        json!({"interactionId": id, "kind": "permission", "anchorRowId": null, "createdAt": 1,
+            "payload": {"kind": "permission", "toolName": "bash", "options": [
+                {"optionId": "allow_once", "label": "Allow once", "kind": "allowOnce"},
+                {"optionId": "deny", "label": "Deny", "kind": "deny"}]}})
+    };
+    t.hub.publish("s1", vec![st("pendingInteractions", json!([row("i1"), row("i2")]))]).unwrap();
+    seen.lock().unwrap().clear();
+    // i1 is answered somewhere else (the app, or the timeout); i2 is still waiting.
+    t.hub.publish("s1", vec![st("pendingInteractions", json!([row("i2")]))]).unwrap();
+    let n = seen.lock().unwrap().clone();
+    let resolved: Vec<&Value> = n.iter().filter(|e| e["kind"] == "approvalResolved").collect();
+    assert_eq!(resolved.len(), 1, "one resolution, for one request: {n:?}");
+    assert_eq!(resolved[0]["interactionId"], "i1", "the id that left, never the one still pending: {n:?}");
+    assert_eq!(resolved[0]["sessionId"], "s1");
+    // Nothing is re-announced for the request that stayed.
+    assert!(n.iter().all(|e| e["kind"] != "approvalNeeded"), "i2 was already pending and is not new: {n:?}");
 }
 
 /// A command whose engine emits synchronously used to deadlock the hub: `handle` holds the state

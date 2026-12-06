@@ -1042,6 +1042,14 @@ impl State {
                 }
             }
         }
+        // A request that left pendingInteractions has been answered - in the app, by a notification tap, or
+        // by its own timeout - and the notification carrying its Allow and Deny has to go with it. A control
+        // that outlives its request reads as a broken app when it is tapped a minute later: the answer is
+        // refused (interactionNotPending) and the user is told their tap was invalid. The id is the one the
+        // notification was posted under, so exactly that notification is cancelled and never "every approval".
+        for id in before.1.iter().filter(|x| !ids.iter().any(|y| y == *x)) {
+            out.push(json!({"kind": "approvalResolved", "sessionId": sid, "interactionId": id}));
+        }
         let finished = |p: &str| matches!(p, "completedSuccess" | "completedInterrupted" | "error");
         if before.0 == "running" && finished(&phase) {
             out.push(json!({"kind": "runCompleted", "sessionId": sid, "phase": phase, "title": title}));

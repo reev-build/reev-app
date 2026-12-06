@@ -136,7 +136,7 @@ class ReevRuntimeService : Service() {
                     runCatching { ReevNative.setNotifier(object : ReevNotifyListener {
                         override fun onNotification(json: String) {
                             val n = try { JSONObject(json) } catch (_: Exception) { return }
-                            val id = (n.optString("interactionId").ifEmpty { n.optString("sessionId") }).hashCode()
+                            val id = notifId(n)
                             when (n.optString("kind")) {
                                 "approvalNeeded" -> {
                                     val title = ReevNotifStrings.get(applicationContext, ReevNotifStrings.APPROVAL_TITLE)
@@ -167,6 +167,13 @@ class ReevRuntimeService : Service() {
                                     } else {
                                         ReevNotifier.approval(applicationContext, id, title, body)
                                     }
+                                }
+                                // The request left pendingInteractions - answered in the app, answered by a tap, or
+                                // timed out - so its notification must not outlive it. cancel() is a no-op when the
+                                // shade already lost it, which is the race with the tap path, and it never throws.
+                                "approvalResolved" -> {
+                                    val reqId = n.optString("interactionId")
+                                    if (reqId.isNotEmpty()) ReevNotifier.cancel(applicationContext, reqId.hashCode())
                                 }
                                 "runCompleted" -> ReevNotifier.done(applicationContext, id, ReevNotifStrings.get(applicationContext, ReevNotifStrings.DONE_TITLE), ReevNotifStrings.get(applicationContext, ReevNotifStrings.DONE_BODY))
                             }
@@ -200,6 +207,10 @@ class ReevRuntimeService : Service() {
      * actions. A button that appears to work and does not is worse than no button, and a notification
      * outliving its process is exactly the case this path exists for.
      */
+    /** The notification id for an event, derived in one place: the post and the cancel must agree, and two
+     *  derivations would cancel the wrong notification - invisible until the moment it matters. */
+    private fun notifId(n: JSONObject) = (n.optString("interactionId").ifEmpty { n.optString("sessionId") }).hashCode()
+
     private fun answerFromNotification(i: Intent): Int {
         val req = i.getStringExtra(EXTRA_REQUEST_ID)
         val opt = i.getStringExtra(EXTRA_OPTION_ID)

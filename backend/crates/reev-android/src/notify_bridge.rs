@@ -4,6 +4,8 @@
 //! command text or option label, so a lock-screen notification can never carry them. The one addition is
 //! `options: [{optionId, kind}]` - an opaque id and `allowOnce | allowAlways | deny` - because a notification's
 //! Allow and Deny buttons have to answer with the request's own optionId and nothing else will be accepted.
+//! `approvalResolved` is the other direction: that request is gone, so the notification that carries its
+//! buttons is cancelled by the same id it was posted under.
 use serde_json::{json, Value};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -34,7 +36,7 @@ impl NotifyBridge {
     /// Non-blocking; dropped when no sink is installed.
     pub fn emit(&self, n: &Value) {
         let kind = n["kind"].as_str().unwrap_or("");
-        if !matches!(kind, "approvalNeeded" | "runCompleted") {
+        if !matches!(kind, "approvalNeeded" | "approvalResolved" | "runCompleted") {
             return;
         }
         // Projected, not copied: this is the last gate before a lock screen, so a label a producer adds later
@@ -81,6 +83,13 @@ mod tests {
             !raw.contains("Bash") && !raw.contains("secret title") && !raw.contains("rm -rf") && !raw.contains("Allow once"),
             "only ids, kinds and phases leave Rust: {raw}"
         );
+        // A request that left the pending set: same id out, no options, so the shade drops the notification
+        // that was posted for it. It has to pass this gate or the Kotlin side never hears about it.
+        b.emit(&json!({"kind": "approvalResolved", "sessionId": "s1", "interactionId": "i1", "toolName": "Bash"}));
+        let gone: Value = serde_json::from_str(&rx.recv_timeout(Duration::from_secs(2)).unwrap()).unwrap();
+        assert_eq!(gone["kind"], "approvalResolved");
+        assert_eq!(gone["interactionId"], "i1", "the id that was posted, so the same notification is cancelled");
+        assert!(!gone.to_string().contains("Bash"), "a resolution carries no more than the ids: {gone}");
         b.emit(&json!({"kind": "somethingElse"}));
         assert!(rx.recv_timeout(Duration::from_millis(200)).is_err(), "unknown kinds are not forwarded");
         b.set_sink(None);

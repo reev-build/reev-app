@@ -27,7 +27,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   changes:
-    if: github.repository == 'ahmedabdo29cc-otlobx/reev-app'
+    if: github.repository == 'reev-build/reev-app'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -1060,7 +1060,7 @@ jobs:
         env: { ANDROID_NDK_HOME: "${{ steps.ndk.outputs.ndk-path }}" }
         run: cargo ndk -t arm64-v8a check -p reev-android --no-default-features
   patch-guard:
-    if: github.repository == 'ahmedabdo29cc-otlobx/reev-app'
+    if: github.repository == 'reev-build/reev-app'
     # Every patch lands through scripts/verify_patch.py, so the checker itself is
     # gated: its self-test runs here on every push, and every patch parked in
     # patches/ is checked against this checkout. A patch cut against a skeleton
@@ -1540,7 +1540,7 @@ jobs:
   # for anything. This job only compiles, prints every target that failed, and
   # exits 5 so the reason can never be read as a failed assertion.
   rust-test-compile:
-    if: github.repository == 'ahmedabdo29cc-otlobx/reev-app'
+    if: github.repository == 'reev-build/reev-app'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

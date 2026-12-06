@@ -804,7 +804,14 @@ impl Tool for TaskStop {
         "Stops a running background Bash task.".into()
     }
     fn input_schema(&self) -> Value {
-        json!({"type":"object","properties":{"task_id":{"type":"string"}},"required":["task_id"],"additionalProperties":false})
+        // The contract's shape, not a narrower one: both names, neither required. `shell_id` is the
+        // pre-rename argument, still sent by saved transcripts and older prompts, and the contract
+        // keeps listing it as deprecated. A registered schema that dropped it while the contract
+        // listed it described a different tool from the one the model was shown.
+        json!({"type":"object","properties":{
+            "task_id":{"type":"string","description":"The ID of the background task to stop"},
+            "shell_id":{"type":"string","description":"Deprecated: use task_id instead"}},
+            "additionalProperties":false})
     }
     fn kind(&self) -> ToolKind {
         ToolKind::Session
@@ -813,7 +820,12 @@ impl Tool for TaskStop {
         None
     }
     fn call(&self, _ctx: &ToolCtx, input: Value) -> ToolResult {
-        let id = str_arg(&input, "task_id")?;
+        // Both names, in the order the contract ranks them. An error here has to name both: the
+        // caller that sent neither needs to know which fields would have worked, not just the one
+        // this handler happened to read first.
+        let id = str_arg(&input, "task_id")
+            .or_else(|_| str_arg(&input, "shell_id"))
+            .map_err(|_| ToolError::InvalidInput("TaskStop needs `task_id` or `shell_id` (string); neither is present".into()))?;
         let st = crate::lock_recover(&self.jobs.map).get(id).cloned().ok_or_else(|| ToolError::NotFound(format!("no background task {id}")))?;
         let (pid, done) = {
             let s = crate::lock_recover(&st);
@@ -857,6 +869,34 @@ mod tests {
             let o = r.execute(&ctx, "TaskStop", json!({"task_id": id}));
             assert!(!o.is_error, "stopping something already finished achieved what was asked: {}", o.text);
         }
+    }
+
+    /// `shell_id` is the pre-rename argument, and the contract still lists it. A registered schema
+    /// that dropped it made the tool refuse a call the schema the model reads says is valid.
+    #[test]
+    fn task_stop_accepts_the_deprecated_shell_id_the_contract_still_lists() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = ctx_for_tests(d.path());
+        let r = Registry::with_builtin();
+        let o = r.execute(&ctx, "Bash", json!({"command":"sleep 5", "run_in_background": true}));
+        assert!(!o.is_error, "{}", o.text);
+        let id = o.meta.get("backgroundTaskId").and_then(Value::as_str).unwrap_or_default().to_string();
+        assert!(!id.is_empty(), "the background task has an id: {}", o.text);
+        let o = r.execute(&ctx, "TaskStop", json!({"shell_id": id}));
+        assert!(!o.is_error, "shell_id is in the schema the model reads, so it must stop the task: {}", o.text);
+        assert!(o.text.contains(&id), "the answer names the task it stopped: {}", o.text);
+    }
+
+    /// Neither name: the error has to name both fields, so the caller learns what would have worked.
+    #[test]
+    fn task_stop_with_neither_id_names_both_fields() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = ctx_for_tests(d.path());
+        let r = Registry::with_builtin();
+        let o = r.execute(&ctx, "TaskStop", json!({}));
+        assert!(o.is_error, "a stop with no id is a failure: {}", o.text);
+        assert!(o.text.contains("task_id"), "the error names task_id: {}", o.text);
+        assert!(o.text.contains("shell_id"), "the error names shell_id: {}", o.text);
     }
 
     use super::*;

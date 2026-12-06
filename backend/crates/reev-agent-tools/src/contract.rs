@@ -369,8 +369,6 @@ const KNOWN_DRIFT: &[&str] = &[
     "ExitPlanMode: /properties/allowedPrompts/items/additionalProperties: contract false, registered absent",
     "TaskOutput: /properties/timeout/maximum: contract 600000, registered absent",
     "TaskOutput: /properties/timeout/minimum: contract 0, registered absent",
-    "TaskStop: /properties/shell_id/type: contract \"string\", registered absent",
-    "TaskStop: /required/0: contract absent, registered \"task_id\"",
 ];
 
 /// Contract tools `Registry::with_builtin` does not register, so this guard cannot compare them.
@@ -416,6 +414,18 @@ const EXPECTED_SKIPS: &[&str] = &[
     "ListSavedWorkflows",
     "ListModels",
 ];
+
+/// Contract tools this crate registers only under a cargo feature, so the skip set depends on how
+/// the crate was built. `js` is the Code-Act REPL, registered only with the embedded QuickJS runtime
+/// (lib.rs:652-653), so a build without that feature legitimately does not register it. The gate is
+/// the same cfg as the registration, not a comment and not an exemption list: a guard that only
+/// holds when someone remembers to pass a flag is skipped on the run that matters. Both branches are
+/// real lists - a new feature-gated tool adds its name here under the same cfg, and a new ordinary
+/// tool adds its name to EXPECTED_SKIPS, so adding a tool touches the set it belongs to.
+#[cfg(feature = "quickjs")]
+const FEATURE_GATED_SKIPS: &[&str] = &[];
+#[cfg(not(feature = "quickjs"))]
+const FEATURE_GATED_SKIPS: &[&str] = &["js"];
 
 mod tests {
     /// The contract file and the registered schema are two descriptions of one tool, and nothing
@@ -479,7 +489,17 @@ mod tests {
         assert_eq!(drift, KNOWN_DRIFT.to_vec(), "the registered schema and the contract entry disagree");
         // Skips are named, never filtered silently: a contract tool this registry does not register
         // is a tool this guard cannot check, and the list is the size of that blind spot.
-        assert_eq!(skipped, EXPECTED_SKIPS.to_vec(), "the set of contract tools this crate does not register changed");
+        // The skip set is the declared one plus whatever this feature set does not build. Both
+        // halves are asserted: a name that stops being registered fails here, and so does a
+        // feature-gated name appearing in a build that should register it.
+        let mut expected: Vec<&str> = EXPECTED_SKIPS.to_vec();
+        expected.extend_from_slice(FEATURE_GATED_SKIPS);
+        // Compared as sets: the two lists are written in different orders, and the order a name
+        // happens to sit in is not what this guards.
+        expected.sort_unstable();
+        let mut skipped = skipped;
+        skipped.sort_unstable();
+        assert_eq!(skipped, expected, "the set of contract tools this crate does not register changed (feature-gated skips included: {FEATURE_GATED_SKIPS:?})");
         assert!(compared + skipped.len() == all().len(), "every contract tool is either compared or named as a skip");
     }
 

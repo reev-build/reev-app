@@ -35,9 +35,21 @@ class SidebarTask {
       this.time,
       this.statusColor,
       this.pinned = false,
-      this.archived = false});
+      this.archived = false,
+      this.added = 0,
+      this.removed = 0,
+      this.remoteUnavailable = false});
   final bool pinned, archived;
   final String id;
+  /// Lines added/removed by the task's turns (reference TaskListItem.tsx:433:
+  /// `+N` in diff-added, `-N` in diff-removed). Zero on both = no summary.
+  final int added, removed;
+
+  /// The row's workspace is remote and its connection is not up (reference
+  /// TaskListItem.tsx:89-97: remote identity plus a disconnected/reconnecting
+  /// overlay). The hub reports only "online" today, so this stays false until
+  /// it reports anything else.
+  final bool remoteUnavailable;
   final String title;
   final bool running;
   final bool unread;
@@ -334,6 +346,12 @@ class _NewTaskButton extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 48),
           child: Center(
             child: DecoratedBox(
+              // Deliberately the reference's *mobile* action row
+              // (MobileProjectSidebarActions.tsx: rounded-xl, border-border/70,
+              // bg-secondary, size-6 rounded-lg bg-primary plus square), not
+              // the desktop NewTaskButtonGroup, which is primary-filled with a
+              // rotating plus and a key chip. We are the phone, and we have no
+              // keyboard-shortcut bindings, so no key chip.
               decoration: BoxDecoration(
                 color: c.secondary,
                 borderRadius: BorderRadius.circular(12),
@@ -437,6 +455,7 @@ class _TaskCard extends StatelessWidget {
       }
       if (task.unread) {
         return Container(
+            key: const ValueKey('sb.task.unread'),
             width: 7, height: 7, decoration: BoxDecoration(color: c.iconBlue, shape: BoxShape.circle));
       }
       return const SizedBox.shrink();
@@ -475,13 +494,79 @@ class _TaskCard extends StatelessWidget {
                   child: Row(children: [
                     SizedBox(width: 16, height: 16, child: Center(child: status())),
                     const SizedBox(width: 8),
+                    if (task.remoteUnavailable)
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 6),
+                        child: Container(
+                          key: const ValueKey('sb.task.remoteUnavailable'),
+                          height: 20,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: c.warningSurface,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(context.r.taskListRemoteConnectionUnknown,
+                              maxLines: 1,
+                              style: context.typography.xs.copyWith(
+                                  color: c.warningSurfaceForeground,
+                                  fontWeight: FontWeight.w500)),
+                        ),
+                      ),
+                    // Reference TaskListItem.tsx:770-772: the title fades out
+                    // under a mask instead of ending in an ellipsis, so a
+                    // truncated title never shows a clipped glyph. Mask width
+                    // is fixed in px, not a percentage, so a short title is
+                    // not faded for no reason.
                     Expanded(
-                      child: Text(title,
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.fade,
-                          style: context.typography.base.copyWith(color: c.foreground)),
+                      child: LayoutBuilder(builder: (ctx, cons) {
+                        final rtl = Directionality.of(context) == TextDirection.rtl;
+                        final fade = (24 / cons.maxWidth).clamp(0.0, 1.0);
+                        return ShaderMask(
+                          blendMode: BlendMode.dstIn,
+                          shaderCallback: (r) => LinearGradient(
+                            begin: rtl ? Alignment.centerRight : Alignment.centerLeft,
+                            end: rtl ? Alignment.centerLeft : Alignment.centerRight,
+                            colors: const [Color(0xFF000000), Color(0x00000000)],
+                            stops: [1 - fade, 1],
+                          ).createShader(r),
+                          child: Text(title,
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.clip,
+                              style: context.typography.base.copyWith(color: c.foreground)),
+                        );
+                      }),
                     ),
+                    // Reference TaskListItem.tsx:433-438 with the `·` before
+                    // the counts. Fixed-width, right-aligned column: the
+                    // numbers keep their trailing edge as the title truncates,
+                    // so nothing shifts between rows.
+                    if (task.added > 0 || task.removed > 0) ...[
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 92,
+                        child: Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              Text('· ',
+                                  style: context.typography.base
+                                      .copyWith(color: c.foregroundSubtle)),
+                              if (task.added > 0)
+                                Text('+${task.added}',
+                                    key: const ValueKey('sb.task.diffAdded'),
+                                    style: context.typography.base
+                                        .copyWith(color: c.diffAdded)),
+                              if (task.added > 0 && task.removed > 0)
+                                const SizedBox(width: 4),
+                              if (task.removed > 0)
+                                Text('-${task.removed}',
+                                    key: const ValueKey('sb.task.diffRemoved'),
+                                    style: context.typography.base
+                                        .copyWith(color: c.diffRemoved)),
+                            ]),
+                      ),
+                    ],
                     if (task.pinned)
                       Padding(
                         padding: const EdgeInsetsDirectional.only(start: 6),

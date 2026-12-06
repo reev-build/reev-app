@@ -84,6 +84,13 @@ class ReevSidebarTaskRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    // Leading indicator precedence (reference grouped/task-row.tsx:405-411):
+    // error, then unread, then loading. The app passes destructive for an
+    // error and brand for a running turn, so the color tells them apart.
+    final unreadDotColor = c.iconBlue;
+    final Color? leading = status == c.destructive
+        ? status
+        : (unread ? unreadDotColor : status);
     final t = context.typography;
     final r = context.shape.lgRadius;
     return Semantics(
@@ -137,16 +144,24 @@ class ReevSidebarTaskRow extends StatelessWidget {
                     ),
                   Row(
                     children: [
+                      // Reference grouped/task-row.tsx:405-411: the leading
+                      // 16px slot carries one 6px dot, error over unread over
+                      // loading. The app passes destructive for an error and
+                      // brand for a running turn, so the color identifies the
+                      // error case here.
                       SizedBox(
-                        width: 14,
-                        child: status == null
+                        width: 16,
+                        child: leading == null
                             ? null
                             : Center(
                                 child: Container(
-                                  width: 8,
-                                  height: 8,
+                                  key: leading == unreadDotColor
+                                      ? const ValueKey('sb.task.unread')
+                                      : null,
+                                  width: 6,
+                                  height: 6,
                                   decoration: BoxDecoration(
-                                    color: status,
+                                    color: leading,
                                     shape: BoxShape.circle,
                                   ),
                                 ),
@@ -221,17 +236,6 @@ class ReevSidebarTaskRow extends StatelessWidget {
                               c.sidebar,
                               c.foreground,
                             ),
-                          ),
-                        ),
-                      ],
-                      if (unread) ...[
-                        const SizedBox(width: ReevSpacing.s2),
-                        Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: c.brand,
-                            shape: BoxShape.circle,
                           ),
                         ),
                       ],

@@ -1,0 +1,114 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:reev_app/l10n/app_localization.dart';
+import 'package:reev_app/sidebar/sidebar.dart';
+import 'package:reev_app/sidebar/task_context_menu.dart';
+import 'package:reev_design/reev_design.dart';
+import 'package:reev_design/testing.dart';
+
+/// Render evidence for the sidebar row changes (unread dot, diff counts,
+/// remote badge) and the task menu's mark-as-unread entry. Writes PNGs to
+/// /downloads/shots/; a plain `flutter test` run of this file is the capture.
+const _tasks = [
+  SidebarTask(id: 'a', title: 'Fix the login redirect bug', unread: true, time: '2m'),
+  SidebarTask(
+      id: 'b', title: 'Migrate the task index to the new schema', added: 128, removed: 41, time: '1h'),
+  SidebarTask(
+      id: 'c',
+      title: 'Investigate the flaky auth test',
+      remoteUnavailable: true,
+      time: '3h'),
+  SidebarTask(id: 'd', title: 'Write release notes', time: '1d'),
+];
+
+const _tasksAr = [
+  SidebarTask(id: 'a', title: 'إصلاح خطأ إعادة التوجيه', unread: true, time: '2 د'),
+  SidebarTask(
+      id: 'b', title: 'ترحيل فهرس المهام إلى المخطط الجديد', added: 128, removed: 41, time: '1 س'),
+  SidebarTask(
+      id: 'c',
+      title: 'التحقق من اختبار المصادقة المتقطع',
+      remoteUnavailable: true,
+      time: '3 س'),
+  SidebarTask(id: 'd', title: 'كتابة ملاحظات الإصدار', time: '1 ي'),
+];
+
+Widget _app(Widget child, {required bool ar}) => MaterialApp(
+      theme: ReevTheme.zaiDark(),
+      locale: Locale(ar ? 'ar' : 'en'),
+      supportedLocales: AppL10n.supportedLocales,
+      localizationsDelegates: AppL10n.delegates,
+      debugShowCheckedModeBanner: false,
+      builder: (c, child) =>
+          Directionality(textDirection: ar ? TextDirection.rtl : TextDirection.ltr, child: child!),
+      home: Scaffold(
+        backgroundColor: const Color(0xFF111111),
+        body: SafeArea(
+          child: RepaintBoundary(
+            key: const Key('shot'),
+            child: SizedBox(width: 360, height: 640, child: child),
+          ),
+        ),
+      ),
+    );
+
+ReevSidebar _sidebar(List<SidebarTask> tasks) => ReevSidebar(
+      tasks: tasks,
+      onNewTask: () {},
+      onAutomations: () {},
+      onMarketplace: () {},
+      onOpenTask: (_) {},
+      onSettings: () {},
+      onTaskAction: (_) {},
+    );
+
+Future<void> _capture(WidgetTester t, String name) async {
+  final b = t.renderObject<RenderRepaintBoundary>(find.byKey(const Key('shot')));
+  final img = await b.toImage(pixelRatio: 3);
+  final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+  final dir = Directory('/downloads/shots');
+  if (!dir.existsSync()) dir.createSync(recursive: true);
+  File('${dir.path}/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+}
+
+void main() {
+  setUpAll(loadReevTestFonts);
+
+  for (final ar in [false, true]) {
+    testWidgets('sidebar rows ${ar ? 'ar-rtl' : 'en'}', (t) async {
+      await t.pumpWidget(_app(_sidebar(ar ? _tasksAr : _tasks), ar: ar));
+      await t.pump(const Duration(milliseconds: 100));
+      await _capture(t, 'sidebar_rows_${ar ? 'ar_rtl' : 'en'}_dark');
+    });
+
+    testWidgets('actions sheet ${ar ? 'ar-rtl' : 'en'}', (t) async {
+      await t.pumpWidget(_app(
+        Builder(
+          builder: (ctx) => FilledButton(
+            onPressed: () => showTaskActionsSheet(
+              context: ctx,
+              taskId: 'a',
+              title: ar ? 'إصلاح خطأ إعادة التوجيه' : 'Fix the login redirect bug',
+              onRename: (_) async {},
+              onDelete: () async {},
+              pinned: true,
+              onPin: (_) async {},
+              onArchive: () async {},
+              onMarkUnread: () {},
+            ),
+            child: const Text('open'),
+          ),
+        ),
+        ar: ar,
+      ));
+      await t.pump(const Duration(milliseconds: 100));
+      await t.tap(find.text('open'));
+      await t.pumpAndSettle();
+      await _capture(t, 'sidebar_menu_${ar ? 'ar_rtl' : 'en'}_dark');
+    });
+  }
+}

@@ -46,9 +46,12 @@ class ConnectedSidebar extends ConsumerWidget {
         loading = loading || idx.status == SessionsIndexStatus.connecting;
         indexError = indexError || idx.status == SessionsIndexStatus.error;
         byKey[w.workspaceKey] = [
-          ..._pinnedFirst([
-            for (final s in idx.ordered) taskOf(withFlagOverrides(ov, s), context, nowMs: nowMs),
-          ], sel0),
+          ..._pinnedFirst(
+              sidebarTasksFromSummaries(idx.ordered, ov, context,
+                  nowMs: nowMs,
+                  remoteUnavailable:
+                      remoteUnavailableOf(w.workspaceIdentity, w.connectionState)),
+              sel0),
         ];
       }
       groups = groupSidebarProjects(projects, workspaces,
@@ -72,12 +75,21 @@ class ConnectedSidebar extends ConsumerWidget {
       indexKeys.add(base.workspace);
       loading = idx.status == SessionsIndexStatus.connecting;
       indexError = idx.status == SessionsIndexStatus.error;
+      // No workspace list in this branch, so no connection state either: the
+      // badge stays off rather than guessing one.
       tasks = _pinnedFirst(
-          [for (final s in idx.ordered) taskOf(withFlagOverrides(ov, s), context, nowMs: nowMs)],
+          sidebarTasksFromSummaries(idx.ordered, ov, context,
+              nowMs: nowMs,
+              remoteUnavailable: remoteUnavailableOf(base.workspace.identity, null)),
           sel0);
     }
     final loc = GoRouterState.of(context).uri.path;
     final selected = loc.startsWith('/session/') ? loc.substring(9) : null;
+    // Reading a session is what marks it read (reference: selecting a task
+    // hands its unreadAt to the engine, which clears the marker). With no hub
+    // mark-read command the local flag is simply dropped once the session is
+    // the one on screen.
+    if (selected != null) _clearUnreadOnOpen(ref, selected);
     void go(String l) {
       chrome.closeOverlays();
       context.go(l);
@@ -155,6 +167,7 @@ class ConnectedSidebar extends ConsumerWidget {
           pinned: t?.pinned ?? false,
           onPin: (v) => setSessionFlag(ref, id, 'setSessionPinned', 'pinned', v),
           onArchive: () => setSessionFlag(ref, id, 'setSessionArchived', 'archived', true),
+          onMarkUnread: () => markSessionUnread(ref, id),
         );
       },
     );
@@ -284,8 +297,80 @@ Future<void> _deleteSession(WidgetRef ref, String sessionId) async {
   };
 }
 
+/// Sidebar rows for one workspace: hub summaries with the acknowledged-flag
+/// overrides (pin/archive/deleted/unread) folded in.
+List<SidebarTask> sidebarTasksFromSummaries(
+  Iterable<Map<String, dynamic>> summaries,
+  Map<String, Map<String, bool>> overrides,
+  BuildContext context, {
+  int? nowMs,
+  bool remoteUnavailable = false,
+}) =>
+    [
+      for (final s in summaries)
+        taskOf(withFlagOverrides(overrides, s), context,
+            nowMs: nowMs, remoteUnavailable: remoteUnavailable),
+    ];
+
+/// The hub reports a connection state per workspace; anything other than
+/// "online" (today it only ever sends "online") means a remote workspace whose
+/// rows cannot be reached - the reference's disconnected/reconnecting overlay.
+bool remoteUnavailableOf(String? identity, String? connectionState) =>
+    (identity ?? '').trim().startsWith('remote:') &&
+    connectionState != null &&
+    connectionState != 'online';
+
+/// Unread is the hub's marker (`unreadAt` on the summary) or the local
+/// mark-unread override. The override never negates the hub: there is no hub
+/// mark-read, so reading a session removes the local flag instead.
+bool taskUnread(Map<String, dynamic> s) => s['unread'] == true || s['unreadAt'] != null;
+
+/// Marks a session unread in the sidebar. The hub has no mark-unread command
+/// (the protocol's commands end at deleteSession; the store's tasks.unread_at
+/// is written by nothing outside its tests), so the flag lives in the same
+/// override map as pin/archive and the row dot reads it. The reference
+/// persists this server-side, so here it is gone on a cold start.
+void markSessionUnread(WidgetRef ref, String sessionId) {
+  final cur = ref.read(sessionFlagOverridesProvider);
+  ref.read(sessionFlagOverridesProvider.notifier).state =
+      withUnread(cur, sessionId, unread: true);
+}
+
+/// One place for the unread flag's effect on the override map: [unread] true
+/// adds it, false drops it (and the session's entry when nothing else is
+/// left, so a stale entry cannot outlive the flag it carried).
+Map<String, Map<String, bool>> withUnread(
+    Map<String, Map<String, bool>> cur, String sessionId, {required bool unread}) {
+  final f = cur[sessionId];
+  if (unread) {
+    return {
+      ...cur,
+      sessionId: {...?f, 'unread': true},
+    };
+  }
+  if (f == null || f['unread'] != true) return cur;
+  final next = {...f}..remove('unread');
+  return {
+    for (final e in cur.entries)
+      if (e.key != sessionId) e.key: e.value,
+    if (next.isNotEmpty) sessionId: next,
+  };
+}
+
+/// Opening a session clears its local unread flag. Deferred one microtask
+/// because the caller runs during build.
+void _clearUnreadOnOpen(WidgetRef ref, String sessionId) {
+  final f = ref.read(sessionFlagOverridesProvider)[sessionId];
+  if (f == null || f['unread'] != true) return;
+  Future.microtask(() {
+    final cur = ref.read(sessionFlagOverridesProvider);
+    ref.read(sessionFlagOverridesProvider.notifier).state =
+        withUnread(cur, sessionId, unread: false);
+  });
+}
+
 SidebarTask taskOf(Map<String, dynamic> s, BuildContext context,
-    {int? nowMs}) {
+    {int? nowMs, bool remoteUnavailable = false}) {
   final running = s['status'] == 'running';
   return SidebarTask(
     id: '${s['sessionId']}',
@@ -295,8 +380,11 @@ SidebarTask taskOf(Map<String, dynamic> s, BuildContext context,
     // A deleted session is hidden the same way an archived one is; the list
     // is the only reader of this flag.
     archived: s['archived'] == true || s['deleted'] == true,
+    unread: taskUnread(s),
+    added: (s['changeSummary']?['added'] as num?)?.toInt() ?? 0,
+    removed: (s['changeSummary']?['removed'] as num?)?.toInt() ?? 0,
+    remoteUnavailable: remoteUnavailable,
     // The index summary carries `unreadAt` once the backend sets a marker.
-    unread: s['unreadAt'] != null,
     time: relativeTaskTime(
         (s['lastActivityAt'] as num?)?.toInt(), context,
         nowMs: nowMs),

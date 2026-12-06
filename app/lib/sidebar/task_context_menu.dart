@@ -6,12 +6,13 @@ import '../l10n/app_localization.dart';
 import '../shell/markdown_context.dart' show notifyToast;
 
 /// Mobile task context menu (original TaskListItemContextMenu is a right-click
-/// menu; on phones it is a long-press bottom sheet). Only actions with a real
-/// backend or local path are listed: rename (renameSession command), copy
-/// session ID, delete (deleteSession command), pin (setSessionPinned) and
-/// archive (setSessionArchived). Mark as unread is not listed: the hub has no
-/// unread command yet (reference: setTaskUnread / mark-read with
-/// expectedUnreadAt); the sidebar dot already follows the summary's `unreadAt`.
+/// menu; on phones it is a long-press bottom sheet). Order follows the
+/// reference menu: rename (renameSession), pin/archive
+/// (setSessionPinned/setSessionArchived), mark as unread, copy session ID,
+/// delete (deleteSession). Mark as unread is the one entry with no hub
+/// command (reference: setTaskUnread / mark-read with expectedUnreadAt), so it
+/// sets the sidebar's local unread flag (markSessionUnread) and the dot is
+/// gone on a cold start where the reference still shows it.
 Future<void> showTaskActionsSheet({
   required BuildContext context,
   required String taskId,
@@ -21,6 +22,7 @@ Future<void> showTaskActionsSheet({
   bool pinned = false,
   Future<void> Function(bool pinned)? onPin,
   Future<void> Function()? onArchive,
+  void Function()? onMarkUnread,
 }) {
   final r = context.r;
   final colors = context.colors;
@@ -71,6 +73,16 @@ Future<void> showTaskActionsSheet({
               onTap: () {
                 Navigator.of(sheetCtx).pop();
                 onArchive().catchError((_) => notifyToast(r.cmdNotSupportedYet));
+              },
+            ),
+          if (onMarkUnread != null)
+            _ActionRow(
+              key: const ValueKey('taskctx.markUnread'),
+              icon: Icons.mark_email_unread_outlined,
+              label: r.taskListMarkAsUnread,
+              onTap: () {
+                Navigator.of(sheetCtx).pop();
+                onMarkUnread();
               },
             ),
           _ActionRow(

@@ -1961,6 +1961,9 @@ class StateSessionController implements pane.SessionPaneController {
             payload: {
               // tool-cards builders parse inputText as (partial) JSON.
               if (input != null) 'input': jsonEncode(input),
+              // The wire status, so a settled-cancelled call can render as
+              // Stopped rather than indistinguishable from a success.
+              if (r['status'] != null) 'status': '${r['status']}',
               if (r['output'] != null) 'output': '${r['output']}',
               if (r['error'] != null) 'error': '${r['error']}',
               if (r['outputPreview'] != null) 'preview': '${r['outputPreview']}',

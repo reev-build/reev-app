@@ -903,7 +903,9 @@ tc.ToolCallRow adaptToolRow(ToolCallRow r) => tc.ToolCallRow(
           ? tc.ToolRowStatus.running
           : r.payload['error'] != null
               ? tc.ToolRowStatus.error
-              : tc.ToolRowStatus.success,
+              : r.payload['status'] == 'cancelled'
+                  ? tc.ToolRowStatus.cancelled
+                  : tc.ToolRowStatus.success,
       inputText: r.payload['input'] as String?,
       // The row builders read the decoded map; without it the command /
       // path sub-label never shows (inputText alone leaves inputMap empty).

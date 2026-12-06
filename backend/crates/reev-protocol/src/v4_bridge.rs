@@ -149,12 +149,16 @@ fn patch(k: &str, v: Value) -> Delta {
     m.insert(k.into(), v);
     Delta::StateUpdated { patch: m }
 }
-fn control(phase: &str, can_stop: bool, err: Value, works: &[Value], api_retry: &Value) -> Delta {
-    patch(
-        "control",
-        json!({"phase": phase, "sessionEnded": false, "canStop": can_stop, "stopState": "none",
-               "stopTargetKind": null, "activeWorks": works, "lastError": err, "apiRetry": api_retry}),
-    )
+fn control(phase: &str, can_stop: bool, err: Value, works: &[Value], api_retry: &Value, turn: &str) -> Delta {
+    let mut c = json!({"phase": phase, "sessionEnded": false, "canStop": can_stop, "stopState": "none",
+               "stopTargetKind": null, "activeWorks": works, "lastError": err, "apiRetry": api_retry});
+    // The turn this control state belongs to. A client holding a retry notice compares it against the
+    // turn it is drawing, so a notice that outlived its turn goes; without the id there is nothing to
+    // compare and the guard is aspirational. Absent when the bridge has not seen a turn, never null.
+    if !turn.is_empty() {
+        c["turnId"] = json!(turn);
+    }
+    patch("control", c)
 }
 
 /// o125: closing a streaming reasoning row stamps the Thought-block duration (reference
@@ -377,7 +381,7 @@ impl V4Bridge {
                 st.turn_header = Some((rid, ts));
                 st.phase = TurnPhase::Started;
                 out.push(Delta::RowAppended { row: base(rid, json!({"kind": "turnHeader", "origin": "userInput", "state": "running", "startedAt": ts, "turnIndex": st.turns})) });
-                out.push(control("running", true, Value::Null, &st.works, &st.api_retry));
+                out.push(control("running", true, Value::Null, &st.works, &st.api_retry, st.turn.as_str()));
                 let text = d["input"].as_str().map(str::to_string)
                     .or_else(|| d["input"]["text"].as_str().map(str::to_string)).unwrap_or_default();
                 if !text.is_empty() && publisher_last_user != Some(text.as_str()) {
@@ -425,15 +429,22 @@ impl V4Bridge {
                 m.insert("reason".into(), d["reason"].clone());
                 if let Some(c) = d.get("statusCode").filter(|v| !v.is_null()) { m.insert("statusCode".into(), c.clone()); }
                 if let Some(r) = d.get("retryAfterMs").filter(|v| !v.is_null()) { m.insert("retryAfterMs".into(), r.clone()); }
+                // The map above is rebuilt key by key, so a field the event carries and this list does not
+                // is dropped here with no error: the denominator the line divides by has to be named.
+                if let Some(a) = d.get("maxAttempts").filter(|v| !v.is_null()) { m.insert("maxAttempts".into(), a.clone()); }
+                if let Some(t) = d.get("turnId").filter(|v| !v.is_null()) { m.insert("turnId".into(), t.clone()); }
                 st.api_retry = Value::Object(m);
-                out.push(control("running", true, Value::Null, &st.works, &st.api_retry));
+                // The event names the turn it belongs to; the bridge's own turn is the fallback for an
+                // engine that sends none, and an empty one leaves the key off rather than writing null.
+                let turn = d.get("turnId").and_then(|v| v.as_str()).filter(|t| !t.is_empty()).unwrap_or(st.turn.as_str());
+                out.push(control("running", true, Value::Null, &st.works, &st.api_retry, turn));
             }
             "text.delta" | "reasoning.delta" => {
                 // Content from the next attempt: the wait it described is over, and a notice left behind
                 // would keep showing a retry that already happened.
                 if !st.api_retry.is_null() {
                     st.api_retry = Value::Null;
-                    out.push(control("running", true, Value::Null, &st.works, &st.api_retry));
+                    out.push(control("running", true, Value::Null, &st.works, &st.api_retry, st.turn.as_str()));
                 }
                 let reasoning = kind == "reasoning.delta";
                 // One open row per stream: opening or continuing one kind closes the other kind's
@@ -613,7 +624,7 @@ impl V4Bridge {
                 out.push(patch("pendingInteractions", Value::Array(st.pending.clone())));
             }
             "model.error" => {
-                out.push(control("running", true, json!({"kind": d["kind"], "message": d["message"]}), &st.works, &st.api_retry));
+                out.push(control("running", true, json!({"kind": d["kind"], "message": d["message"]}), &st.works, &st.api_retry, st.turn.as_str()));
             }
             "turn.completed" | "turn.interrupted" | "turn.error" => {
                 close_open(st, if kind == "turn.interrupted" { "interrupted" } else { "complete" }, ts, &mut out);
@@ -699,7 +710,7 @@ impl V4Bridge {
                 let control_phase = if row_state == "failed" { "error" } else { row_state };
                 st.works = vec![];
                 st.api_retry = Value::Null;
-                out.push(control(control_phase, false, err, &st.works, &st.api_retry));
+                out.push(control(control_phase, false, err, &st.works, &st.api_retry, st.turn.as_str()));
             }
             "title.updated" => {
                 out.push(patch("meta", json!({"title": d["title"], "titleSource": "generated"})));
@@ -881,12 +892,15 @@ mod tests {
     #[test]
     fn a_retry_is_published_in_control_and_cleared_by_the_next_content() {
         let b = V4Bridge::default();
-        let d = run(&b, ev("model.retry", 1, json!({"turnId": "t1", "delayMs": 180000, "nextAttempt": 2, "reason": "rate limited: {}", "statusCode": null, "retryAfterMs": 180000})));
+        let d = run(&b, ev("model.retry", 1, json!({"turnId": "t1", "delayMs": 180000, "nextAttempt": 2, "reason": "rate limited: {}", "statusCode": null, "retryAfterMs": 180000, "maxAttempts": 11})));
         let c = control_of(&d).expect("a control patch carries the retry");
         assert_eq!(c["apiRetry"]["delayMs"], json!(180000), "{c}");
         assert_eq!(c["apiRetry"]["nextAttempt"], json!(2), "{c}");
         assert_eq!(c["apiRetry"]["retryAfterMs"], json!(180000), "{c}");
         assert!(c["apiRetry"].get("statusCode").is_none(), "absent, not null: {c}");
+        assert_eq!(c["apiRetry"]["maxAttempts"], json!(11), "the denominator the line divides by survives the bridge's key list: {c}");
+        assert_eq!(c["turnId"], json!("t1"), "the control object names the turn the retry belongs to: {c}");
+        assert_eq!(c["apiRetry"]["turnId"], json!("t1"), "and the notice itself carries it: {c}");
         let d = run(&b, ev("model.streaming", 2, json!({"kind": "text_delta", "delta": "hi", "done": false})));
         let c = control_of(&d).expect("content clears the notice");
         assert!(c["apiRetry"].is_null(), "the wait is over, the notice goes: {c}");

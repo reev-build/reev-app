@@ -140,8 +140,10 @@ pub enum StreamEvent {
     Usage(Usage),
     /// A retry is about to be slept; no content from the failed attempt was delivered. `status` and
     /// `retry_after` are what the failure kept: absent means the error did not retain them (a 429 keeps the
-    /// hint but not the code), never zero.
-    Retrying { attempt: u32, delay: Duration, reason: String, status: Option<u16>, retry_after: Option<Duration> },
+    /// hint but not the code), never zero. `max_attempts` is the policy's total budget (attempts, not
+    /// retries): it rides here because this is the only place that knows it, and the line the client draws
+    /// says "attempt of max" - a denominator the renderer cannot invent.
+    Retrying { attempt: u32, delay: Duration, reason: String, status: Option<u16>, retry_after: Option<Duration>, max_attempts: u32 },
 }
 
 /// Completed assistant turn. `content` is Anthropic-shaped blocks, ready to append to history.

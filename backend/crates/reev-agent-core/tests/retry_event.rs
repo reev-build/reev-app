@@ -16,7 +16,7 @@ fn mem_engine(steps: Vec<Vec<ModelEvent>>) -> Engine {
 #[test]
 fn a_retry_is_announced_before_the_wait() {
     let e = mem_engine(vec![vec![
-        ModelEvent::RetryScheduled { delay_ms: 180_000, next_attempt: 2, reason: "429 rate limited".into(), status_code: Some(429), retry_after_ms: Some(180_000) },
+        ModelEvent::RetryScheduled { delay_ms: 180_000, next_attempt: 2, reason: "429 rate limited".into(), status_code: Some(429), retry_after_ms: Some(180_000), max_attempts: 11 },
         ModelEvent::Text("ok".into()),
     ]]);
     let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
@@ -31,6 +31,7 @@ fn a_retry_is_announced_before_the_wait() {
     assert_eq!(d["reason"], json!("429 rate limited"));
     assert_eq!(d["statusCode"], json!(429));
     assert_eq!(d["retryAfterMs"], json!(180_000));
+    assert_eq!(d["maxAttempts"], json!(11), "the budget the line divides by rides the event: {d}");
     let order: Vec<&str> = evs["events"].as_array().unwrap().iter().filter_map(|v| v["type"].as_str()).collect();
     let r = order.iter().position(|t| *t == "model.retry").unwrap();
     let t = order.iter().position(|t| *t == "text.delta").unwrap();
@@ -40,7 +41,7 @@ fn a_retry_is_announced_before_the_wait() {
 #[test]
 fn an_unknown_status_and_hint_are_absent_not_zero() {
     let e = mem_engine(vec![vec![
-        ModelEvent::RetryScheduled { delay_ms: 500, next_attempt: 2, reason: "connection reset".into(), status_code: None, retry_after_ms: None },
+        ModelEvent::RetryScheduled { delay_ms: 500, next_attempt: 2, reason: "connection reset".into(), status_code: None, retry_after_ms: None, max_attempts: 11 },
         ModelEvent::Text("ok".into()),
     ]]);
     let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();

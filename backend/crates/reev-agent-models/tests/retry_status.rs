@@ -53,7 +53,8 @@ fn core(url: &str) -> CoreModelClient {
 }
 
 #[derive(Debug, Clone)]
-struct Seen { delay_ms: u64, next_attempt: u32, reason: String, status_code: Option<u16>, retry_after_ms: Option<u64>, requests_when_delivered: usize, at: Duration }
+struct Seen { delay_ms: u64, next_attempt: u32, reason: String, status_code: Option<u16>, retry_after_ms: Option<u64>,
+    max_attempts: u32, requests_when_delivered: usize, at: Duration }
 
 #[test]
 fn a_long_hint_announces_the_wait_before_the_retry_is_sent() {
@@ -71,13 +72,14 @@ fn a_long_hint_announces_the_wait_before_the_retry_is_sent() {
     // Cancelled from inside the announcement: the turn ends in the sleep, so the retry is never sent and the
     // measurement is about the announcement's timing, not about the wait finishing.
     let r = c.stream(&req(), &cancel, &mut move |ev: ModelEvent| {
-        if let ModelEvent::RetryScheduled { delay_ms, next_attempt, reason, status_code, retry_after_ms } = ev {
-            s2.lock().unwrap().push(Seen { delay_ms, next_attempt, reason, status_code, retry_after_ms, requests_when_delivered: h2.load(Ordering::SeqCst), at: t0.elapsed() });
+        if let ModelEvent::RetryScheduled { delay_ms, next_attempt, reason, status_code, retry_after_ms, max_attempts } = ev {
+            s2.lock().unwrap().push(Seen { delay_ms, next_attempt, reason, status_code, retry_after_ms, max_attempts, requests_when_delivered: h2.load(Ordering::SeqCst), at: t0.elapsed() });
             c2.store(true, Ordering::SeqCst);
         }
     });
     let seen = seen.lock().unwrap().clone();
     assert_eq!(seen.len(), 1, "exactly one announcement for one retry, got {seen:?}");
+    assert_eq!(seen[0].max_attempts, 11, "the policy's attempt budget reaches the core event, not a default: {seen:?}");
     let a = &seen[0];
     assert_eq!(a.delay_ms, 180_000, "the hint the provider gave, in ms: {a:?}");
     assert_eq!(a.next_attempt, 2, "the first retry is attempt 2: {a:?}");
@@ -104,8 +106,8 @@ fn an_unavailable_provider_carries_its_status_and_its_hint() {
     let t0 = Instant::now();
     { let c3 = cancel.clone(); std::thread::spawn(move || { std::thread::sleep(Duration::from_secs(5)); c3.store(true, Ordering::SeqCst); }); }
     let _ = c.stream(&req(), &cancel, &mut move |ev: ModelEvent| {
-        if let ModelEvent::RetryScheduled { delay_ms, next_attempt, reason, status_code, retry_after_ms } = ev {
-            s2.lock().unwrap().push(Seen { delay_ms, next_attempt, reason, status_code, retry_after_ms, requests_when_delivered: 1, at: t0.elapsed() });
+        if let ModelEvent::RetryScheduled { delay_ms, next_attempt, reason, status_code, retry_after_ms, max_attempts } = ev {
+            s2.lock().unwrap().push(Seen { delay_ms, next_attempt, reason, status_code, retry_after_ms, max_attempts, requests_when_delivered: 1, at: t0.elapsed() });
             c2.store(true, Ordering::SeqCst);
         }
     });

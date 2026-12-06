@@ -329,12 +329,13 @@ impl CoreModelClient {
                 // replaces the drop instead of adding a second channel beside it.
                 // status_code and retry_after_ms carry what the failure kept: a 429 keeps the hint and not the
                 // code, a 503 keeps both. Absent means not retained, never zero.
-                t::StreamEvent::Retrying { attempt, delay, reason, status, retry_after } => emit(c::ModelEvent::RetryScheduled {
+                t::StreamEvent::Retrying { attempt, delay, reason, status, retry_after, max_attempts } => emit(c::ModelEvent::RetryScheduled {
                     delay_ms: delay.as_millis() as u64,
                     next_attempt: attempt.saturating_add(1),
                     reason,
                     status_code: status,
                     retry_after_ms: retry_after.map(|d| d.as_millis() as u64),
+                    max_attempts,
                 }),
             });
             if let Ok(r) = &res {

@@ -47,6 +47,9 @@ pub enum ModelEvent {
         reason: String,
         status_code: Option<u16>,
         retry_after_ms: Option<u64>,
+        /// The policy's total attempt budget (attempts, not retries). Carried, never derived: the client
+        /// draws "attempt of max", and a denominator guessed at any layer would be a number we invented.
+        max_attempts: u32,
     },
 }
 

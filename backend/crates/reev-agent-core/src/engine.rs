@@ -1807,10 +1807,10 @@ impl Engine {
                             self.emit(s, "tool.call", json!({"turnId": turn_id, "messageId": step_msg_id, "id": c.id, "name": c.name, "input": c.input}));
                             calls.push(c);
                         }
-                        ModelEvent::RetryScheduled { delay_ms, next_attempt, reason, status_code, retry_after_ms } => {
+                        ModelEvent::RetryScheduled { delay_ms, next_attempt, reason, status_code, retry_after_ms, max_attempts } => {
                             // The provider refused and the client is about to wait. Without this the turn
                             // says nothing at all until the retry lands, for as long as the hint allows.
-                            self.emit(s, "model.retry", json!({"turnId": turn_id, "delayMs": delay_ms, "nextAttempt": next_attempt, "reason": reason, "statusCode": status_code, "retryAfterMs": retry_after_ms}));
+                            self.emit(s, "model.retry", json!({"turnId": turn_id, "delayMs": delay_ms, "nextAttempt": next_attempt, "reason": reason, "statusCode": status_code, "retryAfterMs": retry_after_ms, "maxAttempts": max_attempts}));
                         }
                         ModelEvent::Usage(u) => {
                             turn_usage.add(&u);

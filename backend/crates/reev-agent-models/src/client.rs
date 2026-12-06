@@ -329,7 +329,7 @@ impl HttpModelClient {
                         if let Some(next) = openai::strip_rejected_param(&body, *status, message) {
                             strips += 1;
                             body = next;
-                            sink(StreamEvent::Retrying { attempt, delay: std::time::Duration::ZERO, reason: format!("removed a parameter the server refused: {message}"), status: Some(*status), retry_after: None });
+                            sink(StreamEvent::Retrying { attempt, delay: std::time::Duration::ZERO, reason: format!("removed a parameter the server refused: {message}"), status: Some(*status), retry_after: None, max_attempts: self.retry.max_attempts });
                             continue;
                         }
                     }
@@ -364,7 +364,7 @@ impl HttpModelClient {
             let delay = self.retry.delay(attempt, &e, rand01());
             if waited + delay > self.retry.max_total_delay { return (Err(e), Tail::Clean); }
             waited += delay;
-            sink(StreamEvent::Retrying { attempt, delay, reason: e.to_string(), status: e.http_status(), retry_after: e.retry_after() });
+            sink(StreamEvent::Retrying { attempt, delay, reason: e.to_string(), status: e.http_status(), retry_after: e.retry_after(), max_attempts: self.retry.max_attempts });
             if !self.sleeper.sleep(delay, cancel) { return (Err(ModelError::Cancelled), Tail::Clean); }
         }
     }

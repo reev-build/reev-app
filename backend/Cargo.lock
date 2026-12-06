@@ -2534,6 +2534,7 @@ dependencies = [
  "log",
  "reev-agent-auth",
  "reev-agent-core",
+ "reev-agent-tools-testkit",
  "reev-context",
  "reev-extensions",
  "reev-protocol",
@@ -2556,6 +2557,14 @@ dependencies = [
  "reev-agent-tools",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "reev-agent-tools-testkit"
+version = "0.0.0"
+dependencies = [
+ "reev-agent-tools",
+ "serde_json",
 ]
 
 [[package]]

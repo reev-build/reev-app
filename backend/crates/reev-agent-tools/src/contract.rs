@@ -365,73 +365,53 @@ const KNOWN_DRIFT: &[&str] = &[
     "Read: /properties/limit/maximum: contract 9007199254740991, registered absent",
     "Read: /properties/limit/minimum: contract absent, registered 1",
     "Read: /properties/offset/maximum: contract 9007199254740991, registered absent",
+    "WebFetch: /required/1: contract \"prompt\", registered absent",
     "TodoWrite: /properties/todos/items/additionalProperties: contract false, registered absent",
     "ExitPlanMode: /properties/allowedPrompts/items/additionalProperties: contract false, registered absent",
+    "DbQuery: /additionalProperties: contract false, registered absent",
+    "DbQuery: /properties/includeDeparted/type: contract \"boolean\", registered absent",
+    "DbSchema: /additionalProperties: contract false, registered absent",
+    "DbSchema: /properties/scope/enum/0: contract \"business\", registered absent",
+    "DbSchema: /properties/scope/enum/1: contract \"all\", registered absent",
+    "DbLookup: /required/0: contract absent, registered \"entityType\"",
+    "DbStatus: /properties/entityIds/maxItems: contract 100, registered absent",
     "TaskOutput: /properties/timeout/maximum: contract 600000, registered absent",
     "TaskOutput: /properties/timeout/minimum: contract 0, registered absent",
+    "Skill: /additionalProperties: contract false, registered absent",
 ];
-
-/// Contract tools `Registry::with_builtin` does not register, so this guard cannot compare them.
-/// Named, not filtered: the list is the size of the blind spot, and a new entry is a decision.
-const EXPECTED_SKIPS: &[&str] = &[
-    "ToolSearch",
-    "DeferredToolCall",
-    "WebFetch",
-    "WebSearch",
-    "CronCreate",
-    "CronList",
-    "CronUpdate",
-    "CronDelete",
-    "OffPeakCreate",
-    "OffPeakList",
-    "AskUserQuestion",
-    "DbQuery",
-    "DbSchema",
-    "DbSearch",
-    "DbProfile",
-    "DbRules",
-    "DbLookup",
-    "DbRelation",
-    "DbStatus",
-    "SendMessage",
-    "RespondToCoordinator",
-    "submit_result",
-    "escalate",
-    "ReadSessionContext",
-    "ReplyToChannel",
-    "Agent",
-    "Task",
-    "Skill",
-    "CreateWorkflow",
-    "AmendWorkflow",
-    "SaveWorkflow",
-    "EvalWorkflowSnippet",
-    "ListWorkflowRuns",
-    "GetWorkflowRun",
-    "ResumeWorkflowRun",
-    "ResolveWorkflowQuestion",
-    "FillWorkflowHole",
-    "ListSavedWorkflows",
-    "ListModels",
-];
-
-/// Contract tools this crate registers only under a cargo feature, so the skip set depends on how
-/// the crate was built. `js` is the Code-Act REPL, registered only with the embedded QuickJS runtime
-/// (lib.rs:652-653), so a build without that feature legitimately does not register it. The gate is
-/// the same cfg as the registration, not a comment and not an exemption list: a guard that only
-/// holds when someone remembers to pass a flag is skipped on the run that matters. Both branches are
-/// real lists - a new feature-gated tool adds its name here under the same cfg, and a new ordinary
-/// tool adds its name to EXPECTED_SKIPS, so adding a tool touches the set it belongs to.
-#[cfg(feature = "quickjs")]
-const FEATURE_GATED_SKIPS: &[&str] = &[];
-#[cfg(not(feature = "quickjs"))]
-const FEATURE_GATED_SKIPS: &[&str] = &["js"];
 
 mod tests {
     /// The contract file and the registered schema are two descriptions of one tool, and nothing
     /// compared them until ExitPlanMode was found with `additionalProperties: {}` in the file and
     /// nothing at all in the registered schema. This compares every tool this crate registers
     /// against its contract entry, and names the tool and the differing path.
+    /// True when some `Tool` impl in this crate returns `name` from `name()`: the impls write the
+    /// body either on the same line or on the next one, and both shapes are checked.
+    fn implemented_anywhere(name: &str) -> bool {
+        fn rs(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            let Ok(entries) = std::fs::read_dir(dir) else { return };
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    rs(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
+            }
+        }
+        let mut files = vec![];
+        rs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        let needle = format!("\"{name}\"");
+        files.iter().any(|f| {
+            let Ok(text) = std::fs::read_to_string(f) else { return false };
+            let lines: Vec<&str> = text.lines().collect();
+            lines.iter().enumerate().any(|(i, line)| {
+                line.contains("fn name(&self) -> &str")
+                    && lines[i..lines.len().min(i + 4)].iter().any(|l| l.contains(&needle))
+            })
+        })
+    }
+
     #[test]
     fn every_registered_tool_matches_its_contract_schema() {
         use std::collections::BTreeMap;
@@ -452,7 +432,11 @@ mod tests {
                 }
             }
         }
-        let r = crate::Registry::with_builtin();
+        // The registry the hosts build, not the bare one: `with_builtin` registers 13 of the 52
+        // contract tools, and the other 39 are implemented but need a port. The testkit supplies one
+        // refusing double per port, so this compares the tools the tree actually implements instead
+        // of the handful a bare registry happens to reach.
+        let r = reev_agent_tools_testkit::registry();
         let mut drift: Vec<String> = vec![];
         let mut skipped: Vec<String> = vec![];
         let mut compared = 0usize;
@@ -487,20 +471,27 @@ mod tests {
         // and that is not fixed yet. Fixing one deletes its line; a new one fails the test. The list
         // is the work, and it is here rather than in a comment so it cannot go stale.
         assert_eq!(drift, KNOWN_DRIFT.to_vec(), "the registered schema and the contract entry disagree");
-        // Skips are named, never filtered silently: a contract tool this registry does not register
-        // is a tool this guard cannot check, and the list is the size of that blind spot.
-        // The skip set is the declared one plus whatever this feature set does not build. Both
-        // halves are asserted: a name that stops being registered fails here, and so does a
-        // feature-gated name appearing in a build that should register it.
-        let mut expected: Vec<&str> = EXPECTED_SKIPS.to_vec();
-        expected.extend_from_slice(FEATURE_GATED_SKIPS);
-        // Compared as sets: the two lists are written in different orders, and the order a name
-        // happens to sit in is not what this guards.
+        // Three categories, each checked rather than declared:
+        //   reachable       - served by the testkit registry; that is what `compared` counts.
+        //   feature-gated   - registered only under a cargo feature (`js`), gated on the same cfg as
+        //                     the registration, so both branches are real lists.
+        //   not implemented - no `Tool` impl in this crate returns the name; asserted below, so an
+        //                     entry cannot become a place to park a name.
+        let mut expected: Vec<&str> = reev_agent_tools_testkit::NOT_IMPLEMENTED.iter().map(|(n, _)| *n).collect();
+        expected.extend_from_slice(reev_agent_tools_testkit::FEATURE_GATED);
         expected.sort_unstable();
         let mut skipped = skipped;
         skipped.sort_unstable();
-        assert_eq!(skipped, expected, "the set of contract tools this crate does not register changed (feature-gated skips included: {FEATURE_GATED_SKIPS:?})");
-        assert!(compared + skipped.len() == all().len(), "every contract tool is either compared or named as a skip");
+        assert_eq!(skipped, expected, "the set of contract tools this registry does not reach changed");
+        for (name, why) in reev_agent_tools_testkit::NOT_IMPLEMENTED {
+            assert!(
+                !implemented_anywhere(name),
+                "{name} is listed as not implemented ({why}) but this crate now has a Tool impl that \
+                 returns it - remove it from NOT_IMPLEMENTED"
+            );
+        }
+        assert!(compared >= 49, "the comparison reached only {compared} contract tools; the testkit reaches every implemented one");
+        assert!(compared + skipped.len() == all().len(), "every contract tool is either compared or named as out of reach");
     }
 
 

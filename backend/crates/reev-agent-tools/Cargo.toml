@@ -35,7 +35,7 @@ session-search = ["dep:rusqlite"]
 # Stock FileHistoryPort over reev-snapshots (rewind).
 snapshots = ["dep:reev-snapshots"]
 # js tool (jsrepl/session.rs); off until the quickjs runtime ships on Android
-quickjs = ["dep:rquickjs"]
+quickjs = ["dep:rquickjs", "reev-agent-tools-testkit/quickjs"]
 # Run host adapter (WorkflowRunSubmitPort over reev_workflow::host); needs QuickJS in reev-workflow
 run-host = ["reev-workflow/quickjs"]
 # ToolRuntime::output_media (engine merged-75 core); on by default now that core has it
@@ -44,6 +44,7 @@ default = ["session-hooks", "session-search", "output-media-hooks"]
 
 [dev-dependencies]
 tempfile = "3"
+reev-agent-tools-testkit = { path = "../reev-agent-tools-testkit" }
 
 [lints]
 workspace = true

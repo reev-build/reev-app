@@ -1,0 +1,16 @@
+[package]
+name = "reev-agent-tools-testkit"
+version.workspace = true
+edition.workspace = true
+description = "Test-only registry with every contract tool this tree implements, wired to refusing ports. Dev-dependency of reev-agent-tools; never linked into a shipped build."
+
+[features]
+# Mirrors the crate it stands in for: `js` is registered only with the embedded QuickJS runtime.
+quickjs = ["reev-agent-tools/quickjs"]
+
+[dependencies]
+reev-agent-tools = { path = "../reev-agent-tools" }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[lints]
+workspace = true

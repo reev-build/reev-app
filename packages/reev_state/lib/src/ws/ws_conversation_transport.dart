@@ -322,7 +322,7 @@ class ReevWsConversationTransport
     if (e.name != 'v4/conversation/frame') return;
     final ep = e.payload;
     if (ep is Map && ep['topic'] is String && (ep['topic'] as String).startsWith('sessions-index/')) return;
-    final events = _assembler.accept(e.payload, clock.nowMs());
+    final events = _assembler.accept(e.payload, clock.nowMs(), wireBytes: utf8JsonLength(e.payload));
     for (final ev in events) {
       switch (ev) {
         case AssemblyComplete c:

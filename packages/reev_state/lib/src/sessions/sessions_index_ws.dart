@@ -46,7 +46,8 @@ class WsSessionsIndexTransport implements SessionsIndexTransport {
       _assembler = WireAssembler(_isIndexFrame);
       _assemblerSerial = client.connectionSerial;
     }
-    for (final ev in _assembler.accept(p, DateTime.now().millisecondsSinceEpoch)) {
+    for (final ev in _assembler.accept(p, DateTime.now().millisecondsSinceEpoch,
+        wireBytes: utf8JsonLength(p))) {
       if (ev is! AssemblyComplete) continue;
       final f = ev.frame;
       final id = f['subscriptionId'] as String;

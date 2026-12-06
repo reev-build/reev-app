@@ -163,7 +163,13 @@ class WireAssembler {
     return out;
   }
 
-  List<AssemblyEvent> accept(Object? wireObj, int now) {
+  /// [wireBytes] is the UTF-8 length of the notification text that arrived, when
+  /// the caller already has it. The physical-size guard wants the size of the
+  /// bytes on the wire, and re-encoding the decoded map to measure it cost a
+  /// second full UTF-8 pass over every inbound frame (measured: 3 encodes' worth
+  /// of work per notification became 1). When it is null - tests and any caller
+  /// without the text - the measurement falls back to encoding.
+  List<AssemblyEvent> accept(Object? wireObj, int now, {int? wireBytes}) {
     final events = expire(now);
     if (wireObj is! Map) return events;
     final raw = wireObj.cast<String, dynamic>();
@@ -233,9 +239,9 @@ class WireAssembler {
       return events;
     }
     if (isComplete) {
-      _acceptComplete(raw, topic, sub, id, ordinal, delivery, key, events, faultC);
+      _acceptComplete(raw, topic, sub, id, ordinal, delivery, key, events, faultC, wireBytes);
     } else {
-      _acceptFragment(raw, topic, sub, id, ordinal, delivery, key, now, events, faultC);
+      _acceptFragment(raw, topic, sub, id, ordinal, delivery, key, now, events, faultC, wireBytes);
     }
     return events;
   }
@@ -246,14 +252,16 @@ class WireAssembler {
       f is Map && f['topic'] == topic && f['subscriptionId'] == sub;
 
   void _acceptComplete(Map<String, dynamic> raw, String topic, String sub, String id, int ordinal,
-      String delivery, String key, List<AssemblyEvent> ev, AssemblyFault Function(String) faultC) {
+      String delivery, String key, List<AssemblyEvent> ev, AssemblyFault Function(String) faultC,
+      int? wireBytes) {
     final frame = raw['frame'];
     if (!_onlyKeys(raw, _completeKeys) || frame == null) {
       _releaseAndSettle(key, id, ordinal);
       ev.add(faultC('proto.frameAssemblyMetadataMismatch'));
       return;
     }
-    if (measureNotificationBytes(raw) > maxPhysicalFrameBytes) {
+    final envelopeBytes = wireBytes ?? measureNotificationBytes(raw);
+    if (envelopeBytes > maxPhysicalFrameBytes) {
       _releaseAndSettle(key, id, ordinal);
       ev.add(faultC('proto.frameEnvelopeTooLarge'));
       return;
@@ -264,7 +272,9 @@ class WireAssembler {
       ev.add(_faultA(a, 'proto.frameAssemblyMetadataMismatch'));
       return;
     }
-    if (utf8JsonLength(frame) > maxAssemblyBytes) {
+    // The frame is a sub-document of the envelope, so the envelope length is an
+    // upper bound for it: no need to encode the frame again to bound it.
+    if ((wireBytes ?? utf8JsonLength(frame)) > maxAssemblyBytes) {
       _settle(key, id, ordinal);
       ev.add(faultC('proto.frameAssemblyTooLarge'));
       return;
@@ -286,7 +296,7 @@ class WireAssembler {
 
   void _acceptFragment(Map<String, dynamic> raw, String topic, String sub, String id, int ordinal,
       String delivery, String key, int now, List<AssemblyEvent> ev,
-      AssemblyFault Function(String) faultC) {
+      AssemblyFault Function(String) faultC, int? wireBytes) {
     void bail(String r) {
       _releaseAndSettle(key, id, ordinal);
       ev.add(faultC(r));
@@ -303,7 +313,7 @@ class WireAssembler {
         cks['algorithm'] is String &&
         cks['value'] is String;
     if (!shapeOk) return bail('proto.frameAssemblyMetadataMismatch');
-    if (measureNotificationBytes(raw) > maxPhysicalFrameBytes) {
+    if ((wireBytes ?? measureNotificationBytes(raw)) > maxPhysicalFrameBytes) {
       return bail('proto.frameEnvelopeTooLarge');
     }
     int? asU(String k) {

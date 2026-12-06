@@ -105,7 +105,11 @@ fn component_groups_carry_names_and_descriptions_and_absent_kinds_are_absent() {
     assert_eq!(skill["items"][0]["name"], "a");
     assert_eq!(skill["items"][0]["description"], "does a thing");
     assert_eq!(kind("agent").unwrap()["items"][0]["description"], "reviews a diff");
-    assert_eq!(kind("command").unwrap()["items"][0]["name"], "deploy");
+    // The card carries the name dispatch accepts, which is the parser's own form: parse_command_file
+    // stores format!("/{stem}") (commands.rs:88-96), and component_groups copies that through
+    // (bundles.rs:118-134). "deploy" was the output of the second enumeration this row removed -
+    // a bare read_dir + file_stem that bypassed the parser - so the expectation recorded the defect.
+    assert_eq!(kind("command").unwrap()["items"][0]["name"], "/deploy");
     assert_eq!(kind("command").unwrap()["items"][0]["description"], "ships it");
     // Nothing ships hooks or MCP servers here: absent, not an empty group.
     assert!(kind("hook").is_none() && kind("mcp").is_none(), "absent kinds must be absent: {groups:?}");

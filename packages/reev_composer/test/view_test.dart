@@ -82,7 +82,7 @@ class H {
   int menuOpened = 0;
 
   Future<void> mount(WidgetTester tester,
-      {bool dark = true, TextDirection dir = TextDirection.ltr, double scale = 1, double width = 390, double height = 700, bool usage = false, List<LocalizationsDelegate<dynamic>>? delegates}) async {
+      {bool dark = true, TextDirection dir = TextDirection.ltr, double scale = 1, double width = 390, double height = 700, bool usage = false, List<LocalizationsDelegate<dynamic>>? delegates, Locale? locale, ComposerLabels? labelsOverride}) async {
     tester.view.physicalSize = Size(width * 2, height * 2);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
@@ -92,6 +92,8 @@ class H {
       child: MaterialApp(
         theme: dark ? ReevTheme.zaiDark() : ReevTheme.zaiLight(),
         debugShowCheckedModeBanner: false,
+        locale: locale,
+        supportedLocales: ReevL10n.supportedLocales,
         localizationsDelegates: delegates,
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale), disableAnimations: true),
@@ -104,7 +106,7 @@ class H {
               padding: const EdgeInsets.all(12),
               child: ReevComposerView(
                 composerKey: key,
-                labels: labels(dir == TextDirection.rtl),
+                labels: labelsOverride ?? labels(dir == TextDirection.rtl),
                 onManageModels: onManageModels,
                 onModelMenuOpened: () => menuOpened++,
               ),
@@ -707,6 +709,33 @@ void main() {
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/composer_menu_$dn.png'));
     });
   }
+
+  // The rtl master above is a direction master: English strings mirrored. Its
+  // Arabic hint is typed into the harness's own label table, and "High" stays
+  // English because no ReevL10n delegate is installed, so
+  // thoughtLevelWord(null, ...) returns the raw value. This is the Arabic
+  // master as new coverage: the real delegates, the real locale, and the same
+  // catalog-derived labels the app passes (home_screen composerLabels).
+  testWidgets('golden model menu ar, catalog strings', (tester) async {
+    final ar = await ReevL10n.delegate.load(const Locale('ar'));
+    final h = H();
+    await h.mount(tester,
+        dir: TextDirection.rtl,
+        locale: const Locale('ar'),
+        delegates: const [
+          ...ReevL10n.localizationsDelegates,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        labelsOverride: composerLabelsFrom(ar));
+    await tester.tap(find.text('GLM-4.6'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Z.ai'), findsOneWidget);
+    // The word the rtl master shows in English must not survive the catalog.
+    expect(find.text('High'), findsNothing);
+    await expectLater(find.byType(MaterialApp),
+        matchesGoldenFile('goldens/composer_menu_ar.png'));
+  });
 
   for (final dark in [true, false]) {
     for (final (dn, dir) in [('ltr', TextDirection.ltr), ('rtl', TextDirection.rtl)]) {

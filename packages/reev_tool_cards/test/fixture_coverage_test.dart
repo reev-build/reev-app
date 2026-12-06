@@ -5,7 +5,7 @@
 // green. The fixture list is the package's rendering evidence, so a family
 // with no fixture has none.
 //
-// Eighteen of the thirty-five families have no fixture today. That list is
+// Fourteen of the thirty-five families have no fixture today. That list is
 // a starting debt, not a permission: it only shrinks. Adding a family, or
 // adding a fixture, has to move it, and the second test fails if a listed
 // family becomes covered without the entry being deleted.
@@ -28,11 +28,7 @@ const _knownUncovered = <ToolFamily>{
   ToolFamily.escalate,
   ToolFamily.ask,
   ToolFamily.workflowRuns,
-  ToolFamily.codeSearch,
-  ToolFamily.sessionSearch,
-  ToolFamily.harness,
   ToolFamily.providers,
-  ToolFamily.db,
   ToolFamily.goal,
   ToolFamily.memoryWrite,
 };

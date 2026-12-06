@@ -14,3 +14,7 @@ source is a row someone invented.
 | doctor | `reev-agent-tools/src/doctor.rs:198` (a text report) |
 | skill | `reev-agent-tools/src/skill_tool.rs:83` (skill body as text; meta carries name, content, baseDirectory, truncated) |
 | message | `reev-agent-tools/src/messaging.rs:83` (formatted send confirmation as text; meta carries the envelope) |
+| session_search | `reev-agent-tools/src/session_search.rs:216-225` (one line per hit: session, title, #message, role, snippet; "No matches found" when empty) |
+| code_search | `reev-agent-tools/src/semantic.rs:978-996` (header line, then per-file blocks of numbered lines) |
+| harness | `reev-agent-tools/src/admin.rs:150-152` ManageHarness get (pretty JSON of rules.ask, rules.deny and tools[]) |
+| db | `reev-agent-tools/src/db_tools.rs:31-39` render_query (pretty JSON of columns, rows, rowCount, elapsedMs; a TRUNCATED header when truncated) |

@@ -282,5 +282,51 @@
     "output": {
       "text": "Sent to agent_abc: assign task 1"
     }
+  },
+  "session_search": {
+    "toolCallId": "t_ssearch",
+    "toolName": "SessionSearch",
+    "status": "success",
+    "input": {
+      "query": "null pointer",
+      "role": "user"
+    },
+    "output": {
+      "text": "s1 \"Fix login\" #4 user: the login page crashes with a null pointer\ns1 \"Fix login\" #9 user: null pointer again after the patch\n"
+    }
+  },
+  "code_search": {
+    "toolCallId": "t_csearch",
+    "toolName": "CodeSearch",
+    "status": "success",
+    "input": {
+      "query": "where is the user login handled",
+      "mode": "semantic"
+    },
+    "output": {
+      "text": "CodeSearch \"where is the user login handled\" (semantic): 2 result(s) from 1 files / 12 chunks\n\n   src/auth/login.rs:41-58\n    41: fn verify_token(token: &str) -> bool {\n    58:     token == expected\n"
+    }
+  },
+  "harness": {
+    "toolCallId": "t_harness",
+    "toolName": "ManageHarness",
+    "status": "success",
+    "input": {
+      "action": "get"
+    },
+    "output": {
+      "text": "{\n  \"rules\": {\n    \"ask\": [\n      \"Bash(rm -rf:*)\"\n    ],\n    \"deny\": [\n      \"WebFetch(*.internal)\"\n    ]\n  },\n  \"tools\": [\n    {\n      \"name\": \"deploy\",\n      \"description\": \"ship the current branch\",\n      \"command\": \"scripts/deploy.sh\",\n      \"inputSchema\": {\n        \"type\": \"object\",\n        \"properties\": {}\n      },\n      \"timeoutMs\": 120000\n    }\n  ]\n}"
+    }
+  },
+  "db": {
+    "toolCallId": "t_db",
+    "toolName": "DbQuery",
+    "status": "success",
+    "input": {
+      "sql": "SELECT id, email FROM users LIMIT 2"
+    },
+    "output": {
+      "text": "{\n  \"columns\": [\n    \"id\",\n    \"email\"\n  ],\n  \"rows\": [\n    [\n      1,\n      \"a@example.com\"\n    ],\n    [\n      2,\n      \"b@example.com\"\n    ]\n  ],\n  \"rowCount\": 2,\n  \"elapsedMs\": 3\n}"
+    }
   }
 }

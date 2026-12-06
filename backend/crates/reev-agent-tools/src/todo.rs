@@ -130,7 +130,7 @@ impl Tool for ExitPlanMode {
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{
             "plan":{"type":"string","minLength":1,"maxLength":20000,"description":"The implementation plan to present to the user for approval."},
-            "allowedPrompts":{"type":"array","items":{"type":"object","properties":{"tool":{"type":"string","enum":["Bash"]},"prompt":{"type":"string"}},"required":["tool","prompt"]}}
+            "allowedPrompts":{"type":"array","items":{"type":"object","properties":{"tool":{"type":"string","enum":["Bash"]},"prompt":{"type":"string"}},"required":["tool","prompt"],"additionalProperties":false}}
         },"required":["plan"],"additionalProperties":false})
     }
     fn kind(&self) -> ToolKind {
@@ -233,5 +233,15 @@ mod tests {
             serde_json::json!(["content", "status", "priority"]),
             "{s}"
         );
+    }
+
+    /// The contract entry closes each allowedPrompts item and the registered schema did not - the
+    /// drift recorded as a KNOWN_DRIFT line. The plan mode's prompt list is a permission surface, so
+    /// an unknown key inside an item is exactly what must not slip through.
+    #[test]
+    fn exit_plan_mode_prompt_items_are_closed() {
+        let s = ExitPlanMode.input_schema();
+        assert_eq!(s["properties"]["allowedPrompts"]["items"]["additionalProperties"], serde_json::json!(false), "{s}");
+        assert_eq!(s["properties"]["allowedPrompts"]["items"]["required"], serde_json::json!(["tool", "prompt"]), "{s}");
     }
 }

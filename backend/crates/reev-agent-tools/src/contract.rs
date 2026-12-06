@@ -361,7 +361,6 @@ fn validate_into(schema: &Value, value: &Value, path: &str, out: &mut Vec<Violat
 /// Disagreements between the contract file and the registered schema, found by this guard on its
 /// first run and not yet fixed. Each line names the tool and the path; fixing one deletes its line.
 const KNOWN_DRIFT: &[&str] = &[
-    "ExitPlanMode: /properties/allowedPrompts/items/additionalProperties: contract false, registered absent",
     "DbQuery: /additionalProperties: contract false, registered absent",
     "DbQuery: /properties/includeDeparted/type: contract \"boolean\", registered absent",
     "DbSchema: /additionalProperties: contract false, registered absent",

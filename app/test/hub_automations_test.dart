@@ -123,4 +123,82 @@ void main() {
     expect(((calls['host/scheduler/save']!['automation'] as Map)['schedule']
         as Map)['cron'], '0 18 15 * *');
   });
+
+  // A one-shot is a shape the picker cannot express. It must survive a save
+  // untouched, and only picking a frequency may turn it into a cron.
+  test('a one-shot keeps its runAt through a save', () async {
+    final calls = <String, Map<String, dynamic>>{};
+    Future<Object?> rpc(String m, Map<String, dynamic> p) async {
+      calls[m] = p;
+      return switch (m) {
+        'host/scheduler/list' => {
+            'automations': [
+              {
+                'id': 'o1',
+                'name': 'One-off',
+                'prompt': 'p',
+                'workspace': '/w',
+                'schedule': {'runAt': 1765000000000},
+                'budget': {'maxUsd': 1},
+              },
+            ],
+          },
+        _ => {},
+      };
+    }
+
+    final s = HubAutomationsSource(() => rpc, () => '/ws', nowMs: () => 42);
+    final a = (await s.load()).automations.single;
+    expect(a.schedule.frequency, isNull);
+    await s.save(a);
+    expect((calls['host/scheduler/save']!['automation'] as Map)['schedule'],
+        {'runAt': 1765000000000});
+    // picking a frequency is the deliberate conversion
+    await s.save(Automation(
+        id: a.id,
+        name: a.name,
+        prompt: a.prompt,
+        schedule: const AutomationSchedule(ScheduleFrequency.daily, hour: 9)));
+    expect(
+        ((calls['host/scheduler/save']!['automation'] as Map)['schedule']
+            as Map)['cron'],
+        '0 9 * * *');
+  });
+
+  // The mechanism must not be keyed to runAt: an interval and a shape from a
+  // future version go back byte for byte too.
+  test('every unsupported shape is kept, not just the one-shot', () async {
+    for (final shape in <Map<String, dynamic>>[
+      {'intervalMin': 30},
+      {'everyNthMoon': 2},
+    ]) {
+      final calls = <String, Map<String, dynamic>>{};
+      Future<Object?> rpc(String m, Map<String, dynamic> p) async {
+        calls[m] = p;
+        return switch (m) {
+          'host/scheduler/list' => {
+              'automations': [
+                {
+                  'id': 'x1',
+                  'name': 'X',
+                  'prompt': 'p',
+                  'workspace': '/w',
+                  'schedule': shape,
+                  'budget': {'maxUsd': 1},
+                },
+              ],
+            },
+          _ => {},
+        };
+      }
+
+      final s = HubAutomationsSource(() => rpc, () => '/ws', nowMs: () => 42);
+      final a = (await s.load()).automations.single;
+      expect(a.schedule.frequency, isNull, reason: '$shape');
+      await s.save(a);
+      expect((calls['host/scheduler/save']!['automation'] as Map)['schedule'],
+          shape,
+          reason: '$shape');
+    }
+  });
 }

@@ -18,8 +18,18 @@ class AutomationSchedule {
       {this.hour = 9,
       this.minute = 0,
       this.weekday = DateTime.monday,
-      this.cronExpr = ''});
-  final ScheduleFrequency frequency;
+      this.cronExpr = '',
+      this.other});
+
+  /// null when the stored schedule is a shape the six frequencies cannot
+  /// express: a one-shot `runAt` or an `intervalMin`. The editor then selects no
+  /// chip and the row says what the automation actually is, rather than
+  /// selecting one that lies; saving puts the stored shape back byte for byte.
+  final ScheduleFrequency? frequency;
+
+  /// The stored schedule this client could not reduce, kept so the label can
+  /// name it and a save can put it back unchanged.
+  final Map<String, dynamic>? other;
   final int hour;
   final int minute;
 
@@ -50,6 +60,7 @@ class AutomationSchedule {
         ScheduleFrequency.weekly => '$minute $hour * * ${weekday % 7}',
         ScheduleFrequency.monthly => '$minute $hour $dayOfMonth * *',
         ScheduleFrequency.custom => cronExpr,
+        null => '',
       };
 
   /// Reduce a stored 5-field expression to a frequency. Anything not one of
@@ -92,10 +103,21 @@ class AutomationSchedule {
     return custom();
   }
 
-  String label(ScreenStrings s) {
+  String label(ScreenStrings s, {DateTime? now}) {
+    final f = frequency;
+    if (f == null) {
+      final at = other?['runAt'];
+      if (at is num) {
+        final when = DateTime.fromMillisecondsSinceEpoch(at.toInt());
+        return '${s.t('once')} ${s.when(now ?? DateTime.now(), when)}';
+      }
+      final every = other?['intervalMin'];
+      if (every is num) return s.t('everyN', {'n': '${every.toInt()}'});
+      return s.t('custom');
+    }
     final hm =
         '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
-    return switch (frequency) {
+    return switch (f) {
       ScheduleFrequency.hourly => s.t('every'),
       ScheduleFrequency.daily => '${s.t('daily2')} $hm',
       ScheduleFrequency.weekdays => '${s.t('weekdays')} $hm',
@@ -1049,6 +1071,12 @@ class _AutomationEditorState extends State<AutomationEditor> {
               onTap: () => setState(() => _sched = _pick(f)),
             ),
         ]),
+        if (_sched.frequency == null) ...[
+          const SizedBox(height: ReevSpacing.s2),
+          Text(_sched.label(s),
+              key: const Key('sched-stored'),
+              style: ty.xs.copyWith(color: c.foregroundSubtle)),
+        ],
         if (_sched.frequency == ScheduleFrequency.custom) ...[
           const SizedBox(height: ReevSpacing.s2),
           TextField(
@@ -1062,7 +1090,8 @@ class _AutomationEditorState extends State<AutomationEditor> {
             onChanged: (_) =>
                 setState(() => _sched = _pick(ScheduleFrequency.custom)),
           ),
-        ] else if (_sched.frequency != ScheduleFrequency.hourly) ...[
+        ] else if (_sched.frequency != null &&
+            _sched.frequency != ScheduleFrequency.hourly) ...[
           const SizedBox(height: ReevSpacing.s2),
           ReevButton(
             key: const Key('sched-time'),

@@ -57,6 +57,7 @@ class ScreenStrings {
     // English on purpose rather than shipping an invented translation.
     'monthly': 'Monthly', 'custom': 'Custom',
     'cronExpr': 'Cron expression', 'cronInvalid': 'Use 5 fields, e.g. 0 9 * * 1-5',
+    'once': 'Once', 'everyN': 'Every {n} min',
     'paused': 'Paused', 'nextAt': 'Next: {when}', 'lastAt': 'Last: {when}', 'neverRun': 'Never ran',
     'missed': '{n} missed', 'missedHint': '{n} runs were missed while the device was off',
     'approve': 'Approve', 'deny': 'Deny', 'approvalNeeded': 'Needs approval', 'exactCommand': 'Exact command',

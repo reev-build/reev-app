@@ -145,6 +145,44 @@ void main() {
     });
   }
 
+  // A stored shape the six frequencies cannot express: nothing is selected, the
+  // row says what the automation actually is, and the only way to a cron is
+  // picking a chip on purpose.
+  testWidgets('one-shot: no chip selected, the row says once', (t) async {
+    final src = _OneShotSource();
+    await _size(t, const Size(390, 844));
+    final data = await src.load();
+    await t.pumpWidget(_shot(_app(
+        Scaffold(
+            body: AutomationEditor(
+                source: src, existing: data.automations.first)),
+        ar: false)));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('sched-stored')), findsOneWidget);
+    expect(find.byKey(const Key('sched-time')), findsNothing,
+        reason: 'no frequency, so no time control that would convert it');
+    await _golden(t, 'editor_oneshot_en', const Size(390, 844));
+    // Picking a frequency is the deliberate conversion: the stored line goes
+    // away and the time control appears, so the user can see what they did.
+    await t.ensureVisible(find.byKey(const Key('sched-monthly')));
+    await t.tap(find.byKey(const Key('sched-monthly')));
+    await t.pump();
+    expect(find.byKey(const Key('sched-stored')), findsNothing);
+    expect(find.byKey(const Key('sched-time')), findsOneWidget);
+  });
+
+  testWidgets('one-shot list row says once', (t) async {
+    final src = _OneShotSource();
+    await _size(t, const Size(390, 844));
+    await t.pumpWidget(_shot(_app(
+        AutomationsScreen(source: src, now: _now),
+        ar: false)));
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pump(const Duration(milliseconds: 600));
+    expect(find.textContaining('Once '), findsOneWidget);
+    await _golden(t, 'automations_oneshot_en', const Size(390, 844));
+  });
+
   // ---- behaviour ----
   testWidgets(
       'rewind sheet: 4 tiles at least 44 high, conflict gates confirm, apply sends choice',
@@ -338,4 +376,37 @@ void main() {
     }
     h.dispose();
   });
+}
+
+/// One automation in a shape the picker cannot express: a one-shot `runAt`.
+class _OneShotSource implements AutomationsSource {
+  static final _at = DateTime(2026, 12, 7, 9);
+  final log = <String>[];
+  @override
+  Future<AutomationsData> load() async => AutomationsData(
+        automations: [
+          Automation(
+              id: 'os1',
+              name: 'One-off deploy',
+              prompt: 'Deploy the release branch.',
+              schedule: AutomationSchedule(null,
+                  other: {'runAt': _at.millisecondsSinceEpoch}),
+              nextRunAt: _at),
+        ],
+      );
+  @override
+  Future<void> save(Automation a) async => log.add('save:${a.id}');
+  @override
+  Future<void> setEnabled(String id, bool enabled) async {}
+  @override
+  Future<void> markRead(String inboxId) async {}
+  @override
+  Future<void> delete(String id) async {}
+  @override
+  Future<AutomationSettings> loadSettings() async =>
+      const AutomationSettings();
+  @override
+  Future<void> saveSettings(AutomationSettings settings) async {}
+  @override
+  Future<void> decide(String inboxId, {required bool approve}) async {}
 }

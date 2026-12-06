@@ -214,6 +214,18 @@ class HubAutomationsSource implements AutomationsSource {
     if (cron is String && cron.trim().isNotEmpty) {
       return AutomationSchedule.fromCron(cron);
     }
+    // Shapes the six frequencies cannot express keep their own words. A
+    // one-shot and a raw interval are shown as what they are and saved back
+    // unchanged; showing them as Daily is how a one-shot becomes a daily cron
+    // the first time someone edits its time.
+    final at = sch?['runAt'];
+    if (at is num) {
+      return AutomationSchedule(null, other: {'runAt': at.toInt()});
+    }
+    final every = sch?['intervalMin'];
+    if (every is num) {
+      return AutomationSchedule(null, other: {'intervalMin': every.toInt()});
+    }
     final rule = sch?['rule'];
     if (rule is Map) {
       final h = (rule['hour'] as num?)?.toInt() ?? 0;
@@ -236,7 +248,11 @@ class HubAutomationsSource implements AutomationsSource {
               hour: h, minute: m, weekday: w == 0 ? DateTime.sunday : w);
       }
     }
-    return const AutomationSchedule(ScheduleFrequency.daily);
+    // No schedule object at all is not a shape the picker cannot express, it is
+    // a record with nothing to show: the old default stays, and `_rawSchedule`
+    // having no entry for it can never collide with the keep-raw path below.
+    if (sch == null) return const AutomationSchedule(ScheduleFrequency.daily);
+    return AutomationSchedule(null, other: Map<String, dynamic>.from(sch));
   }
 
   /// One shape on the way out: the cron expression the store keeps, whatever
@@ -343,7 +359,15 @@ class HubAutomationsSource implements AutomationsSource {
   @override
   Future<void> save(Automation a) async {
     final raw = _rawSchedule[a.id];
-    final keepRaw = raw != null && _same(scheduleFrom(raw), a.schedule);
+    // A schedule the picker cannot express is never reduced: it goes back as it
+    // came, so a one-shot cannot become a daily by accident. Only picking a
+    // frequency replaces it, and that is a deliberate act.
+    final unsupported = a.schedule.frequency == null;
+    if (unsupported && raw == null) {
+      throw StateError('stored schedule unavailable; refusing to rewrite it');
+    }
+    final keepRaw =
+        raw != null && (unsupported || _same(scheduleFrom(raw), a.schedule));
     final ws = _rawWorkspace[a.id]?.isNotEmpty == true
         ? _rawWorkspace[a.id]
         : _workspace();

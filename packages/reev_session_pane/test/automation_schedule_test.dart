@@ -90,4 +90,23 @@ void main() {
       expect(back.cron, s.cron, reason: '${f.name} -> ${s.cron}');
     }
   });
+
+  test('a shape the picker cannot express selects nothing and names itself', () {
+    final once = AutomationSchedule(null,
+        other: {'runAt': DateTime(2026, 12, 7, 9).millisecondsSinceEpoch});
+    expect(once.frequency, isNull);
+    expect(once.cron, '', reason: 'nothing to send: the stored shape is kept');
+    expect(once.label(en, now: DateTime(2026, 12, 6, 10)), startsWith('Once '));
+    expect(AutomationSchedule(null, other: {'intervalMin': 30}).label(en),
+        'Every 30 min');
+  });
+
+  // The branch a future schedule kind lands in: a stored shape this client has
+  // never heard of must render as Custom rather than be guessed at.
+  test('an unrecognised stored shape renders as custom, not as a guess', () {
+    final s = AutomationSchedule(null, other: {'everyNthMoon': 2});
+    expect(s.frequency, isNull);
+    expect(s.cron, '');
+    expect(s.label(en), 'Custom');
+  });
 }

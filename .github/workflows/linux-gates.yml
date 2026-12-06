@@ -62,6 +62,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with: { channel: stable, flutter-version: "3.50.2", cache: true }
+      - name: record the renderer
+        # A golden records the engine that rendered it, not the version string.
+        # Two 3.50.2s with different engine content hashes disagree on pixels and
+        # agree on the number, which is the worst way to be wrong about a master.
+        # This line is what turns "which engine was it cut on" into a log read.
+        run: flutter --version --machine
       - name: pub get
         run: |
           set -e
@@ -362,6 +368,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with: { channel: stable, flutter-version: "3.50.2", cache: true }
+      - name: record the renderer
+        # A golden records the engine that rendered it, not the version string.
+        # Two 3.50.2s with different engine content hashes disagree on pixels and
+        # agree on the number, which is the worst way to be wrong about a master.
+        # This line is what turns "which engine was it cut on" into a log read.
+        run: flutter --version --machine
       - name: pub get
         run: |
           set -e
@@ -1256,6 +1268,12 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: subosito/flutter-action@v2
         with: { channel: stable, flutter-version: "3.50.2", cache: true }
+      - name: record the renderer
+        # A golden records the engine that rendered it, not the version string.
+        # Two 3.50.2s with different engine content hashes disagree on pixels and
+        # agree on the number, which is the worst way to be wrong about a master.
+        # This line is what turns "which engine was it cut on" into a log read.
+        run: flutter --version --machine
       - uses: gradle/actions/setup-gradle@v4
         with: { cache-read-only: false }
       - name: Flutter deps
@@ -1333,6 +1351,12 @@ jobs:
         run: cargo ndk -t x86_64 -o ../jniLibs build --release -p reev-android --no-default-features
       - uses: subosito/flutter-action@v2
         with: { channel: stable, flutter-version: "3.50.2", cache: true }
+      - name: record the renderer
+        # A golden records the engine that rendered it, not the version string.
+        # Two 3.50.2s with different engine content hashes disagree on pixels and
+        # agree on the number, which is the worst way to be wrong about a master.
+        # This line is what turns "which engine was it cut on" into a log read.
+        run: flutter --version --machine
       - uses: gradle/actions/setup-gradle@v4
         with: { cache-read-only: false }
       - name: jniLibs into the app

@@ -379,6 +379,11 @@ class ReevSidebarProjectHeader extends StatelessWidget {
                                 constraints: BoxConstraints(maxWidth: tagCap),
                                 child: Text(
                                   hostTag!,
+                                  // The tag keeps the direction of its own
+                                  // words, so a Latin host name ellipsizes at
+                                  // its end ("work-m...") inside an RTL header
+                                  // instead of at its start ("...work-m").
+                                  textDirection: firstStrongDirection(hostTag!),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: t.xs.copyWith(

@@ -4,26 +4,102 @@ import 'package:reev_design/reev_design.dart';
 import 'screen_scaffold.dart';
 import 'screen_strings.dart';
 
-enum ScheduleKind { hourly, daily, weekdays, weekly }
+/// The six frequencies the reference offers, in its order
+/// (settings/AutomationEditView.tsx:166).
+enum ScheduleFrequency { hourly, daily, weekdays, weekly, monthly, custom }
 
+/// A schedule is a frequency plus the 5-field cron expression the host
+/// scheduler stores (`scheduler::normalize` keeps `{"cron", "tzOffsetMin"}`).
+/// The four simple frequencies build their expression from hour/minute/weekday.
+/// Monthly and custom carry one verbatim, because that is the only way a
+/// monthly or an arbitrary schedule can reach the host at all.
 class AutomationSchedule {
-  const AutomationSchedule(this.kind,
-      {this.hour = 9, this.minute = 0, this.weekday = DateTime.monday});
-  final ScheduleKind kind;
+  const AutomationSchedule(this.frequency,
+      {this.hour = 9,
+      this.minute = 0,
+      this.weekday = DateTime.monday,
+      this.cronExpr = ''});
+  final ScheduleFrequency frequency;
   final int hour;
   final int minute;
 
   /// DateTime.monday..sunday, used by weekly.
   final int weekday;
 
+  /// The expression kept verbatim: always set for [ScheduleFrequency.custom],
+  /// and for a stored expression this client could not reduce to one of the
+  /// other five, so a schedule the host accepts is never silently rewritten.
+  final String cronExpr;
+
+  /// Day of month a monthly schedule fires on, taken from [cronExpr] so that
+  /// changing the time keeps the day a stored automation was saved with.
+  int get dayOfMonth {
+    final f = cronExpr.trim().split(RegExp(r'\s+'));
+    if (f.length != 5) return 1;
+    return int.tryParse(f[2]) ?? 1;
+  }
+
+  /// The expression sent to the host. Custom carries its text verbatim;
+  /// monthly is rebuilt from hour/minute plus the day of month it was stored
+  /// with, so editing the time cannot silently move a monthly automation to a
+  /// different day.
+  String get cron => switch (frequency) {
+        ScheduleFrequency.hourly => '$minute * * * *',
+        ScheduleFrequency.daily => '$minute $hour * * *',
+        ScheduleFrequency.weekdays => '$minute $hour * * 1-5',
+        ScheduleFrequency.weekly => '$minute $hour * * ${weekday % 7}',
+        ScheduleFrequency.monthly => '$minute $hour $dayOfMonth * *',
+        ScheduleFrequency.custom => cronExpr,
+      };
+
+  /// Reduce a stored 5-field expression to a frequency. Anything not one of
+  /// the five simple shapes - several weekdays, a step, a month, a malformed
+  /// string - stays [ScheduleFrequency.custom] with the text kept, so a bad
+  /// expression degrades to something the user can see and edit rather than
+  /// throwing.
+  static AutomationSchedule fromCron(String expr) {
+    final text = expr.trim();
+    AutomationSchedule custom() =>
+        AutomationSchedule(ScheduleFrequency.custom, cronExpr: text);
+    final f = text.split(RegExp(r'\s+'));
+    if (f.length != 5) return custom();
+    final minute = int.tryParse(f[0]);
+    final hour = int.tryParse(f[1]);
+    final dom = f[2];
+    final dow = f[4];
+    if (f[3] != '*') return custom();
+    if (f[1] == '*' && minute != null) {
+      return AutomationSchedule(ScheduleFrequency.hourly, minute: minute);
+    }
+    if (minute == null || hour == null) return custom();
+    if (dom == '*' && dow == '*') {
+      return AutomationSchedule(ScheduleFrequency.daily,
+          hour: hour, minute: minute);
+    }
+    if (dom == '*' && dow == '1-5') {
+      return AutomationSchedule(ScheduleFrequency.weekdays,
+          hour: hour, minute: minute);
+    }
+    if (dom == '*' && dow.length == 1 && int.tryParse(dow) != null) {
+      final d = int.parse(dow);
+      return AutomationSchedule(ScheduleFrequency.weekly,
+          hour: hour, minute: minute, weekday: d == 0 ? 7 : d);
+    }
+    if (dow == '*' && int.tryParse(dom) != null) {
+      return AutomationSchedule(ScheduleFrequency.monthly,
+          hour: hour, minute: minute, cronExpr: text);
+    }
+    return custom();
+  }
+
   String label(ScreenStrings s) {
     final hm =
         '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
-    return switch (kind) {
-      ScheduleKind.hourly => s.t('every'),
-      ScheduleKind.daily => '${s.t('daily2')} $hm',
-      ScheduleKind.weekdays => '${s.t('weekdays')} $hm',
-      ScheduleKind.weekly => '${s.t(const [
+    return switch (frequency) {
+      ScheduleFrequency.hourly => s.t('every'),
+      ScheduleFrequency.daily => '${s.t('daily2')} $hm',
+      ScheduleFrequency.weekdays => '${s.t('weekdays')} $hm',
+      ScheduleFrequency.weekly => '${s.t(const [
           'mon',
           'tue',
           'wed',
@@ -32,6 +108,10 @@ class AutomationSchedule {
           'sat',
           'sun'
         ][weekday - 1])} $hm',
+      ScheduleFrequency.monthly => dayOfMonth == 1
+          ? '${s.t('monthly')} $hm'
+          : '${s.t('monthly')} $dayOfMonth $hm',
+      ScheduleFrequency.custom => '${s.t('custom')} $cron',
     };
   }
 }
@@ -224,13 +304,13 @@ class MockAutomationsSource implements AutomationsSource {
         name: 'Daily test run',
         description: 'Run the test suite and report failures',
         prompt: 'Run the full test suite and summarize failures.',
-        schedule: AutomationSchedule(ScheduleKind.daily, hour: 8)),
+        schedule: AutomationSchedule(ScheduleFrequency.daily, hour: 8)),
     AutomationTemplate(
         id: 'tp2',
         name: 'Weekly dependency check',
         description: 'List outdated packages',
         prompt: 'Check for outdated dependencies and list them.',
-        schedule: AutomationSchedule(ScheduleKind.weekly, hour: 9)),
+        schedule: AutomationSchedule(ScheduleFrequency.weekly, hour: 9)),
   ];
 
   AutomationsData _seedAr() {
@@ -238,7 +318,7 @@ class MockAutomationsSource implements AutomationsSource {
       id: 'a1',
       name: 'فحص البناء الليلي',
       prompt: 'ابنِ التطبيق وأبلغ عن الأخطاء.',
-      schedule: const AutomationSchedule(ScheduleKind.daily, hour: 2),
+      schedule: const AutomationSchedule(ScheduleFrequency.daily, hour: 2),
       lastRunAt: now.subtract(const Duration(hours: 8)),
       lastStatus: ReevRunStatus.success,
       nextRunAt: DateTime(now.year, now.month, now.day + 1, 2),
@@ -249,7 +329,7 @@ class MockAutomationsSource implements AutomationsSource {
         name:
             'فحص أسبوعي للتبعيات القديمة مع اسم طويل جدا يجب أن يلتف إلى سطر ثان',
         prompt: 'افحص التبعيات.',
-        schedule: AutomationSchedule(ScheduleKind.weekly),
+        schedule: AutomationSchedule(ScheduleFrequency.weekly),
         enabled: false,
         lastStatus: ReevRunStatus.failed);
     return AutomationsData(
@@ -260,13 +340,13 @@ class MockAutomationsSource implements AutomationsSource {
             name: 'تشغيل الاختبارات يوميا',
             description: 'تشغيل الاختبارات والإبلاغ عن الإخفاقات',
             prompt: 'شغّل جميع الاختبارات ولخّص الإخفاقات.',
-            schedule: AutomationSchedule(ScheduleKind.daily, hour: 8)),
+            schedule: AutomationSchedule(ScheduleFrequency.daily, hour: 8)),
         AutomationTemplate(
             id: 'tp2',
             name: 'فحص التبعيات أسبوعيا',
             description: 'عرض الحزم القديمة',
             prompt: 'افحص التبعيات القديمة واعرضها.',
-            schedule: AutomationSchedule(ScheduleKind.weekly, hour: 9)),
+            schedule: AutomationSchedule(ScheduleFrequency.weekly, hour: 9)),
       ],
       profiles: const ['افتراضي', 'للقراءة فقط', 'وصول كامل'],
       runs: [
@@ -319,7 +399,7 @@ class MockAutomationsSource implements AutomationsSource {
       id: 'a1',
       name: 'Nightly build check',
       prompt: 'Build the app and report errors.',
-      schedule: const AutomationSchedule(ScheduleKind.daily, hour: 2),
+      schedule: const AutomationSchedule(ScheduleFrequency.daily, hour: 2),
       lastRunAt: now.subtract(const Duration(hours: 8)),
       lastStatus: ReevRunStatus.success,
       nextRunAt: DateTime(now.year, now.month, now.day + 1, 2),
@@ -330,7 +410,7 @@ class MockAutomationsSource implements AutomationsSource {
         name:
             'Weekly dependency check with a long name that has to wrap to a second line',
         prompt: 'Check deps.',
-        schedule: AutomationSchedule(ScheduleKind.weekly),
+        schedule: AutomationSchedule(ScheduleFrequency.weekly),
         enabled: false,
         lastStatus: ReevRunStatus.failed);
     return AutomationsData(
@@ -824,9 +904,13 @@ class _AutomationEditorState extends State<AutomationEditor> {
       text: widget.existing?.prompt ?? widget.template?.prompt ?? '');
   late final _budget = TextEditingController(
       text: (widget.existing?.budgetUsd ?? 1).toStringAsFixed(2));
+  late final _cron = TextEditingController(
+      text: widget.existing?.schedule.cronExpr ??
+          widget.template?.schedule.cronExpr ??
+          '');
   late AutomationSchedule _sched = widget.existing?.schedule ??
       widget.template?.schedule ??
-      const AutomationSchedule(ScheduleKind.daily);
+      const AutomationSchedule(ScheduleFrequency.daily);
   late String _profile = widget.existing?.profile ?? widget.profiles.first;
   bool _submitted = false;
 
@@ -835,22 +919,53 @@ class _AutomationEditorState extends State<AutomationEditor> {
     _name.dispose();
     _prompt.dispose();
     _budget.dispose();
+    _cron.dispose();
     super.dispose();
   }
 
   double? get _budgetVal => double.tryParse(_budget.text.trim());
 
+  /// A 5-field expression of numbers, steps, ranges and lists. The host owns
+  /// the grammar (`sched::is_valid_cron_expr`) and answers "bad cron"; this
+  /// only keeps a clearly wrong field from being sent at all.
+  bool get _cronValid {
+    final f = _cron.text.trim().split(RegExp(r'\s+'));
+    return f.length == 5 &&
+        f.every((x) => RegExp(r'^[0-9*/,\-]+$').hasMatch(x));
+  }
+
+  /// Switching frequency keeps the time. The expression is kept only where it
+  /// means something: on custom, and on monthly when the stored schedule was
+  /// already monthly, so its day of month survives a time change.
+  AutomationSchedule _pick(ScheduleFrequency f) => AutomationSchedule(f,
+      hour: _sched.hour,
+      minute: _sched.minute,
+      weekday: _sched.weekday,
+      cronExpr: f == ScheduleFrequency.custom
+          ? _cron.text.trim()
+          : (f == ScheduleFrequency.monthly &&
+                  _sched.frequency == ScheduleFrequency.monthly
+              ? _sched.cronExpr
+              : ''));
+
   Future<void> _save() async {
     setState(() => _submitted = true);
     if (_name.text.trim().isEmpty ||
         _prompt.text.trim().isEmpty ||
-        _budgetVal == null) return;
+        _budgetVal == null) {
+      return;
+    }
+    if (_sched.frequency == ScheduleFrequency.custom && !_cronValid) return;
+    final schedule = _sched.frequency == ScheduleFrequency.custom
+        ? AutomationSchedule(ScheduleFrequency.custom,
+            cronExpr: _cron.text.trim())
+        : _sched;
     final base = widget.existing;
     await widget.source.save(Automation(
       id: base?.id ?? 'new-${DateTime.now().microsecondsSinceEpoch}',
       name: _name.text.trim(),
       prompt: _prompt.text.trim(),
-      schedule: _sched,
+      schedule: schedule,
       budgetUsd: _budgetVal!,
       profile: _profile,
       enabled: base?.enabled ?? true,
@@ -919,23 +1034,35 @@ class _AutomationEditorState extends State<AutomationEditor> {
         const SizedBox(height: ReevSpacing.s4),
         ScreenSectionTitle(s.t('schedule')),
         Wrap(spacing: ReevSpacing.s2, runSpacing: ReevSpacing.s2, children: [
-          for (final k in ScheduleKind.values)
+          for (final f in ScheduleFrequency.values)
             _Choice(
-              key: Key('sched-${k.name}'),
-              label: switch (k) {
-                ScheduleKind.hourly => s.t('every'),
-                ScheduleKind.daily => s.t('daily2'),
-                ScheduleKind.weekdays => s.t('weekdays'),
-                ScheduleKind.weekly => s.t('weekly'),
+              key: Key('sched-${f.name}'),
+              label: switch (f) {
+                ScheduleFrequency.hourly => s.t('every'),
+                ScheduleFrequency.daily => s.t('daily2'),
+                ScheduleFrequency.weekdays => s.t('weekdays'),
+                ScheduleFrequency.weekly => s.t('weekly'),
+                ScheduleFrequency.monthly => s.t('monthly'),
+                ScheduleFrequency.custom => s.t('custom'),
               },
-              selected: _sched.kind == k,
-              onTap: () => setState(() => _sched = AutomationSchedule(k,
-                  hour: _sched.hour,
-                  minute: _sched.minute,
-                  weekday: _sched.weekday)),
+              selected: _sched.frequency == f,
+              onTap: () => setState(() => _sched = _pick(f)),
             ),
         ]),
-        if (_sched.kind != ScheduleKind.hourly) ...[
+        if (_sched.frequency == ScheduleFrequency.custom) ...[
+          const SizedBox(height: ReevSpacing.s2),
+          TextField(
+            key: const Key('auto-cron'),
+            controller: _cron,
+            textDirection: TextDirection.ltr,
+            decoration: InputDecoration(
+                labelText: s.t('cronExpr'),
+                hintText: '0 9 * * 1-5',
+                errorText: err(!_cronValid, 'cronInvalid')),
+            onChanged: (_) =>
+                setState(() => _sched = _pick(ScheduleFrequency.custom)),
+          ),
+        ] else if (_sched.frequency != ScheduleFrequency.hourly) ...[
           const SizedBox(height: ReevSpacing.s2),
           ReevButton(
             key: const Key('sched-time'),
@@ -948,9 +1075,13 @@ class _AutomationEditorState extends State<AutomationEditor> {
                   context: context,
                   initialTime:
                       TimeOfDay(hour: _sched.hour, minute: _sched.minute));
-              if (t != null)
-                setState(() => _sched = AutomationSchedule(_sched.kind,
-                    hour: t.hour, minute: t.minute, weekday: _sched.weekday));
+              if (t != null) {
+                setState(() => _sched = AutomationSchedule(_sched.frequency,
+                    hour: t.hour,
+                    minute: t.minute,
+                    weekday: _sched.weekday,
+                    cronExpr: _sched.cronExpr));
+              }
             },
           ),
         ],

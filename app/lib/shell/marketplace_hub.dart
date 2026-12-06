@@ -200,57 +200,56 @@ class HubAutomationsSource implements AutomationsSource {
         _ => null,
       };
 
+  /// A stored schedule is `{"cron","tzOffsetMin"}`, `{"rule",...}`,
+  /// `{"runAt"}` or `{"intervalMin"}` (reev-extensions/src/scheduler.rs,
+  /// `normalize`). `scheduler/list` hands the stored object through, so a
+  /// monthly or custom automation arrives as its 5-field expression: read the
+  /// cron first. The rule branch below is the same reduction the host does in
+  /// `sched::schedule_rule_definition` (used by reev-hub/src/ports_glue.rs:77
+  /// to fill `cronExpr`) and has to be kept in step with it - two
+  /// implementations of one mapping in two languages drift, and the drift looks
+  /// like a rendering bug.
   static AutomationSchedule scheduleFrom(Map? sch) {
+    final cron = sch?['cron'];
+    if (cron is String && cron.trim().isNotEmpty) {
+      return AutomationSchedule.fromCron(cron);
+    }
     final rule = sch?['rule'];
     if (rule is Map) {
       final h = (rule['hour'] as num?)?.toInt() ?? 0;
       final m = (rule['minute'] as num?)?.toInt() ?? 0;
       switch ('${rule['unit']}') {
         case 'hourly':
-          return AutomationSchedule(ScheduleKind.hourly, hour: h, minute: m);
+          return AutomationSchedule(ScheduleFrequency.hourly, hour: h, minute: m);
         case 'daily':
-          return AutomationSchedule(ScheduleKind.daily, hour: h, minute: m);
+          return AutomationSchedule(ScheduleFrequency.daily, hour: h, minute: m);
         case 'weekly':
           final d = [
             for (final x in (rule['weekdays'] as List? ?? const []))
               if (x is num) x.toInt(),
           ]..sort();
           if (d.join(',') == '1,2,3,4,5') {
-            return AutomationSchedule(ScheduleKind.weekdays, hour: h, minute: m);
+            return AutomationSchedule(ScheduleFrequency.weekdays, hour: h, minute: m);
           }
           final w = d.isEmpty ? 1 : d.first;
-          return AutomationSchedule(ScheduleKind.weekly,
+          return AutomationSchedule(ScheduleFrequency.weekly,
               hour: h, minute: m, weekday: w == 0 ? DateTime.sunday : w);
       }
     }
-    return const AutomationSchedule(ScheduleKind.daily);
+    return const AutomationSchedule(ScheduleFrequency.daily);
   }
 
-  Map<String, dynamic> scheduleTo(AutomationSchedule s) {
-    Map<String, dynamic> rule(String unit, {List<int>? days, int hour = 0}) => {
-          'rule': {
-            'unit': unit,
-            'interval': 1,
-            'hour': hour,
-            'minute': s.minute,
-            'anchorAt': _now(),
-            if (days != null) 'weekdays': days,
-          },
-          'tzOffsetMin': DateTime.now().timeZoneOffset.inMinutes,
-        };
-    return switch (s.kind) {
-      ScheduleKind.hourly => rule('hourly'),
-      ScheduleKind.daily => rule('daily', hour: s.hour),
-      ScheduleKind.weekdays => rule('weekly', days: [1, 2, 3, 4, 5], hour: s.hour),
-      ScheduleKind.weekly => rule('weekly', days: [s.weekday % 7], hour: s.hour),
-    };
-  }
+  /// One shape on the way out: the cron expression the store keeps, whatever
+  /// the frequency. `scheduler::normalize` validates it with
+  /// `sched::is_valid_cron_expr` and refuses anything else, so a schedule this
+  /// sends is either accepted or visibly rejected - never quietly rewritten.
+  Map<String, dynamic> scheduleTo(AutomationSchedule s) => {
+        'cron': s.cron,
+        'tzOffsetMin': DateTime.now().timeZoneOffset.inMinutes,
+      };
 
   static bool _same(AutomationSchedule a, AutomationSchedule b) =>
-      a.kind == b.kind &&
-      a.minute == b.minute &&
-      (a.kind == ScheduleKind.hourly || a.hour == b.hour) &&
-      (a.kind != ScheduleKind.weekly || a.weekday == b.weekday);
+      a.cron == b.cron;
 
   @override
   Future<AutomationsData> load() async {

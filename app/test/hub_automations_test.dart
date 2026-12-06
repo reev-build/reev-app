@@ -41,21 +41,23 @@ void main() {
     final s = HubAutomationsSource(() => rpc, () => '/ws', nowMs: () => 42);
     final d = await s.load();
     expect(calls['host/scheduler/list'], {'nowMs': 42});
-    expect(d.automations.first.schedule.kind, ScheduleKind.weekdays);
+    expect(d.automations.first.schedule.frequency, ScheduleFrequency.weekdays);
     expect(d.automations.first.schedule.hour, 9);
     expect(d.automations.first.missedRuns, 1);
     expect(d.inbox.single.kind, InboxKind.result);
     // untouched cron schedule is sent back unchanged
     await s.save(d.automations[1]);
     expect((calls['host/scheduler/save']!['automation'] as Map)['schedule'], {'cron': '0 9 * * *', 'tzOffsetMin': 120});
-    // new automation with a daily preset
-    await s.save(const Automation(id: 'new-1', name: 'n', prompt: 'p', schedule: AutomationSchedule(ScheduleKind.daily, hour: 7, minute: 15)));
+    // new automation with a daily preset: one shape on the way out, the cron
+    // expression the store keeps
+    await s.save(const Automation(id: 'new-1', name: 'n', prompt: 'p', schedule: AutomationSchedule(ScheduleFrequency.daily, hour: 7, minute: 15)));
     final a = calls['host/scheduler/save']!['automation'] as Map;
     expect(a.containsKey('id'), isFalse);
     expect(a['workspace'], '/ws');
-    expect((a['schedule']['rule'] as Map)['unit'], 'daily');
-    expect((a['schedule']['rule'] as Map)['anchorAt'], 42);
+    expect((a['schedule'] as Map)['cron'], '15 7 * * *');
+    expect((a['schedule'] as Map).containsKey('rule'), isFalse);
     expect(a['budget']['maxUsd'], 1.0);
+    expect(a.containsKey('maxRuns'), isFalse);
     await s.setEnabled('a1', false);
     expect(calls['host/scheduler/setEnabled'], {'id': 'a1', 'enabled': false});
   });
@@ -73,5 +75,52 @@ void main() {
     await src.saveSettings(const AutomationSettings(maxConcurrent: 2, muted: true));
     expect(calls['host/scheduler/settings'], {'maxConcurrent': 2, 'muted': true});
     expect((await src.loadSettings()).muted, isTrue);
+  });
+
+  // The round trip that matters: a monthly automation arrives as its 5-field
+  // expression, renders as Monthly, and an edit to the hour saves a valid cron
+  // on the same day of the month - not a rewritten schedule and not a rule.
+  test('a monthly automation loads, renders and saves as its expression', () async {
+    final calls = <String, Map<String, dynamic>>{};
+    Future<Object?> rpc(String m, Map<String, dynamic> p) async {
+      calls[m] = p;
+      return switch (m) {
+        'host/scheduler/list' => {
+            'automations': [
+              {
+                'id': 'm1',
+                'name': 'Monthly report',
+                'prompt': 'p',
+                'workspace': '/w',
+                'schedule': {'cron': '0 9 15 * *', 'tzOffsetMin': 120},
+                'budget': {'maxUsd': 1},
+              },
+            ],
+          },
+        _ => {},
+      };
+    }
+
+    final s = HubAutomationsSource(() => rpc, () => '/ws', nowMs: () => 42);
+    final d = await s.load();
+    final a = d.automations.single;
+    expect(a.schedule.frequency, ScheduleFrequency.monthly);
+    expect(a.schedule.dayOfMonth, 15);
+    expect(a.schedule.label(ScreenStrings('en')), 'Monthly 15 09:00');
+
+    // untouched: the stored expression goes back byte for byte
+    await s.save(a);
+    expect((calls['host/scheduler/save']!['automation'] as Map)['schedule'],
+        {'cron': '0 9 15 * *', 'tzOffsetMin': 120});
+
+    // hour edited: still monthly, still the 15th
+    await s.save(Automation(
+        id: a.id,
+        name: a.name,
+        prompt: a.prompt,
+        schedule: AutomationSchedule(a.schedule.frequency,
+            hour: 18, minute: 0, cronExpr: a.schedule.cronExpr)));
+    expect(((calls['host/scheduler/save']!['automation'] as Map)['schedule']
+        as Map)['cron'], '0 18 15 * *');
   });
 }

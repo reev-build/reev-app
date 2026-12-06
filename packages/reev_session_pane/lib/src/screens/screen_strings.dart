@@ -53,6 +53,10 @@ class ScreenStrings {
     'deleteAuto': 'Delete automation', 'deleteAutoBody': 'This removes the automation and its run history.', 'delete': 'Delete',
     'profile': 'Profile', 'enabled': 'Enabled', 'history': 'Run history', 'edit': 'Edit',
     'every': 'Every hour', 'daily2': 'Daily', 'weekdays': 'Weekdays', 'weekly': 'Weekly',
+    // No Arabic yet: the owner has not approved the words, so these fall back to
+    // English on purpose rather than shipping an invented translation.
+    'monthly': 'Monthly', 'custom': 'Custom',
+    'cronExpr': 'Cron expression', 'cronInvalid': 'Use 5 fields, e.g. 0 9 * * 1-5',
     'paused': 'Paused', 'nextAt': 'Next: {when}', 'lastAt': 'Last: {when}', 'neverRun': 'Never ran',
     'missed': '{n} missed', 'missedHint': '{n} runs were missed while the device was off',
     'approve': 'Approve', 'deny': 'Deny', 'approvalNeeded': 'Needs approval', 'exactCommand': 'Exact command',

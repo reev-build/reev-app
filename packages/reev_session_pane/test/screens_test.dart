@@ -290,6 +290,35 @@ void main() {
     expect(src.log.single, startsWith('save:new-'));
   });
 
+  testWidgets('custom frequency needs a valid cron expression', (t) async {
+    await _size(t, _sizes[1]);
+    final src = MockAutomationsSource(now: _now, empty: true);
+    await t.pumpWidget(_app(Scaffold(body: AutomationEditor(source: src))));
+    await t.pump(const Duration(milliseconds: 300));
+    await t.enterText(find.byKey(const Key('auto-name')), 'Custom nightly');
+    await t.enterText(find.byKey(const Key('auto-prompt')), 'Run it');
+    // Custom is the only frequency that needs an expression typed in.
+    expect(find.byKey(const Key('auto-cron')), findsNothing);
+    await t.ensureVisible(find.byKey(const Key('sched-custom')));
+    await t.tap(find.byKey(const Key('sched-custom')));
+    await t.pump();
+    expect(find.byKey(const Key('auto-cron')), findsOneWidget);
+    expect(find.byKey(const Key('sched-time')), findsNothing,
+        reason: 'a custom expression carries its own time');
+    await t.enterText(find.byKey(const Key('auto-cron')), 'nonsense');
+    await t.ensureVisible(find.byKey(const Key('auto-save')));
+    await t.tap(find.byKey(const Key('auto-save')));
+    await t.pump();
+    expect(src.log, isEmpty,
+        reason: 'an expression the host would refuse is never sent');
+    expect(find.text('Use 5 fields, e.g. 0 9 * * 1-5'), findsOneWidget);
+    await t.enterText(find.byKey(const Key('auto-cron')), '0 9 * * 1,3');
+    await t.ensureVisible(find.byKey(const Key('auto-save')));
+    await t.tap(find.byKey(const Key('auto-save')));
+    await t.pump();
+    expect(src.log.single, startsWith('save:new-'));
+  });
+
   testWidgets('tap targets and labels (screens, ltr + rtl)', (t) async {
     final h = t.ensureSemantics();
     for (final ar in [false, true]) {

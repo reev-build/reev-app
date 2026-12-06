@@ -4,6 +4,12 @@ name: android-debug-apk
 # failing on this account; re-add `push: {branches: [wip-stack]}` when it clears.
 on:
   workflow_dispatch:
+    inputs:
+      abi:
+        description: "universal = arm64-v8a + x86_64 (the existing behaviour). android-arm64 = arm64-v8a only, the shipping APK."
+        type: choice
+        options: [universal, android-arm64]
+        default: universal
 concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
@@ -13,6 +19,12 @@ env:
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
 jobs:
   apk-universal-debug:
+    # The debug APK exists to answer "does the tree build for both ABIs". An arm64
+    # dispatch is a shipping build, not that question, so it does not run it. The
+    # push clause is not decoration: `inputs` is empty on a push event, so without
+    # it the day the push trigger comes back (see the note at the top of this file)
+    # this job would go green by never running.
+    if: ${{ github.event_name == 'push' || inputs.abi == 'universal' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # Same fixed signing key as the published builds: a debug APK has to install
@@ -145,6 +157,10 @@ jobs:
         run: |
           set -e
           if [ -z "$REEV_KEYSTORE_B64" ]; then
+            if [ "${{ inputs.abi }}" = "android-arm64" ]; then
+              echo "FAIL: android-arm64 is a shipping build and REEV_KEYSTORE_B64 is missing. A debug-signed APK must not be published."
+              exit 1
+            fi
             echo "No REEV_KEYSTORE_B64 secret: building debug-signed. The size is still the release size."
             exit 0
           fi
@@ -166,10 +182,17 @@ jobs:
         env: { ANDROID_NDK_HOME: "${{ steps.ndk.outputs.ndk-path }}" }
         run: |
           set -e
+          # The ABI input decides which native targets are built, not only which
+          # dartjni ABIs flutter packages: a stale x86_64 lib directory under
+          # jniLibs would put a second ABI in an "arm64-only" APK and the guard
+          # below would be checking a claim the build had already broken.
           cargo ndk -t arm64-v8a -o ../jniLibs build --release --locked -p reev-android --no-default-features
-          cargo ndk -t x86_64 -o ../jniLibs build --release --locked -p reev-android --no-default-features
+          if [ "${{ inputs.abi }}" = "universal" ]; then
+            cargo ndk -t x86_64 -o ../jniLibs build --release --locked -p reev-android --no-default-features
+          fi
           mkdir -p ../app/android/app/src/main/jniLibs
           cp -r ../jniLibs/* ../app/android/app/src/main/jniLibs/
+          ls -1 ../app/android/app/src/main/jniLibs/
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
       - uses: subosito/flutter-action@v2
@@ -189,28 +212,45 @@ jobs:
         run: bash scripts/fetch-rootfs.sh
       - name: release APK
         working-directory: app
-        run: flutter build apk --release
+        run: |
+          set -e
+          if [ "${{ inputs.abi }}" = "android-arm64" ]; then
+            flutter build apk --release --target-platform android-arm64
+          else
+            flutter build apk --release
+          fi
       - name: size, rootfs, and signature, measured from the file
         run: |
           set -e
           cp app/build/app/outputs/flutter-apk/app-release.apk reev-release.apk
           bytes=$(wc -c < reev-release.apk | tr -d ' ')
           echo "reev-release.apk bytes: $bytes"
+          echo "abi input: ${{ inputs.abi }}"
           # The rootfs is the payload a debug APK shipped without for a night. A size
           # number from a release APK that does not carry it is the same trap again.
           if ! unzip -l reev-release.apk | grep -q 'assets/rootfs/debian-rootfs.tar.xz'; then
             echo "FAIL: the release APK does not carry assets/rootfs/debian-rootfs.tar.xz"; exit 1
           fi
           unzip -l reev-release.apk | grep 'assets/rootfs/debian-rootfs.tar.xz'
-          app/android/scripts/check_apk_abis.sh reev-release.apk "arm64-v8a x86_64" || true
-          app/android/scripts/check_apk_signing.sh reev-release.apk || echo "signing check did not pass; this build is not release-signed and the size is still valid"
+          # Advisory while this job only answered a size question. A build that is
+          # going to be handed to a phone is a different claim, so on a shipping
+          # dispatch both guards are hard failures: the ABI set is exactly what the
+          # input asked for, and the signature is the release key or nothing ships.
+          if [ "${{ inputs.abi }}" = "android-arm64" ]; then
+            app/android/scripts/check_apk_abis.sh reev-release.apk "arm64-v8a"
+            app/android/scripts/check_apk_signing.sh reev-release.apk
+          else
+            app/android/scripts/check_apk_abis.sh reev-release.apk "arm64-v8a x86_64" || true
+            app/android/scripts/check_apk_signing.sh reev-release.apk || echo "signing check did not pass; this build is not release-signed and the size is still valid"
+          fi
           sha256sum reev-release.apk
           {
             echo "## reev-release.apk"
             echo "- bytes: $bytes"
             echo "- carries assets/rootfs/debian-rootfs.tar.xz: yes"
+            echo "- abi: ${{ inputs.abi }}"
             echo "- head: $GITHUB_SHA"
             echo "- run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
-        with: { name: "reev-release", path: "reev-release.apk", retention-days: 14 }
+        with: { name: "reev-release-${{ inputs.abi }}", path: "reev-release.apk", retention-days: 14 }

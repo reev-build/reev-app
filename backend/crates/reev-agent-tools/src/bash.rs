@@ -854,6 +854,32 @@ impl Tool for TaskStop {
 
 #[cfg(test)]
 mod tests {
+    /// A registry whose Bash owns its jobs, instead of the process-wide `Jobs::shared()` that
+    /// `Registry::with_builtin()` wires it to.
+    ///
+    /// `shared()` is right in production - one process is one session, and Bash, TaskOutput and
+    /// TaskStop have to see the same registry - and wrong under a test harness, which runs every
+    /// test in this file as a thread in one process. A test that reclaims with `Duration::ZERO`
+    /// deletes every finished job in the process, other tests' included, and the victim then panics
+    /// looking for a job it started: that is how `a_runaway_job_is_capped_on_disk_and_still_read_to_the_end`
+    /// came to panic on `listed.iter().find(|j| j.id == id).unwrap()`, and how
+    /// `registry_list_tail_kill_notify` came to fail with "not found: no background task bg_5",
+    /// each green alone and red in a full run. A test that starts a job gets its own registry, so
+    /// its eviction reaches only its own jobs.
+    fn owned_registry() -> (Registry, Arc<Jobs>) {
+        let jobs = Arc::new(Jobs::default());
+        let bash = Bash::with_jobs(jobs.clone());
+        let mut r = Registry::with_builtin();
+        // Bash and its two task tools have to sit on the SAME registry, or TaskOutput reads the
+        // shared one while Bash wrote this one - and because ids are `bg_{n}` from a per-registry
+        // counter, it does not read "not found", it reads somebody else's `bg_1`. The pairing is
+        // what `a_bash_and_its_task_tools_always_share_one_registry` pins.
+        for t in bash.task_tools() {
+            r.register(t);
+        }
+        r.register(Arc::new(bash));
+        (r, jobs)
+    }
     #[test]
     fn a_blocked_read_that_times_out_says_it_is_still_running_not_finished() {
         let d = tempfile::tempdir().unwrap();
@@ -1045,8 +1071,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let ctx = ctx_for_tests(d.path());
         ctx.call.lock().unwrap().session_id = "sess-reg".into();
-        let r = Registry::with_builtin();
-        let jobs = Jobs::shared();
+        let (r, jobs) = owned_registry();
         let got: Arc<Mutex<Vec<JobEvent>>> = Arc::new(Mutex::new(vec![]));
         let g2 = got.clone();
         jobs.set_notifier(Some(Arc::new(move |e: &JobEvent| {
@@ -1097,8 +1122,7 @@ mod tests {
     fn reclaim_finished_reports_bytes_and_spares_running_jobs() {
         let d = tempfile::tempdir().unwrap();
         let ctx = ctx_for_tests(d.path());
-        let r = Registry::with_builtin();
-        let jobs = Jobs::shared();
+        let (r, jobs) = owned_registry();
         // a job that exits on its own
         let o = r.execute(&ctx, "Bash", json!({"command":"echo reclaimed-please","run_in_background":true}));
         let id = o.meta.get("backgroundTaskId").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -1122,6 +1146,34 @@ mod tests {
         // running job in the process, including other tests' jobs in the same binary - which is what
         // made the 12 MB capture test see "exit -1" (a SIGKILL) instead of the clean exit it asserts.
         assert!(jobs.kill(&live_id), "the test's own running job should still be killable");
+    }
+
+    /// The property the two frozen reds depend on: one test's eviction cannot reach another test's
+    /// jobs. `reclaim_finished(Duration::ZERO)` is the evictor - the reclaim test and
+    /// `registry_list_tail_kill_notify`'s `prune_older_than(Duration::ZERO)` both call it - and on
+    /// the shared registry it deletes every finished job in the process. This starts a job in one
+    /// registry, waits for it to finish, reclaims with zero age in a second registry, and asserts
+    /// the first registry still has its job.
+    #[test]
+    fn a_zero_age_reclaim_cannot_reach_another_registrys_jobs() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = ctx_for_tests(d.path());
+        let (mine, mine_jobs) = owned_registry();
+        let o = mine.execute(&ctx, "Bash", json!({"command":"echo survives-eviction","run_in_background":true}));
+        let id = o.meta.get("backgroundTaskId").and_then(Value::as_str).unwrap_or_default().to_string();
+        assert!(!id.is_empty(), "{}", o.text);
+        let t0 = Instant::now();
+        while mine_jobs.tail(&id, 4096).map(|t| t.running).unwrap_or(false) && t0.elapsed() < Duration::from_secs(30) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(mine_jobs.tail(&id, 4096).map(|t| !t.running).unwrap_or(false), "the job must finish before the reclaim is meaningful");
+        // Another test's registry, in the same process, reclaiming everything it has finished.
+        let (_theirs, theirs_jobs) = owned_registry();
+        theirs_jobs.reclaim_finished(Duration::ZERO);
+        assert!(
+            mine_jobs.tail(&id, 4096).is_some(),
+            "another registry's zero-age reclaim evicted this registry's finished job"
+        );
     }
 
     #[test]
@@ -1242,7 +1294,7 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         *crate::lock_recover(&LOG_ROOT) = Some(root.clone());
         let ctx = ctx_for_tests(d.path());
-        let r = Registry::with_builtin();
+        let (r, jobs) = owned_registry();
         // 12 MB through the pipe: past the 10 MB cap. If the reader ever stopped, the child would block on a
         // full pipe and never exit, so a completed job with a clean exit code is the proof the read kept going.
         let o = r.execute(&ctx, "Bash", json!({"command":"head -c 12000000 /dev/zero | tr '\\0' 'a'","run_in_background":true}));
@@ -1256,7 +1308,7 @@ mod tests {
         assert!(path.starts_with(root.to_str().unwrap()), "{path}");
         assert_eq!(std::fs::metadata(&path).unwrap().len() as usize, MAX_CAPTURE_BYTES, "the file stops at the cap");
         assert!(out.meta["droppedBytes"].as_u64().unwrap() > 0, "{}", out.meta);
-        let listed = Jobs::shared().list(None);
+        let listed = jobs.list(None);
         let job = listed.iter().find(|j| j.id == id).unwrap();
         assert!(job.total_bytes > MAX_CAPTURE_BYTES, "total_bytes stays the true total: {}", job.total_bytes);
         // the file holds the cap, everything else is counted: written + dropped == the true total

@@ -924,13 +924,14 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
             id: row.id,
             spec: spec,
             store: _toolOpen,
+            l10n: tctx.l10n,
           );
         }
         return Column(
           key: ValueKey('tool.${row.id}'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            tc.ToolCard(id: row.id, spec: spec, store: _toolOpen),
+            tc.ToolCard(id: row.id, spec: spec, store: _toolOpen, l10n: tctx.l10n),
             ...extras,
           ],
         );

@@ -156,6 +156,24 @@ jobs:
         if: always()
         run: |
           rc=0
+          passed_total=0
+          failed_total=0
+          unverified=0
+          notbuilt=0
+          seen=0
+          executed=0
+          nosummary=0
+          ceiling=900
+          # expected was never assigned here, so `[ "$seen" -ne "$expected" ]`
+          # died with "[: : integer expected" on every run and the short-loop
+          # guard never fired. It is assigned from the same glob the loop walks,
+          # so the two cannot disagree.
+          expected=$(ls -d packages/* 2>/dev/null | wc -l)
+          if [ "$expected" -eq 0 ]; then
+            echo "HARNESS: the package list is empty - 'packages/*' matched nothing in $(pwd), so there is nothing to run"
+            exit 7
+          fi
+          echo "### asked for $expected package(s) matching packages/*, ceiling ${ceiling}s each"
           for d in packages/*; do
             echo "=== test $d"
             # Per-package ceiling: one hanging package must not hold the whole
@@ -168,8 +186,20 @@ jobs:
             # repo (Bad state: Cannot add event while adding stream; null check
             # in test_compiler.dart), and those crashes were being reported as
             # test failures. A slow gate beats a gate that lies.
-            if (cd "$d" && timeout 600 flutter test --no-pub -j 1) > "$RUNNER_TEMP/test.log" 2>&1; then :; else rc=1; fi
+            # The ceiling is per package and it is named when it fires. The app
+            # suite at -j 1 crossed 600s on 1576bcf and was killed mid-run, which
+            # printed no summary line and then reported executed=0 - a killed run
+            # reading as a run that executed nothing.
+            t0=$SECONDS
+            ( cd "$d" && timeout "$ceiling" flutter test --no-pub -j 1 ) > "$RUNNER_TEMP/test.log" 2>&1
+            trc=$?
             cat "$RUNNER_TEMP/test.log"
+            if [ "$trc" -eq 124 ]; then
+              echo "### $d KILLED at the ${ceiling}s ceiling after $((SECONDS - t0))s: flutter test produced no summary line, so this package has NO verdict"
+              rc=1
+            elif [ "$trc" -ne 0 ]; then
+              rc=1
+            fi
             # Four numbers per package, never one, and the fourth is the one that
             # matters: executed, passed, failed on an assertion, and NOT RUN
             # because the package or one of its files did not build. A failure in
@@ -180,6 +210,14 @@ jobs:
             passed=$(grep -oE '[0-9]+ tests? passed' "$RUNNER_TEMP/test.log" | tail -1 | grep -oE '^[0-9]+' || echo 0)
             failed=$(grep -oE '[0-9]+ tests? passed, [0-9]+ failed' "$RUNNER_TEMP/test.log" | tail -1 | grep -oE '[0-9]+ failed' | grep -oE '^[0-9]+' || echo 0)
             loadfail=$(grep -c 'loading .*(failed)' "$RUNNER_TEMP/test.log" || true)
+            # No summary line means the reporter never finished: the process was
+            # killed, or it crashed. Zero tests executed and a missing result are
+            # different outcomes and must never print the same four numbers.
+            if ! grep -q 'tests passed' "$RUNNER_TEMP/test.log"; then
+              echo "### $d NO SUMMARY LINE: flutter test printed no result line, so its counts are unknown rather than zero"
+              nosummary=$((nosummary + 1))
+              rc=1
+            fi
             notrun=0
             if [ "${loadfail:-0}" -gt 0 ]; then notrun="${loadfail}"; fi
             echo "### $d: executed=$(( ${passed:-0} + ${failed:-0} )) passed=${passed:-0} failed=${failed:-0} not-run=${notrun}"
@@ -204,8 +242,12 @@ jobs:
             exit 3
           fi
           if [ "$executed" -eq 0 ]; then
-            echo "HARNESS: no tests executed across $expected packages"
+            echo "HARNESS: no tests executed in any of the $expected package(s) asked for - this is not a green run and not a zero-failure run"
             exit 4
+          fi
+          if [ "$nosummary" -gt 0 ]; then
+            echo "HARNESS: $nosummary of $expected package(s) printed no summary line - their counts are unknown, never zero"
+            exit 6
           fi
           echo "### totals: packages=$expected executed=$executed passed=$passed_total failed=$failed_total unverified=$unverified not-built-packages=$notbuilt"
           if [ "$notbuilt" -gt 0 ]; then
@@ -331,6 +373,24 @@ jobs:
         if: always()
         run: |
           rc=0
+          passed_total=0
+          failed_total=0
+          unverified=0
+          notbuilt=0
+          seen=0
+          executed=0
+          nosummary=0
+          ceiling=1800
+          # expected was never assigned here, so `[ "$seen" -ne "$expected" ]`
+          # died with "[: : integer expected" on every run and the short-loop
+          # guard never fired. It is assigned from the same glob the loop walks,
+          # so the two cannot disagree.
+          expected=$(ls -d app 2>/dev/null | wc -l)
+          if [ "$expected" -eq 0 ]; then
+            echo "HARNESS: the package list is empty - 'app' matched nothing in $(pwd), so there is nothing to run"
+            exit 7
+          fi
+          echo "### asked for $expected package(s) matching app, ceiling ${ceiling}s each"
           for d in app; do
             echo "=== test $d"
             # Per-package ceiling: one hanging package must not hold the whole
@@ -343,8 +403,20 @@ jobs:
             # repo (Bad state: Cannot add event while adding stream; null check
             # in test_compiler.dart), and those crashes were being reported as
             # test failures. A slow gate beats a gate that lies.
-            if (cd "$d" && timeout 600 flutter test --no-pub -j 1) > "$RUNNER_TEMP/test.log" 2>&1; then :; else rc=1; fi
+            # The ceiling is per package and it is named when it fires. The app
+            # suite at -j 1 crossed 600s on 1576bcf and was killed mid-run, which
+            # printed no summary line and then reported executed=0 - a killed run
+            # reading as a run that executed nothing.
+            t0=$SECONDS
+            ( cd "$d" && timeout "$ceiling" flutter test --no-pub -j 1 ) > "$RUNNER_TEMP/test.log" 2>&1
+            trc=$?
             cat "$RUNNER_TEMP/test.log"
+            if [ "$trc" -eq 124 ]; then
+              echo "### $d KILLED at the ${ceiling}s ceiling after $((SECONDS - t0))s: flutter test produced no summary line, so this package has NO verdict"
+              rc=1
+            elif [ "$trc" -ne 0 ]; then
+              rc=1
+            fi
             # Four numbers per package, never one, and the fourth is the one that
             # matters: executed, passed, failed on an assertion, and NOT RUN
             # because the package or one of its files did not build. A failure in
@@ -355,6 +427,14 @@ jobs:
             passed=$(grep -oE '[0-9]+ tests? passed' "$RUNNER_TEMP/test.log" | tail -1 | grep -oE '^[0-9]+' || echo 0)
             failed=$(grep -oE '[0-9]+ tests? passed, [0-9]+ failed' "$RUNNER_TEMP/test.log" | tail -1 | grep -oE '[0-9]+ failed' | grep -oE '^[0-9]+' || echo 0)
             loadfail=$(grep -c 'loading .*(failed)' "$RUNNER_TEMP/test.log" || true)
+            # No summary line means the reporter never finished: the process was
+            # killed, or it crashed. Zero tests executed and a missing result are
+            # different outcomes and must never print the same four numbers.
+            if ! grep -q 'tests passed' "$RUNNER_TEMP/test.log"; then
+              echo "### $d NO SUMMARY LINE: flutter test printed no result line, so its counts are unknown rather than zero"
+              nosummary=$((nosummary + 1))
+              rc=1
+            fi
             notrun=0
             if [ "${loadfail:-0}" -gt 0 ]; then notrun="${loadfail}"; fi
             echo "### $d: executed=$(( ${passed:-0} + ${failed:-0} )) passed=${passed:-0} failed=${failed:-0} not-run=${notrun}"
@@ -379,8 +459,12 @@ jobs:
             exit 3
           fi
           if [ "$executed" -eq 0 ]; then
-            echo "HARNESS: no tests executed across $expected packages"
+            echo "HARNESS: no tests executed in any of the $expected package(s) asked for - this is not a green run and not a zero-failure run"
             exit 4
+          fi
+          if [ "$nosummary" -gt 0 ]; then
+            echo "HARNESS: $nosummary of $expected package(s) printed no summary line - their counts are unknown, never zero"
+            exit 6
           fi
           echo "### totals: packages=$expected executed=$executed passed=$passed_total failed=$failed_total unverified=$unverified not-built-packages=$notbuilt"
           if [ "$notbuilt" -gt 0 ]; then
@@ -405,6 +489,7 @@ jobs:
       # workspace plus rust-cache. Drop debug info and incremental to fit.
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: "never"
     steps:
       - uses: actions/checkout@v4
       - name: free disk space
@@ -442,7 +527,10 @@ jobs:
           rc=$?
           if [ "$rc" -ne 0 ]; then
             echo "### test targets that failed to compile"
-            grep -E '^error: could not compile' "$RUNNER_TEMP/no-run.log" | sort -u | sed 's/^/  /'
+            # cargo colourises these lines even when redirected, so an anchored
+            # ^error: match found nothing and the list printed empty on 8fa9f8e
+            # while the crate was in the log. Strip the escapes, match anywhere.
+            sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/no-run.log" | grep -E 'could not compile' | sort -u | sed 's/^/  /'
             echo "### error count, then the first errors with file and line"
             echo "  $(grep -cE '^error(\[E[0-9]+\])?:' "$RUNNER_TEMP/no-run.log") error line(s) in total"
             grep -nE '^error(\[E[0-9]+\])?:' "$RUNNER_TEMP/no-run.log" | head -100
@@ -627,6 +715,7 @@ jobs:
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: "never"
     steps:
       - uses: actions/checkout@v4
       - name: abi guard selftest
@@ -911,6 +1000,7 @@ jobs:
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: "never"
       REEV_KEYSTORE_PASSWORD: ${{ secrets.REEV_KEYSTORE_PASSWORD }}
       REEV_KEY_ALIAS: ${{ secrets.REEV_KEY_ALIAS }}
       REEV_KEY_PASSWORD: ${{ secrets.REEV_KEY_PASSWORD }}

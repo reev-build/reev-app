@@ -111,6 +111,22 @@ const _names = <String, ToolFamily>{
   'saveworkflow': ToolFamily.workflow,
   'jsreset': ToolFamily.nodeRepl,
   'jsaddnodemoduledir': ToolFamily.nodeRepl,
+  // Swept against contract/tools.json (contract_coverage_test): the names this
+  // map was missing, each marked with whether a row can arrive today.
+  //
+  // Reachable now - the host registers the tool, so a call can land here.
+  'ls': ToolFamily.search, // Registry::with_builtin, search_tools.rs Ls ("LS")
+  'listmodels': ToolFamily.providers, // inproc.rs with_model_catalog
+  'listsavedworkflows': ToolFamily.workflow, // workflow_host.rs register_tools
+  'getworkflowrun': ToolFamily.workflowRuns, // workflow_host.rs register_tools
+  //
+  // Built and unwired - the impl exists and no host registers it, so no row can
+  // arrive yet. Mapped anyway: the day it is wired it renders, instead of
+  // falling through to the unknown card while every test stays green.
+  'toolsearch': ToolFamily.search, // with_tool_search has no call site
+  'deferredtoolcall': ToolFamily.mcp, // only reachable through tool search
+  'resumeworkflowrun': ToolFamily.workflowRuns, // builder called only from its own tests
+  'offpeaklist': ToolFamily.offPeak, // OffPeakCreate's pair; with_offpeak is unwired too
 };
 
 ToolFamily familyOf(String toolName) {

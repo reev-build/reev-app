@@ -5,8 +5,8 @@
 // green. The fixture list is the package's rendering evidence, so a family
 // with no fixture has none.
 //
-// Eleven of the thirty-six families have no fixture today, and they are not
-// one kind of debt. Four are reachable and owe a fixture; seven have no tool
+// Nine of the thirty-six families have no fixture today, and they are not
+// one kind of debt. Four are reachable and owe a fixture; five have no tool
 // in the runtime registry at all, so no row can ever arrive and a fixture
 // would be a rendering test for a shape nothing produces. Both lists only
 // shrink, and the tests fail if a listed family becomes covered without the
@@ -39,6 +39,14 @@ const _knownUncovered = <ToolFamily>{
 /// those builders, so those two fixtures are faithful to the impl and render
 /// a row the app will not produce until the host registers the tools. They
 /// stay out of both lists because they are covered.
+///
+/// Covered is only true while every tool name in the fixture file also has an
+/// identity entry. `offpeak` is a List row, and while `offpeaklist` was missing
+/// from identity.dart it lowercased to a name the map did not know, fell to
+/// ToolFamily.unknown, and the family read as uncovered with its fixture
+/// sitting right there in the file. The gate was telling the truth; the map
+/// was the stale side, and a row whose tool name is not in the map is not
+/// coverage of anything, however well it renders.
 const _noRegisteredTool = <ToolFamily>{
   // AskUserQuestion: contract/tools.json only. No Tool impl anywhere in
   // reev-agent-tools; the question flow lives in the bot service instead.

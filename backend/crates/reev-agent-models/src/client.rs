@@ -101,6 +101,11 @@ impl HttpModelClient {
         };
         let max = self.resolved.info.max_output_tokens.map_or(req.max_output_tokens, |c| req.max_output_tokens.min(c)).max(1);
         let mut body = self.resolved.maps.apply(&base, level.as_deref(), max).map_err(|e| ModelError::Config(e.to_string()))?;
+        // Signed thinking may only travel on a request that still declares thinking, and the level that decides that is
+        // written by the maps above - so this runs here, after them, never in the protocol builder.
+        if self.endpoint.api_type == ApiType::AnthropicMessages {
+            anthropic::strip_thinking_unless_declared(&mut body);
+        }
         // Gemini's OpenAI-compatible endpoint is Gemini's own Schema parser: tool parameters go through the same
         // whitelist as the Live setup frame, or the first send dies on a field the reference never sends.
         if self.endpoint.api_type == ApiType::OpenAiChat && crate::live::is_google_endpoint(&self.endpoint.base_url) {
@@ -602,5 +607,43 @@ mod gzip_tests {
         let mut out = vec![];
         flate2::read::GzDecoder::new(&z[..]).read_to_end(&mut out).unwrap();
         assert_eq!(out, body);
+    }
+}
+
+#[cfg(test)]
+mod thinking_strip_tests {
+    use super::*;
+    use crate::auth::StaticKey;
+    use serde_json::json;
+
+    fn client() -> HttpModelClient {
+        let ep = ModelEndpoint { api_type: ApiType::AnthropicMessages, base_url: "https://api.z.ai/api/anthropic".into(), model_id: "GLM-5.3".into(), headers: vec![] };
+        HttpModelClient::new(ep, Arc::new(StaticKey("sk".into())), Arc::new(UreqTransport::new()), &ModelRules::builtin()).unwrap()
+    }
+
+    fn req(level: &str) -> TurnRequest {
+        let mut r = TurnRequest::new("sys", vec![
+            json!({"role":"user","content":"فكر"}),
+            json!({"role":"assistant","content":[{"type":"thinking","thinking":"أفكر","signature":"sig1"},{"type":"text","text":"مرحبا"}]}),
+            json!({"role":"user","content":"كمل"}),
+        ]);
+        r.reasoning_level = level.into();
+        r.max_output_tokens = 2048;
+        r
+    }
+
+    // The ordering is the whole point: the option maps write `thinking`, and the strip has to run after them. Inside
+    // the protocol builder it would have seen no `thinking` on every request and dropped every signature.
+    #[test]
+    fn the_level_written_by_the_maps_decides_whether_the_signed_block_travels() {
+        let c = client();
+        let high = c.build_body(&req("high")).unwrap();
+        assert!(high["thinking"].is_object(), "the maps enabled thinking: {high}");
+        assert!(high["messages"].to_string().contains("sig1"), "so the signed block travels: {high}");
+        // No level at all: the maps write nothing, so the request does not declare thinking and the block must not travel.
+        let off = c.build_body(&req("")).unwrap();
+        assert!(off.get("thinking").is_none(), "the maps wrote no thinking at this level: {off}");
+        assert!(!off["messages"].to_string().contains("sig1"), "and the signed block does not travel without it: {off}");
+        assert!(off["messages"].to_string().contains("مرحبا"), "the visible text stays: {off}");
     }
 }

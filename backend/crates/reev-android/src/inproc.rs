@@ -1644,23 +1644,18 @@ mod app_tool_surface_tests {
         }
     }
 
-    /// Advertised tools with no entry in contract/tools.json, each with where its schema does come
-    /// from. The contract file declares the contract-backed tools; these eleven carry a hand-written
-    /// Rust schema instead, so nothing the model sees is missing - what is missing is the declaration
-    /// a reader would look for. Named here rather than asserted away, following the precedent of
-    /// `KNOWN_UNREGISTERED` in workflow_host.rs: a name that leaves this list must leave it in the
-    /// same change, and a name new to it needs a reason.
+    /// The app's own tools, each with where its schema is written. These eleven are Reev's, not the
+    /// reference CLI's: their schemas are hand-written in Rust, and they are deliberately absent from
+    /// contract/tools.json, which is a verbatim dump of the reference's builtInTools table and whose
+    /// length is itself asserted (contract.rs). So this list IS their declaration - the place a reader
+    /// looks to learn that an advertised tool exists on purpose and where its schema lives - not a set
+    /// of exceptions to it.
     ///
-    /// Two rules, both from the review of this guard. The list only shrinks: declaring one of these
-    /// eleven removes its line in the same patch. And a name new to it needs the owner's approval - a
-    /// newly advertised tool with no contract entry is a question for him, not a line to append.
-    ///
-    /// The guard reads the surface the boot path builds, not the registry it starts from, because
-    /// four tools are added after the registry is complete: `AgentTools` registers the two idle-time
-    /// tools and the builder chain adds the harness, provider and catalog tools. Those four are
-    /// exactly where an undeclared or unusable tool would hide from a registry-only read - and two of
-    /// them were hiding there.
-    const KNOWN_UNDECLARED: &[(&str, &str)] = &[
+    /// Two rules, both from the review of this guard. The list only shrinks: a tool that acquires a
+    /// contract entry, or stops being advertised, loses its line in the same patch. And a name new to
+    /// it needs the owner's approval - a newly advertised tool with no contract entry is a question
+    /// for him, not a line to append.
+    const APP_NATIVE_TOOLS: &[(&str, &str)] = &[
         ("ApplyPatch", "hand-written schema in patch.rs"),
         ("Browser", "hand-written schema in browser_tool.rs (the WebView command envelope)"),
         ("CodeSearch", "hand-written schema in semantic.rs"),
@@ -1675,7 +1670,7 @@ mod app_tool_surface_tests {
     ];
 
     /// Every advertised tool carries a description and an object input schema with properties, and
-    /// every advertised name is either declared in contract/tools.json or named in KNOWN_UNDECLARED.
+    /// every advertised name is either declared in contract/tools.json or named in APP_NATIVE_TOOLS.
     #[test]
     fn every_advertised_tool_is_declared_and_usable() {
         let d = tempfile::tempdir().unwrap();
@@ -1770,23 +1765,23 @@ mod app_tool_surface_tests {
 
         let declared: std::collections::HashSet<&str> =
             reev_agent_tools::contract::all().iter().map(|c| c.name.as_str()).collect();
-        let known: Vec<&str> = KNOWN_UNDECLARED.iter().map(|(n, _)| *n).collect();
+        let native: Vec<&str> = APP_NATIVE_TOOLS.iter().map(|(n, _)| *n).collect();
         let undeclared: Vec<&str> = served
             .iter()
             .copied()
-            .filter(|n| !declared.contains(n) && !known.contains(n))
+            .filter(|n| !declared.contains(n) && !native.contains(n))
             .collect();
         assert!(
             undeclared.is_empty(),
-            "the app advertises tool(s) with no contract entry and no entry in KNOWN_UNDECLARED: \
-             {undeclared:?}. Declare each one in contract/tools.json, or add it with the reason its \
-             schema lives somewhere else."
+            "the app advertises tool(s) that are neither in the reference contract nor declared in \
+             APP_NATIVE_TOOLS: {undeclared:?}. Add each one to APP_NATIVE_TOOLS with where its schema \
+             is written, and only with the owner's approval."
         );
-        let stale: Vec<&str> = known.iter().copied().filter(|n| declared.contains(n) || !served.contains(n)).collect();
+        let stale: Vec<&str> = native.iter().copied().filter(|n| declared.contains(n) || !served.contains(n)).collect();
         assert!(
             stale.is_empty(),
-            "KNOWN_UNDECLARED names that are declared now, or no longer advertised: {stale:?}. An entry \
-             that no longer describes the tree is worse than none - remove it."
+            "APP_NATIVE_TOOLS names that are in the reference contract now, or no longer advertised: \
+             {stale:?}. An entry that no longer describes the tree is worse than none - remove it."
         );
 
         let _ = &handles;

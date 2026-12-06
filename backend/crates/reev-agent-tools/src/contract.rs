@@ -62,7 +62,7 @@ impl Contract {
 
 static CONTRACTS: OnceLock<Vec<Contract>> = OnceLock::new();
 
-/// Every dumped built-in tool contract (51 tools).
+/// Every dumped built-in tool contract (52 tools).
 pub fn all() -> &'static [Contract] {
     CONTRACTS.get_or_init(|| {
         let raw: Vec<Value> = serde_json::from_str(include_str!("contract/tools.json")).expect("contract/tools.json is valid JSON");

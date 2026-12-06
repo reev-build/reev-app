@@ -5,6 +5,9 @@ import 'support.dart';
 
 class FakeBlame implements GitBlameService {
   bool fail = false;
+
+  /// A line far longer than the pane, so the row has to grow.
+  bool long = false;
   @override
   Future<List<GitBlameLine>> blame(String w, String p, {String? rev}) async {
     if (fail) throw Exception('boom');
@@ -14,7 +17,12 @@ class FakeBlame implements GitBlameService {
           line: i,
           hash: i <= 3 ? 'a1b2c3d4e5f6' : '0000000000000000',
           author: i <= 3 ? 'Sara' : 'You',
-          text: i == 2 ? '  print("مرحبا");' : 'line $i',
+          text: i == 2
+              ? (long
+                    ? '  final changes = await service.getChanges(workspacePath, '
+                          'includeStaged: true, includeUntracked: true);'
+                    : '  print("مرحبا");')
+              : 'line $i',
           authoredAtMs: i <= 3 ? 1700000000000 : null,
           summary: i <= 3 ? 'إصلاح الشريط الجانبي' : '',
         ),
@@ -189,6 +197,29 @@ void main() {
         });
       }
   }
+
+  testWidgets('blame wraps a long line and keeps its number at the start', (
+    t,
+  ) async {
+    fixedSize(t, 390);
+    final c = GitBlameController(
+      service: FakeBlame()..long = true,
+      workspacePath: '/r',
+      strings: GitStrings.en,
+    );
+    await t.pumpWidget(
+      host(GitBlameView(controller: c, strings: c.strings, onOpenCommit: (_) {})),
+    );
+    await c.load('lib/a.dart');
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    // Pins the decision: the wrapped block centres, the number stays at the
+    // row's start so the gutter remains a column of numbers on line starts.
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/blame_wrap_ltr_390.png'),
+    );
+  });
 }
 
 List<GitBlameLine> _sampleLines() => [

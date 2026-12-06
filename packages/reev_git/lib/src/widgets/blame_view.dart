@@ -185,31 +185,49 @@ class _Group extends StatelessWidget {
                       start: BorderSide(color: bar, width: 3),
                     ),
                   ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: 44,
-                        child: Padding(
-                          padding: const EdgeInsetsDirectional.only(
-                            end: ReevSpacing.s2,
+                  child: IntrinsicHeight(
+                    child: Row(
+                      // The content centres in a row that grew to fit a wrapped
+                      // line; the number does not. Each number belongs to its
+                      // own commit, so a number floating beside the middle of a
+                      // four-line block would misattribute which commit wrote
+                      // which line, and the gutter has to stay a column of
+                      // numbers aligned to line starts.
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(
+                          width: 44,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsetsDirectional.only(
+                                  end: ReevSpacing.s2,
+                                ),
+                                child: Text(
+                                  '${g.startLine + i}',
+                                  textAlign: TextAlign.end,
+                                  style: t.monoBase.copyWith(
+                                    color: colors.foregroundSubtlest,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                          child: Text(
-                            '${g.startLine + i}',
-                            textAlign: TextAlign.end,
-                            style: t.monoBase.copyWith(
-                              color: colors.foregroundSubtlest,
+                        ),
+                        Expanded(
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Text(
+                              g.lines[i],
+                              style: t.monoBase.copyWith(
+                                color: colors.foreground,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      Expanded(
-                        child: Text(
-                          g.lines[i],
-                          style: t.monoBase.copyWith(color: colors.foreground),
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
             ],

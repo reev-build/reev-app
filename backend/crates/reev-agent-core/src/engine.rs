@@ -2146,6 +2146,15 @@ impl Engine {
         }
     }
 
+    /// The live status of a session, or `None` when no running session holds this id. Deliberately does not
+    /// load from the store: a stored session is not a running one, and a liveness probe built on this has to
+    /// be able to answer "gone" for a child whose process died.
+    pub fn live_status(&self, id: &str) -> Option<Status> {
+        let s = self.0.sessions.lock().unwrap_or_else(|e| e.into_inner()).get(id)?.clone();
+        let st = *s.status.lock().unwrap_or_else(|e| e.into_inner());
+        Some(st)
+    }
+
     pub fn pending_permission_ids(&self, session_id: &str) -> Vec<String> {
         self.get(session_id).map(|s| s.pending_perms.lock().unwrap_or_else(|e| e.into_inner()).clone()).unwrap_or_default()
     }
@@ -4429,5 +4438,37 @@ mod send_class_tests {
         let rt = WrapperRuntime;
         assert!(plan_blocks(&rt, &wrapper("SendMessage")));
         assert!(!plan_blocks(&rt, &wrapper("Read")));
+    }
+}
+
+#[cfg(test)]
+mod live_status_tests {
+    use super::*;
+
+    fn eng(store: Arc<dyn SessionStore>) -> Engine {
+        Engine::new(EngineConfig::new(store, Arc::new(crate::testing::ScriptedModel::new(vec![])), Arc::new(crate::testing::FakeTools)))
+    }
+
+    #[test]
+    fn a_live_session_answers_with_its_status_and_an_unknown_id_answers_none() {
+        let e = eng(Arc::new(crate::store::MemStore::new()));
+        let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+        assert_eq!(e.live_status(&id), Some(Status::Idle));
+        assert_eq!(e.live_status("ses_nope"), None);
+    }
+
+    /// The answer a liveness probe needs: a session on disk that nothing is running answers `None`, and it is
+    /// still readable, so the `None` is about liveness rather than existence.
+    #[test]
+    fn a_stored_session_that_is_not_running_answers_none() {
+        let d = tempfile::tempdir().unwrap();
+        let store = Arc::new(crate::store::FileStore::new(d.path()).unwrap());
+        let e = eng(store.clone());
+        let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+        assert_eq!(e.live_status(&id), Some(Status::Idle));
+        drop(e);
+        let e2 = eng(store);
+        assert_eq!(e2.live_status(&id), None, "a stored session is not a running one");
+        assert!(e2.handle("session/read", json!({"sessionId": id})).is_ok(), "and it still reads");
     }
 }

@@ -1419,6 +1419,21 @@ impl Service for AgentRuntimeSvc {
 }
 
 // ---------------------------------------------------------------- subagent-runs (REEV feature: context metrics, policy, stop/compact/handoff)
+/// A run row as the client reads it. The store keeps its own vocabulary (runId, agentName, status,
+/// tokensUsed, updatedMs) and this is the wire boundary where those five names become the ones the app reads
+/// (id, name, state, tokens, updatedAt). One place, so the store and the client never grow two vocabularies
+/// for one fact - which is what had happened: the client read `state` while the wire carried `status`, and
+/// every row fell through to its default.
+fn wire_row(r: &Value) -> Value {
+    let mut v = r.clone();
+    if let Some(o) = v.as_object_mut() {
+        for (from, to) in [("status", "state"), ("runId", "id"), ("agentName", "name"), ("tokensUsed", "tokens"), ("updatedMs", "updatedAt")] {
+            if let Some(x) = o.remove(from) { o.insert(to.into(), x); }
+        }
+    }
+    v
+}
+
 pub struct SubagentRunsSvc(pub Env, pub std::sync::Mutex<Option<reev_protocol::services::EventSink>>);
 impl SubagentRunsSvc {
     fn emit(&self, channel: &str, payload: Value) {
@@ -1450,8 +1465,30 @@ impl Service for SubagentRunsSvc {
         let mut ev = subagent_runs::Events::default();
         let out = match c {
             "report" => st.report(&p, now(), &mut ev).map_err(map),
-            "list" => Ok(json!({"runs": st.list(p.get("parentSessionId").and_then(|v| v.as_str()), p.get("status").and_then(|v| v.as_str()))})),
-            "get" => Ok(json!({"run": st.get(s(&p, "runId")?)})),
+            "list" => {
+                let mut rows: Vec<Value> = st.list(p.get("parentSessionId").and_then(|v| v.as_str()), p.get("status").and_then(|v| v.as_str())).iter().map(wire_row).collect();
+                // What the store cannot know: whether the child is still there. With no probe installed nothing is
+                // stamped - the same rule as the rest of this crate, no hook no claim. `blocked` is derived on every
+                // read and never written (a permission can be granted); `lost` is written once, by observation.
+                if let Some(probe) = subagent_runs::liveness() {
+                    for r in rows.iter_mut() {
+                        let state = r.get("state").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+                        if subagent_runs::TERMINAL.contains(&state.as_str()) { continue; }
+                        let child = r.get("childSessionId").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+                        if child.is_empty() { continue; }
+                        match probe.probe(&child) {
+                            subagent_runs::Liveness::Live => {}
+                            subagent_runs::Liveness::WaitingPermission => { r["state"] = json!("blocked"); }
+                            subagent_runs::Liveness::Gone => {
+                                let rid = r.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+                                if let Ok(closed) = st.mark_lost(&rid, &mut ev) { *r = wire_row(&closed); }
+                            }
+                        }
+                    }
+                }
+                Ok(json!({"runs": rows}))
+            }
+            "get" => Ok(json!({"run": st.get(s(&p, "runId")?).map(|r| wire_row(&r))})),
             "stop" => st.stop(s(&p, "runId")?, &source, &mut ev).map(|r| json!({"run": r})).map_err(map),
             "compact" => st.compact(s(&p, "runId")?, &source, &mut ev).map(|r| json!({"run": r})).map_err(map),
             "handoff" => st.handoff(s(&p, "runId")?, p.get("brief").and_then(|v| v.as_str()).unwrap_or(""), &source, now(), &mut ev).map_err(map),

@@ -9,7 +9,49 @@ use std::{collections::HashMap, fs, path::{Path, PathBuf}, sync::{Mutex, OnceLoc
 pub const MAX_RUNS: usize = 200;
 pub const MAX_BRIEF: usize = 20_000;
 pub const REARM_MARGIN: f64 = 5.0;
-const TERMINAL: &[&str] = &["stopped", "handedOff", "done", "failed"];
+/// Statuses a run never leaves. `lost` is here because it is written only by observation (see
+/// `Store::mark_lost`) and, once written, nothing will report a terminal status for that child.
+pub const TERMINAL: &[&str] = &["stopped", "handedOff", "done", "failed", "lost"];
+
+/// What a liveness probe can say about a run's child session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Liveness {
+    /// A running session holds the child: the row's own state stands.
+    Live,
+    /// The child is alive and waiting on a permission or approval. Derived on every read, never stored:
+    /// a permission can be granted, and the state has to disappear by itself when it is.
+    WaitingPermission,
+    /// No running session holds the child. Nothing will ever report a terminal status for it, so the row
+    /// would stay "running" forever - the one row a user reads as a broken app.
+    Gone,
+}
+
+/// Where the host says whether a run's child is still there. The run store cannot know this: it holds
+/// rows, not processes.
+pub trait RunLiveness: Send + Sync {
+    /// Answer from live runtime state only. An implementation that reads a stored session answers `Live`
+    /// for a child that is not running, which defeats the derivation it exists for.
+    fn probe(&self, child_session_id: &str) -> Liveness;
+}
+
+static LIVENESS: std::sync::RwLock<Option<std::sync::Arc<dyn RunLiveness>>> = std::sync::RwLock::new(None);
+
+/// Install the liveness probe (once, by the host that owns the engine).
+pub fn set_liveness(probe: std::sync::Arc<dyn RunLiveness>) {
+    *LIVENESS.write().unwrap_or_else(|e| e.into_inner()) = Some(probe);
+}
+
+/// The installed probe, if this build holds a running engine. No probe means no claim: `list` stamps
+/// nothing rather than guessing.
+pub fn liveness() -> Option<std::sync::Arc<dyn RunLiveness>> {
+    LIVENESS.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Test hook: remove the installed probe so one test cannot leak into another.
+#[doc(hidden)]
+pub fn clear_liveness() {
+    *LIVENESS.write().unwrap_or_else(|e| e.into_inner()) = None;
+}
 
 pub struct Store { path: PathBuf }
 
@@ -314,6 +356,25 @@ impl Store {
         self.save(&mut d)
     }
 
+    /// Close a run whose child is gone. This is an observation, not a prediction: it is written only at the
+    /// moment a liveness probe saw no running session holding the child, and no terminal report will ever
+    /// arrive for it. The probe in `SubagentRunsSvc::call("list")` is its only caller - any other caller
+    /// turns the observation back into a guess.
+    ///
+    /// It writes only from a non-terminal status, so it can never overwrite a real ending, and a terminal row
+    /// is what lets `save` trim it: a non-terminal row is never pruned.
+    pub fn mark_lost(&self, run_id: &str, ev: &mut Events) -> R<Value> {
+        let mut d = self.load();
+        let r = d.runs.iter_mut().find(|r| r["runId"] == run_id).ok_or_else(|| Err::NotFound(run_id.into()))?;
+        if TERMINAL.contains(&s(r, "status")) { return Ok(r.clone()); }
+        r["status"] = json!("lost");
+        r["directiveOpen"] = json!(false);
+        ev.changed.push((run_id.into(), "lost".into(), r["contextPct"].as_f64().unwrap_or(0.0)));
+        let out = r.clone();
+        self.save(&mut d)?;
+        Ok(out)
+    }
+
     pub fn run_finished(&self, run_id: &str, status: &str, ev: &mut Events) -> R<Value> {
         if !["done", "failed", "stopped"].contains(&status) { return inv("status must be done, failed or stopped") }
         let mut d = self.load();
@@ -348,6 +409,48 @@ mod run_identity_tests {
             "tokensUsed": 10, "contextWindow": 200000, "turns": 1});
         for (k, v) in extra.as_object().unwrap() { p[k.as_str()] = v.clone(); }
         st.report(&p, 1, &mut ev).unwrap();
+    }
+
+    /// A lost row is written once, by observation, and never over a real ending: this is the direction that
+    /// matters, because mark_lost exists to close a row nothing else will ever close.
+    #[test]
+    fn mark_lost_closes_a_running_row_and_cannot_overwrite_an_ending() {
+        let (st, _d) = store();
+        feed(&st, json!({"childSessionId": "ses_a"}));
+        let mut ev = Events::default();
+        let r = st.mark_lost("run-ses_a", &mut ev).unwrap();
+        assert_eq!(r["status"], json!("lost"));
+        assert_eq!(ev.changed.len(), 1);
+        assert_eq!(ev.changed[0].1, "lost");
+        // idempotent: a second observation of the same gone child changes nothing and reports nothing
+        let mut ev2 = Events::default();
+        assert_eq!(st.mark_lost("run-ses_a", &mut ev2).unwrap()["status"], json!("lost"));
+        assert!(ev2.changed.is_empty());
+
+        for end in ["done", "failed", "stopped"] {
+            let (s2, _d2) = store();
+            feed(&s2, json!({"childSessionId": "ses_b"}));
+            let mut e = Events::default();
+            s2.run_finished("run-ses_a", end, &mut e).unwrap();
+            let mut e2 = Events::default();
+            let r = s2.mark_lost("run-ses_a", &mut e2).unwrap();
+            assert_eq!(r["status"], json!(end), "mark_lost overwrote {end}");
+            assert!(e2.changed.is_empty(), "a terminal row reported a change for {end}");
+        }
+
+        // handedOff is terminal too, and only handoff writes it
+        let (s3, _d3) = store();
+        feed(&s3, json!({"childSessionId": "ses_c"}));
+        let mut e = Events::default();
+        s3.handoff("run-ses_a", "brief", "user", 2, &mut e).unwrap();
+        let mut e2 = Events::default();
+        let r = s3.mark_lost("run-ses_a", &mut e2).unwrap();
+        assert_eq!(r["status"], json!("handedOff"), "mark_lost overwrote a handoff");
+        assert!(e2.changed.is_empty());
+
+        // an unknown run is a miss, not a silent success
+        let mut e3 = Events::default();
+        assert!(matches!(st.mark_lost("run-nope", &mut e3), Err(Err::NotFound(_))));
     }
 
     /// The engine sends childSessionId and title with every report; the store used to drop them on the

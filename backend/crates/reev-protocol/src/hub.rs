@@ -562,14 +562,23 @@ fn index_sync_locked(st: &Arc<Mutex<State>>, cfg: &Arc<HubConfig>, sid: &str, re
             }
         }
     };
-    // A child run gets a row of its own, nested under its parent. That is a deliberate divergence: the
-    // reference protocol marks those kinds auxiliary (packages/shared/src/zcode-protocol-legacy-types.ts:96,
-    // `isAuxiliarySessionKind`) so its clients ignore such rows, and the desktop
-    // `conversation-session-subagent-sidebar-isolation` e2e asserts a child has no sidebar row. We want the
-    // child in the sidebar, so the guard that refused to publish one - and that removed one an earlier build
-    // had published - is gone. The parent link below is what nests it.
     if g.ensure_index(cfg, &ws).is_err() {
         return false;
+    }
+    // A child run is one conversation with its parent, so it gets no row of its own. The reference marks these
+    // kinds auxiliary (packages/shared/src/zcode-protocol-legacy-types.ts:96, `isAuxiliarySessionKind`), its
+    // sidebar-isolation e2e asserts a child has no row, and the child stays reachable where the reference puts
+    // it: under `session/subagents` and from the parent's own tool row. An earlier build published a nested row
+    // for the child and then dropped the guard that refused one; a nested row is still a row, so the guard is
+    // back and it also removes a row a previous build left behind. The test is `sessionKind`, the label
+    // `SessionMeta::kind_label` prints on every surface, never the lineage: a fork carries a parent and is a
+    // root the user owns, so it answers "fork" and keeps its row.
+    if read["session"]["sessionKind"].as_str() == Some("subagent") {
+        let removed = g.index.get_mut(&ws).map(|i| i.remove_session(sid)).unwrap_or(false);
+        if removed {
+            g.flush_index(cfg);
+        }
+        return removed;
     }
     let Some(p) = g.sessions.get(sid) else { return false };
     let state = &p.snapshot().state;

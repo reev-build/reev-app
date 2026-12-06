@@ -23,12 +23,14 @@ class FakeRpc {
   final params = <Map<String, dynamic>>[];
   /// Thrown by publish when set, so the failure line can be read.
   Object? publishError;
+  /// What getCapabilities answers. The service's own values, narrowed.
+  List<String> accessModes = ['private', 'public_readonly', 'public_importable'];
   Future<Object?> call(String method, Map<String, dynamic> p) async {
     calls.add(method);
     params.add(p);
     if (method.endsWith('publish') && publishError != null) throw publishError!;
     if (method.endsWith('getCapabilities')) {
-      return {'publish': true, 'import': false, 'accessModes': ['private', 'linkViewer']};
+      return {'publish': true, 'import': false, 'accessModes': accessModes};
     }
     if (method.endsWith('preflight')) {
       return {
@@ -141,6 +143,55 @@ void main() {
     expect(rpc.publishes, hasLength(1));
     final published = rpc.params[rpc.calls.indexOf(rpc.publishes.single)];
     expect(published['title'], 'Q3 numbers');
+  });
+
+  testWidgets('only the access modes the hub offered are selectable',
+      (t) async {
+    final rpc = FakeRpc()..accessModes = ['private', 'public_readonly'];
+    await mount(t, rpc);
+
+    // 'public_importable' was not offered, so it is not a radio the user can
+    // pick and be refused for at publish.
+    expect(find.text('Only me'), findsOneWidget);
+    expect(find.text('Link: view only'), findsOneWidget);
+    expect(find.text('Link: import & continue'), findsNothing);
+    expect(find.byType(RadioListTile<String>), findsNWidgets(2));
+  });
+
+  testWidgets('publish sends the service mode string, not a label',
+      (t) async {
+    final rpc = FakeRpc();
+    await mount(t, rpc);
+
+    await t.ensureVisible(find.byType(ReevCheckbox));
+    await t.pump();
+    await t.tap(find.byType(ReevCheckbox));
+    await t.pump();
+    await t.ensureVisible(find.widgetWithText(ReevButton, 'Share'));
+    await t.pump();
+    await t.tap(find.widgetWithText(ReevButton, 'Share'));
+    await t.pump();
+    expect(rpc.publishes, hasLength(1));
+    final published = rpc.params[rpc.calls.indexOf(rpc.publishes.single)];
+    expect(published['accessMode'], 'private');
+
+    // And a mode the hub offered is what a pick sends.
+    expect(rpc.accessModes, contains(published['accessMode']));
+  });
+
+  testWidgets('no offered mode leaves Share inert even when ticked',
+      (t) async {
+    final rpc = FakeRpc()..accessModes = [];
+    await mount(t, rpc);
+
+    await t.ensureVisible(find.byType(ReevCheckbox));
+    await t.pump();
+    await t.tap(find.byType(ReevCheckbox));
+    await t.pump();
+    final share = find.widgetWithText(ReevButton, 'Share');
+    expect(share, findsOneWidget);
+    expect(t.widget<ReevButton>(share).onPressed, isNull);
+    expect(rpc.publishes, isEmpty);
   });
 
   testWidgets('a failed share shows a sentence, not the raw hub text', (t) async {

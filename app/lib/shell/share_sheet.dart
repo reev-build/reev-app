@@ -30,8 +30,8 @@ class ShareSheet extends ConsumerStatefulWidget {
 
 class _State extends ConsumerState<ShareSheet> {
   final _title = TextEditingController();
-  String _mode = 'linkViewer';
-  bool _seeded = false;
+  /// The chosen access mode, or null until the hub's capabilities name one.
+  String? _mode;
 
   @override
   void initState() {
@@ -48,9 +48,9 @@ class _State extends ConsumerState<ShareSheet> {
   get _prov => shareProvider((widget.workspace, widget.sessionId));
 
   String _modeLabel(r, String mode) => switch (mode) {
-        'private' => r.conversationSharePermissionPrivate,
-        'linkEditor' => r.conversationSharePermissionLinkEditor,
-        _ => r.conversationSharePermissionLinkViewer,
+        'public_importable' => r.conversationSharePermissionLinkEditor,
+        'public_readonly' => r.conversationSharePermissionLinkViewer,
+        _ => r.conversationSharePermissionPrivate,
       };
 
   @override
@@ -64,18 +64,6 @@ class _State extends ConsumerState<ShareSheet> {
     // The acknowledgment lives in the attempt, so a fresh attempt starts
     // unticked and the button follows the hub state rather than a local flag.
     final ack = s.attempt?.disclosureAcceptedAt != null;
-
-    // Pick the offered access mode once the hub has answered. The title stays
-    // the user's: ConversationSharePreflightResult has no suggested title (its
-    // fields are revision, logEpoch, capabilitiesFingerprint, blockingIssues,
-    // skippableWarnings, deferredIssues, supportedArtifactTypes and
-    // turnResults), so the field starts empty rather than being seeded from a
-    // key the hub never sends.
-    if (!_seeded && s.phase == SharePhase.ready) {
-      _seeded = true;
-      final modes = s.capabilities?.accessModes ?? const <String>[];
-      if (modes.isNotEmpty && !modes.contains(_mode)) _mode = modes.first;
-    }
 
     Widget body = const SizedBox.shrink();
     switch (s.phase) {
@@ -129,15 +117,23 @@ class _State extends ConsumerState<ShareSheet> {
         ]);
       case SharePhase.ready:
       case SharePhase.failed:
-        final modes = s.capabilities?.accessModes.isNotEmpty == true
-            ? s.capabilities!.accessModes
-            : const ['private', 'linkViewer', 'linkEditor'];
+        // Access modes are the service's three, and only the ones the server
+        // actually offered are selectable: publish validates accessMode against
+        // the narrowed capabilities and answers feature_disabled otherwise
+        // (service.rs:2450-2456), so offering a mode we invented is offering a
+        // button that cannot work.
+        final modes = [
+          for (final m in shareAccessModes)
+            if (s.capabilities?.accessModes.contains(m) == true) m,
+        ];
+        if (!modes.contains(_mode)) _mode = modes.isEmpty ? null : modes.first;
+        final mode = _mode;
         // What the failure says, and what the user can still do. A pending
         // safety check is not an error and a rejection is not a retry.
         final failure = s.phase == SharePhase.failed
             ? shareFailureFor(r, s.error)
             : const ShareFailure();
-        final canShare = ack && failure.canRetry;
+        final canShare = ack && failure.canRetry && mode != null;
         body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (failure.stillWorking) ...[
             ReevBanner(
@@ -163,7 +159,7 @@ class _State extends ConsumerState<ShareSheet> {
           for (final m in modes)
             RadioListTile<String>(
               value: m,
-              groupValue: _mode,
+              groupValue: mode,
               onChanged: (v) => setState(() => _mode = v ?? m),
               title: Text(_modeLabel(r, m)),
               dense: true,
@@ -230,7 +226,16 @@ class _State extends ConsumerState<ShareSheet> {
                         // Retired attempt (3211/3212): re-preflight mints a new one.
                         if (!await ctl.preflight()) return;
                       }
-                      await ctl.publish(title: _title.text.trim(), accessMode: _mode);
+                      // Always the mode the hub offered. The publish guard is
+                      // hub-side: preflight stores a per-turn snapshot keyed by
+                      // this workspace/session and publish sends it back, so a
+                      // publish only works against a preflight the same hub
+                      // process still remembers. This sheet always runs one
+                      // before publishing (initState, and again after 3211/3212
+                      // retires an attempt); a hub restart in between is the one
+                      // case it cannot see, and the server's answer to an empty
+                      // snapshot map is unverified.
+                      await ctl.publish(title: _title.text.trim(), accessMode: mode!);
                     }
                   : null,
             ),

@@ -21,6 +21,12 @@ import 'mention_hub.dart' show isHubBroadcastEvent;
 
 enum SharePhase { idle, preflighting, ready, publishing, success, failed }
 
+/// The access modes the service accepts (ACCESS_MODES, preview.rs:17).
+/// getCapabilities narrows this list per workspace; publish refuses anything
+/// outside the narrowed set with feature_disabled, so the sheet offers only the
+/// intersection, never a mode of its own invention.
+const shareAccessModes = ['private', 'public_readonly', 'public_importable'];
+
 /// Idempotent publish attempt: retry reuses both fields verbatim.
 class ShareAttempt {
   const ShareAttempt(this.clientRequestId, [this.disclosureAcceptedAt]);

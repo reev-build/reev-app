@@ -621,6 +621,10 @@ Future<ProviderWrite> setModelConfig(
           'supportsJsonSchemaOutput': m.supportsJsonSchemaOutput,
           'supportsNativeWebSearch': m.supportsNativeWebSearch,
           'supportsMidConversationSystem': m.supportsMidConversationSystem,
+          // The switch travels with the full write: a model added with smart
+          // configuration off has no other way to say so, and the hub treats
+          // the key as part of a model rule's config (MODEL_CONFIG_KEYS).
+          'useRecommendedConfig': m.useRecommendedConfig,
         },
       ],
     }));

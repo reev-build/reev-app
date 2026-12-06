@@ -1276,16 +1276,13 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
             : () async {
                 final err = await _c.onModelAdd!(sel.id, result.id);
                 if (err != null) return err;
-                // Same rule as the edit path: a partial write where the host
-                // takes one, so a field he never touched keeps following the
-                // recommendation instead of being frozen by the save.
-                if (result.patch != null && _c.onModelConfigPatch != null) {
-                  return _c.onModelConfigPatch!(
-                    sel.id,
-                    result.id,
-                    result.patch!,
-                  );
-                }
+                // An add writes the editor's values whole. The partial patch
+                // is the edit path's shape: it exists so a field he never
+                // touched keeps following the recommendation instead of being
+                // frozen by the save, and on an add there is no earlier row to
+                // leave alone. Taking it here meant the write after the add
+                // never happened at all - the patch is always non-null, so the
+                // return below was unreachable.
                 return _c.onModelMetaSave?.call(sel.id, result.id, result.meta);
               },
         () => _mutateProvider(

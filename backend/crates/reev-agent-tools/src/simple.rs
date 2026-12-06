@@ -575,7 +575,7 @@ fn schema_amend_wf() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "run_id": {"type": "string", "description": "ID of the run to amend (from a result or ListWorkflowRuns)."},
+            "run_id": {"type": "string", "description": "ID of the run to amend (from a CreateWorkflow result, or a hole notification)."},
             "script": {"type": "string", "description": "The whole revised script, inline. This OR path, never both; omit both to keep the script."},
             "path": {"type": "string", "description": "The revised script's file. This OR script, never both."},
             "name": {"type": "string", "description": "Display label for the new run; defaults to the predecessor's."},

@@ -667,6 +667,52 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// The contract offers ten workflow tools; this asserts that every one of them has a handler in
+    /// the registry this host builds. `tools_register_into_a_registry` checks three names by hand,
+    /// which is why ResumeWorkflowRun could sit in the contract, be offered to the model, and have
+    /// no handler while every test in the tree passed.
+    ///
+    /// The list below is what may be missing, with the blocker named, and it is compared both ways:
+    /// a new unregistered tool fails this test, and registering one of these fails it too until the
+    /// entry comes off the list with it. Source text cannot answer this question - a name in a
+    /// schema or a doc comment is not a handler, and toolset_coverage.rs says so in its own header -
+    /// so the answer is read from the registry itself.
+    ///
+    /// This test was deleted on the belief that its missing set was empty once AmendWorkflow and
+    /// ResumeWorkflowRun were registered. It was not empty: the run at bd00ac7f
+    /// reported `left: ["ResolveWorkflowQuestion"]` against `right: ["AmendWorkflow",
+    /// "ResumeWorkflowRun"]`, which is a stale entry AND a tool the contract offers with no handler
+    /// here. Deleting the check because a red is predicted is how the predicted red stops being
+    /// visible; the entries move, the check does not go.
+    #[test]
+    fn every_contract_workflow_tool_has_a_handler() {
+        const KNOWN_UNREGISTERED: &[(&str, &str)] = &[
+            (
+                "ResolveWorkflowQuestion",
+                "workflow: registered by inproc.rs:614 with SubmitResult and Escalate, not by WorkflowHost::register_tools, so the registry this test builds cannot see it - the app's registry does serve it. It belongs here rather than in the served set because this test reads one registration function, and moving it out would mean asserting a name the function does not register.",
+            ),
+        ];
+        let (rt, _ev, dir) = rt();
+        let mut reg = Registry::with_builtin();
+        rt.register_tools(&mut reg, None);
+        let names = reg.names();
+        let mut missing: Vec<&str> = reev_agent_tools::contract::all()
+            .iter()
+            .map(|c| c.name.as_str())
+            .filter(|n| n.contains("Workflow"))
+            .filter(|n| !names.iter().any(|x| x == n))
+            .collect();
+        missing.sort_unstable();
+        let mut expected: Vec<&str> = KNOWN_UNREGISTERED.iter().map(|(n, _)| *n).collect();
+        expected.sort_unstable();
+        assert_eq!(
+            missing, expected,
+            "the workflow contract offers {} tool(s) this host does not serve: {:?}. The served list is the registry, not the contract (runtime.rs:531), so each one is a capability the model never sees rather than a call that fails - a missing feature, which is why it can sit here without a session going red. Known and accepted, with the blocker named: {:?}. A name new to that list needs a handler or an entry with its blocker; a known name that is now registered needs its entry removed.",
+            missing.len(), missing, KNOWN_UNREGISTERED
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// What the model can call is the registry, not the contract. `AgentTools::specs`
     /// (reev-agent-tools/src/runtime.rs:531) builds the block from
     /// `Registry::model_definitions()` minus the deferred set, and nothing else reads
@@ -677,9 +723,10 @@ mod tests {
     /// - served but not declared: the model is offered a tool with no contract entry. That is the
     ///   failure this asserts against.
     /// - declared but not served: the tool is invisible to the model. A missing feature, not a
-    ///   failed turn - the reason ResumeWorkflowRun and AmendWorkflow can sit unregistered without
-    ///   anything going red. Printed rather than asserted, because it cannot break a session and a
-    ///   permanently red test gets ignored.
+    ///   failed turn - the reason a contract tool can sit unserved without anything going red.
+    ///   Printed rather than asserted, because it cannot break a session and a permanently red test
+    ///   gets ignored. The handler question is asserted by every_contract_workflow_tool_has_a_handler,
+    ///   which reads the registry and compares against a named list.
     #[test]
     fn every_served_workflow_tool_is_declared() {
         let (rt, _ev, dir) = rt();

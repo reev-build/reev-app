@@ -1461,6 +1461,48 @@ mod live_session_tests {
     use crate::pinning::{clear_live, set_live, LivePins};
     use std::sync::{Arc, Mutex};
 
+    /// The skill-sync write probe answers with the real failure and the real path, never a false "writable".
+    /// The home sits under a regular file, so the probe's create_dir_all cannot succeed for any user - root
+    /// included, which a permission-only test cannot promise.
+    #[test]
+    fn skill_sync_write_access_reports_the_error_and_the_path_when_it_cannot_create_the_dir() {
+        let d = tempfile::tempdir().unwrap();
+        let blocker = d.path().join("blocker");
+        std::fs::write(&blocker, b"not a directory").unwrap();
+        let home = blocker.join("home");
+
+        let svc = SkillSyncSvc(Env { home: home.clone() });
+        let out = svc.call("checkRemoteUserSkillWriteAccess", json!({})).expect("the probe answers instead of failing");
+        assert_eq!(out["writable"], json!(false), "{out}");
+        assert_eq!(out["path"].as_str().unwrap(), home.join(".zcode").join("skills").to_string_lossy(), "{out}");
+        let err = out["error"].as_str().unwrap_or_default();
+        assert!(!err.is_empty(), "the refusal must carry its reason, not just a false: {out}");
+    }
+
+    /// The realistic failure: the config root exists and is read-only, so the skills dir cannot be made.
+    #[cfg(unix)]
+    #[test]
+    fn skill_sync_write_access_reports_the_error_when_the_config_root_is_read_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let st = d.path().join(".zcode");
+        std::fs::create_dir_all(&st).unwrap();
+        let mut p = std::fs::metadata(&st).unwrap().permissions();
+        p.set_mode(0o555);
+        std::fs::set_permissions(&st, p).unwrap();
+
+        let svc = SkillSyncSvc(Env { home: d.path().to_path_buf() });
+        let out = svc.call("checkRemoteUserSkillWriteAccess", json!({})).expect("the probe answers instead of failing");
+        assert_eq!(out["writable"], json!(false), "{out}");
+        assert_eq!(out["path"].as_str().unwrap(), st.join("skills").to_string_lossy(), "{out}");
+        assert!(!out["error"].as_str().unwrap_or_default().is_empty(), "the refusal must carry its reason: {out}");
+
+        // Leave the tempdir removable.
+        let mut p = std::fs::metadata(&st).unwrap().permissions();
+        p.set_mode(0o755);
+        std::fs::set_permissions(&st, p).unwrap();
+    }
+
     /// The live gate is process-wide, so these tests take turns: one installing a fake must not be read
     /// by another that expects none.
     static GATE: Mutex<()> = Mutex::new(());

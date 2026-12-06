@@ -234,9 +234,29 @@ mod tests {
         std::thread::spawn(move || {
             for sock in l.incoming() {
                 let Ok(mut sock) = sock else { return };
+                // One read is not a request: ureq writes the head and the body as two writes, so the
+                // body lands in a second segment. Read the head, then Content-Length bytes of body.
+                let mut raw: Vec<u8> = Vec::new();
                 let mut buf = [0u8; 65536];
-                let n = sock.read(&mut buf).unwrap_or(0);
-                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                loop {
+                    let n = sock.read(&mut buf).unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    raw.extend_from_slice(&buf[..n]);
+                    if let Some(p) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let head = String::from_utf8_lossy(&raw[..p]).to_lowercase();
+                        let want: usize = head
+                            .lines()
+                            .find_map(|l| l.strip_prefix("content-length:"))
+                            .and_then(|v| v.trim().parse().ok())
+                            .unwrap_or(0);
+                        if raw.len() >= p + 4 + want {
+                            break;
+                        }
+                    }
+                }
+                let req = String::from_utf8_lossy(&raw).to_string();
                 let body: String =
                     req.split("\r\n\r\n").nth(1).unwrap_or("").chars().filter(|c| !c.is_whitespace()).collect();
                 let id: i64 = body

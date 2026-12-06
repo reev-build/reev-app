@@ -1018,9 +1018,14 @@ ToolCardSpec buildWorkflowDraftRow(ToolCallRow r, ToolContext c) {
       r.display is OtherDisplay ? (r.display as OtherDisplay).raw : null;
   final fill = r.toolName.toLowerCase() != 'createworkflow';
   final fillBlock = raw?['fill'] is Map ? (raw!['fill'] as Map) : null;
+  // No hole_id fallback. The name lives in the display's `fill` block, which
+  // the tool writes from the resolved hole on every outcome; while the body
+  // streams there is no display, and the reference's streaming state is a
+  // shimmer with no name at all. Falling back to the row's own hole_id titled
+  // the row "Filling hole · h1", which is the site-id titling the spec records
+  // from the first live chain test.
   final holeName = _text(fillBlock?['name']) ??
       (i['hole'] is Map ? _text((i['hole'] as Map)['name']) : null) ??
-      _text(i['hole_id']) ??
       '';
   final name = _text(i['name']) ?? '';
   final diags = <Map>[];
@@ -1090,7 +1095,7 @@ ToolCardSpec buildWorkflowDraftRow(ToolCallRow r, ToolContext c) {
           : (inFlight ? 'wfValidating' : 'workflow'),
     ),
     icon: Icons.account_tree_outlined,
-    primary: fill ? '· $holeName' : name,
+    primary: fill ? (holeName.isEmpty ? '' : '· $holeName') : name,
     sections: sections,
   );
   if (!compileErrors) return base;

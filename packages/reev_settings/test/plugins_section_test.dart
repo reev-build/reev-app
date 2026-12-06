@@ -336,4 +336,133 @@ void main() {
       matchesGoldenFile('goldens/plugins_detail_en_dark_390.png'),
     );
   });
+  group('pluginComponentGroupsFromDescribe (plugins/describe shape)', () {
+    test('reference kind order, empty groups dropped, count is items.length',
+        () {
+      final raw = [
+        {
+          'kind': 'skill',
+          'count': 9,
+          'items': [
+            {'name': 'cite', 'description': 'cites docs'},
+          ],
+        },
+        {'kind': 'hook', 'count': 3, 'items': <Object>[]},
+        {
+          'kind': 'agent',
+          'items': [
+            {'name': 'acme:reviewer'},
+          ],
+        },
+        {'kind': 'mcp', 'count': 0, 'items': <Object>[]},
+        {'kind': 'unknown'},
+        {'kind': '', 'items': [
+          {'name': 'nameless-kind'},
+        ]},
+      ];
+      final g = pluginComponentGroupsFromDescribe(raw);
+      expect([for (final x in g) x.kind], ['agent', 'skill']);
+      // The host's own count field is not trusted over the items it sent.
+      expect(g[1].count, 1);
+      expect(g[1].items.single.description, 'cites docs');
+      expect(g[0].items.single.description, isNull);
+    });
+  });
+
+  testWidgets('detail reads components on open; the second open costs nothing',
+      (t) async {
+    final c = _ctl();
+    var calls = 0;
+    c.onPluginDescribe = (id) async {
+      calls++;
+      return pluginComponentGroupsFromDescribe([
+        {
+          'kind': 'agent',
+          'items': [
+            {'name': 'docs-helper:cite', 'description': 'cites the docs'},
+          ],
+        },
+        {
+          'kind': 'skill',
+          'items': [
+            {'name': 'cite-docs'},
+          ],
+        },
+        {'kind': 'hook', 'items': <Object>[]},
+      ]);
+    };
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.plugin, controller: c),
+      const Size(390, 844),
+    );
+    // Nothing is read while the list is up.
+    expect(find.text('Components'), findsNothing);
+    expect(calls, 0);
+    await t.tap(find.text('Docs Helper'));
+    await t.pumpAndSettle();
+    expect(calls, 1);
+    expect(find.text('Components'), findsOneWidget);
+    // Scoped to the card. The detail carries labels of its own - it has a
+    // second "Skills" of its own - so a bare finder matches two widgets and
+    // reads as a duplicate row. Expecting two would encode that collision as
+    // correct; scoping says which one this test is about.
+    final card = find.byType(PluginComponentGroups);
+    expect(card, findsOneWidget);
+    Finder inCard(String s) =>
+        find.descendant(of: card, matching: find.text(s));
+    expect(inCard('Agents'), findsOneWidget);
+    expect(inCard('Skills'), findsOneWidget);
+    // A kind the host did not report is absent, not drawn at zero.
+    expect(inCard('Hooks'), findsNothing);
+    expect(inCard('docs-helper:cite'), findsOneWidget);
+    expect(inCard('cites the docs'), findsOneWidget);
+    expect(t.getTopLeft(inCard('Agents')).dy,
+        lessThan(t.getTopLeft(inCard('Skills')).dy));
+    await t.tap(find.byTooltip('Back'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Docs Helper'));
+    await t.pumpAndSettle();
+    expect(calls, 1);
+    expect(find.text('docs-helper:cite'), findsOneWidget);
+  });
+
+  testWidgets('a plugin with no components says so', (t) async {
+    final c = _ctl();
+    c.onPluginDescribe = (id) async => const <PluginComponentGroup>[];
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.plugin, controller: c),
+      const Size(390, 844),
+    );
+    await t.tap(find.text('Docs Helper'));
+    await t.pumpAndSettle();
+    expect(find.text('Components'), findsOneWidget);
+    expect(find.text('No components'), findsOneWidget);
+  });
+
+  testWidgets('a failed read shows the host reason and reopening retries',
+      (t) async {
+    final c = _ctl();
+    var calls = 0;
+    c.onPluginDescribe = (id) async {
+      calls++;
+      throw 'plugins/describe: unknown plugin $id';
+    };
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.plugin, controller: c),
+      const Size(390, 844),
+    );
+    await t.tap(find.text('Docs Helper'));
+    await t.pumpAndSettle();
+    expect(calls, 1);
+    expect(find.textContaining('unknown plugin'), findsOneWidget);
+    // A failure is not cached: the second open asks again.
+    await t.tap(find.byTooltip('Back'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Docs Helper'));
+    await t.pumpAndSettle();
+    expect(calls, 2);
+  });
 }

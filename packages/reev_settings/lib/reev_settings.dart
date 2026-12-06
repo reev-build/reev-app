@@ -13,4 +13,5 @@ export 'src/page/settings_page.dart';
 export 'src/sections/common.dart' show SettingsEnv, SectionScope;
 export 'src/widgets/parts.dart';
 export 'src/widgets/skill_import_dialog.dart';
+export 'src/widgets/plugin_component_groups.dart';
 export 'src/sections/forms.dart';

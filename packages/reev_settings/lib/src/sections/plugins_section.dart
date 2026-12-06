@@ -4,6 +4,7 @@ import 'package:reev_l10n/reev_l10n.dart';
 
 import '../state/settings_state.dart';
 import '../widgets/parts.dart';
+import '../widgets/plugin_component_groups.dart';
 import 'common.dart';
 
 /// Installed-plugins management, ported to the reference standard
@@ -17,15 +18,16 @@ import 'common.dart';
 ///   version badge + update badge, single-line description, enable
 ///   Switch. Row tap opens the detail view.
 /// - Detail view (reference detail dialog as a sub-page): description,
-///   version, marketplace, scope, installedAt, root path, plus the
-///   Update and Uninstall actions (uninstall confirms first).
+///   version, marketplace, scope, installedAt, root path, the component
+///   groups plugins/describe reports (read when the detail opens, never on
+///   the list path), plus the Update and Uninstall actions (uninstall
+///   confirms first).
 /// - Empty state; search filters by name/description.
 ///
 /// Cuts vs the reference (flagged to parent): built-in group (backend
 /// reports "no builtin plugins are bundled in this build"), config
-/// controls (configurePlugin exists; deferred), component groups in the
-/// detail view (plugins/describe exists; deferred), workspace trust,
-/// remote sync, paid-plan badge (no plan data on this path).
+/// controls (configurePlugin exists; deferred), workspace trust, remote
+/// sync, paid-plan badge (no plan data on this path).
 class PluginsListSection extends StatefulWidget {
   const PluginsListSection({super.key, required this.scope, this.onBrowseStore});
   final SectionScope scope;
@@ -43,6 +45,14 @@ class _PluginsListSectionState extends State<PluginsListSection> {
   bool _busy = false;
   PluginItem? _detail;
   String? _error;
+
+  /// Component groups of the open detail, null until plugins/describe answers.
+  List<PluginComponentGroup>? _groups;
+  String? _groupsError;
+
+  /// Answers already paid for, by plugin id, so opening the same detail again costs nothing. The
+  /// entry is dropped when the plugin is uninstalled.
+  final _groupsByPlugin = <String, List<PluginComponentGroup>>{};
 
   /// Rows whose switch is waiting on the host. The switch is inert meanwhile,
   /// so a second tap cannot race the first.
@@ -148,7 +158,8 @@ class _PluginsListSectionState extends State<PluginsListSection> {
             if (k != item) k,
         ],
       );
-      setState(() => _detail = null);
+      _groupsByPlugin.remove(item.id ?? item.name);
+      _closeDetail();
     }
   }
 
@@ -161,6 +172,47 @@ class _PluginsListSectionState extends State<PluginsListSection> {
     setState(() {
       _busy = false;
       if (err != null) _error = err;
+    });
+  }
+
+  /// Opens one plugin's detail and reads its component groups (plugins/describe) the first time that
+  /// plugin is opened.
+  ///
+  /// The overview carries no components and the host reads names and descriptions off the plugin root,
+  /// so this is one call per opened plugin rather than a directory walk on the list path. The answer is
+  /// cached by plugin id: a second open, or a rebuild while the detail is up (a toggle), spends
+  /// nothing. A failed read is not cached, so reopening retries it.
+  Future<void> _open(PluginItem item) async {
+    final id = item.id ?? item.name;
+    setState(() {
+      _detail = item;
+      _error = null;
+      _groupsError = null;
+      _groups = _groupsByPlugin[id];
+    });
+    if (_groups != null) return;
+    final hook = _c.onPluginDescribe;
+    if (hook == null) return;
+    try {
+      final groups = await hook(id);
+      if (!mounted) return;
+      _groupsByPlugin[id] = groups;
+      if (_detail?.id == item.id && _detail?.name == item.name) {
+        setState(() => _groups = groups);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      if (_detail?.id == item.id && _detail?.name == item.name) {
+        setState(() => _groupsError = '$e');
+      }
+    }
+  }
+
+  void _closeDetail() {
+    setState(() {
+      _detail = null;
+      _groups = null;
+      _groupsError = null;
     });
   }
 
@@ -259,7 +311,7 @@ class _PluginsListSectionState extends State<PluginsListSection> {
             ? null
             : (v) => _toggle(item, v),
       ),
-      onTap: () => setState(() => _detail = item),
+      onTap: () => _open(item),
     );
   }
 
@@ -313,7 +365,7 @@ class _PluginsListSectionState extends State<PluginsListSection> {
             IconButton(
               tooltip: l.commonBack,
               icon: Icon(Icons.arrow_back, size: 20, color: c.foreground),
-              onPressed: () => setState(() => _detail = null),
+              onPressed: _closeDetail,
             ),
             Expanded(
               child: Row(
@@ -396,6 +448,59 @@ class _PluginsListSectionState extends State<PluginsListSection> {
             ),
           ],
         ),
+        if (_groupsError != null)
+          SettingsGroupCard(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      l.settingsPluginsDetailComponents,
+                      style: t.sm.copyWith(
+                        color: c.foreground,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _groupsError!,
+                      style: t.sm.copyWith(color: c.destructive),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          )
+        else if (_groups != null)
+          SettingsGroupCard(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      l.settingsPluginsDetailComponents,
+                      style: t.sm.copyWith(
+                        color: c.foreground,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (_groups!.isEmpty)
+                      Text(
+                        l.settingsPluginsDetailComponentsEmpty,
+                        style: t.sm.copyWith(color: c.foregroundSubtle),
+                      )
+                    else
+                      PluginComponentGroups(groups: _groups!),
+                  ],
+                ),
+              ),
+            ],
+          ),
         if (_warnings(item).isNotEmpty)
           SettingsGroupCard(
             children: [

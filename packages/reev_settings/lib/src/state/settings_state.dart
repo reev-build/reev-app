@@ -598,6 +598,74 @@ List<PluginDiagnosticItem> pluginDiagnosticsFromOverview(List rows) {
   return out;
 }
 
+/// One component a plugin ships, as plugins/describe reports it: the name it is addressed by and, when
+/// the host could read one, its description.
+class PluginComponentItem {
+  const PluginComponentItem({required this.name, this.description});
+  final String name;
+  final String? description;
+}
+
+/// One kind of component a plugin ships, from plugins/describe `componentGroups`:
+/// {kind, count, items:[{name, description}]}.
+///
+/// A kind the plugin does not ship is ABSENT from the list rather than present with a zero count:
+/// "no hooks" and "hooks we could not report" are different facts and the card must not draw them the
+/// same way.
+class PluginComponentGroup {
+  const PluginComponentGroup({
+    required this.kind,
+    required this.count,
+    required this.items,
+  });
+  final String kind;
+  final int count;
+  final List<PluginComponentItem> items;
+}
+
+/// The order the reference draws component kinds in (pluginManagedResourceGroups.ts:22-28), so the
+/// card reads the same way on every plugin instead of following the host's emission order.
+const componentKindOrder = ['agent', 'command', 'skill', 'hook', 'mcp'];
+
+/// Maps a plugins/describe `componentGroups` array to the card's rows the way the reference maps it
+/// (describeResultToDisplayGroups / buildInstalledPluginDisplayGroups): a group with no items is
+/// dropped, the count is the number of items the host actually listed, and known kinds come out in
+/// [componentKindOrder]. A kind the reference does not order is kept after the known ones under its
+/// own word rather than folded into a neighbour or dropped.
+List<PluginComponentGroup> pluginComponentGroupsFromDescribe(Object? raw) {
+  if (raw is! List) return const [];
+  final byKind = <String, PluginComponentGroup>{};
+  for (final e in raw) {
+    if (e is! Map) continue;
+    final kind = '${e['kind'] ?? ''}';
+    if (kind.isEmpty) continue;
+    final items = <PluginComponentItem>[];
+    final rawItems = e['items'];
+    if (rawItems is List) {
+      for (final it in rawItems) {
+        if (it is! Map) continue;
+        final name = '${it['name'] ?? ''}';
+        if (name.isEmpty) continue;
+        final d = '${it['description'] ?? ''}';
+        items.add(
+          PluginComponentItem(name: name, description: d.isEmpty ? null : d),
+        );
+      }
+    }
+    if (items.isEmpty) continue;
+    byKind[kind] = PluginComponentGroup(
+      kind: kind,
+      count: items.length,
+      items: items,
+    );
+  }
+  final ordered = <PluginComponentGroup?>[
+    for (final k in componentKindOrder) byKind.remove(k),
+    ...byKind.values,
+  ];
+  return [for (final g in ordered) if (g != null) g];
+}
+
 /// A model selection as the hub stores it: {providerId, modelId,
 /// options:{reasoningLevel}}. Used for the per-agent model override
 /// (host/subagents setBuiltInModelOverride / setPluginAgentModelOverride).
@@ -1585,6 +1653,11 @@ class SettingsController extends ChangeNotifier {
   Future<String?> Function(PluginItem item)? onPluginUninstall;
   Future<String?> Function(PluginItem item)? onPluginUpdate;
   Future<void> Function()? onPluginsRefresh;
+
+  /// Reads one installed plugin's component groups (plugins/describe) when its detail is opened. The
+  /// overview carries no components, so this is a call per opened plugin rather than a disk walk on the
+  /// list path. Throws on failure; the section keeps the host's text and offers nothing to tap.
+  Future<List<PluginComponentGroup>> Function(String pluginId)? onPluginDescribe;
 
   /// Plugin review (host/plugin-review/pending|allow|approved): the executable
   /// components a plugin ships stay off until each kind is allowed. Pending is

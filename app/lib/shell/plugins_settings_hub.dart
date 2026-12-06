@@ -157,6 +157,19 @@ Future<String?> setPluginEnabled(
   }
 }
 
+/// Component groups of one installed plugin (host/plugins/describePlugin ->
+/// plugins/describe): the card's data. Read on tap, never on the overview path, and the answer is
+/// cached by the section per plugin id. The payload's `componentGroups` is {kind, count,
+/// items:[{name, description}]}; a kind the plugin does not ship is absent from it.
+Future<List<PluginComponentGroup>> describePluginComponents(
+    WidgetRef ref, String pluginId) async {
+  final rpc = ref.read(hostRpcProvider);
+  if (rpc == null) throw 'host unavailable';
+  final res = await rpc('host/plugins/describePlugin', {'pluginId': pluginId});
+  final m = res is Map ? res : const {};
+  return pluginComponentGroupsFromDescribe(m['componentGroups']);
+}
+
 /// Uninstall (plugins/uninstallPlugin) / update (plugins/updatePlugin);
 /// return an error text or null on success.
 Future<String?> uninstallPlugin(WidgetRef ref, PluginItem item) async {

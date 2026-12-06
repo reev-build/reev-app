@@ -473,6 +473,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       return err;
     };
     _c.onPluginsRefresh = () async => ref.invalidate(pluginsListProvider);
+    // Component groups come from plugins/describe, one call per plugin opened. Nothing here invalidates
+    // a provider: the section caches the answer per plugin id, and a plugin that changed shape is a
+    // different plugin id only after a reinstall.
+    _c.onPluginDescribe = (id) => describePluginComponents(ref, id);
     // Pin approval releases tools into the live runtime; the MCP list and
     // statuses reload so tool counts pick them up.
     _c.onMcpPinApprove = (server, names) async {

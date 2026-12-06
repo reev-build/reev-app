@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
+import 'status_display_mode.dart';
 import 'strings.dart';
 
 /// Goal banner: "Goal  objective  status · #n" under a bottom border.
@@ -711,10 +712,26 @@ class _ReevStatusPlanSectionState extends State<ReevStatusPlanSection> {
   }
 }
 
-/// Reference ChatViewSummaryPanelVariant. Only `auto` exists today: under
-/// `auto` the panel is a capsule below 1280cqw and a card above it, which on a
-/// phone means it starts collapsed (ConversationStatusPanel.tsx:1992-2005).
-enum ReevStatusDisplayMode { auto }
+/// Reference ChatViewSummaryPanelVariant. Under `auto` the panel is a capsule
+/// below 1280cqw and a card above it, which on a phone means it starts
+/// collapsed (ConversationStatusPanel.tsx:1992-2005).
+///
+/// `expanded` and `collapsed` are the reader's override. They choose how the
+/// panel OPENS, not what it may do: under `collapsed` the capsule still expands
+/// when tapped. A mode that seals the panel would be a setting that disables a
+/// control, and the reference's variant is a display variant, not a lock.
+enum ReevStatusDisplayMode {
+  auto,
+  expanded,
+  collapsed;
+
+  /// Whether the panel opens as the card (true) or the capsule (false).
+  ///
+  /// `auto` opens as the capsule here because this widget has no width query
+  /// of its own; the shell decides the variant, and on the phone widths the app
+  /// targets that is the capsule.
+  bool get startsExpanded => this == ReevStatusDisplayMode.expanded;
+}
 
 /// The capsule's one line, in the reference's priority order
 /// (ConversationStatusPanel.tsx:1786-1830): the live workflow, the step being
@@ -1067,11 +1084,44 @@ class ReevStatusPanel extends StatefulWidget {
 }
 
 class _ReevStatusPanelState extends State<ReevStatusPanel> {
-  bool _expanded = false;
+  /// The reader's toggle for this mount, or null while the display mode's own
+  /// starting state applies. The mode is the one source of truth for how the
+  /// panel opens; this only records a deliberate tap afterwards.
+  bool? _expandedLocal;
 
-  /// Only `auto` exists in the reference, so this is display state, not a
-  /// persisted preference.
-  ReevStatusDisplayMode _displayMode = ReevStatusDisplayMode.auto;
+  /// The mode [_expandedLocal] was made under. A mode change clears the local
+  /// toggle, so the new mode opens the way it says it does.
+  ReevStatusDisplayMode? _modeSeen;
+
+  /// Fallback when no [ReevStatusDisplayModeScope] is above the panel.
+  ReevStatusDisplayMode _localMode = ReevStatusDisplayMode.auto;
+
+  ReevStatusDisplayMode get _displayMode =>
+      ReevStatusDisplayModeScope.maybeOf(context)?.mode ?? _localMode;
+
+  bool get _expanded => _expandedLocal ?? _displayMode.startsExpanded;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final mode = _displayMode;
+    if (_modeSeen != mode) {
+      _modeSeen = mode;
+      _expandedLocal = null;
+    }
+  }
+
+  void _setExpanded(bool expanded) =>
+      setState(() => _expandedLocal = expanded);
+
+  void _setDisplayMode(ReevStatusDisplayMode mode) {
+    final controller = ReevStatusDisplayModeScope.maybeOf(context);
+    if (controller != null) {
+      controller.mode = mode;
+      return;
+    }
+    setState(() => _localMode = mode);
+  }
 
   /// Section open state (reference: workflows open while runs exist, agents
   /// collapsed). Local to the card, like the display mode.
@@ -1096,7 +1146,7 @@ class _ReevStatusPanelState extends State<ReevStatusPanel> {
     final motion = context.motion.effective(const Duration(milliseconds: 300));
     if (!_expanded) {
       return ReevStatusCapsule(
-        onExpand: () => setState(() => _expanded = true),
+        onExpand: () => _setExpanded(true),
         goalObjective: goalObjective,
         goalStatus: widget.goalStatus,
         additions: additions,
@@ -1157,7 +1207,7 @@ class _ReevStatusPanelState extends State<ReevStatusPanel> {
                   tooltip: t('chat.summaryPanel.displayMode'),
                   padding: EdgeInsets.zero,
                   initialValue: _displayMode,
-                  onSelected: (m) => setState(() => _displayMode = m),
+                  onSelected: _setDisplayMode,
                   itemBuilder: (_) => [
                     CheckedPopupMenuItem<ReevStatusDisplayMode>(
                       value: ReevStatusDisplayMode.auto,
@@ -1165,6 +1215,24 @@ class _ReevStatusPanelState extends State<ReevStatusPanel> {
                       child: Text(
                         t('chat.summaryPanel.displayModeAuto'),
                         key: const Key('status-display-mode-auto'),
+                        style: sm,
+                      ),
+                    ),
+                    CheckedPopupMenuItem<ReevStatusDisplayMode>(
+                      value: ReevStatusDisplayMode.expanded,
+                      checked: _displayMode == ReevStatusDisplayMode.expanded,
+                      child: Text(
+                        t('chat.summaryPanel.displayModeExpanded'),
+                        key: const Key('status-display-mode-expanded'),
+                        style: sm,
+                      ),
+                    ),
+                    CheckedPopupMenuItem<ReevStatusDisplayMode>(
+                      value: ReevStatusDisplayMode.collapsed,
+                      checked: _displayMode == ReevStatusDisplayMode.collapsed,
+                      child: Text(
+                        t('chat.summaryPanel.displayModeCollapsed'),
+                        key: const Key('status-display-mode-collapsed'),
                         style: sm,
                       ),
                     ),
@@ -1182,7 +1250,7 @@ class _ReevStatusPanelState extends State<ReevStatusPanel> {
                   child: InkWell(
                     key: const Key('status-collapse'),
                     borderRadius: context.shape.fullRadius,
-                    onTap: () => setState(() => _expanded = false),
+                    onTap: () => _setExpanded(false),
                     child: SizedBox(
                       width: 32,
                       height: 32,

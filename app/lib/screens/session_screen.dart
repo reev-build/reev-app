@@ -79,6 +79,11 @@ class SessionScreen extends ConsumerStatefulWidget {
 
 class _SessionScreenState extends ConsumerState<SessionScreen> {
   late final StateSessionController _c;
+
+  /// The status panel's display mode, owned by the screen so a remount of the
+  /// pane keeps the mode the reader chose. The panel's own menu writes here.
+  final ReevStatusDisplayModeController _statusDisplayMode =
+      ReevStatusDisplayModeController();
   ProviderSubscription<rs.ConversationState>? _sub;
   ProviderSubscription<bool>? _reasoningSub;
   StateController<String?>? _activeSession;
@@ -528,6 +533,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
   @override
   void dispose() {
+    _statusDisplayMode.dispose();
     final active = _activeSession;
     final id = widget.sessionId;
     if (!widget.embedded && active != null) {
@@ -1143,7 +1149,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         st.backgroundWorks.isNotEmpty ||
         git != null;
     if (!hasContent) return null;
-    return ReevStatusPanel(
+    final panel = ReevStatusPanel(
       // Only offer Stop when the transport can actually send the command;
       // the row additionally requires a running, cancellable work.
       onCancelWork: _c.cancelWorkFn == null ? null : _c.cancelBackgroundWork,
@@ -1212,6 +1218,10 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       ],
       endedAgents: st.endedAgents,
       endedWorkflows: _endedWorkflowCount(st),
+    );
+    return ReevStatusDisplayModeScope(
+      controller: _statusDisplayMode,
+      child: panel,
     );
   }
 

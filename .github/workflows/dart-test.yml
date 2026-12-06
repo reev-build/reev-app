@@ -24,7 +24,7 @@ jobs:
       - name: analyze
         run: |
           rc=0
-          for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer app; do
+          for d in packages/* app; do
             echo "=== analyze $d"
             (cd "$d" && flutter analyze --no-pub) || rc=1
           done
@@ -32,7 +32,7 @@ jobs:
       - name: test
         run: |
           rc=0
-          for d in packages/reev_l10n packages/reev_session_pane packages/reev_design packages/reev_composer app; do
+          for d in packages/* app; do
             echo "=== test $d"
             (cd "$d" && flutter test --no-pub) || rc=1
           done

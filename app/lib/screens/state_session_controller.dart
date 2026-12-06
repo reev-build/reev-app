@@ -427,7 +427,15 @@ class StateSessionController implements pane.SessionPaneController {
   void _mapProviderError(Object? control) {
     if (control is! Map) return;
     final last = control['lastError'];
-    if (last is! Map || '${control['phase'] ?? ''}' != 'error') {
+    // lastError is a fact about the session, not a field of an error-phase control. The reference
+    // derives the composer's error from control.lastError alone (SessionPane.tsx: the only thing that
+    // suppresses it is a dismissal keyed by the error itself) and never consults phase. Gating on
+    // phase here did two wrong things: it hid a failure raised mid-turn, where the phase is
+    // "running" while the turn is still alive, and it cleared the banner on the next routine patch -
+    // a retry notice, the first content of the next attempt - because those republish a running
+    // phase. Clearing is the bridge's job: it drops lastError when a turn starts or ends cleanly, so
+    // the app follows the projection instead of second-guessing it.
+    if (last is! Map) {
       if (chatError.value != null) chatError.value = null;
       chatErrorRetryDisabled.value = false;
       return;

@@ -151,6 +151,21 @@ Map<String, dynamic> _errorControl(Map<String, dynamic> lastError) => {
       'apiRetry': null,
     };
 
+/// The control patch the bridge pushes with a mid-turn failure: the turn is
+/// alive (phase "running"), the attempt that just failed is not.
+Map<String, dynamic> _runningControl(Map<String, dynamic> lastError) => {
+      'phase': 'running',
+      'sessionEnded': false,
+      'canStop': true,
+      'stopState': 'stoppable',
+      'stopTargetKind': 'primaryTurn',
+      'activeWorks': <Object?>[
+        {'kind': 'primaryTurn', 'foregroundExecutionId': 't1', 'startedAt': 1}
+      ],
+      'lastError': lastError,
+      'apiRetry': null,
+    };
+
 Map<String, dynamic> _okControl() => {
       'phase': 'completedSuccess',
       'sessionEnded': false,
@@ -202,6 +217,21 @@ Future<_RecordingTransport> _mount(
     await t.pump(const Duration(milliseconds: 150));
   }
   return tr;
+}
+
+/// Republish the projection with a new control block. A snapshot, because what
+/// this test is about is what the banner does with a control, not how the
+/// transport frames it.
+void _pushControl(
+    _RecordingTransport tr, int seq, Map<String, dynamic> control) {
+  tr.onFrame!(
+      'sub1',
+      ConversationFrame.snapshot(
+          ConversationSnapshot(
+              seq: seq,
+              rows: RowsWindow(window: _rows(), totalCount: 2, firstRowId: 1),
+              rest: {'revision': 9, 'control': control}),
+          toSeq: seq));
 }
 
 Finder _banner() => find.byKey(const Key('turn-provider-error'));
@@ -294,6 +324,55 @@ void main() {
     await _mount(t, _okControl());
     expect(_banner(), findsNothing);
     expect(find.byKey(const Key('chat-error-retry')), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a failure raised mid-turn shows the banner while the turn is '
+      'still running', (t) async {
+    // phase "running" is what the bridge publishes with a model.error: the
+    // turn is alive, the attempt that just failed is not. The reference derives
+    // the composer error from control.lastError alone (SessionPane.tsx); gating
+    // it on phase hid every mid-turn failure, and cleared the banner on the
+    // next routine patch.
+    await _mount(t,
+        _runningControl(_lastError(kind: 'overloaded', body: 'upstream returned 529')));
+    expect(_banner(), findsOneWidget);
+    expect(
+        find.descendant(
+            of: _banner(), matching: find.text('upstream returned 529')),
+        findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a dismissed error stays dismissed across routine patches, and '
+      'a different error still shows', (t) async {
+    final tr = await _mount(
+        t, _errorControl(_lastError(kind: 'failed', body: 'upstream returned 503')));
+    expect(_banner(), findsOneWidget);
+    await t.tap(find.byKey(const Key('chat-error-dismiss')));
+    await t.pumpAndSettle();
+    expect(_banner(), findsNothing);
+
+    // The patch that follows a dismissal: the same failure carried forward.
+    _pushControl(tr, 2,
+        _runningControl(_lastError(kind: 'failed', body: 'upstream returned 503')));
+    for (var i = 0; i < 8; i++) {
+      await t.pump(const Duration(milliseconds: 150));
+    }
+    expect(_banner(), findsNothing,
+        reason: 'a dismissed error must not come back on a routine patch');
+
+    // ...but a new failure is a new banner.
+    _pushControl(tr, 3,
+        _errorControl(_lastError(kind: 'failed', body: 'upstream returned 500')));
+    for (var i = 0; i < 8; i++) {
+      await t.pump(const Duration(milliseconds: 150));
+    }
+    expect(_banner(), findsOneWidget);
+    expect(
+        find.descendant(
+            of: _banner(), matching: find.text('upstream returned 500')),
+        findsOneWidget);
     expect(t.takeException(), isNull);
   });
 }

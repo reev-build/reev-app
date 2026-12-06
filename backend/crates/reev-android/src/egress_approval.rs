@@ -65,6 +65,17 @@ impl ToolRuntime for EgressApproval {
     fn always_ask_for(&self, call: &ToolCall) -> bool {
         self.inner.always_ask_for(call)
     }
+    /// The engine's approval of an always-ask tool. This default is a no-op, so a wrapper that does
+    /// not forward it drops the receipt on Android only: the engine asks, the user approves, and the
+    /// tools layer still refuses the call - with the user's name on the refusal. Fails closed.
+    fn allow_for_session(&self, session_id: &str, tool: &str, target: Option<&str>) {
+        self.inner.allow_for_session(session_id, tool, target)
+    }
+    /// A critical rule forces an ask in every mode. The default is `None`, so not forwarding this
+    /// leaves the engine unable to force that ask on device. Fails open, which is the worse half.
+    fn critical_ask(&self, call: &ToolCall) -> Option<String> {
+        self.inner.critical_ask(call)
+    }
     fn send_class(&self, call: &ToolCall) -> bool {
         self.inner.send_class(call)
     }
@@ -117,6 +128,47 @@ mod tests {
     }
 
     fn call(url: &str) -> ToolCall { ToolCall { id: "1".into(), name: "WebFetch".into(), input: json!({"url": url}) } }
+
+    /// The engine holds THIS wrapper (inproc.rs:1038), so every hook it answers has to reach the
+    /// inner runtime. `allow_for_session` carries the engine's approval of an always-ask tool: a
+    /// default here drops the receipt on Android only, and the tools layer then refuses the call it
+    /// was told to run - blaming the user for a denial he never made.
+    struct Recording {
+        receipts: std::sync::Mutex<Vec<String>>,
+    }
+    impl ToolRuntime for Recording {
+        fn specs(&self) -> Vec<ToolSpec> { vec![] }
+        fn permission(&self, _c: &ToolCall, _x: &ToolContext) -> PermissionNeed { PermissionNeed::Allow }
+        fn is_mutating(&self, _c: &ToolCall) -> bool { false }
+        fn execute(&self, _c: &ToolCall, _x: &ToolContext, _k: &Cancel) -> ToolOutput { ToolOutput { content: "ok".into(), is_error: false } }
+        fn allow_for_session(&self, session_id: &str, tool: &str, target: Option<&str>) {
+            self.receipts.lock().unwrap().push(format!("{session_id}:{tool}:{}", target.unwrap_or("")));
+        }
+        fn critical_ask(&self, _c: &ToolCall) -> Option<String> { Some("critical rule: destructive command".into()) }
+    }
+
+    #[test]
+    fn the_engines_approval_reaches_the_tools_layer_through_this_wrapper() {
+        let inner = Arc::new(Recording { receipts: std::sync::Mutex::new(vec![]) });
+        let t = EgressApproval::new(inner.clone(), Arc::new(EgressPolicy::new()));
+        t.allow_for_session("sess-1", "CronDelete", None);
+        assert_eq!(
+            inner.receipts.lock().unwrap().clone(),
+            vec!["sess-1:CronDelete:".to_string()],
+            "the wrapper sits between the engine and the tools layer; a receipt it swallows is a tool that cannot run"
+        );
+    }
+
+    #[test]
+    fn a_critical_rule_still_forces_an_ask_through_this_wrapper() {
+        let inner = Arc::new(Recording { receipts: std::sync::Mutex::new(vec![]) });
+        let t = EgressApproval::new(inner, Arc::new(EgressPolicy::new()));
+        assert_eq!(
+            t.critical_ask(&ToolCall { id: "1".into(), name: "Bash".into(), input: json!({"command": "rm -rf /"}) }),
+            Some("critical rule: destructive command".to_string()),
+            "not forwarding critical_ask leaves the engine unable to force an ask on device - a fail-open default"
+        );
+    }
 
     #[test]
     fn unknown_host_asks_then_is_allowed_after_execute() {

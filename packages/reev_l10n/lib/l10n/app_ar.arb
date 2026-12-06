@@ -4713,7 +4713,7 @@
   "settingsHooksImport": "استيراد",
   "settingsHooksImported": "تم استيراد الخطاف",
   "settingsHooksEvent": "الحدث",
-  "settingsHooksType": "المشغّل",
+  "settingsHooksType": "مشغّل الخطاف",
   "settingsHooksTypeProcess": "عملية",
   "settingsHooksTypeCommand": "أمر صدفة",
   "settingsHooksMatcher": "المطابِق",

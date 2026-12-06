@@ -454,7 +454,7 @@ class ToolStrings {
     'recall': 'استرجاع',
     'recalling': 'جارٍ الاسترجاع',
     'doctor': 'تشخيص',
-    'harness': 'التهيئة',
+    'harness': 'المشغّل',
     'providers': 'المزوّدون',
     'browser': 'المتصفح',
     'database': 'قاعدة البيانات',

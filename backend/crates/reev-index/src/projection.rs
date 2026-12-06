@@ -116,6 +116,10 @@ pub fn derive_session_summary(facts: &ConversationFacts, workspace_id: &str, ext
         created_at: extra.created_at,
         pinned: extra.pinned,
         archived: extra.archived,
+        // Derived by whoever owns the sessions root; a projection built without one reports no paths rather than
+        // guessing a directory.
+        session_file_path: None,
+        event_log_path: None,
     }
 }
 
@@ -127,11 +131,25 @@ pub struct SessionsIndexProjection {
     pub log_epoch: String,
     order: Vec<String>,
     summaries: HashMap<String, SessionSummary>,
+    /// The store root the two per-session paths are derived from. `None`: this projection reports no paths.
+    sessions_root: Option<std::path::PathBuf>,
 }
 
 impl SessionsIndexProjection {
     pub fn new(workspace_id: impl Into<String>, log_epoch: impl Into<String>) -> Self {
-        Self { workspace_id: workspace_id.into(), log_epoch: log_epoch.into(), order: vec![], summaries: HashMap::new() }
+        Self {
+            workspace_id: workspace_id.into(),
+            log_epoch: log_epoch.into(),
+            order: vec![],
+            summaries: HashMap::new(),
+            sessions_root: None,
+        }
+    }
+
+    /// Tell the projection where the session store lives, so every summary it emits carries that session's
+    /// transcript and event-log paths. One place derives them; no summary stores them.
+    pub fn set_sessions_root(&mut self, root: impl Into<std::path::PathBuf>) {
+        self.sessions_root = Some(root.into());
     }
 
     fn put(&mut self, s: SessionSummary) {
@@ -143,6 +161,11 @@ impl SessionsIndexProjection {
 
     pub fn upsert_from_conversation(&mut self, facts: &ConversationFacts, extra: &SummaryExtra) -> Vec<SessionsIndexDelta> {
         let mut summary = derive_session_summary(facts, &self.workspace_id, extra);
+        if let Some(root) = self.sessions_root.as_ref() {
+            let dir = root.join(&summary.session_id);
+            summary.session_file_path = Some(dir.join("messages.jsonl").to_string_lossy().into_owned());
+            summary.event_log_path = Some(dir.join("events.jsonl").to_string_lossy().into_owned());
+        }
         if let Some(prev) = self.summaries.get(&summary.session_id) {
             // Downgrade defence (stored -> live window): stable fields of the store seed must
             // not be overwritten by cold-projection defaults.

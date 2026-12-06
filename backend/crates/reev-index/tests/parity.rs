@@ -43,6 +43,8 @@ fn seed_summary() -> SessionSummary {
         created_at: 10.into(),
         pinned: false,
         archived: false,
+        session_file_path: None,
+        event_log_path: None,
     }
 }
 

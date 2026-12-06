@@ -836,6 +836,11 @@ impl State {
         self.epoch_n += 1;
         let epoch = new_epoch(cfg, self.epoch_n);
         let mut p = reev_index::SessionsIndexPublisher::new(ws, epoch, || now_ms() as i64);
+        // The session store root the hub already holds: the index reports each session's file paths from it, so
+        // no surface has to rebuild the directory rule.
+        if let Some(paths) = cfg.paths.as_ref() {
+            p.set_sessions_root(paths.sessions_root.clone());
+        }
         for s in seed {
             p.seed(s);
         }

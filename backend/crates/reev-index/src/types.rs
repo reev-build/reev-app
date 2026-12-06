@@ -151,6 +151,16 @@ pub struct SessionSummary {
     pub pinned: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub archived: bool,
+    /// The session's transcript file on disk: `<sessions root>/<session id>/messages.jsonl`.
+    ///
+    /// Derived, never stored. The whole input is the session id and the sessions root the host already owns, so
+    /// there is no state here to keep in sync and nothing to migrate. The host fills it so a surface that shows
+    /// the path never has to rebuild the directory rule itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_file_path: Option<String>,
+    /// The session's own event log: `<sessions root>/<session id>/events.jsonl`. Same derivation, same rule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_log_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

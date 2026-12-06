@@ -35,6 +35,30 @@ typedef StorageRpc = Future<Object?> Function(
 /// loop has not run on this device, which is a fact and not an error.
 const String maintenanceStatusFile = 'maintenance.json';
 
+/// The document version this build reads. The writer bumps it only when a field
+/// changes meaning, never when one is added, so a document from a newer build is
+/// the one case where this reader must say it cannot read it.
+const int maintenanceStatusVersion = 1;
+
+/// What the page got when it asked for the loop's status.
+///
+/// Three outcomes, kept apart on purpose: never ran (no document), read it (a
+/// document this build understands), and a document written by a newer build.
+/// Folding the third into the first would report a device where the pass does
+/// run as a device where it never has, which is the wrong direction to be wrong
+/// in.
+class MaintenanceReadout {
+  const MaintenanceReadout({this.status, this.tooNewVersion});
+
+  final MaintenanceStatus? status;
+
+  /// Set when the document names a version newer than [maintenanceStatusVersion].
+  final int? tooNewVersion;
+
+  /// No document at all: the loop has not run on this device.
+  bool get neverRan => status == null && tooNewVersion == null;
+}
+
 /// What the maintenance loop last did, as the loop itself published it.
 ///
 /// Every field is the pass's own word: the fold happened or it did not, the
@@ -117,10 +141,13 @@ class MaintenanceStatus {
       errors.isEmpty;
 }
 
-/// Read the loop's status file. Null when there is no file, which is the loop
-/// never having run; a file that will not parse is also null, because a page
-/// that invented numbers would be worse than one that says it cannot tell.
-Future<MaintenanceStatus?> loadMaintenanceStatus(
+/// Read the loop's status file.
+///
+/// No file, or a file this build cannot parse, is [MaintenanceReadout.neverRan]:
+/// the page says the pass has not run rather than inventing numbers. A document
+/// whose version is newer than [maintenanceStatusVersion] is its own outcome, so
+/// a future writer cannot make every device claim the loop never ran.
+Future<MaintenanceReadout> loadMaintenanceStatus(
     StorageRpc rpc, String filesDir) async {
   Object? r;
   try {
@@ -130,16 +157,24 @@ Future<MaintenanceStatus?> loadMaintenanceStatus(
       'length': 65536,
     });
   } catch (_) {
-    return null;
+    return const MaintenanceReadout();
   }
-  if (r is! Map) return null;
+  if (r is! Map) return const MaintenanceReadout();
   final b64 = r['dataBase64'];
-  if (b64 is! String || b64.isEmpty) return null;
+  if (b64 is! String || b64.isEmpty) return const MaintenanceReadout();
+  final Object? doc;
   try {
-    return MaintenanceStatus.fromJson(jsonDecode(utf8.decode(base64.decode(b64))));
+    doc = jsonDecode(utf8.decode(base64.decode(b64)));
   } catch (_) {
-    return null;
+    return const MaintenanceReadout();
   }
+  if (doc is! Map) return const MaintenanceReadout();
+  final version = doc['version'];
+  if (version is! num) return const MaintenanceReadout();
+  if (version.toInt() > maintenanceStatusVersion) {
+    return MaintenanceReadout(tooNewVersion: version.toInt());
+  }
+  return MaintenanceReadout(status: MaintenanceStatus.fromJson(doc));
 }
 
 /// One measured directory.
@@ -180,7 +215,7 @@ class StorageUsage {
     this.unattributed,
     this.cacheChildren = const [],
     this.cacheUnattributed,
-    this.maintenance,
+    this.maintenance = const MaintenanceReadout(),
   });
 
   /// The five directories that can grow without bound.
@@ -211,8 +246,8 @@ class StorageUsage {
   /// the same rule as [unattributed].
   final StorageEntry? cacheUnattributed;
 
-  /// What the maintenance loop last did, or null when it has never run here.
-  final MaintenanceStatus? maintenance;
+  /// What the maintenance loop last did, and whether this build could read it.
+  final MaintenanceReadout maintenance;
 
   int get totalBytes => files.bytes + cache.bytes;
   int get totalFiles => files.files + cache.files;
@@ -417,7 +452,7 @@ String formatBytes(int bytes) {
 /// nothing to do. A stopped loop is said on top of whichever of those is true,
 /// because "the pass last ran an hour ago" and "the loop is still looking" are
 /// two different facts and a reader needs both.
-String maintenanceLine(MaintenanceStatus? s, DateTime now) {
+String maintenanceLine(MaintenanceReadout readout, DateTime now) {
   String ago(int ms) {
     final d = now.millisecondsSinceEpoch - ms;
     if (d < 60000) return 'just now';
@@ -426,6 +461,12 @@ String maintenanceLine(MaintenanceStatus? s, DateTime now) {
     return '${d ~/ 86400000} d ago';
   }
 
+  final tooNew = readout.tooNewVersion;
+  if (tooNew != null) {
+    return 'maintenance: the status was written by a newer build (version '
+        '$tooNew); this build reads version $maintenanceStatusVersion';
+  }
+  final s = readout.status;
   if (s == null) return 'maintenance: the pass has not run on this device';
   final last = s.lastRunMs;
   final String body;

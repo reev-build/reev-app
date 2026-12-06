@@ -170,6 +170,8 @@ fn summary(id: &str, title: &str) -> SessionSummary {
         last_activity_at: 10i64.into(),
         last_assistant_preview: None,
         created_at: 1i64.into(),
+        session_file_path: None,
+        event_log_path: None,
     }
 }
 fn kind(f: &Value) -> String {

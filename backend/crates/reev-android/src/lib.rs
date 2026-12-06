@@ -1009,6 +1009,9 @@ fn engine_summaries(base: &std::path::Path, ws: &str) -> Vec<reev_index::Session
             created_at: (m.created_at as i64).into(),
             pinned: m.pinned,
             archived: m.archived,
+            // Derived from the store root this function already opened; the session id is the only other input.
+            session_file_path: Some(dir.join(&m.session_id).join("messages.jsonl").to_string_lossy().into_owned()),
+            event_log_path: Some(dir.join(&m.session_id).join("events.jsonl").to_string_lossy().into_owned()),
         })
         .collect()
 }
@@ -1066,6 +1069,10 @@ fn legacy_stored_summaries(base: &std::path::Path, ws: &str) -> Option<Vec<reev_
                     created_at: r["time"]["created"].as_i64()?.into(),
                     pinned: false,
                     archived: false,
+                    // A migrated CLI session's files live in the CLI's own home, which this path does not open, so
+                    // it reports no paths rather than pointing at a directory it has not looked in.
+                    session_file_path: None,
+                    event_log_path: None,
                 })
             })
             .collect(),

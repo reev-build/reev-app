@@ -95,6 +95,11 @@ impl SessionsIndexPublisher {
         }
     }
 
+    /// Forwarded to the projection: see `SessionsIndexProjection::set_sessions_root`.
+    pub fn set_sessions_root(&mut self, root: impl Into<std::path::PathBuf>) {
+        self.projection.set_sessions_root(root);
+    }
+
     fn topic(&self) -> String {
         sessions_index_topic(&self.workspace_id)
     }

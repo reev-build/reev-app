@@ -211,6 +211,7 @@ void main() {
     List<String> errors = const [],
   }) =>
       jsonEncode({
+        'version': 1,
         'started_ms': 500,
         'tick_ms': 1000,
         'interval_s': 600,
@@ -229,7 +230,7 @@ void main() {
     final fs = FakeFs(dirs: {'/files': []}, sizes: {});
     final u = await loadStorageUsage(
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
-    expect(u.maintenance, isNull);
+    expect(u.maintenance.neverRan, isTrue);
     expect(maintenanceLine(u.maintenance, DateTime.now()),
         'maintenance: the pass has not run on this device');
   });
@@ -243,8 +244,8 @@ void main() {
     );
     final u = await loadStorageUsage(
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
-    expect(u.maintenance, isNotNull);
-    expect(u.maintenance!.runs, 1);
+    expect(u.maintenance.status, isNotNull);
+    expect(u.maintenance.status!.runs, 1);
     expect(maintenanceLine(u.maintenance, now),
         'maintenance: last run 5 min ago, folded the search index');
   });
@@ -306,7 +307,35 @@ void main() {
     );
     final u = await loadStorageUsage(
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
-    expect(u.maintenance, isNull);
+    expect(u.maintenance.neverRan, isTrue);
+  });
+
+  test('a document from a newer build is said, not read as never having run',
+      () async {
+    // A field added later must not turn every device into "the pass has not
+    // run": the version is the gate, and a newer one is its own sentence.
+    final newer = jsonEncode({
+      'version': 2,
+      'started_ms': 500,
+      'tick_ms': 1000,
+      'interval_s': 600,
+      'runs': 3,
+      'last_run_ms': 900,
+      'fts_maintained': true,
+      'future_field': 'whatever this build does not know',
+    });
+    final fs = FakeFs(
+      dirs: {'/files': []},
+      sizes: {},
+      contents: {'/files/maintenance.json': newer},
+    );
+    final u = await loadStorageUsage(
+        rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
+    expect(u.maintenance.neverRan, isFalse);
+    expect(u.maintenance.tooNewVersion, 2);
+    expect(maintenanceLine(u.maintenance, DateTime.now()),
+        'maintenance: the status was written by a newer build (version 2); '
+        'this build reads version 1');
   });
 
   testWidgets('the page renders one row per path with the exact byte count',

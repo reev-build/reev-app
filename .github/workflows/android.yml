@@ -20,8 +20,11 @@ env:
 jobs:
   apk-universal-debug:
     # The debug APK exists to answer "does the tree build for both ABIs". An arm64
-    # dispatch is a shipping build, not that question, so it does not run it.
-    if: ${{ inputs.abi == 'universal' }}
+    # dispatch is a shipping build, not that question, so it does not run it. The
+    # push clause is not decoration: `inputs` is empty on a push event, so without
+    # it the day the push trigger comes back (see the note at the top of this file)
+    # this job would go green by never running.
+    if: ${{ github.event_name == 'push' || inputs.abi == 'universal' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # Same fixed signing key as the published builds: a debug APK has to install

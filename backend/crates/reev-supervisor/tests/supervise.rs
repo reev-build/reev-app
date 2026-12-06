@@ -482,6 +482,34 @@ fn bad_checksum_keeps_working_old_root() {
     assert!(root.join(UPGRADE_FAILED_NOTE).exists());
 }
 
+/// The fallback leaves a note; this is the read side the client reaches, and it must carry the
+/// reason rather than a bare flag.
+#[test]
+fn the_fallback_note_is_readable_and_says_why() {
+    let r = tmp("rf-note");
+    let archive = r.join("a");
+    fs::write(&archive, b"hello").unwrap();
+    let root = seed_root(&r, "v1", "old");
+    assert_eq!(ensure_rootfs(&root, &archive, "v2", "00", &r.join("cand"), 5, &GoodEx).unwrap(), false);
+    let note = upgrade_failed_note(&root).expect("the fallback leaves a readable note");
+    assert!(note.contains("checksum"), "the note says why: {note}");
+}
+
+/// A tree that is already at the expected version is not an older one, so a note left by an
+/// earlier failure must not survive to tell the user they are on the previous sandbox.
+#[test]
+fn a_current_tree_clears_a_stale_note() {
+    let r = tmp("rf-stale");
+    let archive = r.join("a");
+    fs::write(&archive, b"hello").unwrap();
+    let sha = sha256_file(&archive).unwrap();
+    let root = seed_root(&r, "v2", &sha);
+    fs::write(root.join(UPGRADE_FAILED_NOTE), b"rootfs upgrade failed: old news\n").unwrap();
+    assert_eq!(upgrade_failed_note(&root).as_deref().map(|n| n.contains("old news")), Some(true));
+    assert_eq!(ensure_rootfs(&root, &archive, "v2", &sha, &r.join("cand"), 5, &GoodEx).unwrap(), false);
+    assert_eq!(upgrade_failed_note(&root), None, "the current tree has no failed upgrade to report");
+}
+
 #[test]
 fn bad_checksum_restores_good_backup_when_root_is_gone() {
     let r = tmp("rf-restore");

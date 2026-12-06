@@ -103,6 +103,14 @@ impl Bootstrap {
         self.shared.state.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    /// Why the last rootfs upgrade did not apply, when the tree now serving is an older one.
+    /// Read from the note `ensure_rootfs` leaves in the live tree, so the answer cannot drift from
+    /// what is on disk; `None` on a normal boot, on a first install, and after a later upgrade
+    /// replaced the tree.
+    pub fn upgrade_failed(&self) -> Option<String> {
+        rootfs::upgrade_failed_note(&self.paths.rootfs_dir())
+    }
+
     fn set(&self, s: BootState) {
         *self.shared.state.lock().unwrap_or_else(|e| e.into_inner()) = s;
         self.shared.cv.notify_all();
@@ -338,6 +346,33 @@ mod tests {
         assert!(!paths.marker().exists(), "no marker on failure");
         assert!(matches!(bs.state(), BootState::Failed(_)));
         assert!(bs.wait_ready(Duration::from_millis(1)).is_err(), "a broken boot must not look ready");
+    }
+
+    #[test]
+    fn the_fallback_is_readable_as_an_upgrade_that_did_not_apply() {
+        let (_d, mut paths, runs) = fixture();
+        // A working older tree in place and an archive that cannot be the expected one: the
+        // fallback keeps the old tree, so boot succeeds on a sandbox that is one version behind.
+        Fake { runs: Arc::clone(&runs) }
+            .extract(&paths.rootfs_archive, &paths.rootfs_dir())
+            .unwrap();
+        fs::write(paths.marker(), b"trixie-old\n00\n").unwrap();
+        paths.rootfs_sha = "0".repeat(64);
+        let bs = Bootstrap::new(paths.clone(), Arc::new(Fake { runs }));
+        assert_eq!(bs.ensure(), Ok(true), "the sandbox is usable, just older");
+        assert_eq!(bs.state(), BootState::Ready);
+        let note = bs.upgrade_failed().expect("the fallback must leave a readable reason");
+        assert!(note.contains("checksum"), "the note says why: {note}");
+        assert!(paths.marker().is_file(), "the old tree is still the one serving");
+    }
+
+    #[test]
+    fn a_boot_with_nothing_to_report_reports_nothing() {
+        let (_d, paths, runs) = fixture();
+        let bs = Bootstrap::new(paths.clone(), Arc::new(Fake { runs }));
+        assert_eq!(bs.ensure(), Ok(true));
+        assert_eq!(bs.state(), BootState::Ready);
+        assert_eq!(bs.upgrade_failed(), None, "a first install has no failed upgrade to report");
     }
 
     #[test]

@@ -1288,9 +1288,10 @@ impl ExecBoot {
         if profile.mode != Mode::LocalDebian {
             // Extract anyway on first boot: switching to Debian later must not need a second start.
             match self.boot.wait_ready(std::time::Duration::from_secs(300)) {
-                Ok(()) => self
-                    .profile
-                    .write_status("ready", "Debian rootfs extracted (Local profile active)", "local"),
+                Ok(()) => self.write_boot_status(
+                    "Debian rootfs extracted (Local profile active)",
+                    "local",
+                ),
                 Err(e) => self.profile.write_status("failed", &e, "local"),
             }
             return;
@@ -1339,13 +1340,30 @@ impl ExecBoot {
                     guest_home: PathBuf::from(reev_services::execution_profile::GUEST_WORKSPACE),
                     label: "Debian (proot)".into(),
                 }));
-                self.profile.write_status(
-                    "ready",
+                self.write_boot_status(
                     "Debian guest ready (apt, gcc and Python install inside it)",
                     "local-debian",
                 );
             }
             Err(e) => self.profile.write_status("failed", &e.to_string(), "local-debian"),
+        }
+    }
+
+    /// The status line the settings section shows once the rootfs settles. When the upgrade fell
+    /// back the sandbox works but it is the previous one, and writing "ready" there is the silent
+    /// success that hides a failed upgrade: the phase says which tree is serving and the detail
+    /// says what is true, in one sentence.
+    fn write_boot_status(&self, ready_detail: &str, env: &str) {
+        match self.boot.upgrade_failed() {
+            Some(why) => {
+                log::warn!(target: "REEV", "REEV_BOOT_UPGRADE_FAILED {why}");
+                self.profile.write_status(
+                    "ready-previous",
+                    reev_supervisor::rootfs::UPGRADE_FALLBACK_NOTICE,
+                    env,
+                )
+            }
+            None => self.profile.write_status("ready", ready_detail, env),
         }
     }
 }

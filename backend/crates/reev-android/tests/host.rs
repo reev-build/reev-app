@@ -158,3 +158,46 @@ fn static_port_falls_back_when_taken() {
     assert!(rt.info.port > 0);
     rt.stop();
 }
+
+/// A rootfs upgrade that does not apply keeps the old tree and boot still succeeds, so nothing
+/// looks wrong. The note file is the only record of it, and this walks that record to the line the
+/// settings section shows: a bad archive, the fallback taken, the sentence in the status.
+#[test]
+fn a_failed_rootfs_upgrade_reaches_the_execution_status() {
+    let t = tempfile::tempdir().unwrap();
+    let files = t.path().join("files");
+    std::fs::create_dir_all(&files).unwrap();
+    // The sandbox already on the device: an older, working tree.
+    let root = files.join("debian-rootfs");
+    for f in ["bin/sh", "bin/bash", "etc/os-release", "lib/ld-linux-aarch64.so.1"] {
+        let p = root.join(f);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, b"x").unwrap();
+    }
+    std::fs::write(root.join(".reev-rootfs-ready"), b"trixie-old\n00\n").unwrap();
+    // The archive the APK shipped cannot be the expected one.
+    std::fs::write(files.join("debian-rootfs.tar.xz"), b"not the expected archive").unwrap();
+
+    let mut rt = HubRuntime::start(cfg(t.path(), false)).unwrap();
+    let mut status = json!(null);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while std::time::Instant::now() < deadline {
+        let b = rt
+            .registry()
+            .dispatch("host/execution-profile/get", json!({}))
+            .unwrap()
+            .unwrap();
+        status = b["status"].clone();
+        if status["phase"] != "unknown" {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    rt.stop();
+    assert_eq!(status["phase"], "ready-previous", "status={status}");
+    let detail = status["detail"].as_str().unwrap_or("");
+    assert!(
+        detail.contains("previous version of the Debian sandbox") && detail.contains("did not apply"),
+        "the line must say the app runs on the previous sandbox and the upgrade did not apply: {status}"
+    );
+}

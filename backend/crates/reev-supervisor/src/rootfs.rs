@@ -73,6 +73,21 @@ pub trait Extractor {
 
 pub const UPGRADE_FAILED_NOTE: &str = ".reev-upgrade-failed";
 
+/// The one line a user is shown when the upgrade did not apply and the old tree is still serving.
+/// English, and the only place this wording lives. The Arabic line belongs with the localized
+/// strings batch and keys off the `ready-previous` status phase, not off this text.
+pub const UPGRADE_FALLBACK_NOTICE: &str =
+    "The app is running on the previous version of the Debian sandbox. The upgrade did not apply.";
+
+/// Why the last upgrade did not apply, as `fall_back` recorded it; `None` when nothing recorded it
+/// or the note is empty. The note is written inside the live tree, so a later successful upgrade
+/// replaces it together with the tree.
+pub fn upgrade_failed_note(root: &Path) -> Option<String> {
+    let body = fs::read_to_string(root.join(UPGRADE_FAILED_NOTE)).ok()?;
+    let body = body.trim();
+    (!body.is_empty()).then(|| body.to_string())
+}
+
 /// A tree is restorable if it validates and carries a marker from some earlier version.
 fn is_restorable(dir: &Path) -> bool {
     dir.is_dir() && dir.join(ROOTFS_MARKER).is_file() && is_valid_tree(dir)
@@ -125,6 +140,10 @@ pub fn ensure_rootfs(
     ex: &dyn Extractor,
 ) -> io::Result<bool> {
     if is_valid_rootfs(root, version, sha) {
+        // A tree at the expected version is not an older one: a note left by an earlier failed
+        // upgrade is stale, and leaving it would tell the user they are on the previous sandbox
+        // when they are not.
+        let _ = fs::remove_file(root.join(UPGRADE_FAILED_NOTE));
         return Ok(false);
     }
     if !matches_sha256(archive, sha) {

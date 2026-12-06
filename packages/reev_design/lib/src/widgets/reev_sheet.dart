@@ -28,6 +28,7 @@ class ReevSheet extends StatelessWidget {
       topEnd: r,
     );
     final media = MediaQuery.of(context);
+    final bottomInset = media.padding.bottom;
     return Semantics(
       scopesRoute: true,
       namesRoute: true,
@@ -78,7 +79,16 @@ class ReevSheet extends StatelessWidget {
                     ),
                   Flexible(
                     child: SingleChildScrollView(
-                      padding: const EdgeInsetsDirectional.all(ReevSpacing.s4),
+                      // The actions row pads the bottom inset itself. Without
+                      // actions, the last row would sit under the home
+                      // indicator on a gesture-nav phone, so the scroll
+                      // content carries it instead.
+                      padding: EdgeInsetsDirectional.fromSTEB(
+                        ReevSpacing.s4,
+                        ReevSpacing.s4,
+                        ReevSpacing.s4,
+                        ReevSpacing.s4 + (actions == null ? bottomInset : 0),
+                      ),
                       child: DefaultTextStyle(
                         style: typography.base.copyWith(
                           color: colors.foreground,
@@ -100,7 +110,7 @@ class ReevSheet extends StatelessWidget {
                         ReevSpacing.s4,
                         0,
                         ReevSpacing.s4,
-                        ReevSpacing.s4 + media.padding.bottom,
+                        ReevSpacing.s4 + bottomInset,
                       ),
                       child: Wrap(
                         alignment: WrapAlignment.end,

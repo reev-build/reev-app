@@ -91,6 +91,27 @@ pub(crate) fn skill_tool_for(
 /// model client. `workspace` is the default Android workspace root: sessions created without a cwd land
 /// there and the tools sandbox always allows it.
 /// WebFetch/WebSearch/MCP are not registered until an HTTP client is injected.
+/// Tool-output trim cap, in tokens (bytes/4), for the shipped in-process engine.
+///
+/// The mechanism (`reev_agent_core::trim`) has been in the tree, tested and switched off: the model saw
+/// every tool result in full on every step of every turn, and a shell-heavy session re-sent megabytes per
+/// step. 8000 tokens keeps 16 KB of head and 16 KB of tail of an oversized result in view, marks what it
+/// cut with the result id, and leaves `tool_output_get` for the rest; edit/write/patch results are exempt,
+/// and the transform is a pure function of the message so the provider's cached prefix never changes.
+///
+/// Measured with `crates/reev-agent-core/tests/trim_measure.rs` on the real `trim_message`:
+///   - chat-transcript results (mean 719 B, max 11 KB): no effect at any cap, so this costs nothing there;
+///   - 40 KB results: 3 per turn over 500 turns, 61.6 MB -> 49.7 MB at this cap;
+///   - 200 KB results: 301.6 MB -> 49.7 MB (6.1x), against 25.7 MB at 4000 and 97.7 MB at 16000.
+/// 4000 tokens saves more and cuts results the model then has to fetch back; 16000 barely bites. This is
+/// also the cap the engine's own `tool_output_get` window defaults to (engine.rs:2280).
+pub const TOOL_OUTPUT_TRIM_TOKENS: usize = 8_000;
+
+/// Production engine limits that must not depend on a caller remembering them.
+pub fn apply_production_limits(cfg: &mut reev_agent_core::EngineConfig) {
+    cfg.tool_output_trim_tokens = Some(TOOL_OUTPUT_TRIM_TOKENS);
+}
+
 pub fn build_agent(
     files_dir: &std::path::Path,
     cache_dir: &std::path::Path,
@@ -122,6 +143,7 @@ pub fn build_agent_allow(
     // mirror the production wiring: permissionTimeoutSeconds from <files>/agent/settings.json
     let settings = std::fs::read_to_string(files_dir.join("agent").join("settings.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).unwrap_or_default();
     ecfg.permission_timeout = Some(permission_timeout_from_settings(&settings));
+    apply_production_limits(&mut ecfg);
     let eng = reev_agent_core::Engine::new(ecfg);
     // Scheduled automations: tick every 30 s over `<files>/.zcode/v2/scheduler.json` (the store the scheduler/* channel
     // edits; `home` of the extension channels is files_dir). The scheduler's own pushes go to stderr; the
@@ -773,6 +795,7 @@ pub fn build_production_agent(
     let mut ecfg = reev_agent_core::EngineConfig::new(Arc::new(store), model, tools);
     // Sessions created without a cwd land in the default Android workspace root (tool cwd == workspace root).
     ecfg.default_cwd = Some(workspace.to_string_lossy().into_owned());
+    apply_production_limits(&mut ecfg);
     ecfg.catalog = catalog;
     // Live: re-read the directory on every snapshot so a later sign-in / API key adds its models without a restart.
     let live_catalog = core_client.clone();
@@ -1277,4 +1300,26 @@ mod tests {
         assert!(ev.contains("turn.failed") || ev.contains("error"), "{ev}");
     }
 
+}
+
+#[cfg(test)]
+mod production_limits_tests {
+    use super::*;
+    use reev_agent_core::testing::{FakeTools, ScriptedModel};
+    use std::sync::Arc;
+
+    /// The shipped engine must trim oversized tool results. The mechanism existed and was tested; nothing
+    /// in production ever set the cap, so the model re-read every result in full on every step.
+    #[test]
+    fn production_config_enables_tool_output_trim() {
+        let mut cfg = reev_agent_core::EngineConfig::new(
+            Arc::new(reev_agent_core::MemStore::new()),
+            Arc::new(ScriptedModel::new(vec![])),
+            Arc::new(FakeTools),
+        );
+        assert_eq!(cfg.tool_output_trim_tokens, None, "the engine default stays off");
+        apply_production_limits(&mut cfg);
+        assert_eq!(cfg.tool_output_trim_tokens, Some(TOOL_OUTPUT_TRIM_TOKENS));
+        assert_eq!(TOOL_OUTPUT_TRIM_TOKENS, 8_000);
+    }
 }

@@ -416,6 +416,11 @@ class ToolStrings {
     'allChecks': 'كل الفحوص',
   };
   String f(String id, String d) => t(id).replaceAll('{d}', d);
+  /// The keys a locale defines. Test-only: the catalogs are private maps, and
+  /// the coverage test needs to compare them and check every call site.
+  static Set<String> keysFor(String locale) =>
+      (locale == 'ar' ? _ar : _en).keys.toSet();
+
   String t(String id, [Map<String, String>? v]) {
     var s = (locale == 'ar' ? _ar : _en)[id] ?? _en[id] ?? id;
     v?.forEach((k, x) => s = s.replaceAll('{$k}', x));

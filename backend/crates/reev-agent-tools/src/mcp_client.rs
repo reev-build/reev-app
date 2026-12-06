@@ -663,7 +663,13 @@ impl McpManager {
     /// written to the config, so a restart comes back to what the files say.
     pub fn connect(&self, r: &reev_extensions::mcp::Record) -> Result<usize, String> {
         let Some(resolver) = self.resolver.clone() else {
-            return Err("cannot connect a server after start: this manager was built without a secret resolver".to_string());
+            // Recorded like every other refusal in this function, because `skipped` is what answers "why is
+            // this server not on the model's surface" - and a manager that can never connect is the
+            // strongest reason there is. Returning above the match left this one refusal unrecorded, so a
+            // surface reading `skipped()` said nothing while the connect had plainly failed.
+            let why = "cannot connect a server after start: this manager was built without a secret resolver".to_string();
+            crate::write_recover(&self.skipped).push((r.name.clone(), why.clone()));
+            return Err(why);
         };
         if crate::read_recover(&self.clients).iter().any(|c| c.server == r.name) {
             return Err(format!("MCP server already connected: {}", r.name));

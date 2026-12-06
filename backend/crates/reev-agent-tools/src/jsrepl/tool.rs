@@ -1,7 +1,9 @@
 //! The `js` tool entry (TS `tool/handlers/node-repl.ts` + `node-repl-model-content.ts`),
 //! on the embedded QuickJS session (`session.rs`, the no-Node ruling).
 //!
-//! Handler shape mirrors the reference: one persistent `JsReplSession` per zcode session,
+//! Handler shape mirrors the reference: one fresh `JsReplSession` per call (reference 0.6.0,
+//! "the tool surface collapsed to only `js`" - a persistent kernel could be poisoned with no way
+//! back, so the reference made poisoning impossible instead of shipping a reset),
 //! `syncTimeoutMs = min(timeout_ms ?? 30_000, 120_000)`, requestMeta stamped per call, and a
 //! structured `JsOutput` returned without throwing for script errors.
 //!
@@ -18,11 +20,10 @@
 //!   each session lives on its own worker thread and calls are dispatched over channels; cell
 //!   execution stays single-threaded per session, exactly like the reference's one event loop.
 
-use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc;
 use std::time::Duration;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::thread::JoinHandle;
 
 use serde_json::{json, Map, Value};
@@ -134,6 +135,13 @@ impl ReplWorker {
         Self { inbox: tx, thread: Some(thread) }
     }
 
+    /// Timeout path: stop the worker without waiting for it. A wedged kernel must not park the
+    /// tool call inside `join`; dropping the handle detaches the thread and its kernel with it.
+    fn abandon(mut self) {
+        let _ = self.inbox.send(WorkerMsg::Dispose);
+        self.thread.take();
+    }
+
     /// TS `disposeNodeReplSession`: dispose the kernel and stop the worker thread.
     fn shutdown(&mut self) {
         let _ = self.inbox.send(WorkerMsg::Dispose);
@@ -149,14 +157,13 @@ impl Drop for ReplWorker {
     }
 }
 
-/// The `js` tool: one persistent session per `sessionId` (TS `sessions` map).
-pub struct JsTool {
-    sessions: Mutex<HashMap<String, ReplWorker>>,
-}
+/// The `js` tool. Every call gets its own kernel and disposes it: no session map, so there is
+/// nothing to poison and nothing to leak between calls or between sessions.
+pub struct JsTool;
 
 impl JsTool {
     pub fn new() -> Self {
-        Self { sessions: Mutex::new(HashMap::new()) }
+        Self
     }
 }
 
@@ -295,7 +302,11 @@ fn js_output_json(run: &ReplRunResult) -> Value {
 fn quickjs_wording(base: &str) -> String {
     base.replace(
         "Run JavaScript in a persistent Node REPL session.",
-        "Run JavaScript in a persistent embedded JavaScript session (QuickJS: standard ECMAScript only, no npm packages, no builtin modules).",
+        "Run JavaScript in a fresh embedded JavaScript session (QuickJS: standard ECMAScript only, no npm packages, no builtin modules).",
+    )
+    .replace(
+        "Top-level await is supported; top-level `const`/`let`/`var`/`function`/`class` declarations persist across calls, as does anything assigned to globalThis.*.",
+        "Every call starts a fresh kernel: nothing you declared in an earlier call is visible here, and neither is anything assigned to globalThis.*. Top-level await is supported; define what you need inside the same call.",
     )
     .replace(
         "Use await importModule('...') to load modules.",
@@ -349,16 +360,6 @@ impl Tool for JsTool {
         input.get("code").and_then(Value::as_str).map(str::to_string)
     }
 
-    /// TS `disposeNodeReplSession` on session close.
-    fn on_session_close(&self, ctx: &ToolCtx) {
-        let session_id = ctx.call.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
-        if let Some(mut worker) =
-            self.sessions.lock().unwrap_or_else(|e| e.into_inner()).remove(&session_id)
-        {
-            worker.shutdown();
-        }
-    }
-
     fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
         if let Some(e) = invalid_input(&input) {
             return Err(e);
@@ -384,12 +385,13 @@ impl Tool for JsTool {
 
         let sync_timeout_ms = timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS).min(MAX_TIMEOUT_MS);
 
-        let worker = {
-            let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
-            sessions.entry(session_id.clone()).or_insert_with(ReplWorker::spawn).inbox.clone()
-        };
+        // A fresh kernel for this call, disposed before we return. The reference reached the same
+        // shape from the other end: `js_reset` was a fixed-success no-op because every call already
+        // started clean, and a tool that always succeeds is a tool the model learns to lean on.
+        let mut worker = ReplWorker::spawn();
         let (reply_tx, reply_rx) = mpsc::channel();
         worker
+            .inbox
             .send(WorkerMsg::Run {
                 code,
                 sync_timeout_ms,
@@ -403,12 +405,13 @@ impl Tool for JsTool {
         let run = match reply_rx.recv_timeout(Duration::from_millis(sync_timeout_ms + 65_000)) {
             Ok(r) => r,
             Err(_) => {
-                self.sessions.lock().unwrap_or_else(|e| e.into_inner()).remove(&session_id);
+                worker.abandon();
                 return Err(ToolError::Failed(
-                    "js: REPL worker did not answer in time; the session was disposed".into(),
+                    "js: REPL worker did not answer in time; the kernel was disposed".into(),
                 ));
             }
         };
+        worker.shutdown();
 
         // A script that threw is a failure and now says so. The result budget is applied by the
         // registry to every result, error or not, so the formatted error text is still trimmed by
@@ -444,13 +447,15 @@ mod tests {
     }
 
     #[test]
-    fn persists_global_state_across_calls_same_session() {
+    fn state_does_not_survive_between_calls() {
+        // Fresh kernel per call: the second call cannot see what the first one declared. This is
+        // the reference's 0.6.0 shape, where a poisoned context is impossible rather than resettable.
         let tool = JsTool::new();
         let c = ctx("s1");
-        tool.call(&c, json!({"code": "globalThis.n = 10;"})).unwrap();
-        let out = tool.call(&c, json!({"code": "globalThis.n + 5;"})).unwrap();
+        tool.call(&c, json!({"code": "globalThis.n = 10; var local = 10;"})).unwrap();
+        let out = tool.call(&c, json!({"code": "typeof globalThis.n + '/' + typeof local;"})).unwrap();
         assert!(meta_error(&out).is_none(), "{}", out.text);
-        assert_eq!(out.meta.get("result").and_then(Value::as_str), Some("15"));
+        assert_eq!(out.meta.get("result").and_then(Value::as_str), Some("undefined/undefined"));
     }
 
     #[test]
@@ -620,13 +625,16 @@ mod tests {
     }
 
     #[test]
-    fn session_close_disposes_session() {
-        let tool = JsTool::new();
-        let c = ctx("s-close");
-        tool.call(&c, json!({"code": "globalThis.q = 3;"})).unwrap();
-        tool.on_session_close(&c);
-        let out = tool.call(&c, json!({"code": "typeof globalThis.q;"})).unwrap();
-        assert_eq!(out.meta.get("result").and_then(Value::as_str), Some("undefined"));
+    fn the_deleted_node_repl_tools_are_not_registered() {
+        // Port of the reference's guard (apps/zcode-cli/packages/core/tests/node-repl-tools.test.ts:
+        // "2026-09-18: js_reset and js_add_node_module_dir were deleted... this also guards 'do not
+        // register again', preventing old entries being reintroduced"). The names stay in the UI
+        // identity map so old transcripts still render; they must never come back as live tools.
+        let r = crate::Registry::with_builtin();
+        assert!(r.get("js").is_some(), "js itself stays");
+        for gone in ["js_reset", "js_add_node_module_dir"] {
+            assert!(r.get(gone).is_none(), "{gone} must not be registered again");
+        }
     }
 
     #[test]
@@ -660,6 +668,9 @@ mod tests {
         assert!(!shown.to_lowercase().contains("node"), "{shown}");
         assert!(!shown.contains("importModule('...')"), "{shown}");
         assert!(shown.contains("Read/Write/Edit") && shown.contains("WebFetch/WebSearch"), "{shown}");
+        // the dump promises persistence; the shipped text must not, because every call is fresh
+        assert!(!shown.contains("persist across calls"), "{shown}");
+        assert!(shown.contains("Every call starts a fresh kernel"), "{shown}");
         let code = quickjs_input_schema()["properties"]["code"]["description"].as_str().unwrap().to_string();
         assert!(!code.to_lowercase().contains("node"), "{code}");
     }

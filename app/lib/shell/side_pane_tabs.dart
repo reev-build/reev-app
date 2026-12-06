@@ -29,9 +29,11 @@ import 'side_pane_drawer.dart';
 import 'subagent_directory_pane.dart';
 import 'subagents_hub.dart';
 import 'package:reev_screens/reev_screens.dart';
+import 'package:reev_git/reev_git.dart' show GitChangeSourceId, GitFileChange;
 
 import '../l10n/app_localization.dart';
 import '../l10n/package_strings.dart';
+import 'diff_pane.dart';
 import 'slots.dart';
 
 /// Kinds of tab the app can host in the side pane today. The original also
@@ -43,11 +45,41 @@ enum PaneTabKind { files, review, terminal, diff, browser, plan, selectionChat, 
 
 class PaneTab {
   const PaneTab(this.id, this.kind, this.title,
-      {this.path, this.sessionId, this.toolCallId, this.initialMarkdown});
+      {this.path,
+      this.sessionId,
+      this.toolCallId,
+      this.initialMarkdown,
+      this.changeSource = GitChangeSourceId.unstaged});
   final String id;
   final PaneTabKind kind;
   final String title;
   final String? path;
+
+  /// Diff tabs only: which source the file's patch is read from. It defaults
+  /// to the working tree because that is the source the git pane opens on;
+  /// every diff tab the app builds goes through [PaneTab.diff], which names
+  /// the source it came from.
+  final GitChangeSourceId changeSource;
+
+  /// The diff tab a changed file opens. One tab per file and source, so
+  /// re-opening the same file focuses its tab instead of stacking a second
+  /// copy of the same diff.
+  factory PaneTab.diff(GitFileChange change) {
+    final source = gitSourceForSection(change.section);
+    return PaneTab(
+      'diff:${source.name}:${change.path}',
+      PaneTabKind.diff,
+      _fileName(change.workspaceRelativePath),
+      path: change.path,
+      changeSource: source,
+    );
+  }
+
+  static String _fileName(String path) {
+    final p = path.replaceAll('\\', '/');
+    final i = p.lastIndexOf('/');
+    return i < 0 ? p : p.substring(i + 1);
+  }
 
   /// Plan-detail tabs: the owning conversation and its plan tool call
   /// (original PlanDetailSidePaneTab). [initialMarkdown] is the fallback
@@ -279,6 +311,11 @@ class _Body extends ConsumerWidget {
                 workspacePath: ws,
                 service: ref.watch(gitServiceProvider) ??
                     const UnimplementedGitService(),
+                // The pane's "open file" action: the changed file's diff, in
+                // its own tab. Without this the action is not even drawn.
+                onOpenFile: (change) => ref
+                    .read(paneTabsProvider.notifier)
+                    .open(PaneTab.diff(change)),
               );
       case PaneTabKind.terminal:
         if (slots.terminal != null) return slots.terminal!(context);
@@ -286,8 +323,21 @@ class _Body extends ConsumerWidget {
             ? _Stub(ScreensL10n.of(context).sidePaneNoWorkspace)
             : TerminalView(workspacePath: ws);
       case PaneTabKind.diff:
-        return slots.diff?.call(context, tab.path ?? '') ??
-            _Stub(tab.path ?? '');
+        {
+          final slot = slots.diff;
+          if (slot != null) return slot(context, tab.path ?? '');
+          final path = tab.path;
+          if (ws == null || path == null || path.isEmpty) {
+            return _Stub(ScreensL10n.of(context).sidePaneNoWorkspace);
+          }
+          return DiffPane(
+            path: path,
+            changeSource: tab.changeSource,
+            workspacePath: ws,
+            service: ref.watch(gitServiceProvider) ??
+                const UnimplementedGitService(),
+          );
+        }
       case PaneTabKind.selectionChat:
         return SessionScreen(sessionId: tab.sessionId ?? '', embedded: true);
       case PaneTabKind.subagent:

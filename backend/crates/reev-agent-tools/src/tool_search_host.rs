@@ -507,3 +507,83 @@ mod always_ask {
         assert!(!rt.always_ask_for(&ToolCall { id: "c".into(), name: "Read".into(), input: json!({}) }));
     }
 }
+/// MIRROR OF THE APP'S REGISTRATION LIST, NOT THE APP ITSELF.
+///
+/// `inproc.rs` in `reev-android` is where a shipped session's registry is built, and that crate
+/// is not host-compilable, so this test copies its list by hand and pins what the deferred path
+/// does with it. If `inproc.rs` gains or loses a tool, this mirror is stale and these assertions
+/// are pinning a number that no longer describes the app: update the mirror and re-derive the
+/// count. The exact names are asserted for that reason - arithmetic alone stays green when the
+/// list moves but stays self-consistent.
+#[cfg(test)]
+mod inproc_registration_mirror {
+    use super::*;
+    use crate::{Registry, Tool, ToolCtx, ToolError, ToolKind, ToolResult};
+    use serde_json::Value;
+
+    /// The names `AgentTools::builtin` registers: `Registry::with_builtin()` is the same set.
+    const BUILTIN: &[&str] = &[
+        "ApplyPatch", "Bash", "CodeSearch", "Edit", "EnterPlanMode", "ExitPlanMode", "Glob", "Grep",
+        "LS", "MultiEdit", "Read", "RepoMap", "TaskOutput", "TaskStop", "TodoRead", "TodoWrite", "Write",
+    ];
+    /// What `inproc.rs` registers on top of the builtin set.
+    const INPROC_EXTRA: &[&str] = &[
+        "SessionSearch", "Recall", "Agent", "Task", "SendMessage", "Browser", "submit_result", "escalate",
+        "ResolveWorkflowQuestion", "CronCreate", "CronList", "CronUpdate", "CronDelete", "WebFetch",
+        "WebSearch", "Skill", "DbQuery", "DbSchema", "DbSearch", "DbProfile", "DbRules", "DbLookup",
+        "DbRelation", "DbStatus", "Doctor",
+    ];
+    /// Contract tools outside `simple::CORE`, i.e. the discoverable set.
+    const DEFERRED: &[&str] = &[
+        "CronCreate", "CronDelete", "CronList", "CronUpdate", "DbLookup", "DbProfile", "DbQuery",
+        "DbRelation", "DbRules", "DbSchema", "DbSearch", "DbStatus", "ResolveWorkflowQuestion",
+        "SendMessage", "Skill", "Task", "escalate", "submit_result",
+    ];
+    /// What the model is sent, including the two control entries the deferred path adds.
+    const ADVERTISED: &[&str] = &[
+        "Agent", "ApplyPatch", "Bash", "Browser", "CodeSearch", "DeferredToolCall", "Doctor", "Edit",
+        "EnterPlanMode", "ExitPlanMode", "Glob", "Grep", "LS", "MultiEdit", "Read", "Recall", "RepoMap",
+        "SessionSearch", "TaskOutput", "TaskStop", "TodoRead", "TodoWrite", "ToolSearch", "WebFetch",
+        "WebSearch", "Write",
+    ];
+    const CONTROL: &[&str] = &["ToolSearch", "DeferredToolCall"];
+
+    struct Named(&'static str);
+    impl Tool for Named {
+        fn name(&self) -> &str { self.0 }
+        fn description(&self) -> String { "mirror stub: this test pins names, not implementations".into() }
+        fn input_schema(&self) -> Value { serde_json::json!({"type": "object"}) }
+        fn kind(&self) -> ToolKind { ToolKind::Read }
+        fn call(&self, _c: &ToolCtx, _i: Value) -> ToolResult { Err(ToolError::Failed("stub".into())) }
+    }
+
+    fn sorted(mut v: Vec<String>) -> Vec<String> { v.sort(); v }
+
+    #[test]
+    fn the_production_registry_defers_exactly_these_tools() {
+        let mut reg = Registry::with_builtin();
+        for n in INPROC_EXTRA { reg.register(Arc::new(Named(n))); }
+        let mut expected_registered: Vec<String> = BUILTIN.iter().chain(INPROC_EXTRA).map(|s| s.to_string()).collect();
+        expected_registered.sort();
+        assert_eq!(sorted(reg.names()), expected_registered,
+            "inproc's registration list changed - update this mirror and re-derive the deferred count");
+
+        let cat = enable(&mut reg, &ToolSearchConfig::default())
+            .expect("the deferred path enables on the production list");
+        let deferred = sorted(cat.refresh(&reg).into_iter().collect());
+        assert_eq!(deferred, sorted(DEFERRED.iter().map(|s| s.to_string()).collect::<Vec<_>>()),
+            "inproc's registration list changed - update this mirror and re-derive the deferred count");
+
+        let advertised = sorted(reg.model_definitions_excluding(&cat.refresh(&reg)).iter()
+            .map(|d| d["name"].as_str().unwrap_or_default().to_string()).collect());
+        assert_eq!(advertised, sorted(ADVERTISED.iter().map(|s| s.to_string()).collect::<Vec<_>>()),
+            "the advertised set changed: the model is being sent a different block than this mirror pins");
+
+        // Every registered tool is either advertised or deferred, and the two control entries are
+        // advertised without being registered.
+        let real_advertised = advertised.iter().filter(|n| !CONTROL.contains(&n.as_str())).count();
+        assert_eq!(deferred.len() + real_advertised, expected_registered.len(),
+            "deferred ({}) + advertised ({real_advertised}) must account for every registered tool ({})",
+            deferred.len(), expected_registered.len());
+    }
+}

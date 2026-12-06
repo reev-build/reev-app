@@ -13,6 +13,9 @@ pub enum ApiType {
     GoogleLive,
 }
 impl ApiType {
+    /// Every variant, so a test can pin the string set rather than trusting that the two matches
+    /// (`parse`, `as_str`) were edited together.
+    pub const ALL: [ApiType; 4] = [ApiType::AnthropicMessages, ApiType::OpenAiChat, ApiType::OpenAiResponses, ApiType::GoogleLive];
     /// Provider-config strings (`api.type`).
     pub fn parse(s: &str) -> Option<Self> {
         match s {
@@ -267,5 +270,23 @@ mod tests {
         assert_eq!(e(422).code(), "bad_request");
         // both permanent kinds are non-retryable, matching PERMANENT_ERROR_KINDS on the core side
         assert!(!e(402).is_retryable() && !e(404).is_retryable());
+    }
+}
+
+#[cfg(test)]
+mod api_type_strings {
+    use super::ApiType;
+    use std::collections::BTreeSet;
+
+    /// `parse(as_str(x)) == x` for every variant, and no two variants share a string: the enum is
+    /// compiler-checked but the strings are not, so a variant could otherwise lose its wire name with
+    /// every test still green.
+    #[test]
+    fn every_variant_round_trips_through_its_config_string() {
+        for v in ApiType::ALL {
+            assert_eq!(ApiType::parse(v.as_str()), Some(v), "{} does not parse back to itself", v.as_str());
+        }
+        let unique: BTreeSet<&str> = ApiType::ALL.iter().map(|v| v.as_str()).collect();
+        assert_eq!(unique.len(), ApiType::ALL.len(), "two variants share a config string: {:?}", ApiType::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>());
     }
 }

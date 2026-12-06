@@ -107,6 +107,10 @@ pub(crate) fn write_tmp_0600(tmp: &std::path::Path, data: &[u8]) -> std::io::Res
 }
 
 /// Validate a provider rule before it is stored: id, supported api type, http(s) base URL, known access type.
+/// Every `access.type` a provider rule may carry. One list: validation reads it here and
+/// `auth::from_provider_rule` has to handle all of it, with a test that fails naming the string.
+pub const ACCESS_TYPES: &[&str] = &["api-key", "zhipu-coding-plan-api-key", "zhipu-account", "chatgpt-account", "token-source"];
+
 pub fn validate_rule(rule: &Value) -> Result<(), ModelError> {
     let bad = |m: &str| Err(ModelError::Config(format!("invalid provider: {m}")));
     let id = rule["providerId"].as_str().unwrap_or("").trim();
@@ -117,8 +121,8 @@ pub fn validate_rule(rule: &Value) -> Result<(), ModelError> {
     let url = cfg["api"]["baseUrl"].as_str().unwrap_or("");
     if !(url.starts_with("https://") || url.starts_with("http://")) || url.len() < 10 { return bad("api.baseUrl must be an http(s) URL"); }
     match cfg["access"]["type"].as_str() {
-        Some("api-key") | Some("zhipu-coding-plan-api-key") | Some("zhipu-account") | Some("chatgpt-account") | Some("token-source") => {}
-        _ => return bad("access.type must be api-key, zhipu-coding-plan-api-key, zhipu-account, chatgpt-account or token-source"),
+        Some(t) if ACCESS_TYPES.contains(&t) => {}
+        _ => return bad(&format!("access.type must be one of {}", ACCESS_TYPES.join(", "))),
     }
     if cfg["builtinModelIds"].is_array() { return bad("builtinModelIds is reserved for built-in providers (use personalModelIds)"); }
     Ok(())

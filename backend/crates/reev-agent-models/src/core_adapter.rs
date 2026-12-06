@@ -321,7 +321,15 @@ impl CoreModelClient {
                     stats.observe(&stat_provider, &stat_model, &name, &input, &stat_tools.iter().map(|(n, s)| (n.as_str(), s)).collect::<Vec<_>>());
                     emit(c::ModelEvent::ToolCall(reev_agent_core::types::ToolCall { id, name, input }))
                 }
-                _ => {}
+                // Exhaustive on purpose: a new StreamEvent variant has to be decided here, not dropped.
+                // These two arms used to be a catch-all, which is how ToolCallStart and
+                // ToolCallArgsDelta stayed invisible to the UI until they were found by hand.
+                // Usage is forwarded once, from the returned TurnResult below (which carries the sum
+                // over retries), so the streamed copy is deliberately not emitted twice.
+                t::StreamEvent::Usage(_) => {}
+                // Retrying is client-side only: it says an attempt was slept, and the core has no
+                // retry event to carry it.
+                t::StreamEvent::Retrying { .. } => {}
             });
             if let Ok(r) = &res {
                 let hit = matches!(r.stop_reason, t::StopReason::MaxTokens);

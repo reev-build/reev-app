@@ -169,7 +169,7 @@ pub fn from_provider_rule(rule: &Value, model_id: &str, oauth: Option<Arc<dyn To
             }
         }
         Some("api-key") | Some("zhipu-coding-plan-api-key") => Arc::new(StaticKey(cfg["access"]["apiKey"].as_str().unwrap_or("").to_string())),
-        other => return Err(ModelError::Config(format!("unsupported access type {other:?}"))),
+        other => return Err(ModelError::Config(format!("unsupported access type {other:?}; the accepted set is {}", crate::directory::ACCESS_TYPES.join(", ")))),
     };
     let mut headers: Vec<(String, String)> = headers;
     // Google Live: opt in to AUDIO + transcription for every turn (default off: TEXT first, automatic fallback).
@@ -283,5 +283,28 @@ pub fn redact_error(e: ModelError, secrets: &[String]) -> ModelError {
         ModelError::InvalidOption { code, message } => ModelError::InvalidOption { code, message: r(message) },
         ModelError::RenewalUnreachable { message } => ModelError::RenewalUnreachable { message: r(message) },
         ModelError::Cancelled => ModelError::Cancelled,
+    }
+}
+
+#[cfg(test)]
+mod access_type_agreement {
+    use super::from_provider_rule;
+    use crate::directory::ACCESS_TYPES;
+    use serde_json::json;
+
+    /// One list, two consumers: every `access.type` a rule may carry (directory::ACCESS_TYPES) has to
+    /// be handled by `from_provider_rule`. A type added to the list and not to the match fails here,
+    /// naming the string, instead of producing a provider that validates and then dies at call time.
+    #[test]
+    fn every_accepted_access_type_is_handled_by_the_auth_builder() {
+        for t in ACCESS_TYPES {
+            let rule = json!({"providerId": "p", "config": {"api": {"type": "openai-chat-completions", "baseUrl": "https://api.example.com/v1"},
+                "access": {"type": t, "apiKey": "k", "accountType": "acct"}}});
+            let err = match from_provider_rule(&rule, "m", None) {
+                Ok(_) => continue,
+                Err(e) => e.to_string(),
+            };
+            assert!(!err.contains("unsupported access type"), "access.type {t:?} is in ACCESS_TYPES but the auth builder does not handle it: {err}");
+        }
     }
 }

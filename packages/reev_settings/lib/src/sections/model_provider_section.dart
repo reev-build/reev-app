@@ -6,6 +6,7 @@ import '../state/settings_state.dart';
 import '../widgets/parts.dart';
 import 'common.dart';
 import 'provider_catalog.dart';
+import 'reasoning_map.dart';
 
 /// Model providers, redesigned to the z.ai reference structure
 /// (packages/ui/src/settings/model-provider-section/, adapted to mobile):
@@ -1873,17 +1874,28 @@ class _FormatPicker extends StatelessWidget {
 }
 
 class _FormatChip extends StatelessWidget {
-  const _FormatChip({required this.label, required this.selected, this.onTap});
+  const _FormatChip({
+    required this.label,
+    required this.selected,
+    this.onTap,
+    this.locked = false,
+  });
   final String label;
   final bool selected;
   final VoidCallback? onTap;
+
+  /// Selected and not changeable, with a lock beside the label. The reference
+  /// draws its text modality this way (ProviderModelModalityOptions.tsx:
+  /// `disabled={modality === "text"}`, a lock icon, `aria-pressed` true): text
+  /// input is what every model has, so it is a fact rather than a choice.
+  final bool locked;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.typography;
     return GestureDetector(
-      onTap: onTap,
+      onTap: locked ? null : onTap,
       child: Container(
         constraints: const BoxConstraints(minHeight: 32),
         padding: const EdgeInsetsDirectional.symmetric(
@@ -1899,12 +1911,21 @@ class _FormatChip extends StatelessWidget {
                 : c.border,
           ),
         ),
-        child: Text(
-          label,
-          style: t.sm.copyWith(
-            color: selected ? c.foreground : c.foregroundSubtle,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: t.sm.copyWith(
+                color: selected ? c.foreground : c.foregroundSubtle,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              ),
+            ),
+            if (locked) ...[
+              const SizedBox(width: 6),
+              Icon(Icons.lock_outline, size: 14, color: c.foregroundSubtle),
+            ],
+          ],
         ),
       ),
     );
@@ -1950,7 +1971,10 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
   late final _mapping = TextEditingController(
     text: widget.initialMeta.reasoningMapping,
   );
-  late final Set<String> _inputs = {...widget.initialMeta.inputModalities};
+  /// Text is in the set from the start and cannot leave it (reference:
+  /// createProviderModelDraftValues defaults supportsText to true and the text
+  /// option is drawn selected and disabled).
+  late final Set<String> _inputs = {...widget.initialMeta.inputModalities, 'text'};
   late final List<String> _levels = [...widget.initialMeta.reasoningLevels];
 
   /// Reference (ProviderModelReasoningLevelEditor): a level edits in place.
@@ -2167,9 +2191,10 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
       return;
     }
     // Reference (ProviderModelMetadata.resolveProviderModelDraftCommit): a
-    // level list may not be saved unless its map covers it, so an empty map is
-    // refused here instead of persisting levels that can never reach a request.
-    if (_levels.isNotEmpty && _mapping.text.trim().isEmpty) {
+    // level list may not be saved unless its map passes validateComplete, so a
+    // map the engine could not compile is refused here instead of persisting
+    // levels that can never reach a request.
+    if (_levels.isNotEmpty && reasoningMapProblem(_mapping.text) != null) {
       setState(
         () => _error =
             l.settingsModelProviderModelMetadataInvalidReasoningLevelMap,
@@ -2275,6 +2300,7 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
                       _ => l.settingsModelProviderModalityPdf,
                     },
                     selected: _inputs.contains(m),
+                    locked: m == 'text',
                     onTap: () => setState(() {
                       if (_inputs.contains(m)) {
                         _inputs.remove(m);
@@ -2314,8 +2340,11 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
                       color: c.foregroundSubtle,
                     ),
                     const SizedBox(width: 6),
+                    // The reference calls this trigger "Advanced settings"
+                    // (ModelEditorAdvanced.tsx) because it holds more than the
+                    // levels: capabilities, and the mapping below them.
                     Text(
-                      l.settingsModelProviderReasoningLevelsOrdered,
+                      l.settingsModelProviderAdvancedConfig,
                       style: t.base.copyWith(color: c.foreground),
                     ),
                   ],

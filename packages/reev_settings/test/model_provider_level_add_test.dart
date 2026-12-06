@@ -42,7 +42,7 @@ Future<ReevL10n> _openLevels(
   await t.pumpAndSettle();
   final expander = find.descendant(
     of: find.byType(BottomSheet),
-    matching: find.text(l.settingsModelProviderReasoningLevelsOrdered),
+    matching: find.text(l.settingsModelProviderAdvancedConfig),
   );
   await t.tap(expander.first);
   await t.pumpAndSettle();

@@ -1503,29 +1503,83 @@ class StateSessionController implements pane.SessionPaneController {
 
   static const _workKinds = {'toolCall', 'reasoning', 'assistantText'};
 
-  /// Copies wire rows so that in any turn with more than one assistantText
-  /// segment, every non-tail segment carries hideActions: true and the tail
-  /// carries copyText = the turn's merged assistant text.
+  /// Copies wire rows so that a turn's copy is the turn's whole visible answer:
+  /// every assistantText segment joined, plus the plan body of a plan tool call
+  /// in that turn (reference `resolveAssistantCopyText`, ConversationTurnRow.tsx
+  /// - the plan markdown is appended when the same text is not already one of
+  /// the segments). Every non-tail segment carries hideActions: true, the tail
+  /// carries the merged copyText. A turn with one segment and no plan is left
+  /// untouched.
   static List<rs.Row> _annotateTurnTails(List<rs.Row> rows) {
     final byTurn = <String, List<int>>{};
+    final plans = <String, List<String>>{};
     for (var i = 0; i < rows.length; i++) {
-      if (rows[i]['kind'] != 'assistantText') continue;
-      byTurn.putIfAbsent('${rows[i]['turnId']}', () => []).add(i);
+      final turn = '${rows[i]['turnId']}';
+      final kind = rows[i]['kind'];
+      if (kind == 'assistantText') {
+        byTurn.putIfAbsent(turn, () => []).add(i);
+        continue;
+      }
+      if (kind != 'toolCall') continue;
+      if (rows[i]['toolName'] != 'ExitPlanMode' && rows[i]['isPlan'] != true) {
+        continue;
+      }
+      final md = _planMarkdown(rows[i]);
+      if (md != null) plans.putIfAbsent(turn, () => []).add(md);
     }
-    if (byTurn.values.every((l) => l.length < 2)) return rows;
+    if (byTurn.values.every((l) => l.length < 2) && plans.isEmpty) return rows;
     final out = List<rs.Row>.of(rows);
-    for (final idxs in byTurn.values) {
-      if (idxs.length < 2) continue;
-      final merged =
-          idxs.map((i) => '${rows[i]['text'] ?? ''}').where((s) => s.isNotEmpty).join('\n\n');
-      for (var k = 0; k < idxs.length; k++) {
-        final i = idxs[k];
-        out[i] = k == idxs.length - 1
-            ? {...rows[i], 'copyText': merged}
-            : {...rows[i], 'hideActions': true};
+    for (final entry in byTurn.entries) {
+      final idxs = entry.value;
+      final segments = [
+        for (final i in idxs)
+          if ('${rows[i]['text'] ?? ''}'.isNotEmpty) '${rows[i]['text']}'
+      ];
+      final extra = [
+        for (final p in plans[entry.key] ?? const <String>[])
+          if (!segments.contains(p)) p
+      ];
+      if (idxs.length > 1 || extra.isNotEmpty) {
+        final merged = [...segments, ...extra].join('\n\n');
+        if (merged.isNotEmpty) {
+          final tail = idxs.last;
+          out[tail] = {...rows[tail], 'copyText': merged};
+        }
+      }
+      for (var k = 0; k < idxs.length - 1; k++) {
+        out[idxs[k]] = {...rows[idxs[k]], 'hideActions': true};
       }
     }
     return out;
+  }
+
+  /// The plan body a plan tool call carries, if any. Reference
+  /// `extractPlanToolCallContent` (lib/planToolCall.ts): the markdown sits on
+  /// the input under `plan`, `text` or `content`, and while the call is still
+  /// streaming it is inside the partial JSON of `inputText`.
+  static String? _planMarkdown(rs.Row r) {
+    Object? src = r['input'];
+    if (src is String && src.trim().isNotEmpty) {
+      src = _tryDecode(src);
+    }
+    if (src is! Map) {
+      final text = r['inputText'];
+      if (text is String && text.trim().isNotEmpty) src = _tryDecode(text);
+    }
+    if (src is! Map) return null;
+    for (final k in const ['plan', 'text', 'content']) {
+      final v = src[k];
+      if (v is String && v.trim().isNotEmpty) return v.trim();
+    }
+    return null;
+  }
+
+  static Object? _tryDecode(String raw) {
+    try {
+      return jsonDecode(raw);
+    } catch (_) {
+      return null;
+    }
   }
 
   bool _hasToolLater(List<rs.Row> rows, int i) {

@@ -516,4 +516,64 @@ void main() {
     expect(c.rawRow('4')?['copyText'], isNull);
     c.dispose();
   });
+
+  test('turn copy carries the plan body of a plan tool call', () async {
+    // Reference resolveAssistantCopyText: a turn's copy is every assistant
+    // segment plus the plan markdown, unless that text is already a segment.
+    StateSessionController build(List<Map<String, dynamic>> rows) =>
+        StateSessionController(
+          sessionId: 's1',
+          loadOlderFn: () async {},
+          stopFn: () async {},
+        )..update(ConversationState(
+            status: ConversationStatus.live,
+            snapshot: ConversationSnapshot(
+                seq: 1,
+                rows: RowsWindow(
+                    window: rows,
+                    totalCount: rows.length,
+                    firstRowId: 1))));
+
+    // One segment and a plan: the copy is both, in that order.
+    final one = build([
+      {'rowId': 1, 'kind': 'userInput', 'text': 'q', 'turnId': 't1'},
+      {
+        'rowId': 2,
+        'kind': 'toolCall',
+        'toolName': 'ExitPlanMode',
+        'status': 'success',
+        'turnId': 't1',
+        'input': {'plan': '# Plan\n\nstep one'},
+      },
+      {'rowId': 3, 'kind': 'assistantText', 'text': 'done', 'turnId': 't1'},
+    ]);
+    expect(one.rawRow('3')?['copyText'], 'done\n\n# Plan\n\nstep one');
+    one.dispose();
+
+    // A plan whose text is already one of the segments is not repeated.
+    final dup = build([
+      {'rowId': 1, 'kind': 'toolCall', 'toolName': 'ExitPlanMode', 'turnId': 't1',
+       'input': {'content': 'step one'}},
+      {'rowId': 2, 'kind': 'assistantText', 'text': 'step one', 'turnId': 't1'},
+      {'rowId': 3, 'kind': 'assistantText', 'text': 'tail', 'turnId': 't1'},
+    ]);
+    expect(dup.rawRow('3')?['copyText'], 'step one\n\ntail');
+    dup.dispose();
+
+    // Streaming: the plan is still partial JSON on inputText.
+    final partial = build([
+      {'rowId': 1, 'kind': 'toolCall', 'toolName': 'ExitPlanMode', 'turnId': 't1',
+       'inputText': '{"plan":"# P"}'},
+      {'rowId': 2, 'kind': 'assistantText', 'text': 'ok', 'turnId': 't1'},
+    ]);
+    expect(partial.rawRow('2')?['copyText'], 'ok\n\n# P');
+    partial.dispose();
+
+    // A turn with neither a second segment nor a plan stays untouched.
+    final plain = build([
+      {'rowId': 1, 'kind': 'assistantText', 'text': 'only', 'turnId': 't1'},
+    ]);
+    expect(plain.rawRow('1')?['copyText'], isNull);
+    plain.dispose();
+  });
 }

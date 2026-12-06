@@ -405,8 +405,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         if (!mounted) return;
         ReevToaster.show(
           context,
-          message: hubErrorText(context, e,
-              fallback: context.r.cmdNotSupportedYet),
+          message: commandErrorText(context, e),
           kind: ReevToastKind.warning,
         );
       },
@@ -1078,8 +1077,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       if (context.mounted) {
         ReevToaster.show(
           context,
-          message: hubErrorText(context, e,
-              fallback: context.r.cmdNotSupportedYet),
+          message: commandErrorText(context, e),
           kind: ReevToastKind.warning,
         );
       }
@@ -1106,7 +1104,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       if (!mounted) return;
       ReevToaster.show(
         ctx,
-        message: hubErrorText(ctx, e, fallback: ctx.r.cmdNotSupportedYet),
+        message: commandErrorText(ctx, e),
         kind: ReevToastKind.warning,
       );
     }
@@ -1236,7 +1234,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       if (!mounted) return;
       // ignore: use_build_context_synchronously
       ReevToaster.show(context,
-          message: hubErrorText(context, e, fallback: context.r.cmdNotSupportedYet),
+          message: commandErrorText(context, e),
           kind: ReevToastKind.warning);
     }
   }

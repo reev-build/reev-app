@@ -568,9 +568,9 @@ class _HomeHero extends ConsumerWidget {
       // keep the local (optimistic) choice, never an unhandled error.
       if (!ack.isAdmitted && ack.status != 'noop' && context.mounted) {
         ReevToaster.show(context,
-            message: hubErrorCodeText(
+            message: commandErrorCodeText(
                 context, ack.reasonCode ?? ack.status,
-                fallback: context.r.cmdNotSupportedYet),
+                raw: ack.reasonCode ?? ack.status),
             kind: ReevToastKind.warning);
       }
     }).ignore();

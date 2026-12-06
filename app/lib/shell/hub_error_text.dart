@@ -24,6 +24,42 @@ String hubErrorText(BuildContext context, Object error,
   return fallback ?? raw;
 }
 
+/// The codes that really do mean "this host does not serve that command": the
+/// command type is unknown to this build, or the service or channel behind it
+/// is absent. Only these earn the "update the server" sentence.
+///
+/// Everything else a command can fail with - a stale revision on a CAS command,
+/// a busy session, a refused payload - is a rejection the user can act on, and
+/// labelling it "this server doesn't support that command yet" sends them to
+/// update an app that is already current.
+const notServedCommandCodes = <String>{
+  'fault.command.notImplemented',
+  'fault.command.unknownType',
+  'fault.service.unknownCommand',
+  'fault.service.unknownChannel',
+  'fault.method.notFound',
+};
+
+/// A rejected command, in the hub's own words unless the hub said the command
+/// is not served at all. The raw reason is what reaches the user when nothing
+/// maps it: an ugly truth beats a tidy falsehood about the build.
+String commandErrorText(BuildContext context, Object error) {
+  final raw = error.toString();
+  for (final code in notServedCommandCodes) {
+    if (raw.contains(code)) return ReevL10n.of(context).cmdNotSupportedYet;
+  }
+  return hubErrorText(context, error);
+}
+
+/// The same rule for ack-shaped failures, which carry a code and no exception.
+String commandErrorCodeText(BuildContext context, String? code,
+    {required String raw}) {
+  if (code != null && notServedCommandCodes.contains(code)) {
+    return ReevL10n.of(context).cmdNotSupportedYet;
+  }
+  return hubErrorCodeText(context, code, fallback: raw);
+}
+
 /// Pulls a `reev.error.<CODE>` token out of an error string; also accepts a
 /// bare UPPER_SNAKE code when the whole message is the code.
 String? _extractCode(String raw) {

@@ -228,6 +228,6 @@ Future<void> showFilesError(BuildContext context, WidgetRef ref, Object e,
     return;
   }
   ReevToaster.show(context,
-      message: hubErrorText(context, e, fallback: r.cmdNotSupportedYet),
+      message: commandErrorText(context, e),
       kind: ReevToastKind.warning);
 }

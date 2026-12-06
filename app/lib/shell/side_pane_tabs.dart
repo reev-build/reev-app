@@ -1092,8 +1092,7 @@ class _NewTab extends ConsumerWidget {
     } catch (e) {
       if (context.mounted) {
         ReevToaster.show(context,
-            message: hubErrorText(context, e,
-                fallback: context.r.cmdNotSupportedYet),
+            message: commandErrorText(context, e),
             kind: ReevToastKind.warning);
       }
     }

@@ -100,6 +100,14 @@ void main() {
     expect(s.primaryText, 'لا توجد تشغيلات بعد');
   });
 
+  test('timestamp: HH:MM today, the date when the run is older', () {
+    final now = DateTime(2026, 12, 6, 2, 0);
+    final today = DateTime(2026, 12, 6, 23, 26).millisecondsSinceEpoch;
+    final older = DateTime(2025, 12, 4, 23, 26).millisecondsSinceEpoch;
+    expect(formatRunTime(today, now: now), '23:26');
+    expect(formatRunTime(older, now: now), '2025-12-04 23:26');
+  });
+
   test('family is not unknown', () {
     expect(familyOf('ListWorkflowRuns'), ToolFamily.workflowRuns);
   });

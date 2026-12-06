@@ -51,10 +51,17 @@ List<WorkflowRunRow>? parseWorkflowRuns(Object? displayRaw) {
   ];
 }
 
-String formatRunTime(int ms) {
+/// Local HH:MM for today, the ISO date when the run is older: a run from
+/// last week showing "23:26" hides which day it happened.
+String formatRunTime(int ms, {DateTime? now}) {
   if (ms <= 0) return '';
   final t = DateTime.fromMillisecondsSinceEpoch(ms).toLocal();
-  return '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  final n = now ?? DateTime.now();
+  final sameDay = t.year == n.year && t.month == n.month && t.day == n.day;
+  final hhmm =
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  if (sameDay) return hhmm;
+  return '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')} $hhmm';
 }
 
 String formatTokens(int n) {
@@ -108,56 +115,55 @@ class WorkflowRunsBody extends StatelessWidget {
           else
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
-              child: Row(children: [
-                Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                        color: _dot(c, r[0]), shape: BoxShape.circle)),
-                const SizedBox(width: 8),
-                Text(r[1], style: TextStyle(color: c.subtle)),
-                if (r[2].isNotEmpty) ...[
-                  const SizedBox(width: 6),
-                  Text(r[2], style: TextStyle(color: c.subtlest)),
-                ],
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Tooltip(
-                    message: r[4],
-                    triggerMode: TooltipTriggerMode.tap,
-                    child: Text(r[3],
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textDirection: TextDirection.ltr,
-                        style: mono.copyWith(color: c.foreground)),
-                  ),
-                ),
-                if (r[5].isNotEmpty) ...[
-                  const SizedBox(width: 6),
-                  Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      decoration: BoxDecoration(
-                          border: Border.all(color: c.border),
-                          borderRadius: BorderRadius.circular(999)),
-                      child: Text(r[5],
-                          style: TextStyle(color: c.subtlest, fontSize: 11))),
-                ],
-                if (r[6].isNotEmpty) ...[
-                  const SizedBox(width: 6),
-                  Text(r[6],
-                      style: TextStyle(color: c.warning, fontSize: 11)),
-                ],
-                if (r[7].isNotEmpty) ...[
-                  const SizedBox(width: 8),
-                  Flexible(
-                      child: Text(r[7],
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                            color: _dot(c, r[0]), shape: BoxShape.circle)),
+                    const SizedBox(width: 8),
+                    Text(r[1], style: TextStyle(color: c.subtle)),
+                    if (r[2].isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      Text(r[2], style: TextStyle(color: c.subtlest)),
+                    ],
+                  ]),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 200),
+                    child: Tooltip(
+                      message: r[4],
+                      triggerMode: TooltipTriggerMode.tap,
+                      child: Text(r[3],
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textDirection: TextDirection.ltr,
-                          style: mono.copyWith(
-                              color: c.subtlest, fontSize: 11))),
+                          style: mono.copyWith(color: c.foreground)),
+                    ),
+                  ),
+                  if (r[5].isNotEmpty)
+                    Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        decoration: BoxDecoration(
+                            border: Border.all(color: c.border),
+                            borderRadius: BorderRadius.circular(999)),
+                        child: Text(r[5],
+                            style: TextStyle(color: c.subtlest, fontSize: 11))),
+                  if (r[6].isNotEmpty)
+                    Text(r[6],
+                        style: TextStyle(color: c.warning, fontSize: 11)),
+                  if (r[7].isNotEmpty)
+                    Text(r[7],
+                        maxLines: 1,
+                        textDirection: TextDirection.ltr,
+                        style: mono.copyWith(
+                            color: c.subtlest, fontSize: 11)),
                 ],
-              ]),
+              ),
             ),
       ]),
     );

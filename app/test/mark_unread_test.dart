@@ -154,6 +154,19 @@ void main() {
     expect(find.byKey(badge), findsNothing);
   });
 
+  testWidgets('remote and local rows share a title left edge', (t) async {
+    await t.pumpWidget(_wrap(_sidebar(const [
+      SidebarTask(id: 'a', title: 'Local row title'),
+      SidebarTask(id: 'b', title: 'Remote row title', remoteUnavailable: true),
+    ])));
+    await t.pump(const Duration(milliseconds: 100));
+    final local = t.getTopLeft(find.text('Local row title')).dx;
+    final remote = t.getTopLeft(find.text('Remote row title')).dx;
+    expect(remote, local);
+    // The glyph lives in the fixed leading slot, so it costs the title nothing.
+    expect(find.byKey(const ValueKey('sb.task.remoteUnavailable')), findsOneWidget);
+  });
+
   test('remoteUnavailableOf needs a remote identity and a non-online state', () {
     expect(remoteUnavailableOf('remote:box', 'disconnected'), isTrue);
     expect(remoteUnavailableOf('remote:box', 'reconnecting'), isTrue);

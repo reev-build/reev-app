@@ -176,13 +176,25 @@ jobs:
           # died with "[: : integer expected" on every run and the short-loop
           # guard never fired. It is assigned from the same glob the loop walks,
           # so the two cannot disagree.
-          expected=$(ls -d packages/* 2>/dev/null | wc -l)
+          # reev_pdf_preview renders through a Windows-only native component and
+          # on a Linux runner prints "No Visual Studio installation found" with
+          # no summary line. It cannot pass here and it cannot fail here, so it is
+          # excluded by name and counted as skipped by design: a package that can
+          # never run must not sit in the tree looking like a package that is
+          # fine, and it must not silently shrink the count either.
+          skip_pkgs="packages/reev_pdf_preview"
+          expected=0
+          for d in packages/*; do
+            case " $skip_pkgs " in *" $d "*) echo "### $d skipped by design: Windows-only native component, cannot run on a Linux runner"; continue;; esac
+            expected=$((expected + 1))
+          done
           if [ "$expected" -eq 0 ]; then
             echo "HARNESS: the package list is empty - 'packages/*' matched nothing in $(pwd), so there is nothing to run"
             exit 7
           fi
           echo "### asked for $expected package(s) matching packages/*, ceiling ${ceiling}s each"
           for d in packages/*; do
+            case " $skip_pkgs " in *" $d "*) continue;; esac
             echo "=== test $d"
             # Per-package ceiling: one hanging package must not hold the whole
             # job. 25 minutes for the job, 5 for any single package; a package
@@ -257,6 +269,16 @@ jobs:
             find packages -path '*/test/failures/*_masterImage.png' 2>/dev/null \
               | sed 's#.*/##; s#_masterImage.png##' | sort -u
           } > "$RUNNER_TEMP/failure-set.txt"
+          # UNVERIFIED is the loudest line in the summary, not a footnote. A file
+          # that does not build deletes its own assertions: they were neither run
+          # nor failed, so they have no verdict at all, and a run that reports
+          # them as a count nobody chases is the mechanism that let a
+          # non-compiling test file sit unread for hours tonight. Its own line
+          # and its own annotation, the same shape NEW RED gets.
+          if [ "$notbuilt" -gt 0 ]; then
+            echo "### UNVERIFIED: $unverified assertion failure(s) in $notbuilt package(s) that did not build - those assertions have NO verdict, neither passed nor failed"
+            echo "::warning title=UNVERIFIED - $notbuilt package(s) did not build::$unverified assertion failure(s) have no verdict. A file that does not build deletes its own assertions."
+          fi
           if [ "$seen" -ne "$expected" ]; then
             echo "HARNESS: result lines for $seen of $expected packages - the loop did not finish"
             exit 3
@@ -519,6 +541,16 @@ jobs:
             find app -path '*/test/failures/*_masterImage.png' 2>/dev/null \
               | sed 's#.*/##; s#_masterImage.png##' | sort -u
           } > "$RUNNER_TEMP/failure-set.txt"
+          # UNVERIFIED is the loudest line in the summary, not a footnote. A file
+          # that does not build deletes its own assertions: they were neither run
+          # nor failed, so they have no verdict at all, and a run that reports
+          # them as a count nobody chases is the mechanism that let a
+          # non-compiling test file sit unread for hours tonight. Its own line
+          # and its own annotation, the same shape NEW RED gets.
+          if [ "$notbuilt" -gt 0 ]; then
+            echo "### UNVERIFIED: $unverified assertion failure(s) in $notbuilt package(s) that did not build - those assertions have NO verdict, neither passed nor failed"
+            echo "::warning title=UNVERIFIED - $notbuilt package(s) did not build::$unverified assertion failure(s) have no verdict. A file that does not build deletes its own assertions."
+          fi
           if [ "$seen" -ne "$expected" ]; then
             echo "HARNESS: result lines for $seen of $expected packages - the loop did not finish"
             exit 3

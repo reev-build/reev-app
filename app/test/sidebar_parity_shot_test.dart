@@ -11,30 +11,41 @@ import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
 
 /// Render evidence for the sidebar row changes (unread dot, diff counts,
-/// remote badge) and the task menu's mark-as-unread entry. Writes PNGs to
+/// remote glyph) and the task menu's mark-as-unread entry. Writes PNGs to
 /// /downloads/shots/; a plain `flutter test` run of this file is the capture.
+///
+/// The remote-unavailable row is a FORCED state: the hub serves local
+/// workspaces only and hardcodes connectionState "online", so no running app
+/// can reach it. This fixture sets `remoteUnavailable: true` by hand, which
+/// means the frame proves the row's shape, not that the app shows it today.
 const _tasks = [
-  SidebarTask(id: 'a', title: 'Fix the login redirect bug', unread: true, time: '2m'),
+  // Long title, no badge: the fade has the full row.
   SidebarTask(
-      id: 'b', title: 'Migrate the task index to the new schema', added: 128, removed: 41, time: '1h'),
+      id: 'a',
+      title: 'Migrate the task index to the new schema and backfill every workspace',
+      added: 128,
+      removed: 41,
+      time: '1h'),
+  // Long title with the remote badge: the crowded case the fade exists for.
   SidebarTask(
-      id: 'c',
-      title: 'Investigate the flaky auth test',
+      id: 'b',
+      title: 'Investigate the flaky auth test that only fails on the CI runner',
       remoteUnavailable: true,
       time: '3h'),
-  SidebarTask(id: 'd', title: 'Write release notes', time: '1d'),
 ];
 
 const _tasksAr = [
-  SidebarTask(id: 'a', title: 'إصلاح خطأ إعادة التوجيه', unread: true, time: '2 د'),
   SidebarTask(
-      id: 'b', title: 'ترحيل فهرس المهام إلى المخطط الجديد', added: 128, removed: 41, time: '1 س'),
+      id: 'a',
+      title: 'ترحيل فهرس المهام إلى المخطط الجديد وإعادة تعبئة كل مساحة عمل',
+      added: 128,
+      removed: 41,
+      time: '1 س'),
   SidebarTask(
-      id: 'c',
-      title: 'التحقق من اختبار المصادقة المتقطع',
+      id: 'b',
+      title: 'التحقق من اختبار المصادقة المتقطع الذي يفشل فقط على خادم التكامل',
       remoteUnavailable: true,
       time: '3 س'),
-  SidebarTask(id: 'd', title: 'كتابة ملاحظات الإصدار', time: '1 ي'),
 ];
 
 Widget _app(Widget child, {required bool ar}) => MaterialApp(

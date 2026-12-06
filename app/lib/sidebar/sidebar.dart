@@ -494,23 +494,29 @@ class _TaskCard extends StatelessWidget {
                   child: Row(children: [
                     SizedBox(width: 16, height: 16, child: Center(child: status())),
                     const SizedBox(width: 8),
+                    // Reference TaskListItem.tsx:646-656 is the phone form:
+                    // a 14px Smartphone glyph in a tooltip, not the desktop
+                    // text badge (:398-404). A 170dp pill eats half the row
+                    // and the title's fade window then lands on clipped
+                    // glyphs, so the glyph keeps the row readable.
+                    //
+                    // NOTE: this state is unreachable in the current build -
+                    // the hub serves local workspaces and hardcodes
+                    // connectionState "online" (hub.rs:683) - so the widget
+                    // test forces it directly. Nothing here can show it yet.
                     if (task.remoteUnavailable)
                       Padding(
                         padding: const EdgeInsetsDirectional.only(end: 6),
-                        child: Container(
-                          key: const ValueKey('sb.task.remoteUnavailable'),
-                          height: 20,
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: c.warningSurface,
-                            borderRadius: BorderRadius.circular(999),
+                        child: Semantics(
+                          label: context.r.taskListRemoteConnectionUnknown,
+                          child: Tooltip(
+                            message: context.r.taskListRemoteConnectionUnknown,
+                            triggerMode: TooltipTriggerMode.longPress,
+                            child: Icon(Icons.smartphone,
+                                key: const ValueKey('sb.task.remoteUnavailable'),
+                                size: 14,
+                                color: c.warningSurfaceForeground),
                           ),
-                          child: Text(context.r.taskListRemoteConnectionUnknown,
-                              maxLines: 1,
-                              style: context.typography.xs.copyWith(
-                                  color: c.warningSurfaceForeground,
-                                  fontWeight: FontWeight.w500)),
                         ),
                       ),
                     // Reference TaskListItem.tsx:770-772: the title fades out

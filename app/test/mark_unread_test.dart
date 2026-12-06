@@ -141,7 +141,11 @@ void main() {
     ])));
     await t.pump(const Duration(milliseconds: 100));
     expect(find.byKey(badge), findsOneWidget);
-    expect(find.text('Remote connection unavailable'), findsOneWidget);
+    // Words stay reachable on a phone (no hover): long-press tooltip plus the
+    // semantics label, both carrying the reference's string.
+    expect(t.widget<Tooltip>(find.ancestor(
+            of: find.byKey(badge), matching: find.byType(Tooltip))).message,
+        'Remote connection unavailable');
 
     await t.pumpWidget(_wrap(_sidebar(const [
       SidebarTask(id: 'a', title: 'Fix the login redirect bug'),

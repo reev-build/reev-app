@@ -15,6 +15,7 @@ import 'package:reev_timeline_rows/reev_timeline_rows.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart' as tc;
 
 import '../l10n/app_localization.dart';
+import 'session_pane_registry.dart';
 import 'quota_text.dart';
 import '../router.dart';
 import '../shell/model_registry_hub.dart';
@@ -531,8 +532,23 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     pushFollowupMode(ref, sessionId: widget.sessionId);
   }
 
+  /// The registry the screen publishes its live pane state through, captured
+  /// when it registers so dispose does not have to touch `ref`.
+  SessionPaneRegistry? _paneRegistry;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A side pane is a different widget tree, so it cannot reach this screen's
+    // controller by walking up the tree. It looks the session up here instead.
+    final registry = ref.read(sessionPaneRegistryProvider);
+    _paneRegistry = registry;
+    registry.register(widget.sessionId, _c.state);
+  }
+
   @override
   void dispose() {
+    _paneRegistry?.unregister(widget.sessionId, _c.state);
     _statusDisplayMode.dispose();
     final active = _activeSession;
     final id = widget.sessionId;

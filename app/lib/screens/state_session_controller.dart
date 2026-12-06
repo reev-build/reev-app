@@ -2095,6 +2095,10 @@ class StateSessionController implements pane.SessionPaneController {
               if (r['subLabel'] is String) 'subLabel': r['subLabel'],
               if (r['startedAt'] is num) 'startedAt': r['startedAt'],
               if (r['endedAt'] is num) 'endedAt': r['endedAt'],
+              // The pane looks its row up by the work id, so the row has to
+              // carry it: the tab names the work, the payload identifies it.
+              if (r['workId'] is String && '${r['workId']}'.isNotEmpty)
+                'workId': '${r['workId']}',
               if (outPath is String && outPath.isNotEmpty)
                 'outputPath': outPath,
               if (truncated) 'truncated': true,

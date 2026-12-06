@@ -37,6 +37,7 @@ import '../shell/settings_prefs.dart';
 import '../shell/subagent_limits.dart';
 import '../shell/budget_hub.dart';
 import '../shell/usage_hub.dart';
+import '../shell/permission_timeout_hub.dart';
 import '../shell/storage_usage.dart';
 import '../shell/hub_native.dart' show HubNative;
 import 'storage_usage_page.dart';
@@ -44,7 +45,9 @@ import 'storage_usage_page.dart';
 /// Settings env for the platform the app is actually running on. Pure, so the
 /// gate can be tested from both directions without a desktop build.
 SettingsEnv settingsEnvFor(TargetPlatform platform,
-    {bool isWeb = false, PowerSettingsWire? powerWire}) {
+    {bool isWeb = false,
+    PowerSettingsWire? powerWire,
+    PermissionTimeoutWire? permissionTimeoutWire}) {
   final desktop = !isWeb &&
       (platform == TargetPlatform.macOS ||
           platform == TargetPlatform.windows ||
@@ -55,6 +58,7 @@ SettingsEnv settingsEnvFor(TargetPlatform platform,
     isLinux: platform == TargetPlatform.linux,
     isMac: platform == TargetPlatform.macOS,
     powerWire: powerWire,
+    permissionTimeoutWire: permissionTimeoutWire,
   );
 }
 
@@ -1044,6 +1048,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 ? null
                 : (mode, notif) => pushPowerSettings(
                     ref.read(hubHttpProvider), mode, notif),
+            // Reads on mount, writes on save; the row refills from the route's
+            // answer so the file stays the truth.
+            permissionTimeoutWire: kIsWeb
+                ? null
+                : (seconds) =>
+                    permissionTimeout(ref.read(hubHttpProvider), seconds),
           ),
           onHubChanged: (h) {
             if (h != _atHub) setState(() => _atHub = h);

@@ -7,6 +7,7 @@ import 'common.dart';
 import 'db_profile_section.dart';
 import 'execution_section.dart';
 import 'power_section.dart';
+import 'permission_timeout_section.dart';
 
 /// Port of `GeneralSectionContent` (settingsPageHelpers.tsx). Row order and
 /// grouping follow the source: language, interface mode, terminal, tool search,
@@ -371,6 +372,12 @@ class GeneralSection extends StatelessWidget {
         // arrives, so a slow or missing channel leaves an empty slot, never a
         // broken page.
         ExecutionSection(scope: scope),
+        // How long an unanswered permission prompt waits before it denies
+        // itself. Gated on the wire, like the power card above it: no route (a
+        // fixture, a host without the settings endpoint) means no row, and no
+        // empty gap where one would be.
+        if (env.permissionTimeoutWire != null)
+          PermissionTimeoutSection(scope: scope),
         // The 2P database block is always here, on every platform and in
         // every load state: no profile yet means an empty form to fill in,
         // and a failed fetch means the form plus the failure on it. It never

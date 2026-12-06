@@ -2,6 +2,7 @@
 library;
 
 export 'src/nav/settings_section.dart';
+export 'src/state/permission_timeout_wire.dart';
 export 'src/state/settings_state.dart';
 export 'src/state/usage_mapper.dart';
 export 'src/sections/budget_text.dart' show budgetExceededText;

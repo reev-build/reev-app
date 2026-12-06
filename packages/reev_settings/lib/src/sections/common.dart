@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_l10n/reev_l10n.dart';
 
+import '../state/permission_timeout_wire.dart';
 import '../state/settings_state.dart';
 import '../widgets/parts.dart';
 
@@ -15,6 +16,7 @@ class SettingsEnv {
     this.hasWorkspace = true,
     this.isRemoteWorkspace = false,
     this.powerWire,
+    this.permissionTimeoutWire,
   });
   final bool isDesktop,
       isWindows,
@@ -27,6 +29,11 @@ class SettingsEnv {
   /// cannot take it (no hub connection, desktop, tests): the power card then
   /// renders nothing, because a control with nowhere to go is not a control.
   final PowerSettingsWire? powerWire;
+
+  /// Read or write the permission timeout through the hub. Null when there is
+  /// no route (desktop, a fixture): the row then renders nothing, because a
+  /// control with nowhere to write is not a control.
+  final PermissionTimeoutWire? permissionTimeoutWire;
 }
 
 /// What every section builder receives.

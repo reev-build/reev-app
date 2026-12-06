@@ -101,6 +101,11 @@ impl SessionsIndexPublisher {
     pub fn seq(&self) -> u64 {
         self.current_seq
     }
+    /// What a subscriber's snapshot frame carries: the sessions the sidebar renders, in order. Read-only,
+    /// for a host or a test that needs to ask what the index holds without opening a subscription.
+    pub fn snapshot(&self) -> SessionsIndexSnapshot {
+        self.projection.get_snapshot()
+    }
 
     /// Cold-start seed (store session without a live projection).
     pub fn seed(&mut self, summary: SessionSummary) {

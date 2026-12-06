@@ -562,6 +562,20 @@ fn index_sync_locked(st: &Arc<Mutex<State>>, cfg: &Arc<HubConfig>, sid: &str, re
             }
         }
     };
+    // A child run is part of its parent's conversation, not a conversation of its own. The reference
+    // protocol marks those kinds auxiliary (packages/shared/src/zcode-protocol-legacy-types.ts:96,
+    // `isAuxiliarySessionKind`) and keeps them out of the sessions index, while the child stays openable
+    // from the parent's tool row; the desktop `conversation-session-subagent-sidebar-isolation` e2e
+    // asserts the child has no sidebar row. So: never publish one, and drop one an earlier build published.
+    // The label is `kind_label`'s ("subagent" for a child run and a workflow actor), the same answer the
+    // row and the session list already give.
+    if read["session"]["sessionKind"].as_str() == Some("subagent") {
+        let removed = g.index.get_mut(&ws).map(|i| i.remove_session(sid)).unwrap_or(false);
+        if removed {
+            g.flush_index(cfg);
+        }
+        return removed;
+    }
     if g.ensure_index(cfg, &ws).is_err() {
         return false;
     }

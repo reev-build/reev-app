@@ -516,3 +516,38 @@ fn follow_up_after_an_allow_session_approval_starts_a_new_turn() {
     assert_eq!(users, ["first", "follow-up"], "{rows:?}");
     assert!(rows.iter().any(|r| r["kind"] == json!("assistantText") && r["text"] == json!("second done")), "{rows:?}");
 }
+
+// One conversation, not two. A child run started by the Agent tool belongs to its parent's conversation:
+// the reference marks those kinds auxiliary (packages/shared/src/zcode-protocol-legacy-types.ts:96,
+// `isAuxiliarySessionKind`) and keeps them out of the sessions index, opening the child from the parent's
+// tool row instead; its sidebar-isolation e2e asserts the child has no row there.
+#[test]
+fn a_child_run_is_one_conversation_with_its_parent() {
+    let (h, engine, _t) = boot(vec![
+        vec![ModelEvent::Text("parent".into())],
+        vec![ModelEvent::Text("child".into())],
+        vec![ModelEvent::Text("again".into())],
+    ]);
+    let c = call(&h, "createSession", json!({"workspacePath": "/w"}));
+    let parent = c["projection"]["sessionId"].as_str().or_else(|| c["session"]["sessionId"].as_str()).unwrap().to_string();
+    call(&h, "sendMessage", json!({"sessionId": parent, "text": "hi"}));
+    assert!(engine.wait_idle(&parent, Duration::from_secs(5)));
+    assert!(until(|| h.with_index("/w", |p| p.snapshot().sessions.iter().any(|s| s.session_id == parent)).unwrap_or(false)), "the parent's conversation is in the index");
+
+    let child = engine.spawn_subagent(&parent, SubagentRequest { description: "d".into(), prompt: "p".into(), agent_type: "general".into(), parent_tool_call_id: String::new() }, false).unwrap().child_session_id;
+    assert!(!child.is_empty() && child != parent, "spawned a child {child}");
+    assert!(engine.wait_idle(&child, Duration::from_secs(5)));
+
+    // The user opens the child in a side pane and types: an admitted send is what used to put the child in
+    // the index. That sync runs off-thread 250ms after the ack, so wait past that pass before reading.
+    call(&h, "sendMessage", json!({"sessionId": child, "text": "again"}));
+    assert!(engine.wait_idle(&child, Duration::from_secs(5)));
+    std::thread::sleep(Duration::from_millis(700));
+
+    let ids: Vec<String> = h.with_index("/w", |p| p.snapshot().sessions.iter().map(|s| s.session_id.clone()).collect()).unwrap_or_default();
+    assert_eq!(ids, vec![parent.clone()], "the index holds one conversation: the parent's");
+
+    // ...and the child stays reachable where the reference puts it: under its parent.
+    let subs = engine.handle("session/subagents", json!({"sessionId": parent})).unwrap();
+    assert!(subs["subagents"].as_array().unwrap().iter().any(|s| s["sessionId"] == json!(child)), "child listed under its parent: {subs}");
+}

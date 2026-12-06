@@ -963,6 +963,10 @@ fn engine_summaries(base: &std::path::Path, ws: &str) -> Vec<reev_index::Session
         .unwrap_or_default()
         .into_iter()
         .filter(|m| !m.workflow_actor)
+        // A child run belongs to its parent's conversation, so it has no row of its own: the live index
+        // never carries an auxiliary kind (`index_sync_locked` in reev-protocol/src/hub.rs), and the cold
+        // seed must not put one back after a restart.
+        .filter(|m| m.kind_label() != "subagent")
         .filter(|m| m.turn_count > 0 || m.message_count > 0)
         .filter(|m| {
             let key = m.workspace.as_ref().and_then(|w| w["workspaceKey"].as_str().or_else(|| w["workspacePath"].as_str())).unwrap_or(m.cwd.as_str());

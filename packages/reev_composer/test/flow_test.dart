@@ -286,6 +286,24 @@ void main() {
         reason: 'disposing the flow must cancel the bound');
   });
 
+  test('the first send of a fresh session leaves the composer idle', () async {
+    // Ahmed's sequence on 40f26816: first message in a fresh session, send,
+    // turn finishes, composer unusable. The state machine is the first thing
+    // to rule out - if submitting survived the send, the send button would
+    // draw the spinner instead of the arrow and canSend would stay false for
+    // the life of the screen.
+    final e = Env(session: null); // draft task: the send creates the session
+    e.draftN.setText('first message');
+    expect(await e.flow.submit(), SubmitResult.sent);
+    final st = e.c.read(composerFlowProvider(e.key));
+    expect(st.submitting, isFalse, reason: 'the composer is idle again');
+    expect(e.draft.text, '', reason: 'the accepted send clears the draft');
+    expect(ComposerFlow.liveBounds, 0,
+        reason: 'a settled send leaves no bound armed');
+    e.draftN.setText('second message');
+    expect(e.flow.canSend, isTrue, reason: 'the next message can be sent');
+  });
+
   group('send failure classes', () {
     const notConnected = TransportError(
         TransportErrorKind.runtimeRecycled, 'fault.websocket.connectionClosed: not connected');
@@ -603,6 +621,53 @@ void draftPromotionTests() {
       expect(await e.flow.submit(), SubmitResult.sent);
       expect(e.c.read(sessionIdAliasesProvider), isEmpty);
       expect(e.c.read(composerFlowProvider(e.key)).createdSessionId, 's1');
+    });
+  });
+  group('visible slash commands', () {
+    // Reference v4/slashCommands.ts:52-56: a visible slash command is not
+    // consumed at all while the draft carries an attachment. Nothing else
+    // refuses it either - the hub claims only /review, /model and /mcp as
+    // UI-owned (backend/crates/reev-protocol/src/client_action.rs:102-122) and
+    // /compact is engine-forwarded - so a send here compacts over a draft the
+    // user believes is part of the command.
+    test('a typed /compact with an attachment never reaches the port', () async {
+      final e = Env();
+      await e.live();
+      await e.flow.addAttachment('a1', 'ok.png');
+      e.draftN.setText('/compact');
+      final r = await e.flow.submit();
+      expect(e.port.sent, isEmpty);
+      expect(r, SubmitResult.notSent);
+      expect(e.draft.text, '/compact', reason: 'the draft is kept');
+      final action = e.flow.state.clientAction;
+      expect(action?['type'], 'commandResponse');
+      expect('${action?['text']}', contains('an attachment'));
+    });
+
+    test('a typed /goal with an attachment is refused the same way', () async {
+      final e = Env();
+      await e.live();
+      await e.flow.addAttachment('a1', 'ok.png');
+      e.draftN.setText('/goal ship it');
+      await e.flow.submit();
+      expect(e.port.sent, isEmpty);
+    });
+
+    test('the same command without an attachment is sent as it is', () async {
+      final e = Env();
+      await e.live();
+      e.draftN.setText('/compact');
+      await e.flow.submit();
+      expect(e.port.sent.single.text, '/compact');
+    });
+
+    test('ordinary text with an attachment still sends', () async {
+      final e = Env();
+      await e.live();
+      await e.flow.addAttachment('a1', 'ok.png');
+      e.draftN.setText('look at this');
+      await e.flow.submit();
+      expect(e.port.sent.single.text, 'look at this');
     });
   });
 }

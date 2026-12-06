@@ -107,6 +107,40 @@ enum SubmitResult { sent, notSent, needsConfirmation, failed }
 final composerFlowProvider = NotifierProvider.autoDispose
     .family<ComposerFlow, ComposerFlowState, ComposerKey>(ComposerFlow.new);
 
+/// Visible slash commands the App layer consumes itself, and therefore the
+/// ones it refuses to consume while the draft carries attachments: the
+/// reference's parse returns null before it recognises any command
+/// (v4/slashCommands.ts:52-56), so /compact and /goal alike.
+///
+/// The full parse lives in reev_session_pane/lib/src/logic/slash_commands.dart
+/// and is reached from nowhere yet; this is the name test only, because the
+/// refusal has to run where the draft and its uploads are read.
+final _visibleSlashCommand =
+    RegExp(r'^\/(compact|compress|goal|target)(?:\s|$)', caseSensitive: false);
+
+/// The line a refused command shows, or null when nothing is refused.
+///
+/// The reference is silent here: the content is not consumed and goes to the
+/// model as ordinary text. We refuse and say why instead, because either
+/// outcome leaves the user unable to tell what happened - a compact they did
+/// not ask for, or a command the model reads as prose.
+String? visibleSlashCommandRefusal(
+  String text, {
+  required int attachments,
+  required int contextAttachments,
+}) {
+  if (attachments <= 0 && contextAttachments <= 0) return null;
+  final m = _visibleSlashCommand.firstMatch(text.trim());
+  if (m == null) return null;
+  final name = m.group(1)!.toLowerCase();
+  final what = attachments > 0
+      ? (attachments == 1 ? 'an attachment' : '$attachments attachments')
+      : (contextAttachments == 1
+          ? 'a context attachment'
+          : '$contextAttachments context attachments');
+  return '/$name does not run with $what attached. Remove it and send again.';
+}
+
 class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, ComposerKey> {
   bool _disposed = false;
   final Set<String> _inflight = {};
@@ -249,6 +283,21 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
     // keeps the draft, shows one line and never spins (submitting stays false).
     if (ref.read(composerNetworkGateProvider).offline) {
       state = state.copyWith(error: 'offline', errorDetail: null);
+      return SubmitResult.notSent;
+    }
+    // Read at submit time, not from a copy taken earlier: a user who attaches
+    // and sends quickly is exactly the case this gate exists for.
+    final slashRefusal = visibleSlashCommandRefusal(
+      text ?? draft.text,
+      attachments: uploads.length,
+      contextAttachments: draft.mention == null ? 0 : 1,
+    );
+    if (slashRefusal != null) {
+      // A notice in the transcript, not a send error: nothing failed, the send
+      // did not happen. The app already routes a commandResponse client action
+      // into the session's own notice line.
+      state = state.copyWith(
+          clientAction: {'type': 'commandResponse', 'text': slashRefusal});
       return SubmitResult.notSent;
     }
     // Reference createComposerSubmissionConfig: a selection the model cannot

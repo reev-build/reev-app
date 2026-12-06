@@ -117,3 +117,100 @@ jobs:
           echo "Download from this run's artifacts: reev-universal-debug" >> "$GITHUB_STEP_SUMMARY"
           echo "- run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
           echo '- `#artifacts` at the bottom of the run page' >> "$GITHUB_STEP_SUMMARY"
+  apk-release-size:
+    # The size baseline this project does not have. Every number we have quoted for
+    # APK size so far came from a different artifact class - a single-ABI x64 release
+    # from before the rootfs requirement existed, and a universal debug build that
+    # carries a debug-only kernel blob. Neither describes what ships.
+    #
+    # This job builds the release APK the way the app is actually shipped and reports
+    # its size from the file itself, with the rootfs confirmed inside. It is dispatch
+    # only and it is deliberately not on the gate: it answers a question about what we
+    # ship, not about whether the tree is correct.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      REEV_KEYSTORE_PASSWORD: ${{ secrets.REEV_KEYSTORE_PASSWORD }}
+      REEV_KEY_ALIAS: ${{ secrets.REEV_KEY_ALIAS }}
+      REEV_KEY_PASSWORD: ${{ secrets.REEV_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      # Signing is optional here on purpose: build.gradle.kts falls back to the debug
+      # signing config when REEV_KEYSTORE_PATH is absent, so the build cannot fail for
+      # a reason unrelated to size. A size number does not care about the signature, and
+      # the step below says which signature this build actually got.
+      - name: release signing keystore (optional)
+        env:
+          REEV_KEYSTORE_B64: ${{ secrets.REEV_KEYSTORE_B64 }}
+        run: |
+          set -e
+          if [ -z "$REEV_KEYSTORE_B64" ]; then
+            echo "No REEV_KEYSTORE_B64 secret: building debug-signed. The size is still the release size."
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/ks"
+          printf '%s' "$REEV_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/ks/reev-release.p12"
+          test -s "$RUNNER_TEMP/ks/reev-release.p12"
+          echo "REEV_KEYSTORE_PATH=$RUNNER_TEMP/ks/reev-release.p12" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@1.90.0
+        with: { targets: "aarch64-linux-android,x86_64-linux-android" }
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with: { ndk-version: r28c, add-to-path: false }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: "backend -> target", key: "release-size" }
+      - uses: taiki-e/install-action@v2
+        with: { tool: cargo-ndk }
+      - name: cargo ndk reev-android (arm64-v8a + x86_64, release)
+        working-directory: backend
+        env: { ANDROID_NDK_HOME: "${{ steps.ndk.outputs.ndk-path }}" }
+        run: |
+          set -e
+          cargo ndk -t arm64-v8a -o ../jniLibs build --release --locked -p reev-android --no-default-features
+          cargo ndk -t x86_64 -o ../jniLibs build --release --locked -p reev-android --no-default-features
+          mkdir -p ../app/android/app/src/main/jniLibs
+          cp -r ../jniLibs/* ../app/android/app/src/main/jniLibs/
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, flutter-version: "3.50.2", cache: true }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { cache-read-only: false }
+      - name: Dart pub get
+        run: |
+          set -e
+          for d in packages/* app; do (cd "$d" && flutter pub get); done
+      - name: cache the Debian rootfs
+        uses: actions/cache@v4
+        with:
+          path: backend/assets/rootfs/debian-rootfs.tar.xz
+          key: rootfs-trixie-arm64-20261205_0524
+      - name: fetch the Debian rootfs the APK carries
+        run: bash scripts/fetch-rootfs.sh
+      - name: release APK
+        working-directory: app
+        run: flutter build apk --release
+      - name: size, rootfs, and signature, measured from the file
+        run: |
+          set -e
+          cp app/build/app/outputs/flutter-apk/app-release.apk reev-release.apk
+          bytes=$(wc -c < reev-release.apk | tr -d ' ')
+          echo "reev-release.apk bytes: $bytes"
+          # The rootfs is the payload a debug APK shipped without for a night. A size
+          # number from a release APK that does not carry it is the same trap again.
+          if ! unzip -l reev-release.apk | grep -q 'assets/rootfs/debian-rootfs.tar.xz'; then
+            echo "FAIL: the release APK does not carry assets/rootfs/debian-rootfs.tar.xz"; exit 1
+          fi
+          unzip -l reev-release.apk | grep 'assets/rootfs/debian-rootfs.tar.xz'
+          app/android/scripts/check_apk_abis.sh reev-release.apk "arm64-v8a x86_64" || true
+          app/android/scripts/check_apk_signing.sh reev-release.apk || echo "signing check did not pass; this build is not release-signed and the size is still valid"
+          sha256sum reev-release.apk
+          {
+            echo "## reev-release.apk"
+            echo "- bytes: $bytes"
+            echo "- carries assets/rootfs/debian-rootfs.tar.xz: yes"
+            echo "- head: $GITHUB_SHA"
+            echo "- run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: { name: "reev-release", path: "reev-release.apk", retention-days: 14 }

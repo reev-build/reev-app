@@ -291,7 +291,7 @@ void main() {
     expect(ctl.chips.single.kind, ReevChipKind.command);
   });
 
-  testWidgets('/ only opens at the start of a line; commands and agents, no skills', (tester) async {
+  testWidgets('/ opens at the start of a line and lists commands, skills, agents', (tester) async {
     final h = H(mentions: const MentionCatalog(subagents: [MentionEntry('explore', 'explore', description: 'Explore code')]));
     h.c.read(workspaceConfigProvider(ws).notifier).setSlashCommands([
       {'name': 'compact', 'description': 'Compact'},
@@ -305,8 +305,11 @@ void main() {
     await tester.pump();
     expect(find.text('Commands'), findsOneWidget);
     expect(find.text('compact'), findsOneWidget);
+    // One panel, three groups: a skill is reachable from `/` (the reference's
+    // SlashCommandPlugin), not only from `$`.
+    expect(find.text('Skills'), findsOneWidget);
+    expect(find.text('pdf'), findsOneWidget);
     expect(find.text('Agents'), findsOneWidget);
-    expect(find.text('pdf'), findsNothing);
     await tester.tap(find.text('explore'));
     await tester.pump();
     final ctl = tester.widget<TextField>(find.byType(TextField)).controller! as ReevComposerController;

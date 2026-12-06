@@ -530,3 +530,129 @@ fn no_root_and_bad_archive_fails_loudly_and_destroys_nothing() {
     assert!(ensure_rootfs(&root, &archive, "v2", "00", &r.join("cand"), 9, &GoodEx).is_err());
     assert!(root.join("junk").exists());
 }
+
+
+// ---- relaunch after the app process died: orphan survives, pidfile / port owner ----
+
+use reev_supervisor::orphan;
+
+const READY: &str = "#!/bin/sh\nexec /usr/bin/python3 -c \"\nimport http.server,os\nclass H(http.server.BaseHTTPRequestHandler):\n  def do_GET(s):\n    s.send_response(200);s.end_headers();s.wfile.write(b'{}')\nhttp.server.HTTPServer(('127.0.0.1',int(os.environ['PORT'])),H).serve_forever()\"\n";
+
+/// A process that outlives its supervisor: spawned outside of it, reaped by a thread so it never
+/// lingers as a zombie once killed. `marked` gives it our REEV_NODE_BIN/PORT environment.
+fn spawn_orphan(root: &Path, cfg: &SupervisorConfig, marked: bool) -> u32 {
+    let script = root.join("orphan.sh");
+    fs::write(&script, WEDGED).unwrap();
+    let mut cmd = std::process::Command::new("/bin/sh");
+    cmd.arg(&script).env("PORT", cfg.port.to_string());
+    if marked {
+        cmd.env("REEV_NODE_BIN", cfg.paths.node_binary());
+    }
+    let mut child = cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap();
+    let pid = child.id();
+    std::thread::spawn(move || { let _ = child.wait(); });
+    assert!(wait_for(|| !port_is_free(cfg.port), 10), "orphan never bound");
+    pid
+}
+
+fn gone(pid: u32) -> bool {
+    wait_for(|| !Path::new(&format!("/proc/{pid}")).exists(), 5)
+}
+
+#[test]
+fn relaunch_reaps_orphan_named_in_pidfile() {
+    let root = tmp("rl-pidfile");
+    let mut cfg = fake_runtime(&root, READY);
+    cfg.port = free_port();
+    let pf = orphan::pidfile_path(&cfg.paths.files_dir);
+    let pid = spawn_orphan(&root, &cfg, true);
+    orphan::write_pidfile(&pf, pid).unwrap();
+    let sup = Supervisor::new(cfg.clone());
+    sup.start();
+    assert!(wait_for(|| sup.state() == State::Ready, 20), "state={:?} tail={:?}", sup.state(), sup.tail());
+    assert!(gone(pid), "orphan survived");
+    sup.stop();
+    assert!(wait_for(|| port_is_free(cfg.port), 5));
+}
+
+#[test]
+fn relaunch_reaps_our_orphan_with_no_pidfile_via_port_owner() {
+    let root = tmp("rl-noport");
+    let mut cfg = fake_runtime(&root, READY);
+    cfg.port = free_port();
+    let pid = spawn_orphan(&root, &cfg, true);
+    let sup = Supervisor::new(cfg.clone());
+    sup.start();
+    assert!(wait_for(|| sup.state() == State::Ready, 20), "state={:?} tail={:?}", sup.state(), sup.tail());
+    assert!(gone(pid));
+    sup.stop();
+}
+
+#[test]
+fn foreign_listener_is_never_killed_and_start_fails_with_its_pid() {
+    let root = tmp("rl-foreign");
+    let mut cfg = fake_runtime(&root, READY);
+    cfg.port = free_port();
+    let pid = spawn_orphan(&root, &cfg, false);
+    let sup = Supervisor::new(cfg.clone());
+    sup.start();
+    assert!(
+        wait_for(|| matches!(sup.state(), State::Crashed { ref detail, .. } if detail.contains("held by another process") && detail.contains(&pid.to_string())), 10),
+        "state={:?}", sup.state()
+    );
+    assert!(Path::new(&format!("/proc/{pid}")).exists(), "foreign process was killed");
+    let _ = std::process::Command::new("kill").arg("-9").arg(pid.to_string()).status();
+    assert!(gone(pid));
+}
+
+#[test]
+fn stale_pidfile_with_dead_process_is_dropped_and_start_works() {
+    let root = tmp("rl-stale");
+    let mut cfg = fake_runtime(&root, READY);
+    cfg.port = free_port();
+    let pf = orphan::pidfile_path(&cfg.paths.files_dir);
+    fs::create_dir_all(pf.parent().unwrap()).unwrap();
+    fs::write(&pf, "4000000 12345\n").unwrap();
+    let sup = Supervisor::new(cfg.clone());
+    sup.start();
+    assert!(wait_for(|| sup.state() == State::Ready, 20), "state={:?}", sup.state());
+    assert!(sup.tail().iter().any(|l| l.contains("is gone")));
+    sup.stop();
+}
+
+#[test]
+fn pidfile_pid_reused_by_unrelated_process_is_not_killed() {
+    let root = tmp("rl-reuse");
+    let mut cfg = fake_runtime(&root, READY);
+    cfg.port = free_port();
+    let pf = orphan::pidfile_path(&cfg.paths.files_dir);
+    let mut bystander = std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap();
+    let pid = bystander.id();
+    fs::create_dir_all(pf.parent().unwrap()).unwrap();
+    // right pid, wrong start time: what a reused pid looks like
+    fs::write(&pf, format!("{pid} 1\n")).unwrap();
+    let sup = Supervisor::new(cfg.clone());
+    sup.start();
+    assert!(wait_for(|| sup.state() == State::Ready, 20), "state={:?}", sup.state());
+    assert!(bystander.try_wait().unwrap().is_none(), "bystander was killed");
+    assert!(sup.tail().iter().any(|l| l.contains("was reused")));
+    let _ = bystander.kill();
+    let _ = bystander.wait();
+    sup.stop();
+}
+
+#[test]
+fn pidfile_is_written_while_running_and_cleared_when_child_exits() {
+    let root = tmp("rl-life");
+    let mut cfg = fake_runtime(&root, READY);
+    cfg.port = free_port();
+    let pf = orphan::pidfile_path(&cfg.paths.files_dir);
+    let sup = Supervisor::new(cfg.clone());
+    sup.start();
+    assert!(wait_for(|| sup.state() == State::Ready, 20));
+    let (pid, _) = orphan::read_pidfile(&pf).expect("pidfile written");
+    assert_eq!(Some(pid), sup.pid());
+    let _ = std::process::Command::new("kill").arg("-9").arg(pid.to_string()).status();
+    assert!(wait_for(|| !pf.exists() || orphan::read_pidfile(&pf).map_or(true, |(p, _)| p != pid), 5), "pidfile still names the dead child");
+    sup.stop();
+}

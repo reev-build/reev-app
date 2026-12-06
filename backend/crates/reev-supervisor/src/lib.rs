@@ -8,6 +8,7 @@ pub mod bootstrap;
 pub mod channel;
 pub mod config;
 pub mod extract;
+pub mod orphan;
 pub mod policy;
 #[cfg(feature = "hub")]
 pub mod proot;

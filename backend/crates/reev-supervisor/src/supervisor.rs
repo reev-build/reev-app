@@ -153,6 +153,31 @@ impl Supervisor {
         if let Some(old) = previous {
             self.terminate_child(old, "replaced by new start");
         }
+        {
+            let pidfile = crate::orphan::pidfile_path(&self.cfg.paths.files_dir);
+            let mut lines: Vec<String> = Vec::new();
+            let r = crate::orphan::reap_stale(
+                &pidfile,
+                &self.cfg.paths.node_binary(),
+                self.cfg.port,
+                &|pid| {
+                    reev_agent_tools::process_tree::terminate_process_tree_and_wait(
+                        pid,
+                        false,
+                        reev_agent_tools::process_tree::TerminateOptions { force_after_ms: 1500, wait_after_force_ms: 1500 },
+                    )
+                    .len()
+                },
+                &mut |l| lines.push(l),
+            );
+            for l in lines {
+                self.append(&l);
+            }
+            if let Err(e) = r {
+                self.fail(g, e);
+                return;
+            }
+        }
         let argv = self.cfg.argv();
         let mut cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..])
@@ -207,7 +232,11 @@ impl Supervisor {
                 let _ = child.wait();
                 return;
             }
+            let pid = child.id();
             i.child = Some(child);
+            if let Err(e) = crate::orphan::write_pidfile(&crate::orphan::pidfile_path(&self.cfg.paths.files_dir), pid) {
+                i.tail.push(&format!("pidfile not written: {e}"));
+            }
         }
         self.append("spawned node process");
         if let Some(o) = out {
@@ -249,6 +278,7 @@ impl Supervisor {
                     None => return,
                 };
                 i.child = None;
+                crate::orphan::clear_pidfile(&crate::orphan::pidfile_path(&me.cfg.paths.files_dir));
                 if i.stopping {
                     i.state = State::Stopped;
                     return;
@@ -384,6 +414,10 @@ impl Supervisor {
             reev_agent_tools::process_tree::TerminateOptions { force_after_ms: 1500, wait_after_force_ms: 1500 },
         );
         let _ = reaper.join();
+        let pf = crate::orphan::pidfile_path(&self.cfg.paths.files_dir);
+        if crate::orphan::read_pidfile(&pf).map_or(false, |(p, _)| p == pid) {
+            crate::orphan::clear_pidfile(&pf);
+        }
         self.append(&format!("terminated node pid={pid} ({why})"));
         if !left.is_empty() {
             self.append(&format!("node terminate: {} process(es) survived SIGKILL", left.len()));

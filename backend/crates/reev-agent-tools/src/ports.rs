@@ -120,10 +120,32 @@ pub struct UnconfiguredOffPeak;
 
 impl OffPeakPort for UnconfiguredOffPeak {
     fn create(&self, _input: Value, _session_id: &str) -> Result<OffPeakCreateOutcome, String> {
-        Err("OffPeakPort is not configured for OffPeakCreate: this host has no idle-time task service, so an idle-time task cannot be created. Tell the user idle-time tasks are unavailable in this build; do not retry with different parameters.".into())
+        Err("Idle-time tasks are unavailable in this build: this host has no idle-time task service, so no idle-time task can be created. Retrying with different parameters will not help.".into())
     }
     fn list(&self) -> Result<Vec<Value>, String> {
-        Err("OffPeakPort is not configured for OffPeakList: this host has no idle-time task service, so there are no idle-time tasks to list. Tell the user idle-time tasks are unavailable in this build.".into())
+        Err("Idle-time tasks are unavailable in this build: this host has no idle-time task service, so there is nothing to list.".into())
+    }
+}
+
+#[cfg(test)]
+mod unconfigured_tests {
+    use super::*;
+
+    /// What a host with no idle-time service returns is a sentence the model relays, and on 2026-12-06
+    /// one reached a phone verbatim: "OffPeakPort is not configured for OffPeakList: this host has no
+    /// idle-time task service, so there are no idle-time tasks to list. Tell the user idle-time tasks are
+    /// unavailable in this build." Two things were wrong with it as a sentence a person reads: it named an
+    /// internal port, and it carried an instruction to the model. Both survived the relay. What it says now
+    /// is true, readable, and still tells the model that retrying will not help.
+    #[test]
+    fn the_placeholder_says_what_a_user_can_read() {
+        let p = UnconfiguredOffPeak;
+        let errs = [p.create(Value::Null, "s").err().unwrap(), p.list().err().unwrap()];
+        for e in &errs {
+            assert!(e.starts_with("Idle-time tasks are unavailable in this build"), "{e}");
+            assert!(!e.contains("OffPeakPort"), "an internal port name reached a sentence a user reads: {e}");
+            assert!(!e.contains("Tell the user"), "an instruction to the model rode inside an error a user reads: {e}");
+        }
     }
 }
 

@@ -1,8 +1,16 @@
-//! `GoalRead`: the one model-facing goal tool. Read-only, as in the reference (GoalCreate / GoalUpdate are
-//! deliberately NOT registered there: set, pause, resume, clear and completion are control operations, and
-//! completion is judged by the runtime, never by the model; verified absent by design, not a gap).
-//! Wrap the host's tool runtime with `GoalReadTools::new(inner, store)`. The goal comes from the persisted
-//! session meta, which the engine rewrites on every goal change.
+//! `GoalRead`: defined for parity, not advertised, and not installed by any host.
+//!
+//! The reference removed GoalRead from its provider-visible tool list (P-12 plan, completed; locked by
+//! `target-tool.test.ts`, which asserts `builtInTools` contains no `GoalRead`), while keeping the handler
+//! and the `goal` UI identity so a goal result still renders if one ever arrives. This port mirrors that
+//! shape: `GoalReadTools` exists and is re-exported, and is constructed only in tests. Nothing wraps a
+//! host's runtime with it, so the model is never offered the tool. Do not install it as a parity fix -
+//! installing it re-adds a tool the reference deliberately dropped.
+//!
+//! If a host ever does install it, `GoalReadTools::new(inner, store)` wraps that host's tool runtime and
+//! reads the goal from the persisted session meta, which the engine rewrites on every goal change. Read
+//! only. GoalCreate / GoalUpdate are absent by design: set, pause, resume, clear and completion are
+//! control operations, and completion is judged by the runtime, never by the model.
 use crate::store::SessionStore;
 use crate::traits::{PermissionNeed, ToolContext, ToolOutput, ToolRuntime};
 use crate::types::{Cancel, ToolCall, ToolSpec};

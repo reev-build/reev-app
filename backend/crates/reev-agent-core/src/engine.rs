@@ -3356,12 +3356,20 @@ impl Engine {
         let before = estimate_tokens(&view);
         let mut m = Message::user(&format!("[Conversation summary]\n{summary}"), None);
         m.kind = Some("compactSummary".into());
-        m.keep_from = Some(keep_from_id);
+        m.keep_from = Some(keep_from_id.clone());
+        // The boundary has to be nameable from the event log alone. Before this, `compact.completed`
+        // carried counts and token estimates but not which message is the summary or which message
+        // survived as the head, so a reader of events.jsonl could not tell which message rows were still
+        // live after the rewrite, and a reader of messages.jsonl could not tell which events described
+        // them. The two logs stay different on purpose (the event log is the append-only history and is
+        // never rewritten; the message log is the current transcript), and these two ids are what let a
+        // reader reconcile them instead of guessing from order.
+        let summary_id = m.id.clone();
         self.append_message(s, m);
         let after = estimate_tokens(&model_view(&s.messages.lock().unwrap_or_else(|e| e.into_inner())));
         s.meta.lock().unwrap_or_else(|e| e.into_inner()).usage.add(&usage);
         self.persist_meta(s);
-        Ok(json!({"compacted": true, "summarizedMessages": cut, "estimatedTokensBefore": before, "estimatedTokensAfter": after, "usage": usage}))
+        Ok(json!({"compacted": true, "summarizedMessages": cut, "summaryId": summary_id, "keepFrom": keep_from_id, "estimatedTokensBefore": before, "estimatedTokensAfter": after, "usage": usage}))
     }
 
     // ---------- plumbing ----------

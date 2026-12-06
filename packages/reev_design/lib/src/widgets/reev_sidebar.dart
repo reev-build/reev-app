@@ -438,7 +438,17 @@ class ReevSidebarProjectHeader extends StatelessWidget {
                           ),
                           const SizedBox(width: ReevSpacing.s1),
                           AnimatedRotation(
-                            turns: expanded ? 0 : -0.25,
+                            // A down chevron is symmetric, so the turn is the
+                            // only thing that makes it point sideways, and a
+                            // fixed sign turns it the same way in both
+                            // directions: -0.25 points it right, which is
+                            // forwards in English and backwards in Arabic.
+                            turns: expanded
+                                ? 0
+                                : (Directionality.of(context) ==
+                                        TextDirection.rtl
+                                    ? 0.25
+                                    : -0.25),
                             duration: context.motion.reduceMotion
                                 ? Duration.zero
                                 : ReevMotion.baseD,

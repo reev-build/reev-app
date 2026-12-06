@@ -1,13 +1,13 @@
 import 'dart:io';
 import 'dart:isolate';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:reev_state/reev_state.dart' show KvStore;
 import 'package:reev_state/reev_ws_io.dart';
 
 import 'bootstrap.dart';
+import 'l10n/date_symbols.dart';
 import 'launch.dart';
 import 'shell/app_state.dart' show AppearanceKeys;
 import 'shell/connection.dart';
@@ -106,6 +106,10 @@ Future<LaunchPrefs?> readLaunchPrefs() async {
 Future<void> main() async {
   launchClock.start();
   WidgetsFlutterBinding.ensureInitialized();
+  // Before anything can format a date: the splash resolves a locale and the
+  // transcript timestamps are 12-hour via DateFormat, both of which throw for
+  // a locale whose symbols were never loaded. ~50us, once.
+  await initDateSymbols();
   // One platform channel and one small file read, then the frame: the hub
   // start is what used to block it, and that now runs behind the splash.
   final prefs = await readLaunchPrefs();

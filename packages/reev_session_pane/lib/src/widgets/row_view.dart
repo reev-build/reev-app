@@ -409,6 +409,20 @@ class RowView extends StatelessWidget {
               : null),
       ArtifactRow r => _tapCard(
           r.id, Icons.description_outlined, r.title, rc.host.onOpenArtifact),
+      TimelineMarkerRow r when r.type == MarkerType.notice =>
+        r.label.trim().isEmpty
+            ? const SizedBox.shrink()
+            : Padding(
+                key: const Key('transcript-notice'),
+                padding:
+                    const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+                child: Text(r.label,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontSize: 13,
+                        height: 18 / 13,
+                        color: context.colors.foregroundSubtle)),
+              ),
       TimelineMarkerRow r => Padding(
           padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
           child: Row(children: [

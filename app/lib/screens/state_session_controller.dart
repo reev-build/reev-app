@@ -1012,7 +1012,7 @@ class StateSessionController implements pane.SessionPaneController {
       // dropped it. Wire order is the authority (reference
       // buildPlanModel keeps `plan.items` as-is).
       tasks: _planTasks(snap),
-      rows: _applyReasoningVisibility(_lastTimelineRows = [
+      rows: _applyReasoningVisibility(_lastTimelineRows = _withNotices([
         ..._withFailedAssistantRow(_groupedRows(expanded, live: canStop)),
         // Live child sessions from the v4 subagent projection. The row id IS
         // the engine's childSessionId, so the tap opens the session the
@@ -1023,7 +1023,7 @@ class StateSessionController implements pane.SessionPaneController {
         for (final q in snap?.queueItems ?? const <Map<String, dynamic>>[])
           pane.QueuedInputRow('queue:${q['queueItemId']}',
               text: '${q['text'] ?? ''}'),
-      ]),
+      ])),
       // An approval prompt is shown exactly when the server says one is pending. It is never suppressed
       // locally: a prompt that vanishes while the run still waits on it is how a turn hangs for hours.
       permission: permissionPrompt(snap?.pendingInteractions ?? const []),
@@ -1539,6 +1539,83 @@ class StateSessionController implements pane.SessionPaneController {
   /// Grouped + queued rows of the last snapshot, BEFORE the reasoning
   /// visibility filter, so refreshView() can re-apply on a setting toggle.
   List<pane.ConversationRow>? _lastTimelineRows;
+
+  /// Host statements shown in the transcript, such as the answer to a slash
+  /// command the host handled itself (clientAction commandResponse). Session
+  /// local: they are not on the wire, so they last as long as this controller.
+  /// Each one sits after the row that was last when it arrived. If that row is
+  /// no longer in the list it falls to the end rather than disappearing, and
+  /// with no rows yet it sits at the start.
+  final List<({String? after, pane.TimelineMarkerRow row})> _notices = [];
+  int _noticeSeq = 0;
+
+  /// The most notices kept; the oldest is dropped past this. A choice, not a
+  /// measurement.
+  static const int noticeCap = 20;
+
+  /// Shows [text] as a transcript notice. Empty or whitespace-only text shows
+  /// nothing and records nothing.
+  void addNotice(String text) {
+    final t = text.trim();
+    if (t.isEmpty) return;
+    String? after;
+    final last = _lastTimelineRows;
+    if (last != null) {
+      for (var i = last.length - 1; i >= 0; i--) {
+        final r = last[i];
+        // Queue cards and subagent rows are transient; anchoring to one would
+        // send the notice to the end the moment it goes.
+        if (r is pane.QueuedInputRow || r is pane.SubagentRow) continue;
+        after = r.id;
+        break;
+      }
+    }
+    _notices.add((
+      after: after,
+      row: pane.TimelineMarkerRow('notice:${_noticeSeq++}',
+          type: pane.MarkerType.notice, label: t),
+    ));
+    if (_notices.length > noticeCap) _notices.removeAt(0);
+    final g = _lastTimelineRows;
+    if (g == null) return;
+    _lastTimelineRows = _withNotices(g);
+    refreshView();
+  }
+
+  static bool _isNotice(pane.ConversationRow r) =>
+      r is pane.TimelineMarkerRow && r.type == pane.MarkerType.notice;
+
+  /// [rows] with the recorded notices placed. Idempotent: notices already in
+  /// [rows] are removed first, so a row list that has been through this once
+  /// can go through it again.
+  List<pane.ConversationRow> _withNotices(List<pane.ConversationRow> rows) {
+    final base = [
+      for (final r in rows)
+        if (!_isNotice(r)) r
+    ];
+    if (_notices.isEmpty) return base;
+    final ids = {for (final r in base) r.id};
+    final head = <pane.ConversationRow>[];
+    final tail = <pane.ConversationRow>[];
+    final by = <String, List<pane.ConversationRow>>{};
+    for (final n in _notices) {
+      if (n.after == null) {
+        head.add(n.row);
+      } else if (ids.contains(n.after)) {
+        (by[n.after!] ??= []).add(n.row);
+      } else {
+        tail.add(n.row);
+      }
+    }
+    return [
+      ...head,
+      for (final r in base) ...[r, ...?by[r.id]],
+      ...tail,
+    ];
+  }
+
+  @visibleForTesting
+  int get noticeCount => _notices.length;
 
   /// With "show reasoning" off, NO loose reasoning rows render. The user
   /// wants only the reply summary / final answer (device finding: the

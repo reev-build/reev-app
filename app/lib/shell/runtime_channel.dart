@@ -26,10 +26,32 @@ class RuntimeStartState {
   final bool stoppedByUser;
 }
 
+/// Why the hub is not up, as a kind the UI can branch on. [RuntimeStartResult.error]
+/// stays the human diagnostic; the kinds are never merged into one failure state.
+enum HubStartFailure {
+  /// Native side recorded a failure (state `failed`): the service said why.
+  failed,
+
+  /// No endpoint and no recorded failure inside the wait: the hub may still be
+  /// starting, or wedged. Distinct from [failed]: retrying is reasonable, and
+  /// the reason is a timeout rather than a native message.
+  timedOut,
+
+  /// The service could not be started at all (PlatformException, for example
+  /// START_FAILED when Android refuses a foreground-service start).
+  platform,
+
+  /// No `reev/runtime` plugin on this build (tests, desktop).
+  pluginMissing,
+}
+
 class RuntimeStartResult {
-  const RuntimeStartResult(this.endpoint, this.error);
+  const RuntimeStartResult(this.endpoint, this.error, {this.failure});
   final ReevRuntimeEndpoint? endpoint;
   final String? error;
+
+  /// Null exactly when [endpoint] is non-null.
+  final HubStartFailure? failure;
 }
 
 class ReevRuntimeChannel {
@@ -90,21 +112,26 @@ class ReevRuntimeChannel {
         if (tick++ % 3 == 0) {
           final st = await startState();
           if (st.state == 'failed') {
-            return RuntimeStartResult(null, st.error ?? 'hub start failed');
+            return RuntimeStartResult(null, st.error ?? 'hub start failed',
+                failure: HubStartFailure.failed);
           }
         }
         await Future<void>.delayed(poll);
       }
       final st = await startState();
+      final failed = st.state == 'failed';
       return RuntimeStartResult(
           null,
-          st.state == 'failed'
+          failed
               ? (st.error ?? 'hub start failed')
-              : 'hub did not become ready within ${timeout.inSeconds}s');
+              : 'hub did not become ready within ${timeout.inSeconds}s',
+          failure: failed ? HubStartFailure.failed : HubStartFailure.timedOut);
     } on PlatformException catch (e) {
-      return RuntimeStartResult(null, '${e.code}: ${e.message}');
+      return RuntimeStartResult(null, '${e.code}: ${e.message}',
+          failure: HubStartFailure.platform);
     } on MissingPluginException {
-      return const RuntimeStartResult(null, 'runtime plugin missing');
+      return const RuntimeStartResult(null, 'runtime plugin missing',
+          failure: HubStartFailure.pluginMissing);
     }
   }
 

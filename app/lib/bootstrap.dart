@@ -198,6 +198,9 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
     if (env == null) {
       return _ConnectHost(
         clientId: widget.repo.clientId(),
+        // The failure panel is the first thing a user sees when the hub does
+        // not come up: it must be in the language they saved, not the default.
+        locale: _savedLocale(widget.repo.kv.getItem(AppearanceKeys.locale)),
         startError: embeddedStartError.value,
         onRetry: _restartEmbedded,
         onReset: _resetLocal,
@@ -278,14 +281,23 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
   }
 }
 
+/// The saved language when it is one the app ships, else the app default.
+Locale _savedLocale(String? code) {
+  if (code == null || code.isEmpty) return AppL10n.defaultLocale;
+  return AppL10n.supportedLocales.firstWhere((l) => l.languageCode == code,
+      orElse: () => AppL10n.defaultLocale);
+}
+
 class _ConnectHost extends StatelessWidget {
   const _ConnectHost(
       {required this.clientId,
       required this.onConnect,
       this.startError,
       this.onRetry,
-      this.onReset});
+      this.onReset,
+      this.locale});
   final String clientId;
+  final Locale? locale;
   final void Function(HubConnection) onConnect;
   final String? startError;
   final VoidCallback? onRetry;
@@ -296,7 +308,7 @@ class _ConnectHost extends StatelessWidget {
         theme: ReevTheme.zaiLight(),
         darkTheme: ReevTheme.zaiDark(),
         themeMode: ThemeMode.dark,
-        locale: AppL10n.defaultLocale,
+        locale: locale ?? AppL10n.defaultLocale,
         supportedLocales: AppL10n.supportedLocales,
         localizationsDelegates: AppL10n.delegates,
         home: Scaffold(

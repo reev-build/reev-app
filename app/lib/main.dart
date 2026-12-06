@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:reev_state/reev_state.dart' show KvStore;
@@ -33,15 +34,23 @@ const kReevFfiHub = bool.fromEnvironment('REEV_FFI_HUB', defaultValue: false);
 /// service owns the hub: it is started from this foreground launch and the
 /// {port, token} endpoint comes over the in-process `reev/runtime` channel.
 /// The port and token are per-launch, so this connection is never persisted.
+///
+/// [embeddedSupported] is a test seam: null means the real platform check,
+/// true runs the channel path on the host VM so failures can be tested there.
 Future<HubConnection?> startEmbeddedHub(String clientId,
     {ReevRuntimeChannel? runtime,
-    void Function(String phase)? onProgress}) async {
-  if (kReevDemo || !kReevEmbedded || !Platform.isAndroid) return null;
+    void Function(String phase)? onProgress,
+    @visibleForTesting bool? embeddedSupported}) async {
+  if (!(embeddedSupported ??
+      (!kReevDemo && kReevEmbedded && Platform.isAndroid))) {
+    return null;
+  }
   if (kReevFfiHub) return _startFfiHub(clientId);
   final r = await (runtime ?? ReevRuntimeChannel())
       .startAndWaitResult(onProgress: onProgress);
   final e = r.endpoint;
   embeddedStartError.value = e == null ? (r.error ?? 'hub start failed') : null;
+  embeddedStartFailure.value = e == null ? r.failure : null;
   return e == null
       ? null
       : HubConnection(uri: e.wsUri, token: e.token, clientId: clientId);

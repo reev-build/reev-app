@@ -224,7 +224,7 @@ mod tests {
                 }])),
                 "queueList" => Ok(json!({
                     "items": [{"queueItemId": "q1", "text": "steer me", "delivery": "guide"}],
-                    "running": true, "followupMode": "guide", "autoDrain": true
+                    "running": true, "followupMode": "guide", "autoDrain": false
                 })),
                 _ => Ok(Value::Null),
             }
@@ -244,6 +244,8 @@ mod tests {
         assert_eq!(seed.state["queue"]["items"][0]["text"], json!("steer me"));
         assert_eq!(seed.state["queue"]["items"][0]["delivery"], json!("guide"));
         assert_eq!(seed.state["queue"]["length"], json!(1));
+        // the seed reports the engine's own value, so a held queue reads as held from the snapshot too
+        assert_eq!(seed.state["queue"]["autoDrain"], json!(false));
         // the history still seeds from the messages, not from the queue
         let user_text = seed.rows.iter().find(|r| r.rest.get("text").is_some()).map(|r| r.rest["text"].clone());
         assert_eq!(user_text, Some(json!("hi")), "the history still seeds from the messages: {seed:?}");

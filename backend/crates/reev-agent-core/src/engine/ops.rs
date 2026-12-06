@@ -13,7 +13,12 @@ fn not_found(what: &str, id: &str) -> RpcError {
 impl Engine {
     pub(crate) fn emit_queue(&self, s: &Arc<Session>) {
         let items: Vec<Value> = s.queue.lock().unwrap_or_else(|e| e.into_inner()).items.iter().map(queue_item_json).collect();
-        self.emit(s, "queue.updated", json!({"length": items.len(), "items": items}));
+        // autoDrain is part of the queue as a client reads it - the paused banner with its Resume action is shown
+        // exactly when it is false - so the event carries it instead of leaving the client to infer it from a
+        // command ack it may never have seen. One field, one source: queueList, this event and the seed all report
+        // `!meta.auto_drain_off`. Both locks are released before emit: the sink re-enters the host's own locks.
+        let auto = !s.meta.lock().unwrap_or_else(|e| e.into_inner()).auto_drain_off;
+        self.emit(s, "queue.updated", json!({"length": items.len(), "items": items, "autoDrain": auto}));
     }
 
     pub fn queue_list(&self, id: &str) -> Result<Value, RpcError> {
@@ -78,6 +83,11 @@ impl Engine {
         let s = self.get(id)?;
         s.meta.lock().unwrap_or_else(|e| e.into_inner()).auto_drain_off = !auto;
         self.persist_meta(&s);
+        // A toggle changes no item and no length, so this event carries the queue exactly as it stands: a consumer
+        // must not read every queue.updated as a drain (the bridge says a shrinking queue is not a dropped guide;
+        // this is the same rule from the other side). emit_queue persists nothing, so persisting and then emitting
+        // cannot re-enter this function.
+        self.emit_queue(&s);
         if auto {
             self.start_held(&s);
         }

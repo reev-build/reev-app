@@ -617,7 +617,11 @@ impl V4Bridge {
                 // stays in this list with `delivery: "queue"`, which is how the demotion is reported.
                 out.push(patch("queue", json!({
                     "items": d.get("items").cloned().unwrap_or_else(|| json!([])),
-                    "autoDrain": true,
+                    // autoDrain comes from the engine (`!meta.auto_drain_off`) and is passed through, not invented:
+                    // the client's paused banner is shown exactly when it is false, so a hardcoded true would keep
+                    // a held queue looking like a draining one. The fallback keeps the previous value for an engine
+                    // that does not send the key yet, rather than dropping a key the banner reads.
+                    "autoDrain": d.get("autoDrain").cloned().unwrap_or_else(|| json!(true)),
                     "length": d["length"].clone(),
                 })));
             }
@@ -1302,6 +1306,21 @@ mod queue_tests {
         assert_eq!(q["items"][1]["queueItemId"], json!("q2"));
         assert_eq!(q["items"][1]["delivery"], json!("queue"));
         assert_eq!(q["items"][1]["sourceCommandId"], json!("cmd-2"));
+    }
+
+    /// autoDrain rides the same event now. A held queue must not read as a draining one: the client's paused
+    /// banner with its Resume action is shown exactly when this is false.
+    #[test]
+    fn the_auto_drain_flag_rides_the_queue_event() {
+        let b = V4Bridge::new();
+        let d = mapped(&b, 5, json!({"length": 1, "items": [{"queueItemId": "q1", "text": "held", "delivery": "queue"}], "autoDrain": false}));
+        let q = queue_of(&d).expect("a queue patch");
+        assert_eq!(q["autoDrain"], json!(false));
+        assert_eq!(q["items"][0]["text"], json!("held"), "the item is untouched by the flag: {q}");
+        assert_eq!(q["length"], json!(1));
+        // an engine that does not send the key keeps the previous value rather than dropping a key the banner reads
+        let d = mapped(&b, 6, json!({"length": 0, "items": []}));
+        assert_eq!(queue_of(&d).unwrap()["autoDrain"], json!(true));
     }
 
     /// The snapshot a late subscriber receives is the publisher's state, so the item has to survive ingestion -

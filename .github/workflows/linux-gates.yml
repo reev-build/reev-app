@@ -1223,6 +1223,33 @@ jobs:
           kotlinc -classpath "$jar" "$d/ReevBrowserHost.kt" "$d/ReevBrowserExt.kt" \
             "$d/ReevBlockMatch.kt" $extra -d "$RUNNER_TEMP/host"
           echo "### the browser host typechecks against android.jar"
+  proot-guest-arm64:
+    # The Debian row is closed by one command on an arm64 device: printf reev-guest-ok
+    # through proot, exit 0. This job exists so the row reads UNRUN instead of being
+    # assumed covered. It cannot be honest here: scripts/stage-proot.sh stages the
+    # aarch64 Termux packages only, every emulator job in this repo is x86_64, and the
+    # hosted runners are x86_64. It reports the reason and passes rather than failing a
+    # gate for a missing runner; the row is open until an arm64 runner or the phone runs it.
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: proot guest proof (arm64 only) - UNRUN
+        run: |
+          set -e
+          arch="$(uname -m)"
+          {
+            echo "### proot guest proof: UNRUN"
+            echo ""
+            echo "- Runner architecture: \`$arch\`"
+            echo "- The proof: \`printf reev-guest-ok\` through proot on arm64, exit 0"
+            echo "- Why it did not run: stage-proot.sh stages the aarch64 Termux packages only,"
+            echo "  and every emulator job in this repo is x86_64. There is no arm64 runner."
+            echo "- This row stays open until an arm64 runner or the phone runs it."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "UNRUN: arm64 proot guest proof - $arch runner, aarch64-only staging, no arm64 runner in this repo"
+
   kotlin-overrides:
     # The JVM-testable half of the browser host: StealthOverrides.kt and
     # PrivateAddressPolicy.kt are deliberately Android-free so they compile and run on a plain
@@ -1265,8 +1292,15 @@ jobs:
                    app/android/app/src/main/kotlin/ai/reev/runtime/cdp/*.kt; do
             [ -f "$f" ] || continue
             found=$((found + 1))
-            if grep -nE '^[[:space:]]*import android\.' "$f"; then
-              echo "$f imports Android, so it can no longer be tested on the JVM."
+            # The reference, not the import. A fully-qualified android.os.Process.myPid()
+            # written inline has no import line, so an import grep passes it and the harness
+            # compile is what fails - which is how WebViewDevtools.kt got through. Comment
+            # lines are skipped: a comment naming an Android API is documentation, not a
+            # dependency, and a rule that cannot tell those apart is a rule someone disables.
+            hits="$(grep -nE '(^|[^[:alnum:]_.])android\.[a-z]' "$f" | grep -vE '^[0-9]+:[[:space:]]*(//|\*|/\*)' || true)"
+            if [ -n "$hits" ]; then
+              echo "$hits"
+              echo "$f references Android, so it can no longer be tested on the JVM."
               echo "Keep the Android call in ReevBrowserHost.kt and this file to pure Kotlin."
               rc=1
             fi

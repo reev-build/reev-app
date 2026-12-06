@@ -191,6 +191,37 @@ fn load_secret(dir: &Path) -> std::io::Result<String> {
     Ok(s)
 }
 
+/// `<files>/.zcode/credential-key-lost.json`: the one-shot marker the app reads at launch and deletes
+/// after it shows the sentence. Written when the credential store does not decrypt with this boot's
+/// secret, which means the Keystore key is gone or the store arrived from another device. A write
+/// failure costs the message and never the boot.
+fn write_key_loss_notice(files_dir: &Path, why: &str) {
+    let dir = files_dir.join(".zcode");
+    if let Err(e) = fs::create_dir_all(&dir) {
+        log::warn!("key-loss marker: cannot create {}: {e}", dir.display());
+        return;
+    }
+    let at_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let body = serde_json::json!({ "version": 1, "reason": why, "at_ms": at_ms }).to_string();
+    let p = dir.join("credential-key-lost.json");
+    let tmp = dir.join("credential-key-lost.json.tmp");
+    if let Err(e) = fs::write(&tmp, body.as_bytes()) {
+        log::warn!("key-loss marker: write {} failed: {e}", tmp.display());
+        return;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
+    }
+    if let Err(e) = fs::rename(&tmp, &p) {
+        log::warn!("key-loss marker: rename to {} failed: {e}", p.display());
+    }
+}
+
 /// o124: the hub publishes its CURRENT endpoint every start (`<files>/.zcode/endpoint.json`).
 /// Port and token rotate per start by design, so any client-persisted endpoint is stale by
 /// construction; this file is the always-fresh source of truth (the RUNTIME_READY broadcast stays
@@ -609,6 +640,13 @@ impl HubRuntime {
         services.enable_gen_ui(std::sync::Arc::new(reev_services::host_stores::EngineGenUiStateStore::open(gen_ui_root.join("state"))));
         services.enable_gen_ui_documents(gen_ui_root.join("widgets"));
         let services = Arc::new(services);
+        // Credential sentinel: prove credentials.json still decrypts with this boot's secret, and leave
+        // the one-shot marker when it does not. Runs before anything reads a credential, so a lost key
+        // reaches the user as one sentence at launch instead of a chain of per-provider sign-outs.
+        if let reev_services::credential::KeyCheck::Lost(why) = services.credentials.check_key() {
+            log::warn!("credential store does not decrypt with this boot's secret: {why}");
+            write_key_loss_notice(&data_dir, &why);
+        }
         // Execution profile: which shell the bash tool runs. Local (the app's own shell) by
         // default; Local Debian through proot once the rootfs is extracted and the profile says so.
         // Same file names and routes as the reference (`execution-profile.json`,

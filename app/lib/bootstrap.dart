@@ -15,6 +15,7 @@ import 'app.dart';
 import 'shell/plugins/plugin_pane_host.dart';
 import 'shell/plugins/plugins_hub.dart';
 import 'l10n/app_localization.dart';
+import 'shell/credential_key_loss.dart';
 import 'shell/db_profile_hub.dart';
 import 'router.dart';
 import 'screens/connect_screen.dart';
@@ -529,10 +530,15 @@ class _ConnectedState extends ConsumerState<_Connected> {
   Widget build(BuildContext context) => ReevApp(
         router: _router,
         slots: ReevSlots(
-          home: (c) => _HomeHero(
-            load: _load,
-            onRetry: _fetch,
-            onDisconnect: widget.onDisconnect,
+          // One-shot credential key-loss notice: the hub leaves a marker at boot when the store no
+          // longer decrypts (shell/credential_key_loss.dart). Wrapped here because this slot sits
+          // below the router's Overlay, which the toast needs.
+          home: (c) => CredentialKeyLossNotice(
+            child: _HomeHero(
+              load: _load,
+              onRetry: _fetch,
+              onDisconnect: widget.onDisconnect,
+            ),
           ),
         ),
       );

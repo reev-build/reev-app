@@ -98,6 +98,39 @@ fn malformed_supplied_secret_is_refused() {
     );
 }
 
+/// The sentinel: a store that does not decrypt with this boot's secret leaves exactly one marker, and
+/// the marker does not come back once the store has been marked with the current key. A different
+/// failure would mean either a silent loss (no marker at all) or the sentence at every launch (marker
+/// rewritten on each boot).
+#[test]
+fn a_foreign_secret_is_reported_once_not_every_boot() {
+    let t = tempfile::tempdir().unwrap();
+    let s1 = "aa".repeat(32);
+    let s2 = "bb".repeat(32);
+    let notice = t.path().join("files/.zcode/credential-key-lost.json");
+
+    // First boot: empty store, nothing to lose, the sentinel is recorded.
+    let mut a = HubRuntime::start(cfg_with_secret(t.path(), &s1)).unwrap();
+    a.stop();
+    assert!(!notice.exists(), "an empty store has nothing to lose");
+
+    // A different secret cannot read that sentinel: one marker.
+    let mut b = HubRuntime::start(cfg_with_secret(t.path(), &s2)).unwrap();
+    b.stop();
+    assert!(
+        notice.exists(),
+        "a store that does not decrypt must leave the one-shot marker"
+    );
+
+    // What the app does once it has shown the sentence.
+    std::fs::remove_file(&notice).unwrap();
+
+    // The same secret again: the sentinel belongs to it now, so there is nothing more to report.
+    let mut c = HubRuntime::start(cfg_with_secret(t.path(), &s2)).unwrap();
+    c.stop();
+    assert!(!notice.exists(), "the marker must not return on every launch");
+}
+
 #[test]
 fn ffi_json_roundtrip() {
     use std::ffi::{CStr, CString};

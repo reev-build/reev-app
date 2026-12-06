@@ -6,6 +6,19 @@ use crate::{ServiceError, ServiceResult};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+/// Sentinel key: `__keycheck = "ok"`, written the first time this build opens a usable store and
+/// re-read at every boot. It proves the store decrypts with the current cipher, which is the cheap way
+/// to catch a store whose ciphertext came from another device (a restored backup, or a device whose
+/// Keystore key is gone) before the user meets it as a chain of per-provider sign-outs.
+pub const KEYCHECK: &str = "__keycheck";
+
+/// What the boot check found. `Lost` carries why, for the log and the one-shot marker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyCheck {
+    Ok,
+    Lost(String),
+}
+
 pub struct CredentialService {
     file: PathBuf,
     cipher: Cipher,
@@ -84,5 +97,43 @@ impl CredentialService {
                 Err(e) => Err(e),
             }
         })
+    }
+    /// Prove the store decrypts with this boot's cipher, installing the sentinel when it is missing.
+    ///
+    /// Probe order: the sentinel if it is there, else any stored entry. A store written before this
+    /// check existed still proves its key by decrypting one of its own values, so the upgrade does not
+    /// report a loss that never happened.
+    ///
+    /// A store that cannot be decrypted is reported once and then marked with the current key, so the
+    /// user is told once at launch rather than at every boot; the entries the old key wrote stay
+    /// unreadable until each is replaced by a fresh save.
+    pub fn check_key(&self) -> KeyCheck {
+        let entries = match self.read_all() {
+            Ok(m) => m,
+            // Corrupt JSON, not a lost key: read_all already moved the file aside, so the next boot
+            // starts from an empty store and writes a sentinel that matches the current key.
+            Err(e) => return KeyCheck::Lost(e.to_string()),
+        };
+        let probe = entries
+            .get(KEYCHECK)
+            .or_else(|| entries.values().next())
+            .cloned();
+        let Some(raw) = probe else {
+            // Nothing stored: nothing to lose. Record the sentinel for the next boot.
+            let _ = self.save(KEYCHECK, "ok");
+            return KeyCheck::Ok;
+        };
+        match self.cipher.decrypt(&raw) {
+            Ok(_) => {
+                if !entries.contains_key(KEYCHECK) {
+                    let _ = self.save(KEYCHECK, "ok");
+                }
+                KeyCheck::Ok
+            }
+            Err(e) => {
+                let _ = self.save(KEYCHECK, "ok");
+                KeyCheck::Lost(e.to_string())
+            }
+        }
     }
 }

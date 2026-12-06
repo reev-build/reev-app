@@ -25,6 +25,7 @@ pub mod vault_glue;
 pub mod ports_glue;
 mod mcp_apps_svc;
 pub mod jobs;
+pub mod maintenance;
 pub mod rewind;
 pub mod search;
 pub mod rows_bridge;

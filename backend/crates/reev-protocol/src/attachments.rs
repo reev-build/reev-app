@@ -78,6 +78,81 @@ fn key_hash(session: &str, upload_id: &str) -> String {
         .map(|b| format!("{b:02x}"))
         .collect()
 }
+
+/// Directory tag for a ref's materialized copy: `sha256(ref)[..4]`. Derived from the ref alone, which is what
+/// lets the sweep decide reachability from a transcript scan without an index, and lets a copy outlive its blob.
+pub fn materialized_tag(r: &str) -> String {
+    Sha256::digest(r.as_bytes()).iter().take(4).map(|b| format!("{b:02x}")).collect()
+}
+
+/// What one sweep of the materialized copies did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MaterializedSweep {
+    /// Copy directories removed because no transcript mentions their ref.
+    pub removed: u64,
+    /// Copy directories kept because a transcript still references them.
+    pub kept: u64,
+    /// Copy directories kept because they are newer than the grace period: a turn may have materialized a file
+    /// that has not been written to the transcript yet.
+    pub held: u64,
+    /// Bytes reclaimed.
+    pub bytes: u64,
+}
+
+/// Copies younger than this are never swept, referenced or not. Reachability is the rule; this is the floor under
+/// it, for the one case reachability cannot see: a turn that has materialized a file this second and has not
+/// written the message that mentions it yet. One hour costs nothing in disk terms and removes a whole class of
+/// "the attachment vanished mid-turn" failures.
+pub const MATERIALIZED_GRACE_MS: u64 = 3600 * 1000;
+
+/// Remove materialized copies that nothing references. `referenced` holds the refs the live sessions' transcripts
+/// mention; each is mapped to its directory tag. A copy is kept while a transcript still mentions its ref, which
+/// is the rule that fixes both halves at once: the disk stops growing with copies nobody can open, and an old
+/// transcript keeps its attachment view because its ref is still in it. Copies younger than `grace_ms` are held
+/// back regardless, so a turn in flight cannot lose a file it has not recorded yet.
+pub fn sweep_materialized(dir: &std::path::Path, referenced: &std::collections::HashSet<String>, grace_ms: u64, now: u64) -> MaterializedSweep {
+    let mut rep = MaterializedSweep::default();
+    let keep: std::collections::HashSet<String> = referenced.iter().map(|r| materialized_tag(r)).collect();
+    let Ok(rd) = std::fs::read_dir(dir.join("files")) else { return rep };
+    for ent in rd.flatten() {
+        let path = ent.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let tag = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+        if keep.contains(&tag) {
+            rep.kept += 1;
+            continue;
+        }
+        let newest = std::fs::read_dir(&path)
+            .ok()
+            .map(|r| {
+                r.flatten()
+                    .filter_map(|e| e.metadata().ok().and_then(|m| m.modified().ok()))
+                    .filter_map(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as u64)
+                    .max()
+                    .unwrap_or(0)
+            })
+            .unwrap_or(0);
+        if now.saturating_sub(newest) < grace_ms {
+            rep.held += 1;
+            continue;
+        }
+        let mut bytes = 0u64;
+        if let Ok(inner) = std::fs::read_dir(&path) {
+            for f in inner.flatten() {
+                bytes += f.metadata().map(|m| m.len()).unwrap_or(0);
+                let _ = std::fs::remove_file(f.path());
+            }
+        }
+        if std::fs::remove_dir(&path).is_ok() {
+            rep.removed += 1;
+            rep.bytes += bytes;
+        }
+    }
+    rep
+}
 fn write_atomic(path: &std::path::Path, data: &[u8]) {
     let tmp = path.with_extension("tmp");
     if let Err(e) = std::fs::write(&tmp, data) {
@@ -264,7 +339,7 @@ impl UploadStore {
             // read - the tag is derived from the ref alone, so the directory is findable without the blob.
             return self.materialized_copy(r, dir);
         };
-        let tag: String = Sha256::digest(r.as_bytes()).iter().take(4).map(|x| format!("{x:02x}")).collect();
+        let tag = materialized_tag(r);
         let name: String = b.file_name.chars().map(|c| if c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') { c } else { '_' }).collect();
         let name = name.trim_matches(|c| c == '.' || c == ' ');
         let name = if name.is_empty() { "attachment" } else { name };
@@ -280,7 +355,7 @@ impl UploadStore {
     /// The copy a previous `materialize` wrote for `r`, if it is still on disk. The directory tag is
     /// `Sha256(ref)[..4]`, which needs nothing but the ref, so this works after the blob itself is gone.
     fn materialized_copy(&self, r: &str, dir: &std::path::Path) -> Option<std::path::PathBuf> {
-        let tag: String = Sha256::digest(r.as_bytes()).iter().take(4).map(|x| format!("{x:02x}")).collect();
+        let tag = materialized_tag(r);
         let d = dir.join("files").join(&tag);
         let mut found: Vec<std::path::PathBuf> = std::fs::read_dir(&d)
             .ok()?
@@ -1011,5 +1086,60 @@ mod tests {
         let st = s.status(9, "u1", "s1").unwrap();
         assert_eq!((st["state"].as_str(), st["ref"].as_str()), (Some("committed"), Some(rf.as_str())));
         assert_eq!(ATTACHMENT_UPLOAD_TTL_MS, 30 * 60_000);
+    }
+}
+
+#[cfg(test)]
+mod materialized_sweep_tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    fn copy(dir: &std::path::Path, r: &str, name: &str, bytes: &[u8]) {
+        let d = dir.join("files").join(materialized_tag(r));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join(name), bytes).unwrap();
+    }
+
+    fn tag_dir(dir: &std::path::Path, r: &str) -> std::path::PathBuf {
+        dir.join("files").join(materialized_tag(r))
+    }
+
+    /// The case the grace period exists for: a copy that no transcript mentions yet survives the pass, and the
+    /// same copy is deleted once it is older than the grace period and still unreferenced. Both directions,
+    /// because a grace period tested only in the "keeps it" direction is not tested at all.
+    #[test]
+    fn a_copy_no_transcript_mentions_survives_the_grace_period_and_not_after_it() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path();
+        let now = now_ms();
+        copy(dir, "att_aaaa000000000000_1", "photo.png", b"x");
+        let mut referenced: HashSet<String> = HashSet::new();
+        referenced.insert("att_bbbb000000000000_2".to_string());
+        copy(dir, "att_bbbb000000000000_2", "kept.pdf", b"yy");
+
+        // Fresh copy, no reference: held, not deleted.
+        let rep = sweep_materialized(dir, &referenced, MATERIALIZED_GRACE_MS, now);
+        assert_eq!((rep.removed, rep.held, rep.kept), (0, 1, 1), "fresh unreferenced copy is held: {rep:?}");
+        assert!(tag_dir(dir, "att_aaaa000000000000_1").is_dir(), "the in-flight copy is still on disk");
+
+        // Same copy, past the grace period, still unreferenced: deleted.
+        let later = now + MATERIALIZED_GRACE_MS + 1;
+        let rep = sweep_materialized(dir, &referenced, MATERIALIZED_GRACE_MS, later);
+        assert_eq!((rep.removed, rep.held, rep.kept), (1, 0, 1), "past the grace period it goes: {rep:?}");
+        assert!(!tag_dir(dir, "att_aaaa000000000000_1").exists(), "unreferenced and old: removed");
+        assert!(tag_dir(dir, "att_bbbb000000000000_2").is_dir(), "a referenced copy stays, whatever its age");
+        assert!(rep.bytes > 0, "the report says how much it reclaimed");
+    }
+
+    #[test]
+    fn a_copy_older_than_the_grace_period_but_referenced_is_never_removed() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path();
+        copy(dir, "att_cccc000000000000_3", "old.png", b"zzz");
+        let mut referenced: HashSet<String> = HashSet::new();
+        referenced.insert("att_cccc000000000000_3".to_string());
+        let rep = sweep_materialized(dir, &referenced, MATERIALIZED_GRACE_MS, now_ms() + 10 * MATERIALIZED_GRACE_MS);
+        assert_eq!((rep.removed, rep.kept), (0, 1), "{rep:?}");
+        assert!(tag_dir(dir, "att_cccc000000000000_3").is_dir());
     }
 }

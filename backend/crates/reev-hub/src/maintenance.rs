@@ -1,0 +1,183 @@
+//! One maintenance pass over the derived stores: the FTS index, the snapshot store, and the materialized
+//! attachment copies.
+//!
+//! Every one of these had a bound and nothing that ran it: `FtsIndex::maintenance` and `SnapshotStore::prune`
+//! were called only from the smoke crate and from tests, so the FTS WAL was never folded and the 512 MiB snapshot
+//! cap never evicted anything on a device, and the materialized attachment copies had no sweep at all. A bound
+//! that nothing enforces is the same defect as no bound, with a false sense of safety on top.
+//!
+//! Two halves, deliberately:
+//! * [`Maintenance::run_once`] is the pass: it folds the FTS WAL, prunes the snapshot store, and sweeps the
+//!   attachment copies. It is what a periodic caller runs.
+//! * [`Maintenance::prune_snapshots_if_over`] is the write-path half. A pass that runs every ten minutes is
+//!   decorative for those ten minutes, so the cap is also enforced right after a snapshot is written.
+//!
+//! The pass is constructed with the paths it needs rather than reading them off the hub bootstrap: it stays
+//! testable in isolation and nothing that already exists has to change to hold it.
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use reev_protocol::attachments::{sweep_materialized, MaterializedSweep, MATERIALIZED_GRACE_MS};
+use reev_snapshots::SnapshotStore;
+
+/// How often a periodic caller should run a pass. A ticker asks [`Maintenance::due`] rather than knowing this.
+pub const MAINTENANCE_INTERVAL: Duration = Duration::from_secs(600);
+
+/// The paths one pass needs. Every one is optional: a host that has no snapshot store simply has no snapshot
+/// half, and the pass reports that rather than failing.
+#[derive(Debug, Clone, Default)]
+pub struct MaintenancePaths {
+    /// The FTS index database (`<data>/search/fts.db`).
+    pub fts_db: Option<PathBuf>,
+    /// The snapshot store directory.
+    pub snapshots_dir: Option<PathBuf>,
+    /// The attachment store directory: materialized copies live under `<dir>/files/<tag>/`.
+    pub attachments_dir: Option<PathBuf>,
+    /// Root of the session store, scanned for the attachment refs a transcript still mentions.
+    pub sessions_root: Option<PathBuf>,
+    /// The snapshot store's own limits. The pass must open the store with the same caps the writer uses, or it
+    /// would enforce a different cap than the one the app configured and report a clean run while doing nothing.
+    pub snapshot_config: reev_snapshots::Config,
+}
+
+/// What one pass did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MaintenanceReport {
+    /// The FTS WAL was folded.
+    pub fts_maintained: bool,
+    /// Snapshots the prune removed.
+    pub snapshots_removed: u64,
+    /// Bytes the snapshot prune reclaimed.
+    pub snapshot_bytes_freed: u64,
+    /// What the attachment sweep did.
+    pub attachments: MaterializedSweep,
+    /// What could not be done, in the store's own words. A pass that fails quietly would look like a pass that
+    /// found nothing, which is the defect this module exists to remove.
+    pub errors: Vec<String>,
+}
+
+impl MaintenanceReport {
+    /// True when the pass changed something on disk.
+    pub fn changed(&self) -> bool {
+        self.fts_maintained
+            || self.snapshots_removed > 0
+            || self.attachments.removed > 0
+            || self.attachments.bytes > 0
+    }
+}
+
+pub struct Maintenance {
+    paths: MaintenancePaths,
+    /// When the last pass finished, for [`Maintenance::due`].
+    last: Mutex<Option<Instant>>,
+}
+
+impl Maintenance {
+    pub fn new(paths: MaintenancePaths) -> Self {
+        Self { paths, last: Mutex::new(None) }
+    }
+
+    /// Whether a pass is due, and marks it taken. The caller asks this on its own tick; the interval lives here
+    /// rather than in the ticker, so a second consumer of the same tick does not need to know it.
+    pub fn due(&self, now: Instant) -> bool {
+        let mut last = crate::lock_recover(&self.last);
+        match *last {
+            Some(t) if now.duration_since(t) < MAINTENANCE_INTERVAL => false,
+            _ => {
+                *last = Some(now);
+                true
+            }
+        }
+    }
+
+    /// The pass. Never panics and never stops at the first failure: each store is independent, and what could not
+    /// be done is reported in `errors` so the caller can log it instead of assuming success.
+    pub fn run_once(&self) -> MaintenanceReport {
+        let mut rep = MaintenanceReport::default();
+        if let Some(db) = &self.paths.fts_db {
+            match reev_fts::FtsIndex::open(db) {
+                Ok(mut ix) => match ix.maintenance() {
+                    Ok(()) => rep.fts_maintained = true,
+                    Err(e) => rep.errors.push(format!("fts maintenance: {e}")),
+                },
+                Err(e) => rep.errors.push(format!("fts open: {e}")),
+            }
+        }
+        if let Some(dir) = &self.paths.snapshots_dir {
+            match SnapshotStore::open(dir, self.paths.snapshot_config.clone()) {
+                Ok(mut store) => match store.prune() {
+                    Ok(p) => {
+                        rep.snapshots_removed = p.snapshots_removed as u64;
+                        rep.snapshot_bytes_freed = p.bytes_freed;
+                    }
+                    Err(e) => rep.errors.push(format!("snapshot prune: {e}")),
+                },
+                Err(e) => rep.errors.push(format!("snapshot open: {e}")),
+            }
+        }
+        if let Some(dir) = &self.paths.attachments_dir {
+            rep.attachments = self.sweep_attachments(dir, now_ms());
+        }
+        *crate::lock_recover(&self.last) = Some(Instant::now());
+        rep
+    }
+
+    /// Remove materialized copies no transcript still mentions. Reachability decides; the grace period is a floor
+    /// under it, for a turn that has written a file this second and not yet the message that mentions it.
+    pub fn sweep_attachments(&self, attachments_dir: &Path, now_ms: u64) -> MaterializedSweep {
+        let referenced = match &self.paths.sessions_root {
+            Some(root) => referenced_refs(root),
+            None => Default::default(),
+        };
+        sweep_materialized(attachments_dir, &referenced, MATERIALIZED_GRACE_MS, now_ms)
+    }
+
+    /// The write-path half of the snapshot cap: after a snapshot is written, evict the oldest until the store is
+    /// under its cap again. `prune` already does the eviction; what was missing was anything calling it, so a
+    /// store could sit over its cap for as long as the periodic pass was away.
+    pub fn prune_snapshots_if_over(&self, store: &mut SnapshotStore) -> Result<u64, String> {
+        let total = store.total_bytes().map_err(|e| e.to_string())?;
+        if total <= self.paths.snapshot_config.max_bytes {
+            return Ok(0);
+        }
+        store.prune().map(|p| p.bytes_freed).map_err(|e| e.to_string())
+    }
+}
+
+/// The attachment refs the stored transcripts still mention. A ref is `att_<hex16>_<serial>`; the scan is over
+/// `messages.jsonl`, which is the transcript and the only thing that can keep a copy alive.
+fn referenced_refs(root: &Path) -> std::collections::HashSet<String> {
+    let mut out = std::collections::HashSet::new();
+    let Ok(rd) = std::fs::read_dir(root) else { return out };
+    for ent in rd.flatten() {
+        let path = ent.path().join("messages.jsonl");
+        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        let mut rest = text.as_str();
+        while let Some(i) = rest.find("att_") {
+            rest = &rest[i..];
+            let end = rest
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(rest.len());
+            let candidate = &rest[..end];
+            // `att_` + 16 hex chars + `_` + digits is the shape the store issues; anything else is a word that
+            // happens to start the same way.
+            let mut parts = candidate.splitn(3, '_');
+            let (_, hash, serial) = (parts.next(), parts.next(), parts.next());
+            if let (Some(h), Some(s)) = (hash, serial) {
+                if h.len() == 16 && h.chars().all(|c| c.is_ascii_hexdigit()) && !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()) {
+                    out.insert(candidate.to_string());
+                }
+            }
+            rest = &rest[end..];
+        }
+    }
+    out
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}

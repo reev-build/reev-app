@@ -5,6 +5,7 @@ import 'package:reev_session_pane/src/logic/subagent_model_label.dart';
 import 'package:reev_session_pane/src/logic/workflow_artifacts.dart';
 import 'package:reev_session_pane/src/logic/workflow_graph.dart';
 import 'package:reev_session_pane/src/logic/workflow_settings_change.dart';
+import 'package:reev_session_pane/src/widgets/group_open_memo.dart';
 import 'package:reev_session_pane/src/widgets/workflow_timeline/run_digest.dart';
 import 'package:reev_session_pane/src/widgets/workflow_timeline/settings_change_row.dart';
 
@@ -232,6 +233,35 @@ void main() {
       await t.pump(const Duration(milliseconds: 400));
       expect(find.byKey(const Key('workflow-digest-plot')), findsOneWidget);
       expect(t.widgetList(find.text('ada')).length, lessThan(adaExpanded));
+    });
+
+    testWidgets('a collapsed digest stays collapsed after its row remounts',
+        (t) async {
+      // The lazy list disposes a row scrolled far away; the memo outlives it.
+      final memo = GroupOpenStore();
+      Widget digest() => GroupOpenMemo(
+            memo: memo,
+            child: WorkflowRunDigest(
+              name: 'sprint-plan',
+              runId: 'run-1',
+              graph: linear(),
+              summary:
+                  WorkflowRunDigestSummary(runId: 'run-1', run: runningRun()),
+            ),
+          );
+      await t.pumpWidget(wrap(digest()));
+      await t.pump(const Duration(milliseconds: 400));
+      final expanded = t.widgetList(find.text('ada')).length;
+      await t.tap(find.text('plan'), warnIfMissed: false);
+      await t.pump(const Duration(milliseconds: 400));
+      final collapsed = t.widgetList(find.text('ada')).length;
+      expect(collapsed, lessThan(expanded));
+
+      await t.pumpWidget(wrap(const SizedBox.shrink())); // row disposed
+      await t.pumpWidget(wrap(digest())); // row built again
+      await t.pump(const Duration(milliseconds: 400));
+      expect(t.widgetList(find.text('ada')).length, collapsed,
+          reason: 'still collapsed');
     });
 
     testWidgets('resumable run shows Resume; Stop hidden when not running',

@@ -24,6 +24,7 @@ import '../../logic/timeline_model.dart';
 import '../../logic/timeline_summary.dart';
 import '../../logic/workflow_artifacts.dart';
 import '../../logic/workflow_graph.dart';
+import '../group_open_memo.dart';
 import 'artifacts.dart';
 import 'card_chrome.dart';
 import 'lucide_icons.dart';
@@ -133,6 +134,23 @@ String _paneKey(String dotted) {
 
 class _WorkflowRunDigestState extends State<WorkflowRunDigest> {
   bool _expanded = true;
+  GroupOpenStore? _memo;
+  String get _memoKey => 'digest:${widget.runId}';
+
+  @override
+  void initState() {
+    super.initState();
+    // A row remounted after scrolling out of the lazy list comes back as the
+    // reader left it (same memo the turn groups use).
+    _memo = GroupOpenMemo.maybeOf(context);
+    final saved = _memo?.get(_memoKey);
+    if (saved != null) _expanded = saved.open;
+  }
+
+  void _toggle() {
+    setState(() => _expanded = !_expanded);
+    _memo?.set(_memoKey, open: _expanded, userTouched: true);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -370,7 +388,7 @@ class _WorkflowRunDigestState extends State<WorkflowRunDigest> {
     // Only the blank area toggles; child controls keep their own gestures.
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => setState(() => _expanded = !_expanded),
+      onTap: _toggle,
       child: card,
     );
   }

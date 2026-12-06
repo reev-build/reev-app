@@ -6,6 +6,7 @@ import 'package:reev_tool_cards/reev_tool_cards.dart' as tc;
 
 import '../l10n/strings.dart';
 import '../model/rows.dart';
+import 'group_open_memo.dart';
 
 /// Official computer-use tool prefixes (original OFFICIAL_CUA_TOOL_PREFIXES
 /// in v4/conversationCuaGroups.ts). Only these fold into a CUA group.
@@ -49,9 +50,17 @@ class _CuaGroupViewState extends State<CuaGroupView> {
     _scroll.jumpTo(_scroll.position.maxScrollExtent);
   }
 
+  GroupOpenStore? _memo;
+  String get _memoKey => 'cua:${widget.rows.first.id}';
+
   @override
   void initState() {
     super.initState();
+    // A group the reader toggled comes back as they left it after the lazy
+    // list disposed its row (same memo the turn groups use).
+    _memo = GroupOpenMemo.maybeOf(context);
+    final saved = _memo?.get(_memoKey);
+    if (saved != null) _open = saved.open;
     _scroll.addListener(() => _stick = _atBottom);
   }
 
@@ -104,7 +113,10 @@ class _CuaGroupViewState extends State<CuaGroupView> {
         GestureDetector(
           key: const Key('cua-group-toggle'),
           behavior: HitTestBehavior.opaque,
-          onTap: () => setState(() => _open = !_open),
+          onTap: () {
+            setState(() => _open = !_open);
+            _memo?.set(_memoKey, open: _open, userTouched: true);
+          },
           child: Semantics(
             button: true,
             expanded: _open,

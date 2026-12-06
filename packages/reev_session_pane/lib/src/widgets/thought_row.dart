@@ -5,6 +5,7 @@ import 'package:reev_design/reev_design.dart';
 import '../l10n/strings.dart';
 import '../model/rows.dart';
 import 'bidi.dart';
+import 'group_open_memo.dart';
 
 /// Reasoning row, ported from the reference `components/ai-elements/
 /// reasoning.tsx` (wired in ConversationRowView.tsx ReasoningRowView).
@@ -62,9 +63,20 @@ class _ThoughtRowState extends State<ThoughtRow> {
   final ScrollController _tailScroll = ScrollController();
   bool _tailOverflows = false;
 
+  GroupOpenStore? _memo;
+  String get _memoKey => 'thought:${widget.row.id}';
+
   @override
   void initState() {
     super.initState();
+    // A row remounted after scrolling out of the lazy list comes back as the
+    // reader left it (same memo the turn groups use).
+    _memo = GroupOpenMemo.maybeOf(context);
+    final saved = _memo?.get(_memoKey);
+    if (saved != null) {
+      _open = saved.open;
+      _everOpened = saved.open;
+    }
     _sync();
   }
 
@@ -107,6 +119,7 @@ class _ThoughtRowState extends State<ThoughtRow> {
       _open = !_open;
       if (_open) _everOpened = true;
     });
+    _memo?.set(_memoKey, open: _open, userTouched: true);
     _sync();
     if (_open) _afterGrowth();
   }

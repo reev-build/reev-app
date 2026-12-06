@@ -262,6 +262,38 @@ fn an_empty_model_step_adds_no_assistant_row_and_no_completion() {
 }
 
 #[test]
+fn a_clean_turn_carries_no_error_fields_at_all() {
+    // turn.completed on a successful turn used to carry errorKind "failed", errorRetryable false and
+    // errorPermanent true, filled from a default when no error had occurred. The app words its failure
+    // banner and its retry affordance from those, so a success read as a permanent failure. Absent is the
+    // only honest value: a client that sees no kind has nothing to word a failure from.
+    let (e, _) = engine_with(vec![vec![ModelEvent::Text("ok".into())]], Arc::new(MemStore::new()));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let ev = e.handle("session/events", json!({"sessionId": id})).unwrap();
+    let done = ev["events"].as_array().unwrap().iter().find(|x| x["type"] == "turn.completed").expect("turn.completed");
+    for k in ["errorKind", "errorRetryable", "errorPermanent"] {
+        assert!(done["data"].get(k).is_none(), "a clean turn must not report {k}: {}", done["data"]);
+    }
+}
+
+#[test]
+fn a_failed_turn_still_carries_the_three_error_fields() {
+    // The other half of the rule: a turn that really failed keeps its code and its two flags, so the app
+    // can still word the banner and decide whether Retry is live.
+    let (e, _) = engine_with(vec![], Arc::new(MemStore::new())); // script exhausted -> error
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "x"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let ev = e.handle("session/events", json!({"sessionId": id})).unwrap();
+    let err = ev["events"].as_array().unwrap().iter().find(|x| x["type"] == "turn.error").expect("turn.error");
+    assert_eq!(err["data"]["errorKind"], "script", "the kind the model reported: {}", err["data"]);
+    assert_eq!(err["data"]["errorRetryable"], true, "a script error is not permanent: {}", err["data"]);
+    assert_eq!(err["data"]["errorPermanent"], false, "{}", err["data"]);
+}
+
+#[test]
 fn persistence_resume_list_fork_across_engines() {
     let dir = tempfile::tempdir().unwrap();
     let store: Arc<dyn SessionStore> = Arc::new(FileStore::new(dir.path()).unwrap());

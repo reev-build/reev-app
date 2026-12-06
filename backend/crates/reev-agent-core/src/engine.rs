@@ -2217,13 +2217,15 @@ impl Engine {
         // siblings are what a transcript row needs to word a failure without printing raw JSON: the
         // code, and whether a retry could help. No human-facing text is built here - the app owns the
         // wording in its l10n table keyed by this code.
-        let (err_code, err_retryable, err_permanent) = match &err_kind {
-            Some((k, permanent)) => (k.clone(), !*permanent, *permanent),
-            None => ("failed".to_string(), false, true),
-        };
-        done["errorKind"] = json!(err_code);
-        done["errorRetryable"] = json!(err_retryable);
-        done["errorPermanent"] = json!(err_permanent);
+        // A turn with no error carries no error fields at all. Filling them from a default wrote
+        // `errorKind: "failed", errorPermanent: true` onto every successful turn, which is a lie on the
+        // wire: the app words a banner and a retry affordance from these, and a success must not read as a
+        // permanent failure. Absent means "no error", which is what a client should treat it as.
+        if let Some((k, permanent)) = &err_kind {
+            done["errorKind"] = json!(k);
+            done["errorRetryable"] = json!(!*permanent);
+            done["errorPermanent"] = json!(*permanent);
+        }
         if let Some(x) = s.turn_exec.lock().unwrap_or_else(|e| e.into_inner()).clone() {
             // execution constraints the host needs after the turn: memory extractor skips, off-peak ticket echo
             if x.memory_skip {

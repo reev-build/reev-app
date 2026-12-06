@@ -603,7 +603,23 @@ impl V4Bridge {
                 out.push(patch("meta", json!({"title": d["title"], "titleSource": "generated"})));
             }
             "queue.updated" => {
-                out.push(patch("queue", json!({"items": [], "autoDrain": true, "length": d["length"]})));
+                // The items ARE the pending inputs: `queueItemId`, `text` and `delivery`, where a mid-turn
+                // steer says `guide`. The client's queue pane and its pending-guide list are both built from
+                // them, so sending `items: []` and only the length left both permanently empty - the state
+                // existed in the engine and was thrown away here.
+                //
+                // Two things this deliberately does not do. It does not filter to guides: the pane shows every
+                // queued input, and a caller that wants the pending guides filters on `delivery` itself. And
+                // it does not treat a shrinking queue as "the guide was dropped" - the engine emits this event
+                // when it DRAINS a guide into the turn, a few milliseconds before the guide's own row appears,
+                // so the card disappearing first is expected and is not evidence of a drop. A guide that is
+                // demoted rather than consumed (it carries attachments, or the turn is already being stopped)
+                // stays in this list with `delivery: "queue"`, which is how the demotion is reported.
+                out.push(patch("queue", json!({
+                    "items": d.get("items").cloned().unwrap_or_else(|| json!([])),
+                    "autoDrain": true,
+                    "length": d["length"].clone(),
+                })));
             }
             "usage" => {
                 // o125: the engine's per-step usage event carries the context-window fill the composer
@@ -1236,6 +1252,74 @@ mod tests {
         // known keys for the common tools
         assert_eq!(sub_label("Grep", &json!({"pattern": "fn main"})), "fn main");
         assert_eq!(sub_label("Task", &json!({"description": "explore repo"})), "explore repo");
+    }
+}
+
+#[cfg(test)]
+mod queue_tests {
+    use super::*;
+    use crate::publisher::{ConversationPublisher, PublisherOptions, SessionSeed};
+    use std::time::Instant;
+
+    fn ev(seq: u64, p: Value) -> Value {
+        json!({"sessionId": "s1", "event": {"seq": seq, "timestamp": 5, "type": "queue.updated", "payload": p}})
+    }
+    fn queue_of(d: &[Delta]) -> Option<Value> {
+        d.iter().find_map(|x| match x {
+            Delta::StateUpdated { patch } => patch.get("queue").cloned(),
+            _ => None,
+        })
+    }
+    fn mapped(b: &V4Bridge, seq: u64, p: Value) -> Vec<Delta> {
+        b.map(&ev(seq, p), seq, None).expect("queue.updated maps").1.into_iter().flatten().collect()
+    }
+
+    /// The defect this closes: a queued input - and a pending steer in particular - used to reach the client
+    /// as a length with an empty list, so no queue card and no pending-guide block could ever render.
+    #[test]
+    fn a_queued_guide_reaches_the_client_with_its_text_and_delivery() {
+        let b = V4Bridge::new();
+        let d = mapped(&b, 1, json!({"length": 1, "items": [{"queueItemId": "q1", "text": "steer me", "delivery": "guide"}]}));
+        let q = queue_of(&d).expect("a queue patch");
+        assert_eq!(q["items"][0]["queueItemId"], json!("q1"));
+        assert_eq!(q["items"][0]["text"], json!("steer me"));
+        assert_eq!(q["items"][0]["delivery"], json!("guide"));
+        assert_eq!(q["length"], json!(1));
+    }
+
+    /// A guide demoted to a queued follow-up is not consumed, and it is not gone: it stays in the list with the
+    /// delivery the engine put on it. A filter that assumed every non-guide item had been dropped would show a
+    /// guide vanishing for a reason that is not consumption.
+    #[test]
+    fn a_demoted_guide_keeps_its_new_delivery_rather_than_disappearing() {
+        let b = V4Bridge::new();
+        let d = mapped(&b, 2, json!({"length": 2, "items": [
+            {"queueItemId": "q1", "text": "steer me", "delivery": "guide"},
+            {"queueItemId": "q2", "text": "steer with a file", "delivery": "queue", "sourceCommandId": "cmd-2"}
+        ]}));
+        let q = queue_of(&d).expect("a queue patch");
+        assert_eq!(q["items"].as_array().unwrap().len(), 2);
+        assert_eq!(q["items"][1]["queueItemId"], json!("q2"));
+        assert_eq!(q["items"][1]["delivery"], json!("queue"));
+        assert_eq!(q["items"][1]["sourceCommandId"], json!("cmd-2"));
+    }
+
+    /// The snapshot a late subscriber receives is the publisher's state, so the item has to survive ingestion -
+    /// a client that attaches mid-turn never saw the event that carried it.
+    #[test]
+    fn the_snapshot_carries_the_queued_item() {
+        let b = V4Bridge::new();
+        let d = mapped(&b, 3, json!({"length": 1, "items": [{"queueItemId": "q1", "text": "steer me", "delivery": "guide"}]}));
+        let mut p = ConversationPublisher::new(SessionSeed::empty("s1"), "epoch-1".into(), PublisherOptions::default());
+        p.ingest(d, false, Instant::now()).expect("ingest");
+        let snap = p.snapshot();
+        assert_eq!(snap.state["queue"]["items"][0]["queueItemId"], json!("q1"));
+        assert_eq!(snap.state["queue"]["items"][0]["text"], json!("steer me"));
+        assert_eq!(snap.state["queue"]["items"][0]["delivery"], json!("guide"));
+        // and the drain empties it: the row carries the guide from here, not the queue
+        let d = mapped(&b, 4, json!({"length": 0, "items": []}));
+        p.ingest(d, false, Instant::now()).expect("ingest");
+        assert_eq!(p.snapshot().state["queue"]["items"], json!([]));
     }
 }
 

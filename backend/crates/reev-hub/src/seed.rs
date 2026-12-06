@@ -22,6 +22,12 @@ impl EngineSeedProvider {
         let r = self.services.dispatch("host/zcode-session/readSessionMessages", json!({"sessionId": sid}))?.ok()?;
         r.as_array().cloned().or_else(|| r.get("messages").and_then(Value::as_array).cloned())
     }
+
+    /// The engine's queue as the v4 command reports it: `{items, running, followupMode, autoDrain}`. A failure
+    /// here is not a reason to withhold the history, so it yields None and the seed keeps its empty queue.
+    fn queue(&self, sid: &str) -> Option<Value> {
+        self.services.dispatch("host/zcode-session/queueList", json!({"sessionId": sid}))?.ok()
+    }
 }
 
 /// Streaming text is never persisted as events (only the final messages are), so history is rebuilt from the saved
@@ -167,10 +173,27 @@ pub fn normalize_cut_off_turn(seed: &mut SessionSeed) {
 impl SessionProvider for EngineSeedProvider {
     /// Unknown to the engine: an empty seed (a brand-new id the client is about to create), as before.
     fn load(&self, sid: &str) -> Option<SessionSeed> {
-        match self.messages(sid) {
-            Some(m) if !m.is_empty() => Some(seed_from_messages(sid, &m)),
-            _ => Some(SessionSeed::empty(sid)),
+        let mut seed = match self.messages(sid) {
+            Some(m) if !m.is_empty() => seed_from_messages(sid, &m),
+            _ => SessionSeed::empty(sid),
+        };
+        // A pending steer has no row: it lives in the engine's queue until the turn consumes it, and the
+        // `queue.updated` that carried it fired before a late subscriber was listening. The snapshot is the only
+        // place that client can learn about it, so the queue rides the seed instead of waiting for the next
+        // event - which is the drain, i.e. the moment the guide stops being pending.
+        if let Some(q) = self.queue(sid) {
+            let items = q.get("items").cloned().unwrap_or_else(|| json!([]));
+            let length = items.as_array().map(|a| a.len()).unwrap_or(0);
+            seed.state.insert(
+                "queue".into(),
+                json!({
+                    "items": items,
+                    "autoDrain": q.get("autoDrain").cloned().unwrap_or_else(|| json!(true)),
+                    "length": length,
+                }),
+            );
         }
+        Some(seed)
     }
 }
 
@@ -181,6 +204,50 @@ pub fn engine_seed_provider(services: ServiceRegistry) -> Arc<dyn SessionProvide
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reev_protocol::services::{Service, ServiceRegistry, SvcResult};
+
+    /// The two commands the seed provider asks the engine for. Everything else about a session is rebuilt from
+    /// its messages, so the stub only has to answer those.
+    struct Stub;
+    impl Service for Stub {
+        fn channel(&self) -> &'static str {
+            "zcode-session"
+        }
+        fn commands(&self) -> &'static [&'static str] {
+            &["queueList", "readSessionMessages"]
+        }
+        fn call(&self, command: &str, _p: Value) -> SvcResult {
+            match command {
+                "readSessionMessages" => Ok(json!([{
+                    "info": {"role": "user", "time": {"created": 1}, "semantics": {"origin": "real_user"}},
+                    "parts": [{"type": "text", "text": "hi"}]
+                }])),
+                "queueList" => Ok(json!({
+                    "items": [{"queueItemId": "q1", "text": "steer me", "delivery": "guide"}],
+                    "running": true, "followupMode": "guide", "autoDrain": true
+                })),
+                _ => Ok(Value::Null),
+            }
+        }
+    }
+
+    /// A pending steer has no row, and the event that announced it fired before a late subscriber was listening,
+    /// so the seed is the only place that client can learn it is waiting. Without this the pending-guide list is
+    /// empty exactly when it matters: a client that attaches mid-turn.
+    #[test]
+    fn a_pending_guide_reaches_the_seed_because_it_has_no_row() {
+        let mut reg = ServiceRegistry::new();
+        reg.register(Arc::new(Stub));
+        let provider = EngineSeedProvider::new(reg);
+        let seed = SessionProvider::load(&provider, "s1").expect("a seed");
+        assert_eq!(seed.state["queue"]["items"][0]["queueItemId"], json!("q1"));
+        assert_eq!(seed.state["queue"]["items"][0]["text"], json!("steer me"));
+        assert_eq!(seed.state["queue"]["items"][0]["delivery"], json!("guide"));
+        assert_eq!(seed.state["queue"]["length"], json!(1));
+        // the history still seeds from the messages, not from the queue
+        let user_text = seed.rows.iter().find(|r| r.rest.get("text").is_some()).map(|r| r.rest["text"].clone());
+        assert_eq!(user_text, Some(json!("hi")), "the history still seeds from the messages: {seed:?}");
+    }
 
     fn msg(role: &str, parts: Value, ts: u64) -> Value {
         json!({"info": {"role": role, "time": {"created": ts}, "semantics": {"origin": "real_user"}}, "parts": parts})

@@ -10,6 +10,7 @@ import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_state/reev_state.dart' hide Row;
 
 import 'catalog.dart';
+import 'context_breakdown_panel.dart';
 import 'context_usage.dart';
 import 'flow.dart';
 import 'model_menu.dart';
@@ -182,12 +183,17 @@ class ReevComposerView extends ConsumerStatefulWidget {
     this.onSent,
     this.onManageModels,
     this.onModelMenuOpened,
+    this.contextBreakdown,
   });
 
   /// Fired when the model menu opens. The app refreshes its live model
   /// catalog here, so reasoning levels saved in the model editor appear in
   /// this session instead of after a force-stop.
   final VoidCallback? onModelMenuOpened;
+
+  /// Lazy per-source breakdown for the context ring's popup. Null keeps the
+  /// popup as it was: summary and cache row only, and no fetch ever.
+  final ContextBreakdownLoad? contextBreakdown;
   final ComposerKey composerKey;
 
   /// Opens model/provider settings. Shown as a "Manage models" entry in the
@@ -989,6 +995,7 @@ class _State extends ConsumerState<ReevComposerView> {
             description: l.contextDescription,
             semanticLabel: l.contextUsage,
             cacheHitRateTitle: l.contextCacheHitRate,
+            contextBreakdown: widget.contextBreakdown,
             showEmpty: widget.cardStyle?.compactModelGlyph == true,
           ),
           _buildMic(context),

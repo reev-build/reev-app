@@ -846,6 +846,19 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
             ComposerKey(base.workspace, base.scope, widget.sessionId)),
         onClientAction: (a) => handleClientAction(a),
         onManageModels: () => openModelSetup(context),
+        // The ring's popup gets its breakdown lazily: the loader fires when
+        // the popup opens, so an uninspected session never makes the RPC.
+        contextBreakdown: () async {
+          final b = await contextBreakdownFn(
+            ref.read(hostRpcProvider),
+            widget.sessionId,
+          )();
+          if (b == null) return null;
+          return [
+            for (final r in b.rows)
+              ContextBreakdownRowView.humanized(r.key, tokens: r.tokens),
+          ];
+        },
         // Levels saved in the model editor land in the live registry catalog;
         // re-read it when the menu opens so no restart is needed.
         onModelMenuOpened: () =>

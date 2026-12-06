@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
+
+import 'context_breakdown_panel.dart';
 import 'package:reev_state/reev_state.dart' hide Row;
 
 /// 12345 -> 12.3K, 200000 -> 200K, 1500000 -> 1.5M (formatCompactTokenNumber).
@@ -42,7 +44,20 @@ class ComposerContextUsage extends StatelessWidget {
     required this.semanticLabel,
     this.showEmpty = false,
     this.cacheHitRateTitle = 'Average cache hit rate',
+    this.contextBreakdown,
+    this.breakdownUnavailableLabel = 'Not counted',
+    this.breakdownFailedLabel = 'Could not load the breakdown',
+    this.breakdownEstimateLabel = 'Estimated from the last step',
   });
+
+  /// Lazy loader for the per-source breakdown under the ring. Null leaves the
+  /// popup exactly as it was: no panel, no fetch. Supplied, it fires when the
+  /// popup opens, never at build time of the toolbar.
+  final ContextBreakdownLoad? contextBreakdown;
+
+  /// Words for the panel's three states. English defaults by the precedent of
+  /// [cacheHitRateTitle]; the catalog pass replaces them.
+  final String breakdownUnavailableLabel, breakdownFailedLabel, breakdownEstimateLabel;
   final TaskUsage? usage;
 
   /// Old-app toolbar draws the ring in every frame: with no usage it is a dim,
@@ -97,6 +112,10 @@ class ComposerContextUsage extends StatelessWidget {
           fraction: pct,
           cacheTitle: cacheHitRateTitle,
           cacheValue: cacheHitRateLabel(u.cacheHitRate),
+          load: contextBreakdown,
+          unavailableLabel: breakdownUnavailableLabel,
+          failedLabel: breakdownFailedLabel,
+          estimateLabel: breakdownEstimateLabel,
         )
       ],
       child: Semantics(
@@ -145,14 +164,30 @@ class _UsageEntry extends PopupMenuEntry<void> {
       required this.summary,
       required this.fraction,
       required this.cacheTitle,
-      this.cacheValue});
+      this.cacheValue,
+      this.load,
+      required this.unavailableLabel,
+      required this.failedLabel,
+      required this.estimateLabel});
   final String title, description, summary, cacheTitle;
   final double fraction;
 
   /// Null hides the row.
   final String? cacheValue;
+
+  final ContextBreakdownLoad? load;
+  final String unavailableLabel, failedLabel, estimateLabel;
+
+  /// The panel never exceeds this, and scrolls inside it past that. It is
+  /// chosen so the whole popup (148 with the cache row) stays under two
+  /// thirds of a 320dp-tall window: 212 <= 213. About three rows are visible
+  /// at that size and the rest scroll; on a normal phone window the clamp is
+  /// what limits it, not the screen.
+  static const double kBreakdownPanelMax = 64;
+
   @override
-  double get height => cacheValue == null ? 120 : 148;
+  double get height => (cacheValue == null ? 120 : 148) +
+      (load == null ? 0 : kBreakdownPanelMax);
   @override
   bool represents(void value) => false;
   @override

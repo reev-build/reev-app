@@ -116,32 +116,27 @@ Future<LaunchPrefs?> readLaunchPrefs() async {
   }
 }
 
-/// The work main() does before the first frame: intl's date symbols, then the
-/// saved language and the kv handle. Best effort on purpose - a throw in here
-/// escapes main(), so runApp is never called and the user is left on the native
-/// launch window (a solid white item, res/drawable/launch_background.xml) with
-/// no reason and no way forward, which is indistinguishable from a crash. The
-/// boot repeats both steps behind the splash, where a second failure has a
-/// panel and a Retry.
-Future<LaunchPrefs?> preframeLaunchPrefs({
-  Future<void> Function()? initSymbols,
-  Future<LaunchPrefs?> Function()? readPrefs,
-}) async {
-  try {
-    await (initSymbols ?? initDateSymbols)();
-    return await (readPrefs ?? readLaunchPrefs)();
-  } catch (e) {
-    debugPrint('REEV launch: pre-frame step failed, the splash still paints: $e');
-    return null;
-  }
-}
-
 Future<void> main() async {
   launchClock.start();
   WidgetsFlutterBinding.ensureInitialized();
-  // One platform channel and one small file read, then the frame: the hub
-  // start is what used to block it, and that now runs behind the splash.
-  final prefs = await preframeLaunchPrefs();
+  // Both pre-frame steps are guarded on purpose. Unguarded, a throw in here
+  // escapes main(), runApp is never called, and the user is left on the native
+  // launch window (a solid white item, res/drawable/launch_background.xml) with
+  // no reason and no way forward, which is indistinguishable from a crash. The
+  // boot repeats both steps behind the splash, where a second failure has a
+  // panel and a Retry.
+  LaunchPrefs? prefs;
+  try {
+    // Before anything can format a date: the splash resolves a locale and the
+    // transcript timestamps are 12-hour via DateFormat, both of which throw for
+    // a locale whose symbols were never loaded. ~50us, once.
+    await initDateSymbols();
+    // One platform channel and one small file read, then the frame: the hub
+    // start is what used to block it, and that now runs behind the splash.
+    prefs = await readLaunchPrefs();
+  } catch (e) {
+    debugPrint('REEV launch: pre-frame step failed, the splash still paints: $e');
+  }
   runApp(ReevLaunch(
     startedAt: launchClock,
     initialLocale: prefs?.locale,

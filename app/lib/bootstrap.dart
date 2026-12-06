@@ -150,13 +150,17 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
   ///
   /// [automatic] is the supervisor asking (runtimeRestartProvider); the panel's
   /// Retry and the user's own actions pass false. When the one automatic restart
-  /// is spent the screen keeps the reason and the Retry instead of looping.
+  /// is spent the ask is refused and the screen is left as it is, instead of
+  /// starting the service again on every new connection.
   Future<void> _restartEmbedded({bool automatic = true}) async {
     final starter = widget.embeddedStarter;
     if (starter == null || _restarting || !mounted) return;
     if (automatic && _autoRestarted) {
-      embeddedStartError.value ??= 'the hub started but did not answer';
-      setState(() => _use(null));
+      // The one automatic restart is spent. Nothing is torn down and no reason
+      // is invented: the connection that failed its handshake keeps retrying
+      // (connection_supervisor.dart), and its own failed load is already the
+      // status screen with a Retry and a Change server - both the user's to
+      // press. Dropping the connection here would swap that for a panel.
       return;
     }
     if (automatic) _autoRestarted = true;

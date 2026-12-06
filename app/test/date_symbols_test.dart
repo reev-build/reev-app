@@ -44,4 +44,26 @@ void main() {
         reason: 'the call has to land before runApp, or the first frame can '
             'format a date before the symbols exist.');
   });
+
+  // The other half of that call: it must not be able to take the app down. A
+  // throw out of main() means runApp is never called, and the user is left on
+  // the native launch window - a solid white item - with no reason and no way
+  // forward. Same reason this file reads the entry point: a widget test cannot
+  // see a missing try in main().
+  test('main() guards its pre-frame work, so a throw cannot skip runApp', () {
+    final src = File('lib/main.dart').readAsStringSync();
+    final body = src.substring(src.indexOf('Future<void> main() async {'));
+    final init = body.indexOf('await initDateSymbols()');
+    final runApp = body.indexOf('runApp(ReevLaunch(');
+    expect(init, greaterThan(-1));
+    expect(runApp, greaterThan(init));
+    final guard = body.lastIndexOf('try {', init);
+    final caught = body.indexOf('} catch (e) {', init);
+    expect(guard, greaterThan(-1),
+        reason: 'the symbol load is not inside a try, so a throw escapes main()');
+    expect(caught, greaterThan(init),
+        reason: 'the try around the symbol load has no catch');
+    expect(caught, lessThan(runApp),
+        reason: 'the guard has to finish before the frame is built');
+  });
 }

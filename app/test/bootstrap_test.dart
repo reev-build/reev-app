@@ -139,16 +139,21 @@ void main() {
     expect(starts, 1);
     // The restart built a new connection, whose supervisor will ask for its own
     // restart when the handshake fails. That second ask must not start the
-    // service again: the screen keeps the reason and the Retry, which is the
-    // user's to press (the first-connect failure itself is retried).
+    // service again, and it must not tear the screen down either: the
+    // connection keeps retrying and the status screen keeps its own Retry and
+    // Change server, which are the user's to press.
     final again = ProviderScope.containerOf(t.element(find.byType(ReevComposerView)))
         .read(runtimeRestartProvider);
     expect(again, isNotNull, reason: 'the new connection gets its own supervisor');
     await again!();
     await _settle(t);
     expect(starts, 1, reason: 'one automatic restart per launch');
-    expect(find.byType(ConnectScreen), findsOneWidget,
-        reason: 'the refused path shows the reason and the Retry instead of looping');
+    expect(find.byType(ReevComposerView), findsOneWidget,
+        reason: 'the refused path leaves the screen on its own load, not on a panel');
+    expect(find.byType(RuntimeStartFailedPanel), findsNothing,
+        reason: 'no reason is invented for a refusal the user did not see fail');
+    expect(embeddedStartError.value, isNull,
+        reason: 'the refusal must not write a reason into the app-wide notifier');
   });
 
   testWidgets('empty workspace list shows status with retry, no composer', (t) async {

@@ -285,15 +285,14 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
             }
           : null,
       editUserQueryFn:
-          ref.read(rs.conversationTransportProvider)
-              is rs.ReevWsConversationTransport
+          ref.read(rs.conversationTransportProvider) is rs.CommandTransport
           ? (rowId, entityId, newText, baseRevision,
               {required String workspaceMode,
               required List<Map<String, dynamic>> attachments,
               required List<Map<String, dynamic>> conversationQuotes}) async {
               final t =
                   ref.read(rs.conversationTransportProvider)
-                      as rs.ReevWsConversationTransport;
+                      as rs.CommandTransport;
               final ack = await t.sendCommand(
                 type: 'editUserQuery',
                 sessionId: id,
@@ -322,12 +321,11 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
             }
           : null,
       forkAssistantFn:
-          ref.read(rs.conversationTransportProvider)
-              is rs.ReevWsConversationTransport
+          ref.read(rs.conversationTransportProvider) is rs.CommandTransport
           ? (rowId, entityId, baseRevision) async {
               final t =
                   ref.read(rs.conversationTransportProvider)
-                      as rs.ReevWsConversationTransport;
+                      as rs.CommandTransport;
               final ack = await t.sendCommand(
                 type: 'forkAssistant',
                 sessionId: id,
@@ -375,12 +373,11 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
             }
           : null,
       retryTurnFn:
-          ref.read(rs.conversationTransportProvider)
-              is rs.ReevWsConversationTransport
+          ref.read(rs.conversationTransportProvider) is rs.CommandTransport
           ? (rowId, entityId, baseRevision) async {
               final t =
                   ref.read(rs.conversationTransportProvider)
-                      as rs.ReevWsConversationTransport;
+                      as rs.CommandTransport;
               // The host resolves the target by NUMERIC row id
               // (engine_executor resolve_row reads /target/rowId as u64), so a
               // string is refused as proto.invalidPayload before the engine
@@ -414,12 +411,11 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         );
       },
       setAutoDrainFn:
-          ref.read(rs.conversationTransportProvider)
-              is rs.ReevWsConversationTransport
+          ref.read(rs.conversationTransportProvider) is rs.CommandTransport
           ? (autoDrain, baseRevision) async {
               final t =
                   ref.read(rs.conversationTransportProvider)
-                      as rs.ReevWsConversationTransport;
+                      as rs.CommandTransport;
               final ack = await t.sendCommand(
                 type: 'setAutoDrain',
                 sessionId: id,

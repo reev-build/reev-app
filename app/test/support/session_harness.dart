@@ -40,6 +40,25 @@ class _Port implements ComposerPort {
       'r';
 }
 
+/// A transport that can send commands, which is what the edit, fork and retry
+/// controls are gated on. It records what the screen sent, so a test can assert
+/// the command rather than the fact that a callback fired.
+class CommandFrameTransport extends FrameTransport implements CommandTransport {
+  final List<(String, String?, Map<String, dynamic>)> sent = [];
+
+  @override
+  Future<CommandAckResult> sendCommand({
+    required String type,
+    required String? sessionId,
+    required Map<String, dynamic> payload,
+    String? commandId,
+    int? baseRevision,
+  }) async {
+    sent.add((type, sessionId, payload));
+    return CommandAckResult(commandId ?? 'c1', 'accepted', baseRevision ?? 0);
+  }
+}
+
 class SessionHarness {
   SessionHarness(this.container, this.transport, this.registry);
   final ProviderContainer container;
@@ -59,8 +78,9 @@ Future<SessionHarness> mountSession(
   WidgetTester t, {
   String sessionId = 's1',
   bool readOnly = false,
+  bool commands = false,
 }) async {
-  final transport = FrameTransport();
+  final transport = commands ? CommandFrameTransport() : FrameTransport();
   final container = ProviderContainer(overrides: [
     conversationTransportProvider.overrideWithValue(transport),
     composerPortProvider.overrideWithValue(_Port()),
@@ -124,6 +144,11 @@ Row bashRow({
       if (workId != null) 'workId': workId,
       'turnId': turnId,
     };
+
+/// An assistant reply, so the fork control has a row to sit on.
+Row answerRow({int rowId = 4, String text = 'done', String turnId = 't1'}) =>
+    {'rowId': rowId, 'kind': 'assistantText', 'text': text, 'turnId': turnId,
+     'state': 'complete'};
 
 /// A plan-guidance tool call. The plan card replaces the ordinary tool card
 /// and its action opens a plan-detail tab, so this is the second row action the

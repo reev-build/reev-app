@@ -79,11 +79,18 @@ ReevSidebar _sidebar(List<SidebarTask> tasks) => ReevSidebar(
 
 Future<void> _capture(WidgetTester t, String name) async {
   final b = t.renderObject<RenderRepaintBoundary>(find.byKey(const Key('shot')));
-  final img = await b.toImage(pixelRatio: 3);
-  final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
-  final dir = Directory('/downloads/shots');
-  if (!dir.existsSync()) dir.createSync(recursive: true);
-  File('${dir.path}/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+  // toImage and toByteData complete on the engine's real event loop, and a
+  // testWidgets body runs in a fake-async zone that never pumps it: awaiting
+  // them directly hangs the test forever ("did not complete") instead of
+  // failing. runAsync steps outside that zone for exactly these two calls.
+  await t.runAsync(() async {
+    final img = await b.toImage(pixelRatio: 3);
+    final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+    final dir = Directory('/downloads/shots');
+    if (!dir.existsSync()) dir.createSync(recursive: true);
+    File('${dir.path}/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+    img.dispose();
+  });
 }
 
 void main() {

@@ -61,8 +61,12 @@ pub const CODEX_CLIENT_VERSION: &str = "0.174.0";
 const MODELS_TIMEOUT: Duration = Duration::from_secs(10);
 const MODELS_TTL: Duration = Duration::from_secs(600);
 
-/// Codex `/models` body -> `[{id, displayName, ...}]` in the backend's priority order. Keeps entries the picker
-/// would show (`visibility` absent or "list", `supported_in_api` not false), drops blank/duplicate slugs.
+/// Codex `/models` body -> `[{id, displayName, ...}]` in the backend's priority order. Keeps the entries the picker
+/// would show - `visibility` absent or "list" - and drops blank or duplicate slugs. `visibility` is the only filter
+/// because it is the only one the reference has: in openai/codex, models-manager/src/manager.rs (1378 lines at
+/// `main`) builds the picker from the catalog and never reads `supported_in_api`, so filtering on that flag dropped
+/// models the reference shows. A listed model the API then refuses fails its own turn with the provider's error;
+/// nothing re-filters the published catalog afterwards.
 /// Pure; unit-tested without network.
 pub fn parse_codex_models(body: &Value) -> Vec<Value> {
     let mut rows: Vec<(i64, usize, Value)> = vec![];
@@ -70,7 +74,7 @@ pub fn parse_codex_models(body: &Value) -> Vec<Value> {
     for (i, m) in body["models"].as_array().into_iter().flatten().enumerate() {
         let id = m["slug"].as_str().or(m["id"].as_str()).unwrap_or("").trim();
         let vis = m["visibility"].as_str().unwrap_or("list");
-        if id.is_empty() || vis != "list" || m["supported_in_api"] == json!(false) || !seen.insert(id.to_string()) { continue; }
+        if id.is_empty() || vis != "list" || !seen.insert(id.to_string()) { continue; }
         let mut v = json!({"id": id, "displayName": m["display_name"].as_str().filter(|d| !d.is_empty()).unwrap_or(id)});
         if let Some(c) = m["context_window"].as_u64().or(m["max_context_window"].as_u64()) { v["contextWindow"] = json!(c); }
         if let Some(l) = m["default_reasoning_level"].as_str() { v["defaultReasoningLevel"] = json!(l); }
@@ -795,7 +799,9 @@ mod codex_models_tests {
             {"slug":" ","visibility":"list"}]});
         let l = parse_codex_models(&body);
         let ids: Vec<&str> = l.iter().filter_map(|m| m["id"].as_str()).collect();
-        assert_eq!(ids, ["gpt-5.5", "gpt-5.5-mini"]);
+        // "no-api" carries supported_in_api false and is still listed: the reference's picker filters on visibility
+        // only, so the flag is metadata here, not a filter.
+        assert_eq!(ids, ["gpt-5.5", "no-api", "gpt-5.5-mini"]);
         assert_eq!((l[0]["displayName"].clone(), l[0]["contextWindow"].clone(), l[0]["defaultReasoningLevel"].clone()), (json!("GPT-5.5"), json!(272000), json!("medium")));
         assert!(parse_codex_models(&json!({"models":[]})).is_empty() && parse_codex_models(&json!({"error":"x"})).is_empty());
     }
@@ -958,8 +964,9 @@ fn entitled(r: &Rig) -> Value {
 
 // ---------------------------------------------------------------- the catalog the endpoint answers with
 
-/// A Codex catalog: several models, priorities out of order, one hidden entry, one API-hidden entry, one duplicate
-/// slug and one blank slug. Exactly what the endpoint sends the Codex CLI identity.
+/// A Codex catalog: several models, priorities out of order, one hidden entry, one entry the API does not support
+/// (still listed - the reference's picker does not filter on that flag), one duplicate slug and one blank slug.
+/// Exactly what the endpoint sends the Codex CLI identity.
 const CATALOG: &str = r#"{"models":[
  {"slug":"gpt-5-codex","display_name":"GPT-5-Codex","priority":0,"visibility":"list","context_window":272000,"default_reasoning_level":"medium"},
  {"slug":"gpt-5.1-codex-max","display_name":"GPT-5.1-Codex-Max","priority":1,"visibility":"list","context_window":400000,"default_reasoning_level":"high"},
@@ -972,7 +979,19 @@ const CATALOG: &str = r#"{"models":[
  {"slug":"o5-preview","display_name":"O5","priority":5,"supported_in_api":false}
 ]}"#;
 
-const DISCOVERED: [&str; 5] = ["gpt-5-codex", "gpt-5.1-codex-max", "gpt-5.1-codex", "gpt-5.1", "codex-mini-latest"];
+const DISCOVERED: [&str; 6] = ["gpt-5-codex", "gpt-5.1-codex-max", "gpt-5.1-codex", "gpt-5.1", "codex-mini-latest", "o5-preview"];
+
+/// The entry from the device screenshot (Settings > Discover models, 11:57), completed with the fields the Codex
+/// `ModelInfo` carries: `supported_in_api` false, which used to be enough to drop it from the list.
+const HIS_BODY: &str = r#"{"models":[{"slug":"codex-auto-review","prefer_websockets":true,"support_verbosity":true,"default_verbosity":"low","apply_patch_tool_type":"freeform","web_search_tool_type":"text_and_image","input_modalities":["text","image"],"supports_image_detail_original":true,"truncation_policy":{"mode":"tokens","limit":10000},"display_name":"Codex Auto Review","visibility":"list","supported_in_api":false,"priority":0}]}"#;
+
+#[test]
+fn a_model_the_api_does_not_support_is_still_listed() {
+    let body: Value = serde_json::from_str(HIS_BODY).unwrap();
+    let list = parse_codex_models(&body);
+    assert_eq!(list.len(), 1, "the entry is listable; the API flag is not the picker's business: {list:?}");
+    assert_eq!(list[0]["id"], json!("codex-auto-review"));
+}
 
 #[test]
 fn a_simulated_sign_in_discovers_the_account_catalog_and_publishes_it() {
@@ -992,7 +1011,7 @@ fn a_simulated_sign_in_discovers_the_account_catalog_and_publishes_it() {
 
     // the provider is published entitled, carrying the account's own catalog in the backend's priority order
     assert_eq!(entitled(&r), json!(true));
-    assert_eq!(published_ids(&r), DISCOVERED.to_vec(), "priority order, hidden/duplicate/blank/API-hidden entries dropped");
+    assert_eq!(published_ids(&r), DISCOVERED.to_vec(), "priority order, hidden/duplicate/blank entries dropped, the API-unsupported one listed");
     assert_eq!(discovery_of(&r), json!({"state": "ok"}));
 
     // the list a model picker reads is the discovered one, in the same order
@@ -1004,7 +1023,8 @@ fn a_simulated_sign_in_discovers_the_account_catalog_and_publishes_it() {
         .filter_map(|e| e["ref"]["modelId"].as_str().map(String::from))
         .collect();
     assert_eq!(listed, DISCOVERED.to_vec());
-    assert!(!listed.contains(&"internal-canary".to_string()) && !listed.contains(&"o5-preview".to_string()));
+    assert!(!listed.contains(&"internal-canary".to_string()));
+    assert!(listed.contains(&"o5-preview".to_string()), "listed: the reference's picker never filters on supported_in_api");
 }
 
 #[test]
@@ -1049,7 +1069,9 @@ fn every_reachable_discovery_failure_publishes_its_own_state() {
         (500, r#"{"detail":"boom"}"#, json!({"state": "failed", "code": "http_500", "message": "ChatGPT refused to list its models."})),
         (200, "<html>gateway</html>", json!({"state": "failed", "code": "not_json", "message": "ChatGPT answered with something other than a model list."})),
         (200, r#"{"models":[]}"#, json!({"state": "failed", "code": "empty_catalog", "message": "ChatGPT returned no models this app can list."})),
-        (200, r#"{"models":[{"slug":"internal","visibility":"hide"},{"slug":"x","supported_in_api":false}]}"#, json!({"state": "failed", "code": "empty_catalog", "message": "ChatGPT returned no models this app can list."})),
+        // Both entries non-listable by visibility, which is the only filter there is now; the API flag no longer
+        // empties a catalog on its own.
+        (200, r#"{"models":[{"slug":"internal","visibility":"hide"},{"slug":"x","visibility":"none"}]}"#, json!({"state": "failed", "code": "empty_catalog", "message": "ChatGPT returned no models this app can list."})),
     ];
     for (status, body, want) in cases {
         let (url, _seen) = models_endpoint(status, body);

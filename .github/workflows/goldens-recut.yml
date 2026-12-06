@@ -129,6 +129,38 @@ jobs:
           done
           echo "sha_before=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
+      - name: name the direction masters honestly
+        run: |
+          # A master called _ar or rtl can be a frame of English strings in an RTL
+          # layout: composer_menu_rtl did exactly that for months, because its
+          # harness passed no localizationsDelegates and no locale, so the catalog
+          # was never consulted and the code fell back to English. The frame is
+          # legitimate - it proves mirroring - but the name claims Arabic coverage
+          # it does not have. This does not rename or alter any master: it records
+          # in the commit what each direction master actually proves, and warns.
+          set -e
+          : > "$RUNNER_TEMP/notes.txt"
+          while read -r f; do
+            base=$(basename "$f" .png)
+            case "$base" in
+              *_ar*|*rtl*) ;;
+              *) continue ;;
+            esac
+            pkg=$(printf '%s' "$f" | sed 's#/test/goldens/.*##')
+            hit=$(grep -rl -- "$base" "$pkg/test" --include=*.dart 2>/dev/null | head -1 || true)
+            if [ -z "$hit" ]; then
+              echo "  $base: no test file names this master, so what renders it is unknown" >> "$RUNNER_TEMP/notes.txt"
+              continue
+            fi
+            if grep -q "localizationsDelegates" "$hit" && grep -qE "Locale\(|locale:" "$hit"; then
+              echo "  $base: catalog-resolved - $(basename "$hit") passes localizationsDelegates and a locale" >> "$RUNNER_TEMP/notes.txt"
+            else
+              echo "  $base: direction master, strings not catalog-resolved - $(basename "$hit") passes no localizationsDelegates or no locale, so this master proves mirroring and layout only" >> "$RUNNER_TEMP/notes.txt"
+              echo "::warning file=$f::$base is named for Arabic or RTL but $(basename "$hit") passes no localizationsDelegates or no locale, so the strings in that frame are not from the catalog. The frame is legitimate; the name overstates what it covers."
+            fi
+          done < "$RUNNER_TEMP/changed.txt"
+          echo "direction-master notes:"; cat "$RUNNER_TEMP/notes.txt"
+
       - name: commit and push
         id: commit
         run: |
@@ -144,6 +176,9 @@ jobs:
           Cut on ubuntu-latest with Flutter ${{ steps.pin.outputs.version }}, read from the
           gate's own pin so the two cannot drift. Files:
           $(sed 's/^/  /' "$RUNNER_TEMP/changed.txt")
+
+          Direction masters in this set, and what each actually proves:
+          $(cat "$RUNNER_TEMP/notes.txt")
           MSG
           sha=$(git rev-parse HEAD)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"

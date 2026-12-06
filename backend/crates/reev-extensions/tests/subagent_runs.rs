@@ -31,9 +31,12 @@ fn defaults_metrics_and_policy_threshold_once_with_rearm() {
     assert_eq!(rep(&r, "a", 380)["directive"], "none", "not re-armed inside the margin");
     assert_eq!(rep(&r, "a", 300)["directive"], "none"); // below 35 -> re-armed
     assert_eq!(rep(&r, "a", 420)["directive"], "compact");
+    // A `get` row is the wire row: rpc.rs `wire_row` renames the store's own names on the way out
+    // (status->state, tokensUsed->tokens, runId->id, agentName->name, updatedMs->updatedAt), which are
+    // the names the app reads (app/lib/shell/subagents_hub.dart:318-336). These assert the wire.
     let run = call(&r, "get", json!({"runId": "a"}))["run"].clone();
-    assert_eq!(run["tokensUsed"], 420);
-    assert_eq!(run["status"], "running");
+    assert_eq!(run["tokens"], 420);
+    assert_eq!(run["state"], "running");
     assert_eq!(call(&r, "list", json!({"parentSessionId": "s1"}))["runs"].as_array().unwrap().len(), 1);
     let ev = seen.lock().unwrap();
     assert!(ev.iter().any(|v| v["channel"] == "subagent.progress"));
@@ -86,10 +89,10 @@ fn user_only_controls_stop_compact_handoff() {
     assert_eq!(rep(&r, "a", 110)["directive"], "compact");
     assert_eq!(rep(&r, "a", 120)["directive"], "none");
     call(&r, "stop", json!({"source": "user", "runId": "a"}));
-    assert_eq!(call(&r, "get", json!({"runId": "a"}))["run"]["status"], "stopping");
+    assert_eq!(call(&r, "get", json!({"runId": "a"}))["run"]["state"], "stopping");
     assert_eq!(rep(&r, "a", 130)["directive"], "stop");
     let f = call(&r, "runFinished", json!({"runId": "a", "status": "done"}));
-    assert_eq!(f["run"]["status"], "stopped", "a requested stop ends as stopped");
+    assert_eq!(f["run"]["state"], "stopped", "a requested stop ends as stopped");
     assert_eq!(rep(&r, "a", 999)["reason"], "closed");
     assert!(call(&r, "stop", json!({"source": "user", "runId": "a"})).get("error").is_some());
 }
@@ -107,13 +110,13 @@ fn handoff_creates_successor_and_policy_handoff_needs_open_directive() {
     assert_eq!(h["brief"], "continue with X");
     assert_eq!(h["briefUntrusted"], true);
     let old = call(&r, "get", json!({"runId": "a"}))["run"].clone();
-    assert_eq!((old["status"].as_str(), old["handoffTo"].as_str()), (Some("handedOff"), Some("a-h1")));
+    assert_eq!((old["state"].as_str(), old["handoffTo"].as_str()), (Some("handedOff"), Some("a-h1")));
     let new = call(&r, "get", json!({"runId": "a-h1"}))["run"].clone();
-    assert_eq!((new["status"].as_str(), new["handoffOf"].as_str(), new["tokensUsed"].as_u64()), (Some("pending"), Some("a"), Some(0)));
+    assert_eq!((new["state"].as_str(), new["handoffOf"].as_str(), new["tokens"].as_u64()), (Some("pending"), Some("a"), Some(0)));
     // successor starts running on its first report with fresh metrics; the old run is closed
     let x = rep(&r, "a-h1", 50);
     assert_eq!(x["directive"], "none");
-    assert_eq!(call(&r, "get", json!({"runId": "a-h1"}))["run"]["status"], "running");
+    assert_eq!(call(&r, "get", json!({"runId": "a-h1"}))["run"]["state"], "running");
     assert_eq!(rep(&r, "a", 500)["reason"], "closed");
     // second handoff of a closed run, empty and oversized briefs are rejected
     assert!(call(&r, "handoff", json!({"source": "user", "runId": "a", "brief": "x"})).get("error").is_some());

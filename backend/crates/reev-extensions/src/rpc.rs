@@ -1423,7 +1423,8 @@ impl Service for AgentRuntimeSvc {
 /// tokensUsed, updatedMs) and this is the wire boundary where those five names become the ones the app reads
 /// (id, name, state, tokens, updatedAt). One place, so the store and the client never grow two vocabularies
 /// for one fact - which is what had happened: the client read `state` while the wire carried `status`, and
-/// every row fell through to its default.
+/// every row fell through to its default. Every command that hands back a run goes through it, so a new
+/// one cannot quietly speak the store's names.
 fn wire_row(r: &Value) -> Value {
     let mut v = r.clone();
     if let Some(o) = v.as_object_mut() {
@@ -1489,11 +1490,11 @@ impl Service for SubagentRunsSvc {
                 Ok(json!({"runs": rows}))
             }
             "get" => Ok(json!({"run": st.get(s(&p, "runId")?).map(|r| wire_row(&r))})),
-            "stop" => st.stop(s(&p, "runId")?, &source, &mut ev).map(|r| json!({"run": r})).map_err(map),
-            "compact" => st.compact(s(&p, "runId")?, &source, &mut ev).map(|r| json!({"run": r})).map_err(map),
+            "stop" => st.stop(s(&p, "runId")?, &source, &mut ev).map(|r| json!({"run": wire_row(&r)})).map_err(map),
+            "compact" => st.compact(s(&p, "runId")?, &source, &mut ev).map(|r| json!({"run": wire_row(&r)})).map_err(map),
             "handoff" => st.handoff(s(&p, "runId")?, p.get("brief").and_then(|v| v.as_str()).unwrap_or(""), &source, now(), &mut ev).map_err(map),
-            "runFinished" => st.run_finished(s(&p, "runId")?, s(&p, "status")?, &mut ev).map(|r| json!({"run": r})).map_err(map),
-            "thresholdSet" => st.set_run_threshold(s(&p, "runId")?, p.get("thresholdPct"), &source, &mut ev).map(|r| json!({"run": r})).map_err(map),
+            "runFinished" => st.run_finished(s(&p, "runId")?, s(&p, "status")?, &mut ev).map(|r| json!({"run": wire_row(&r)})).map_err(map),
+            "thresholdSet" => st.set_run_threshold(s(&p, "runId")?, p.get("thresholdPct"), &source, &mut ev).map(|r| json!({"run": wire_row(&r)})).map_err(map),
             "policyGet" => Ok(json!({"policy": st.policy()})),
             "policySet" => st.set_policy(&p, &source).map(|r| { self.emit("state:subagent-runs", json!({"policy": r})); json!({"policy": r}) }).map_err(map),
             _ => Err(svc_err("fault.service.unknownCommand", c)),

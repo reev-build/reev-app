@@ -75,6 +75,10 @@ class _FakeBackend implements SearchBackend {
 
   /// Every offset asked for, in call order.
   final List<int> offsets = <int>[];
+
+  /// Every request as query@offset, in call order, so a test can say which
+  /// query asked for which page rather than only that some page was asked for.
+  final List<String> requests = <String>[];
   int statusCalls = 0;
   int sessionCallCount = 0;
 
@@ -97,6 +101,7 @@ class _FakeBackend implements SearchBackend {
   @override
   Future<MessageSearchResult> messages(String query, {int offset = 0}) {
     offsets.add(offset);
+    requests.add('$query@$offset');
     final c = Completer<MessageSearchResult>();
     if (offset == 0) {
       messageCalls[query] = c;
@@ -426,6 +431,13 @@ void main() {
 
     expect(c.messages.any((m) => m.messageId == 'late'), isFalse);
     expect(c.messages.length, SearchBackend.pageSize);
-    expect(backend.offsets, <int>[0, SearchBackend.pageSize]);
+    // Three requests, and the third belongs to the new query, not to the old
+    // one: hit asked for its first page, hit asked for page two, then hit2
+    // asked for its own first page. Nothing asked for anything after the stale
+    // page landed, which is what "dropped" means when the transport cannot
+    // cancel a call.
+    expect(backend.requests,
+        <String>['hit@0', 'hit@${SearchBackend.pageSize}', 'hit2@0']);
+    expect(backend.messageCalls.keys, contains('hit2'));
   });
 }

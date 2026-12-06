@@ -52,7 +52,9 @@ class ReevBrowserHost(
         checkUrl = { u -> checkUrl(u) },
     )
 
-    /** Called from JNI (engine thread). Wiring: `ReevNative.browserAttach(ReevBrowserHost(ctx) { ReevNative.browserReply(it) })`. */
+    /** Called from JNI (engine thread). Wiring: `ReevNative.browserAttach(ReevBrowserHost(ctx, reply = { ReevNative.browserReply(it) }))`.
+     *  `reply` is passed by name on purpose: a trailing lambda binds to the LAST parameter, and `privateAddressAllowlist`
+     *  follows it, so the old trailing-lambda form handed the lambda to the allowlist and left `reply` unfilled. */
     fun handleLine(line: String) = handle(line)
 
     /** One `REEV_BROWSER_REQ {...}` line from the engine. Always answers, even on failure (spec s.1). */

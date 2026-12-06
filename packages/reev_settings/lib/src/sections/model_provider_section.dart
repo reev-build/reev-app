@@ -1908,7 +1908,9 @@ class _FormatChip extends StatelessWidget {
           border: Border.all(
             color: selected
                 ? c.foregroundSubtle.withValues(alpha: 0.5)
-                : c.border,
+                // Same rule as the capability chips: an unselected modality is
+                // selectable, so its outline must not read as disabled.
+                : c.foregroundSubtle.withValues(alpha: 0.45),
           ),
         ),
         child: Row(
@@ -1917,7 +1919,9 @@ class _FormatChip extends StatelessWidget {
             Text(
               label,
               style: t.sm.copyWith(
-                color: selected ? c.foreground : c.foregroundSubtle,
+                color: selected
+                    ? c.foreground
+                    : c.foreground.withValues(alpha: 0.82),
                 fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
               ),
             ),
@@ -1965,7 +1969,9 @@ class _CapabilityToggle extends StatelessWidget {
             border: Border.all(
               color: selected
                   ? c.foregroundSubtle.withValues(alpha: 0.5)
-                  : c.border,
+                  // An off chip is available, not disabled: its outline has to
+                  // read as a control at rest rather than as a hole in the row.
+                  : c.foregroundSubtle.withValues(alpha: 0.45),
             ),
           ),
           child: Row(
@@ -1987,7 +1993,12 @@ class _CapabilityToggle extends StatelessWidget {
               Text(
                 label,
                 style: t.sm.copyWith(
-                  color: selected ? c.foreground : c.foregroundSubtle,
+                  // Off is legible; on is the brighter of the two. A state chip
+                  // that is only readable when it is on cannot be told from a
+                  // disabled one.
+                  color: selected
+                      ? c.foreground
+                      : c.foreground.withValues(alpha: 0.82),
                   fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                 ),
               ),
@@ -2395,9 +2406,15 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
             const SizedBox(height: 4),
             Align(
               alignment: AlignmentDirectional.centerStart,
+              // Text output is the only output the app has: the engine's output
+              // format schema is {supportsText} alone, and every surface that
+              // renders a turn renders text. So it is a fact, drawn the same way
+              // as text input - selected, locked, untappable - instead of a
+              // choice the user cannot make.
               child: _FormatChip(
                 label: l.settingsModelProviderModalityText,
                 selected: true,
+                locked: true,
               ),
             ),
             const SizedBox(height: 16),

@@ -88,8 +88,9 @@ void main() {
     };
     final l = await _open(t, c);
 
-    // The reference draws text selected and disabled, with a lock beside it.
-    expect(_inSheet(find.byIcon(Icons.lock_outline)), findsOneWidget);
+    // Both text rows are facts, not choices: input and output each carry the
+    // lock, and neither can be tapped off.
+    expect(_inSheet(find.byIcon(Icons.lock_outline)), findsNWidgets(2));
     // "Text" also labels the read-only output row, so tap the input chip.
     await t.tap(_inSheet(find.text(l.settingsModelProviderModalityText)).first);
     await t.pumpAndSettle();

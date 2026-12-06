@@ -410,6 +410,7 @@ void main() {
   });
 
   wireNameChipTests();
+  dbWireNameChipTests();
 
   test('open state LRU bounded', () {
     final s = OpenStateStore(capacity: 3);
@@ -444,6 +445,35 @@ void wireNameChipTests() {
         final s = reg.build(r, c);
         expect(s.kindDetail, isNull);
         expect(s.primaryText, 'nightly');
+      }
+    });
+  }
+}
+
+// The Db family prints its wire name in the chip for the same reason the workflow fallthrough
+// did, and the same fix applies: `DbQuery` is an identifier, not a label. Seven tools carry an
+// operation in the switch and DbRules falls through to an empty summary, so all eight are
+// asserted - the one with no summary is exactly the row where a wire name would be the only
+// thing on the chip.
+void dbWireNameChipTests() {
+  const ctx = ToolContext(l10n: ToolStrings('en'));
+  const ar = ToolContext(l10n: ToolStrings('ar'));
+  final reg = ToolRendererRegistry();
+  const tools = ['DbQuery', 'DbSchema', 'DbSearch', 'DbProfile', 'DbLookup', 'DbRelation',
+    'DbStatus', 'DbRules'];
+  for (final tool in tools) {
+    test('$tool does not print its wire name in the chip', () {
+      for (final c in [ctx, ar]) {
+        final r = ToolCallRow.fromJson({
+          'toolCallId': 'd1',
+          'toolName': tool,
+          'status': 'success',
+          'input': {'sql': 'select 1', 'scope': 'main', 'entityType': 'order'},
+          'output': {'text': 'ok'},
+        });
+        final s = reg.build(r, c);
+        expect(s.kindDetail, isNull);
+        expect(s.kindLabel, isNotEmpty);
       }
     });
   }

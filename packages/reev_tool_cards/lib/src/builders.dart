@@ -1259,10 +1259,15 @@ ToolCardSpec buildDb(ToolCallRow r, ToolContext c) {
       ),
     _ => ('', null),
   };
+  // No chip from the wire name. `DbQuery`, `DbSchema`, `DbProfile` are identifiers, and the chip
+  // is a label: in an Arabic card it was an English Rust type name inside an RTL frame. The row
+  // keeps its kind ("Database") and its summary (the SQL, the scope, the entity type), which is
+  // what the reader uses. What the call did, in one word - Query, Schema, Profile - would be
+  // better copy and is seven words in two catalogs, so it is the owner's to give; until then the
+  // chip is empty rather than wrong.
   return _base(r, c,
       kind: c.l10n.t('database'),
       icon: Icons.storage,
-      detail: r.toolName,
       primary: primary,
       secondary: secondary,
       forceLtr: true);

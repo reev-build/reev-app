@@ -263,7 +263,88 @@ fn roll_jsonl(path: &std::path::Path, max_bytes: u64) -> std::io::Result<bool> {
     Ok(true)
 }
 
+/// Per-session budget for the message log, in bytes. The transcript is the one durable copy of full tool
+/// output, and nothing bounded it: a session that produced megabytes of output per turn grew without a ceiling.
+pub const TRANSCRIPT_BUDGET_BYTES: u64 = 32 * 1024 * 1024;
+
+/// The newest messages are never trimmed, whatever the budget says: the turn in flight and the recent context a
+/// reader scrolls back to keep their output in full.
+pub const TRANSCRIPT_KEEP_RECENT: usize = 40;
+
+/// The marker a trimmed tool result carries in place of its output. It starts with a fixed prefix so a reader can
+/// tell a degraded row from a real one, and it carries the byte count so the row still says how much it had.
+pub const TRIMMED_TOOL_OUTPUT_PREFIX: &str = "[tool output trimmed:";
+
+pub fn trimmed_tool_output_marker(bytes: usize) -> String {
+    format!("{TRIMMED_TOOL_OUTPUT_PREFIX} was {bytes} bytes; the full text is no longer stored on this device]")
+}
+
+/// What one trim pass did to one session's log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TrimReport {
+    pub bytes_before: u64,
+    pub bytes_after: u64,
+    pub messages_trimmed: usize,
+}
+
 impl FileStore {
+    /// Degrade the oldest tool output until the log fits `budget`, keeping the newest `keep_recent` messages whole.
+    ///
+    /// Oldest first, because the newest output is what the model and the reader are still working from. A trimmed
+    /// result keeps its row, its id, its name and its error flag, and its output becomes a marker that states the
+    /// byte count it had: a row that looked truncated without saying so would be the same lie as a stale limit.
+    /// `Ok(None)` when the log is under budget or nothing in it can be degraded.
+    pub fn trim_tool_output(&self, id: &str, budget: u64, keep_recent: usize) -> std::io::Result<Option<TrimReport>> {
+        let d = self.dir(id)?;
+        let path = d.join("messages.jsonl");
+        let before = match fs::metadata(&path) {
+            Ok(m) => m.len(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        if before <= budget {
+            return Ok(None);
+        }
+        let mut msgs: Vec<Message> = Self::read_jsonl(path.clone());
+        if msgs.is_empty() {
+            return Ok(None);
+        }
+        let keep = keep_recent.min(msgs.len());
+        let trim_end = msgs.len() - keep;
+        let mut projected = before;
+        let mut trimmed = 0usize;
+        for m in msgs.iter_mut().take(trim_end) {
+            if projected <= budget {
+                break;
+            }
+            for p in m.parts.iter_mut() {
+                if projected <= budget {
+                    break;
+                }
+                let Part::ToolResult { output, .. } = p else { continue };
+                if output.is_empty() || output.starts_with(TRIMMED_TOOL_OUTPUT_PREFIX) {
+                    continue;
+                }
+                let was = output.len();
+                let marker = trimmed_tool_output_marker(was);
+                if marker.len() >= was {
+                    continue;
+                }
+                *output = marker;
+                projected = projected.saturating_sub((was - output.len()) as u64);
+                trimmed += 1;
+            }
+        }
+        if trimmed == 0 {
+            return Ok(None);
+        }
+        // The same rewrite the compaction path uses, so the derived logs are rolled with it and a reader never
+        // sees a half-written log.
+        self.replace_messages(id, &msgs)?;
+        let after = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        Ok(Some(TrimReport { bytes_before: before, bytes_after: after, messages_trimmed: trimmed }))
+    }
+
     pub fn new(root: impl Into<PathBuf>) -> std::io::Result<Self> {
         let root = root.into();
         fs::create_dir_all(&root)?;

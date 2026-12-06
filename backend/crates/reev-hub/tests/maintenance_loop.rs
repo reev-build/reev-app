@@ -167,3 +167,70 @@ fn the_loop_publishes_what_it_did_where_the_page_can_read_it() {
     assert!(second.tick_ms > first.tick_ms, "the heartbeat moved");
     assert_eq!(second, lp.status(), "the file and the loop agree");
 }
+
+/// The transcript budget through the real pass: a session driven past the budget comes back under it, the newest
+/// messages keep their output, and the report carries the bytes the pass reclaimed.
+#[test]
+fn the_pass_brings_an_over_budget_transcript_back_under_its_budget() {
+    use reev_agent_core::store::{TRIMMED_TOOL_OUTPUT_PREFIX, TRANSCRIPT_BUDGET_BYTES};
+    use reev_agent_core::{FileStore, Message, Part, Role, SessionStore};
+    let dir = std::env::temp_dir().join(format!("reev-maint-transcript-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let root = dir.join("agent").join("sessions");
+    std::fs::create_dir_all(&root).expect("mkdir");
+    let store = FileStore::new(&root).expect("store");
+    let sid = "ses_over";
+    let meta: reev_agent_core::SessionMeta = serde_json::from_value(serde_json::json!({
+        "sessionId": sid, "title": "over", "cwd": "/w", "model": null, "thoughtLevel": null,
+        "mode": "build", "createdAt": 1, "updatedAt": 2, "messageCount": 30, "turnCount": 1,
+        "usage": {"inputTokens": 0, "outputTokens": 0}, "workspace": {"workspaceKey": "w1"},
+        "followupMode": "", "autoDrainOff": false, "goal": null, "goalIterations": 0,
+        "feedback": {}, "discardedContexts": [], "highspeedMetrics": {}, "intents": {},
+        "pendingSwitch": null, "switchSeq": 0, "appliedSwitchClientIds": [], "nextSeq": 0
+    }))
+    .expect("meta");
+    store.save_meta(&meta).expect("save");
+    // 800 tool results of 64 KiB: 50 MB, comfortably past the 32 MB budget, with the newest 40 far below it so
+    // the budget is reachable at all - the recent window is a floor the pass must not cross, not a target it may
+    // break.
+    for i in 0..800 {
+        let m = Message {
+            id: format!("m{i:02}"),
+            role: Role::Tool,
+            parts: vec![Part::ToolResult {
+                id: format!("c{i}"),
+                name: "Bash".into(),
+                output: "y".repeat(64 * 1024),
+                is_error: false,
+            }],
+            ts: 1,
+            turn_id: None,
+            kind: None,
+            keep_from: None,
+        };
+        store.append_message(sid, &m).expect("append");
+    }
+    let log = root.join(sid).join("messages.jsonl");
+    let before = std::fs::metadata(&log).expect("log").len();
+    assert!(before > TRANSCRIPT_BUDGET_BYTES, "over budget before the pass: {before}");
+
+    let pass = Maintenance::new(MaintenancePaths {
+        sessions_root: Some(root.clone()),
+        ..Default::default()
+    });
+    let rep = pass.run_once();
+    let after = std::fs::metadata(&log).expect("log").len();
+    eprintln!("transcript: {before} -> {after} bytes ({} reclaimed, {} sessions)", rep.transcript_bytes_freed, rep.transcripts_trimmed);
+    assert!(rep.transcript_bytes_freed > 0, "the pass reports what it reclaimed: {rep:?}");
+    assert_eq!(rep.transcripts_trimmed, 1);
+    assert!(after <= TRANSCRIPT_BUDGET_BYTES, "under budget after the pass: {before} -> {after}");
+    assert_eq!(rep.transcript_bytes_freed, before - after);
+
+    let loaded = store.load(sid).expect("load").expect("session");
+    assert_eq!(loaded.messages.len(), 800, "every message is still there");
+    let newest = loaded.messages.last().expect("last");
+    let Part::ToolResult { output, .. } = &newest.parts[0] else { panic!("tool result") };
+    assert_eq!(output.len(), 64 * 1024, "the newest message keeps its full output");
+    let Part::ToolResult { output: oldest, .. } = &loaded.messages[0].parts[0] else { panic!("tool result") };
+    assert!(oldest.starts_with(TRIMMED_TOOL_OUTPUT_PREFIX), "the oldest says it was trimmed: {oldest}");
+}

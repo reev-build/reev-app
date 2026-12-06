@@ -61,6 +61,10 @@ pub struct MaintenanceReport {
     pub snapshots_removed: u64,
     /// Bytes the snapshot prune reclaimed.
     pub snapshot_bytes_freed: u64,
+    /// Transcript bytes the per-session budget reclaimed.
+    pub transcript_bytes_freed: u64,
+    /// Sessions whose oldest tool output was degraded to fit the budget.
+    pub transcripts_trimmed: usize,
     /// What the attachment sweep did.
     pub attachments: MaterializedSweep,
     /// What could not be done, in the store's own words. A pass that fails quietly would look like a pass that
@@ -87,6 +91,7 @@ impl MaintenanceReport {
     /// True when the pass changed something on disk.
     pub fn changed(&self) -> bool {
         self.fts_maintained
+            || self.transcript_bytes_freed > 0
             || self.snapshots_removed > 0
             || self.attachments.removed > 0
             || self.attachments.bytes > 0
@@ -134,6 +139,12 @@ impl Maintenance {
                 },
                 Err(e) => rep.errors.push(format!("fts open: {e}")),
             }
+        }
+        if let Some(root) = &self.paths.sessions_root {
+            let (freed, trimmed, errors) = trim_transcripts(root);
+            rep.transcript_bytes_freed = freed;
+            rep.transcripts_trimmed = trimmed;
+            rep.errors.extend(errors);
         }
         if let Some(dir) = &self.paths.snapshots_dir {
             match SnapshotStore::open(dir, self.paths.snapshot_config.clone()) {
@@ -314,6 +325,33 @@ pub fn start(
     let lp = Arc::new(MaintenanceLoop::new(Maintenance::new(paths)));
     lp.spawn(interval, on_run)?;
     Ok(lp)
+}
+
+/// The transcript budget, over every session the store lists. Oldest tool output degrades first and the newest
+/// messages are never touched; a session under its budget is not rewritten at all.
+fn trim_transcripts(root: &Path) -> (u64, usize, Vec<String>) {
+    use reev_agent_core::store::{TRANSCRIPT_BUDGET_BYTES, TRANSCRIPT_KEEP_RECENT};
+    use reev_agent_core::SessionStore;
+    let store = match reev_agent_core::FileStore::new(root) {
+        Ok(s) => s,
+        Err(e) => return (0, 0, vec![format!("transcript store: {e}")]),
+    };
+    let list = match store.list() {
+        Ok(l) => l,
+        Err(e) => return (0, 0, vec![format!("transcript list: {e}")]),
+    };
+    let (mut freed, mut trimmed, mut errors) = (0u64, 0usize, Vec::new());
+    for m in list {
+        match store.trim_tool_output(&m.session_id, TRANSCRIPT_BUDGET_BYTES, TRANSCRIPT_KEEP_RECENT) {
+            Ok(Some(r)) => {
+                freed += r.bytes_before.saturating_sub(r.bytes_after);
+                trimmed += 1;
+            }
+            Ok(None) => {}
+            Err(e) => errors.push(format!("transcript trim {}: {e}", m.session_id)),
+        }
+    }
+    (freed, trimmed, errors)
 }
 
 /// The attachment refs the stored transcripts still mention. A ref is `att_<hex16>_<serial>`; the scan is over

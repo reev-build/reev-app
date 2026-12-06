@@ -73,7 +73,12 @@ void main() {
     expect(s.kindLabel, 'Workflow runs');
     expect(s.primaryText, 'run_7f3a');
     expect(s.showFailureStatus, isTrue);
-    expect(s.bodyText, 'run not found');
+    // Deliberate departure (2026-12-06): the run card's body is now the run's
+    // own state, drawn as sections the way get-workflow-run.tsx draws it, so
+    // the failed row's text lives in the single error section instead of
+    // bodyText. What the row says did not change.
+    expect(s.bodyText, isNull);
+    expect(s.bodyData.cast<List<String>>().single[1], 'run not found');
   });
 
   test('arabic', () {

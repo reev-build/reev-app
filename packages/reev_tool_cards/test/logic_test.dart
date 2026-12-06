@@ -297,13 +297,18 @@ void main() {
     // run_id from the input - the contract makes it required - so nothing here reads the body:
     // not the id in "run <id>", not the name in "name: ...". Both are fields in the tool's meta,
     // and a card that scrapes prose today has to be un-taught tomorrow.
+    // Deliberate departure (2026-12-06): with no display the body is still the
+    // tool's lines, but it is now a section rather than a bare code body, so
+    // the card can draw the run's own state when a display is present. The
+    // lines themselves are unchanged.
     test('primary is the input run id, body is the lines', () {
       final s = reg.build(rows['get_workflow_run']!, ctx);
       expect(s.primaryText, 'run_7f3a');
-      expect(s.bodyKind, BodyKind.code);
-      expect(s.bodyText, contains('status: waiting'));
-      expect(s.bodyText, contains('waiting at holes: h1 (deploy env)'));
-      expect(s.bodyText, contains('pending questions: none'));
+      expect(s.bodyKind, BodyKind.sections);
+      final body = s.bodyData.cast<List<String>>().single[1];
+      expect(body, contains('status: waiting'));
+      expect(body, contains('waiting at holes: h1 (deploy env)'));
+      expect(body, contains('pending questions: none'));
     });
     test('an empty input leaves the primary empty rather than reading the body', () {
       final r = ToolCallRow.fromJson({
@@ -315,14 +320,14 @@ void main() {
       });
       final s = reg.build(r, ctx);
       expect(s.primaryText, '');
-      expect(s.bodyText, contains('run run_abc'));
+      expect(s.bodyData.cast<List<String>>().single[1], contains('run run_abc'));
     });
     test('a missing run keeps the id and says why, once', () {
       final s = reg.build(rows['get_workflow_run_missing']!, ctx);
       expect(s.primaryText, 'run_missing');
       expect(s.status, CardStatus.failed);
       // The reason is the body: the error block would draw the same string a second time under it.
-      expect(s.bodyText, contains('run_not_found'));
+      expect(s.bodyData.cast<List<String>>().single[1], contains('run_not_found'));
       expect(s.errorText, isNull);
     });
   });

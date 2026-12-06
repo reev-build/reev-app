@@ -809,6 +809,96 @@ ToolCardSpec buildOffPeak(ToolCallRow r, ToolContext c) {
   );
 }
 
+
+/// The run's own status word, the same words the runs listing uses.
+String _runStatusWord(String s, ToolStrings l) => switch (s) {
+      'pending' => l.t('runPending'),
+      'running' => l.t('runRunning'),
+      'completed' => l.t('runCompleted'),
+      'errored' => l.t('runErrored'),
+      'stopped' => l.t('runStopped'),
+      _ => s,
+    };
+
+/// Why a run stopped, as a word. An unknown reason prints nothing rather than
+/// the raw enum.
+String _runStopWord(String? s, ToolStrings l) => switch (s) {
+      'user' => l.t('stopUser'),
+      'model' => l.t('stopModel'),
+      'provider' => l.t('stopProvider'),
+      'interrupted' => l.t('stopInterrupted'),
+      'superseded' => l.t('stopSuperseded'),
+      _ => '',
+    };
+
+/// The run's own state, drawn the way get-workflow-run.tsx draws it: the
+/// tool's summary sentence first, then the error, the result, one line of
+/// status word, stop word and token spend, the log tail while the run is not
+/// completed, and the two caveats the reference prints rather than swallows.
+///
+/// The reference's phase track, subagent roster and health line are not drawn
+/// here. They are three separate components with their own layouts, and this
+/// cut carries the run's own state text first; naming them keeps the next lane
+/// from reading their absence as an oversight.
+List<List<String>> _runBodySections(Map raw, ToolStrings l,
+    {required bool failed, required bool running}) {
+  final sections = <List<String>>[];
+  final summary = _text(raw['summary']) ?? '';
+  if (summary.isNotEmpty) sections.add(['', summary, 'prose']);
+  final err = raw['error'];
+  if (err is Map) {
+    final code = _text(err['code']) ?? '';
+    final message = _text(err['message']) ?? '';
+    final line = [code, message].where((e) => e.isNotEmpty).join(': ');
+    if (line.isNotEmpty) sections.add(['', line, 'error']);
+  }
+  final status = _text(raw['status']) ?? '';
+  final result = _text(raw['result']);
+  if (!failed && status == 'completed' && result != null && result.isNotEmpty) {
+    var body = result;
+    var kind = 'prose';
+    try {
+      final v = jsonDecode(result);
+      if (v is Map || v is List) {
+        body = const JsonEncoder.withIndent('  ').convert(v);
+        kind = 'code';
+      }
+    } catch (_) {}
+    sections.add(['', body, kind]);
+  }
+  if (status.isNotEmpty) {
+    final words = <String>[_runStatusWord(status, l)];
+    final stop = _runStopWord(_text(raw['stopReason']), l);
+    if (stop.isNotEmpty) words.add(stop);
+    final usage = raw['usage'];
+    final tokens = usage is Map ? usage['spentTokens'] : null;
+    if (tokens is num && tokens > 0) words.add(formatTokens(tokens.toInt()));
+    sections.add(['', words.join(' \u00b7 '), 'subtle']);
+  }
+  if (status != 'completed') {
+    final tail = raw['logTail'];
+    if (tail is List) {
+      final lines = <String>[];
+      for (final e in tail) {
+        if (e is! Map) continue;
+        final msg = _text(e['message']) ?? '';
+        if (msg.trim().isEmpty) continue;
+        final at = e['at'];
+        final stamp = at is num ? formatRunTime(at.toInt()) : '';
+        lines.add(stamp.isEmpty ? msg : '$stamp  $msg');
+      }
+      if (lines.isNotEmpty) sections.add(['', lines.join('\n'), 'code']);
+    }
+  }
+  if (raw['possiblyInterrupted'] == true) {
+    sections.add(['', l.t('possiblyInterrupted'), 'subtle']);
+  }
+  if (raw['truncated'] == true) {
+    sections.add(['', l.t('runsTruncated'), 'subtle']);
+  }
+  return sections;
+}
+
 /// list-workflow-runs: a history row that expands into one line per run.
 /// The display payload carries the runs (tool_display.rs:581-583); without one
 /// the raw output is shown in a mono block rather than an invented list.
@@ -868,9 +958,20 @@ ToolCardSpec buildWorkflowRun(ToolCallRow r, ToolContext c) {
     // Failed badge. The error block would draw the same string a second time underneath it.
     errorText: null,
     showFailureStatus: failed,
-    bodyKind: BodyKind.code,
-    bodyText:
-        failed ? (r.errorMessage ?? r.outputText ?? '') : (r.outputText ?? ''),
+    // The run's own state, not the prose the tool printed. With no display
+    // there is nothing structured to draw and the tool's output stands, the
+    // way the reference falls back to its own text block.
+    bodyKind: BodyKind.sections,
+    bodyData: failed
+        ? [
+            ['', r.errorMessage ?? r.outputText ?? '', 'error']
+          ]
+        : raw == null
+            ? [
+                ['', r.outputText ?? '', 'code']
+              ]
+            : _runBodySections(raw, l, failed: failed, running: running),
+    canToggle: true,
     isRunning: r.status == ToolRowStatus.running,
   );
 }
@@ -945,14 +1046,6 @@ ToolCardSpec buildWorkflowRuns(ToolCallRow r, ToolContext c) {
       isRunning: r.status == ToolRowStatus.running,
     );
   }
-  String statusWord(String s) => switch (s) {
-        'pending' => l.t('runPending'),
-        'running' => l.t('runRunning'),
-        'completed' => l.t('runCompleted'),
-        'errored' => l.t('runErrored'),
-        'stopped' => l.t('runStopped'),
-        _ => s,
-      };
   String colourKey(String s) => switch (s) {
         'running' => 'progress',
         'completed' => 'success',
@@ -960,22 +1053,14 @@ ToolCardSpec buildWorkflowRuns(ToolCallRow r, ToolContext c) {
         'stopped' => 'subtlest',
         _ => 'subtle',
       };
-  String stopWord(String? s) => switch (s) {
-        'user' => l.t('stopUser'),
-        'model' => l.t('stopModel'),
-        'provider' => l.t('stopProvider'),
-        'interrupted' => l.t('stopInterrupted'),
-        'superseded' => l.t('stopSuperseded'),
-        _ => '',
-      };
   final truncated = raw != null && raw['truncated'] == true;
   final n = runs.length;
   final rows = <List<String>>[
     for (final run in runs)
       [
         colourKey(run.status),
-        statusWord(run.status),
-        stopWord(run.stopReason),
+        _runStatusWord(run.status, l),
+        _runStopWord(run.stopReason, l),
         run.label,
         run.runId,
         run.ownedByThisSession ? l.t('thisSession') : '',

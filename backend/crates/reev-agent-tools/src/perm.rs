@@ -54,10 +54,13 @@ pub enum Mode {
 
 impl Mode {
     /// Accepts the CLI mode ids (`plan|build|edit|yolo|guarded|auto|twop`) and Claude-style names.
+    /// `twop` is the reference's own rule: 2P permissions are yolo's, and the only restriction is
+    /// read-only on the remote database, enforced by the database tools themselves.
     pub fn parse(s: &str) -> Option<Mode> {
         Some(match s {
             "plan" => Mode::Plan,
-            "build" | "guarded" | "twop" | "default" => Mode::Build,
+            "build" | "guarded" | "default" => Mode::Build,
+            "twop" => Mode::Yolo,
             "edit" | "acceptEdits" => Mode::Edit,
             "auto" => Mode::Auto,
             "yolo" | "bypassPermissions" | "dontAsk" => Mode::Yolo,
@@ -466,6 +469,19 @@ mod tests {
         assert_eq!(e(Mode::Edit), Decision::Allow);
         assert!(matches!(e(Mode::Plan), Decision::Deny(_)));
     }
+    #[test]
+    fn twop_parses_as_yolo_and_asks_for_nothing() {
+        // Reference permission/service.ts:153-163: 2P carries yolo's permissions; the database's
+        // read-only rule lives in the db tools, not here.
+        assert_eq!(Mode::parse("twop"), Some(Mode::Yolo));
+        let p = perms(Mode::parse("twop").unwrap());
+        assert_eq!(p.decide("Write", ToolKind::Edit, Some("/tmp/a"), &[PathBuf::from("/tmp/a")]), Decision::Allow);
+        assert_eq!(p.decide("Bash", ToolKind::Exec, Some("make"), &[]), Decision::Allow);
+        // deny rules still apply in every mode, twop included
+        let d = p.deny("Bash(rm:*)");
+        assert!(matches!(d.decide("Bash", ToolKind::Exec, Some("rm -rf x"), &[]), Decision::Deny(_)));
+    }
+
     #[test]
     fn sandbox_and_protected() {
         let p = perms(Mode::Yolo);

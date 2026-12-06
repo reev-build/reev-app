@@ -1,9 +1,9 @@
-//! 2P mode database tools (spec §34): DbQuery + DbSchema over the host's DbQueryPort.
-//! Reference: apps/zcode-cli db-query.ts. The tools are surfaced only in twop mode (engine gate)
-//! and re-check the mode and the profile at call time with the reference's verbatim guidance -
-//! the error text always names the real fix, never a dead end.
+//! 2P mode database tools (spec §34): the eight Db* tools over the host's DbQueryPort.
+//! Reference: apps/zcode-cli db-query.ts. The tools are advertised in every mode - Ahmed's decision,
+//! 2026-12-06: they show up normally and throw when he tries to use them outside 2P - and each call
+//! re-checks the mode and the connection at call time, naming the real cause and the real fix.
 
-use crate::ports::DbQueryPort;
+use crate::ports::{DbPortState, DbQueryPort};
 use crate::{Tool, ToolCtx, ToolError, ToolKind, ToolOutput, ToolResult};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -12,19 +12,38 @@ fn mode_gate(ctx: &ToolCtx, tool: &str) -> Result<(), ToolError> {
     let mode = *ctx.session_mode.lock().unwrap_or_else(|e| e.into_inner());
     if mode != reev_agent_core::types::Mode::Twop {
         return Err(ToolError::Failed(format!(
-            "{tool} is available only in 2P Mode. Ask the user to switch the composer mode to 2P Mode, then retry."
+            "{tool} is available only in 2P Mode, ask the user to switch."
         )));
     }
     Ok(())
 }
 
-fn profile_gate(port: &Arc<dyn DbQueryPort>, tool: &str) -> Result<(), ToolError> {
-    if !port.available() {
-        return Err(ToolError::Failed(format!(
-            "{tool} is not available — the remote database profile is missing. Ask the user to configure it in Settings (2P Mode)."
-        )));
+/// The refusal text when the connection is not usable: one sentence per real cause, each ending in
+/// the action that fixes it. "not available" alone is the answer that wasted a debugging session.
+fn refusal(port: &Arc<dyn DbQueryPort>, tool: &str) -> String {
+    match port.state() {
+        DbPortState::NoSecret => format!(
+            "{tool} cannot reach the 2P database: the profile is saved but its password is missing. \
+             Ask the user to re-enter the password in Settings -> Remote Database (2P Mode)."
+        ),
+        DbPortState::PoolDown(why) => format!(
+            "{tool} cannot reach the 2P database: the connection the app opened at startup is down \
+             ({why}). Ask the user to open Settings -> Remote Database (2P Mode) and run Test, which \
+             reopens it."
+        ),
+        DbPortState::Ready | DbPortState::NotConfigured => format!(
+            "{tool} has no 2P database configured: no profile is saved. Ask the user to open \
+             Settings -> Remote Database (2P Mode), enter the server host, port, database, login and \
+             password, then Test and Save."
+        ),
     }
-    Ok(())
+}
+
+fn profile_gate(port: &Arc<dyn DbQueryPort>, tool: &str) -> Result<(), ToolError> {
+    if port.available() {
+        return Ok(());
+    }
+    Err(ToolError::Failed(refusal(port, tool)))
 }
 
 /// Render a query result for the model: compact rows JSON plus an honest truncation header.
@@ -910,8 +929,48 @@ mod tests {
         let t = DbQueryTool { port: Arc::new(MockPort { available: true, result: ok_result() }) };
         let err = t.call(&ctx(EngineMode::Build), serde_json::json!({"sql": "select 1"})).unwrap_err();
         let msg = format!("{err}");
-        assert!(msg.contains("2P Mode"), "must name the 2P Mode fix: {msg}");
-        assert!(msg.contains("switch the composer mode"));
+        assert!(msg.contains("only in 2P Mode, ask the user to switch"), "reference wording: {msg}");
+    }
+
+    /// A host that answers only `available` still gets a named cause: the default state() must not
+    /// claim a pool or a secret it does not have.
+    #[test]
+    fn refusal_names_the_real_cause() {
+        struct StatePort(DbPortState);
+        impl DbQueryPort for StatePort {
+            fn available(&self) -> bool {
+                matches!(self.0, DbPortState::Ready)
+            }
+            fn state(&self) -> DbPortState {
+                self.0.clone()
+            }
+            fn query(&self, _sql: &str) -> Result<Value, (String, String)> {
+                Ok(ok_result())
+            }
+            fn schema(&self, _s: Option<&str>) -> Result<Value, (String, String)> {
+                Ok(ok_result())
+            }
+            fn search_entities(&self, _q: &str, _l: Option<i64>, _t: Option<&str>) -> Result<Value, (String, String)> {
+                Ok(ok_result())
+            }
+            fn read_entity_profile(&self, _id: i64, _t: Option<&str>) -> Result<Value, (String, String)> {
+                Ok(ok_result())
+            }
+        }
+        let call = |s: DbPortState| {
+            let t = DbQueryTool { port: Arc::new(StatePort(s)) };
+            format!("{}", t.call(&ctx(EngineMode::Twop), serde_json::json!({"sql": "select 1"})).unwrap_err())
+        };
+        let no_secret = call(DbPortState::NoSecret);
+        assert!(no_secret.contains("password is missing"), "{no_secret}");
+        assert!(no_secret.contains("Settings -> Remote Database (2P Mode)"), "{no_secret}");
+        let down = call(DbPortState::PoolDown("login failed for user 'readonly'".into()));
+        assert!(down.contains("connection the app opened at startup is down"), "{down}");
+        assert!(down.contains("login failed for user 'readonly'"), "the driver's own words survive: {down}");
+        assert!(down.contains("run Test"), "names the action that reopens it: {down}");
+        let none = call(DbPortState::NotConfigured);
+        assert!(none.contains("no 2P database configured"), "{none}");
+        assert!(none.contains("Test and Save"), "{none}");
     }
 
     #[test]
@@ -919,8 +978,8 @@ mod tests {
         let t = DbQueryTool { port: Arc::new(MockPort { available: false, result: ok_result() }) };
         let err = t.call(&ctx(EngineMode::Twop), serde_json::json!({"sql": "select 1"})).unwrap_err();
         let msg = format!("{err}");
-        assert!(msg.contains("profile is missing"), "must point at Settings (2P Mode): {msg}");
-        assert!(msg.contains("Settings (2P Mode)"));
+        assert!(msg.contains("no 2P database configured"), "must name the missing profile: {msg}");
+        assert!(msg.contains("Settings -> Remote Database (2P Mode)"), "must name where to fix it: {msg}");
     }
 
     #[test]

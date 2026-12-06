@@ -539,6 +539,20 @@ pub fn register_app_tools(reg: &mut reev_agent_tools::Registry, deps: &AppToolDe
             fn available(&self) -> bool {
                 self.0.db_profile.db_available()
             }
+            /// The named cause behind an unavailable connection, so the tool's refusal says what to
+            /// fix (no profile / no saved password) instead of "not available". The pool's own
+            /// failure joins this list when the startup connection lands.
+            fn state(&self) -> reev_agent_tools::ports::DbPortState {
+                let b = self.0.db_profile.bundle();
+                let a = &b["availability"];
+                if a["available"] == true {
+                    reev_agent_tools::ports::DbPortState::Ready
+                } else if a["profileFile"] == true {
+                    reev_agent_tools::ports::DbPortState::NoSecret
+                } else {
+                    reev_agent_tools::ports::DbPortState::NotConfigured
+                }
+            }
             fn query(&self, sql: &str) -> Result<Value, (String, String)> {
                 self.0.db_profile.query(sql)
             }

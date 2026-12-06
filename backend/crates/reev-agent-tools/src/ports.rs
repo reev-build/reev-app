@@ -488,9 +488,44 @@ pub mod fakes {
 /// host process. Errors travel as (code, message) with the reference codes
 /// (db_unavailable, db_profile_missing, read_only_violation, query_timeout, connection_failed,
 /// query_failed) so the model can act on them.
+/// Why the 2P database is, or is not, usable right now. The tools refuse with the real cause so the
+/// model (and the user reading the transcript) gets the actual fix instead of "not available".
+#[derive(Clone, PartialEq, Eq)]
+pub enum DbPortState {
+    /// No profile saved: Settings (2P Mode) has never been filled in.
+    NotConfigured,
+    /// Profile saved, password missing: the secret never reached the host, or was cleared.
+    NoSecret,
+    /// Profile and secret present, but the connection the app opened at startup is not up.
+    PoolDown(String),
+    /// The startup connection is open and usable.
+    Ready,
+}
+
+impl std::fmt::Debug for DbPortState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            DbPortState::NotConfigured => write!(f, "NotConfigured"),
+            DbPortState::NoSecret => write!(f, "NoSecret"),
+            DbPortState::PoolDown(w) => write!(f, "PoolDown({w})"),
+            DbPortState::Ready => write!(f, "Ready"),
+        }
+    }
+}
+
 pub trait DbQueryPort: Send + Sync {
-    /// availability.available: profile file valid + secret present.
+    /// availability.available: profile file valid + secret present (and, once the pool exists, the
+    /// startup connection is up). Cheap enough to consult on every call.
     fn available(&self) -> bool;
+    /// The named reason behind `available`. Default keeps every host that only answers `available`
+    /// working, and never claims a pool it does not have.
+    fn state(&self) -> DbPortState {
+        if self.available() {
+            DbPortState::Ready
+        } else {
+            DbPortState::NotConfigured
+        }
+    }
     /// Read-only SELECT. Caps (200 rows / 64KB) are enforced by the implementation; truncation
     /// is declared in the result ({columns, rows, truncated, rowCount, elapsedMs}).
     fn query(&self, sql: &str) -> Result<Value, (String, String)>;

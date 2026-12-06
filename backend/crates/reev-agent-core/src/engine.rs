@@ -514,6 +514,26 @@ pub mod hostside;
 mod viewcache;
 pub use edit::{map_attachments, EditArgs, ExecCfg, EDIT_QUEUE_FALLBACK_REASON};
 
+/// Why a held tool-set change may be applied at once: the cached prefix is being rewritten anyway, so the
+/// cache-saving hold would protect nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolsReset {
+    /// A compaction summary landed in the history.
+    Compaction,
+    /// The user changed the session mode. 2P is the only mode that adds tools, so this is the change that
+    /// used to sit behind the hold and made a mid-conversation switch look wired but do nothing.
+    ModeChange,
+}
+
+impl ToolsReset {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ToolsReset::Compaction => "compaction",
+            ToolsReset::ModeChange => "mode",
+        }
+    }
+}
+
 pub struct Session {
     pub wire: Mutex<crate::wire::WireConv>,
     pub meta: Mutex<SessionMeta>,
@@ -558,7 +578,9 @@ pub struct Session {
     /// Names in the live tool set that are not in the frozen block yet (held until the cache is cold).
     pub pending_tool_names: Mutex<HashSet<String>>,
     /// A compaction summary was appended: the history prefix is rewritten anyway, so a held tool-set change applies now.
-    pub tools_reset: AtomicBool,
+    /// The reason is kept, not just the flag: a mode change also rewrites the prefix, and the emitted note must name the
+    /// real cause instead of calling every reset a compaction.
+    pub tools_reset: Mutex<Option<ToolsReset>>,
     pub hold: Mutex<crate::holdpolicy::HoldState>,
     /// invalid tool-call counts: tool name -> (total, this turn)
     pub arg_errors: Mutex<HashMap<String, (u64, u32)>>,
@@ -1246,6 +1268,7 @@ impl Engine {
 
     pub fn set_config_plan(&self, id: &str, model: Option<String>, selection: Option<Value>, thought: Option<String>, mode: Option<Mode>, plan: Option<bool>) -> Result<Value, RpcError> {
         let s = self.get(id)?;
+        let mut changed_mode = false;
         {
             let mut m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
             if model.is_some() {
@@ -1265,6 +1288,13 @@ impl Engine {
                 }
             }
             if let Some(md) = mode {
+                if md != m.mode {
+                    // A mode change can change the tool block (2P is the one mode that adds tools), the
+                    // user asked for it, and the 2P prompt section changes with it - so the prefix is
+                    // being rewritten regardless. Apply the new block on the next request instead of
+                    // holding it until the provider cache goes cold.
+                    changed_mode = true;
+                }
                 m.mode = md;
             }
             if let Some(pe) = plan {
@@ -1273,6 +1303,9 @@ impl Engine {
             m.updated_at = now_ms();
         }
         self.persist_meta(&s);
+        if changed_mode {
+            *s.tools_reset.lock().unwrap_or_else(|e| e.into_inner()) = Some(ToolsReset::ModeChange);
+        }
         let meta = s.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
         self.emit(&s, "config.changed", json!({"model": meta.model, "thoughtLevel": meta.thought_level, "mode": meta.mode}));
         self.emit_state(&s);
@@ -2421,7 +2454,7 @@ impl Engine {
     /// A changed set is held back until the provider cache is cold (idle >= `cache_ttl_ms`); a removed tool
     /// (permission revoked) is applied at once. New tools stay callable-as-error ("not available yet") while held.
     pub(crate) fn effective_tools(&self, s: &Arc<Session>, forced: bool, ctx_tokens: usize) -> Vec<ToolSpec> {
-        let reset = s.tools_reset.swap(false, Ordering::SeqCst);
+        let reset = s.tools_reset.lock().unwrap_or_else(|e| e.into_inner()).take();
         let mut live = self.0.cfg.tools.specs();
         // submit_result / escalate exist only for workflow actor sessions (the tools layer re-gates the call and fails closed)
         if s.meta.lock().unwrap_or_else(|e| e.into_inner()).kind() != SessionKind::WorkflowActor {
@@ -2454,7 +2487,7 @@ impl Engine {
                     let cold = last != 0 && now.saturating_sub(last) >= self.0.cfg.cache_ttl_ms;
                     let have: HashSet<&str> = cur.iter().map(|t| t.name.as_str()).collect();
                     let added: Vec<String> = live.iter().filter(|t| !have.contains(t.name.as_str())).map(|t| t.name.clone()).collect();
-                    let free = removed || cold || forced || reset;
+                    let free = removed || cold || forced || reset.is_some();
                     // the policy may also pay for the rewrite when it is cheaper than the expected waste
                     let paid = if free {
                         None
@@ -2474,7 +2507,7 @@ impl Engine {
                             Some(_) => hold.stats.applied_wanted += 1,
                             None => hold.stats.applied_free += 1,
                         }
-                        let reason = paid.unwrap_or(if cold { "cold" } else if reset { "compaction" } else if forced { "forced" } else { "removed" });
+                        let reason = paid.unwrap_or(if cold { "cold" } else if let Some(r) = reset { r.as_str() } else if forced { "forced" } else { "removed" });
                         if self.0.cfg.hold_policy.is_some() {
                             note = Some(json!({"state": "applied", "reason": reason, "tools": added, "contextTokens": ctx_tokens}));
                         }
@@ -3684,7 +3717,7 @@ impl Engine {
             self.emit(s, "message.added", p);
         }
         if m.kind.as_deref() == Some("compactSummary") {
-            s.tools_reset.store(true, Ordering::SeqCst);
+            *s.tools_reset.lock().unwrap_or_else(|e| e.into_inner()) = Some(ToolsReset::Compaction);
         }
         s.messages.lock().unwrap_or_else(|e| e.into_inner()).push(m);
         self.spill_check(s);
@@ -4053,7 +4086,7 @@ impl Session {
             debug_net: Mutex::new(Default::default()),
             tool_snapshot: Mutex::new(None),
             pending_tool_names: Mutex::default(),
-            tools_reset: AtomicBool::new(false),
+            tools_reset: Mutex::new(None),
             hold: Mutex::default(),
             arg_errors: Mutex::default(),
             last_req_ms: AtomicU64::new(0),

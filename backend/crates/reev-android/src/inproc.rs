@@ -308,6 +308,306 @@ fn local_provider_net_guard(dir: &reev_agent_models::directory::ProviderDirector
     reev_services::net_guard::NetGuardConfig { allow_local }
 }
 
+/// Everything the boot path has already built when the app's tool registry is assembled.
+///
+/// These are ports the boot path owns and keeps using afterwards; registration only reads them, so
+/// nothing here is consumed. Splitting them out is what lets a test drive the real registration
+/// without booting an agent.
+pub struct AppToolDeps<'a> {
+    pub files_dir: &'a std::path::Path,
+    pub cache_dir: &'a std::path::Path,
+    pub workspace: &'a std::path::Path,
+    pub services: Arc<reev_services::rpc::Services>,
+    pub directory: Arc<reev_agent_models::directory::ProviderDirectory>,
+    pub transport: Arc<dyn reev_agent_models::transport::HttpTransport>,
+    pub tokens: Arc<dyn reev_agent_models::auth::TokenSource>,
+}
+
+/// What `register_app_tools` hands back to the boot path for the engine wiring that follows.
+pub struct AppHandles {
+    /// Held here rather than dropped at the end of registration: the boot path calls
+    /// `resume_unsettled` on it once the engine exists.
+    pub workflow: Arc<crate::workflow_host::WorkflowRuntime>,
+    pub wf_engine: Arc<std::sync::OnceLock<reev_agent_core::Engine>>,
+    pub sub_port: Arc<crate::subagent_port::DevicePort>,
+    pub recall_store: Arc<reev_agent_core::RecallStore>,
+    pub egress_policy: Arc<reev_agent_tools::egress::EgressPolicy>,
+    pub current_session: Arc<std::sync::Mutex<Option<String>>>,
+    pub mcp: Arc<reev_agent_tools::mcp_client::McpManager>,
+}
+
+/// The app's tool registry: every tool the app advertises, registered into `reg`.
+///
+/// Process-global installs (`set_usage_handler`, `install_hub_handler`, the route observer, the
+/// pin gate) stay in the boot path on purpose - they are wiring for the process, not tools.
+pub fn register_app_tools(reg: &mut reev_agent_tools::Registry, deps: &AppToolDeps<'_>) -> AppHandles {
+    use reev_agent_models::{auth, web_net::{NativeWebSearch, UreqHttpClient}};
+    use reev_agent_tools::web::{WebFetch, WebSearch};
+    // SessionSearch (FTS5 over past sessions); scope "this" reads the per-call session id the
+    // engine stamps on the tool context, with this process-wide handle as a fallback for hosts
+    // that do not stamp (EgressApproval refreshes it before every tool executes).
+    let session_search = reev_agent_tools::session_search::SessionSearch::new(deps.files_dir.join("agent").join("sessions"));
+    let current_session = session_search.current_session();
+    reg.register(Arc::new(session_search));
+    // Recall restores tool output / inputs the engine's cost gate cleared from the context
+    let recall_store = crate::micro::recall_store(&deps.files_dir.join("agent").join("recall.sqlite"));
+    reg.register(Arc::new(reev_agent_tools::recall::Recall::new(recall_store.lookup())));
+    // Agent/Task/SendMessage over child engine sessions + the shared mailbox; the engine is installed after it is built.
+    let sub_port = Arc::new(crate::subagent_port::DevicePort::new(deps.files_dir));
+    reg.register(Arc::new(reev_agent_tools::agent::AgentTool::new(sub_port.clone())));
+    reg.register(Arc::new(reev_agent_tools::agent::TaskTool { inner: reev_agent_tools::agent::AgentTool::new(sub_port.clone()) }));
+    reg.register(Arc::new(reev_agent_tools::messaging::SendMessage { port: sub_port.clone() }));
+    // Browser: Android WebView host over the in-process bridge (answers backend_unavailable-style timeouts until Kotlin attaches).
+    reg.register(Arc::new(crate::browser_tool::BrowserTool::new(
+        reev_agent_tools::browser::executor::MobileBrowserExecutor::new(Arc::new(crate::browser_bridge::global().clone()), Some(30_000), None),
+        deps.cache_dir,
+    )));
+    // Workflow runs: RunHost + LiveRuns + row sink; CreateWorkflow / FillWorkflowHole / EvalWorkflowSnippet; hub channel `workflow`.
+    // Actors are persistent child engine sessions (ActorDriver over EngineActorTurns); the engine is set once built.
+    let wf_engine: Arc<std::sync::OnceLock<reev_agent_core::Engine>> = Arc::new(std::sync::OnceLock::new());
+    let wf_runtime = {
+        use reev_agent_tools::actor_turns::{engine_parent_info, ActorToolPorts, EngineActorTurns};
+        use reev_workflow::actor_driver::{ActorDriver, ActorPorts, ActorRegistry, RecordFn};
+        let svc = deps.services.clone();
+        let registry = ActorRegistry::new();
+        let cell = wf_engine.clone();
+        let factory_registry = registry.clone();
+        let world_files = deps.files_dir.to_path_buf();
+        // Saved workflows live in the app files dir (never the cache dir): global at
+        // `<files>/.zcode/workflows`, project at `<workspace>/.zcode/workflows`.
+        let saved_workflows: Arc<dyn reev_agent_tools::workflow_support::SavedWorkflowFiles> = Arc::new(
+            reev_agent_tools::saved_workflow_store::FsSavedWorkflows::new(deps.files_dir.join(".zcode/workflows")),
+        );
+        let wf = crate::workflow_host::WorkflowRuntime::new_with_actors(
+            &deps.files_dir.join("workflows"),
+            Arc::new(move |ev, data| svc.emit_event("workflow", ev, data)),
+            Box::new(move |link| {
+                let Some(eng) = cell.get() else { return Box::new(crate::workflow_host::UnwiredDriver) };
+                let turns = Arc::new(EngineActorTurns::new(eng.clone(), engine_parent_info(eng.clone())));
+                let l2 = link.clone();
+                let record: RecordFn = Arc::new(move |ev| l2.with_engine(|e| e.record_event(ev)).unwrap_or_else(|| Err("run is gone".into())));
+                let ports = ActorPorts::new(link.clone(), record, factory_registry.clone());
+                // world reads (files.glob/read/grep, git.*): scoped to the run's cwd plus files_dir; world.run is refused
+                let world = Arc::new(reev_agent_tools::world_reader::FsWorldReader::new(link.cwd(), &world_files));
+                Box::new(ActorDriver::new(link.clone(), turns, world, ports))
+            }),
+            registry.clone(),
+            saved_workflows,
+        );
+        wf.register_tools(reg, None);
+        let ctl = Arc::new(ActorToolPorts::new(registry));
+        reg.register(Arc::new(reev_agent_tools::workflow_ctl::SubmitResult { port: ctl.clone() }));
+        reg.register(Arc::new(reev_agent_tools::workflow_ctl::Escalate { port: ctl.clone() }));
+        reg.register(Arc::new(reev_agent_tools::workflow_ctl::ResolveWorkflowQuestion { port: ctl }));
+        wf
+    };
+    let egress_policy = Arc::new(reev_agent_tools::egress::EgressPolicy::new());
+    seed_fixed_egress_hosts(&egress_policy);
+    // Cron tools (CronCreate/List/Update/Delete) over the extensions scheduler, over the
+    // shell-published device UTC offset (.zcode/tz_offset.json, written before ReevNative.start).
+    // Registered unconditionally: a tool that is absent because a small file is malformed is a
+    // capability the model never sees and the user cannot ask about - absent rather than refused.
+    // The refusal belongs on the call, where it can be relayed and acted on: the port re-reads the
+    // offset on every schedule operation and fails with an explicit error, never a silent UTC
+    // schedule (app-shell contract). CronList and CronDelete never read the offset at all, so
+    // gating them cost the user two working tools for a file they have nothing to do with.
+    {
+        fn now_ms() -> i64 {
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+        }
+        let zcode = deps.files_dir.join(".zcode");
+        // Diagnostic only: what the file says right now. Scheduling re-reads it per call, so a file
+        // repaired after this line is picked up without a restart.
+        match reev_extensions::tz_offset::live_offset_min(&zcode, now_ms()) {
+            Ok(off) => log::info!(target: "REEV", "REEV_TZ offset {off}min from .zcode/tz_offset.json"),
+            Err(e) => log::warn!(target: "REEV", "REEV_TZ {e}; Cron scheduling will refuse until the file is readable"),
+        }
+        let tz_zcode = zcode.clone();
+        let port: Arc<dyn reev_agent_tools::ports::AutomationPort> = Arc::new(reev_hub::ports_glue::SchedulerAutomationPort::new(
+            zcode.join("v2"),
+            deps.workspace.to_string_lossy().into_owned(),
+            Arc::new(now_ms),
+            // The plain sentence first - it is what the model relays - and the reader's own string
+            // after it as the diagnostic detail, path included, for whoever has to fix the file.
+            Arc::new(move || {
+                reev_extensions::tz_offset::live_offset_min(&tz_zcode, now_ms())
+                    .map_err(|e| reev_extensions::tz_offset::schedule_refusal(&e))
+            }),
+        ));
+        reg.register(Arc::new(reev_agent_tools::automation::CronCreateTool { port: port.clone() }));
+        reg.register(Arc::new(reev_agent_tools::automation::CronListTool { port: port.clone() }));
+        reg.register(Arc::new(reev_agent_tools::automation::CronUpdateTool { port: port.clone() }));
+        reg.register(Arc::new(reev_agent_tools::automation::CronDeleteTool { port }));
+    }
+    reg.register(Arc::new(WebFetch {
+        http: reev_agent_tools::egress::EgressGuard::wrap(Arc::new(UreqHttpClient::with_policy(egress_policy.clone())), egress_policy.clone()),
+        allow_private: false,
+    }));
+    let search_dir = deps.directory.clone();
+    let search_tokens = deps.tokens.clone();
+    let search = NativeWebSearch::new(
+        deps.transport.clone(),
+        Box::new(move || {
+            let found = search_dir.find(None)?;
+            auth::from_provider_rule(&found.rule, &found.model_id, Some(search_tokens.clone()))
+        }),
+    );
+    // Provider-independent fallback: the native search only works on Anthropic-compatible
+    // endpoints, so an HTML search through the app's egress-guarded client backs it up.
+    let search = reev_agent_tools::web::ChainSearch {
+        providers: vec![
+            Arc::new(search),
+            Arc::new(reev_agent_models::web_net::HtmlFallbackSearch {
+                http: reev_agent_tools::egress::EgressGuard::wrap(Arc::new(UreqHttpClient::with_policy(egress_policy.clone())), egress_policy.clone()),
+            }),
+        ],
+    };
+    reg.register(Arc::new(WebSearch { provider: Arc::new(search) }));
+    // MCP servers (user-level records), pin-gated: approved tools join the registry; new/changed
+    // pins are withheld, logged and broadcast (channel "mcp", event "pinsWithheld") so a future
+    // approval UI can hook them. The vault comes from the same credential service the settings
+    // channels use: the CLI installs it inside the hub registry build (reev-hub lib.rs), but the
+    // in-process Android build never runs that path, which is why MCP was always skipped on
+    // device with "REEV_MCP vault not installed yet".
+    let vault = reev_hub::vault_glue::install(deps.services.credentials.clone());
+    // Retained: host/mcp-pins/pending + approveLive answer from this live manager, and pin
+    // approval releases its tools into the registry without a restart.
+    let mcp_mgr = std::sync::Arc::new(reev_hub::vault_glue::build_mcp_manager(deps.files_dir, None, &vault));
+    {
+            // Same pin store the host/mcp-pins channel uses (<files>/.zcode/v2/mcp-pins.json).
+            // It previously read <files>/mcp-pins.json, which no channel ever wrote, so runtime
+            // gating and channel approvals could never line up.
+            let pins = reev_extensions::pinning::Pins::new(&deps.files_dir.join(".zcode").join("v2"));
+            let (approved, withheld) = mcp_mgr.tools_pinned(&pins);
+            for t in approved {
+                reg.register(t);
+            }
+            if !withheld.is_empty() {
+                let names: Vec<String> = withheld.iter().map(|(s, n, w)| format!("{s}/{n} ({w})")).collect();
+                log::warn!(target: "REEV", "REEV_MCP pins withheld: {}", names.join(", "));
+                deps.services.emit_event("mcp", "pinsWithheld", serde_json::json!({"count": names.len(), "names": names}));
+            }
+    }
+    // Skill tool: exactly the roots and the disabled set the rest of the app uses (see
+    // `skill_tool_for`), so the tool can neither see more than the page nor load a skill the user
+    // switched off.
+    reg.register(Arc::new(skill_tool_for(deps.files_dir, deps.workspace)));
+    // 2P mode (spec §34): DbQueryPort backed by the db-profile service. The tools are registered
+    // unconditionally (the registry is shared across sessions); the engine surfaces them only in
+    // twop sessions, and the handlers re-check mode + profile with the reference's guidance text.
+    {
+        struct DbPortAdapter(Arc<reev_services::rpc::Services>);
+        impl reev_agent_tools::ports::DbQueryPort for DbPortAdapter {
+            fn available(&self) -> bool {
+                self.0.db_profile.db_available()
+            }
+            fn query(&self, sql: &str) -> Result<Value, (String, String)> {
+                self.0.db_profile.query(sql)
+            }
+            fn schema(&self, scope: Option<&str>) -> Result<Value, (String, String)> {
+                self.0.db_profile.schema(scope)
+            }
+            fn search_entities(&self, query: &str, limit: Option<i64>, entity_type: Option<&str>) -> Result<Value, (String, String)> {
+                self.0.db_profile.search_entities(query, limit, entity_type)
+            }
+            fn read_entity_profile(&self, entity_id: i64, entity_type: Option<&str>) -> Result<Value, (String, String)> {
+                self.0.db_profile.read_entity_profile(entity_id, entity_type)
+            }
+            fn read_rules(&self) -> Result<Value, (String, String)> {
+                self.0.db_profile.read_rules()
+            }
+            fn lookup_entities(&self, entity_type: &str, id: Option<i64>, value: Option<&str>, limit: Option<i64>) -> Result<Value, (String, String)> {
+                self.0.db_profile.lookup_entities(entity_type, id, value, limit)
+            }
+            fn read_relation(&self, from_table: &str, to_table: &str) -> Result<Value, (String, String)> {
+                self.0.db_profile.read_relation(from_table, to_table)
+            }
+            fn read_status(&self, entity_type: Option<&str>, entity_ids: Option<&[i64]>) -> Result<Value, (String, String)> {
+                self.0.db_profile.read_entity_statuses(entity_type, entity_ids)
+            }
+        }
+        let db_port: Arc<dyn reev_agent_tools::ports::DbQueryPort> = Arc::new(DbPortAdapter(deps.services.clone()));
+        reg.register(Arc::new(reev_agent_tools::db_tools::DbQueryTool { port: db_port.clone() }));
+        reg.register(Arc::new(reev_agent_tools::db_tools::DbSchemaTool { port: db_port.clone() }));
+        reg.register(Arc::new(reev_agent_tools::db_tools::DbSearchTool { port: db_port.clone() }));
+        reg.register(Arc::new(reev_agent_tools::db_tools::DbProfileTool { port: db_port.clone() }));
+        reg.register(Arc::new(reev_agent_tools::db_tools::DbRulesTool { port: db_port.clone() }));
+        reg.register(Arc::new(reev_agent_tools::db_tools::DbLookupTool { port: db_port.clone() }));
+        reg.register(Arc::new(reev_agent_tools::db_tools::DbRelationTool { port: db_port.clone() }));
+        reg.register(Arc::new(reev_agent_tools::db_tools::DbStatusTool { port: db_port }));
+    }
+    // Doctor: harness self-diagnostics. Built-in cache-layout check runs over a snapshot of the
+    // registered tool defs (the system prompt is assembled per session by the engine, so only
+    // the tools half is checked from here), plus host probes: sessions-root writable, provider
+    // reachable (plain HTTPS GET of the configured provider baseUrl, any HTTP status = reachable),
+    // recorder consent (no session recorder on device: honest skip).
+    {
+        use reev_agent_tools::doctor::{probe_fail, probe_ok, probe_skip, Doctor, Probe};
+        use reev_agent_tools::web::HttpClient as _;
+        let tool_defs = reg.model_definitions();
+        let sessions_root = deps.files_dir.join("agent").join("sessions");
+        let doctor_dir = deps.directory.clone();
+        let doctor_http = Arc::new(UreqHttpClient::new());
+        let doctor = Doctor::new("", &tool_defs)
+            .with_probe(Probe::new("sessions-root-writable", "sessions root writable", move || {
+                let probe = sessions_root.join(".doctor-probe");
+                match std::fs::write(&probe, b"x").and_then(|_| std::fs::remove_file(&probe)) {
+                    Ok(()) => probe_ok("temp file write+remove ok"),
+                    Err(e) => probe_fail(format!("{e}")),
+                }
+            }))
+            .with_probe(Probe::new("provider-reachable", "provider reachability", move || {
+                // every connected provider, each labelled: the doctor does not know which one the asking session uses
+                reev_agent_tools::doctor::probe_providers(&doctor_dir.usable_providers(), &|url: &str| {
+                    let t0 = std::time::Instant::now();
+                    doctor_http.get(url, 1024).map(|r| (r.status, t0.elapsed().as_millis())).map_err(|e| format!("{e}"))
+                })
+            }))
+            .with_probe({
+                // Reports where the change recorder writes, and proves it can: a hardcoded "no session recorder in
+                // this build" would be a lie the Doctor screen shows a user, and an empty probe would pass by
+                // having nothing to say.
+                let rec_root = deps.files_dir.join("agent").join("sessions");
+                Probe::new("recorder-consent", "change recorder", move || {
+                    let probe = rec_root.join(".recorder-probe");
+                    match std::fs::write(&probe, b"x").and_then(|_| std::fs::remove_file(&probe)) {
+                        Ok(()) => probe_ok(format!("records file changes to {}", rec_root.display())),
+                        Err(e) => probe_fail(format!("cannot write {}: {e}", rec_root.display())),
+                    }
+                })
+            })
+            .with_probe({
+                // Scheduling refuses when this file cannot be read, and the tools stay registered, so
+                // the refusal is invisible unless something says why. This probe calls the same reader
+                // the port calls, on the same path, and shows the same sentence the port would show -
+                // not a second reading of the file and not a second wording of the refusal. A probe
+                // that paraphrases the failure is a probe that can disagree with the schedule path.
+                let tz_dir = deps.files_dir.join(".zcode");
+                Probe::new("device-timezone", "device timezone", move || {
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_millis() as i64)
+                        .unwrap_or(0);
+                    match reev_extensions::tz_offset::live_offset_min(&tz_dir, now) {
+                        Ok(off) => probe_ok(format!("offset {off}min from {}", tz_dir.join("tz_offset.json").display())),
+                        Err(e) => probe_fail(reev_extensions::tz_offset::schedule_refusal(&e)),
+                    }
+                })
+            });
+        reg.register(Arc::new(doctor));
+    }
+
+    AppHandles {
+        workflow: wf_runtime,
+        wf_engine,
+        sub_port,
+        recall_store,
+        egress_policy,
+        current_session,
+        mcp: mcp_mgr,
+    }
+}
+
 pub fn build_production_agent(
     files_dir: &std::path::Path,
     cache_dir: &std::path::Path,
@@ -316,10 +616,10 @@ pub fn build_production_agent(
     tokens: Arc<reev_services::rpc::Services>,
 ) -> std::io::Result<(Arc<InProcAgent>, reev_agent_core::Engine)> {
     use reev_agent_models::{
-        auth, directory::ProviderDirectory, transport::UreqTransport, web_net::{NativeWebSearch, UreqHttpClient},
+        directory::ProviderDirectory, transport::UreqTransport,
         core_adapter::CoreModelClient,
     };
-    use reev_agent_tools::{runtime::{AgentTools, ToolsConfig}, web::{WebFetch, WebSearch}, Registry};
+    use reev_agent_tools::{runtime::{AgentTools, ToolsConfig}, Registry};
     let dir = Arc::new(ProviderDirectory::from_file(reev_services::paths::personal_provider_file(data_dir)));
     // Live ruleset feed (rules_feed): the client-configs release carries `config.modelConfigRules`, our ruleset
     // shape, so the directory can read the provider server's own model metadata instead of only the bundled
@@ -555,259 +855,21 @@ pub fn build_production_agent(
     ));
 
     let mut reg = Registry::with_builtin();
-    // SessionSearch (FTS5 over past sessions); scope "this" reads the per-call session id the
-    // engine stamps on the tool context, with this process-wide handle as a fallback for hosts
-    // that do not stamp (EgressApproval refreshes it before every tool executes).
-    let session_search = reev_agent_tools::session_search::SessionSearch::new(files_dir.join("agent").join("sessions"));
-    let current_session = session_search.current_session();
-    reg.register(Arc::new(session_search));
-    // Recall restores tool output / inputs the engine's cost gate cleared from the context
-    let recall_store = crate::micro::recall_store(&files_dir.join("agent").join("recall.sqlite"));
-    reg.register(Arc::new(reev_agent_tools::recall::Recall::new(recall_store.lookup())));
-    // Agent/Task/SendMessage over child engine sessions + the shared mailbox; the engine is installed after it is built.
-    let sub_port = Arc::new(crate::subagent_port::DevicePort::new(files_dir));
-    reg.register(Arc::new(reev_agent_tools::agent::AgentTool::new(sub_port.clone())));
-    reg.register(Arc::new(reev_agent_tools::agent::TaskTool { inner: reev_agent_tools::agent::AgentTool::new(sub_port.clone()) }));
-    reg.register(Arc::new(reev_agent_tools::messaging::SendMessage { port: sub_port.clone() }));
-    // Browser: Android WebView host over the in-process bridge (answers backend_unavailable-style timeouts until Kotlin attaches).
-    reg.register(Arc::new(crate::browser_tool::BrowserTool::new(
-        reev_agent_tools::browser::executor::MobileBrowserExecutor::new(Arc::new(crate::browser_bridge::global().clone()), Some(30_000), None),
-        cache_dir,
-    )));
-    // Workflow runs: RunHost + LiveRuns + row sink; CreateWorkflow / FillWorkflowHole / EvalWorkflowSnippet; hub channel `workflow`.
-    // Actors are persistent child engine sessions (ActorDriver over EngineActorTurns); the engine is set once built.
-    let wf_engine: Arc<std::sync::OnceLock<reev_agent_core::Engine>> = Arc::new(std::sync::OnceLock::new());
-    let wf_runtime = {
-        use reev_agent_tools::actor_turns::{engine_parent_info, ActorToolPorts, EngineActorTurns};
-        use reev_workflow::actor_driver::{ActorDriver, ActorPorts, ActorRegistry, RecordFn};
-        let svc = services_arc.clone();
-        let registry = ActorRegistry::new();
-        let cell = wf_engine.clone();
-        let factory_registry = registry.clone();
-        let world_files = files_dir.to_path_buf();
-        // Saved workflows live in the app files dir (never the cache dir): global at
-        // `<files>/.zcode/workflows`, project at `<workspace>/.zcode/workflows`.
-        let saved_workflows: Arc<dyn reev_agent_tools::workflow_support::SavedWorkflowFiles> = Arc::new(
-            reev_agent_tools::saved_workflow_store::FsSavedWorkflows::new(files_dir.join(".zcode/workflows")),
-        );
-        let wf = crate::workflow_host::WorkflowRuntime::new_with_actors(
-            &files_dir.join("workflows"),
-            Arc::new(move |ev, data| svc.emit_event("workflow", ev, data)),
-            Box::new(move |link| {
-                let Some(eng) = cell.get() else { return Box::new(crate::workflow_host::UnwiredDriver) };
-                let turns = Arc::new(EngineActorTurns::new(eng.clone(), engine_parent_info(eng.clone())));
-                let l2 = link.clone();
-                let record: RecordFn = Arc::new(move |ev| l2.with_engine(|e| e.record_event(ev)).unwrap_or_else(|| Err("run is gone".into())));
-                let ports = ActorPorts::new(link.clone(), record, factory_registry.clone());
-                // world reads (files.glob/read/grep, git.*): scoped to the run's cwd plus files_dir; world.run is refused
-                let world = Arc::new(reev_agent_tools::world_reader::FsWorldReader::new(link.cwd(), &world_files));
-                Box::new(ActorDriver::new(link.clone(), turns, world, ports))
-            }),
-            registry.clone(),
-            saved_workflows,
-        );
-        wf.register_tools(&mut reg, None);
-        wf.install_hub_handler();
-        let ctl = Arc::new(ActorToolPorts::new(registry));
-        reg.register(Arc::new(reev_agent_tools::workflow_ctl::SubmitResult { port: ctl.clone() }));
-        reg.register(Arc::new(reev_agent_tools::workflow_ctl::Escalate { port: ctl.clone() }));
-        reg.register(Arc::new(reev_agent_tools::workflow_ctl::ResolveWorkflowQuestion { port: ctl }));
-        wf
-    };
-    let egress_policy = Arc::new(reev_agent_tools::egress::EgressPolicy::new());
-    seed_fixed_egress_hosts(&egress_policy);
-    // Cron tools (CronCreate/List/Update/Delete) over the extensions scheduler, over the
-    // shell-published device UTC offset (.zcode/tz_offset.json, written before ReevNative.start).
-    // Registered unconditionally: a tool that is absent because a small file is malformed is a
-    // capability the model never sees and the user cannot ask about - absent rather than refused.
-    // The refusal belongs on the call, where it can be relayed and acted on: the port re-reads the
-    // offset on every schedule operation and fails with an explicit error, never a silent UTC
-    // schedule (app-shell contract). CronList and CronDelete never read the offset at all, so
-    // gating them cost the user two working tools for a file they have nothing to do with.
-    {
-        fn now_ms() -> i64 {
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
-        }
-        let zcode = files_dir.join(".zcode");
-        // Diagnostic only: what the file says right now. Scheduling re-reads it per call, so a file
-        // repaired after this line is picked up without a restart.
-        match reev_extensions::tz_offset::live_offset_min(&zcode, now_ms()) {
-            Ok(off) => log::info!(target: "REEV", "REEV_TZ offset {off}min from .zcode/tz_offset.json"),
-            Err(e) => log::warn!(target: "REEV", "REEV_TZ {e}; Cron scheduling will refuse until the file is readable"),
-        }
-        let tz_zcode = zcode.clone();
-        let port: Arc<dyn reev_agent_tools::ports::AutomationPort> = Arc::new(reev_hub::ports_glue::SchedulerAutomationPort::new(
-            zcode.join("v2"),
-            workspace.to_string_lossy().into_owned(),
-            Arc::new(now_ms),
-            // The plain sentence first - it is what the model relays - and the reader's own string
-            // after it as the diagnostic detail, path included, for whoever has to fix the file.
-            Arc::new(move || {
-                reev_extensions::tz_offset::live_offset_min(&tz_zcode, now_ms())
-                    .map_err(|e| reev_extensions::tz_offset::schedule_refusal(&e))
-            }),
-        ));
-        reg.register(Arc::new(reev_agent_tools::automation::CronCreateTool { port: port.clone() }));
-        reg.register(Arc::new(reev_agent_tools::automation::CronListTool { port: port.clone() }));
-        reg.register(Arc::new(reev_agent_tools::automation::CronUpdateTool { port: port.clone() }));
-        reg.register(Arc::new(reev_agent_tools::automation::CronDeleteTool { port }));
-    }
-    reg.register(Arc::new(WebFetch {
-        http: reev_agent_tools::egress::EgressGuard::wrap(Arc::new(UreqHttpClient::with_policy(egress_policy.clone())), egress_policy.clone()),
-        allow_private: false,
-    }));
-    let search_dir = dir.clone();
-    let search = NativeWebSearch::new(
-        transport,
-        Box::new(move || {
-            let found = search_dir.find(None)?;
-            auth::from_provider_rule(&found.rule, &found.model_id, Some(tokens.clone()))
-        }),
+    let handles = register_app_tools(
+        &mut reg,
+        &AppToolDeps {
+            files_dir,
+            cache_dir,
+            workspace,
+            services: services_arc.clone(),
+            directory: dir.clone(),
+            transport: transport.clone(),
+            tokens: tokens.clone(),
+        },
     );
-    // Provider-independent fallback: the native search only works on Anthropic-compatible
-    // endpoints, so an HTML search through the app's egress-guarded client backs it up.
-    let search = reev_agent_tools::web::ChainSearch {
-        providers: vec![
-            Arc::new(search),
-            Arc::new(reev_agent_models::web_net::HtmlFallbackSearch {
-                http: reev_agent_tools::egress::EgressGuard::wrap(Arc::new(UreqHttpClient::with_policy(egress_policy.clone())), egress_policy.clone()),
-            }),
-        ],
-    };
-    reg.register(Arc::new(WebSearch { provider: Arc::new(search) }));
-    // MCP servers (user-level records), pin-gated: approved tools join the registry; new/changed
-    // pins are withheld, logged and broadcast (channel "mcp", event "pinsWithheld") so a future
-    // approval UI can hook them. The vault comes from the same credential service the settings
-    // channels use: the CLI installs it inside the hub registry build (reev-hub lib.rs), but the
-    // in-process Android build never runs that path, which is why MCP was always skipped on
-    // device with "REEV_MCP vault not installed yet".
-    let vault = reev_hub::vault_glue::install(services_arc.credentials.clone());
-    // Retained: host/mcp-pins/pending + approveLive answer from this live manager, and pin
-    // approval releases its tools into the registry without a restart.
-    let mcp_mgr = std::sync::Arc::new(reev_hub::vault_glue::build_mcp_manager(files_dir, None, &vault));
-    {
-            // Same pin store the host/mcp-pins channel uses (<files>/.zcode/v2/mcp-pins.json).
-            // It previously read <files>/mcp-pins.json, which no channel ever wrote, so runtime
-            // gating and channel approvals could never line up.
-            let pins = reev_extensions::pinning::Pins::new(&files_dir.join(".zcode").join("v2"));
-            let (approved, withheld) = mcp_mgr.tools_pinned(&pins);
-            for t in approved {
-                reg.register(t);
-            }
-            if !withheld.is_empty() {
-                let names: Vec<String> = withheld.iter().map(|(s, n, w)| format!("{s}/{n} ({w})")).collect();
-                log::warn!(target: "REEV", "REEV_MCP pins withheld: {}", names.join(", "));
-                services_arc.emit_event("mcp", "pinsWithheld", serde_json::json!({"count": names.len(), "names": names}));
-            }
-    }
-    // Skill tool: exactly the roots and the disabled set the rest of the app uses (see
-    // `skill_tool_for`), so the tool can neither see more than the page nor load a skill the user
-    // switched off.
-    reg.register(Arc::new(skill_tool_for(files_dir, workspace)));
-    // 2P mode (spec §34): DbQueryPort backed by the db-profile service. The tools are registered
-    // unconditionally (the registry is shared across sessions); the engine surfaces them only in
-    // twop sessions, and the handlers re-check mode + profile with the reference's guidance text.
-    {
-        struct DbPortAdapter(Arc<reev_services::rpc::Services>);
-        impl reev_agent_tools::ports::DbQueryPort for DbPortAdapter {
-            fn available(&self) -> bool {
-                self.0.db_profile.db_available()
-            }
-            fn query(&self, sql: &str) -> Result<Value, (String, String)> {
-                self.0.db_profile.query(sql)
-            }
-            fn schema(&self, scope: Option<&str>) -> Result<Value, (String, String)> {
-                self.0.db_profile.schema(scope)
-            }
-            fn search_entities(&self, query: &str, limit: Option<i64>, entity_type: Option<&str>) -> Result<Value, (String, String)> {
-                self.0.db_profile.search_entities(query, limit, entity_type)
-            }
-            fn read_entity_profile(&self, entity_id: i64, entity_type: Option<&str>) -> Result<Value, (String, String)> {
-                self.0.db_profile.read_entity_profile(entity_id, entity_type)
-            }
-            fn read_rules(&self) -> Result<Value, (String, String)> {
-                self.0.db_profile.read_rules()
-            }
-            fn lookup_entities(&self, entity_type: &str, id: Option<i64>, value: Option<&str>, limit: Option<i64>) -> Result<Value, (String, String)> {
-                self.0.db_profile.lookup_entities(entity_type, id, value, limit)
-            }
-            fn read_relation(&self, from_table: &str, to_table: &str) -> Result<Value, (String, String)> {
-                self.0.db_profile.read_relation(from_table, to_table)
-            }
-            fn read_status(&self, entity_type: Option<&str>, entity_ids: Option<&[i64]>) -> Result<Value, (String, String)> {
-                self.0.db_profile.read_entity_statuses(entity_type, entity_ids)
-            }
-        }
-        let db_port: Arc<dyn reev_agent_tools::ports::DbQueryPort> = Arc::new(DbPortAdapter(services_arc.clone()));
-        reg.register(Arc::new(reev_agent_tools::db_tools::DbQueryTool { port: db_port.clone() }));
-        reg.register(Arc::new(reev_agent_tools::db_tools::DbSchemaTool { port: db_port.clone() }));
-        reg.register(Arc::new(reev_agent_tools::db_tools::DbSearchTool { port: db_port.clone() }));
-        reg.register(Arc::new(reev_agent_tools::db_tools::DbProfileTool { port: db_port.clone() }));
-        reg.register(Arc::new(reev_agent_tools::db_tools::DbRulesTool { port: db_port.clone() }));
-        reg.register(Arc::new(reev_agent_tools::db_tools::DbLookupTool { port: db_port.clone() }));
-        reg.register(Arc::new(reev_agent_tools::db_tools::DbRelationTool { port: db_port.clone() }));
-        reg.register(Arc::new(reev_agent_tools::db_tools::DbStatusTool { port: db_port }));
-    }
-    // Doctor: harness self-diagnostics. Built-in cache-layout check runs over a snapshot of the
-    // registered tool defs (the system prompt is assembled per session by the engine, so only
-    // the tools half is checked from here), plus host probes: sessions-root writable, provider
-    // reachable (plain HTTPS GET of the configured provider baseUrl, any HTTP status = reachable),
-    // recorder consent (no session recorder on device: honest skip).
-    {
-        use reev_agent_tools::doctor::{probe_fail, probe_ok, probe_skip, Doctor, Probe};
-        use reev_agent_tools::web::HttpClient as _;
-        let tool_defs = reg.model_definitions();
-        let sessions_root = files_dir.join("agent").join("sessions");
-        let doctor_dir = dir.clone();
-        let doctor_http = Arc::new(UreqHttpClient::new());
-        let doctor = Doctor::new("", &tool_defs)
-            .with_probe(Probe::new("sessions-root-writable", "sessions root writable", move || {
-                let probe = sessions_root.join(".doctor-probe");
-                match std::fs::write(&probe, b"x").and_then(|_| std::fs::remove_file(&probe)) {
-                    Ok(()) => probe_ok("temp file write+remove ok"),
-                    Err(e) => probe_fail(format!("{e}")),
-                }
-            }))
-            .with_probe(Probe::new("provider-reachable", "provider reachability", move || {
-                // every connected provider, each labelled: the doctor does not know which one the asking session uses
-                reev_agent_tools::doctor::probe_providers(&doctor_dir.usable_providers(), &|url: &str| {
-                    let t0 = std::time::Instant::now();
-                    doctor_http.get(url, 1024).map(|r| (r.status, t0.elapsed().as_millis())).map_err(|e| format!("{e}"))
-                })
-            }))
-            .with_probe({
-                // Reports where the change recorder writes, and proves it can: a hardcoded "no session recorder in
-                // this build" would be a lie the Doctor screen shows a user, and an empty probe would pass by
-                // having nothing to say.
-                let rec_root = files_dir.join("agent").join("sessions");
-                Probe::new("recorder-consent", "change recorder", move || {
-                    let probe = rec_root.join(".recorder-probe");
-                    match std::fs::write(&probe, b"x").and_then(|_| std::fs::remove_file(&probe)) {
-                        Ok(()) => probe_ok(format!("records file changes to {}", rec_root.display())),
-                        Err(e) => probe_fail(format!("cannot write {}: {e}", rec_root.display())),
-                    }
-                })
-            })
-            .with_probe({
-                // Scheduling refuses when this file cannot be read, and the tools stay registered, so
-                // the refusal is invisible unless something says why. This probe calls the same reader
-                // the port calls, on the same path, and shows the same sentence the port would show -
-                // not a second reading of the file and not a second wording of the refusal. A probe
-                // that paraphrases the failure is a probe that can disagree with the schedule path.
-                let tz_dir = files_dir.join(".zcode");
-                Probe::new("device-timezone", "device timezone", move || {
-                    let now = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_millis() as i64)
-                        .unwrap_or(0);
-                    match reev_extensions::tz_offset::live_offset_min(&tz_dir, now) {
-                        Ok(off) => probe_ok(format!("offset {off}min from {}", tz_dir.join("tz_offset.json").display())),
-                        Err(e) => probe_fail(reev_extensions::tz_offset::schedule_refusal(&e)),
-                    }
-                })
-            });
-        reg.register(Arc::new(doctor));
-    }
+    // Process-global: the hub answers `workflow` requests through the runtime built above. Installed
+    // here, not in `register_app_tools`, so the registration stays a pure registry build.
+    handles.workflow.install_hub_handler();
     let mut tools_cfg = ToolsConfig {
         extra_roots: vec![workspace.to_path_buf(), files_dir.to_path_buf(), cache_dir.to_path_buf()],
         dyn_roots: Some(reev_agent_tools::runtime::DynRoots(crate::user_roots::source())),
@@ -843,7 +905,7 @@ pub fn build_production_agent(
     // Live pin gate for host/mcp-pins/pending + approveLive: the app lists withheld MCP tools and
     // approves them; released tools are registered into this live registry (next specs() read).
     reev_extensions::pinning::set_live(std::sync::Arc::new(crate::mcp_live::LiveMcpPins::new(
-        mcp_mgr,
+        handles.mcp.clone(),
         reev_extensions::pinning::Pins::new(&files_dir.join(".zcode").join("v2")),
         tools.clone(),
     )));
@@ -853,7 +915,7 @@ pub fn build_production_agent(
     // Does this host register the Agent tool? The agent-listing reminder is only true if it does
     // (reference: `tools.some(name === "Agent")`), so read it before `tools` is erased into the runtime.
     let agent_tool_live = reev_agent_core::ToolRuntime::specs(&*tools).iter().any(|t| t.name == "Agent");
-    let tools: Arc<dyn reev_agent_core::ToolRuntime> = Arc::new(crate::egress_approval::EgressApproval::new(tools, egress_policy).with_current_session(current_session));
+    let tools: Arc<dyn reev_agent_core::ToolRuntime> = Arc::new(crate::egress_approval::EgressApproval::new(tools, handles.egress_policy.clone()).with_current_session(handles.current_session.clone()));
     let mut ecfg = reev_agent_core::EngineConfig::new(Arc::new(store), model, tools);
     // Sessions created without a cwd land in the default Android workspace root (tool cwd == workspace root).
     ecfg.default_cwd = Some(workspace.to_string_lossy().into_owned());
@@ -925,7 +987,7 @@ pub fn build_production_agent(
         }));
     }
     ecfg.compactor = Some(compactor);
-    ecfg.microcompact = Some(reev_agent_core::MicroCfg { cfg_for: crate::micro::cfg_for(usage_store.clone()), store: recall_store });
+    ecfg.microcompact = Some(reev_agent_core::MicroCfg { cfg_for: crate::micro::cfg_for(usage_store.clone()), store: handles.recall_store.clone() });
     let warm_hook = warm.clone();
     ecfg.middleware = vec![warm, metered];
     // Hooks: legacy `hooks` object from <files>/agent/settings.json, no approval gate (user ruling), CommandHookRunner.
@@ -1035,10 +1097,10 @@ pub fn build_production_agent(
     });
     let eng = reev_agent_core::Engine::new(ecfg);
     let _ = extract_cell.set(eng.clone());
-    let _ = wf_engine.set(eng.clone());
+    let _ = handles.wf_engine.set(eng.clone());
     // runs that never settled (the app was killed) resume by replay from their file journals; needs the engine just installed
-    wf_runtime.resume_unsettled();
-    sub_port.set_engine(eng.clone());
+    handles.workflow.resume_unsettled();
+    handles.sub_port.set_engine(eng.clone());
     { let e2 = eng.clone(); warm_hook.set_on_ping(Arc::new(move |k| e2.note_cache_touch_head(k))); }
     // Rewind + review windows: one snapshot store per app (best effort; a failed open only disables rewind).
     match reev_hub::rewind::SnapshotRewinder::open_default_recovering(&files_dir.join("snapshots")) {

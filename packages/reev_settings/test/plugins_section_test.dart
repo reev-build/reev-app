@@ -108,7 +108,10 @@ void main() {
       (t) async {
     final c = _ctl();
     (PluginItem, bool)? got;
-    c.onPluginToggle = (item, v) => got = (item, v);
+    c.onPluginToggle = (item, v) async {
+      got = (item, v);
+      return null;
+    };
     await pumpAt(
       t,
       settingsApp(section: SettingsSectionId.plugin, controller: c),
@@ -118,6 +121,27 @@ void main() {
     await t.pumpAndSettle();
     expect(got?.$1.id, 'docs-helper@zcode-official');
     expect(got?.$2, isFalse);
+  });
+
+  testWidgets('a refused toggle goes back and shows the host reason',
+      (t) async {
+    final c = _ctl();
+    c.onPluginToggle = (item, v) async => 'plugin not found';
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.plugin, controller: c),
+      const Size(390, 844),
+    );
+    await t.tap(find.byType(ReevSwitch).first);
+    await t.pumpAndSettle();
+    // The row says what the host said, not "service unavailable".
+    expect(find.text('plugin not found'), findsOneWidget);
+    // And the switch is back where it was, in the model and on screen.
+    expect(c.plugins.first.enabled, isTrue);
+    expect(
+      t.widget<ReevSwitch>(find.byType(ReevSwitch).first).value,
+      isTrue,
+    );
   });
 
   testWidgets('search filters and re-filters after clearing', (t) async {
@@ -218,6 +242,49 @@ void main() {
     await t.tap(find.textContaining('Update'));
     await t.pumpAndSettle();
     expect(updated, 'docs-helper@zcode-official');
+  });
+
+  testWidgets('the detail lists only the host warnings that name this plugin',
+      (t) async {
+    final c = _ctl();
+    c.update(
+      (s) => s.pluginDiagnostics = const [
+        PluginDiagnosticItem(
+          pluginId: 'docs-helper@zcode-official',
+          code: 'plugin.skillsPathEmpty',
+          message: 'Declared skills path scanned empty: skills/',
+          severity: 'warning',
+        ),
+        PluginDiagnosticItem(
+          pluginId: 'design-review@zcode-official',
+          code: 'other',
+          message: 'a warning about a different plugin',
+          severity: 'warning',
+        ),
+        PluginDiagnosticItem(
+          pluginId: 'docs-helper@zcode-official',
+          code: 'hard',
+          message: 'a hard error, not a note',
+          severity: 'error',
+        ),
+      ],
+    );
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.plugin, controller: c),
+      const Size(390, 844),
+    );
+    await t.tap(find.text('Docs Helper'));
+    await t.pumpAndSettle();
+    expect(find.text('Warnings'), findsOneWidget);
+    // The host's sentence, verbatim, path and all.
+    expect(
+      find.text('Declared skills path scanned empty: skills/'),
+      findsOneWidget,
+    );
+    // Another plugin's warning, and this plugin's error, stay out of it.
+    expect(find.text('a warning about a different plugin'), findsNothing);
+    expect(find.text('a hard error, not a note'), findsNothing);
   });
 
   testWidgets('empty list renders the empty state', (t) async {

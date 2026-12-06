@@ -37,6 +37,17 @@ final pluginsListProvider = FutureProvider<List<PluginItem>?>((ref) async {
   ];
 });
 
+/// plugins/overview `diagnostics`, mapped for the detail's warnings section.
+/// Same cached overview future as the lists, so this costs no extra round trip.
+final pluginDiagnosticsProvider =
+    FutureProvider<List<PluginDiagnosticItem>>((ref) async {
+  final m = await ref.watch(pluginsOverviewProvider.future);
+  final rows = m['diagnostics'] is List
+      ? m['diagnostics'] as List
+      : const [];
+  return pluginDiagnosticsFromOverview(rows);
+});
+
 /// Store page: catalog entries and marketplace sources.
 final storePluginsListProvider =
     FutureProvider<List<StorePluginItem>>((ref) async {
@@ -123,14 +134,16 @@ Future<String?> refreshPluginMarketplace(
 }
 
 /// Enable/disable one installed plugin (plugins/setPluginEnabled).
-/// Returns false on failure so the caller can reload.
-Future<bool> setPluginEnabled(
+/// Returns the host's reason on failure and null on success, the same contract
+/// uninstallPlugin and updatePlugin already have: the row puts its switch back
+/// and shows the reason, which a bool could not carry.
+Future<String?> setPluginEnabled(
   WidgetRef ref,
   PluginItem item,
   bool enabled,
 ) async {
   final rpc = ref.read(hostRpcProvider);
-  if (rpc == null) return false;
+  if (rpc == null) return 'host unavailable';
   final ws = ref.read(activeComposerBaseProvider)?.workspace;
   try {
     await rpc('host/plugins/setPluginEnabled', {
@@ -138,9 +151,9 @@ Future<bool> setPluginEnabled(
       'pluginId': item.id ?? item.name,
       'enabled': enabled,
     });
-    return true;
-  } catch (_) {
-    return false;
+    return null;
+  } catch (e) {
+    return '$e';
   }
 }
 

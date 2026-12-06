@@ -24,6 +24,13 @@ pub trait HttpClient: Send + Sync {
     fn get_no_redirect(&self, url: &str, max_bytes: usize) -> Result<HttpResponse, String> {
         self.get(url, max_bytes)
     }
+
+    /// GET with an explicit deadline. Implementations that can honour it should; the default keeps
+    /// the existing behaviour rather than pretending to enforce a number the client ignores. The
+    /// deadline is stated in the tool contract so a model can see it before it calls.
+    fn get_with_timeout(&self, url: &str, max_bytes: usize, _timeout_ms: u64) -> Result<HttpResponse, String> {
+        self.get(url, max_bytes)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -59,6 +66,9 @@ impl SearchProvider for ChainSearch {
 
 pub const MAX_FETCH_BYTES: usize = 5 * 1024 * 1024;
 pub const MAX_FETCH_CHARS: usize = 100_000;
+/// Stated in the contract and handed to the client, so the number a model sees is the number the
+/// fetch is actually bounded by.
+pub const FETCH_TIMEOUT_MS: u64 = 60_000;
 
 pub fn host_of(url: &str) -> String {
     let rest = url.split("://").nth(1).unwrap_or(url);
@@ -341,6 +351,13 @@ fn transport_advice(err: &str) -> &'static str {
     }
 }
 
+/// DELIBERATE DEVIATION from the reference, recorded here because there is no deviations list in
+/// this tree yet: the reference's WebFetch requires `prompt` (contracts/src/tools/webfetch.ts:14-17)
+/// because its result is an ANSWER produced by a small fast model against the page
+/// (handlers/webfetch.ts:40-47). Ours returns the page text and has no model call in this path, so a
+/// required prompt would be a promise we cannot keep: the model would send a question and get text
+/// back. `prompt` is therefore optional, and the description says plainly that it is not answered
+/// here. Making it required becomes right on the day the answer semantics are built, not before.
 pub struct WebFetch {
     pub http: Arc<dyn HttpClient>,
     pub allow_private: bool,
@@ -351,7 +368,7 @@ impl Tool for WebFetch {
         "WebFetch"
     }
     fn description(&self) -> String {
-        "Fetches a URL and returns its content as readable text (HTML is converted to markdown-like text, up to 100k chars). Link text is kept; if the page has 40 or fewer distinct destinations the first 20 are listed at the end, otherwise the count is stated and no list is given. `prompt` describes what to look for. Private/loopback addresses are blocked. If the URL redirects to another host the redirect URL is returned instead; call again with it.".into()
+        "Fetches a URL and returns the page as readable text (HTML is converted to markdown-like text). The cap is 100,000 characters; past it the reply says how many characters were dropped and how to continue. Link text is kept; if the page has 40 or fewer distinct destinations the first 20 are listed at the end, otherwise the count is stated and no list is given. `prompt` is optional and is NOT answered here - this tool returns the page, and the prompt is passed through as a note for you to apply yourself. Private and loopback addresses are blocked. A redirect to a different host is returned to you rather than followed: call again with the redirect URL. The fetch is bounded at 60 seconds. Failures say what to do next.".into()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{
@@ -378,14 +395,14 @@ impl Tool for WebFetch {
         }
         let resp = self
             .http
-            .get(url, MAX_FETCH_BYTES)
+            .get_with_timeout(url, MAX_FETCH_BYTES, FETCH_TIMEOUT_MS)
             .map_err(|e| ToolError::Io(format!("fetch failed: {e} - {}", transport_advice(&e))))?;
         let fhost = host_of(&resp.final_url);
         if fhost != host && !fhost.is_empty() {
             let strip = |h: &str| h.trim_start_matches("www.").to_string();
             if strip(&fhost) != strip(&host) {
                 return Ok(ToolOutput::ok(format!("REDIRECT DETECTED: the URL redirected to a different host.\nOriginal: {url}\nRedirect: {}\nCall WebFetch again with the redirect URL to fetch its content.", resp.final_url))
-                    .with_meta(json!({"redirect":resp.final_url,"status":resp.status})));
+                    .with_meta(json!({"reason":"cross_host_redirect","redirect":resp.final_url,"redirects":[{"from":url,"to":resp.final_url,"status":resp.status}],"status":resp.status})));
             }
             if !self.allow_private && is_private_host(&fhost) {
                 return Err(ToolError::PermissionDenied(format!("redirect to private address `{fhost}` is blocked")));
@@ -397,7 +414,7 @@ impl Tool for WebFetch {
                 resp.status,
                 status_advice(resp.status)
             ))
-            .with_meta(json!({"url":resp.final_url,"status":resp.status})));
+            .with_meta(json!({"reason":"http_error","url":resp.final_url,"status":resp.status})));
         }
         let ct = resp.content_type.to_lowercase();
         if !(ct.is_empty() || ct.starts_with("text/") || ct.contains("json") || ct.contains("xml") || ct.contains("javascript")) {
@@ -411,7 +428,7 @@ impl Tool for WebFetch {
             } else {
                 "WebFetch returns readable text only. Download the file with Bash and open it with the Read tool"
             };
-            return Err(ToolError::InvalidInput(format!("unsupported content type {}: {advice}", resp.content_type)));
+            return Err(ToolError::InvalidInput(format!("unsupported content type {} [unsupported_content_type]: {advice}", resp.content_type)));
         }
         let raw = String::from_utf8_lossy(&resp.body).into_owned();
         let mut text = if ct.contains("html") || (ct.is_empty() && raw.trim_start().starts_with('<')) { html_to_text(&raw) } else { raw };
@@ -424,7 +441,7 @@ impl Tool for WebFetch {
                 resp.body.len(),
                 if resp.content_type.is_empty() { "an unknown content type" } else { &resp.content_type }
             ))
-            .with_meta(json!({"url":resp.final_url,"status":resp.status,"bytes":resp.body.len(),"empty":true})));
+            .with_meta(json!({"reason":"empty_page","url":resp.final_url,"status":resp.status,"bytes":resp.body.len(),"empty":true})));
         }
         let total_chars = text.chars().count();
         let truncated = total_chars > MAX_FETCH_CHARS;
@@ -444,7 +461,18 @@ impl Tool for WebFetch {
         } else {
             String::new()
         };
-        Ok(ToolOutput::ok(format!("{head}{moved}{text}")).with_meta(json!({"url":resp.final_url,"status":resp.status,"requested":requested,"bytes":resp.body.len(),"truncated":truncated,"chars":total_chars})))
+        Ok(ToolOutput::ok(format!("{head}{moved}{text}")).with_meta(json!({
+            "reason": if truncated { "truncated" } else { "ok" },
+            "url":resp.final_url,
+            "redirects": if resp.final_url != url && !resp.final_url.is_empty() { json!([{"from":url,"to":resp.final_url,"status":resp.status}]) } else { json!([]) },
+            "status":resp.status,
+            "contentType":resp.content_type,
+            "requested":requested,
+            "bytes":resp.body.len(),
+            "truncated":truncated,
+            "chars":total_chars,
+            "timeoutMs":FETCH_TIMEOUT_MS
+        })))
     }
 }
 
@@ -899,5 +927,65 @@ mod tests {
         assert!(!o.text.contains("[content truncated"), "the page must arrive whole");
         assert!(o.text.chars().count() <= MAX_FETCH_CHARS, "{}", o.text.chars().count());
         assert!(o.text.contains("Links: 913 distinct destinations, not listed."), "the count is stated instead of a list: {}", &o.text[o.text.len().saturating_sub(200)..]);
+    }
+
+    /// The page that broke this tool in the field had 913 distinct destinations, and half of it
+    /// never reached the model. The boundary tests we had held at 25 and 45 links; none of them
+    /// asserted the thing that actually happened, which was a real page losing part of itself. This
+    /// is that page: 913 destinations and a final paragraph that must survive, whatever the footer
+    /// decides to do with the list.
+    #[test]
+    fn a_page_with_913_destinations_comes_back_whole() {
+        let mut html = String::from("<html><body>");
+        for i in 0..913 {
+            html.push_str(&format!("<p><a href=\"https://example.com/item/{i}\">item {i}</a> the body text of entry {i}</p>"));
+        }
+        html.push_str("<p>FINAL-PARAGRAPH: this is the last thing on the page.</p></body></html>");
+        let body: &'static str = Box::leak(html.into_boxed_str());
+        let o = fetch_with(Arc::new(Fake(body, "text/html", "")), "https://example.com/many");
+        assert!(!o.is_error, "{}", o.text);
+        assert!(o.text.contains("FINAL-PARAGRAPH"), "the end of the page must survive: {}", &o.text[o.text.len().saturating_sub(200)..]);
+        assert!(o.text.contains("the body text of entry 912"), "the last entry's text must survive");
+        assert!(o.text.contains("Links: 913 distinct destinations, not listed."), "the count is stated instead of a list: {}", &o.text[o.text.len().saturating_sub(200)..]);
+        assert!(o.text.chars().count() < MAX_FETCH_CHARS, "the whole page fits under the cap: {}", o.text.chars().count());
+    }
+
+    /// Every failure carries a stable `reason` code next to the prose, so a caller can branch
+    /// without parsing English, and a success carries the fields a caller needs to know what it got:
+    /// the content type, the size, whether it was truncated, the redirect chain and the deadline the
+    /// fetch ran under.
+    #[test]
+    fn webfetch_metas_carry_a_reason_code_and_the_facts() {
+        let page = "<html><body><p>hello</p></body></html>";
+        let ok = fetch_with(Arc::new(Fake(page, "text/html", "")), "https://example.com/a");
+        assert!(!ok.is_error, "{}", ok.text);
+        assert_eq!(ok.meta["reason"], json!("ok"), "{}", ok.meta);
+        assert_eq!(ok.meta["timeoutMs"], json!(FETCH_TIMEOUT_MS), "{}", ok.meta);
+        assert_eq!(ok.meta["contentType"], json!("text/html"), "{}", ok.meta);
+        assert_eq!(ok.meta["redirects"], json!([]), "a page that did not move has no redirects: {}", ok.meta);
+
+        struct Missing;
+        impl HttpClient for Missing {
+            fn get(&self, _: &str, _: usize) -> Result<HttpResponse, String> {
+                Ok(HttpResponse { status: 404, final_url: "https://example.com/gone".into(), content_type: "text/html".into(), body: b"nope".to_vec(), redirect_location: None })
+            }
+        }
+        let bad = fetch_with(Arc::new(Missing), "https://example.com/gone");
+        assert!(bad.is_error, "{}", bad.text);
+        assert_eq!(bad.meta["reason"], json!("http_error"), "{}", bad.meta);
+        assert_eq!(bad.meta["status"], json!(404), "{}", bad.meta);
+    }
+
+    /// The contract's description used to be the reference's, word for word: it promised the answer
+    /// to `prompt` from a small fast model and a 15-minute page cache, and this tool does neither.
+    /// A description is the contract in practice, so this asserts ours describes what ours does.
+    #[test]
+    fn the_contract_description_describes_this_tool() {
+        let c = crate::contract::all().iter().find(|c| c.name == "WebFetch").expect("WebFetch is in the catalog");
+        let d = c.meta["description"].as_str().expect("a description");
+        assert!(d.contains("100,000 characters"), "the cap is stated: {d}");
+        assert!(d.contains("NOT answered here"), "the prompt's role is stated: {d}");
+        assert!(!d.contains("small fast model"), "we do not run a model here: {d}");
+        assert!(!d.contains("cached for 15 minutes"), "we do not cache: {d}");
     }
 }

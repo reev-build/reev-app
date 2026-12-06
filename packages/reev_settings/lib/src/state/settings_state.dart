@@ -556,6 +556,48 @@ PluginItem pluginItemFromOverview(Map e) {
   );
 }
 
+/// One row of plugins/overview `diagnostics` (reev-extensions plugins_agent.rs
+/// :318 and its per-plugin entries at :510/:524/:695): {code, message,
+/// severity, pluginId}. The message is the host's sentence, paths and all, and
+/// is shown verbatim - rewording it would lose the one detail a reader needs.
+class PluginDiagnosticItem {
+  const PluginDiagnosticItem({
+    required this.pluginId,
+    required this.code,
+    required this.message,
+    required this.severity,
+  });
+  final String pluginId;
+  final String code;
+  final String message;
+  final String severity;
+}
+
+/// A diagnostic without a plugin or a message cannot be placed on a page, so it
+/// is dropped rather than rendered as an empty row.
+PluginDiagnosticItem? pluginDiagnosticFromOverview(Map e) {
+  String str(String k) => '${e[k] ?? ''}';
+  final pluginId = str('pluginId');
+  final message = str('message');
+  if (pluginId.isEmpty || message.isEmpty) return null;
+  return PluginDiagnosticItem(
+    pluginId: pluginId,
+    code: str('code'),
+    message: message,
+    severity: str('severity'),
+  );
+}
+
+List<PluginDiagnosticItem> pluginDiagnosticsFromOverview(List rows) {
+  final out = <PluginDiagnosticItem>[];
+  for (final e in rows) {
+    if (e is! Map) continue;
+    final d = pluginDiagnosticFromOverview(e);
+    if (d != null) out.add(d);
+  }
+  return out;
+}
+
 /// A model selection as the hub stores it: {providerId, modelId,
 /// options:{reasoningLevel}}. Used for the per-agent model override
 /// (host/subagents setBuiltInModelOverride / setPluginAgentModelOverride).
@@ -1273,6 +1315,12 @@ class SettingsController extends ChangeNotifier {
   List<CommandItem> commands;
   List<HookItem> hooks;
   List<PluginItem> plugins;
+
+  /// plugins/overview `diagnostics`: the host's own warnings, each naming the
+  /// plugin it is about. Rendered in that plugin's detail - a warning that
+  /// exists in the data and appears nowhere on screen is the failure the
+  /// reference fixed with the same section (InstalledPluginManagement.tsx:133-137).
+  List<PluginDiagnosticItem> pluginDiagnostics = const [];
   List<SubagentItem> subagents;
   List<ProviderItem> providers;
   List<MemoryFileItem> memoryFiles;
@@ -1480,8 +1528,10 @@ class SettingsController extends ChangeNotifier {
   Future<void> Function()? onMcpPinsRefresh;
 
   /// Plugin rows (plugins/setEnabled, plugins/uninstall, plugins/update)
-  /// plus the store entry. Uninstall/update return an error text or null.
-  void Function(PluginItem item, bool enabled)? onPluginToggle;
+  /// plus the store entry. Toggle, uninstall and update return an error text
+  /// or null on success: a refused toggle has to put the switch back and say
+  /// why, and a void callback cannot carry either.
+  Future<String?> Function(PluginItem item, bool enabled)? onPluginToggle;
 
   /// Store page: available plugins and marketplace sources from
   /// plugins/overview. Install adds to the installed list; marketplace

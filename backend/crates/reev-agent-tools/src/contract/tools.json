@@ -2062,7 +2062,7 @@
    "shouldDefer": true,
    "name": "WebFetch",
    "searchHint": "fetch and extract content from a URL",
-   "description": "Fetches a URL, converts the page to markdown, and answers `prompt` against it using a small fast model.\n\n- The result is the answer to your `prompt`, not the raw page content. Only roughly the first 100k characters of the page are processed — if the details you need may have been cut off, fetch a more specific URL.\n- Fetched pages are cached for 15 minutes per URL; each call answers your `prompt` freshly against the (cached) page, so calling again with a different prompt re-processes the same page.\n- Fails on authenticated/private URLs — use an authenticated MCP tool or `gh` for those instead.\n- HTTP is upgraded to HTTPS. Cross-host redirects are returned to you rather than followed; call again with the redirect URL.",
+   "description": "Fetches a URL and returns the page as readable text (HTML is converted to markdown-like text). The cap is 100,000 characters; past it the reply says how many characters were dropped and how to continue. Link text is kept; if the page has 40 or fewer distinct destinations the first 20 are listed at the end, otherwise the count is stated and no list is given. `prompt` is optional and is NOT answered here - this tool returns the page, and the prompt is passed through as a note for you to apply yourself. Private and loopback addresses are blocked. A redirect to a different host is returned to you rather than followed: call again with the redirect URL. The fetch is bounded at 60 seconds. Failures say what to do next.",
    "readOnly": true,
    "destructive": false,
    "concurrentSafe": true,

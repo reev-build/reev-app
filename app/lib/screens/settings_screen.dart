@@ -211,6 +211,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     }
     final seededPlugins = ref.read(pluginsListProvider).valueOrNull;
     if (seededPlugins != null) _c.update((s) => s.plugins = seededPlugins);
+    final seededDiagnostics =
+        ref.read(pluginDiagnosticsProvider).valueOrNull;
+    if (seededDiagnostics != null) {
+      _c.update((s) => s.pluginDiagnostics = seededDiagnostics);
+    }
     final seededStore = ref.read(storePluginsListProvider).valueOrNull;
     final seededMkts = ref.read(pluginMarketplacesProvider).valueOrNull;
     if (seededStore != null || seededMkts != null) {
@@ -434,17 +439,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             kind: ReevToastKind.warning);
       }
     };
-    // Installed plugins (host/plugins): the row updates locally on tap;
-    // the hub command runs here and a failure reloads (reverting the
-    // toggle). Uninstall/update return an error text the page shows.
+    // Installed plugins (host/plugins): the row updates locally on tap; the hub
+    // command runs here and the list reloads from the host either way. The
+    // reason travels back to the row, which puts its switch back and shows it -
+    // one place for the failure, and the host's words rather than ours.
     _c.onPluginToggle = (item, v) async {
-      final ok = await setPluginEnabled(ref, item, v);
+      final err = await setPluginEnabled(ref, item, v);
       ref.invalidate(pluginsListProvider);
-      if (!ok && mounted) {
-        ReevToaster.show(context,
-            message: hubErrorText(context, 'fault.service.unavailable'),
-            kind: ReevToastKind.warning);
-      }
+      return err;
     };
     _c.onPluginUninstall = (item) async {
       final err = await uninstallPlugin(ref, item);
@@ -877,6 +879,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     // Live installed plugins (host/plugins/getOverview) replace the list.
     // The browser-control and computer-use switches derive from this list
     // (reference: both read the official plugin's enabled state).
+    ref.listen(pluginDiagnosticsProvider, (_, next) {
+      final diags = next.valueOrNull;
+      if (diags != null) _c.update((s) => s.pluginDiagnostics = diags);
+    });
     ref.listen(pluginsListProvider, (_, next) {
       final items = next.valueOrNull;
       if (items != null) {

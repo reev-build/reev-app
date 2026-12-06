@@ -522,11 +522,21 @@ pub struct Bash {
 
 impl Default for Bash {
     fn default() -> Self {
-        Self { jobs: Jobs::shared() }
+        Self::with_jobs(Jobs::shared())
     }
 }
 
 impl Bash {
+    /// Build a Bash tool on a job registry the caller owns.
+    ///
+    /// `Jobs::shared()` is process-wide on purpose - one process is one session in production - but
+    /// a parallel test binary is many sessions in one process, and a process-wide registry lets one
+    /// test's cleanup reach another test's jobs. This seam exists so a test can own its registry.
+    /// `task_tools()` hands out `self.jobs`, so a Bash built here and its TaskOutput/TaskStop always
+    /// land on the same registry; there is no way to split them.
+    pub fn with_jobs(jobs: Arc<Jobs>) -> Self {
+        Self { jobs }
+    }
     pub fn task_tools(&self) -> Vec<Arc<dyn Tool>> {
         vec![Arc::new(TaskOutput { jobs: self.jobs.clone() }), Arc::new(TaskStop { jobs: self.jobs.clone() })]
     }
@@ -1046,11 +1056,17 @@ mod tests {
         })));
         let o = r.execute(&ctx, "Bash", json!({"command":"echo مرحبا token=supersecret123; exit 4","run_in_background":true}));
         let id = o.meta["backgroundTaskId"].as_str().unwrap().to_string();
+        // The 5 s is a poll ceiling for an async notification, not an assertion about timing. What
+        // this test asserts is the event's contents; if the event never arrives the failure should
+        // say so rather than panic on an empty vec, because an index panic reads like a budget
+        // expiring when the real cause was a job that never finished (or was killed by something
+        // else in the same process).
         let t0 = Instant::now();
-        while got.lock().unwrap().is_empty() && t0.elapsed() < Duration::from_secs(5) {
+        while got.lock().unwrap().is_empty() && t0.elapsed() < Duration::from_secs(30) {
             std::thread::sleep(Duration::from_millis(10));
         }
-        let ev = got.lock().unwrap()[0].clone();
+        let ev = got.lock().unwrap().first().cloned()
+            .unwrap_or_else(|| panic!("no job notification within {:?}; the job may not have finished", t0.elapsed()));
         assert_eq!((ev.exit_code, ev.id.as_str()), (4, id.as_str()));
         assert!(ev.tail.contains("مرحبا") && !ev.tail.contains("supersecret123"), "{}", ev.tail);
         let list = jobs.list(Some("sess-reg"));
@@ -1102,7 +1118,48 @@ mod tests {
         assert!(bytes > 0, "reclaimed job held output but reported {bytes} bytes");
         assert!(jobs.tail(&id, 4096).is_none(), "finished job must be gone after reclaim");
         assert!(jobs.tail(&live_id, 4096).is_some(), "running job must survive reclaim");
-        let _ = jobs.kill_running(None);
+        // Scoped cleanup: kill only the job this test started. `kill_running(None)` here killed every
+        // running job in the process, including other tests' jobs in the same binary - which is what
+        // made the 12 MB capture test see "exit -1" (a SIGKILL) instead of the clean exit it asserts.
+        assert!(jobs.kill(&live_id), "the test's own running job should still be killable");
+    }
+
+    #[test]
+    fn a_bash_and_its_task_tools_always_share_one_registry() {
+        // The seam in Bash::with_jobs exists so a test can own its registry. The risk it introduces
+        // is a Bash on one registry and its TaskOutput on another, which would break reading a job
+        // back - in production, not just in a test. So this proves the pairing by behaviour: start a
+        // job through the tool, read it back through the task tools it hands out, and confirm a
+        // second, unrelated registry cannot see it.
+        let d = tempfile::tempdir().unwrap();
+        let ctx = ctx_for_tests(d.path());
+        let jobs = Arc::new(Jobs::default());
+        let bash = Bash::with_jobs(jobs.clone());
+        let task_tools = bash.task_tools();
+        assert_eq!(task_tools.len(), 2, "TaskOutput and TaskStop");
+        let o = bash.call(&ctx, json!({"command":"echo paired-registry","run_in_background":true})).expect("background bash");
+        let id = o.meta.get("backgroundTaskId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        assert!(!id.is_empty(), "{}", o.text);
+        // Poll ceiling, not an assertion about timing: this box runs many lanes at once, and a
+        // background shell starting, writing and being captured inside two seconds is not a
+        // guarantee. What is asserted is the content; if it never arrives the failure says what was
+        // waited for instead of reading like a logic error.
+        let mut read = String::new();
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_secs(30) {
+            let got = task_tools[0].call(&ctx, json!({"task_id": id, "block": false})).expect("TaskOutput");
+            read = got.text.clone();
+            if read.contains("paired-registry") { break }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(read.contains("paired-registry"),
+            "TaskOutput never read the job Bash started within {:?}; the job may not have started: {read}", t0.elapsed());
+        // A different registry is a different world: the id must not resolve there.
+        let other = Arc::new(Jobs::default());
+        let other_tools = Bash::with_jobs(other.clone()).task_tools();
+        let missing = other_tools[0].call(&ctx, json!({"task_id": id, "block": false})).map(|o| o.text).unwrap_or_default();
+        assert!(!missing.contains("paired-registry"), "an unrelated registry must not see the job: {missing}");
+        let _ = jobs.kill(&id);
     }
 
     #[test]

@@ -44,6 +44,10 @@ class _PluginsListSectionState extends State<PluginsListSection> {
   PluginItem? _detail;
   String? _error;
 
+  /// Rows whose switch is waiting on the host. The switch is inert meanwhile,
+  /// so a second tap cannot race the first.
+  final _pending = <String>{};
+
   SettingsController get _c => widget.scope.c;
 
   @override
@@ -60,11 +64,15 @@ class _PluginsListSectionState extends State<PluginsListSection> {
     if (mounted) setState(() => _busy = false);
   }
 
-  void _toggle(PluginItem item, bool v) {
+  /// Writes one row's enabled flag, matched on identity rather than on the
+  /// object: the optimistic write replaces the instance, so the object the row
+  /// still holds would never match a second time.
+  void _setEnabled(PluginItem item, bool v) {
+    final key = item.id ?? item.name;
     _c.update(
       (s) => s.plugins = [
         for (final k in s.plugins)
-          k == item
+          (k.id ?? k.name) == key
               ? PluginItem(
                   id: k.id,
                   name: k.name,
@@ -80,7 +88,31 @@ class _PluginsListSectionState extends State<PluginsListSection> {
               : k,
       ],
     );
-    _c.onPluginToggle?.call(item, v);
+  }
+
+  /// Enable/disable. The switch moves at once, the way the reference's does,
+  /// and goes back if the host refuses - carrying the host's own reason next to
+  /// the row. A refusal reported as "service unavailable" is the app answering
+  /// a question about which plugins are running with something that is not true.
+  Future<void> _toggle(PluginItem item, bool v) async {
+    final hook = _c.onPluginToggle;
+    final key = item.id ?? item.name;
+    if (hook == null || _pending.contains(key)) return;
+    final was = item.enabled;
+    setState(() {
+      _pending.add(key);
+      _error = null;
+    });
+    _setEnabled(item, v);
+    final err = await hook(item, v);
+    if (!mounted) return;
+    setState(() {
+      _pending.remove(key);
+      if (err != null) {
+        _error = err;
+        _setEnabled(item, was);
+      }
+    });
   }
 
   Future<void> _uninstall(PluginItem item) async {
@@ -223,10 +255,23 @@ class _PluginsListSectionState extends State<PluginsListSection> {
       trailing: SettingsSwitch(
         value: item.enabled,
         label: item.name,
-        onChanged: (v) => _toggle(item, v),
+        onChanged: _pending.contains(item.id ?? item.name)
+            ? null
+            : (v) => _toggle(item, v),
       ),
       onTap: () => setState(() => _detail = item),
     );
+  }
+
+  /// The host's warnings that name this plugin. Severity "warning" only: the
+  /// reference draws the same line (InstalledPluginManagement.tsx:136-137), and
+  /// an error is not a note beside a plugin that is working.
+  List<PluginDiagnosticItem> _warnings(PluginItem item) {
+    final key = item.id ?? item.name;
+    return [
+      for (final d in _c.pluginDiagnostics)
+        if (d.pluginId == key && d.severity == 'warning') d,
+    ];
   }
 
   /// Reference: InstalledPluginDetailDialog, as a sub-page (same pattern
@@ -294,7 +339,9 @@ class _PluginsListSectionState extends State<PluginsListSection> {
             SettingsSwitch(
               value: item.enabled,
               label: item.name,
-              onChanged: (v) => _toggle(item, v),
+              onChanged: _pending.contains(item.id ?? item.name)
+                  ? null
+                  : (v) => _toggle(item, v),
             ),
           ],
         ),
@@ -349,7 +396,57 @@ class _PluginsListSectionState extends State<PluginsListSection> {
             ),
           ],
         ),
+        if (_warnings(item).isNotEmpty)
+          SettingsGroupCard(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      _PluginCopy.warnings,
+                      style: t.sm.copyWith(
+                        color: c.foreground,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    for (final d in _warnings(item))
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.warning_amber_rounded,
+                              size: 14,
+                              color: c.warning,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                d.message,
+                                style: t.sm.copyWith(color: c.foreground),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
       ],
     );
   }
+}
+
+/// Copy for the detail's warnings section. English literal on purpose, the same
+/// arrangement as _ReviewCopy in plugins_store_section.dart: the l10n catalogue
+/// is generated from ARB in another lane, so `settingsPluginsDetailWarnings`
+/// needs a key there before Arabic can land.
+class _PluginCopy {
+  static const warnings = 'Warnings';
 }

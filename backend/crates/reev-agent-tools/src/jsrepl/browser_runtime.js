@@ -1,3 +1,18 @@
+// ---------------------------------------------------------------------------
+// TRIMMED against the Android host. This file transcribes
+// packages/core/src/browser-client/*, and ReevBrowserHost.kt cannot dispatch 22
+// of the commands that transcription still describes. They were removed here in
+// the JS half of the descriptor trim; the descriptor half is the patch
+// descriptor-trim.patch (sha256 a3365ed5f27096b332ce51dba25eaa920367dcd2da0a3bebce86041e17019a8f,
+// commit "feat(browser): trim the descriptor to what the host can run").
+// If you re-sync from upstream, do not take these back without a dispatch arm:
+// browserViewportReset, browserVisibilityGet, browserVisibilitySet, cancelRequest,
+// claimTab, cuaDrag, cuaKeypress, cuaScroll, domCuaScroll, drag, elementInfo,
+// evaluate, finalize, finalizeTabs, listUserTabs, markDeliverable, markHandoff,
+// nameSession, recordingCancel, recordingStart, recordingStatus, turnEnded.
+// getDialog and handleDialog were deliberately KEPT; their exit condition is
+// recorded in ADVERTISED_NOT_DISPATCHABLE (browser/tests.rs).
+// ---------------------------------------------------------------------------
 // REEV browser runtime for the embedded QuickJS REPL.
 // Faithful transcription of packages/core/src/browser-client/{result,selection,manifest,
 // documentation,playwright,facade,index}.ts plus the setupBrowserRuntime wiring from
@@ -331,21 +346,10 @@
       BrowserUser: {
         members: [
           {
-            name: "claimTab",
-            kind: "method",
-            signature: "claimTab(tab): Promise<Tab>",
-            unsupportedByDefaultIn: ["iab", "cdp"],
-          },
-          {
             name: "history",
             kind: "method",
             signature: "history(options): Promise<BrowserHistoryEntry[]>",
             unsupportedByDefaultIn: ["iab"],
-          },
-          {
-            name: "openTabs",
-            kind: "method",
-            signature: "openTabs(): Promise<BrowserUserTabInfo[]>",
           },
         ],
       },
@@ -360,12 +364,6 @@
             name: "list",
             kind: "method",
             signature: "list(): Promise<TabInfo[]>",
-          },
-          {
-            name: "finalize",
-            kind: "method",
-            signature: "finalize(options): Promise<void>",
-            unsupportedByDefaultIn: ["iab", "cdp"],
           },
         ],
       },
@@ -388,29 +386,12 @@
             "title",
             "url",
           ].map((name) => ({ name, kind: "method", signature: `${name}(...)` })),
-          {
-            name: "finalize",
-            kind: "method",
-            signature: "finalize(options?): Promise<void>",
-            unsupportedByDefaultIn: ["iab", "cdp"],
-          },
-          ...["markDeliverable", "markHandoff"].map((name) => ({
-            name,
-            kind: "method",
-            signature: `${name}(): Promise<void>`,
-            unsupportedByDefaultIn: ["iab", "cdp"],
-          })),
           { name: "cua", kind: "property", signature: "cua: CUAAPI" },
           { name: "dom_cua", kind: "property", signature: "dom_cua: DomCUAAPI" },
           {
             name: "playwright",
             kind: "property",
             signature: "playwright: PlaywrightAPI",
-          },
-          {
-            name: "recording",
-            kind: "property",
-            signature: "recording: BrowserRecordingAPI",
           },
           {
             name: "setViewportSize",
@@ -481,31 +462,6 @@
           { name: "setUserAgent", kind: "method", signature: "setUserAgent(userAgent: string | null): Promise<void>" },
           { name: "setDeviceMetrics", kind: "method", signature: "setDeviceMetrics(metrics: { width: number; height: number; deviceScaleFactor?: number; mobile?: boolean; touch?: boolean } | null): Promise<void>" },
           { name: "setTouch", kind: "method", signature: "setTouch(enabled: boolean): Promise<void>" },
-        ],
-      },
-      BrowserRecordingAPI: {
-        members: [
-          {
-            name: "start",
-            kind: "method",
-            signature: "start(options?): Promise<BrowserRecordingJob>",
-            command: "recordingStart",
-            unsupportedByDefaultIn: ["extension", "cdp"],
-          },
-          {
-            name: "status",
-            kind: "method",
-            signature: "status(recordingId, options?): Promise<BrowserRecordingJob>",
-            command: "recordingStatus",
-            unsupportedByDefaultIn: ["extension", "cdp"],
-          },
-          {
-            name: "cancel",
-            kind: "method",
-            signature: "cancel(recordingId): Promise<BrowserRecordingJob>",
-            command: "recordingCancel",
-            unsupportedByDefaultIn: ["extension", "cdp"],
-          },
         ],
       },
       BrowserCapabilityCollection: {
@@ -724,7 +680,7 @@
       },
       CUAAPI: {
         members: [
-          ...["click", "double_click", "drag", "keypress", "move", "scroll", "type"].map((name) => ({
+          ...["click", "double_click", "move", "type"].map((name) => ({
             name,
             kind: "method",
             signature: `${name}(...)`,
@@ -740,7 +696,7 @@
       },
       DomCUAAPI: {
         members: [
-          ...["click", "double_click", "get_visible_dom", "keypress", "scroll", "type"].map(
+          ...["click", "double_click", "get_visible_dom", "type"].map(
             (name) => ({ name, kind: "method", signature: `${name}(...)` }),
           ),
           {
@@ -1776,27 +1732,6 @@
           return this.#readDocumentation(this.id);
       }
   }
-  class VisibilityBrowserCapability extends BrowserCapability {
-      execute;
-      constructor(info, readDocumentation, execute) {
-          super(info.id, info.description, readDocumentation);
-          this.execute = execute;
-      }
-      async get() {
-          const command = { method: "browserVisibilityGet" };
-          const result = expectOk(command, await this.execute(command));
-          if (typeof result.value !== "boolean") {
-              throw new Error("Browser visibility result is missing a boolean value");
-          }
-          return result.value;
-      }
-      async set(visible) {
-          if (typeof visible !== "boolean")
-              throw new TypeError("visibility.set requires a boolean");
-          const command = { method: "browserVisibilitySet", visible };
-          expectOk(command, await this.execute(command));
-      }
-  }
   class BrowserCapabilityCollection {
       execute;
       assertAvailable;
@@ -1817,39 +1752,7 @@
           const capability = this.#read().find((candidate) => candidate.id === id);
           if (!capability)
               throw new Error(`Browser capability '${id}' is unavailable`);
-          if (id === "visibility" && this.execute) {
-              return new VisibilityBrowserCapability(capability, this.#readDocumentation, this.execute);
-          }
           return new BrowserCapability(capability.id, capability.description, this.#readDocumentation);
-      }
-  }
-  class BrowserRecordingAPI {
-      run;
-      constructor(run) {
-          this.run = run;
-      }
-      async start(options = {}) {
-          const command = { method: "recordingStart", options };
-          const result = await this.run(command);
-          return expectPayload(command, result, result.recording, "recording");
-      }
-      async status(recordingId, options = {}) {
-          if (!recordingId)
-              throw new TypeError("recording.status requires a recording id");
-          const command = {
-              method: "recordingStatus",
-              recordingId,
-              ...options,
-          };
-          const result = await this.run(command);
-          return expectPayload(command, result, result.recording, "recording");
-      }
-      async cancel(recordingId) {
-          if (!recordingId)
-              throw new TypeError("recording.cancel requires a recording id");
-          const command = { method: "recordingCancel", recordingId };
-          const result = await this.run(command);
-          return expectPayload(command, result, result.recording, "recording");
       }
   }
   function validateViewportSize(viewportSize) {
@@ -2198,21 +2101,13 @@
       check(ref, checked = true) {
           return this.run({ method: "check", ref, checked });
       }
-      drag(from, to, opts) {
-          const fromPart = typeof from === "string" ? { fromRef: from } : { from };
-          const toPart = typeof to === "string" ? { toRef: to } : { to };
-          return this.run({ method: "drag", ...fromPart, ...toPart, ...opts });
-      }
       close() {
           return this.run({ method: "close" });
       }
-      elementInfo(x, y) {
-          return this.run({ method: "elementInfo", x, y });
-      }
-      evaluate(expressionOrFn) {
-          const expression = typeof expressionOrFn === "function" ? `(${expressionOrFn.toString()})()` : expressionOrFn;
-          return this.run({ method: "evaluate", expression });
-      }
+      // KEPT on purpose: the descriptor still advertises getDialog/handleDialog and the host has
+      // no dispatch arm yet. Exit condition lives in ADVERTISED_NOT_DISPATCHABLE (browser/tests.rs):
+      // the dialog helper and the tab accessor refactored onto something else, or the pair
+      // implemented on the host. Do not trim this while getJsDialog depends on it.
       getDialog() {
           return this.run({ method: "getDialog" });
       }
@@ -2264,7 +2159,6 @@
       raw;
       capabilities;
       playwright;
-      recording;
       network;
       blocking;
       console;
@@ -2283,7 +2177,6 @@
           this.raw = new RawTab((command) => this.run(command));
           this.capabilities = new BrowserCapabilityCollection(() => capabilityDescriptors, readCapabilityDocumentation);
           this.playwright = createPlaywrightAPI((command) => this.run(command));
-          this.recording = new BrowserRecordingAPI((command) => this.run(command));
           this.network = new BrowserNetworkAPI((command) => this.run(command));
           this.blocking = new BrowserBlockingAPI((command) => this.run(command));
           this.console = new BrowserConsoleAPI((command) => this.run(command));
@@ -2301,7 +2194,6 @@
           const wrap = (value, objectName) => createBrowserApiProxy(value, objectName, policy, { hideUnknown: true });
           this.wrapObject = wrap;
           this.playwright = configurePlaywrightObjectWrapper(this.playwright, wrap);
-          this.recording = wrap(this.recording, "BrowserRecordingAPI");
           this.network = wrap(this.network, "BrowserNetworkAPI");
           this.blocking = wrap(this.blocking, "BrowserBlockingAPI");
           this.console = wrap(this.console, "BrowserConsoleAPI");
@@ -2446,34 +2338,11 @@
       async check(ref, checked = true) {
           await this.action({ method: "check", ref, checked });
       }
-      async drag(from, to, opts) {
-          const fromPart = typeof from === "string" ? { fromRef: from } : { from };
-          const toPart = typeof to === "string" ? { toRef: to } : { to };
-          await this.action({ method: "drag", ...fromPart, ...toPart, ...opts });
-      }
       async close() {
           await this.action({ method: "close" });
       }
-      async finalize(opts) {
-          await this.action({ method: "finalize", deliverable: opts?.deliverable });
-      }
-      async markDeliverable() {
-          await this.action({ method: "markDeliverable", tabId: this.id });
-      }
-      async markHandoff() {
-          await this.action({ method: "markHandoff", tabId: this.id });
-      }
-      async elementInfo(x, y) {
-          const command = { method: "elementInfo", x, y };
-          const result = expectOk(command, await this.run(command));
-          return result.element;
-      }
-      async evaluate(expressionOrFn) {
-          const expression = typeof expressionOrFn === "function" ? `(${expressionOrFn.toString()})()` : expressionOrFn;
-          const command = { method: "evaluate", expression };
-          const result = expectOk(command, await this.run(command));
-          return result.value;
-      }
+      // KEPT on purpose: see the note on the sync getDialog above; getJsDialog below builds the
+      // JS-facing dialog object on top of this pair.
       async getDialog() {
           const command = { method: "getDialog" };
           const result = expectOk(command, await this.run(command));
@@ -2519,34 +2388,12 @@
                   });
               },
               downloadMedia: ({ x, y }) => this.action({ method: "click", x, y }),
-              drag: ({ keys, path }) => {
-                  if (path.length === 0)
-                      throw new Error("cua.drag requires a non-empty path");
-                  const modifiers = cuaModifiers(keys);
-                  return this.action({
-                      method: "cuaDrag",
-                      path,
-                      ...(modifiers.length > 0 ? { modifiers } : {}),
-                  });
-              },
-              keypress: ({ keys }) => this.action({ method: "cuaKeypress", keys }),
               move: ({ x, y, keys }) => {
                   const modifiers = cuaModifiers(keys);
                   return this.action({
                       method: "hover",
                       x,
                       y,
-                      ...(modifiers.length > 0 ? { modifiers } : {}),
-                  });
-              },
-              scroll: ({ x, y, keypress, scrollX, scrollY }) => {
-                  const modifiers = cuaModifiers(keypress);
-                  return this.action({
-                      method: "cuaScroll",
-                      x,
-                      y,
-                      scrollX,
-                      scrollY,
                       ...(modifiers.length > 0 ? { modifiers } : {}),
                   });
               },
@@ -2560,8 +2407,6 @@
               double_click: ({ node_id }) => this.action({ method: "click", ref: node_id, doubleClick: true }),
               downloadMedia: ({ node_id }) => this.action({ method: "click", ref: node_id }),
               type: ({ text }) => this.action({ method: "type", text }),
-              scroll: ({ node_id, x, y }) => this.action({ method: "domCuaScroll", nodeId: node_id, scrollX: x, scrollY: y }),
-              keypress: ({ keys }) => this.action({ method: "cuaKeypress", keys }),
           }, "DomCUAAPI");
       }
   }
@@ -2634,14 +2479,6 @@
           const activated = expectPayload(command, result, result.tab, "tab");
           return this.tab(activated);
       }
-      async finalize(options = {}) {
-          const keep = (options.keep ?? []).map(({ tab, status }) => ({
-              tabId: typeof tab === "string" ? tab : tab.id,
-              status,
-          }));
-          const command = { method: "finalizeTabs", keep };
-          expectOk(command, await this.execute(command));
-      }
   }
   class BrowserUser {
       execute;
@@ -2653,20 +2490,6 @@
           this.wrapTab = wrapTab;
           this.capabilities = capabilities;
           this.readCapabilityDocumentation = readCapabilityDocumentation;
-      }
-      async openTabs() {
-          const command = { method: "listUserTabs" };
-          const result = expectOk(command, await this.execute(command));
-          return result.userTabs ?? [];
-      }
-      async claimTab(tab) {
-          const command = {
-              method: "claimTab",
-              tabId: typeof tab === "string" ? tab : tab.id,
-          };
-          const result = await this.execute(command);
-          const summary = expectPayload(command, result, result.tab, "tab");
-          return this.wrapTab(new Tab(this.execute, summary.tabId, summary, this.capabilities, this.readCapabilityDocumentation));
       }
       async history(_options = {}) {
           // IAB 没有 Chromium History provider。该 member 会由 IAB manifest override 隐藏；保留方法
@@ -2719,12 +2542,6 @@
       }
       async documentation() {
           return this.readDocumentation(undefined, this.info);
-      }
-      async nameSession(name) {
-          if (!name.trim())
-              throw new Error("browser.nameSession requires a non-empty name");
-          const command = { method: "nameSession", name };
-          expectOk(command, await this.execute(command));
       }
       /** registry refresh 后保留对象 identity，同时更新 capability/metadata。 */
       updateInfo(info) {

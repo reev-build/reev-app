@@ -119,6 +119,12 @@ impl ServiceRegistry {
     pub fn get(&self, ch: &str) -> Option<Arc<dyn Service>> {
         self.by_channel.get(ch).cloned()
     }
+    /// Every registered service. The registry is the only place that knows them all, so a check that
+    /// has to look at the surface as a whole reads them from here rather than keeping a second list
+    /// beside it - a second list drifts exactly the way a declared/dispatched pair drifts.
+    pub fn services(&self) -> Vec<Arc<dyn Service>> {
+        self.by_channel.values().cloned().collect()
+    }
     pub fn methods(&self) -> Vec<String> {
         self.by_channel
             .values()
@@ -208,54 +214,56 @@ pub trait SessionBackend: Send + Sync {
 }
 
 /// session-service command -> CLI protocol method (`zcodeProtocolMethods`).
+/// session-service command -> CLI protocol method (`zcodeProtocolMethods`). One table, read by the
+/// lookup below and by anything that has to enumerate the delegation - the surface gate does, so a
+/// method added here and left out of `commands()` cannot hide.
+pub const CLI_METHODS: &[(&str, &str)] = &[
+    ("createSession", "session/create"),
+    ("createSelectionSideSession", "session/createSelectionSideSession"),
+    ("resumeSession", "session/resume"),
+    ("listSessions", "session/list"),
+    ("readSession", "session/read"),
+    ("readSessionMessages", "session/messages"),
+    ("readSessionEvents", "session/events"),
+    ("closeSession", "session/close"),
+    ("deleteSession", "session/delete"),
+    ("setModel", "session/setModel"),
+    ("setThoughtLevel", "session/setThoughtLevel"),
+    ("setMode", "session/setMode"),
+    ("sendMessage", "session/send"),
+    ("stopSession", "session/stop"),
+    ("compactSession", "session/compact"),
+    ("forkSession", "session/fork"),
+    ("setPlanEnabled", "session/setPlanEnabled"),
+    ("cancelBackgroundTask", "session/cancelBackgroundTask"),
+    ("readSessionUsage", "session/usage"),
+    ("readSessionTodos", "session/todos"),
+    ("listSubagents", "session/subagents"),
+    ("readWorkspacePresentation", "workspace/readPresentation"),
+    ("renameSession", "session/rename"),
+    ("setSessionPinned", "session/setPinned"),
+    ("setSessionArchived", "session/setArchived"),
+    ("queueList", "session/queue"),
+    ("sendQueuedNow", "session/sendQueuedNow"),
+    ("editQueueItem", "session/editQueueItem"),
+    ("reorderQueueItem", "session/reorderQueueItem"),
+    ("deleteQueueItem", "session/deleteQueueItem"),
+    ("setAutoDrain", "session/setAutoDrain"),
+    ("setFollowupMode", "session/setFollowupMode"),
+    ("retryTurn", "session/retryTurn"),
+    ("continueTurn", "session/continue"),
+    ("editUserQuery", "session/editUserQuery"),
+    ("sendGoalCommand", "session/sendGoalCommand"),
+    ("pauseGoal", "session/pauseGoal"),
+    ("resumeGoal", "session/resumeGoal"),
+    ("discardSharedContext", "session/discardSharedContext"),
+    ("setAssistantFeedback", "session/setAssistantFeedback"),
+    ("setHighspeedMetrics", "session/setHighspeedMetrics"),
+    ("applyFileRewind", "session/applyFileRewind"),
+];
+
 pub fn cli_method_for(cmd: &str) -> Option<&'static str> {
-    Some(match cmd {
-        "createSession" => "session/create",
-        "createSelectionSideSession" => "session/createSelectionSideSession",
-        "resumeSession" => "session/resume",
-        "listSessions" => "session/list",
-        "readSession" => "session/read",
-        "readSessionMessages" => "session/messages",
-        "readSessionEvents" => "session/events",
-        "readToolMedia" => "session/toolMedia",
-        "closeSession" => "session/close",
-        "deleteSession" => "session/delete",
-        "setModel" => "session/setModel",
-        "setThoughtLevel" => "session/setThoughtLevel",
-        "setMode" => "session/setMode",
-        // turn entry + control (not in the original service interface, which used v4 commands)
-        "sendMessage" => "session/send",
-        "stopSession" => "session/stop",
-        "compactSession" => "session/compact",
-        "forkSession" => "session/fork",
-        "setPlanEnabled" => "session/setPlanEnabled",
-        "cancelBackgroundTask" => "session/cancelBackgroundTask",
-        "readSessionUsage" => "session/usage",
-        "readSessionTodos" => "session/todos",
-        "listSubagents" => "session/subagents",
-        "readWorkspacePresentation" => "workspace/readPresentation",
-        "renameSession" => "session/rename",
-        "setSessionPinned" => "session/setPinned",
-        "setSessionArchived" => "session/setArchived",
-        "queueList" => "session/queue",
-        "sendQueuedNow" => "session/sendQueuedNow",
-        "editQueueItem" => "session/editQueueItem",
-        "reorderQueueItem" => "session/reorderQueueItem",
-        "deleteQueueItem" => "session/deleteQueueItem",
-        "setAutoDrain" => "session/setAutoDrain",
-        "setFollowupMode" => "session/setFollowupMode",
-        "retryTurn" => "session/retryTurn",
-        "continueTurn" => "session/continue",
-        "editUserQuery" => "session/editUserQuery",
-        "sendGoalCommand" => "session/sendGoalCommand",
-        "pauseGoal" => "session/pauseGoal",
-        "resumeGoal" => "session/resumeGoal",
-        "discardSharedContext" => "session/discardSharedContext",
-        "setAssistantFeedback" => "session/setAssistantFeedback",
-        "setHighspeedMetrics" => "session/setHighspeedMetrics",
-        "applyFileRewind" => "session/applyFileRewind",
-        _ => return None,
-    })
+    CLI_METHODS.iter().find(|(c, _)| *c == cmd).map(|(_, m)| *m)
 }
 
 /// The CLI wraps lists in objects; the service interface (`IZCodeSessionService`) returns bare
@@ -843,6 +851,65 @@ impl Service for ZCodeSessionService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The gate. `commands()` is a hand-written list and each service's `call` is a hand-written match,
+    /// and nothing makes them agree. `dispatch` refuses anything not declared, so a command that is
+    /// implemented but undeclared is silently unreachable, while a command that is declared but not
+    /// implemented falls through to whatever the service's catch-all does. This walks every registered
+    /// service and every command it declares and names the ones that never reach a handler.
+    #[test]
+    fn every_declared_command_reaches_a_handler() {
+        let reg = ServiceRegistry::with_defaults();
+        let mut broken = vec![];
+        for s in reg.services() {
+            for cmd in s.commands() {
+                // An empty payload is enough: the question is whether the name reaches a handler at all,
+                // not whether the handler likes the arguments it was handed.
+                // A command the session service forwards to the engine has no local arm on purpose:
+                // `cli_method_for` is that half of the dispatch, and a declared command with no local
+                // arm and no forwarding entry is the one that never reaches anything.
+                let delegated = s.channel() == "zcode-session" && cli_method_for(cmd).is_some();
+                if let Err((code, msg)) = s.call(cmd, json!({})) {
+                    if !delegated && (code.contains("unknownCommand") || msg.contains("unknown command")) {
+                        broken.push(format!("{}/{} -> {code}: {msg}", s.channel(), cmd));
+                    }
+                }
+            }
+        }
+        assert!(broken.is_empty(), "declared but not dispatched:\n  {}", broken.join("\n  "));
+    }
+
+    /// The other direction, for the one service that has a forwarding table: a command with a CLI method
+    /// that the service does not declare is unreachable, because `dispatch` refuses anything the list
+    /// does not carry - the caller gets unknownCommand for a command that exists.
+    #[test]
+    fn every_forwarded_command_is_declared() {
+        let reg = ServiceRegistry::with_defaults();
+        let session = reg.get("zcode-session").expect("the session service is registered");
+        let undeclared: Vec<&str> = CLI_METHODS
+            .iter()
+            .map(|(c, _)| *c)
+            .filter(|c| !session.commands().contains(c))
+            .collect();
+        assert!(undeclared.is_empty(), "forwarded but not declared, so unreachable through dispatch:\n  {undeclared:?}");
+    }
+
+    /// A name declared twice makes the surface read larger than it is, and one of the two entries is a
+    /// command nobody can reach twice.
+    #[test]
+    fn no_service_declares_a_command_twice() {
+        let reg = ServiceRegistry::with_defaults();
+        let mut dupes = vec![];
+        for s in reg.services() {
+            let mut seen = std::collections::HashSet::new();
+            for cmd in s.commands() {
+                if !seen.insert(*cmd) {
+                    dupes.push(format!("{}/{}", s.channel(), cmd));
+                }
+            }
+        }
+        assert!(dupes.is_empty(), "declared twice:\n  {}", dupes.join("\n  "));
+    }
     fn ws() -> Value {
         json!({"workspacePath": "/w"})
     }
@@ -877,6 +944,12 @@ mod tests {
         // memory/system/media-preview/onboarding-record/feedback channels.
         // 179 is 178 plus zcode-session continueTurn, the command the max_tokens
         // banner's continue action dispatches to (session/continue).
+        // Back to 179: the gate found zcode-session forwarding readToolMedia (session/toolMedia) with
+        // no declaration, so dispatch refused it before the forward could happen. What was missing was
+        // not a declaration - the entry has no reference command and no client that sends it, and the
+        // engine command clients are told to reach is session/toolMedia under its own name. The forward
+        // entry goes instead; a client and its entry land in one change, and the gate proves both ends
+        // when they do.
         assert_eq!(methods.len(), 179);
         for m in [
             "host/file/readdir",

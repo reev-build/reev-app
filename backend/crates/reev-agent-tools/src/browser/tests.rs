@@ -23,22 +23,14 @@ mod tests {
             json!({"method": "fill", "ref": "e2", "value": "أهلا"}),
             json!({"method": "type", "text": "hello"}),
             json!({"method": "press", "key": "Enter"}),
-            json!({"method": "cuaKeypress", "keys": ["Control", "a"]}),
-            json!({"method": "cuaScroll", "x": 1, "y": 2, "scrollX": 0, "scrollY": 300}),
-            json!({"method": "domCuaScroll", "scrollX": 0, "scrollY": -100}),
             json!({"method": "screenshot", "clip": {"x": 0, "y": 0, "width": 100, "height": 50}}),
             json!({"method": "select", "ref": "e3", "values": ["a"]}),
             json!({"method": "check", "ref": "e4"}),
-            json!({"method": "drag", "from": {"x": 1, "y": 1}, "to": {"x": 2, "y": 2}}),
-            json!({"method": "cuaDrag", "path": [{"x": 0, "y": 0}, {"x": 5, "y": 5}]}),
             json!({"method": "waitFor", "selector": "#app", "timeoutMs": 5000}),
             json!({"method": "playwrightWaitForTimeout", "timeoutMs": 0}),
             json!({"method": "playwright", "action": {"name": "waitForLoadState", "state": "load"}}),
             json!({"method": "playwright", "action": {"name": "locator", "selector": "#x", "operation": "count"}}),
             json!({"method": "browserViewportSet", "width": 1280, "height": 720}),
-            json!({"method": "recordingStatus", "recordingId": "r1", "outputPath": "out/run.webm"}),
-            json!({"method": "finalizeTabs", "keep": [{"tabId": "t1", "status": "handoff"}]}),
-            json!({"method": "handleDialog", "accept": true, "promptText": "x"}),
             json!({"method": "list"}),
         ] {
             validate::command(&cmd).unwrap_or_else(|e| panic!("{cmd} rejected: {e:?}"));
@@ -141,16 +133,14 @@ mod tests {
     }
 
     #[test]
-    fn recording_output_path_refines() {
-        let base = |p: &str| json!({"method": "recordingStatus", "recordingId": "r", "outputPath": p});
-        assert!(validate::command(&base("/abs/x.webm")).is_err());
-        assert!(validate::command(&base("C:\\x.webm")).is_err());
-        assert!(validate::command(&base("../escape.webm")).is_err());
-        assert!(validate::command(&base("a//b.webm")).is_err());
-        assert!(validate::command(&base("ok/file.mp4")).is_err());
-        assert!(validate::command(&base("ok/file.WEBM")).is_ok());
-        let err = validate::command(&base("ok/file.mp4")).unwrap_err();
-        assert_eq!(err[0].expected, "recording outputPath must end with .webm");
+    fn recording_commands_are_not_advertised_while_unimplemented() {
+        // The descriptor no longer offers recordingStart/Status/Cancel because the Kotlin host has
+        // no arm for them. The `.webm` outputPath refine in validate.rs stays, but it is unreachable
+        // until recording lands; what matters here is that the model is not offered the method.
+        for m in ["recordingStart", "recordingStatus", "recordingCancel"] {
+            let cmd = json!({"method": m, "recordingId": "r", "outputPath": "ok/file.webm"});
+            assert!(validate::command(&cmd).is_err(), "{m} is advertised again but the host cannot run it");
+        }
     }
 
     #[test]
@@ -543,13 +533,17 @@ mod tests {
     // exactly, so this fails both when the gap grows and when one of these is implemented but
     // left in the table. The command ids come from the real schema, not from parsing it.
 
-    const KNOWN_UNIMPLEMENTED: &[&str] = &[
-        "browserViewportReset", "browserVisibilityGet", "browserVisibilitySet", "cancelRequest",
-        "claimTab", "cuaDrag", "cuaKeypress", "cuaScroll", "domCuaScroll", "drag", "elementInfo",
-        "evaluate", "finalize", "finalizeTabs", "getDialog", "handleDialog", "listUserTabs",
-        "markDeliverable", "markHandoff", "nameSession", "recordingCancel", "recordingStart",
-        "recordingStatus", "turnEnded",
-    ];
+    // The dialog pair is the deliberate exception. The descriptor and the JS runtime both keep
+    // getDialog/handleDialog, and ReevBrowserHost.kt has no dispatch arm for either yet, so they are
+    // listed here: the gap is reviewed instead of silent, and the assertion below still fails if any
+    // other command is advertised without an arm.
+    //
+    // Exit condition, so this does not become permanent: trim the pair only when the dialog helper
+    // (createJsDialog in browser_runtime.js) and the tab dialog accessor (getJsDialog) are refactored
+    // onto some other surface, or when ReevBrowserHost.kt gains getDialog/handleDialog dispatch arms.
+    // In that second case they leave this table in the same commit that adds the arms, because the
+    // assertion below requires the table to equal the advertised-but-unimplemented set exactly.
+    const KNOWN_UNIMPLEMENTED: &[&str] = &["getDialog", "handleDialog"];
 
     /// String literals in the Kotlin host that look like command ids but are not: mouse buttons,
     /// key modifiers, error codes, and the two other `when` subjects in the extension layer.

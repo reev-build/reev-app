@@ -19,6 +19,20 @@ enum ToolFamily {
   workflowQuestion,
   escalate,
   automation,
+  // Our own context, index and admin tools. None of these exist in the reference
+  // renderer, so each one has its own card in builders.dart instead of falling
+  // through to the raw fallback.
+  codeSearch,
+  repoMap,
+  sessionSearch,
+  sessionContext,
+  recall,
+  doctor,
+  harness,
+  providers,
+  db,
+  goal,
+  memoryWrite,
   unknown,
 }
 
@@ -57,6 +71,32 @@ const _names = <String, ToolFamily>{
   'enterplanmode': ToolFamily.planGuidance,
   'exitplanmode': ToolFamily.switchMode,
   'croncreate': ToolFamily.automation,
+  // Our own tools.
+  'codesearch': ToolFamily.codeSearch,
+  'repomap': ToolFamily.repoMap,
+  'sessionsearch': ToolFamily.sessionSearch,
+  'readsessioncontext': ToolFamily.sessionContext,
+  'recall': ToolFamily.recall,
+  'doctor': ToolFamily.doctor,
+  'manageharness': ToolFamily.harness,
+  'manageproviders': ToolFamily.providers,
+  'dbquery': ToolFamily.db,
+  'dbschema': ToolFamily.db,
+  'dbsearch': ToolFamily.db,
+  'dbprofile': ToolFamily.db,
+  'dbrules': ToolFamily.db,
+  'dblookup': ToolFamily.db,
+  'dbrelation': ToolFamily.db,
+  'dbstatus': ToolFamily.db,
+  'goalread': ToolFamily.goal,
+  'memorywrite': ToolFamily.memoryWrite,
+  // Shared tools the reference maps and our map missed: the workflow revision
+  // path (tool-identity.ts:34-36, :92) and the node-repl variants, which also
+  // arrive through the mcp__node_repl__ prefix above.
+  'amendworkflow': ToolFamily.workflow,
+  'saveworkflow': ToolFamily.workflow,
+  'jsreset': ToolFamily.nodeRepl,
+  'jsaddnodemoduledir': ToolFamily.nodeRepl,
 };
 
 ToolFamily familyOf(String toolName) {

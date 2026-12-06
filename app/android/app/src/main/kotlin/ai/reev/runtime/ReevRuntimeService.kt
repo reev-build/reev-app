@@ -92,7 +92,7 @@ class ReevRuntimeService : Service() {
             val cfg = JSONObject().put("filesDir", filesDir.absolutePath).put("cacheDir", cacheDir.absolutePath)
                 .put("nativeDir", applicationInfo.nativeLibraryDir).put("workspace", File(filesDir, "workspace").absolutePath)
                 .put("caBundle", ca?.absolutePath ?: JSONObject.NULL)
-                .put("powerMode", "balanced")
+                .put("powerMode", ReevPowerSettings.mode(filesDir))
             // A missing/unlinked libreev_android.so or a JNI/engine crash must not be swallowed by the executor:
             // record WHY (Dart's startState reads it) and stop. Text only, never a token.
             val res = try { JSONObject(ReevNative.start(cfg.toString())) } catch (t: Throwable) { fail("${t.javaClass.simpleName}: ${t.message}"); stopSelf(); return@execute }

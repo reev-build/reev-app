@@ -526,6 +526,11 @@ mod inproc_registration_mirror {
         "ApplyPatch", "Bash", "CodeSearch", "Edit", "EnterPlanMode", "ExitPlanMode", "Glob", "Grep",
         "LS", "MultiEdit", "Read", "RepoMap", "TaskOutput", "TaskStop", "TodoRead", "TodoWrite", "Write",
     ];
+    /// `js` is registered by `Registry::with_builtin()` only when the embedded QuickJS runtime is
+    /// compiled in (lib.rs:650-653), and it is in `simple::CORE`, so it is advertised rather than
+    /// deferred. Both sets below gain it in that build only: a mirror that listed it unconditionally
+    /// would pin a name the plain build never registers.
+    const JS: &[&str] = if cfg!(feature = "quickjs") { &["js"] } else { &[] };
     /// What `inproc.rs` registers on top of the builtin set.
     const INPROC_EXTRA: &[&str] = &[
         "SessionSearch", "Recall", "Agent", "Task", "SendMessage", "Browser", "submit_result", "escalate",
@@ -563,7 +568,7 @@ mod inproc_registration_mirror {
     fn the_production_registry_defers_exactly_these_tools() {
         let mut reg = Registry::with_builtin();
         for n in INPROC_EXTRA { reg.register(Arc::new(Named(n))); }
-        let mut expected_registered: Vec<String> = BUILTIN.iter().chain(INPROC_EXTRA).map(|s| s.to_string()).collect();
+        let mut expected_registered: Vec<String> = BUILTIN.iter().chain(INPROC_EXTRA).chain(JS.iter()).map(|s| s.to_string()).collect();
         expected_registered.sort();
         assert_eq!(sorted(reg.names()), expected_registered,
             "inproc's registration list changed - update this mirror and re-derive the deferred count");
@@ -576,7 +581,7 @@ mod inproc_registration_mirror {
 
         let advertised = sorted(reg.model_definitions_excluding(&cat.refresh(&reg)).iter()
             .map(|d| d["name"].as_str().unwrap_or_default().to_string()).collect());
-        assert_eq!(advertised, sorted(ADVERTISED.iter().map(|s| s.to_string()).collect::<Vec<_>>()),
+        assert_eq!(advertised, sorted(ADVERTISED.iter().chain(JS.iter()).map(|s| s.to_string()).collect::<Vec<_>>()),
             "the advertised set changed: the model is being sent a different block than this mirror pins");
 
         // Every registered tool is either advertised or deferred, and the two control entries are

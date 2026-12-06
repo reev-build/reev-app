@@ -225,7 +225,13 @@ impl V4Bridge {
         }
         let tid = st.turn.clone();
         let base = |rid: u64, extra: Value| {
-            let mut o = json!({"rowId": rid, "entityId": format!("e{rid}"), "turnId": tid, "createdAt": ts, "createdAtSeq": seq});
+            // productTurnId names the product turn a row belongs to. It is the turn id: one product
+            // turn per engine turn on this wire. Share selection resolves only through it - a turn
+            // header is selectable because of this field, and an anchored row is resolved back to
+            // its turn through it (conversation_share service.rs, select_rows) - so every row of the
+            // turn carries the same value, derived from the turn, never regenerated from the row.
+            let mut o = json!({"rowId": rid, "entityId": format!("e{rid}"), "turnId": tid,
+                               "productTurnId": tid, "createdAt": ts, "createdAtSeq": seq});
             for (k, v) in extra.as_object().unwrap() {
                 o[k] = v.clone();
             }
@@ -245,7 +251,7 @@ impl V4Bridge {
                 st.next += 1;
                 st.turns += 1;
                 st.turn_header = Some((rid, ts));
-                out.push(Delta::RowAppended { row: base(rid, json!({"kind": "turnHeader", "state": "running", "startedAt": ts, "turnIndex": st.turns})) });
+                out.push(Delta::RowAppended { row: base(rid, json!({"kind": "turnHeader", "origin": "userInput", "state": "running", "startedAt": ts, "turnIndex": st.turns})) });
                 out.push(control("running", true, Value::Null, &st.works));
                 let text = d["input"].as_str().map(str::to_string)
                     .or_else(|| d["input"]["text"].as_str().map(str::to_string)).unwrap_or_default();
@@ -494,7 +500,7 @@ impl V4Bridge {
                     // as a completed turn.
                     let row_state = if phase == "error" { "failed" } else { phase };
                     out.push(Delta::RowUpserted {
-                        row: base(rid, json!({"kind": "turnHeader", "state": row_state, "startedAt": started, "endedAt": ts, "durationMs": dur, "turnIndex": st.turns})),
+                        row: base(rid, json!({"kind": "turnHeader", "origin": "userInput", "state": row_state, "startedAt": started, "endedAt": ts, "durationMs": dur, "turnIndex": st.turns})),
                     });
                 }
                 st.works = vec![];

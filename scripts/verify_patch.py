@@ -920,6 +920,14 @@ def verify(path, allow_stale_base=False, allow_live_refs=False):
     if not files:
         print(f"FAIL {name}: no diff headers, nothing to check")
         return False
+    if not any(l.startswith("diff --git ") for l in lines):
+        print(f"FAIL {name}: the patch has no 'diff --git' header. Re-cut it with "
+              "`git diff --binary` or `git format-patch --binary`. A patch of bare "
+              "---/+++ pairs does apply, which is why this is easy to miss, but "
+              "nothing about its binary content is examined: sections are delimited "
+              "by the header, so a 'Binary files ... differ' placeholder inside one "
+              "would never be looked at, and file modes and renames are lost.")
+        return False
     said = declared_files(path, lines)
     if said is None:
         print(f"FAIL {name}: the patch does not say which files it touches. Add a "

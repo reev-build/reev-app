@@ -142,6 +142,7 @@ cd "$repo" || exit 1
 {
   echo "Declared-Files:"; echo "app/missing.txt"; echo
   cat <<'PATCH'
+diff --git a/app/missing.txt b/app/missing.txt
 --- a/app/missing.txt
 +++ b/app/missing.txt
 @@ -1,2 +1,2 @@
@@ -158,6 +159,8 @@ if python3 "$guard" "$work/missing.patch" >/dev/null 2>&1; then bad "accepted a 
 {
   echo "Declared-Files:"; echo "app/created.txt"; echo "Base-Commit: $(git rev-parse HEAD)"; echo
   cat <<'PATCH'
+diff --git a/app/created.txt b/app/created.txt
+new file mode 100644
 --- /dev/null
 +++ b/app/created.txt
 @@ -0,0 +1,2 @@
@@ -175,6 +178,8 @@ mkdir -p backend/crates/x
 {
   echo "Declared-Files:"; echo "backend/crates/x/new.rs"; echo "Base-Commit: $(git rev-parse HEAD)"; echo
   cat <<'PATCH'
+diff --git a/crates/x/new.rs b/crates/x/new.rs
+new file mode 100644
 --- /dev/null
 +++ b/crates/x/new.rs
 @@ -0,0 +1,1 @@
@@ -248,6 +253,7 @@ base="$(git rev-parse HEAD)"
 {
   echo "Declared-Files:"; echo "app/x.txt"; echo "Base-Commit: $base"; echo
   cat <<'PATCH'
+diff --git a/app/x.txt b/app/x.txt
 --- a/app/x.txt
 +++ b/app/x.txt
 @@ -2,2 +2,3 @@
@@ -269,6 +275,7 @@ fi
 {
   echo "Declared-Files:"; echo "app/x.txt"; echo "Base-Commit: $base"; echo
   cat <<'PATCH'
+diff --git a/app/x.txt b/app/x.txt
 --- a/app/x.txt
 +++ b/app/x.txt
 @@ -2,3 +2,4 @@
@@ -289,6 +296,7 @@ fi
 {
   echo "Declared-Files:"; echo "app/x.txt"; echo "Base-Commit: $base"; echo
   cat <<'PATCH'
+diff --git a/app/x.txt b/app/x.txt
 --- a/app/x.txt
 +++ b/app/x.txt
 @@ -2,3 +2,3 @@
@@ -309,6 +317,7 @@ fi
 {
   echo "Declared-Files:"; echo "app/x.txt"; echo "Base-Commit: $base"; echo
   cat <<'PATCH'
+diff --git a/app/x.txt b/app/x.txt
 --- a/app/x.txt
 +++ b/app/x.txt
 @@ -4,2 +4,3 @@
@@ -329,6 +338,7 @@ fi
 {
   echo "Declared-Files:"; echo "app/x.txt"; echo "Base-Commit: deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"; echo
   cat <<'PATCH'
+diff --git a/app/x.txt b/app/x.txt
 --- a/app/x.txt
 +++ b/app/x.txt
 @@ -2,3 +2,4 @@
@@ -361,6 +371,7 @@ git add -A && git commit -qm chips
 {
   echo "Declared-Files:"; echo "app/chips.dart"; echo "Base-Commit: $(git rev-parse HEAD)"; echo
   cat <<'PATCH'
+diff --git a/app/chips.dart b/app/chips.dart
 --- a/app/chips.dart
 +++ b/app/chips.dart
 @@ -1,4 +1,2 @@
@@ -394,6 +405,7 @@ git add -A && git commit -qm chips2
 {
   echo "Declared-Files:"; echo "app/chips.dart"; echo "Base-Commit: $(git rev-parse HEAD)"; echo
   cat <<'PATCH'
+diff --git a/app/chips.dart b/app/chips.dart
 --- a/app/chips.dart
 +++ b/app/chips.dart
 @@ -1,4 +1,2 @@

@@ -314,6 +314,18 @@ class StateSessionController implements pane.SessionPaneController {
   final ValueNotifier<pane.PaneUiError?> chatError =
       ValueNotifier(null);
 
+  /// Whether the banner may offer Retry, from the same `control.lastError`:
+  /// `retryable` and `permanent` as the engine stamped them on turn.error
+  /// (engine.rs errorKind/errorRetryable/errorPermanent, forwarded by
+  /// v4_bridge.rs), read by the controller because PaneUiError has no room for
+  /// them and the pane package is another lane's.
+  ///
+  /// Absence is not a claim that retrying is useless - an older hub, or a path
+  /// that does not stamp the flags - so only an explicit `retryable: false` or
+  /// a `permanent: true` disables the affordance. With neither flag it stays
+  /// live, exactly as it behaved before this field existed.
+  final ValueNotifier<bool> chatErrorRetryDisabled = ValueNotifier(false);
+
   /// Engine `ModelError` kind -> the pane banner's business code. Kinds are
   /// the engine's own (`crates/reev-agent-models/src/types.rs`, `code()`); the
   /// table is `chat_error.dart` `providerBusinessErrorMessageKeys`. A kind
@@ -402,6 +414,7 @@ class StateSessionController implements pane.SessionPaneController {
     final last = control['lastError'];
     if (last is! Map || '${control['phase'] ?? ''}' != 'error') {
       if (chatError.value != null) chatError.value = null;
+      chatErrorRetryDisabled.value = false;
       return;
     }
     final kind = '${last['kind'] ?? ''}';
@@ -422,6 +435,11 @@ class StateSessionController implements pane.SessionPaneController {
     final traceId = '${last['turnId'] ?? ''}';
     final sig = '$kind|$message';
     _chatErrorSig = sig;
+    // The engine's own verdict on whether a retry could help. Only an explicit
+    // false, or a permanent error, suppresses the affordance; a payload without
+    // the flags keeps it live.
+    chatErrorRetryDisabled.value =
+        last['retryable'] == false || last['permanent'] == true;
     if (sig == _dismissedChatError) return;
     chatError.value = pane.PaneUiError(
       code: _providerErrorCodes[kind],

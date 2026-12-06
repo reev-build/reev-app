@@ -764,9 +764,12 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   /// the only surface a failed turn has.
   Widget _composerWithError(BuildContext context, ComposerSlot slot) {
     final composer = _composer(context, slot);
-    return ValueListenableBuilder<PaneUiError?>(
-      valueListenable: _c.chatError,
-      builder: (context, err, _) {
+    // The error and its retryability come from the same control.lastError, so
+    // the banner rebuilds on either.
+    return AnimatedBuilder(
+      animation: Listenable.merge([_c.chatError, _c.chatErrorRetryDisabled]),
+      builder: (context, _) {
+        final err = _c.chatError.value;
         if (err == null) return composer;
         return Column(mainAxisSize: MainAxisSize.min, children: [
           Padding(
@@ -791,6 +794,12 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               // that can carry it, and it is wired only when the transport can
               // actually send the command: no dead button on a fixture.
               onRetry: _c.retryTurnFn == null ? null : () => _c.retry(),
+              // A permanent or explicitly non-retryable failure gets no live
+              // Retry: the engine stamped it as one a retry cannot fix, and a
+              // button that re-runs the identical failing request is worse than
+              // no button at all. The parameter was already here; nothing ever
+              // passed it.
+              retryDisabled: _c.chatErrorRetryDisabled.value,
             ),
           ),
           composer,

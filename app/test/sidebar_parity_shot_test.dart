@@ -48,24 +48,34 @@ const _tasksAr = [
       time: '3 س'),
 ];
 
-Widget _app(Widget child, {required bool ar}) => MaterialApp(
-      theme: ReevTheme.zaiDark(),
-      locale: Locale(ar ? 'ar' : 'en'),
-      supportedLocales: AppL10n.supportedLocales,
-      localizationsDelegates: AppL10n.delegates,
-      debugShowCheckedModeBanner: false,
-      builder: (c, child) =>
-          Directionality(textDirection: ar ? TextDirection.rtl : TextDirection.ltr, child: child!),
-      home: Scaffold(
-        backgroundColor: const Color(0xFF111111),
-        body: SafeArea(
-          child: RepaintBoundary(
-            key: const Key('shot'),
-            child: SizedBox(width: 360, height: 640, child: child),
-          ),
+/// The boundary sits OUTSIDE the MaterialApp on purpose: a modal sheet is a
+/// route inside the app's Navigator, so a boundary inside the Scaffold body
+/// captures the page behind the sheet and never the sheet itself. That is how
+/// both actions-sheet shots came out identical and empty.
+Widget _app(Widget child, {required bool ar}) => RepaintBoundary(
+      key: const Key('shot'),
+      child: MaterialApp(
+        theme: ReevTheme.zaiDark(),
+        locale: Locale(ar ? 'ar' : 'en'),
+        supportedLocales: AppL10n.supportedLocales,
+        localizationsDelegates: AppL10n.delegates,
+        debugShowCheckedModeBanner: false,
+        builder: (c, child) => Directionality(
+            textDirection: ar ? TextDirection.rtl : TextDirection.ltr,
+            child: child!),
+        home: Scaffold(
+          backgroundColor: const Color(0xFF111111),
+          body: SafeArea(child: child),
         ),
       ),
     );
+
+/// The capture is the whole app at 360x640, so the sheet is in frame.
+void _size(WidgetTester t) {
+  t.view.physicalSize = const Size(360, 640);
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.reset);
+}
 
 ReevSidebar _sidebar(List<SidebarTask> tasks) => ReevSidebar(
       tasks: tasks,
@@ -98,12 +108,14 @@ void main() {
 
   for (final ar in [false, true]) {
     testWidgets('sidebar rows ${ar ? 'ar-rtl' : 'en'}', (t) async {
+      _size(t);
       await t.pumpWidget(_app(_sidebar(ar ? _tasksAr : _tasks), ar: ar));
       await t.pump(const Duration(milliseconds: 100));
       await _capture(t, 'sidebar_rows_${ar ? 'ar_rtl' : 'en'}_dark');
     });
 
     testWidgets('actions sheet ${ar ? 'ar-rtl' : 'en'}', (t) async {
+      _size(t);
       await t.pumpWidget(_app(
         Builder(
           builder: (ctx) => FilledButton(

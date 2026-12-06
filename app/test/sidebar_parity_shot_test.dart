@@ -12,7 +12,10 @@ import 'package:reev_design/testing.dart';
 
 /// Render evidence for the sidebar row changes (unread dot, diff counts,
 /// remote glyph) and the task menu's mark-as-unread entry. Writes PNGs to
-/// /downloads/shots/; a plain `flutter test` run of this file is the capture.
+/// /downloads/shots/ on a developer's machine (REEV_SHOT_DIR overrides it);
+/// a plain `flutter test` run of this file is the capture. A CI runner has no
+/// writable /downloads, so the capture falls back to the system temp directory
+/// rather than failing the case on a directory it cannot create.
 ///
 /// The remote-unavailable row is a FORCED state: the hub serves local
 /// workspaces only and hardcodes connectionState "online", so no running app
@@ -87,6 +90,27 @@ ReevSidebar _sidebar(List<SidebarTask> tasks) => ReevSidebar(
       onTaskAction: (_) {},
     );
 
+/// Where a capture goes, first candidate that can actually be created wins:
+/// REEV_SHOT_DIR when set, then /downloads/shots (a developer's machine, where
+/// the shots are the point), then the system temp directory, because a runner
+/// refuses /downloads with errno 13 and a screenshot is not worth a red case.
+Directory _shotDir() {
+  final override = Platform.environment['REEV_SHOT_DIR'];
+  final candidates = <Directory>[
+    if (override != null && override.isNotEmpty) Directory('$override/shots'),
+    Directory('/downloads/shots'),
+    Directory('${Directory.systemTemp.path}/reev-shots'),
+  ];
+  for (final dir in candidates) {
+    try {
+      return dir..createSync(recursive: true);
+    } on FileSystemException {
+      continue;
+    }
+  }
+  throw StateError('no writable directory for the sidebar shots');
+}
+
 Future<void> _capture(WidgetTester t, String name) async {
   final b = t.renderObject<RenderRepaintBoundary>(find.byKey(const Key('shot')));
   // toImage and toByteData complete on the engine's real event loop, and a
@@ -96,8 +120,7 @@ Future<void> _capture(WidgetTester t, String name) async {
   await t.runAsync(() async {
     final img = await b.toImage(pixelRatio: 3);
     final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
-    final dir = Directory('/downloads/shots');
-    if (!dir.existsSync()) dir.createSync(recursive: true);
+    final dir = _shotDir();
     File('${dir.path}/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
     img.dispose();
   });

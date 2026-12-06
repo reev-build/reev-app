@@ -45,10 +45,15 @@ fn saved_session_reopens_with_rows_after_restart() {
     eprintln!("RESTART ROWS: {r}");
     let rows = r["rows"].as_array().cloned().unwrap_or_default();
     assert!(!rows.is_empty(), "rows empty after restart: {r}");
+    // The turn header is a row of its own now (the bridge synthesises one per turn), and it is asserted
+    // rather than skipped: a header that stopped being persisted would otherwise change the list silently.
     let kinds: Vec<&str> = rows.iter().map(|x| x["kind"].as_str().unwrap_or("")).collect();
-    assert_eq!(kinds, ["userInput", "assistantText"], "{r}");
-    assert_eq!(rows[0]["text"], "مرحبا");
-    assert_eq!(rows[1]["text"], "أهلا بيك");
+    assert_eq!(kinds, ["turnHeader", "userInput", "assistantText"], "{r}");
+    assert_eq!(rows[0]["turnId"], rows[1]["turnId"], "the header belongs to the turn it opens: {r}");
+    assert_eq!(rows[0]["turnIndex"], 1);
+    assert_eq!(rows[0]["state"], "completedSuccess");
+    assert_eq!(rows[1]["text"], "مرحبا");
+    assert_eq!(rows[2]["text"], "أهلا بيك");
 }
 
 #[test]
@@ -72,8 +77,13 @@ fn tool_turn_and_two_turns_survive_restart() {
     let (h2, _e2) = boot(t.path(), vec![]);
     let r = h2.rows_range_of(&id, None, 50).unwrap();
     let rows = r["rows"].as_array().cloned().unwrap_or_default();
+    // One header per turn, in turn order, each opening its own turn's rows.
     let kinds: Vec<&str> = rows.iter().map(|x| x["kind"].as_str().unwrap_or("")).collect();
-    assert_eq!(kinds, ["userInput", "toolCall", "assistantText", "userInput", "assistantText"], "{r}");
-    assert_eq!(rows[1]["status"], "success");
-    assert_eq!(rows[4]["text"], "تمام");
+    assert_eq!(kinds, ["turnHeader", "userInput", "toolCall", "assistantText", "turnHeader", "userInput", "assistantText"], "{r}");
+    assert_eq!(rows[0]["turnId"], rows[1]["turnId"], "the first header opens the first turn: {r}");
+    assert_eq!(rows[0]["turnIndex"], 1);
+    assert_eq!(rows[4]["turnId"], rows[5]["turnId"], "the second header opens the second turn: {r}");
+    assert_eq!(rows[4]["turnIndex"], 2);
+    assert_eq!(rows[2]["status"], "success");
+    assert_eq!(rows[6]["text"], "تمام");
 }

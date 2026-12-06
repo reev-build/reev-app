@@ -188,8 +188,9 @@ class ComposerSuggestionSource {
   ///  `$`: skills only (kept: the phone keyboard makes a line-start `/`
   ///     awkward, and the hint row advertises the trigger).
   ///  `@`: plugins, files, sessions (async file search, stale-guarded).
-  /// With no query each group previews 3 items (files 10); with a query up to
-  /// [limit] per group.
+  /// With no query every command and every skill is listed, as the reference's
+  /// panel does; the `@` groups preview 3 plugins/sessions, 3 subagents and 10
+  /// files. With a query each group is capped at [limit].
   List<ReevSuggestion> suggestionsFor(String trigger, String query) {
     final has = query.trim().isNotEmpty;
     final preview = has ? limit : 3;

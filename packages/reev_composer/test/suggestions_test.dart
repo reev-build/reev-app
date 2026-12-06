@@ -38,6 +38,15 @@ void main() {
     // `/` reaches skills: the reference has one panel with three groups, so a
     // user who types `/` finds a skill (the split `$` panel was ours alone).
     final slash = s.suggestionsFor('/', '');
+    // The exact sequence, not the set of groups: interleaved groups would pass
+    // a set comparison and still be the bug this test exists for.
+    expect(slash.map((e) => e.chip.kind).toList(), [
+      ReevChipKind.command,
+      ReevChipKind.command,
+      ReevChipKind.command,
+      ReevChipKind.skill,
+      ReevChipKind.subagent,
+    ]);
     expect(slash.map((e) => e.group).toSet().toList(), ['Commands', 'Skills', 'Agents']);
     expect(slash.where((e) => e.chip.kind == ReevChipKind.skill).map((e) => e.chip.label), ['pdf']);
     expect(s.suggestionsFor('/', 'com').first.chip.kind, ReevChipKind.command);

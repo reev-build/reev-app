@@ -799,7 +799,7 @@ impl Tool for CodeSearch {
             "query":{"type":"string","description":"What to look for (natural language or identifiers)"},
             "path":{"type":"string","description":"Directory (or file) to search. Defaults to the working directory."},
             "glob":{"type":"string","description":"Only files matching this glob (e.g. \"*.rs\")"},
-            "type":{"type":"string","description":"File type (rust, ts, py, ...)"},
+            "type":{"type":"string","description":"Only files of this type: rust, ts, js, py, go, java, kotlin, c, cpp, md, json, yaml, toml, html, css, sh, swift, ruby, txt, sql, xml, log, dart, php, lua (long spellings such as typescript, text and python work too). Omit it to search every file."},
             "limit":{"type":"number","description":"Max results (default 8, max 30)"},
             "mode":{"type":"string","enum":["hybrid","keyword","semantic"]},
             "snippet_lines":{"type":"number","description":"Lines per snippet (default 8, 0 = paths only)"},
@@ -843,10 +843,7 @@ impl Tool for CodeSearch {
         }
         let (root, only_file) = if target.is_file() { (target.parent().unwrap_or(&target).to_path_buf(), Some(target.clone())) } else { (target.clone(), None) };
         let gl = input.get("glob").and_then(Value::as_str).map(str::to_string);
-        let ty = match input.get("type").and_then(Value::as_str) {
-            Some(t) => Some(crate::search_tools::type_globs(t).ok_or_else(|| ToolError::InvalidInput(format!("unknown file type: {t}")))?),
-            None => None,
-        };
+        let ty = crate::search_tools::type_filter(&input)?;
         let (eid, dim) = self.ids();
         let mut cache = crate::lock_recover(&self.cache);
         if bool_arg(&input, "rebuild").unwrap_or(false) {

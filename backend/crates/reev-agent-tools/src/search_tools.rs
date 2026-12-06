@@ -56,28 +56,61 @@ pub(crate) fn walker(root: &Path) -> ignore::WalkBuilder {
     b
 }
 
+/// Every `type` name the tools accept, in the order the refusal lists them.
+pub(crate) const TYPE_NAMES: &[&str] = &[
+    "js", "ts", "py", "rust", "go", "java", "kotlin", "c", "cpp", "md", "json", "yaml", "toml",
+    "html", "css", "sh", "swift", "ruby", "txt", "sql", "xml", "log", "dart", "php", "lua",
+];
+
+/// `None` for a name that is not a type: the caller turns that into [`unknown_type`], which names
+/// the accepted list. Case is ignored, and the long spellings a model reaches for (`typescript`,
+/// `text`, `python`) are accepted: refusing `typescript` while accepting `ts` cost a real audit
+/// round on the device (2026-12-06), and the refusal named neither the alternative nor the list.
 pub(crate) fn type_globs(t: &str) -> Option<&'static [&'static str]> {
-    Some(match t {
-        "js" => &["*.js", "*.jsx", "*.mjs", "*.cjs"],
-        "ts" => &["*.ts", "*.tsx", "*.mts", "*.cts"],
-        "py" => &["*.py", "*.pyi"],
+    let t = t.trim().to_ascii_lowercase();
+    Some(match t.as_str() {
+        "js" | "javascript" => &["*.js", "*.jsx", "*.mjs", "*.cjs"],
+        "ts" | "typescript" => &["*.ts", "*.tsx", "*.mts", "*.cts"],
+        "py" | "python" => &["*.py", "*.pyi"],
         "rust" | "rs" => &["*.rs"],
-        "go" => &["*.go"],
+        "go" | "golang" => &["*.go"],
         "java" => &["*.java"],
         "kotlin" | "kt" => &["*.kt", "*.kts"],
         "c" => &["*.c", "*.h"],
-        "cpp" => &["*.cpp", "*.cc", "*.cxx", "*.hpp", "*.hh", "*.h"],
+        "cpp" | "c++" | "cxx" => &["*.cpp", "*.cc", "*.cxx", "*.hpp", "*.hh", "*.h"],
         "md" | "markdown" => &["*.md", "*.markdown"],
         "json" => &["*.json"],
         "yaml" | "yml" => &["*.yaml", "*.yml"],
         "toml" => &["*.toml"],
-        "html" => &["*.html", "*.htm"],
-        "css" => &["*.css", "*.scss"],
-        "sh" => &["*.sh", "*.bash", "*.zsh"],
+        "html" | "htm" => &["*.html", "*.htm"],
+        "css" | "scss" => &["*.css", "*.scss"],
+        "sh" | "shell" | "bash" => &["*.sh", "*.bash", "*.zsh"],
         "swift" => &["*.swift"],
         "rb" | "ruby" => &["*.rb"],
+        "txt" | "text" => &["*.txt"],
+        "sql" => &["*.sql"],
+        "xml" => &["*.xml"],
+        "log" => &["*.log"],
+        "dart" => &["*.dart"],
+        "php" => &["*.php"],
+        "lua" => &["*.lua"],
         _ => return None,
     })
+}
+
+/// The refusal for an unknown `type`. It names the accepted list, because "unknown file type: txt"
+/// on its own told the model what was wrong and not what to send instead.
+pub(crate) fn unknown_type(t: &str) -> ToolError {
+    ToolError::InvalidInput(format!("unknown file type: {t}. Accepted: {}", TYPE_NAMES.join(", ")))
+}
+
+/// The `type` filter from the input. An absent, empty or whitespace value means "no type filter",
+/// not an error: an empty string used to be refused as an unknown file type.
+pub(crate) fn type_filter(input: &Value) -> Result<Option<&'static [&'static str]>, ToolError> {
+    match input.get("type").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+        Some(t) => type_globs(t).map(Some).ok_or_else(|| unknown_type(t)),
+        None => Ok(None),
+    }
 }
 
 // ---------------------------------------------------------------- Grep
@@ -98,7 +131,7 @@ impl Tool for Grep {
             "-B":{"type":"number"},"-A":{"type":"number"},"-C":{"type":"number"},"context":{"type":"number"},
             "-n":{"type":"boolean","description":"Show line numbers (content mode). Defaults to true."},
             "-i":{"type":"boolean"},"-o":{"type":"boolean","description":"Only matching parts (content mode)"},
-            "type":{"type":"string","description":"File type (js, ts, py, rust, go, java, ...)"},
+            "type":{"type":"string","description":"Only files of this type: js, ts, py, rust, go, java, kotlin, c, cpp, md, json, yaml, toml, html, css, sh, swift, ruby, txt, sql, xml, log, dart, php, lua (long spellings such as typescript, text and python work too). Omit it to search every file."},
             "head_limit":{"type":"number"},"offset":{"type":"number"},
             "multiline":{"type":"boolean"}
         },"required":["pattern"],"additionalProperties":false})
@@ -132,10 +165,7 @@ impl Tool for Grep {
         let head = num_arg(&input, "head_limit").unwrap_or(250).max(0) as usize;
         let offset = num_arg(&input, "offset").unwrap_or(0).max(0) as usize;
         let gl = input.get("glob").and_then(Value::as_str).map(str::to_string);
-        let ty = match input.get("type").and_then(Value::as_str) {
-            Some(t) => Some(type_globs(t).ok_or_else(|| ToolError::InvalidInput(format!("unknown file type: {t}")))?),
-            None => None,
-        };
+        let ty = type_filter(&input)?;
         let (root, note) = root_reported(ctx, &input)?;
         if !root.exists() {
             return Err(ToolError::NotFound(format!("Path does not exist: {}", root.display())));
@@ -687,6 +717,24 @@ mod tests {
         let o = r.execute(&ctx, "Grep", json!({"pattern":"fn","head_limit":1,"offset":50}));
         assert!(o.text.contains("offset 50") && o.text.contains("past the"), "{}", o.text);
         assert!(!o.text.contains("No matches found"), "{}", o.text);
+    }
+
+    #[test]
+    fn grep_type_takes_the_long_spellings_and_names_the_list_when_it_cannot() {
+        let (d, ctx, r) = setup();
+        fs::write(d.path().join("note.txt"), "NEEDLE in a text file").unwrap();
+        fs::write(d.path().join("note.ts"), "const NEEDLE: number = 1;").unwrap();
+        // The three names the device audit sent that used to be refused outright.
+        for t in ["text", "txt", "typescript", "TS"] {
+            let o = r.execute(&ctx, "Grep", json!({"pattern":"NEEDLE","type":t,"output_mode":"content"}));
+            assert!(o.text.contains("NEEDLE"), "type={t} found nothing: {}", o.text);
+        }
+        // An empty type is no filter, not an unknown type.
+        let o = r.execute(&ctx, "Grep", json!({"pattern":"NEEDLE","type":"","output_mode":"content"}));
+        assert!(!o.is_error, "empty type refused: {}", o.text);
+        // A real unknown name says what is accepted.
+        let o = r.execute(&ctx, "Grep", json!({"pattern":"NEEDLE","type":"cobol"}));
+        assert!(o.is_error && o.text.contains("Accepted:") && o.text.contains("txt"), "{}", o.text);
     }
 
     #[test]

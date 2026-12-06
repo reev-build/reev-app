@@ -1,5 +1,11 @@
 //! Telling "my node from a previous run" from "something else on the port".
 //!
+//! **Dev-build protection only.** This runs from `Supervisor::start`, which the shipped APK never
+//! calls: the APK is built with `--no-default-features`, so the `node` feature of `reev-android`
+//! is off and no node process is spawned. It protects dev, emulator and Node-enabled builds.
+//! Not verified on any device: the `/proc` reads here (net/tcp, environ, fd) as the app uid, and
+//! whether Android kills a node child together with the app process. See the crate doc in `lib.rs`.
+//!
 //! Rule set (the whole point of this module):
 //! * A pidfile `<files>/reev-node.pid` holds `pid starttime` (clock ticks from /proc/<pid>/stat),
 //!   written right after spawn, cleared when we observe or cause the child's exit.

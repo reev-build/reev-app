@@ -2,8 +2,9 @@
 //! not Node.
 //!
 //! After the Node removal the device still needs, in this order: a Debian rootfs unpacked from the
-//! asset archive, a toolchain farm of applet symlinks pointing at `nativeLibraryDir`, orphaned
-//! ssh-mux / agent processes reaped after a kill, and the termux bridge started. All of it used to
+//! asset archive, a toolchain farm of applet symlinks pointing at `nativeLibraryDir`, and the
+//! termux bridge started. (Reaping orphaned ssh-mux / agent processes after a kill was listed here
+//! but has no implementation; a pure `orphan_pids` helper that nothing called was removed.) All of it used to
 //! live in `NodeRuntimeSupervisor.startBlocking`; it now lives here, on the Rust side, because the
 //! idempotency contract (marker + version + sha256, candidate dir, atomic rename) is already
 //! implemented in [`crate::rootfs`] and because the hub owns the listener that decides when the
@@ -248,18 +249,6 @@ pub fn link_toolchain(native_dir: &Path, farm_dir: &Path, applets: &[&str]) -> i
     Ok(linked)
 }
 
-/// Pure: which pids are orphans. A process is an orphan when its cmdline carries `marker` (the
-/// rootfs or CLI path we own) and it is not us. Anything else on the device - termux, debian, the
-/// user's own shells - is never touched, which is the whole point of matching on the marker rather
-/// than on the process name.
-pub fn orphan_pids(cmdlines: &[(i32, String)], marker: &str, self_pid: i32) -> Vec<i32> {
-    cmdlines
-        .iter()
-        .filter(|(pid, cmd)| *pid != self_pid && !marker.is_empty() && cmd.contains(marker))
-        .map(|(pid, _)| *pid)
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -376,18 +365,5 @@ mod tests {
         let second = link_toolchain(&native, &farm, &["bash", "busybox", "git"]).unwrap();
         assert_eq!(second.len(), 2, "a second pass is idempotent");
         assert_eq!(fs::read_link(farm.join("bash")).unwrap(), native.join("libtbash.so"));
-    }
-
-    #[test]
-    fn orphan_reaping_only_matches_our_own_marker() {
-        let lines = vec![
-            (100, "bash -c /data/files/debian-rootfs/bin/sh".to_string()),
-            (101, "/system/bin/app_process".to_string()),
-            (102, "ssh -N -o ControlMaster=yes /data/files/debian-rootfs".to_string()),
-            (103, "/data/data/com.termux/files/usr/bin/bash".to_string()),
-        ];
-        assert_eq!(orphan_pids(&lines, "/data/files/debian-rootfs", 999), vec![100, 102]);
-        assert!(orphan_pids(&lines, "", 999).is_empty(), "an empty marker reaps nothing");
-        assert!(orphan_pids(&lines, "/data/files/debian-rootfs", 100).is_empty() || !orphan_pids(&lines, "/data/files/debian-rootfs", 100).contains(&100));
     }
 }

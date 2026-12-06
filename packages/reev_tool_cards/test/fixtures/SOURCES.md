@@ -23,6 +23,7 @@ source is a row someone invented.
 | repl | `reev-agent-tools/src/jsrepl/tool.rs:216-255` format_js_model_content: error header, logs, then `=> {result}`, `(no output)` when all three are empty |
 | plan_enter | `reev-agent-tools/src/todo.rs:112-120` EnterPlanMode result: `"Entered plan mode. Explore read-only, then call ExitPlanMode with your plan."`, empty input schema |
 | plan_exit | `reev-agent-tools/src/todo.rs:144-157` ExitPlanMode result: `"Plan approved. You can now start implementing it."`; the plan comes from the call input, and a denied ask returns an error output instead |
+| browser | `reev-android/src/browser_tool.rs:116-200` BrowserTool result: `serde_json::to_string` of the executor's result (`{"ok":true,"elapsedMs":..,"state":{url,title,canGoBack,canGoForward}}` for getState, per `browser/tests.rs:83-85`); a failed command is the same JSON with `ok:false` and an error object, as an error output |
 
 ## Notes
 
@@ -56,3 +57,14 @@ source is a row someone invented.
   (task_id, status, exitCode, untrusted, origin, output, truncated, droppedBytes, outputPath) and
   nothing emits a TaskOutputDisplay, so the card's `secondary` from that display is always empty in
   a real row. The fixture has no display for the same reason.
+
+- Two fixtures render tools the app cannot call today, and that is worth knowing
+  before either is trusted as coverage: `offpeak` (OffPeakCreate/List) and
+  `session_context` (ReadSessionContext). Both have implementations and both are
+  registered only by an `AgentTools::with_*` builder that no host calls -
+  `with_offpeak` and `with_session_context` have no call sites outside
+  `runtime.rs`. The fixtures are faithful to the impls and will be live the day
+  the host registers the tools; until then they are green for a row the app does
+  not produce. The same reasoning is why `fixture_coverage_test.dart` keeps a
+  separate `_noRegisteredTool` list: a fixture for a tool that cannot be called
+  is not coverage of anything.

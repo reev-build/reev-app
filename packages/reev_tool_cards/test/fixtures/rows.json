@@ -390,5 +390,18 @@
     "output": {
       "text": "Plan approved. You can now start implementing it."
     }
+  },
+  "browser": {
+    "toolCallId": "t_browser",
+    "toolName": "Browser",
+    "status": "success",
+    "input": {
+      "command": {
+        "method": "getState"
+      }
+    },
+    "output": {
+      "text": "{\"elapsedMs\":12,\"ok\":true,\"state\":{\"canGoBack\":true,\"canGoForward\":false,\"title\":\"Reev - Sign in\",\"url\":\"https://app.reev.ai/login\"}}"
+    }
   }
 }

@@ -1041,6 +1041,21 @@ ToolCardSpec buildRecall(ToolCallRow r, ToolContext c) {
           offset is num && offset != 0 ? '${c.l10n.t('offset')} $offset' : null);
 }
 
+/// Browser (Android WebView): one command per call, `{"command": {"method": ...}}`.
+/// The call says which command and, when it takes one, which url; the body is
+/// the executor's JSON result, which is what the tool returns as its text.
+ToolCardSpec buildBrowser(ToolCallRow r, ToolContext c) {
+  final cmd = effectiveInput(r)['command'];
+  final m = cmd is Map ? cmd : const {};
+  final method = _s(m['method']).trim();
+  final url = _s(m['url']).trim();
+  return _base(r, c,
+      kind: c.l10n.t('browser'),
+      icon: Icons.public,
+      primary: url.isNotEmpty ? _clip(url, 120) : method,
+      secondary: url.isNotEmpty && method.isNotEmpty ? method : null);
+}
+
 ToolCardSpec buildDoctor(ToolCallRow r, ToolContext c) {
   final check = _s(effectiveInput(r)['check']).trim();
   return _base(r, c,
@@ -1212,6 +1227,7 @@ SpecBuilder builderFor(ToolFamily f) => switch (f) {
       ToolFamily.doctor => buildDoctor,
       ToolFamily.harness => buildHarness,
       ToolFamily.providers => buildProviders,
+      ToolFamily.browser => buildBrowser,
       ToolFamily.db => buildDb,
       ToolFamily.goal => buildGoal,
       ToolFamily.memoryWrite => buildMemoryWrite,

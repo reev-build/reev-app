@@ -36,6 +36,10 @@ enum ToolFamily {
   db,
   goal,
   memoryWrite,
+  // The in-app browser (reev-android/src/browser_tool.rs, wire name "Browser"):
+  // one WebView command per call. Not the reference's computer-use tool, so it
+  // gets its own card instead of borrowing the cua one.
+  browser,
   unknown,
 }
 
@@ -99,6 +103,7 @@ const _names = <String, ToolFamily>{
   'dbstatus': ToolFamily.db,
   'goalread': ToolFamily.goal,
   'memorywrite': ToolFamily.memoryWrite,
+  'browser': ToolFamily.browser,
   // Shared tools the reference maps and our map missed: the workflow revision
   // path (tool-identity.ts:34-36, :92) and the node-repl variants, which also
   // arrive through the mcp__node_repl__ prefix above.

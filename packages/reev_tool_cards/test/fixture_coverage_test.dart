@@ -5,7 +5,7 @@
 // green. The fixture list is the package's rendering evidence, so a family
 // with no fixture has none.
 //
-// Eleven of the thirty-five families have no fixture today, and they are not
+// Eleven of the thirty-six families have no fixture today, and they are not
 // one kind of debt. Four are reachable and owe a fixture; seven have no tool
 // in the runtime registry at all, so no row can ever arrive and a fixture
 // would be a rendering test for a shape nothing produces. Both lists only
@@ -52,9 +52,9 @@ const _noRegisteredTool = <ToolFamily>{
   // GoalRead: implemented in reev-agent-core (goal_read.rs) as a ToolRuntime
   // wrapper, and no host installs GoalReadTools.
   ToolFamily.goal,
-  // cua: the Android host registers a Browser tool whose wire name is
-  // "Browser", and nothing maps that name to this family. Rows arrive; they
-  // render as unknown until the identity map covers them.
+  // cua: the reference's computer-use tools arrive as mcp__*computer_use or
+  // cua_* names, and this build's Android host registers none of them. (The
+  // in-app Browser tool is a different tool and now has its own family.)
   ToolFamily.cua,
 };
 

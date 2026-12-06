@@ -328,5 +328,67 @@
     "output": {
       "text": "{\n  \"columns\": [\n    \"id\",\n    \"email\"\n  ],\n  \"rows\": [\n    [\n      1,\n      \"a@example.com\"\n    ],\n    [\n      2,\n      \"b@example.com\"\n    ]\n  ],\n  \"rowCount\": 2,\n  \"elapsedMs\": 3\n}"
     }
+  },
+  "providers": {
+    "toolCallId": "t_providers",
+    "toolName": "ManageProviders",
+    "status": "success",
+    "input": {
+      "action": "list"
+    },
+    "output": {
+      "text": "list ok: {\"pending_approvals\":0,\"providers\":[{\"auth\":\"api_key\",\"base_url\":\"https://api.anthropic.com\",\"credential_present\":true,\"enabled\":true,\"id\":\"anthropic\",\"last_error\":null,\"models\":5,\"models_refreshed_at\":1764972600,\"name\":\"Anthropic\",\"origin\":\"user\",\"protocol\":\"anthropic_messages\"}],\"revision\":7,\"status\":\"ok\"}"
+    }
+  },
+  "task_output": {
+    "toolCallId": "t_task_output",
+    "toolName": "TaskOutput",
+    "status": "success",
+    "input": {
+      "task_id": "bg_7f3a91",
+      "block": true,
+      "timeout": 30000
+    },
+    "output": {
+      "text": "[completed] npm test -- --watch=false\n\nTest Suites: 12 passed, 12 total\nTests:       84 passed, 84 total\nTime:        6.204 s"
+    }
+  },
+  "repl": {
+    "toolCallId": "t_repl",
+    "toolName": "js",
+    "status": "success",
+    "input": {
+      "title": "sum the three",
+      "code": "const xs = [1, 2, 3];\nconsole.log('summing', xs.length);\nxs.reduce((a, b) => a + b, 0)"
+    },
+    "output": {
+      "text": "summing 3\n=> 6"
+    }
+  },
+  "plan_enter": {
+    "toolCallId": "t_plan_enter",
+    "toolName": "EnterPlanMode",
+    "status": "success",
+    "input": {},
+    "output": {
+      "text": "Entered plan mode. Explore read-only, then call ExitPlanMode with your plan."
+    }
+  },
+  "plan_exit": {
+    "toolCallId": "t_plan_exit",
+    "toolName": "ExitPlanMode",
+    "status": "success",
+    "input": {
+      "plan": "## Plan\n\n1. Read lib/src/spec.dart and list every key the cards use.\n2. Add the missing Arabic strings next to their English source.\n3. Re-cut the goldens once the header work lands.",
+      "allowedPrompts": [
+        {
+          "tool": "Bash",
+          "prompt": "run the tool_cards test suite"
+        }
+      ]
+    },
+    "output": {
+      "text": "Plan approved. You can now start implementing it."
+    }
   }
 }

@@ -18,6 +18,11 @@ source is a row someone invented.
 | code_search | `reev-agent-tools/src/semantic.rs:978-996` (header line, then per-file blocks of numbered lines) |
 | harness | `reev-agent-tools/src/admin.rs:150-152` ManageHarness get (pretty JSON of rules.ask, rules.deny and tools[]) |
 | db | `reev-agent-tools/src/db_tools.rs:31-39` render_query (pretty JSON of columns, rows, rowCount, elapsedMs; a TRUNCATED header when truncated) |
+| providers | `reev-agent-tools/src/admin.rs:119-126` ManageProviders result: `format!("{action} {status}: {v}")` where v is the redacted `ProviderTool::call` JSON (`reev-agent-auth/src/manage.rs:55-56` list: pending_approvals, providers, revision, status; each provider from `summary()` at `:140-145`) |
+| task_output | `reev-agent-tools/src/bash.rs:783-789` TaskOutput result: `"[{status}] {command}\n{output}"`, status completed / failed (exit N) / running, or the still-running head when a blocking read timed out |
+| repl | `reev-agent-tools/src/jsrepl/tool.rs:216-255` format_js_model_content: error header, logs, then `=> {result}`, `(no output)` when all three are empty |
+| plan_enter | `reev-agent-tools/src/todo.rs:112-120` EnterPlanMode result: `"Entered plan mode. Explore read-only, then call ExitPlanMode with your plan."`, empty input schema |
+| plan_exit | `reev-agent-tools/src/todo.rs:144-157` ExitPlanMode result: `"Plan approved. You can now start implementing it."`; the plan comes from the call input, and a denied ask returns an error output instead |
 
 ## Notes
 
@@ -28,3 +33,26 @@ source is a row someone invented.
   The card cannot read meta - ToolCallRow has no field for it - so code_search parses the header
   line with two regexes and session_search reads only its input. See code_search_header_test.dart
   for the exact header shape those regexes are pinned to.
+
+- The meta problem is wider than those two. Five families put their structured result in meta while
+  the body is text, and ToolCallRow has no field for meta at all: the wire row is built as
+  `output: {"text": ...}` (`reev-protocol/src/v4_bridge.rs:348`), which drops meta before the card
+  ever sees the row. So every card either parses human-readable text or shows nothing structured.
+  The fix is a meta path on ToolCallRow from the adapter, not a card change; until it exists, do not
+  add another regex to work around it.
+
+- `providers` is where that bites hardest, and there is no card-side fix. ManageProviders reports a
+  queued change as a normal success: `status: "success"` on the row, body
+  `add needs_approval: {...}` plus a second line `PENDING: nothing changed yet; tell the user to
+  approve it in the app.` (`admin.rs:119-126`, meta `{"pending_approval": true}`). The card type has
+  a pending state - ToolRowStatus.pendingApproval renders "Pending" / "معلّق" - but nothing sets it
+  here, because the state lives in meta and meta does not reach the row. A card that renders this
+  row as an ordinary result is therefore telling the user something happened when nothing did. That
+  is a state distinction the engine has to send, not a wording the card can recover by reading the
+  PENDING line out of the body; sniffing that English literal would be untranslatable and fragile.
+  Left as a reported defect rather than worked around in the fixture.
+
+- `task_output` carries no `display` on the wire: the engine builds the row from meta
+  (task_id, status, exitCode, untrusted, origin, output, truncated, droppedBytes, outputPath) and
+  nothing emits a TaskOutputDisplay, so the card's `secondary` from that display is always empty in
+  a real row. The fixture has no display for the same reason.

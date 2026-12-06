@@ -16,7 +16,7 @@ import 'subagents_hub.dart';
 /// "show 20 more" button. Our hub returns live and ended rows in one list and
 /// has no cursor (subagent_runs.rs:173, rpc.rs:1365), so there is nothing to
 /// page and no button is drawn rather than a button that cannot work.
-class SubagentDirectoryPane extends ConsumerWidget {
+class SubagentDirectoryPane extends ConsumerStatefulWidget {
   const SubagentDirectoryPane({
     super.key,
     required this.parentSessionId,
@@ -33,7 +33,25 @@ class SubagentDirectoryPane extends ConsumerWidget {
   final ValueChanged<String> onOpenChild;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SubagentDirectoryPane> createState() =>
+      _SubagentDirectoryPaneState();
+}
+
+class _SubagentDirectoryPaneState
+    extends ConsumerState<SubagentDirectoryPane> {
+  /// Ended rows on screen. This reveals what already arrived; it is not a
+  /// fetch. The hub returns every run in one list with no cursor
+  /// (subagent_runs.rs:173, rpc.rs:1365), so there is nothing to page.
+  ///
+  /// If the hub ever caps that list, this reveals only what the cap let
+  /// through, and nothing on this side can tell the difference: a child the
+  /// session really ran would simply be absent with no error and no way to ask
+  /// for more. Check that cap first if a run you know exists is missing.
+  static const _endedPage = 20;
+  int _endedShown = _endedPage;
+
+  @override
+  Widget build(BuildContext context) {
     final r = context.r;
     final colors = context.colors;
     final t = context.typography;
@@ -42,9 +60,11 @@ class SubagentDirectoryPane extends ConsumerWidget {
     // is; when it does not, the list is everything the hub returned rather
     // than a guess about which rows belong here.
     final scoped = s.runs.where((d) => d.parentSessionId.isNotEmpty).toList();
-    final runs = parentSessionId.isEmpty || scoped.isEmpty
+    final runs = widget.parentSessionId.isEmpty || scoped.isEmpty
         ? s.runs
-        : scoped.where((d) => d.parentSessionId == parentSessionId).toList();
+        : scoped
+            .where((d) => d.parentSessionId == widget.parentSessionId)
+            .toList();
     final running = [for (final d in runs) if (!d.isEnded) d];
     final ended = [for (final d in runs) if (d.isEnded) d];
 
@@ -62,7 +82,8 @@ class SubagentDirectoryPane extends ConsumerWidget {
         for (final d in running) _Row.run(d, stoppable: true),
       const _Row.gap(),
       _Row.section(r.subagentDirectoryEnded, ended.length),
-      for (final d in ended) _Row.run(d, stoppable: false),
+      for (final d in ended.take(_endedShown)) _Row.run(d, stoppable: false),
+      if (ended.length > _endedShown) _Row.more(r.subagentDirectoryShowMore),
       if (s.view == ReevViewState.error)
         _Row.note(r.subagentDirectoryLoadFailed, destructive: true),
     ];
@@ -109,10 +130,20 @@ class SubagentDirectoryPane extends ConsumerWidget {
                                 color: colors.foregroundSubtlest),
                       ),
                     );
+                  case _RowKind.more:
+                    return Padding(
+                      padding:
+                          const EdgeInsetsDirectional.fromSTEB(8, 4, 8, 4),
+                      child: TextButton(
+                        onPressed: () =>
+                            setState(() => _endedShown += _endedPage),
+                        child: Text(row.label!),
+                      ),
+                    );
                   case _RowKind.run:
                     return _DirectoryRow(
                       run: row.run!,
-                      onOpen: onOpenChild,
+                      onOpen: widget.onOpenChild,
                       onStop: row.stoppable
                           ? (id) => ref
                               .read(subagentRunsProvider.notifier)
@@ -132,7 +163,7 @@ class SubagentDirectoryPane extends ConsumerWidget {
 /// What a row in the directory list is. The list is flattened so the
 /// ListView can build rows lazily; a section header and its note are rows like
 /// any other.
-enum _RowKind { section, note, gap, run }
+enum _RowKind { section, note, gap, run, more }
 
 class _Row {
   const _Row.section(this.label, this.count)
@@ -150,6 +181,12 @@ class _Row {
         label = null,
         count = 0,
         run = null,
+        stoppable = false,
+        destructive = false;
+  const _Row.more(this.label)
+      : kind = _RowKind.more,
+        run = null,
+        count = 0,
         stoppable = false,
         destructive = false;
   const _Row.run(this.run, {required this.stoppable})
@@ -193,11 +230,16 @@ class _SectionHeader extends StatelessWidget {
 }
 
 /// How a row draws its status. `pending` is the wire's waiting child, which
-/// the design enum folds into running; `blocked` and `lost` have no wire
-/// counterpart yet and are therefore never produced here.
+/// the design enum folds into running. `blocked` and `lost` are the two the
+/// catalogue already names; the directory reads them off the run's `state`
+/// field when the store sends them, and neither falls through to running:
+/// a blocked run cannot proceed, so a Stop control on it would be the wrong
+/// affordance, and a lost run is gone.
 enum SubagentRowStatus {
   running,
   waiting,
+  blocked,
+  lost,
   stopping,
   cancelled,
   success,
@@ -208,8 +250,10 @@ enum SubagentRowStatus {
 SubagentRowStatus subagentRowStatusFor(String wireStatus) =>
     switch (wireStatus) {
       'pending' => SubagentRowStatus.waiting,
+      'blocked' => SubagentRowStatus.blocked,
+      'lost' => SubagentRowStatus.lost,
       'stopping' => SubagentRowStatus.stopping,
-      'stopped' => SubagentRowStatus.cancelled,
+      'stopped' || 'cancelled' => SubagentRowStatus.cancelled,
       'done' => SubagentRowStatus.success,
       'failed' => SubagentRowStatus.failed,
       'handedOff' || 'handed_off' => SubagentRowStatus.handedOff,
@@ -241,6 +285,14 @@ SubagentRowStatus subagentRowStatusFor(String wireStatus) =>
       SubagentRowStatus.handedOff => (
           label: r.subagentsPageStateHandedOff,
           icon: Icons.check_circle_outline
+        ),
+      SubagentRowStatus.blocked => (
+          label: r.subagentDirectoryStatusBlocked,
+          icon: Icons.lock_outline
+        ),
+      SubagentRowStatus.lost => (
+          label: r.subagentDirectoryStatusLost,
+          icon: Icons.link_off
         ),
       SubagentRowStatus.running => (
           label: r.subagentDirectoryStatusRunning,
@@ -278,9 +330,15 @@ class _DirectoryRow extends StatelessWidget {
     final r = context.r;
     final colors = context.colors;
     final t = context.typography;
+    final rowStatus = subagentRowStatusFor(run.wireStatus);
     final status = _statusOf(run, r);
     final canOpen = run.sessionId.isNotEmpty;
-    final canStop = onStop != null && canOpen && !run.isEnded;
+    // Blocked means the run cannot proceed until something outside it moves,
+    // so offering Stop would be the wrong affordance on it.
+    final canStop = onStop != null &&
+        canOpen &&
+        !run.isEnded &&
+        rowStatus != SubagentRowStatus.blocked;
     final time = relativeTaskTime(run.atMs, context);
     final live = !run.isEnded;
     // The reference's summary slot: what the child is doing now, then how

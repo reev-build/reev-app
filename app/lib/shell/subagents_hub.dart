@@ -104,8 +104,21 @@ class SubagentRunData {
   /// A child whose run has finished. The directory splits its two sections on
   /// this, client-side: the hub returns live and ended rows together and has
   /// no cursor (subagent_runs.rs:173, rpc.rs:1365).
-  bool get isEnded => const {'stopped', 'done', 'failed', 'handedOff', 'handed_off'}
-      .contains(wireStatus);
+  ///
+  /// `lost` is terminal: the child is gone without a terminal report (process
+  /// died, session dropped). `cancelled` is what the lifecycle reports for a
+  /// run the user stopped (the store may also say `stopped`). A value missing
+  /// from this set does not just misplace the row, it keeps a dead child in the
+  /// Running section with a live Stop button on it.
+  bool get isEnded => const {
+        'stopped',
+        'cancelled',
+        'done',
+        'failed',
+        'lost',
+        'handedOff',
+        'handed_off',
+      }.contains(wireStatus);
 }
 
 ReevRunState _runState(String? s) => switch (s) {

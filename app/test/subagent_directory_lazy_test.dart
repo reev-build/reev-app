@@ -80,7 +80,12 @@ void main() {
     // The regression guard: a builder delegate, not a pre-built children list.
     final list = t.widget<ListView>(find.byType(ListView));
     expect(list.childrenDelegate, isA<SliverChildBuilderDelegate>());
-    expect((list.childrenDelegate as SliverChildBuilderDelegate).childCount,
-        greaterThan(300));
+    // The row count is no longer every run: live rows are all listed, but the
+    // ended section holds 20 back until "Show 20 more" reveals the rest. On
+    // this fixture that is 174 list items - two section headers, the gap, 150
+    // live rows, 20 ended rows and the reveal button - so the count grows with
+    // the live list only and the ended side stops at a page. What this still
+    // pins is the delegate: a builder, never a pre-built children list.
+    expect((list.childrenDelegate as SliverChildBuilderDelegate).childCount, 174);
   });
 }

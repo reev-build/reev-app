@@ -18,6 +18,7 @@ import 'plan_pane.dart';
 import 'package:reev_state/reev_state.dart' as rs;
 import 'app_state.dart';
 import 'host_services.dart';
+import 'worktree_service.dart';
 import 'media_preview_host.dart';
 import 'hub_error_text.dart';
 import 'all_files_access.dart';
@@ -35,7 +36,13 @@ import 'subagent_directory_pane.dart';
 import 'subagents_hub.dart';
 import 'package:reev_screens/reev_screens.dart';
 import 'package:reev_git/reev_git.dart'
-    show GitChangeSectionId, GitChangeSourceId, GitFileChange, GitStrings;
+    show
+        GitChangeSectionId,
+        GitChangeSourceId,
+        GitFileChange,
+        GitStrings,
+        GitWorktreeController,
+        showGitWorktreeSheet;
 
 import '../l10n/app_localization.dart';
 import '../l10n/package_strings.dart';
@@ -428,6 +435,49 @@ class _Body extends ConsumerWidget {
                         GitStrings.of(context).t('gitGraph.title'),
                       ),
                     ),
+                // The worktree sheet: git worktree add/remove, and opening one
+                // makes it the active root the same way a picked folder does.
+                onOpenWorktrees: () {
+                  final rpc = ref.read(hostRpcProvider);
+                  final strings = GitStrings.of(context);
+                  final controller = GitWorktreeController(
+                    service: rpc == null
+                        ? const UnimplementedWorktreeService()
+                        : worktreeService(rpc),
+                    workspacePath: ws,
+                    strings: strings,
+                  );
+                  showGitWorktreeSheet(
+                    context,
+                    controller: controller,
+                    strings: strings,
+                    onOpen: (path) {
+                      Navigator.of(context).maybePop();
+                      // A worktree lives on the same host as the repository it
+                      // belongs to, so host and identity come from the workspace
+                      // this pane is showing, exactly as the sidebar does when a
+                      // project is opened. A repository with no entry yet falls
+                      // back to local.
+                      final entry = ref
+                          .read(workspaceEntriesProvider)
+                          .where(
+                            (w) =>
+                                w.workspaceKey ==
+                                ref.read(activeWorkspaceIdProvider),
+                          )
+                          .firstOrNull;
+                      final host = entry?.host ?? 'local';
+                      ref.read(activeComposerBaseProvider.notifier).state = (
+                        workspace: rs.WorkspaceKey(
+                          path,
+                          identity: entry?.workspaceIdentity ?? '',
+                          authority: host,
+                        ),
+                        scope: rs.ComposerScope('mobile', host),
+                      );
+                    },
+                  ).whenComplete(controller.dispose);
+                },
               );
       case PaneTabKind.terminal:
         if (slots.terminal != null) return slots.terminal!(context);

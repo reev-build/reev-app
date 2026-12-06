@@ -62,6 +62,7 @@ class GitScreen extends ConsumerStatefulWidget {
     this.onOpenFile,
     this.onOpenHistory,
     this.onOpenGraph,
+    this.onOpenWorktrees,
   });
   final String workspacePath;
   final GitService service;
@@ -73,6 +74,9 @@ class GitScreen extends ConsumerStatefulWidget {
 
   /// Opens the repository's commit graph. Null hides the action.
   final VoidCallback? onOpenGraph;
+
+  /// Opens the worktree sheet. Null hides the action.
+  final VoidCallback? onOpenWorktrees;
   @override
   ConsumerState<GitScreen> createState() => _GitScreenState();
 }
@@ -146,6 +150,13 @@ class _GitScreenState extends ConsumerState<GitScreen> {
                   icon: Icons.account_tree_outlined,
                   label: GitStrings.of(context).t('gitGraph.title'),
                   onTap: widget.onOpenGraph!,
+                ),
+              if (widget.onOpenWorktrees != null)
+                PaneRoundButton(
+                  k: 'gitWorktrees',
+                  icon: Icons.folder_copy_outlined,
+                  label: GitStrings.of(context).t('git.worktree.title'),
+                  onTap: widget.onOpenWorktrees!,
                 ),
               if (_actions != null)
                 GitActionButton(

@@ -109,6 +109,12 @@ class _GitWorktreeSheetBodyState extends State<GitWorktreeSheetBody> {
                         );
                       }
                       if (c.worktrees.isEmpty) {
+                        // A failed read already says why in the banner above;
+                        // an empty list under it would read as "this repository
+                        // has no other worktrees".
+                        if (c.errorMessage != null) {
+                          return const SizedBox.shrink();
+                        }
                         return Padding(
                           padding: const EdgeInsetsDirectional.all(
                             ReevSpacing.s4,

@@ -155,3 +155,55 @@ class GitWorktreeController extends ChangeNotifier {
     super.dispose();
   }
 }
+
+/// [GitWorktreeService] over the hub `git` channel. Contract, from
+/// `services/git_blame_worktree.rs`: `listWorktrees {workspacePath}` ->
+/// `[{path, head, branch|null, isMain, isCurrent, locked, prunable}]`,
+/// `addWorktree {workspacePath, path, branch, createBranch}` and
+/// `removeWorktree {workspacePath, path, force}`.
+class GitWorktreeChannelService implements GitWorktreeService {
+  GitWorktreeChannelService(this.call);
+  final Future<Object?> Function(String method, Map<String, Object?> params)
+  call;
+
+  @override
+  Future<List<GitWorktree>> listWorktrees(String workspacePath) async {
+    final r = await call('listWorktrees', {'workspacePath': workspacePath});
+    return [
+      for (final m in (r as List? ?? const []).cast<Map<String, Object?>>())
+        GitWorktree(
+          path: m['path'] as String,
+          head: (m['head'] as String?) ?? '',
+          branch: m['branch'] as String?,
+          isMain: m['isMain'] as bool? ?? false,
+          isCurrent: m['isCurrent'] as bool? ?? false,
+          locked: m['locked'] as bool? ?? false,
+          prunable: m['prunable'] as bool? ?? false,
+        ),
+    ];
+  }
+
+  @override
+  Future<void> addWorktree(
+    String workspacePath,
+    String path, {
+    required String branch,
+    bool createBranch = true,
+  }) => call('addWorktree', {
+    'workspacePath': workspacePath,
+    'path': path,
+    'branch': branch,
+    'createBranch': createBranch,
+  });
+
+  @override
+  Future<void> removeWorktree(
+    String workspacePath,
+    String path, {
+    bool force = false,
+  }) => call('removeWorktree', {
+    'workspacePath': workspacePath,
+    'path': path,
+    'force': force,
+  });
+}

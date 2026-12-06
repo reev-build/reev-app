@@ -56,6 +56,11 @@ pub struct HttpOptions {
     /// them unanswered, as before. The hook returns `None` for paths it does not own, so this router's own
     /// routes keep their behaviour.
     pub api: Option<std::sync::Arc<dyn Fn(&str, &str, &[u8]) -> Option<(u16, serde_json::Value)> + Send + Sync>>,
+    /// `<files>/agent/settings.json`: the file the in-process engine reads `permissionTimeoutSeconds` and `hooks`
+    /// from. `GET`/`POST /api/mobile/permission-timeout` read and write exactly one top-level integer in it,
+    /// preserving every other root key. `None` leaves the route answering 503 with a named fault rather than
+    /// pretending a setting was stored.
+    pub settings_file: Option<PathBuf>,
     /// Directory of the staged web UI (`index.html` + assets), served for non-API GETs without a credential:
     /// a WebView page navigation cannot carry a bearer, and a 401 there is a blank page. `None` disables it.
     pub static_root: Option<PathBuf>,
@@ -77,6 +82,7 @@ impl Default for HttpOptions {
             pressure: None,
             api: None,
             static_root: None,
+            settings_file: None,
             spa_fallback: true,
             runtime_ensure: None,
         }
@@ -335,6 +341,22 @@ pub async fn handle_request(head: &str, body: &[u8], server: &ServerConfig, opts
         // Answered in band so the host can apply it from the response; this router stores nothing.
         return Resp::json(200, json!({"ok": true, "powerMode": mode, "turnNotifications": turn_notifications}));
     }
+    // Permission timeout: the one setting the engine reads from `<files>/agent/settings.json`. One top-level
+    // integer, read-modify-write, every other root key preserved (the same file carries `hooks`). Behind the same
+    // bearer/Origin gate as every other `/api/*` route - no exemption.
+    if method == "POST" && path == "/api/mobile/permission-timeout" {
+        let Some(file) = opts.settings_file.as_ref() else {
+            return Resp::json(503, json!({"ok": false, "fault": "settings.notWired"}));
+        };
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else {
+            return Resp::json(400, json!({"ok": false, "fault": "proto.invalidPayload"}));
+        };
+        let requested = v.get("seconds").cloned().unwrap_or(serde_json::Value::Null);
+        return match crate::settings_file::write_permission_timeout(file, &requested) {
+            Ok(stored) => Resp::json(200, stored),
+            Err((code, fault)) => Resp::json(code, fault),
+        };
+    }
     if method == "POST" && path == "/api/mobile/notify-visibility" {
         let v: Option<serde_json::Value> = serde_json::from_slice(body).ok();
         let session = v
@@ -370,6 +392,13 @@ pub async fn handle_request(head: &str, body: &[u8], server: &ServerConfig, opts
         return Resp::err(405, "method not allowed");
     }
     match path {
+        // What the engine would actually use right now, and whether it came from the file or the 120 default.
+        "/api/mobile/permission-timeout" => {
+            let Some(file) = opts.settings_file.as_ref() else {
+                return Resp::json(503, json!({"ok": false, "fault": "settings.notWired"}));
+            };
+            return Resp::json(200, crate::settings_file::read_permission_timeout(file));
+        }
         // Device pressure signal (MainActivity: onTrimMemory RUNNING_LOW/CRITICAL and the thermal listener
         // MODERATE+, throttled to one call per 10 s, bearer attached). Behind the same bearer/Origin gate as
         // everything else on this listener - it is the authenticated user's own device talking.

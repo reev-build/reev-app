@@ -56,6 +56,7 @@ pub mod services_bots;
 pub mod services_remote;
 pub mod services_taskgroups;
 pub mod services_settings;
+pub mod settings_file;
 pub mod v4_bridge;
 pub mod engine_executor;
 pub mod wire;

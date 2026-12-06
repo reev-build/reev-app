@@ -663,6 +663,10 @@ impl HubRuntime {
                     .into_iter()
                     .find(|p| p.join("index.html").is_file())
             });
+        // `<files>/agent/settings.json`: the file the in-process engine reads permissionTimeoutSeconds and hooks
+        // from (inproc.rs:126 / :868). Resolved here, before the hub thread takes its captures, so the hub's HTTP
+        // options can carry it without moving `files_dir` out from under the endpoint write below.
+        let agent_settings_file = cfg.files_dir.join("agent").join("settings.json");
         let thread = std::thread::Builder::new()
             .name("reev-hub".into())
             .spawn(move || {
@@ -727,7 +731,7 @@ impl HubRuntime {
                             http_roots.push(std::path::PathBuf::from(h.trim()));
                         }
                     }
-                    let mut http_opts = reev_protocol::http_routes::HttpOptions { roots: http_roots, cache_dir: Some(http_base.join(".zcode")), allow_private_hosts: false, oauth_callback: None, dyn_roots: None, pressure: None, api: None, ..Default::default() };
+                    let mut http_opts = reev_protocol::http_routes::HttpOptions { roots: http_roots, cache_dir: Some(http_base.join(".zcode")), allow_private_hosts: false, oauth_callback: None, dyn_roots: None, pressure: None, api: None, settings_file: Some(agent_settings_file), ..Default::default() };
                     // Device pressure (onTrimMemory / thermal): release what the hub itself holds and nothing
                     // that is still running. Finished background jobs are pure cache once they exit - their
                     // rings are up to 1 MiB each - so under pressure the older ones go first and at the

@@ -41,7 +41,12 @@ fn rendered_bytes(m: &Message) -> usize {
     m.parts
         .iter()
         .map(|p| match p {
-            Part::Text { text } | Part::Reasoning { text } => text.len(),
+            Part::Text { text } => text.len(),
+            // The signature is part of what the model is handed (history replays it verbatim), so it
+            // counts in the measurement. Naming the field instead of `..` is deliberate: the next
+            // field added to Reasoning breaks this test on purpose, which is the whole point of the
+            // feature that added it.
+            Part::Reasoning { text, signature } => text.len() + signature.as_deref().map_or(0, str::len),
             Part::ToolResult { output, .. } => output.len(),
             Part::ToolCall { input, .. } => input.to_string().len(),
             _ => 0,

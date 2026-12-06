@@ -26,12 +26,15 @@ on:
 # a YAML error - it is the jobs never reaching a runner, which is what a
 # private-repo minutes boundary looks like. Seen on 2026-12-06 in
 # ahmedabdo29cc-otlobx/reev-app, run 47613224184.
-# A push never cancels a gate that is already running: the group is per commit,
-# so every pushed head keeps its own verdict. Every run executes all three
-# jobs: the `changes` job no longer filters by path.
+# A new push to a branch cancels the gate still running on the previous head.
+# This is the opposite of what was here, and the reason is a measured one: on
+# 2026-12-06 six pushes in four minutes started six full runs on six heads, so
+# the only number anyone read was the last one, and the run that had been chosen
+# as the honest measurement at a named sha was buried under four later ones.
+# A gate that reports on every head reports on none of them.
 concurrency:
-  group: linux-gates-${{ github.sha }}
-  cancel-in-progress: false
+  group: linux-gates-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   changes:
     if: github.repository == 'reev-build/reev-app'

@@ -9,9 +9,13 @@ import 'package:reev_session_pane/reev_session_pane.dart' as pane;
 final draftAccessModeProvider =
     StateProvider<pane.ApprovalMode>((_) => pane.ApprovalMode.normal);
 
-/// Original wire ids (GLM set): pane `normal` is the server's 'default'.
+/// Wire ids for the composer's rows. `normal` sends 'build' - the reference's own
+/// default and the value its composer sends (`draftConfig.mode ?? "build"`). The
+/// engine still accepts the legacy alias 'default' (reev-agent-core/src/types.rs:145,
+/// reev-protocol/src/engine_executor.rs:303), so an older client or a stored draft
+/// that still says 'default' keeps working; we just stop relying on it.
 String accessModeId(pane.ApprovalMode m) => switch (m) {
-      pane.ApprovalMode.normal => 'default',
+      pane.ApprovalMode.normal => 'build',
       pane.ApprovalMode.guarded => 'guarded',
       pane.ApprovalMode.plan => 'plan',
       pane.ApprovalMode.twop => 'twop',

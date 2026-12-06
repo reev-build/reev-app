@@ -1931,12 +1931,8 @@ class StateSessionController implements pane.SessionPaneController {
   /// Original wire ids (GLM set): normal maps to the server's 'default'.
   static String modeId(pane.ApprovalMode m) => accessModeId(m);
 
-  @override
-  Future<void> setMode(pane.ApprovalMode mode) async {
-    // Optimistic: the snapshot's config confirms asynchronously.
-    _mode = mode;
-    _pendingMode = mode;
-    _pendingBaseRevision = _revision;
+  /// Repaint the control with [mode] and nothing else changed.
+  void _applyModeToState(pane.ApprovalMode mode) {
     final s = _state.value;
     _state.value = pane.SessionPaneState(
         title: s.title,
@@ -1958,9 +1954,33 @@ class StateSessionController implements pane.SessionPaneController {
         goalIteration: s.goalIteration,
         queued: s.queued,
         backgroundWorks: s.backgroundWorks);
+  }
+
+  @override
+  Future<void> setMode(pane.ApprovalMode mode) async {
+    // Optimistic: the snapshot's config confirms asynchronously.
+    _mode = mode;
+    _pendingMode = mode;
+    _pendingBaseRevision = _revision;
+    _applyModeToState(mode);
     final f = modeCommandFn;
     if (f == null) return;
-    await f(modeId(mode), _revision);
+    try {
+      await f(modeId(mode), _revision);
+    } catch (_) {
+      // The hub refused the switch (schema, CAS, or a hub that does not know the
+      // command yet). Drop the pick so the control goes back to the mode the
+      // engine is actually in, then let the caller report the failure: a toast
+      // over a control that still shows the refused mode is the lie this class
+      // exists to avoid.
+      if (_pendingMode == mode) {
+        _pendingMode = null;
+        _pendingBaseRevision = null;
+        _mode = _confirmedMode(_lastConv?.snapshot) ?? _mode;
+        _applyModeToState(_mode);
+      }
+      rethrow;
+    }
   }
   @override
   Future<void> loadOlder() => loadOlderFn();

@@ -123,6 +123,14 @@ def declared_files(path, lines):
             if not line.strip():
                 collecting = False
                 continue
+            # A block that reaches the end of a commit message meets git's diffstat
+            # ("3 files changed, 12 insertions(+)" and " path | 4 +-"). Those are not
+            # declared files, and reading them as such is the trap that cost a lane
+            # three attempts because git strips the trailing blank line that used to
+            # end the block.
+            if re.match(r"^\s*\d+ files? changed", line.strip()) or re.match(r"^\s*\S+ \| \d+", line):
+                collecting = False
+                continue
             if re.match(r"^[A-Za-z][A-Za-z0-9-]*:", line.strip()):
                 # Another preamble header (Base-Commit: and friends) ends the block.
                 collecting = False
@@ -1396,7 +1404,17 @@ def main(argv):
         return 2
     args = argv[1:]
     if "--message" in args:
-        return 0 if all(check_message(m) for m in [x for x in args if x != "--message"]) else 1
+        rest = [x for x in args if x != "--message"]
+        # A patch path passed alongside --message used to be checked AS a message,
+        # which meant the patch check was silently skipped. A guard that skips
+        # silently is worse than one that refuses.
+        if any(x.endswith((".patch", ".diff")) for x in rest):
+            print("FAIL: --message and a patch path were given in one command. They are "
+                  "separate checks and one silently replaced the other; run them as two "
+                  "commands: `verify_patch.py PATCH` and `verify_patch.py --message MSGFILE`.",
+                  file=sys.stderr)
+            return 2
+        return 0 if all(check_message(m) for m in rest) else 1
     if "--triage" in args:
         for a in [x for x in args if x != "--triage"]:
             triage(a)

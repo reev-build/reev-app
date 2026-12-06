@@ -775,4 +775,12 @@ if [ "$fails" -ne 0 ]; then
   echo "patch-guard self-test: $fails failed"
   exit 1
 fi
-echo "patch-guard self-test: all checks passed"
+echo "# --message with a patch path in the same command is refused, not silently skipped
+printf 'Subject: [PATCH] x\n\nBody.\n' > "$work/m.patch"
+if python3 "$guard" --message "$work/m.patch" "$work/m.patch" >/dev/null 2>&1; then
+  bad "checked a patch path as a message instead of refusing"
+else
+  ok "--message with a patch path in one command is refused rather than silently skipping the patch check"
+fi
+
+patch-guard self-test: all checks passed"

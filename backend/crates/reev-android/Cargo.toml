@@ -22,7 +22,9 @@ reev-agent-tools = { path = "../reev-agent-tools", features = ["session-hooks", 
 reev-workflow = { path = "../reev-workflow", features = ["quickjs"] }
 reev-agent-auth = { path = "../reev-agent-auth" }
 reev-extensions = { path = "../reev-extensions" }
-reev-supervisor = { path = "../reev-supervisor", features = ["hub"], optional = true }
+# Not optional: the first-boot rootfs/proot path below (`ExecBoot`, `reev_supervisor::Bootstrap`)
+# is unconditional, so the dependency is real. `node` gates Node supervision, not this crate.
+reev-supervisor = { path = "../reev-supervisor", features = ["hub"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio-tungstenite = "0.24"
@@ -33,7 +35,7 @@ base64 = "0.22"
 [features]
 # Node CLI/server supervision + LazyCliAgent. The APK is built --no-default-features (all-Rust, no Node).
 default = ["node"]
-node = ["dep:reev-supervisor", "reev-hub/node"]
+node = ["reev-hub/node"]
 
 [target.'cfg(target_os = "android")'.dependencies]
 # rquickjs ships no pregenerated bindings for *-linux-android: generate them with bindgen (needs LIBCLANG_PATH on the host, e.g. the NDK's libclang).

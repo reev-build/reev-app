@@ -260,75 +260,6 @@ fn schema_todo() -> Value {
     })
 }
 
-// ---------------------------------------------------------------------------
-// ReplyToChannel: single text with @[refId] and @{Name} markers; \@ escapes a literal
-// ---------------------------------------------------------------------------
-
-fn adapt_reply(st: &'static SimpleTool, v: &Value) -> Result<Value, String> {
-    if v.get("parts").is_some() {
-        return Ok(v.clone());
-    }
-    let o = obj(st, v)?;
-    let text = req_str(st, o, "text")?;
-    let mut parts: Vec<Value> = Vec::new();
-    let mut buf = String::new();
-    let chars: Vec<char> = text.chars().collect();
-    let mut i = 0;
-    let flush = |buf: &mut String, parts: &mut Vec<Value>| {
-        // text parts are capped at 2000 chars; split on char boundaries
-        while buf.chars().count() > 2000 {
-            let chunk: String = buf.chars().take(2000).collect();
-            parts.push(json!({"type": "text", "text": chunk}));
-            *buf = buf.chars().skip(2000).collect();
-        }
-        if !buf.is_empty() {
-            parts.push(json!({"type": "text", "text": buf.clone()}));
-            buf.clear();
-        }
-    };
-    while i < chars.len() {
-        if chars[i] == '\\' && i + 2 < chars.len() && chars[i + 1] == '@' && (chars[i + 2] == '[' || chars[i + 2] == '{') {
-            buf.push('@');
-            buf.push(chars[i + 2]);
-            i += 3;
-        } else if chars[i] == '@' && i + 1 < chars.len() && (chars[i + 1] == '[' || chars[i + 1] == '{') {
-            let close = if chars[i + 1] == '[' { ']' } else { '}' };
-            let Some(end) = chars[i + 2..].iter().position(|&c| c == close).map(|p| p + i + 2) else {
-                return Err(err(st, "unterminated @[refId] or @{Name} marker (escape a literal with \\@[)"));
-            };
-            let body: String = chars[i + 2..end].iter().collect();
-            if body.is_empty() {
-                return Err(err(st, "empty mention marker"));
-            }
-            flush(&mut buf, &mut parts);
-            if close == ']' {
-                parts.push(json!({"type": "mention", "refId": body}));
-            } else {
-                parts.push(json!({"type": "mentionName", "name": body}));
-            }
-            i = end + 1;
-        } else {
-            buf.push(chars[i]);
-            i += 1;
-        }
-    }
-    flush(&mut buf, &mut parts);
-    if parts.is_empty() {
-        return Err(err(st, "`text` is empty"));
-    }
-    Ok(json!({"parts": parts}))
-}
-
-fn schema_reply() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "text": {"type": "string", "description": "The reply text. Mention someone with @[refId] (trusted reference) or @{Name} (user-supplied name). Write \\@[ for a literal."}
-        },
-        "required": ["text"],
-        "additionalProperties": false
-    })
-}
 
 // ---------------------------------------------------------------------------
 // ListWorkflowRuns: one status or "all"
@@ -916,15 +847,6 @@ pub static SIMPLE_TOOLS: &[SimpleTool] = &[
         adapt: adapt_todo,
     },
     SimpleTool {
-        name: "ReplyToChannel",
-        description: "Send an extra reply to the current Feishu/Lark conversation, only when the user explicitly asked you to send or mention someone.",
-        usage: "ReplyToChannel({text}) with @[refId] or @{Name} for mentions",
-        example: r#"{"text": "Done, over to you @[task_42] and @{Ahmed Ali}"}"#,
-        guidance: "Prefer trusted mention refIds via @[refId]; when the user supplies only a name use @{Name} and the host resolves it, preserving spaces inside the name. Write \\@[ for a literal \"@[\". Long text is split into 2000-char parts automatically.",
-        schema: schema_reply,
-        adapt: adapt_reply,
-    },
-    SimpleTool {
         name: "ListWorkflowRuns",
         description: "List this project's dynamic-workflow runs, most recently updated first. Runs you start settle on their own; never poll while waiting for one.",
         usage: "ListWorkflowRuns({limit?, status?})",
@@ -1087,20 +1009,6 @@ mod tests {
         assert!(adapt_input("TodoWrite", &json!({"todos": [{"content": "a", "status": "bad"}]})).is_err());
     }
 
-    #[test]
-    fn reply_markers_and_split() {
-        let out = adapt_input("ReplyToChannel", &json!({"text": "hi @[r1] and @{Ahmed Ali} \\@[x]"})).unwrap();
-        let p = out["parts"].as_array().unwrap();
-        assert_eq!(p[1]["type"], "mention");
-        assert_eq!(p[3]["name"], "Ahmed Ali");
-        assert_eq!(p[4]["text"], " @[x]");
-        canon_ok("ReplyToChannel", &out);
-        let long = "م".repeat(4500);
-        let out = adapt_input("ReplyToChannel", &json!({"text": long})).unwrap();
-        assert_eq!(out["parts"].as_array().unwrap().len(), 3);
-        canon_ok("ReplyToChannel", &out);
-        assert!(adapt_input("ReplyToChannel", &json!({"text": "@[open"})).is_err());
-    }
 
     #[test]
     fn workflow_tools() {

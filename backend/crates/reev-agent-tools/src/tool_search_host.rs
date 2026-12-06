@@ -415,14 +415,16 @@ mod schema_cost {
         assert!(with_schema.content.contains("input schema"), "{}", with_schema.content);
         assert!(with_schema.content.contains("\"type\""), "{}", with_schema.content);
 
+        let cf_schema = search("select:CreateWorkflow");
         // A tool whose input is not obvious: what a guessed call costs when the model has no schema.
+        // The guessed call is made last on purpose: a DeferredToolCall records the load even when the
+        // target then refuses, so asking for the schema after it would answer "already loaded".
         let guessed = rt.execute(
             &ToolCall { id: "c".into(), name: "DeferredToolCall".into(), input: json!({"name": "CreateWorkflow", "input": {}}) },
             &ctx,
             &cancel,
         );
-        assert!(guessed.is_error);
-        let cf_schema = search("select:CreateWorkflow");
+        assert!(guessed.is_error, "CreateWorkflow is always-ask and this context has no approver: {}", guessed.content);
         println!(
             "MEASURE discovery names-only: {} bytes | with schema: {} bytes (+{}) | guessed-call error: {} bytes",
             names_only.content.len(),
@@ -463,18 +465,23 @@ mod schema_cost {
         let c = ctx();
         let cancel = Cancel::new(AtomicBool::new(false));
         let search = |q: &str| rt.execute(&ToolCall { id: "s".into(), name: "ToolSearch".into(), input: json!({"query": q}) }, &c, &cancel);
-        let first = search("select:CreateWorkflow");
+        let first = search("select:ListSavedWorkflows");
         assert!(!first.is_error, "{}", first.content);
-        assert!(first.content.contains("CreateWorkflow"), "{}", first.content);
+        assert!(first.content.contains("ListSavedWorkflows"), "{}", first.content);
         let load = rt.execute(
-            &ToolCall { id: "d".into(), name: "DeferredToolCall".into(), input: json!({"name": "CreateWorkflow", "input": {"script": "return 1"}}) },
+            &ToolCall { id: "d".into(), name: "DeferredToolCall".into(), input: json!({"name": "ListSavedWorkflows", "input": {}}) },
             &c,
             &cancel,
         );
         assert!(!load.is_error, "the wrapper has to resolve for the load to be recorded: {}", load.content);
-        let second = search("select:CreateWorkflow");
-        assert!(!second.is_error, "{}", second.content);
-        assert!(!second.content.contains("CreateWorkflow"), "already loaded, so not offered again: {}", second.content);
+        let second = search("select:ListSavedWorkflows");
+        // An empty discovery is an error that names the query (see failed_discovery_names_the_query),
+        // so the second identical question is expected to come back red and empty.
+        assert!(second.is_error, "the second identical discovery must find nothing: {}", second.content);
+        // The empty-discovery error names the query, so the tool name appears in it by design: what
+        // must be gone is the schema the first answer handed back.
+        assert!(!second.content.contains("input schema"), "already loaded, so no schema is handed back again: {}", second.content);
+        assert!(second.content.contains("0 of"), "the second answer offers nothing: {}", second.content);
     }
 }
 

@@ -421,6 +421,9 @@ impl Tool for JsTool {
         request_meta.insert("workingDirectory".into(), json!(cwd));
         request_meta.insert("workspaceRoot".into(), json!(cwd));
 
+        // This clamp cannot fire: `invalid_input` above refuses any timeout_ms above the contract's
+        // maximum, which is MAX_TIMEOUT_MS, so nothing larger ever arrives here. It stays as a second
+        // statement of the ceiling, with the order made observable by the test below.
         let sync_timeout_ms = timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS).min(MAX_TIMEOUT_MS);
 
         // A fresh kernel for this call, disposed before we return. The reference reached the same
@@ -794,5 +797,21 @@ mod tests {
         })
         .join();
         assert_eq!(tool.live.load(Ordering::SeqCst), 0, "a panicking worker releases its slot");
+    }
+
+    /// Same shape as ReadSessionContext's maxTokens: the schema check refuses an out-of-range
+    /// timeout_ms (node-repl.ts:9 is `.positive().max(120_000)`), so the `.min(MAX_TIMEOUT_MS)`
+    /// further down cannot fire. Reverse them and 999999 is accepted and folded to the ceiling -
+    /// a different answer - and the suite stayed green either way until this test existed.
+    /// It asserts the refusal, not the clamp.
+    #[test]
+    fn an_out_of_range_timeout_ms_is_refused_by_the_schema_check() {
+        let t = JsTool::default();
+        let e = t.call(&ctx("s"), json!({"code": "1 + 1", "timeout_ms": 999_999})).unwrap_err().to_string();
+        assert!(e.contains("timeout_ms"), "{e}");
+        // the ceiling itself is not a schema refusal
+        if let Err(e) = t.call(&ctx("s"), json!({"code": "1 + 1", "timeout_ms": 120_000})) {
+            assert!(!e.to_string().contains("timeout_ms"), "the ceiling must not be refused by the schema: {e}");
+        }
     }
 }

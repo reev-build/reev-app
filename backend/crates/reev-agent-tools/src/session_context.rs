@@ -801,6 +801,10 @@ fn read_topic_archive(messages: &[Value], session_id: &str, query: &str, cursor:
         .filter(|r| r["id"].as_str() == Some(query) || r["text"].as_str().unwrap_or_default().to_lowercase().contains(&needle))
         .collect();
     let offset = cursor.unwrap_or(0) as usize;
+    // This clamp cannot fire: `parse_input` refuses any maxTokens above the contract's maximum,
+    // which is MAX_TOKENS, so nothing larger ever arrives here. It stays because it documents the
+    // ceiling a second time - and because a reader who does not know validation runs first will
+    // assume it is the bound, which is how a dead clamp passed for a live one in ListWorkflowRuns.
     let budget = max_tokens.unwrap_or(DEFAULT_MAX_TOKENS).min(MAX_TOKENS);
     if budget < 256 {
         // TS throws here; the tool surfaces it as a failure output.
@@ -1721,6 +1725,27 @@ mod tests {
             assert_eq!(base64_decode(&enc).unwrap(), sample);
         }
         assert!(base64_decode("!!!").is_none());
+    }
+
+    /// The order matters and nothing observed it: parse_input refuses an out-of-range maxTokens
+    /// (read-session-context.ts:60 is `.positive().max(12000)`, so refusing is the reference's
+    /// answer too), and the `.min(MAX_TOKENS)` below it can therefore never fire. Reverse the two
+    /// and 999999 is accepted and folded to the ceiling instead - a different answer for a model -
+    /// and before this test the whole suite stayed green either way.
+    ///
+    /// It asserts the REFUSAL, not the clamp: an assertion about the clamp would pass under both
+    /// orders and pin nothing.
+    #[test]
+    fn an_out_of_range_max_tokens_is_refused_by_the_schema_check() {
+        let t = tool(FakeSessionStore { session: Some(session()), messages: vec![], err: None }, None);
+        let e = t
+            .call(&ctx_for_tests(std::path::Path::new("/tmp")), json!({"query": "x", "maxTokens": 999_999}))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("maxTokens"), "{e}");
+        // the ceiling itself is still accepted, so this pins a range and not a blanket refusal
+        let ok = t.call(&ctx_for_tests(std::path::Path::new("/tmp")), json!({"query": "x", "maxTokens": 12_000}));
+        assert!(ok.is_ok(), "{:?}", ok.err());
     }
 }
 

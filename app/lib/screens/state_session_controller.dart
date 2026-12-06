@@ -1422,7 +1422,7 @@ class StateSessionController implements pane.SessionPaneController {
   int get turnFrozenEntries => _turnFrozenSec.length;
 
   @visibleForTesting
-  int turnSecondsForTest(String turn, bool running) =>
+  int? turnSecondsForTest(String turn, bool running) =>
       _turnSeconds(turn, running);
 
   /// o125 (optional): control.activeWorks[0].startedAt in epoch ms, or null.
@@ -1587,12 +1587,17 @@ class StateSessionController implements pane.SessionPaneController {
   /// header carries one, because a clock that starts when the row is first
   /// drawn makes "Worked for 0 s" an artefact of when the screen painted, and
   /// a restored session has no paint history at all.
-  int _turnSeconds(String turn, bool running, [int? storedMs]) {
+  int? _turnSeconds(String turn, bool running, [int? storedMs]) {
     if (!running && storedMs != null && storedMs >= 0) {
       return (storedMs / 1000).floor();
     }
+    final start = _turnStartMs[turn];
+    // No start, no duration. A turn this app never saw begin - a session restored
+    // mid-turn, or a close from a bridge that never saw its turn.started - has no
+    // measurement behind it, and inventing one (a start of "now", which reads as
+    // 0 s) reports a fast turn that nobody timed.
+    if (start == null) return null;
     final nowMs = _now().millisecondsSinceEpoch;
-    final start = _turnStartMs.putIfAbsent(turn, () => nowMs);
     if (running) return ((nowMs - start) / 1000).floor();
     return _turnFrozenSec.putIfAbsent(
         turn, () => ((nowMs - start) / 1000).floor());
@@ -1860,6 +1865,9 @@ class StateSessionController implements pane.SessionPaneController {
           '${rows[j]['kind']}' == 'assistantText' &&
           '${rows[j]['turnId']}' == turn &&
           rows[j]['state'] != 'streaming';
+      // A live turn's clock starts when its group first appears; a finished turn has no clock
+      // to start, which is why this is only recorded while it runs.
+      if (running) _turnStartMs.putIfAbsent(turn, () => _now().millisecondsSinceEpoch);
       out.add(pane.WorkedForRow(nth == 1 ? 'worked:$turn' : 'worked:$turn#$nth',
           seconds: _turnSeconds(turn, running, durationByTurn[turn]),
           running: running,

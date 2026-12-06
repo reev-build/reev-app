@@ -72,7 +72,56 @@ void main() {
       {'rowId': 2, 'kind': 'userInput', 'origin': 'realUser', 'text': 'go', 'turnId': 't1'},
       {'rowId': 3, 'kind': 'toolCall', 'toolName': 'Read', 'status': 'running', 'turnId': 't1'},
     ]);
-    expect(_group(c).seconds, 0, reason: 'no stored duration while it runs');
+    // This fixture has no live control phase, so the controller does not treat the turn as
+    // running; with no stored duration the honest answer is unknown, not a zero that reads as a
+    // fast turn. A fixture that does mark the session live is NOT COVERED here.
+    expect(_group(c).seconds, isNull,
+        reason: 'no measured duration is null, never zero');
+    c.dispose();
+  });
+
+  test('a genuinely running turn shows a duration that grows', () async {
+    final c = controller();
+    void feedLive() => c.update(
+          ConversationState(
+            status: ConversationStatus.live,
+            snapshot: ConversationSnapshot(
+              seq: 1,
+              rows: RowsWindow(window: const [
+                {'rowId': 1, 'kind': 'turnHeader', 'turnId': 'tl', 'state': 'running', 'startedAt': 1000},
+                {'rowId': 2, 'kind': 'userInput', 'origin': 'realUser', 'text': 'go', 'turnId': 'tl'},
+                {'rowId': 3, 'kind': 'toolCall', 'toolName': 'Read', 'status': 'running', 'turnId': 'tl'},
+              ], totalCount: 3),
+              rest: {
+                'control': {'canStop': true, 'phase': 'running'},
+              },
+            ),
+          ),
+        );
+    feedLive();
+    final first = _group(c);
+    expect(first.running, isTrue,
+        reason: 'this fixture must be live, or the test proves nothing about a live turn');
+    expect(first.seconds, isNotNull, reason: 'a live turn has a start, so it has a duration');
+    await Future<void>.delayed(const Duration(milliseconds: 1100));
+    feedLive();
+    final second = _group(c);
+    expect(second.seconds, isNotNull);
+    expect(second.seconds! > first.seconds!, isTrue,
+        reason: 'the duration grows while the turn runs');
+    c.dispose();
+  });
+
+  test('a finished turn with no start renders no duration at all', () {
+    final c = controller();
+    _feed(c, [
+      {'rowId': 1, 'kind': 'turnHeader', 'turnId': 't9', 'state': 'completedInterrupted',
+       'startedAt': null, 'endedAt': 5000, 'durationMs': null},
+      {'rowId': 2, 'kind': 'userInput', 'origin': 'realUser', 'text': 'go', 'turnId': 't9'},
+      {'rowId': 3, 'kind': 'toolCall', 'toolName': 'Read', 'status': 'cancelled', 'turnId': 't9'},
+    ]);
+    expect(_group(c).seconds, isNull,
+        reason: 'a turn the bridge never saw start has no duration to show');
     c.dispose();
   });
 }

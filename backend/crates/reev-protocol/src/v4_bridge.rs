@@ -9,6 +9,18 @@ use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+/// Where a turn is, as far as this bridge saw it. A bridge that attaches mid-turn - a resumed
+/// session, a reconnect that begins after turn.started - never sees the start, and the close it
+/// then sees must not be read as a clean finish: absence of a start is not evidence of success.
+/// Per turn, not per session: a second interrupted turn is a second turn.
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum TurnPhase {
+    #[default]
+    NotStarted,
+    Started,
+    Closed,
+}
+
 #[derive(Default)]
 struct Sess {
     next: u64,
@@ -41,6 +53,9 @@ struct Sess {
     turn_header: Option<(u64, u64)>,
     /// How many turns this session has opened; the header row carries it as `turnIndex`.
     turns: u64,
+    /// What this bridge saw of the current turn, so a close with no start before it can be told
+    /// apart from the second close of a turn it saw begin.
+    phase: TurnPhase,
 }
 
 #[derive(Default)]
@@ -282,6 +297,7 @@ impl V4Bridge {
                 st.next += 1;
                 st.turns += 1;
                 st.turn_header = Some((rid, ts));
+                st.phase = TurnPhase::Started;
                 out.push(Delta::RowAppended { row: base(rid, json!({"kind": "turnHeader", "origin": "userInput", "state": "running", "startedAt": ts, "turnIndex": st.turns})) });
                 out.push(control("running", true, Value::Null, &st.works));
                 let text = d["input"].as_str().map(str::to_string)
@@ -526,18 +542,53 @@ impl V4Bridge {
                 // The header learns how the turn ended and how long it took. `take()` makes this idempotent:
                 // a second close for the same turn finds nothing and cannot append a duplicate row, and the
                 // controller keys the end state by turnId, where a duplicate would quietly win by last write.
-                if let Some((rid, started)) = st.turn_header.take() {
-                    let dur = d.get("duration").and_then(as_ms).unwrap_or_else(|| ts.saturating_sub(started));
-                    // The row's own vocabulary, not the control's: the pane maps 'failed' /
-                    // 'completedInterrupted' / anything else, so the control's "error" phase would read
-                    // as a completed turn.
-                    let row_state = if phase == "error" { "failed" } else { phase };
+                // A close that arrives with no turn.started before it is a turn this bridge never
+                // saw begin: a resumed session, a reconnect mid-turn. Rendering nothing leaves the
+                // turn with no header at all, which the pane reads as completed - a claim of success
+                // about a turn nobody watched finish. So the header is synthesized here instead, and
+                // its state is the honest reading: an error code makes it failed, and with no code it
+                // is completedInterrupted, because "it ended and we did not see it start" means it was
+                // cut off, not that it finished cleanly. Its start is unknown, so startedAt and
+                // durationMs are null - not zero, which a user would read as a fast turn, and not
+                // now-minus-something, because there is no start to subtract from.
+                let started = match st.turn_header.take() {
+                    Some((rid, started)) => Some((rid, Some(started))),
+                    None if st.phase == TurnPhase::NotStarted => {
+                        let rid = st.next;
+                        st.next += 1;
+                        st.turns += 1;
+                        Some((rid, None))
+                    }
+                    None => None,
+                };
+                st.phase = TurnPhase::Closed;
+                let synthesized = matches!(started, Some((_, None)));
+                // The row's own vocabulary, not the control's: the pane maps 'failed' /
+                // 'completedInterrupted' / anything else, so the control's "error" phase would read
+                // as a completed turn. A turn with no start cannot have completed cleanly.
+                let row_state = if phase == "error" {
+                    "failed"
+                } else if synthesized {
+                    "completedInterrupted"
+                } else {
+                    phase
+                };
+                if let Some((rid, started)) = started {
+                    let dur = match started {
+                        Some(s) => Some(d.get("duration").and_then(as_ms).unwrap_or_else(|| ts.saturating_sub(s))),
+                        None => None,
+                    };
                     out.push(Delta::RowUpserted {
                         row: base(rid, json!({"kind": "turnHeader", "origin": "userInput", "state": row_state, "startedAt": started, "endedAt": ts, "durationMs": dur, "turnIndex": st.turns})),
                     });
                 }
+                // One claim, not two: the control phase follows the header through its own
+                // vocabulary ('failed' is the row's word, 'error' the control's). A turn whose
+                // header says it was cut off must not leave a control phase saying it succeeded -
+                // every consumer of the control phase would read that as a clean finish.
+                let control_phase = if row_state == "failed" { "error" } else { row_state };
                 st.works = vec![];
-                out.push(control(phase, false, err, &st.works));
+                out.push(control(control_phase, false, err, &st.works));
             }
             "title.updated" => {
                 out.push(patch("meta", json!({"title": d["title"], "titleSource": "generated"})));
@@ -724,6 +775,133 @@ mod tests {
         assert!(!settled, "a row the user still has to act on is not settled: {c:?}");
     }
 
+    fn header_rows(ds: &[Delta]) -> Vec<Row> {
+        ds.iter()
+            .filter_map(|d| match d {
+                Delta::RowUpserted { row } if row.kind == crate::frame::RowKind::TurnHeader => Some(row.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+    fn force_phase(b: &V4Bridge, phase: TurnPhase, drop_header: bool) {
+        let mut g = b.s.lock().unwrap_or_else(|e| e.into_inner());
+        let st = g.get_mut("s1").expect("session");
+        st.phase = phase;
+        if drop_header {
+            st.turn_header = None;
+        }
+    }
+
+    // Case 1: the ordinary turn. Start, close, one header row upserted with both ends.
+    #[test]
+    fn a_normal_turn_upserts_the_header_it_opened() {
+        let b = V4Bridge::new();
+        let opened = run(&b, ev("turn.started", 1, json!({"input": "hi"})));
+        assert!(opened.iter().any(|d| matches!(d, Delta::RowAppended { row } if row.kind == crate::frame::RowKind::TurnHeader)));
+        let c = run(&b, ev("turn.completed", 2, json!({})));
+        let h = header_rows(&c);
+        assert_eq!(h.len(), 1, "one header, upserted: {c:?}");
+        assert_eq!(h[0].rest["state"], "completedSuccess");
+        assert_eq!(h[0].rest["startedAt"], 5);
+        assert_eq!(h[0].rest["endedAt"], 5);
+    }
+
+    // Case 2: a close that finds a header takes it, even if the bridge did not record the start.
+    // The header is evidence; it is neither discarded nor synthesized over.
+    #[test]
+    fn a_close_with_a_header_upserts_it_even_when_the_start_was_not_recorded() {
+        let b = V4Bridge::new();
+        run(&b, ev("turn.started", 1, json!({"input": "hi"})));
+        force_phase(&b, TurnPhase::NotStarted, false);
+        let c = run(&b, ev("turn.completed", 2, json!({})));
+        let h = header_rows(&c);
+        assert_eq!(h.len(), 1, "the header it holds is the one it writes: {c:?}");
+        assert_eq!(h[0].rest["state"], "completedSuccess", "a recorded start is a clean turn: {c:?}");
+        assert_eq!(h[0].rest["startedAt"], 5, "the recorded start is kept: {c:?}");
+        assert_eq!(h[0].rest["durationMs"], 0, "and its duration is measured from it: {c:?}");
+    }
+
+    // Case 3: a start with no header is unreachable by construction, and the test that it invents
+    // nothing is the point of the case.
+    #[test]
+    fn a_close_with_a_start_but_no_header_invents_no_row() {
+        let b = V4Bridge::new();
+        run(&b, ev("turn.started", 1, json!({"input": "hi"})));
+        force_phase(&b, TurnPhase::Started, true);
+        let c = run(&b, ev("turn.completed", 2, json!({})));
+        assert!(header_rows(&c).is_empty(), "no header is invented: {c:?}");
+    }
+
+    // Case 4: no start, and the close carries an error code -> failed, and the timing is unknown
+    // rather than zero.
+    #[test]
+    fn a_close_with_no_start_and_an_error_is_failed_with_unknown_timing() {
+        let b = V4Bridge::new();
+        let c = run(&b, ev("turn.error", 1, json!({"errorKind": "provider_error", "error": "boom"})));
+        let h = header_rows(&c);
+        assert_eq!(h.len(), 1, "a header is synthesized: {c:?}");
+        assert_eq!(h[0].rest["state"], "failed");
+        assert!(h[0].rest["startedAt"].is_null(), "no start to report: {c:?}");
+        assert!(h[0].rest["durationMs"].is_null(), "unknown is null, never zero: {c:?}");
+        assert_eq!(h[0].rest["endedAt"], 5, "the end is known: {c:?}");
+    }
+
+    // Case 5: no start and no error -> interrupted, because "it ended and we did not see it start"
+    // is not a clean finish.
+    #[test]
+    fn a_close_with_no_start_and_no_error_is_interrupted_with_unknown_timing() {
+        let b = V4Bridge::new();
+        let c = run(&b, ev("turn.completed", 1, json!({"resultType": "success"})));
+        let h = header_rows(&c);
+        assert_eq!(h.len(), 1, "a header is synthesized: {c:?}");
+        assert_eq!(h[0].rest["state"], "completedInterrupted", "a success claim needs a start: {c:?}");
+        assert!(h[0].rest["startedAt"].is_null(), "{c:?}");
+        assert!(h[0].rest["durationMs"].is_null(), "{c:?}");
+    }
+
+    // The two surfaces say the same thing, for every terminal case. A test per surface would let
+    // them drift apart again; this one compares them.
+    #[test]
+    fn the_header_and_the_control_phase_agree_on_how_a_turn_ended() {
+        fn pair(ds: &[Delta]) -> (String, String) {
+            let h = header_rows(ds).first().map(|r| r.rest["state"].as_str().unwrap_or("").to_string())
+                .unwrap_or_default();
+            let c = ds.iter().find_map(|d| match d {
+                Delta::StateUpdated { patch } if patch.get("control").is_some() => {
+                    patch["control"]["phase"].as_str().map(str::to_string)
+                }
+                _ => None,
+            }).unwrap_or_default();
+            (h, c)
+        }
+        // normal success
+        let b = V4Bridge::new();
+        run(&b, ev("turn.started", 1, json!({"input": "hi"})));
+        assert_eq!(pair(&run(&b, ev("turn.completed", 2, json!({})))), ("completedSuccess".into(), "completedSuccess".into()));
+        // normal error
+        let b = V4Bridge::new();
+        run(&b, ev("turn.started", 1, json!({"input": "hi"})));
+        assert_eq!(pair(&run(&b, ev("turn.error", 2, json!({"error": "boom"})))), ("failed".into(), "error".into()));
+        // no start, error
+        let b = V4Bridge::new();
+        assert_eq!(pair(&run(&b, ev("turn.error", 1, json!({"error": "boom"})))), ("failed".into(), "error".into()));
+        // no start, no error: the close kind says success, both surfaces say it was cut off
+        let b = V4Bridge::new();
+        assert_eq!(pair(&run(&b, ev("turn.completed", 1, json!({})))), ("completedInterrupted".into(), "completedInterrupted".into()));
+    }
+
+    // Case 6: the second close of a turn that did start appends nothing - the per-turn phase is
+    // what keeps the synthesis from firing again.
+    #[test]
+    fn a_second_close_of_a_normal_turn_appends_nothing() {
+        let b = V4Bridge::new();
+        run(&b, ev("turn.started", 1, json!({"input": "hi"})));
+        let first = run(&b, ev("turn.completed", 2, json!({})));
+        assert_eq!(header_rows(&first).len(), 1, "{first:?}");
+        let second = run(&b, ev("turn.completed", 3, json!({})));
+        assert!(header_rows(&second).is_empty(), "a repeated close adds no row: {second:?}");
+    }
+
     #[test]
     fn interleaved_reasoning_and_text_get_separate_ordered_rows() {
         let b = V4Bridge::new();
@@ -827,7 +1005,12 @@ mod tests {
         let q = run(&b, ev("permission.resolved", 4, json!({"requestId": "perm-1"})));
         assert!(matches!(&q[0], Delta::StateUpdated { patch } if patch["pendingInteractions"] == json!([])));
         let e = run(&b, ev("turn.completed", 5, json!({})));
-        assert!(matches!(&e[0], Delta::StateUpdated { patch } if patch["control"]["phase"] == "completedSuccess"));
+        // This session never saw a turn.started, so the close now also synthesizes a turnHeader
+        // (a turn nobody watched begin cannot be reported as a clean finish); the claim here is
+        // about the control phase, so it is found rather than assumed first.
+        // This session never saw a turn.started, so the close is a turn nobody watched begin and
+        // both surfaces say so: the control phase is completedInterrupted, not completedSuccess.
+        assert!(e.iter().any(|d| matches!(d, Delta::StateUpdated { patch } if patch["control"]["phase"] == "completedInterrupted")), "{e:?}");
     }
     #[test]
     fn running_control_carries_active_works_and_stop_flips_phase() {

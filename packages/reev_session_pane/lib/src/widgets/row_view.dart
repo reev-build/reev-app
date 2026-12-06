@@ -598,7 +598,7 @@ class _WorkedForState extends State<_WorkedFor> {
     super.dispose();
   }
 
-  int get _seconds {
+  int? get _seconds {
     final r = widget.row;
     if (r.running && r.startedAt != null) {
       final s = DateTime.now().difference(r.startedAt!).inSeconds;
@@ -681,7 +681,7 @@ class _WorkedForState extends State<_WorkedFor> {
                 : row.end == WorkedTurnEnd.interrupted
                     ? tc.TurnState.stopped
                     : tc.TurnState.worked,
-            duration: _seconds > 0 ? Duration(seconds: _seconds) : null,
+            duration: (_seconds ?? 0) > 0 ? Duration(seconds: _seconds!) : null,
             defaultOpen: _defaultOpen(row),
             open: _open,
             onOpenChanged: (open) => setState(() {
@@ -711,8 +711,8 @@ class _WorkedForState extends State<_WorkedFor> {
           child: ReevWorkingIndicator(
             label: s.t('working'),
             since: row.startedAt,
-            durationMs: row.startedAt == null && row.seconds > 0
-                ? row.seconds * 1000
+            durationMs: row.startedAt == null && (row.seconds ?? 0) > 0
+                ? row.seconds! * 1000
                 : null,
           ),
         ),

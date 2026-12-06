@@ -281,7 +281,10 @@ class WorkedForRow extends ConversationRow {
       this.end = WorkedTurnEnd.completed,
       this.answered = true,
       this.loadingBlocked = false});
-  final int seconds;
+  /// Seconds the group reports, or null when the turn has no measured duration
+  /// (no start was ever observed). Null renders no duration at all: a zero would
+  /// read as a fast turn, and a placeholder would be an invention of its own.
+  final int? seconds;
 
   /// How the turn ended. Read only once [running] is false. The controller
   /// copies it from the turn's turnHeader row; the default keeps the old

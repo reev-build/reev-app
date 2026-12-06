@@ -134,3 +134,46 @@ fn search_status_tells_the_app_when_a_session_was_cut() {
         assert_eq!(status["feedBehind"], json!(true), "a cut session is visible to the app, not swallowed");
     }
 }
+
+#[test]
+fn a_cut_session_stops_being_behind_once_it_is_read_whole() {
+    let d = tempfile::tempdir().unwrap();
+    write_session_with_a_huge_message(d.path(), "s", 8, 4096);
+    let mut ix = FtsIndex::open_in_memory().unwrap();
+    let small = FeedOptions { max_session_bytes: 1024, ..Default::default() };
+    let cut = ix.feed_from_store(d.path(), &small, true).unwrap();
+    if cut.sessions_truncated == 0 {
+        // A feeder that reads every session whole never sets the flag, and this test has nothing to say.
+        return;
+    }
+    assert!(ix.feed_state().unwrap().behind);
+
+    // A rewind rewrites the file, so the fingerprint changes and the next pass reads it whole: the
+    // session stops being one the index is missing part of. A flag that can only ever be set is a
+    // warning that never expires, which is its own kind of false statement.
+    write_session_with_a_huge_message(d.path(), "s", 3, 16);
+    let whole = ix.feed_from_store(d.path(), &small, true).unwrap();
+    assert_eq!(whole.sessions_truncated, 0);
+    assert!(missing_messages(&ix, 3).is_empty(), "the rewritten session is indexed whole");
+    assert!(!ix.feed_state().unwrap().behind, "so the index stops claiming to be behind");
+}
+
+#[test]
+fn a_pruned_cut_session_does_not_keep_the_index_behind() {
+    let d = tempfile::tempdir().unwrap();
+    write_session_with_a_huge_message(d.path(), "s", 8, 4096);
+    let mut ix = FtsIndex::open_in_memory().unwrap();
+    let small = FeedOptions { max_session_bytes: 1024, ..Default::default() };
+    let cut = ix.feed_from_store(d.path(), &small, true).unwrap();
+    if cut.sessions_truncated == 0 {
+        return;
+    }
+    assert!(ix.feed_state().unwrap().behind);
+
+    // The session is deleted. A session that no longer exists cannot be missing messages, so leaving
+    // it in the cut set would leave the index warning about a session nobody can open.
+    std::fs::remove_dir_all(d.path().join("s")).unwrap();
+    let r = ix.feed_from_store(d.path(), &small, true).unwrap();
+    assert_eq!(r.sessions_pruned, 1);
+    assert!(!ix.feed_state().unwrap().behind, "the flag follows the sessions that exist");
+}

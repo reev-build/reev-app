@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_app/widgets/suggested_prompts.dart';
@@ -9,7 +10,11 @@ import 'package:reev_l10n/reev_l10n.dart';
 /// against a 358 viewport, so the third chip is cut mid-word. The fade is the
 /// only thing that says "more content this way", so these assert exactly when it
 /// is there and - the half that matters - when it is not.
-Widget _host(double width, {Locale locale = const Locale('en')}) => MaterialApp(
+// The row now watches the served-suggestion provider, so it needs a scope; with
+// no transport overridden the provider answers empty and the local four show,
+// which is exactly what these fade measurements were taken against.
+Widget _host(double width, {Locale locale = const Locale('en')}) => ProviderScope(
+      child: MaterialApp(
       theme: ReevTheme.zaiDark(),
       locale: locale,
       supportedLocales: const [Locale('en'), Locale('ar')],
@@ -23,7 +28,7 @@ Widget _host(double width, {Locale locale = const Locale('en')}) => MaterialApp(
           child: SuggestedPrompts(onOpenAutomations: () {}),
         ),
       ),
-    );
+    ));
 
 void main() {
   testWidgets('an overflowing row fades only the edge with content beyond it',

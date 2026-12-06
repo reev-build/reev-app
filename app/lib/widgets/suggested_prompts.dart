@@ -6,6 +6,7 @@ import 'package:reev_state/reev_state.dart'
     show ComposerInsert, composerCommandBusProvider;
 
 import '../l10n/app_localization.dart';
+import 'suggested_scenes.dart';
 
 /// Original ConversationDraftSuggestedPrompts: horizontally scrolling
 /// suggestion chips under the draft composer. Chips 1-3 replace the draft
@@ -63,7 +64,23 @@ class _SuggestedPromptsState extends ConsumerState<SuggestedPrompts> {
     void insert(String prompt) => ref
         .read(composerCommandBusProvider)
         .requestInsert(ComposerInsert(prompt));
+    // Served first, local four as the floor. An empty answer, a missing
+    // transport or a business error all read as "nothing served", which is why
+    // the row can never come up empty.
+    final served = ref.watch(suggestedSceneChipsProvider).valueOrNull ?? const <SceneSuggestion>[];
     final items = <(IconData, String, VoidCallback)>[
+      if (served.isNotEmpty)
+        for (final s in served)
+          if (!s.opensAutomations || widget.onOpenAutomations != null)
+            (
+              s.icon ?? Icons.auto_awesome_outlined,
+              s.label,
+              s.opensAutomations
+                  ? () => widget.onOpenAutomations!()
+                  : () => insert(s.prompt),
+            ),
+    ];
+    final local = <(IconData, String, VoidCallback)>[
       (
         Icons.alarm,
         r.homeSuggestionWeeklySummaryLabel,
@@ -86,6 +103,7 @@ class _SuggestedPromptsState extends ConsumerState<SuggestedPrompts> {
           () => widget.onOpenAutomations!(),
         ),
     ];
+    if (items.isEmpty) items.addAll(local);
     final colors = context.colors;
     return LayoutBuilder(
       builder: (context, cons) {

@@ -125,3 +125,49 @@ fn late_answer_after_timeout_is_a_silent_noop() {
     assert_eq!(resolved.len(), 2, "the late answer did not resolve anything; the second prompt timed out on its own");
     assert!(resolved.iter().all(|r| r["decision"] == "deny" && r["reason"] == "no answer"));
 }
+
+#[test]
+fn a_refused_or_unanswered_prompt_carries_its_own_code() {
+    // The sentence is the model's and the app's, and it does not change. The code is what the app
+    // matches on, so a reworded sentence cannot silently drop the "no answer" note again.
+    let ran = Arc::new(Mutex::new(0u32));
+    let model = vec![
+        vec![ModelEvent::ToolCall(ToolCall { id: "c1".into(), name: "Risky".into(), input: json!({}) })],
+        vec![ModelEvent::Text("after".into())],
+    ];
+    let e = Engine::new(cfg(model, Arc::new(AskTool(ran.clone())), 200));
+    e.set_request_handler(Arc::new(|_id, _m, _p: Value| {}));
+    let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+    let rows = events_of(&e, &id, "tool.result");
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["output"], "Permission denied: no answer", "the sentence is unchanged: {rows:?}");
+    assert_eq!(rows[0]["errorCode"], "permission.timeout", "a timed-out prompt carries its own code: {rows:?}");
+
+    // the user's own refusal is a different code, so the two can never be confused by a string edit
+    let ran2 = Arc::new(Mutex::new(0u32));
+    let model2 = vec![
+        vec![ModelEvent::ToolCall(ToolCall { id: "c2".into(), name: "Risky".into(), input: json!({}) })],
+        vec![ModelEvent::Text("after".into())],
+    ];
+    let e2 = Engine::new(cfg(model2, Arc::new(AskTool(ran2.clone())), 10_000));
+    let slot = Arc::new(Mutex::new(None::<Value>));
+    let s2 = slot.clone();
+    e2.set_request_handler(Arc::new(move |id, _m, _p: Value| { *s2.lock().unwrap() = Some(id); }));
+    let id2 = e2.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    e2.handle("session/send", json!({"sessionId": id2, "text": "go"})).unwrap();
+    let mut waited = 0;
+    while slot.lock().unwrap().is_none() && waited < 250 {
+        std::thread::sleep(Duration::from_millis(20));
+        waited += 1;
+    }
+    let rid = slot.lock().unwrap().clone().expect("the prompt reached the host");
+    e2.respond(&rid, json!({"decision": "deny"}));
+    assert!(e2.wait_idle(&id2, Duration::from_secs(10)));
+    let rows2 = events_of(&e2, &id2, "tool.result");
+    assert_eq!(rows2.len(), 1, "{rows2:?}");
+    assert!(rows2[0]["output"].as_str().unwrap_or("").starts_with("Permission denied: denied by user"),
+        "the sentence keeps its wording and may carry the engine's retry policy after it: {rows2:?}");
+    assert_eq!(rows2[0]["errorCode"], "permission.denied", "a refusal is not a timeout: {rows2:?}");
+}

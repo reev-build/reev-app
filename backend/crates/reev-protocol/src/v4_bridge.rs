@@ -514,7 +514,11 @@ impl V4Bridge {
                             r.rest.insert("meta".into(), m.clone());
                         }
                         if failed {
-                            r.rest.insert("error".into(), json!({"code": "tool.failed", "message": d["result"]["content"].as_str().unwrap_or("tool failed")}));
+                            // The engine stamps a code on refusals it produced (permission.timeout,
+                            // permission.denied, permission.cancelled). Everything else keeps the
+                            // generic tool.failed an older client already understands.
+                            let code = d["result"]["errorCode"].as_str().unwrap_or("tool.failed");
+                            r.rest.insert("error".into(), json!({"code": code, "message": d["result"]["content"].as_str().unwrap_or("tool failed")}));
                         }
                         r.rest.insert("output".into(), json!({"text": d["result"]["content"].as_str().unwrap_or("")}));
                         // o125: terminal timing for the tool card; the wire already carries
@@ -826,6 +830,38 @@ mod tests {
     fn delta(t: &str) -> Value {
         json!({"kind": "text_delta", "delta": t, "done": false})
     }
+    fn failed_tool_row(b: &V4Bridge, result: Value) -> Value {
+        run(b, ev("model.streaming", 1, json!({"kind": "tool_call", "toolCallId": "c1", "toolName": "bash", "input": {"command": "make"}})));
+        let c = run(b, ev("tool.result", 2, json!({"toolCallId": "c1", "result": result})));
+        c.iter()
+            .find_map(|d| match d {
+                Delta::RowUpserted { row } if row.rest.get("toolCallId").and_then(Value::as_str) == Some("c1") => Some(Value::Object(row.rest.clone())),
+                _ => None,
+            })
+            .expect("the tool row is updated by its result")
+    }
+
+    #[test]
+    fn a_refusal_carries_the_engines_code_onto_the_row() {
+        // The engine stamps the code on the refusals it produced; the bridge copies it and never
+        // reads it out of the sentence.
+        let b = V4Bridge::new();
+        let row = failed_tool_row(&b, json!({"success": false, "content": "Permission denied: no answer", "errorCode": "permission.timeout"}));
+        assert_eq!(row["status"], "error");
+        assert_eq!(row["error"]["code"], "permission.timeout", "{row:?}");
+        assert_eq!(row["error"]["message"], "Permission denied: no answer");
+    }
+
+    #[test]
+    fn a_failure_without_a_code_keeps_the_generic_one() {
+        // The fallback is what every older engine gets: an absent key must produce today's row, not
+        // a null code and not a missing error object.
+        let b = V4Bridge::new();
+        let row = failed_tool_row(&b, json!({"success": false, "content": "boom"}));
+        assert_eq!(row["error"]["code"], "tool.failed", "{row:?}");
+        assert_eq!(row["error"]["message"], "boom");
+    }
+
     #[test]
     fn streams_text_into_one_row() {
         let b = V4Bridge::new();

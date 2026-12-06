@@ -690,6 +690,41 @@ fn persisted_event(ev: &Event) -> std::borrow::Cow<'_, Event> {
     std::borrow::Cow::Owned(Event { seq: ev.seq, ts: ev.ts, kind: ev.kind.clone(), data })
 }
 
+/// Why a tool call was refused by the permission layer. The sentence the model reads and the code the
+/// app matches on are both derived from this one value, so rewording the sentence cannot silently
+/// orphan the code (an app that matched the sentence lost its note the moment the words changed).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DenyReason {
+    /// The user answered "no".
+    UserDenied,
+    /// Nobody answered before the permission window closed.
+    TimedOut,
+    /// The request was cancelled (turn stopped, session closed) rather than answered.
+    Cancelled,
+}
+
+impl DenyReason {
+    /// What the model sees. Unchanged wording: the sentence is the model's, the code is the app's.
+    pub(crate) fn sentence(self) -> &'static str {
+        match self {
+            DenyReason::UserDenied => "denied by user",
+            DenyReason::TimedOut => "no answer",
+            DenyReason::Cancelled => "permission request cancelled",
+        }
+    }
+
+    /// What the app matches on. Additive values on the existing `error.code`; anything else keeps
+    /// the generic `tool.failed` the bridge has always stamped.
+    pub(crate) fn code(self) -> &'static str {
+        match self {
+            DenyReason::UserDenied => "permission.denied",
+            DenyReason::TimedOut => "permission.timeout",
+            DenyReason::Cancelled => "permission.cancelled",
+        }
+    }
+
+}
+
 impl Engine {
     pub fn new(mut cfg: EngineConfig) -> Self {
         let live_limits = cfg.subagent_limits.clone();
@@ -1880,7 +1915,8 @@ impl Engine {
                 }
                 let mode = s.meta.lock().unwrap_or_else(|e| e.into_inner()).mode;
                 ctx.mode = mode;
-                let decision = self.decide(s, call, &ctx, mode, &cancel, turn_id);
+                let mut deny_code: Option<&'static str> = None;
+                let decision = self.decide(s, call, &ctx, mode, &cancel, turn_id, &mut deny_code);
                 if let Decision::AllowModified(v) = decision {
                     // PermissionRequest hook replaced the input: run it on its own; the stored history keeps the model's call
                     self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
@@ -1914,7 +1950,7 @@ impl Engine {
                     }
                     Decision::Deny(r) => {
                         self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
-                        self.record_tool(s, call, ToolOutput { content: format!("Permission denied: {r}"), is_error: true }, turn_id, now_ms());
+                        self.record_tool_with_code(s, call, ToolOutput { content: format!("Permission denied: {r}"), is_error: true }, turn_id, now_ms(), deny_code);
                         // A second user deny this turn aborts the turn: fill the remaining
                         // calls and stop instead of letting the model retry through them.
                         let abort = s.abort_turn.lock().unwrap_or_else(|e| e.into_inner()).take();
@@ -2413,7 +2449,14 @@ impl Engine {
         out
     }
 
-    fn record_tool(&self, s: &Arc<Session>, call: &ToolCall, mut out: ToolOutput, turn_id: &str, started_ms: u64) {
+    fn record_tool(&self, s: &Arc<Session>, call: &ToolCall, out: ToolOutput, turn_id: &str, started_ms: u64) {
+        self.record_tool_with_code(s, call, out, turn_id, started_ms, None);
+    }
+
+    /// As `record_tool`, with a stable code for a refusal the permission layer produced. The code
+    /// rides the tool.result payload as its own key (`errorCode`), never the text: the app matches
+    /// the code and falls back to the sentence only when an older engine sent none.
+    fn record_tool_with_code(&self, s: &Arc<Session>, call: &ToolCall, mut out: ToolOutput, turn_id: &str, started_ms: u64, error_code: Option<&'static str>) {
         if self.0.cfg.breaker.is_some() {
             let mutated = !out.is_error && self.0.cfg.tools.is_mutating(call);
             self.brk_call(s, call, mutated);
@@ -2464,6 +2507,9 @@ impl Engine {
         // nothing changed yet, and a wire that drops the flag leaves the card rendering the result
         // as a success - the user reads that the change was made when it was only proposed.
         let mut payload = json!({"turnId": turn_id, "id": call.id, "name": call.name, "isError": out.is_error, "output": out.content});
+        if let Some(c) = error_code {
+            payload["errorCode"] = json!(c);
+        }
         // The core's ToolOutput carries text and an error flag only, so the structured result comes
         // back from the tool layer through the same take-once hook the media rides.
         if let Some(m) = self.0.cfg.tools.take_result_meta(call) {
@@ -2693,7 +2739,11 @@ impl Engine {
         n
     }
 
-    fn decide(&self, s: &Arc<Session>, call: &ToolCall, ctx: &ToolContext, mode: Mode, cancel: &Cancel, turn_id: &str) -> Decision {
+    /// `deny_code` is an out-parameter rather than a second return value: the decision itself has a
+    /// dozen return sites, and the only thing worth carrying is the one refusal the permission layer
+    /// produced. Carrying the value from the match that knows it is what keeps the row's code from
+    /// being recovered out of the sentence afterwards.
+    fn decide(&self, s: &Arc<Session>, call: &ToolCall, ctx: &ToolContext, mode: Mode, cancel: &Cancel, turn_id: &str, deny_code: &mut Option<&'static str>) -> Decision {
         let tools = &self.0.cfg.tools;
         // PreToolUse hooks run in every mode (no admission gate); plan mode only tells them to stay read-only.
         if let Some(r) = self.hook(s, &HookEvent::PreToolUse { call: call.clone() }, mode).block {
@@ -2748,7 +2798,7 @@ impl Engine {
             return Decision::Allow(None);
         }
         match need {
-            PermissionNeed::Allow if exit_plan => self.ask_host(s, call, "Approve plan", &call.input.to_string(), false, cancel, turn_id, None),
+            PermissionNeed::Allow if exit_plan => self.ask_host(s, call, "Approve plan", &call.input.to_string(), false, cancel, turn_id, None, deny_code),
             PermissionNeed::Allow => Decision::Allow(None),
             PermissionNeed::Deny(r) => Decision::Deny(r),
             PermissionNeed::Ask { title, detail, edit, dangerous } => {
@@ -2849,7 +2899,7 @@ impl Engine {
                         return Decision::Allow(None);
                     }
                 }
-                let d = self.ask_host(s, call, &title, &detail, dangerous, cancel, turn_id, pv.as_ref());
+                let d = self.ask_host(s, call, &title, &detail, dangerous, cancel, turn_id, pv.as_ref(), deny_code);
                 if always && matches!(d, Decision::Allow(_)) {
                     let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
                     tools.allow_for_session(&sid, &call.name, None);
@@ -2922,7 +2972,7 @@ impl Engine {
         out
     }
 
-        fn ask_host(&self, s: &Arc<Session>, call: &ToolCall, title: &str, detail: &str, dangerous: bool, cancel: &Cancel, turn_id: &str, pv: Option<&crate::ApprovalPreview>) -> Decision {
+        fn ask_host(&self, s: &Arc<Session>, call: &ToolCall, title: &str, detail: &str, dangerous: bool, cancel: &Cancel, turn_id: &str, pv: Option<&crate::ApprovalPreview>, deny_code: &mut Option<&'static str>) -> Decision {
         let host = self.0.host.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let unattended = s.unattended.lock().unwrap_or_else(|e| e.into_inner()).is_some();
         if host.is_none() && !unattended {
@@ -3035,12 +3085,12 @@ impl Engine {
                         s.allow.lock().unwrap_or_else(|e| e.into_inner()).insert(grant_key(&call.name).to_string());
                         (Decision::Allow(content), "allowAlways")
                     }
-                    _ => (Decision::Deny("denied by user".into()), "deny"),
+                    _ => { *deny_code = Some(DenyReason::UserDenied.code()); (Decision::Deny(DenyReason::UserDenied.sentence().into()), "deny") }
                 }
             }
             Some(Err((_, m))) => (Decision::Deny(m), "deny"),
-            None if timed_out => (Decision::Deny("no answer".into()), "deny"),
-            None => (Decision::Deny("permission request cancelled".into()), "cancelled"),
+            None if timed_out => { *deny_code = Some(DenyReason::TimedOut.code()); (Decision::Deny(DenyReason::TimedOut.sentence().into()), "deny") }
+            None => { *deny_code = Some(DenyReason::Cancelled.code()); (Decision::Deny(DenyReason::Cancelled.sentence().into()), "cancelled") }
         };
         let mut resolved = json!({"requestId": rid, "toolCallId": call.id, "decision": label});
         if timed_out {

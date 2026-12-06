@@ -595,6 +595,12 @@ impl WireConv {
                 if let Some(m) = ev.data.get("meta").filter(|m| !m.is_null()) {
                     result["meta"] = m.clone();
                 }
+                // A refusal the permission layer produced carries its own stable code (engine's
+                // DenyReason). Passed through, not derived from the text: the app matches the code
+                // and only falls back to the sentence when an older engine sent none.
+                if let Some(c) = ev.data.get("errorCode").and_then(|v| v.as_str()) {
+                    result["errorCode"] = json!(c);
+                }
                 self.push(ev.ts, "tool.updated", json!({"toolCallId": id, "result": result, "duration": dur, "kind": "result"}), &mut fresh);
                 self.batch.push((id, err));
                 self.turn_text.clear();

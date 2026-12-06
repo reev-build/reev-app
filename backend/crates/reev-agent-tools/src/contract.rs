@@ -365,7 +365,6 @@ const KNOWN_DRIFT: &[&str] = &[
     "Read: /properties/limit/maximum: contract 9007199254740991, registered absent",
     "Read: /properties/limit/minimum: contract absent, registered 1",
     "Read: /properties/offset/maximum: contract 9007199254740991, registered absent",
-    "WebFetch: /required/1: contract \"prompt\", registered absent",
     "TodoWrite: /properties/todos/items/additionalProperties: contract false, registered absent",
     "ExitPlanMode: /properties/allowedPrompts/items/additionalProperties: contract false, registered absent",
     "DbQuery: /additionalProperties: contract false, registered absent",

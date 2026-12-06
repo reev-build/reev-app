@@ -168,10 +168,16 @@ Twelve runs were stacked at 02:09 (six in progress, six queued), so most of thes
 rather than a verdict. Attribution stays per-commit until 04:00; after that, one tip-only run and the
 unattributed middle named explicitly.
 
-**Red on the tip that belongs to nobody's patch:** `reev_state` `test/ws/ws_unit_test.dart` has 9
-failures on pristine `f013766` - the recorded PH0.4 capture family, crc32 and reassembly among them -
-reproduced by the shell lane on a clean worktree. Read `reev_state` separately from every other package: a
-green elsewhere with those 9 still red is not a green build, and folding them into a total hides them.
+**Retracted, and recorded here so the wrong version cannot be quoted back:** an earlier entry in this
+section said `reev_state` `test/ws/ws_unit_test.dart` had 9 real failures on pristine `f013766`. It does
+not. The test defaults its fixture directory to a sibling checkout (`../../reev/...`, ws_unit_test.dart:11)
+while the fixtures live in-repo at `backend/crates/reev-protocol/tests/fixtures`, so all nine were
+`PathNotFoundException` at the file open on line 12, before any assertion ran - which is why crc32 and
+reassembly appeared together: nothing in that group executed. With `REEV_FIXTURES` set, ws_unit_test is
+16/16 green on pristine `f013766` and on the patched tree. The gate was green all along because
+`linux-gates.yml:48`, `goldens.yml:24` and `db-profile-goldens.yml:23` already set that variable; only a
+local run without it goes red. Read `reev_state` normally. The test-side hardening so a local run reads
+green rather than nine path errors is with the shell lane.
 
 ## Where the evidence lives
 

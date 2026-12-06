@@ -112,6 +112,11 @@ void main() {
       await mount(t, lang: lang, queue: [
         {'queueItemId': 'q1', 'text': 'also run the tests when done', 'kind': 'prompt', 'dispatch': {'state': 'queued'}},
       ]);
+      // Content first: the queued prompt is on screen, so the frame below is
+      // a session with a queued card in it and not an empty shell.
+      expect(find.textContaining('also run the tests when done',
+          findRichText: true), findsWidgets);
+      expect(t.takeException(), isNull);
       await expectLater(find.byType(ReevApp),
           matchesGoldenFile('goldens/session_queue_dark_${name}_390x844.png'));
     });
@@ -124,6 +129,7 @@ void main() {
         },
       });
       expect(find.byKey(const Key('workspace-hook-banner')), findsOneWidget);
+      expect(t.takeException(), isNull);
       await expectLater(find.byType(ReevApp),
           matchesGoldenFile('goldens/session_hook_banner_dark_${name}_390x844.png'));
     });
@@ -428,6 +434,20 @@ void main() {
     expect(find.textContaining('**bold', findRichText: true), findsNothing);
     expect(t.takeException(), isNull);
     await expectLater(find.byType(ReevApp), matchesGoldenFile('goldens/session_part4_dark_ltr_390x844.png'));
+  });
+
+  testWidgets('real markdown renders table, code, math, link, bold in Arabic',
+      (t) async {
+    await mount(t, lang: 'ar');
+    expect(find.byType(MarkdownView), findsWidgets);
+    expect(find.textContaining('bold text', findRichText: true), findsWidgets);
+    expect(find.textContaining('app.py', findRichText: true), findsWidgets);
+    expect(find.textContaining('fib', findRichText: true), findsWidgets);
+    expect(find.textContaining('| --- |', findRichText: true), findsNothing);
+    expect(find.textContaining('**bold', findRichText: true), findsNothing);
+    expect(t.takeException(), isNull);
+    await expectLater(find.byType(ReevApp),
+        matchesGoldenFile('goldens/session_part4_dark_rtl_390x844.png'));
   });
 
   for (final lang in ['ar', 'en']) {

@@ -28,6 +28,9 @@ class RuntimeStartState {
 
 /// Why the hub is not up, as a kind the UI can branch on. [RuntimeStartResult.error]
 /// stays the human diagnostic; the kinds are never merged into one failure state.
+///
+/// Boundary: these are start-time kinds only. A hub that comes up and then dies has an endpoint,
+/// so none of these applies to it; that case belongs to ConnectionSupervisor (the lost strip).
 enum HubStartFailure {
   /// Native side recorded a failure (state `failed`): the service said why.
   failed,

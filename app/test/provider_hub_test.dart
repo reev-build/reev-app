@@ -357,4 +357,51 @@ void main() {
     expect(a.fetchedAt, DateTime.fromMillisecondsSinceEpoch(1765000000000));
     expect(a.weekly, isNull, reason: 'a window the host did not send renders nothing');
   });
+
+  // The payload a stale read leaves in the host cache, mapped end to end: this is
+  // the body the normalizer prints for a spent session window whose reset has passed
+  // (2023-11-14T22:13:20Z) plus its own fetchedAt. The provider-wide limit_reached
+  // is true and does not reach the card; what travels is the numbers, their reset
+  // times and when they were read.
+  test('a stale spent read maps to numbers and a time, never to a reached flag', () {
+    final items = providersFromView({
+      'revision': 1,
+      'providers': [
+        {
+          'providerId': 'account:chatgpt-plan',
+          'access': {'type': 'chatgpt-account', 'accountType': 'chatgpt'},
+          'account': {
+            'signedIn': true,
+            'email': 'a@b.c',
+            'planUsageGranted': true,
+            'usage': {
+              'success': true,
+              'plan': 'plus',
+              'limitReached': true,
+              'fetchedAt': 1700000060000,
+              'resetCredits': {'availableCount': 1},
+              'quotas': {
+                'session': {
+                  'usedPercent': 100.0,
+                  'remainingPercent': 0.0,
+                  'resetAt': '2023-11-14T22:13:20Z',
+                },
+                'weekly': {
+                  'usedPercent': 55.0,
+                  'remainingPercent': 45.0,
+                  'resetAt': '2030-03-17T17:46:40Z',
+                },
+              },
+            },
+          },
+        },
+      ],
+    });
+    final a = items.single.account!;
+    expect(a.usageLoaded, isTrue);
+    expect(a.session!.remainingPercent, 0.0);
+    expect(a.session!.resetAt, DateTime.parse('2023-11-14T22:13:20Z'));
+    expect(a.weekly!.remainingPercent, 45.0);
+    expect(a.fetchedAt, DateTime.fromMillisecondsSinceEpoch(1700000060000));
+  });
 }

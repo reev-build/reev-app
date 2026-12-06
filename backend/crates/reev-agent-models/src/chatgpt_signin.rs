@@ -1306,3 +1306,81 @@ mod parse_levels_tests {
         assert!(parse_codex_models(&bare)[0].get("reasoningLevels").is_none());
     }
 }
+
+#[cfg(test)]
+mod quota_stale_tests {
+    //! The sequence that produced the false "limit reached": a read taken while a window was spent, still in the
+    //! cache after that window's reset. The card is served the old numbers; the view is the thing that decides they
+    //! are old enough to ask for new ones. The payload here is built by the same normalizer the fetch uses, so what
+    //! is asserted is the state the card really receives.
+    use super::*;
+
+    /// Signed in, nothing read yet. The cache decisions below touch no token and no network.
+    fn signed_in() -> ChatGptSignIn {
+        let auth = Arc::new(AuthManager::new(Arc::new(reev_agent_auth::token::MemoryTokenStore::default())));
+        ChatGptSignIn::new_codex(
+            auth,
+            Arc::new(CodexLegacy::default()),
+            Arc::new(Http::new("reev/reev-agent-auth")),
+            None,
+        )
+    }
+
+    /// What the usage endpoint answered while the session window was spent: `limit_reached` true, the session window
+    /// at 100% used with a reset that has since passed (2023-11-14T22:13:20Z), and a weekly window with room left.
+    fn spent_body() -> Value {
+        json!({
+            "plan_type": "plus",
+            "rate_limit": {
+                "limit_reached": true,
+                "primary_window": {"used_percent": 100, "reset_at": 1_700_000_000},
+                "secondary_window": {"used_percent": 55, "reset_at": 1_900_000_000}
+            },
+            "rate_limit_reset_credits": {"available_count": 1}
+        })
+    }
+
+    /// The payload as the fetch publishes it: the normalizer's shape plus the read's own time.
+    fn spent_payload(fetched_at_ms: i64) -> Value {
+        let mut v = normalize_quota_body(&spent_body());
+        v["fetchedAt"] = json!(fetched_at_ms);
+        v
+    }
+
+    #[test]
+    fn a_stale_read_is_served_and_the_view_asks_for_a_new_one() {
+        let s = signed_in();
+        let payload = spent_payload(1_700_000_060_000);
+        // The cache holds a read older than the window it is kept for: the state the card used to paint forever.
+        *lock(&s.p.quota_cache) = Some((Instant::now() - QUOTA_CACHE_TTL - Duration::from_secs(1), payload.clone()));
+
+        // What the card is served between the view and the refresh: the old numbers, unchanged.
+        assert_eq!(s.cached_quota(), Some(payload.clone()), "the view still serves the read on hand");
+        // And the view's own answer to "is this read too old": yes, so it kicks one refresh.
+        assert!(s.quota_is_stale(), "a read older than the cache window is stale");
+
+        // The state itself: the provider-wide flag the card used to paint is true, and the session window it
+        // describes has 0% left with its reset in the past - the false "reached" the report was about.
+        assert_eq!(payload["limitReached"], json!(true));
+        assert_eq!(payload["quotas"]["session"]["remainingPercent"], json!(0.0));
+        assert_eq!(payload["quotas"]["session"]["resetAt"], json!("2023-11-14T22:13:20Z"));
+        assert_eq!(payload["quotas"]["weekly"]["remainingPercent"], json!(45.0));
+        println!("served payload: {payload}");
+    }
+
+    #[test]
+    fn a_fresh_read_is_served_without_asking_again() {
+        let s = signed_in();
+        let payload = spent_payload(crate::usage::now_ms());
+        *lock(&s.p.quota_cache) = Some((Instant::now(), payload.clone()));
+        assert_eq!(s.cached_quota(), Some(payload));
+        assert!(!s.quota_is_stale(), "a read inside the cache window is served as is");
+    }
+
+    #[test]
+    fn nothing_read_yet_is_stale_and_serves_nothing() {
+        let s = signed_in();
+        assert_eq!(s.cached_quota(), None);
+        assert!(s.quota_is_stale(), "no read at all is the stalest state there is");
+    }
+}

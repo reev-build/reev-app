@@ -410,9 +410,9 @@ impl SessionMeta {
     pub fn kind_label(&self) -> &'static str {
         // `kind()`, not the raw field: a meta written before the field existed is derived there, and a
         // label that read the field instead answered "fork" for the same session `kind()` and the
-        // engine's own subagent listing call a child. The sessions index decides whether a session is a
-        // conversation of its own from this label (hub.rs index_sync_locked, and the cold seed's
-        // kind_label filter), so the disagreement published those children as separate conversations.
+        // engine's own subagent listing call a child. The label still names what a row is for every
+        // surface that prints it; the sessions index no longer uses it to decide whether a session gets a
+        // row (a child run does, nested under its parent), so it is a name here and not a filter.
         match self.kind() {
             SessionKind::Subagent | SessionKind::WorkflowActor => "subagent",
             // A fork carries the field (fork_session stamps Main) and keeps the parent that shows where

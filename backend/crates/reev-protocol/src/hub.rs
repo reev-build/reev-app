@@ -562,20 +562,12 @@ fn index_sync_locked(st: &Arc<Mutex<State>>, cfg: &Arc<HubConfig>, sid: &str, re
             }
         }
     };
-    // A child run is part of its parent's conversation, not a conversation of its own. The reference
-    // protocol marks those kinds auxiliary (packages/shared/src/zcode-protocol-legacy-types.ts:96,
-    // `isAuxiliarySessionKind`) and keeps them out of the sessions index, while the child stays openable
-    // from the parent's tool row; the desktop `conversation-session-subagent-sidebar-isolation` e2e
-    // asserts the child has no sidebar row. So: never publish one, and drop one an earlier build published.
-    // The label is `kind_label`'s ("subagent" for a child run and a workflow actor), the same answer the
-    // row and the session list already give.
-    if read["session"]["sessionKind"].as_str() == Some("subagent") {
-        let removed = g.index.get_mut(&ws).map(|i| i.remove_session(sid)).unwrap_or(false);
-        if removed {
-            g.flush_index(cfg);
-        }
-        return removed;
-    }
+    // A child run gets a row of its own, nested under its parent. That is a deliberate divergence: the
+    // reference protocol marks those kinds auxiliary (packages/shared/src/zcode-protocol-legacy-types.ts:96,
+    // `isAuxiliarySessionKind`) so its clients ignore such rows, and the desktop
+    // `conversation-session-subagent-sidebar-isolation` e2e asserts a child has no sidebar row. We want the
+    // child in the sidebar, so the guard that refused to publish one - and that removed one an earlier build
+    // had published - is gone. The parent link below is what nests it.
     if g.ensure_index(cfg, &ws).is_err() {
         return false;
     }
@@ -636,6 +628,9 @@ fn index_sync_locked(st: &Arc<Mutex<State>>, cfg: &Arc<HubConfig>, sid: &str, re
     let now = now_ms() as i64;
     let created = read["session"]["createdAt"].as_i64().or_else(|| read["session"]["time"]["created"].as_i64()).unwrap_or(now);
     let mut extra = SummaryExtra::new(created, now);
+    // The parent a child run hangs from. Without it a child row would be a root in the sidebar, which is worse
+    // than no row: the divergence above is only worth taking if the nesting works.
+    extra.parent_session_id = parent_session_of(read);
     extra.pinned = read["session"]["pinned"].as_bool().unwrap_or(false);
     extra.archived = read["session"]["archived"].as_bool().unwrap_or(false);
     extra.last_outcome = match phase {
@@ -650,6 +645,12 @@ fn index_sync_locked(st: &Arc<Mutex<State>>, cfg: &Arc<HubConfig>, sid: &str, re
         return true;
     }
     false
+}
+
+/// The parent a child run hangs from, as the engine's readSession reports it. Empty and absent are the same
+/// answer here: no parent.
+fn parent_session_of(read: &Value) -> Option<String> {
+    read["session"]["parentSessionId"].as_str().filter(|s| !s.is_empty()).map(str::to_string)
 }
 
 /// The change summary the recorder persists next to the transcript (`<sessions_root>/<session_id>/changes.json`).
@@ -2536,5 +2537,24 @@ mod change_summary_tests {
             auth_rate: None,
         });
         assert!(read_change_summary(&bare, "s1").is_none());
+    }
+}
+
+#[cfg(test)]
+mod parent_session_tests {
+    use super::parent_session_of;
+    use serde_json::json;
+
+    /// The engine's readSession carries the parent; a child row without it would be a root in the sidebar.
+    #[test]
+    fn the_parent_link_comes_from_the_session_read() {
+        assert_eq!(
+            parent_session_of(&json!({"session": {"parentSessionId": "ses_parent"}})).as_deref(),
+            Some("ses_parent")
+        );
+        // absent and empty are the same answer: no parent
+        assert_eq!(parent_session_of(&json!({"session": {}})), None);
+        assert_eq!(parent_session_of(&json!({"session": {"parentSessionId": ""}})), None);
+        assert_eq!(parent_session_of(&json!(null)), None);
     }
 }

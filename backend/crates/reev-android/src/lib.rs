@@ -976,11 +976,9 @@ fn engine_summaries(base: &std::path::Path, ws: &str) -> Vec<reev_index::Session
         .list()
         .unwrap_or_default()
         .into_iter()
+        // A workflow actor is not a conversation anyone opens; a child run is, nested under its parent, so it
+        // keeps its row here the same way the live index keeps it (hub.rs index_sync_locked).
         .filter(|m| !m.workflow_actor)
-        // A child run belongs to its parent's conversation, so it has no row of its own: the live index
-        // never carries an auxiliary kind (`index_sync_locked` in reev-protocol/src/hub.rs), and the cold
-        // seed must not put one back after a restart.
-        .filter(|m| m.kind_label() != "subagent")
         .filter(|m| m.turn_count > 0 || m.message_count > 0)
         .filter(|m| {
             let key = m.workspace.as_ref().and_then(|w| w["workspaceKey"].as_str().or_else(|| w["workspacePath"].as_str())).unwrap_or(m.cwd.as_str());
@@ -1533,5 +1531,77 @@ impl ExecBoot {
             }
             None => self.profile.write_status("ready", ready_detail, env),
         }
+    }
+}
+
+#[cfg(test)]
+mod session_index_row_tests {
+    use super::engine_summaries;
+    use serde_json::json;
+    use std::fs;
+    use std::path::Path;
+
+    /// A meta the store will deserialize: the fields without a serde default are the ones spelled out here.
+    fn meta(id: &str, kind: &str, parent: Option<&str>, actor: bool) -> serde_json::Value {
+        json!({
+            "sessionId": id,
+            "title": id,
+            "cwd": "/w",
+            "model": null,
+            "thoughtLevel": null,
+            "mode": "build",
+            "createdAt": 1,
+            "updatedAt": 2,
+            "messageCount": 2,
+            "turnCount": 1,
+            "usage": {"inputTokens": 0, "outputTokens": 0},
+            "workspace": {"workspaceKey": "w1", "workspacePath": "/w"},
+            "parentSessionId": parent,
+            "kind": kind,
+            "workflowActor": actor,
+            "followupMode": "",
+            "autoDrainOff": false,
+            "goal": null,
+            "goalIterations": 0,
+            "feedback": {},
+            "discardedContexts": [],
+            "highspeedMetrics": {},
+            "intents": {},
+            "pendingSwitch": null,
+            "switchSeq": 0,
+            "appliedSwitchClientIds": [],
+            "nextSeq": 0,
+        })
+    }
+
+    fn write(base: &Path, v: &serde_json::Value) {
+        let sid = v["sessionId"].as_str().unwrap();
+        let d = base.join("agent").join("sessions").join(sid);
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("meta.json"), serde_json::to_vec(v).unwrap()).unwrap();
+        fs::write(d.join("messages.jsonl"), "{\"role\":\"user\",\"content\":\"hi\"}\n").unwrap();
+    }
+
+    /// The cold seed used to drop every child run, so a restart erased the rows the live index had published.
+    /// A child is a row now, with the parent that nests it; a workflow actor still is not a conversation.
+    #[test]
+    fn a_child_run_gets_a_row_with_its_parent_and_an_actor_does_not() {
+        let t = tempfile::tempdir().unwrap();
+        let files = t.path().join("files");
+        write(&files, &meta("ses_parent", "main", None, false));
+        write(&files, &meta("ses_child", "subagent", Some("ses_parent"), false));
+        write(&files, &meta("ses_actor", "workflow_actor", Some("ses_parent"), true));
+        let rows = engine_summaries(&files, "w1");
+        let ids: Vec<&str> = rows.iter().map(|r| r.session_id.as_str()).collect();
+        assert!(ids.contains(&"ses_parent"));
+        assert!(ids.contains(&"ses_child"), "a child run is a row, nested under its parent");
+        assert!(!ids.contains(&"ses_actor"), "a workflow actor is not a conversation anyone opens");
+        let child = rows.iter().find(|r| r.session_id == "ses_child").expect("child row");
+        assert_eq!(child.parent_session_id.as_deref(), Some("ses_parent"));
+        assert!(
+            child.session_file_path.as_deref().unwrap_or_default().ends_with("ses_child/messages.jsonl"),
+            "the child's own transcript, not the parent's: {:?}",
+            child.session_file_path
+        );
     }
 }

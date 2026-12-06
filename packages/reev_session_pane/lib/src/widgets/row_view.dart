@@ -956,6 +956,12 @@ tc.ToolCallRow adaptToolRow(ToolCallRow r) => tc.ToolCallRow(
       outputText: r.payload['output'] as String?,
       errorMessage: r.payload['error'] as String?,
       outputPreview: r.payload['preview'] as String?,
+      // The tool's own result meta, if this row arrived with it. Passed through
+      // undecoded-in-spirit: the card row's own fromJson tolerance does not run on
+      // this path, so a non-map here is dropped rather than cast.
+      meta: r.payload['meta'] is Map
+          ? (r.payload['meta'] as Map).cast<String, Object?>()
+          : null,
     );
 
 /// 16px glyph with a 44px hit area (original: copy / pencil / fork / anchor).

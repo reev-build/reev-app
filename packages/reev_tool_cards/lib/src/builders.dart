@@ -860,10 +860,13 @@ ToolCardSpec buildWorkflow(ToolCallRow r, ToolContext c) {
   // more than the body does: the input is `{}` and the display carries nothing, so the body is
   // the card.
   //
-  // No count, deliberately. The same body can hold a second list - "These saved files could not
-  // be read:" followed by "- path: reason" lines - so counting "- " lines would need to know
-  // where the first list ends, and a description that wrapped onto a line beginning with "- "
-  // would inflate it. A count that is silently wrong is worse than no count at all.
+  // The count is not counted out of the body. The same body can hold a second list - "These
+  // saved files could not be read:" followed by "- path: reason" lines - so counting "- " lines
+  // would need to know where the first list ends, and a description that wrapped onto a line
+  // beginning with "- " would inflate it. A count that is silently wrong is worse than no count
+  // at all. So it comes from meta, which is the tool's own list, and it is absent whenever meta
+  // is absent - after a reload, or when the answer was large enough to lose the 8 KiB stash
+  // (model.dart's note on `meta`). The chip disappears; the row does not change.
   //
   // Code body, not prose: the answer is English tool output, and in an Arabic card a prose body
   // inherits the RTL paragraph direction and moves each line's leading "- " to the other end
@@ -873,6 +876,7 @@ ToolCardSpec buildWorkflow(ToolCallRow r, ToolContext c) {
     return _base(r, c,
         kind: c.l10n.t('workflow'),
         icon: Icons.account_tree_outlined,
+        detail: _savedWorkflowCount(r.meta),
         body: BodyKind.code);
   }
   return _base(r, c,
@@ -882,6 +886,16 @@ ToolCardSpec buildWorkflow(ToolCallRow r, ToolContext c) {
       icon: Icons.account_tree_outlined,
       detail: r.toolName,
       primary: _s(i['name'] ?? i['run_id'] ?? i['id']));
+}
+
+/// The number of saved workflows the tool reported, or null when it did not report one.
+///
+/// Only a list is a count: `{"workflows": "3"}` and `{"workflows": null}` are shapes the
+/// tool does not send, and a wrong-typed field is not evidence of three of anything. Every
+/// other value leaves the chip empty, which is the state the row has after a reload anyway.
+String? _savedWorkflowCount(Map<String, Object?>? meta) {
+  final list = meta?['workflows'];
+  return list is List ? '${list.length}' : null;
 }
 
 /// create-workflow / fill-hole rows (workflow-draft-row.tsx, workflow-fill-row.tsx).

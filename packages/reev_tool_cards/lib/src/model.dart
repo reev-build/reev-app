@@ -220,6 +220,20 @@ class ToolCallRow {
   /// the tool name. Null -> the builders' own summary from the input.
   final String? subLabel;
 
+  /// o127 (optional, live only): the tool's own structured result metadata - the
+  /// `result.meta` the tool attached, carried by the bridge onto the row
+  /// (v4_bridge.rs:447-449). Decoded here and interpreted nowhere: the field exists so a
+  /// builder can add a detail on top of a row, never so a card can depend on it.
+  ///
+  /// Three facts make that the only safe contract. The tool layer stashes meta under a
+  /// silent 8 KiB cap (runtime.rs:63, :718-725), so a large answer arrives with none and
+  /// nothing says so. The durable copy of a result is `Part::ToolResult { id, name,
+  /// output, is_error }` (types.rs:38) and carries no meta at all. The event log keeps
+  /// the meta and drops the text (tests/tool_result_event_bound.rs). So the same result
+  /// has meta while it is live and has none after a reload, and a card that treats meta
+  /// as required is broken in production without being broken in a test.
+  final Map<String, Object?>? meta;
+
   const ToolCallRow({
     required this.toolCallId,
     required this.toolName,
@@ -235,6 +249,7 @@ class ToolCallRow {
     this.startedAt,
     this.endedAt,
     this.subLabel,
+    this.meta,
   });
 
   Map<String, Object?> get inputMap => _asMap(input) ?? const {};
@@ -271,6 +286,10 @@ class ToolCallRow {
       startedAt: _int(j['startedAt']),
       endedAt: _int(j['endedAt']),
       subLabel: _str(j['subLabel']),
+      // A non-map, a null or a missing key all leave this null and the row intact;
+      // nothing is promoted out of it here, or a meta field would become
+      // indistinguishable from the text-derived one every card already reads.
+      meta: _asMap(j['meta']),
     );
   }
 

@@ -95,38 +95,35 @@ fn ten_thousand_turns_stay_bounded_and_reload_identically() {
         RSS_CEILING_KB,
         marks[4]
     );
-    // Burst detector, not a leak detector. Each assertion in this block measures a different thing:
-    // RSS_CEILING_KB bounds absolute size, and this one bounds a late burst - a step that arrives
-    // after 7500 warm turns. Neither substitutes for the other. The per-turn rate above is printed
-    // and deliberately not asserted (see the note above it: a two-point rate measures where the
-    // allocator's steps landed inside the window, not growth).
+    // Leak detector. The three numbers below measure different things: RSS_CEILING_KB bounds absolute size,
+    // and this one bounds what the process kept across the measured span - marks[4] to marks[19], 7500 turns.
     //
-    // The bound is derived from measurement, not chosen. Across twelve runs on this box - six before
-    // the soak split, six after - the largest tail spread was 4_388 kB, and that was one ~4 MB
-    // allocator step landing inside the last five samples, not a climb: the ten samples before it
-    // sat flat. 6_000 kB is 1.4x that worst observed spread - enough that allocator granularity
-    // alone cannot fail the run, tight enough that a second step of the same size in the same tail
-    // still does.
+    // It replaced a bound on the spread of the last five samples, and the reason is measured, not argued.
+    // That spread is a coin on this head: six runs of this test on c14c27d9 gave tail spreads of 112, 156,
+    // 168, 204 and 4_292 kB - a 27x range - with final RSS flat at 32.3-32.8 MB and per-turn under 1.0 KB on
+    // every one. What moves it is not the code: the allocator hands the process memory in ~4 MB steps, and
+    // five samples either contain one of those steps or they do not. A bound that fails when a step lands in
+    // the wrong window is not a check, and a run that fails on it says nothing about a leak.
     //
-    // What this bound does NOT catch: a slow climb. A steady 1.5 KB/turn over 10_000 turns is 15 MB,
-    // which lands under the 60_000 kB ceiling and reads as a flat tail here. That is why the ceiling
-    // is the leak detector and this is not; catching a slow climb needs a rate measured over a wider
-    // window than any single sample pair, which is a different test, not a tighter bound here.
+    // Growth across the whole span contains every step in the span, so it is stable: the same six runs gave
+    // 8_940, 9_072, 9_232, 9_256 and 9_388 kB, a 2.5x-narrower range than the tail spread by an order of
+    // magnitude, and the CI run that failed on the tail measured 21_052 kB here (22_876 -> 43_928). 14_000 kB
+    // is 1.5x the largest clean measurement and two thirds of the failing one, so it catches a retained
+    // 0.7 KB/turn or more over the span while allocator granularity cannot reach it.
     //
-    // The measured spread is printed on every run, pass or fail, so the bound can be re-derived from
-    // data rather than raised the first time it fires.
-    const RSS_TAIL_SPREAD_KB: u64 = 6_000;
+    // The tail spread is still printed on every run: it is how a reader sees where the steps landed. It is
+    // no longer asserted.
+    const RSS_GROWTH_KB: u64 = 14_000;
     let tail = &marks[marks.len() * 3 / 4..];
     let tail_spread_kb = tail.iter().max().unwrap().saturating_sub(*tail.iter().min().unwrap());
-    // Printed on every run, not only on failure: the three numbers a reader needs to re-derive both
-    // bounds. libtest captures it on a passing run unless the target is invoked with --nocapture.
+    // Printed on every run, not only on failure: the numbers a reader needs to re-derive both bounds.
+    // libtest captures it on a passing run unless the target is invoked with --nocapture.
     eprintln!(
-        "rss: final={final_kb} kB ceiling={RSS_CEILING_KB} kB | tail_spread={tail_spread_kb} kB bound=6_000 kB | spread_marks4_19={spread_kb} kB per_turn={per_turn_kb:.2} KB/turn"
+        "rss: final={final_kb} kB ceiling={RSS_CEILING_KB} kB | growth_marks4_19={spread_kb} kB bound={RSS_GROWTH_KB} kB | tail_spread={tail_spread_kb} kB (diagnostic, not asserted) | per_turn={per_turn_kb:.2} KB/turn"
     );
     assert!(
-        tail_spread_kb < RSS_TAIL_SPREAD_KB,
-        "resident set still moving at the end: {tail_spread_kb} kB across the last {} samples, bound {RSS_TAIL_SPREAD_KB} kB (marks[4]={} kB, marks[19]={} kB, spread marks[19]-marks[4]={spread_kb} kB, per-turn {per_turn_kb:.2} KB/turn): {marks:?}",
-        tail.len(),
+        spread_kb < RSS_GROWTH_KB,
+        "resident set kept too much across the run: {spread_kb} kB from marks[4]={} kB to marks[19]={} kB over 7500 turns, bound {RSS_GROWTH_KB} kB (per-turn {per_turn_kb:.2} KB/turn, tail_spread {tail_spread_kb} kB is diagnostic): {marks:?}",
         marks[4],
         marks[19]
     );

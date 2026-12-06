@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -17,13 +19,31 @@ class SignInScreen extends ConsumerStatefulWidget {
   ConsumerState<SignInScreen> createState() => _SignInScreenState();
 }
 
-class _SignInScreenState extends ConsumerState<SignInScreen> {
+class _SignInScreenState extends ConsumerState<SignInScreen>
+    with WidgetsBindingObserver {
   final _paste = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _paste.dispose();
     super.dispose();
+  }
+
+  /// Sign-in happens in the browser, so this screen spends the flow in the
+  /// background. One poll when the app comes back, only while a flow is
+  /// pending: the callback has usually already landed by then, and the
+  /// periodic poll did not run while the isolate was frozen.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState lifecycleState) {
+    if (lifecycleState != AppLifecycleState.resumed) return;
+    unawaited(ref.read(chatGptAuthProvider.notifier).resumeCheck());
   }
 
   Future<void> _start() async {

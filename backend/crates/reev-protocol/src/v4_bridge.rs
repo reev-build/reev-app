@@ -36,6 +36,11 @@ struct Sess {
     /// control.activeWorks while a foreground execution is live (reference snapshot.ts:
     /// the shell reads `foregroundExecutionId` from here to target its Stop command).
     works: Vec<Value>,
+    /// The current turn's turnHeader row: its rowId and the turn's start, so the close can upsert the
+    /// same row with an end state and a duration instead of appending a second header.
+    turn_header: Option<(u64, u64)>,
+    /// How many turns this session has opened; the header row carries it as `turnIndex`.
+    turns: u64,
 }
 
 #[derive(Default)]
@@ -233,6 +238,14 @@ impl V4Bridge {
                 // activeWorks carries the live execution id so a Stop can be aimed at it
                 // (reference: foregroundExecutionId = the runtime command's id; ours is the turn id).
                 st.works = vec![json!({"kind": "primaryTurn", "foregroundExecutionId": st.turn, "startedAt": ts})];
+                // turnHeader is one of the nine row kinds in the reference (rows.ts, a closed union) and the
+                // pane reads it for a turn's end state; nothing in Rust produced one, so a finished turn's
+                // header never learned how it ended. Appended here, upserted by rowId on close.
+                let rid = st.next;
+                st.next += 1;
+                st.turns += 1;
+                st.turn_header = Some((rid, ts));
+                out.push(Delta::RowAppended { row: base(rid, json!({"kind": "turnHeader", "state": "running", "startedAt": ts, "turnIndex": st.turns})) });
                 out.push(control("running", true, Value::Null, &st.works));
                 let text = d["input"].as_str().map(str::to_string)
                     .or_else(|| d["input"]["text"].as_str().map(str::to_string)).unwrap_or_default();
@@ -471,6 +484,19 @@ impl V4Bridge {
                     }),
                     _ => ("completedSuccess", Value::Null),
                 };
+                // The header learns how the turn ended and how long it took. `take()` makes this idempotent:
+                // a second close for the same turn finds nothing and cannot append a duplicate row, and the
+                // controller keys the end state by turnId, where a duplicate would quietly win by last write.
+                if let Some((rid, started)) = st.turn_header.take() {
+                    let dur = d.get("duration").and_then(as_ms).unwrap_or_else(|| ts.saturating_sub(started));
+                    // The row's own vocabulary, not the control's: the pane maps 'failed' /
+                    // 'completedInterrupted' / anything else, so the control's "error" phase would read
+                    // as a completed turn.
+                    let row_state = if phase == "error" { "failed" } else { phase };
+                    out.push(Delta::RowUpserted {
+                        row: base(rid, json!({"kind": "turnHeader", "state": row_state, "startedAt": started, "endedAt": ts, "durationMs": dur, "turnIndex": st.turns})),
+                    });
+                }
                 st.works = vec![];
                 out.push(control(phase, false, err, &st.works));
             }

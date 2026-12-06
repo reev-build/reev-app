@@ -95,11 +95,15 @@ fn engine_turn_error_reaches_the_app_banner_as_control_last_error() {
     let b = V4Bridge::new();
     let mut last_err: Option<Value> = None;
     let mut rows = 0usize;
+    let mut kinds: Vec<String> = vec![];
     for p in pushes.lock().unwrap().iter() {
         let Some(mapped) = b.map(p, 1, None) else { continue };
         for d in mapped.1.into_iter().flatten() {
             match d {
-                Delta::RowAppended { .. } => rows += 1,
+                Delta::RowAppended { row } => {
+                    rows += 1;
+                    kinds.push(format!("{:?}", row.kind));
+                }
                 Delta::StateUpdated { patch } => {
                     if let Some(err) = patch.get("control").and_then(|c| c.get("lastError")).filter(|v| !v.is_null()) {
                         last_err = Some(err.clone());
@@ -116,5 +120,11 @@ fn engine_turn_error_reaches_the_app_banner_as_control_last_error() {
     assert_eq!(err["permanent"], true);
     assert_eq!(err["retryable"], false);
     assert!(err["turnId"].as_str().is_some_and(|t| !t.is_empty()), "the pane marks the failed turn's row from turnId: {err}");
-    assert_eq!(rows, 1, "only the userInput row - a failed turn is a banner, never a fake assistant row");
+    // Two rows since turnHeader exists: the userInput and the turn's own header. The assertion this
+    // replaces said one row, which encoded "no extra rows" before there was a header row to add.
+    assert_eq!(rows, 2, "the userInput row and the turn header");
+    // The count above is satisfied by any two rows; this is the fact that says the failed turn did not
+    // impersonate message text.
+    let fake: Vec<&String> = kinds.iter().filter(|k| k.contains("AssistantText")).collect();
+    assert!(fake.is_empty(), "a failed turn is a banner, never an assistant row; found row kind(s) {kinds:?}");
 }

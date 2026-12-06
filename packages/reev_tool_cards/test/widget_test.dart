@@ -74,12 +74,11 @@ void main() {
     await t.pumpWidget(
         host(ToolCard(id: 'a', spec: reg.build(rows['unknown']!, ctx))));
     await t.pumpAndSettle();
-    // original: not force-opened. The 'Failed' word carries the error behind
-    // it (ToolLayout.tsx:241-290): the error is not on the card face.
+    // DELIBERATE DEPARTURE (user ruling, 2026-12-06) from the reference
+    // (ToolLayout.tsx:241-290), where the card was not force-opened and the
+    // error sat behind the 'Failed' word. A failed card now opens by itself:
+    // a row that says only "Failed" gave the reader nothing to act on.
     expect(find.text('Failed'), findsOneWidget);
-    expect(find.text('it broke'), findsNothing);
-    await t.tap(find.text('Failed'));
-    await t.pumpAndSettle();
     expect(find.text('it broke'), findsOneWidget);
   });
 

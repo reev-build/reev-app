@@ -96,10 +96,19 @@ class ToolCard extends StatefulWidget {
 
 class _ToolCardState extends State<ToolCard> {
   late bool _open;
+
+  /// A failed card opens by itself so the reason is on screen without a tap.
+  /// Deliberate departure (user ruling, 2026-12-06) from the reference, where
+  /// the failure sat behind the "Failed" word (ToolLayout.tsx:241-290). Running
+  /// and finished cards keep the reference default. What the user toggled is
+  /// in the store and wins.
+  static bool _openByDefault(ToolCardSpec s) =>
+      s.autoOpen || s.status == CardStatus.failed;
+
   @override
   void initState() {
     super.initState();
-    _open = widget.store?.get(widget.id) ?? widget.spec.autoOpen;
+    _open = widget.store?.get(widget.id) ?? _openByDefault(widget.spec);
   }
 
   @override
@@ -109,9 +118,15 @@ class _ToolCardState extends State<ToolCard> {
     // the previous one's open state (the timeline keys by row id, so this is
     // the safety net for any host that does not).
     if (old.id != widget.id) {
-      _open = widget.store?.get(widget.id) ?? widget.spec.autoOpen;
+      _open = widget.store?.get(widget.id) ?? _openByDefault(widget.spec);
     }
     final s = widget.spec;
+    // A call that fails while the card is on screen opens on the same rule.
+    if (old.spec.status != s.status &&
+        s.status == CardStatus.failed &&
+        widget.store?.get(widget.id) == null) {
+      _open = true;
+    }
     if (old.spec.status != s.status &&
         s.autoCollapseOnComplete &&
         (s.status == CardStatus.done) &&

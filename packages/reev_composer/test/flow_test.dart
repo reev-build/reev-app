@@ -196,6 +196,77 @@ void main() {
     expect(e.c.read(composerFlowProvider(e.key)).error, 'transport');
   });
 
+  test('a send the hub never ACKs gives the composer back', () async {
+    // Released build 0870a882, Ahmed: the composer stops sending after the
+    // first message and stays dead while the turn retries the provider
+    // ("Retrying 6 of 10 - HTTP 503"). submitting gates canSend, and the only
+    // exits from it were one of the ACK outcomes or a throw, so an unanswered
+    // command left the send button spinning for the life of the screen.
+    final previous = ComposerFlow.ackTimeout;
+    ComposerFlow.ackTimeout = const Duration(milliseconds: 50);
+    addTearDown(() => ComposerFlow.ackTimeout = previous);
+    final e = Env();
+    await e.live();
+    e.draftN.setText('never acked');
+    e.port.gate = Completer<SendResult>(); // the hub never answers this one
+    unawaited(e.flow.submit());
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    final st = e.c.read(composerFlowProvider(e.key));
+    expect(st.submitting, isFalse,
+        reason: 'the send button must not spin forever');
+    expect(st.error, 'connection');
+    expect(e.draft.text, 'never acked',
+        reason: 'nothing was confirmed, so the text comes back');
+    expect(e.flow.canSend, isTrue,
+        reason: 'the composer must take another send');
+  });
+
+  test('an ACK lost behind a provider retry settles on the projection', () async {
+    // The reference's shape (ConversationComposer.tsx:1930-1950): a lost ACK is
+    // not a lost message. The hub is inside a provider retry loop and never
+    // answers the command, but the row the send produced is in the transcript,
+    // so the send is done - draft cleared, nothing put back, button live.
+    final previous = ComposerFlow.ackTimeout;
+    ComposerFlow.ackTimeout = const Duration(seconds: 5);
+    addTearDown(() => ComposerFlow.ackTimeout = previous);
+    final e = Env();
+    await e.live();
+    e.draftN.setText('settled by the row');
+    e.port.gate = Completer<SendResult>(); // the ACK never comes
+    final f = e.flow.submit();
+    await pump();
+    expect(e.c.read(composerFlowProvider(e.key)).submitting, isTrue);
+    // The engine's own row lands: no command id on it, the text we sent.
+    e.t.onFrame!(
+        'sub1',
+        ConversationFrame.snapshot(
+            ConversationSnapshot(
+                seq: 2,
+                rows: RowsWindow(window: [
+                  {
+                    'rowId': 7,
+                    'kind': 'userInput',
+                    'origin': 'realUser',
+                    'text': 'settled by the row',
+                    'turnId': 't1',
+                  },
+                ], totalCount: 1, firstRowId: 7),
+                rest: {
+                  'revision': 10,
+                  'control': {'canStop': true},
+                  'inputRouting': {'mode': 'startNow'},
+                }),
+            toSeq: 2));
+    e.clock.flushFrames();
+    await pump();
+    expect(await f, SubmitResult.sent);
+    expect(e.draft.text, '', reason: 'an admitted send is never put back');
+    expect(e.c.read(composerFlowProvider(e.key)).submitting, isFalse);
+    e.draftN.setText('the next message');
+    expect(e.flow.canSend, isTrue,
+        reason: 'the composer takes the next message');
+  });
+
   group('send failure classes', () {
     const notConnected = TransportError(
         TransportErrorKind.runtimeRecycled, 'fault.websocket.connectionClosed: not connected');

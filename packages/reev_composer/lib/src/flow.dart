@@ -117,6 +117,19 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
   @visibleForTesting
   static List<Duration> retryDelays = const [Duration(seconds: 2), Duration(seconds: 4), Duration(seconds: 8)];
 
+  /// The last-resort bound on one send: after this, the composer takes itself
+  /// back even though nothing answered.
+  ///
+  /// It is not the normal exit. A send settles on whichever lands first, the
+  /// hub's ACK or the accepted-input projection, so a hub that is retrying the
+  /// provider (released build 0870a882: "Retrying 6 of 10 - HTTP 503") and
+  /// never answers still resolves the moment the row appears. This only covers
+  /// the case where neither ever comes, where `submitting` - which gates
+  /// [canSend] - would otherwise leave the send button spinning for the life of
+  /// the screen while the transcript kept streaming.
+  @visibleForTesting
+  static Duration ackTimeout = const Duration(seconds: 30);
+
   @override
   ComposerFlowState build(ComposerKey arg) {
     // Uploads are autoDispose; keep them alive as long as the composer is.
@@ -237,8 +250,28 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
       if (draft.isEmpty) _draft.update((_) => submitted);
     }
 
+    // The reference settles a send from the accepted-input projection, not from
+    // the ACK alone: a lost ACK is not a lost message, and the hub can be
+    // inside a provider retry loop (Ahmed, released 0870a882: "Retrying 6 of
+    // 10 - HTTP 503") long enough that the ACK never comes at all
+    // (ConversationComposer.tsx:1930-1950 - sent or ACK lost, both settle on
+    // the authority projection). So the send completes on whichever lands
+    // first, the ACK or the row in the transcript. The bound below is the last
+    // resort that gives the button back, because `submitting` gates canSend.
+    final baseline = _lastRealUserRowId(arg.sessionId);
+    final accepted = Completer<void>();
+    void settle() {
+      if (accepted.isCompleted) return;
+      if (_projectionHasOurRow(arg.sessionId, commandId, wireText, baseline)) {
+        accepted.complete();
+      }
+    }
+
+    final sub = arg.sessionId == null
+        ? null
+        : ref.listen(conversationProvider(arg.sessionId!), (_, _) => settle());
     try {
-      final result = await port.sendText(SendTextRequest(
+      final ack = port.sendText(SendTextRequest(
         commandId: commandId,
         sessionId: arg.sessionId,
         text: wireText,
@@ -254,6 +287,11 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
         heldDisposition: disposition,
         expectedHeldQueueItemIds: expectedHeldQueueItemIds,
       ));
+      settle(); // the row can already be in the snapshot the ACK has not reached
+      final result = await Future.any<SendResult>([
+        ack,
+        accepted.future.then((_) => const SendResult(SendOutcome.accepted)),
+      ]).timeout(ackTimeout);
       switch (result.outcome) {
         case SendOutcome.accepted:
           conv?.expectAcceptedInput(commandId);
@@ -290,6 +328,22 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
               held: HeldConfirmation(latest.isNotEmpty ? latest : view.queueItemIds, delivery));
           return SubmitResult.needsConfirmation;
       }
+    } on TimeoutException {
+      // Neither answered inside the bound. The text comes back only when the
+      // transcript still has no row for it: a send the authority accepted is
+      // never put back in the draft, or the user sends it twice.
+      if (_projectionHasOurRow(arg.sessionId, commandId, wireText, baseline)) {
+        conv?.settleCommand(commandId);
+        if (draft.text == submitted.text) _draft.clear();
+        _draft.flush();
+        return SubmitResult.sent;
+      }
+      conv?.settleCommand(commandId);
+      restore();
+      debugPrint('[reev.composer] send: no ACK and no row after '
+          '${ackTimeout.inSeconds}s');
+      state = state.copyWith(error: 'connection', errorDetail: null);
+      return SubmitResult.failed;
     } catch (e) {
       // A transport failure is not proof the server never admitted it (lost
       // ACK): do NOT replay, except when the transport proves nothing was
@@ -318,7 +372,56 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
         });
       }
       return SubmitResult.failed;
+    } finally {
+      sub?.close();
+      // Whatever branch ran, the composer gets its button back: submitting
+      // gates canSend, and a send that returned none of the outcomes above
+      // used to leave it spinning for the life of the screen.
+      if (state.submitting) state = state.copyWith(submitting: false);
     }
+  }
+
+  /// The newest `realUser` userInput row id in the session, or null.
+  ///
+  /// A row the engine stamps carries no command id - the bridge copies neither
+  /// sourceCommandId nor the ACK's inputId - so the send's own text plus "newer
+  /// than anything the session held when it left" is what identifies the row it
+  /// produced.
+  int? _lastRealUserRowId(String? sid) {
+    if (sid == null) return null;
+    final snap = ref.read(conversationProvider(sid)).snapshot;
+    if (snap == null) return null;
+    int? newest;
+    for (final r in snap.rows.window) {
+      if (r['kind'] != 'userInput' || r['origin'] != 'realUser') continue;
+      final id = r['rowId'];
+      if (id is int && (newest == null || id > newest)) newest = id;
+    }
+    return newest;
+  }
+
+  /// Does the transcript already carry the row this send produced? Three
+  /// shapes, in the order the engine can produce them: our command id on a
+  /// queue item (queued behind a running turn), our command id on the row, or a
+  /// row the engine stamped itself - the same text, newer than the session's
+  /// newest user row when the send left.
+  bool _projectionHasOurRow(
+      String? sid, String commandId, String text, int? baseline) {
+    if (sid == null) return false;
+    final snap = ref.read(conversationProvider(sid)).snapshot;
+    if (snap == null) return false;
+    if (snap.queueItems.any((i) => i['sourceCommandId'] == commandId)) return true;
+    for (final r in snap.rows.window) {
+      if (r['kind'] != 'userInput' || r['origin'] != 'realUser') continue;
+      if (r['sourceCommandId'] == commandId) return true;
+      final id = r['rowId'];
+      if (id is int &&
+          (baseline == null || id > baseline) &&
+          (r['text'] as String?)?.trim() == text.trim()) {
+        return true;
+      }
+    }
+    return false;
   }
 
   Future<SubmitResult> confirmHeld(HeldDisposition d, {String? text}) {

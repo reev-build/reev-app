@@ -4060,7 +4060,7 @@
    "required": [
     "plan"
    ],
-   "additionalProperties": {},
+   "additionalProperties": false,
    "$schema": "https://json-schema.org/draft/2020-12/schema"
   },
   "outputSchema": {

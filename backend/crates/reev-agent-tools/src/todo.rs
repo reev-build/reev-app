@@ -131,7 +131,7 @@ impl Tool for ExitPlanMode {
         json!({"type":"object","properties":{
             "plan":{"type":"string","minLength":1,"maxLength":20000,"description":"The implementation plan to present to the user for approval."},
             "allowedPrompts":{"type":"array","items":{"type":"object","properties":{"tool":{"type":"string","enum":["Bash"]},"prompt":{"type":"string"}},"required":["tool","prompt"]}}
-        },"required":["plan"]})
+        },"required":["plan"],"additionalProperties":false})
     }
     fn kind(&self) -> ToolKind {
         ToolKind::Session
@@ -161,6 +161,17 @@ mod tests {
     use super::*;
     use crate::perm::{FixedAsker, Permissions};
     use crate::Registry;
+
+    /// ExitPlanMode declares the same strictness as the other 51 contract tools. The handler reads
+    /// `plan` and `allowedPrompts` only, so the schema it advertises must say nothing else is
+    /// accepted: a schema that omits the field tells the model anything goes.
+    #[test]
+    fn exit_plan_mode_declares_that_it_accepts_only_what_it_reads() {
+        let r = Registry::with_builtin();
+        let s = r.get("ExitPlanMode").expect("registered").input_schema();
+        assert_eq!(s["additionalProperties"], json!(false), "ExitPlanMode must declare strictness: {s}");
+        assert_eq!(s["required"], json!(["plan"]), "{s}");
+    }
 
     #[test]
     fn todo_roundtrip() {

@@ -9,11 +9,13 @@ import 'background_notifier.dart'
     show reevRuntimeChannelProvider, runtimeRestartProvider;
 import 'network_state.dart';
 
-/// Keeps the hub socket alive after a good start. The WS client never
-/// reconnects by itself, so after the first ready connection this watches the
-/// state, retries `ensureConnected` with backoff, and after [restartAfter]
-/// consecutive failures restarts the embedded runtime once (which re-fetches
-/// {port, token} and re-keys the connected tree). [lost] drives the banner.
+/// Keeps the hub socket alive, including the first one. The WS client never
+/// reconnects by itself (its own doc leaves that to subscribers), so this
+/// watches the state, retries `ensureConnected` with backoff, and after
+/// [restartAfter] consecutive failures restarts the embedded runtime once
+/// (which re-fetches {port, token} and re-keys the connected tree). [lost]
+/// drives the banner - from the first failed connect, not only after a ready
+/// one, because a first connect that fails is the same down hub to the user.
 class ConnectionSupervisor {
   ConnectionSupervisor({
     required Stream<rs.ReevConnectionState> states,
@@ -31,7 +33,7 @@ class ConnectionSupervisor {
     this.restartAfter = 3,
   }) {
     _sub = states.listen(_onState);
-    if (isReady()) _everReady = true;
+    if (isReady()) everReady.value = true;
   }
 
   final Future<void> Function() connect;
@@ -54,18 +56,29 @@ class ConnectionSupervisor {
   /// The hub is down because the user stopped it. Drives a stopped strip with
   /// an explicit Start instead of a reconnect banner.
   final ValueNotifier<bool> stopped = ValueNotifier(false);
+
+  /// Whether a connection has ever been ready. Gates the strip's WORDING, not
+  /// the retry: before the first ready the hub is not lost, it is still
+  /// connecting, so the strip says what the splash says; after a ready it is
+  /// lost. No new copy either way - both sentences already ship.
+  final ValueNotifier<bool> everReady = ValueNotifier(false);
   late final StreamSubscription<rs.ReevConnectionState> _sub;
-  bool _everReady = false;
   bool _running = false;
   bool _disposed = false;
   bool _restarted = false;
 
+  /// A hub that is not answering is the supervisor's to retry, whoever noticed
+  /// it first. This used to retry only after a `ready` it had already seen
+  /// (`_everReady`), on the theory that the bootstrap owned the first load - but
+  /// the client leaves reconnecting to its subscribers (reev_ws_client.dart),
+  /// so the first connect that failed had no owner: no retry, no banner, and a
+  /// home screen saying the workspaces failed with nothing working on it.
   void _onState(rs.ReevConnectionState s) {
     if (_disposed) return;
     if (s == rs.ReevConnectionState.ready) {
-      _everReady = true;
+      everReady.value = true;
       lost.value = false;
-    } else if (s == rs.ReevConnectionState.disconnected && _everReady) {
+    } else if (s == rs.ReevConnectionState.disconnected) {
       unawaited(recover());
     }
   }
@@ -78,14 +91,13 @@ class ConnectionSupervisor {
   /// the app unable to ever recover.
   void onResume() {
     _restarted = false;
-    if (_everReady && !isReady()) unawaited(recover());
+    if (!isReady()) unawaited(recover());
   }
 
   /// The user asked to start the hub again from the stopped strip.
   Future<void> startExplicitly() async {
     stopped.value = false;
     _restarted = false;
-    _everReady = true;
     final s = start ?? restart;
     if (s != null) {
       try {
@@ -158,6 +170,7 @@ class ConnectionSupervisor {
     unawaited(_sub.cancel());
     lost.dispose();
     stopped.dispose();
+    everReady.dispose();
   }
 }
 
@@ -232,8 +245,13 @@ class _ConnHostState extends ConsumerState<ReevConnectionHost>
                         onStart: () => unawaited(sup.startExplicitly()))
                     : ValueListenableBuilder<bool>(
                         valueListenable: sup.lost,
-                        builder: (context, lost, _) =>
-                            lost ? const _LostStrip() : const OfflineStrip(),
+                        builder: (context, lost, _) => !lost
+                            ? const OfflineStrip()
+                            : ValueListenableBuilder<bool>(
+                                valueListenable: sup.everReady,
+                                builder: (context, ready, _) =>
+                                    _LostStrip(connecting: !ready),
+                              ),
                       ),
               ),
       ),
@@ -279,7 +297,14 @@ class HubStoppedStrip extends StatelessWidget {
 }
 
 class _LostStrip extends StatelessWidget {
-  const _LostStrip();
+  const _LostStrip({required this.connecting});
+
+  /// Before the first ready there was no connection to lose: the strip says
+  /// what the splash says (the same label launch.dart renders for
+  /// startingServices/waiting) rather than "Connection lost" about a
+  /// connection that never was. After a ready it keeps that sentence.
+  final bool connecting;
+
   @override
   Widget build(BuildContext context) => Material(
         color: Theme.of(context).colorScheme.errorContainer,
@@ -287,7 +312,10 @@ class _LostStrip extends StatelessWidget {
           bottom: false,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            child: Text(context.r.composerConnectionLost,
+            child: Text(
+                connecting
+                    ? context.r.startupGlobalStartingServices
+                    : context.r.composerConnectionLost,
                 key: const Key('connection-lost-strip'),
                 style: TextStyle(
                     color: Theme.of(context).colorScheme.onErrorContainer)),

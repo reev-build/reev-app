@@ -116,16 +116,32 @@ Future<LaunchPrefs?> readLaunchPrefs() async {
   }
 }
 
+/// The work main() does before the first frame: intl's date symbols, then the
+/// saved language and the kv handle. Best effort on purpose - a throw in here
+/// escapes main(), so runApp is never called and the user is left on the native
+/// launch window (a solid white item, res/drawable/launch_background.xml) with
+/// no reason and no way forward, which is indistinguishable from a crash. The
+/// boot repeats both steps behind the splash, where a second failure has a
+/// panel and a Retry.
+Future<LaunchPrefs?> preframeLaunchPrefs({
+  Future<void> Function()? initSymbols,
+  Future<LaunchPrefs?> Function()? readPrefs,
+}) async {
+  try {
+    await (initSymbols ?? initDateSymbols)();
+    return await (readPrefs ?? readLaunchPrefs)();
+  } catch (e) {
+    debugPrint('REEV launch: pre-frame step failed, the splash still paints: $e');
+    return null;
+  }
+}
+
 Future<void> main() async {
   launchClock.start();
   WidgetsFlutterBinding.ensureInitialized();
-  // Before anything can format a date: the splash resolves a locale and the
-  // transcript timestamps are 12-hour via DateFormat, both of which throw for
-  // a locale whose symbols were never loaded. ~50us, once.
-  await initDateSymbols();
   // One platform channel and one small file read, then the frame: the hub
   // start is what used to block it, and that now runs behind the splash.
-  final prefs = await readLaunchPrefs();
+  final prefs = await preframeLaunchPrefs();
   runApp(ReevLaunch(
     startedAt: launchClock,
     initialLocale: prefs?.locale,
@@ -161,6 +177,12 @@ Future<LaunchReady> bootReevApp(
   void Function(Locale locale)? onLocale,
 }) async {
   onPhase(LaunchPhase.preparing);
+  // Idempotent: initializeDateFormatting returns at once once the table is
+  // built. It is repeated here so a pre-frame failure that stopped main() from
+  // loading the symbols gets a second attempt inside the splash's own error
+  // handling - a throw from here reaches the failure panel with a Retry
+  // instead of leaving the launch window white.
+  await initDateSymbols();
   var kv = prefs?.kv;
   if (kv == null) {
     // The fallback path: the preference was not readable before the frame, so

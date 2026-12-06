@@ -6,15 +6,64 @@ import 'package:reev_state/reev_state.dart';
 
 void main() {
   const fast = [Duration(milliseconds: 1)];
-  test('does nothing before the first ready (bootstrap owns first load)', () async {
+  test('a first connect that fails is retried and shows the banner', () async {
     final c = StreamController<ReevConnectionState>.broadcast();
     var connects = 0;
     final s = ConnectionSupervisor(
         states: c.stream, connect: () async => connects++, isReady: () => false, delays: fast);
+    // No `ready` first: the very first connect fails. The client leaves
+    // reconnecting to its subscribers (reev_ws_client.dart), so if the
+    // supervisor declines here, nothing retries and the home screen's "could
+    // not load workspaces" has no owner working on it.
     c.add(ReevConnectionState.disconnected);
     await Future<void>.delayed(const Duration(milliseconds: 20));
-    expect(connects, 0);
+    expect(connects, greaterThanOrEqualTo(1), reason: 'the first failure must be retried');
+    expect(s.lost.value, isFalse, reason: 'the retry connected, so the banner is down again');
+    expect(s.everReady.value, isFalse, reason: 'no ready state arrived, so the strip still says connecting');
+    s.dispose();
+  });
+
+  test('the strip says "connecting" before the first ready, "lost" after it',
+      () async {
+    final c = StreamController<ReevConnectionState>.broadcast();
+    final s = ConnectionSupervisor(
+        states: c.stream,
+        connect: () async => throw StateError('down'),
+        isReady: () => false,
+        delays: fast);
+    // Before any ready the hub is still connecting: the strip reuses the
+    // splash's own connecting label rather than claiming a connection was lost.
+    c.add(ReevConnectionState.disconnected);
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    expect(s.lost.value, isTrue);
+    expect(s.everReady.value, isFalse, reason: 'nothing was ever connected');
+    // One ready, and from then on a loss is a loss.
+    c.add(ReevConnectionState.ready);
+    await Future<void>.delayed(const Duration(milliseconds: 5));
     expect(s.lost.value, isFalse);
+    expect(s.everReady.value, isTrue);
+    s.dispose();
+  });
+
+  test('a first connect that keeps failing shows the banner and restarts once', () async {
+    final c = StreamController<ReevConnectionState>.broadcast();
+    var tries = 0, restarts = 0;
+    final s = ConnectionSupervisor(
+        states: c.stream,
+        connect: () async {
+          tries++;
+          throw StateError('down');
+        },
+        isReady: () => false,
+        restart: () async => restarts++,
+        delays: fast,
+        restartAfter: 3);
+    c.add(ReevConnectionState.disconnected);
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    expect(s.lost.value, isTrue, reason: 'a hub that never answered is down to the user too');
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(tries, 3);
+    expect(restarts, 1, reason: 'the same policy a later failure gets');
     s.dispose();
   });
 

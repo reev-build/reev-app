@@ -137,12 +137,29 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
   bool _embedded = false;
   bool _restarting = false;
 
+  /// One automatic restart per launch. The supervisor restarts once per
+  /// connection and every restart builds a new connection, so without this a hub
+  /// that starts but never answers the handshake starts the service forever.
+  /// Only the automatic path is rationed: a person pressing Retry is never
+  /// refused.
+  bool _autoRestarted = false;
+
   /// Idle-stop recovery: start the service again, then swap the connection.
   /// A changed port/token re-keys the ProviderScope below. Failure falls back
   /// to the failed-start panel (never the saved connection).
-  Future<void> _restartEmbedded() async {
+  ///
+  /// [automatic] is the supervisor asking (runtimeRestartProvider); the panel's
+  /// Retry and the user's own actions pass false. When the one automatic restart
+  /// is spent the screen keeps the reason and the Retry instead of looping.
+  Future<void> _restartEmbedded({bool automatic = true}) async {
     final starter = widget.embeddedStarter;
     if (starter == null || _restarting || !mounted) return;
+    if (automatic && _autoRestarted) {
+      embeddedStartError.value ??= 'the hub started but did not answer';
+      setState(() => _use(null));
+      return;
+    }
+    if (automatic) _autoRestarted = true;
     _restarting = true;
     try {
       final c = await starter();
@@ -169,7 +186,7 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
       return;
     }
     widget.repo.clear();
-    await _restartEmbedded();
+    await _restartEmbedded(automatic: false);
   }
 
   void _use(HubConnection? c) {
@@ -203,7 +220,7 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
         // not come up: it must be in the language they saved, not the default.
         locale: _savedLocale(widget.repo.kv.getItem(AppearanceKeys.locale)),
         startError: embeddedStartError.value,
-        onRetry: _restartEmbedded,
+        onRetry: () => _restartEmbedded(automatic: false),
         onReset: _resetLocal,
         onConnect: (c) {
           widget.repo.save(c);
@@ -276,7 +293,7 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
           // fails the failed-start panel (with the reason) shows instead.
           if (widget.embeddedStarter != null) {
             setState(() => _use(null));
-            _restartEmbedded();
+            _restartEmbedded(automatic: false);
           } else {
             setState(() => _use(null));
           }
@@ -338,6 +355,7 @@ class _Connected extends ConsumerStatefulWidget {
 
 class _ConnectedState extends ConsumerState<_Connected> {
   _Load _load = _Load.loading;
+  StreamSubscription<ReevConnectionState>? _linkSub;
   late final _router = buildRouter(initialLocation: _demoInitialLocation);
 
   /// Demo mode: REEV_DEMO_ROUTE picks the first screen (emulator a11y runs).
@@ -391,9 +409,33 @@ class _ConnectedState extends ConsumerState<_Connected> {
   void initState() {
     super.initState();
     unawaited(_fetch());
+    _watchLink();
     // The cache trim runs once, after the first frame: the launch must not wait
     // for a directory walk, and it needs this scope's host RPC.
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_trimCache()));
+  }
+
+  /// The supervisor retries a hub that never answered the first handshake
+  /// (connection_supervisor.dart), so the screen that failed has to follow: a
+  /// link that comes back while the body still says the workspaces failed tells
+  /// the user two things about one state, and the Retry button is the only way
+  /// out of a screen that has already been fixed underneath it.
+  void _watchLink() {
+    final t = ref.read(conversationTransportProvider);
+    if (t is! ReevWsConversationTransport) return;
+    _linkSub = t.client.stateChanges.listen((s) {
+      if (s != ReevConnectionState.ready || !mounted) return;
+      // Only a failed load re-runs: the first load is already in flight on a
+      // healthy boot and must not be started twice.
+      if (_load != _Load.failed) return;
+      unawaited(_fetch());
+    });
+  }
+
+  @override
+  void dispose() {
+    unawaited(_linkSub?.cancel());
+    super.dispose();
   }
 
   /// Trim the app cache to its cap, once per launch.

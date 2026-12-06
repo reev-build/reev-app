@@ -111,6 +111,46 @@ void main() {
     expect(repo.load(), isNull); // the embedded endpoint is never persisted
   });
 
+  testWidgets('a hub that starts but never answers is restarted once, not forever',
+      (t) async {
+    final repo = ConnectionRepository(MemoryKvStore());
+    final inner = _env({
+      'workspaces': [
+        {'workspacePath': '/work/a', 'label': 'a', 'kind': 'local', 'connectionState': 'online'},
+      ],
+    });
+    final fresh = HubConnection(
+        uri: Uri.parse('ws://h:2'), token: 'tok2', clientId: 'app-1');
+    var starts = 0;
+    await t.pumpWidget(ReevBootstrap(
+      repo: repo,
+      initialConnection: conn,
+      embeddedStarter: () async {
+        starts++;
+        return fresh;
+      },
+      envFactory: inner,
+    ));
+    await _settle(t);
+    final restart = ProviderScope.containerOf(t.element(find.byType(ReevComposerView)))
+        .read(runtimeRestartProvider);
+    await restart!();
+    await _settle(t);
+    expect(starts, 1);
+    // The restart built a new connection, whose supervisor will ask for its own
+    // restart when the handshake fails. That second ask must not start the
+    // service again: the screen keeps the reason and the Retry, which is the
+    // user's to press (the first-connect failure itself is retried).
+    final again = ProviderScope.containerOf(t.element(find.byType(ReevComposerView)))
+        .read(runtimeRestartProvider);
+    expect(again, isNotNull, reason: 'the new connection gets its own supervisor');
+    await again!();
+    await _settle(t);
+    expect(starts, 1, reason: 'one automatic restart per launch');
+    expect(find.byType(ConnectScreen), findsOneWidget,
+        reason: 'the refused path shows the reason and the Retry instead of looping');
+  });
+
   testWidgets('empty workspace list shows status with retry, no composer', (t) async {
     final repo = ConnectionRepository(MemoryKvStore())..save(conn);
     await t.pumpWidget(ReevBootstrap(repo: repo, envFactory: _env(const {'workspaces': []})));

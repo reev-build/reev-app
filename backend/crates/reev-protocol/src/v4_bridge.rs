@@ -575,7 +575,14 @@ impl V4Bridge {
                 let call = d["toolCallId"].as_str().unwrap_or("").to_string();
                 if let Some(r) = st.tools.get_mut(&call) {
                     if kind == "tool.result" {
-                        let failed = d["result"]["success"] == false;
+                        // A command that ran and exited non-zero is not the tool failing: the
+                        // model keeps its own isError, and the row presents "Exit code N" from the
+                        // exit code the result carries. timed_out and cancelled are the tool
+                        // failing rather than the command, so they stay errors.
+                        let meta = &d["result"]["meta"];
+                        let exited_non_zero = meta["exitCode"].is_number()
+                            && !matches!(meta["status"].as_str(), Some("timed_out") | Some("cancelled"));
+                        let failed = d["result"]["success"] == false && !exited_non_zero;
                         // A result that says nothing changed yet is not a success. The flag is
                         // structured (ToolOutput.meta.pending_approval), never read out of the text:
                         // a body sniff is untranslatable and breaks on any wording change. The status
@@ -970,6 +977,29 @@ mod tests {
         assert_eq!(row["status"], "error");
         assert_eq!(row["error"]["code"], "permission.timeout", "{row:?}");
         assert_eq!(row["error"]["message"], "Permission denied: no answer");
+    }
+
+    #[test]
+    fn a_command_that_exited_non_zero_is_not_an_error_row() {
+        // `mkdir -p /tmp/x && echo ok` on a phone: the command ran, exited 1, and the tool result
+        // carries the code in meta. That is a normal row with "Exit code 1" in front of its text,
+        // not a red failure - the model is still told the call failed through the engine's own
+        // isError, which this layer never sees. timed_out and cancelled are the tool failing.
+        let b = V4Bridge::new();
+        let row = failed_tool_row(&b, json!({"success": false, "content": "mkdir: /tmp/x: Read-only file system\n[exit code 1]",
+            "meta": {"status": "failed", "exitCode": 1, "stdout": ""}}));
+        assert_eq!(row["status"], "success", "{row:?}");
+        assert!(row.get("error").is_none(), "no error object on a command that ran: {row:?}");
+        assert_eq!(row["output"]["text"], "mkdir: /tmp/x: Read-only file system\n[exit code 1]", "{row:?}");
+
+        let timed = failed_tool_row(&b, json!({"success": false, "content": "[command timed out after 120000ms and was killed]",
+            "meta": {"status": "timed_out", "exitCode": null}}));
+        assert_eq!(timed["status"], "error", "a timeout is the tool failing: {timed:?}");
+        assert_eq!(timed["error"]["code"], "tool.failed", "{timed:?}");
+
+        let killed = failed_tool_row(&b, json!({"success": false, "content": "[command cancelled]",
+            "meta": {"status": "cancelled", "exitCode": null}}));
+        assert_eq!(killed["status"], "error", "a cancel is the tool failing: {killed:?}");
     }
 
     #[test]

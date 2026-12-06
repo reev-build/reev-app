@@ -637,11 +637,41 @@ ToolCardSpec buildOffPeak(ToolCallRow r, ToolContext c) {
 ToolCardSpec buildWorkflowRun(ToolCallRow r, ToolContext c) {
   final l = c.l10n;
   final failed = r.status == ToolRowStatus.error;
-  final listing = !failed && _inFlight(r.status);
+  final running = _inFlight(r.status);
+  // The display is the run's own report, so it is only read when the call has
+  // come back and has not failed: a running row has nothing to report yet, and
+  // a failed query must not keep drawing the last good display.
+  final raw = !running && !failed && r.display is OtherDisplay
+      ? (r.display as OtherDisplay).raw
+      : null;
+  final label = _text(raw?['label']) ?? '';
+  final summary = _text(raw?['summary']) ?? '';
+  final name = label.isNotEmpty
+      ? label
+      : (raw == null ? '' : l.t('wfFallbackName'));
+  // `· name · summary`, the way the reference draws it. With no summary the
+  // reference falls back to a done/total step count; that is an ICU plural and
+  // ToolStrings has no plural machinery, so the tail is absent rather than
+  // approximated.
+  // While the call is in flight there is nothing to report yet, and the
+  // reference draws no primary at all in that state rather than the id it was
+  // asked about.
+  final primary = running
+      ? ''
+      : raw == null
+          ? _s(effectiveInput(r)['run_id'])
+          : [
+              '·',
+              name,
+              if (summary.isNotEmpty) '·',
+              if (summary.isNotEmpty) summary
+            ].join(' ');
   return ToolCardSpec(
     icon: Icons.history,
-    kindLabel: l.t(listing ? 'runsListing' : 'runsTitle'),
-    primaryText: _s(effectiveInput(r)['run_id']),
+    kindLabel: l.t(running
+        ? 'wfRunFetching'
+        : (raw != null ? 'wfRunFetched' : 'runsTitle')),
+    primaryText: primary,
     status: cardStatusOf(r.status),
     statusLabel: failed ? statusLabel(CardStatus.failed, c.l10n) : '',
     // A failed run's reason is its output, and the card draws it once, in the body, under a red

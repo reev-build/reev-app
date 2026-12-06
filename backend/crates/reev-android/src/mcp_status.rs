@@ -53,11 +53,14 @@ struct Snap {
     /// Config fingerprint the snapshot was taken against; a `connected` /
     /// `connecting` entry is only reused while the config is unchanged.
     fp: u64,
+    /// The user disconnected this server by hand. A status poll reports the disconnect instead of
+    /// starting the server again: a poll is not an instruction.
+    user_off: bool,
 }
 
 impl Snap {
     fn new(status: &'static str, transport: &'static str) -> Self {
-        Self { status, transport, tool_count: 0, error: None, failure_kind: None, updated_at: now(), fp: 0 }
+        Self { status, transport, tool_count: 0, error: None, failure_kind: None, updated_at: now(), fp: 0, user_off: false }
     }
     fn failed(transport: &'static str, failure_kind: &'static str, error: String) -> Self {
         Self { status: "failed", failure_kind: Some(failure_kind), error: Some(error), ..Self::new("failed", transport) }
@@ -86,6 +89,23 @@ fn cache() -> &'static Mutex<HashMap<String, Snap>> {
 
 fn cached(name: &str) -> Option<Snap> {
     crate::lock_recover(cache()).get(name).cloned()
+}
+
+/// Record a server the live session connected, so a `status` poll in this process reports it instead of
+/// reading an empty cache. The fingerprint is the one a connect-mode poll would compute for the same
+/// record, so that poll reuses this entry rather than opening a second connection to the same server.
+pub(crate) fn note_connected(r: &Record, tool_count: usize) -> Value {
+    let snap = Snap { status: "connected", tool_count, fp: fingerprint(r), ..Snap::new("connected", transport_of(r)) };
+    crate::lock_recover(cache()).insert(r.name.clone(), snap.clone());
+    snap.to_json()
+}
+
+/// Record a server the user disconnected. `user_off` keeps a later connect-mode poll from starting it
+/// again; see the guard in `list`.
+pub(crate) fn note_disconnected(r: &Record) -> Value {
+    let snap = Snap { status: "disconnected", fp: fingerprint(r), user_off: true, ..Snap::new("disconnected", transport_of(r)) };
+    crate::lock_recover(cache()).insert(r.name.clone(), snap.clone());
+    snap.to_json()
 }
 
 /// Cheap identity of the server config for cache reuse decisions.
@@ -282,6 +302,15 @@ impl McpStatus {
                 crate::lock_recover(cache()).insert(r.name.clone(), snap.clone());
                 out.insert(r.name.clone(), snap);
                 continue;
+            }
+            // A server the user disconnected by hand stays disconnected across polls: a poll is not an
+            // instruction, and silently undoing a disconnect is the plausible wrong answer this tree has
+            // already paid for.
+            if let Some(c) = cached(&r.name) {
+                if c.user_off {
+                    out.insert(r.name.clone(), c);
+                    continue;
+                }
             }
             // Fail fast on a stdio server whose runtime the device lacks
             // (no Node.js on Android): never leave the UI on "connecting".
@@ -520,5 +549,38 @@ mod tests {
     fn other_methods_pass_through() {
         let ms = McpStatus::new(std::path::Path::new("/nonexistent-reev-mcp-home"));
         assert!(ms.handle("plugins/list", &json!({})).is_none());
+    }
+
+    #[test]
+    fn a_connected_server_is_not_connected_again_by_a_poll() {
+        let cfg = json!({"name": "mcpt-live", "type": "http", "url": "http://127.0.0.1:1/mcp"});
+        let rec = Record { name: "mcpt-live".into(), config: cfg.clone(), enabled: true, source: Source::Zcode, path: PathBuf::new() };
+        let v = note_connected(&rec, 3);
+        assert_eq!(v["status"], "connected");
+        assert_eq!(v["toolCount"], 3);
+        // A connect-mode poll over the same config must reuse this entry instead of opening a second
+        // connection: 127.0.0.1:1 refuses instantly, so a second attempt would show up here as `failed`.
+        let r = list(json!([cfg]), "connect");
+        assert_eq!(r["statuses"]["mcpt-live"]["status"], "connected", "{}", r["statuses"]["mcpt-live"]);
+        assert_eq!(r["statuses"]["mcpt-live"]["toolCount"], 3);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_poll_does_not_reconnect_a_server_the_user_disconnected() {
+        let t = tempfile::tempdir().unwrap();
+        let marker = t.path().join("started");
+        let cfg = json!({"name": "mcpt-off", "command": "/bin/sh", "args": ["-c", format!("touch {}", marker.display())]});
+        let rec = Record { name: "mcpt-off".into(), config: cfg.clone(), enabled: true, source: Source::Zcode, path: PathBuf::new() };
+        note_disconnected(&rec);
+        let r = list(json!([cfg.clone()]), "connect");
+        assert_eq!(r["statuses"]["mcpt-off"]["status"], "disconnected");
+        assert!(!marker.exists(), "a poll started a server the user had disconnected");
+        // The guard, not a broken command, is what kept it down: without the note the same list starts it,
+        // so the absence above is meaningful rather than an artifact of a command that never ran.
+        cache().lock().unwrap().remove("mcpt-off");
+        let r = list(json!([cfg]), "connect");
+        assert_eq!(r["statuses"]["mcpt-off"]["status"], "failed", "{}", r["statuses"]["mcpt-off"]);
+        assert!(marker.exists(), "the absence above proves nothing unless this same list creates the marker");
     }
 }

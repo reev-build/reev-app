@@ -549,6 +549,10 @@ pub struct McpManager {
     clients: RwLock<Vec<Arc<McpClient>>>,
     /// `(server, reason)` for servers that were disabled, remote-only or failed to start
     skipped: RwLock<Vec<(String, String)>>,
+    /// The records this manager was built from, in build order. `connect_named` resolves a server here,
+    /// the way the reference resolves against the configured-servers map it was handed: one lookup, and a
+    /// name the manager does not know is refused by name instead of guessed.
+    records: RwLock<Vec<reev_extensions::mcp::Record>>,
     /// Where stdio servers are spawned. Kept so a server connected after start spawns in the same place
     /// the ones built at start did.
     cwd: Option<PathBuf>,
@@ -574,6 +578,7 @@ impl McpManager {
     /// Which servers may sample is the gate's decision (host-side user setting), never the server's own config.
     pub fn from_records_sampling(records: &[reev_extensions::mcp::Record], cwd: Option<&std::path::Path>, resolver: &dyn crate::mcp_remote::SecretResolver, sampling: Option<Arc<crate::mcp_sampling::SamplingGate>>) -> Self {
         let m = Self::empty(cwd, None, sampling);
+        *crate::write_recover(&m.records) = records.to_vec();
         for r in records {
             if let Err(e) = m.attach(r, resolver) {
                 crate::write_recover(&m.skipped).push((r.name.clone(), e));
@@ -588,6 +593,7 @@ impl McpManager {
     /// handed at build time. This is the constructor the device and hub builds use.
     pub fn from_records_shared(records: &[reev_extensions::mcp::Record], cwd: Option<&std::path::Path>, resolver: Arc<dyn crate::mcp_remote::SecretResolver>, sampling: Option<Arc<crate::mcp_sampling::SamplingGate>>) -> Self {
         let m = Self::empty(cwd, Some(resolver.clone()), sampling);
+        *crate::write_recover(&m.records) = records.to_vec();
         for r in records {
             if let Err(e) = m.attach(r, resolver.as_ref()) {
                 crate::write_recover(&m.skipped).push((r.name.clone(), e));
@@ -597,7 +603,7 @@ impl McpManager {
     }
 
     fn empty(cwd: Option<&std::path::Path>, resolver: Option<Arc<dyn crate::mcp_remote::SecretResolver>>, sampling: Option<Arc<crate::mcp_sampling::SamplingGate>>) -> Self {
-        Self { clients: RwLock::new(vec![]), skipped: RwLock::new(vec![]), cwd: cwd.map(|p| p.to_path_buf()), resolver, sampling }
+        Self { clients: RwLock::new(vec![]), skipped: RwLock::new(vec![]), records: RwLock::new(vec![]), cwd: cwd.map(|p| p.to_path_buf()), resolver, sampling }
     }
 
     /// Connect one record and keep the client. `Ok(tool count)`; `Err(reason)` for a disabled server or a
@@ -638,10 +644,37 @@ impl McpManager {
             return Err(format!("MCP server already connected: {}", r.name));
         }
         let out = self.attach(r, resolver.as_ref());
-        if let Err(e) = &out {
-            crate::write_recover(&self.skipped).push((r.name.clone(), e.clone()));
+        match &out {
+            // A connect that worked clears the reason this server was skipped at build time: `skipped` is
+            // live state, not a log, and an entry that outlives the failure it describes is a wrong answer
+            // for every surface that reads it.
+            Ok(_) => crate::write_recover(&self.skipped).retain(|(n, _)| n != &r.name),
+            Err(e) => crate::write_recover(&self.skipped).push((r.name.clone(), e.clone())),
         }
         out
+    }
+
+    /// The configured records this manager was built from.
+    pub fn configured(&self) -> Vec<reev_extensions::mcp::Record> {
+        crate::read_recover(&self.records).clone()
+    }
+
+    /// The configured record named `server`, if the manager was built with one.
+    pub fn record(&self, server: &str) -> Option<reev_extensions::mcp::Record> {
+        crate::read_recover(&self.records).iter().find(|r| r.name == server).cloned()
+    }
+
+    /// Connect a configured server by name. This is the user's explicit instruction, so the `enabled` flag
+    /// (which gates what starts with the session) is not consulted: the reference's `connectServer` connects
+    /// the config it is handed and leaves the flag to `connectConfiguredServers`.
+    pub fn connect_named(&self, server: &str) -> Result<usize, String> {
+        let r = self.record(server).ok_or_else(|| format!("MCP server is not configured: {server}"))?;
+        self.connect(&reev_extensions::mcp::Record { enabled: true, ..r })
+    }
+
+    /// Is `server` connected right now? A snapshot, like `clients()`.
+    pub fn is_connected(&self, server: &str) -> bool {
+        crate::read_recover(&self.clients).iter().any(|c| c.server == server)
     }
 
     /// Close one server and forget it. The tool names it contributed are read from the client BEFORE it is
@@ -1054,6 +1087,38 @@ done
         }
         let names: Vec<String> = tools.specs().into_iter().map(|s| s.name).collect();
         assert!(!names.iter().any(|n| n.starts_with("mcp__gate__")), "disconnect takes the tools off the surface: {names:?}");
+    }
+
+    fn rec(name: &str, enabled: bool) -> reev_extensions::mcp::Record {
+        reev_extensions::mcp::Record {
+            name: name.into(),
+            config: json!({"name": name, "type": "http", "url": "http://127.0.0.1:1/mcp"}),
+            enabled,
+            source: reev_extensions::mcp::Source::Zcode,
+            path: std::path::PathBuf::new(),
+        }
+    }
+
+    #[test]
+    fn connect_named_refuses_a_server_it_was_not_built_with() {
+        let mgr = McpManager::from_records(&[rec("one", true)], None);
+        assert_eq!(mgr.connect_named("two").unwrap_err(), "MCP server is not configured: two");
+        assert!(mgr.record("one").is_some());
+        assert!(mgr.record("two").is_none());
+        assert_eq!(mgr.configured().len(), 1);
+    }
+
+    #[test]
+    fn connect_named_reaches_a_configured_record_the_build_skipped() {
+        // `enabled: false` keeps the server out of the build - nothing connects at start - and an explicit
+        // connect still resolves it: the flag gates auto-connect, not the user's own instruction. The url
+        // refuses instantly, so the answer is a connection error, which is what proves the record was found.
+        let mgr = McpManager::from_records(&[rec("one", false)], None);
+        assert!(!mgr.is_connected("one"));
+        assert_eq!(mgr.skipped().len(), 1, "the build skips a disabled server");
+        let err = mgr.connect_named("one").unwrap_err();
+        assert!(!err.contains("not configured"), "the record was not resolved: {err}");
+        assert!(!mgr.is_connected("one"), "a refused port must not read as connected");
     }
 
 }

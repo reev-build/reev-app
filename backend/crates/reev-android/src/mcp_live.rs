@@ -18,6 +18,65 @@ impl LiveMcpPins {
     pub fn new(mgr: Arc<McpManager>, pins: Pins, tools: Arc<AgentTools>) -> Self {
         Self { mgr, pins, tools }
     }
+
+    /// Connect one configured server into the live manager and put only its approved tools on the model's
+    /// surface. A tool the pin store has not approved stays withheld: a connect is not an approval, and the
+    /// withheld ones are exactly what `pending()` reports to the approval UI. The reply is the same status
+    /// object `mcp/list` reports for that server, so the CLI, the page and this answer cannot disagree.
+    pub fn connect_live(&self, server: &str) -> Result<Value, String> {
+        let record = self
+            .mgr
+            .record(server)
+            .ok_or_else(|| format!("MCP server is not configured: {server}"))?;
+        let tool_count = self.mgr.connect_named(server)?;
+        let infos = self
+            .mgr
+            .tool_infos()
+            .into_iter()
+            .find(|(s, _)| s == server)
+            .map(|(_, i)| i)
+            .unwrap_or_default();
+        let mut registered: Vec<String> = vec![];
+        let mut withheld: Vec<Value> = vec![];
+        // tools_for preserves the tool_infos order (the order tools_pinned already relies on), so the zip
+        // pairs each live tool with its own info entry.
+        for (tool, (name, st)) in self.mgr.tools_for(server).into_iter().zip(self.pins.check(server, &infos)) {
+            match st {
+                Status::Approved => {
+                    registered.push(tool.name().to_string());
+                    self.tools.register_tool(tool);
+                }
+                Status::New => withheld.push(json!({"tool": name, "status": "new"})),
+                Status::Changed => withheld.push(json!({"tool": name, "status": "changed"})),
+            }
+        }
+        let mut status = crate::mcp_status::note_connected(&record, tool_count);
+        status["server"] = json!(server);
+        status["registered"] = json!(registered);
+        status["withheld"] = json!(withheld);
+        Ok(status)
+    }
+
+    /// Close one server and take back exactly the tools it contributed. The names come from the manager,
+    /// which reads them off the client before closing it; nothing here guesses a name. `None` means the
+    /// server was not connected, which the reference reports as "not connected" rather than as an error.
+    pub fn disconnect_live(&self, server: &str) -> Result<Option<Value>, String> {
+        let record = self
+            .mgr
+            .record(server)
+            .ok_or_else(|| format!("MCP server is not configured: {server}"))?;
+        if !self.mgr.is_connected(server) {
+            return Ok(None);
+        }
+        let names = self.mgr.disconnect(server)?;
+        for n in &names {
+            self.tools.unregister_tool(n);
+        }
+        let mut status = crate::mcp_status::note_disconnected(&record);
+        status["server"] = json!(server);
+        status["unregistered"] = json!(names);
+        Ok(Some(status))
+    }
 }
 
 impl LivePins for LiveMcpPins {
@@ -80,5 +139,155 @@ impl LivePins for LiveMcpPins {
             }
         }
         Ok(json!({"approved": approved, "registered": registered}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use reev_agent_core::ToolRuntime as _;
+    use reev_agent_tools::mcp_remote::{NoSecrets, SecretResolver};
+    use reev_agent_tools::runtime::ToolsConfig;
+    use reev_agent_tools::tool_search_host::ToolSearchConfig;
+    use reev_agent_tools::Registry;
+    use reev_extensions::mcp::{Record, Source};
+    use std::path::{Path, PathBuf};
+
+    /// Deferral off: these tests are about what a connect registers, not about which tools the deferred
+    /// catalog decides to advertise. With the catalog live they would be testing its choices.
+    fn tools() -> Arc<AgentTools> {
+        Arc::new(AgentTools::new(
+            Registry::new(),
+            ToolsConfig { tool_search: ToolSearchConfig::off(), ..Default::default() },
+        ))
+    }
+
+    fn live(recs: &[Record], pins_dir: &Path) -> (LiveMcpPins, Arc<AgentTools>) {
+        let resolver: Arc<dyn SecretResolver> = Arc::new(NoSecrets);
+        let mgr = Arc::new(McpManager::from_records_shared(recs, None, resolver, None));
+        let t = tools();
+        (LiveMcpPins::new(mgr, Pins::new(pins_dir), t.clone()), t)
+    }
+
+    /// A configured server that the build does NOT connect: `enabled` is the flag that gates what starts
+    /// with the session, so the manager skips it and `connect_live` is the only thing that can bring it up.
+    fn record(name: &str, cfg: Value) -> Record {
+        Record { name: name.into(), config: cfg, enabled: false, source: Source::Zcode, path: PathBuf::new() }
+    }
+
+    fn http_record(name: &str, url: &str) -> Record {
+        record(name, json!({"name": name, "type": "http", "url": url}))
+    }
+
+    fn advertised(t: &AgentTools) -> Vec<String> {
+        t.specs().into_iter().map(|s| s.name).collect()
+    }
+
+    #[test]
+    fn connect_refuses_a_server_it_was_not_built_with() {
+        let d = tempfile::tempdir().unwrap();
+        let (l, _) = live(&[], d.path());
+        assert_eq!(l.connect_live("nope").unwrap_err(), "MCP server is not configured: nope");
+        assert_eq!(l.disconnect_live("nope").unwrap_err(), "MCP server is not configured: nope");
+    }
+
+    /// One endpoint that answers `initialize` and `tools/list` with the client's own request id, so the
+    /// handshake does not depend on the order the client sends its notifications in.
+    #[cfg(unix)]
+    fn mcp_http(offered: &[(&str, &str)]) -> String {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        let offered: Vec<(String, String)> = offered.iter().map(|(n, d)| (n.to_string(), d.to_string())).collect();
+        std::thread::spawn(move || {
+            for sock in l.incoming() {
+                let Ok(mut sock) = sock else { return };
+                let mut buf = [0u8; 65536];
+                let n = sock.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let body: String =
+                    req.split("\r\n\r\n").nth(1).unwrap_or("").chars().filter(|c| !c.is_whitespace()).collect();
+                let id: i64 = body
+                    .split("\"id\":")
+                    .nth(1)
+                    .map(|s| s.chars().take_while(|c| c.is_ascii_digit() || *c == '-').collect::<String>())
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(1);
+                let reply = if body.contains("\"tools/list\"") {
+                    let arr: Vec<Value> = offered
+                        .iter()
+                        .map(|(n, d)| json!({"name": n, "description": d, "inputSchema": {"type": "object"}}))
+                        .collect();
+                    json!({"jsonrpc": "2.0", "id": id, "result": {"tools": arr}})
+                } else if body.contains("\"initialize\"") {
+                    json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "t", "version": "1"}}})
+                } else {
+                    // A notification carries no id and gets no meaningful reply.
+                    json!({})
+                };
+                let s = reply.to_string();
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{s}", s.len());
+                let _ = sock.write_all(resp.as_bytes());
+            }
+        });
+        format!("http://{addr}/mcp")
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_connect_puts_no_unapproved_tool_on_the_model_surface() {
+        let d = tempfile::tempdir().unwrap();
+        let url = mcp_http(&[("echo", "echoes its input")]);
+        let (l, t) = live(&[http_record("s1", &url)], d.path());
+        let v = l.connect_live("s1").expect("connect");
+        assert_eq!(v["status"], "connected", "{v}");
+        assert_eq!(v["toolCount"], 1, "{v}");
+        assert_eq!(v["registered"], json!([]), "a connect registered an unapproved tool: {v}");
+        assert_eq!(v["withheld"][0]["tool"], "echo", "{v}");
+        assert_eq!(v["withheld"][0]["status"], "new", "{v}");
+        assert!(advertised(&t).is_empty(), "unapproved tool reached the model: {:?}", advertised(&t));
+        // The withheld tool is what the approval UI lists, and approving it is what releases it.
+        assert_eq!(l.pending().len(), 1, "{:?}", l.pending());
+        let a = l.approve_live("s1", None).expect("approve");
+        assert_eq!(a["registered"].as_array().map(|a| a.len()), Some(1), "{a}");
+        let now = advertised(&t);
+        assert_eq!(now.len(), 1, "{now:?}");
+        assert!(now[0].contains("echo"), "{now:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_disconnect_takes_back_exactly_the_tools_that_server_contributed() {
+        let d = tempfile::tempdir().unwrap();
+        let (u1, u2) = (mcp_http(&[("one", "first")]), mcp_http(&[("two", "second")]));
+        let (l, t) = live(&[http_record("s1", &u1), http_record("s2", &u2)], d.path());
+        for s in ["s1", "s2"] {
+            l.connect_live(s).expect("connect");
+            l.approve_live(s, None).expect("approve");
+        }
+        assert_eq!(advertised(&t).len(), 2, "{:?}", advertised(&t));
+        let v = l.disconnect_live("s1").expect("disconnect").expect("s1 was connected");
+        assert_eq!(v["status"], "disconnected", "{v}");
+        assert_eq!(v["unregistered"].as_array().map(|a| a.len()), Some(1), "{v}");
+        let left = advertised(&t);
+        assert_eq!(left.len(), 1, "one name left behind: {left:?}");
+        assert!(left[0].contains("two"), "{left:?}");
+        // The reference answers "not connected" for a server that is already gone, not an error.
+        assert!(l.disconnect_live("s1").expect("second disconnect").is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_connect_clears_the_reason_the_server_was_skipped_at_build() {
+        let d = tempfile::tempdir().unwrap();
+        let url = mcp_http(&[("echo", "echoes")]);
+        let (l, _) = live(&[http_record("s1", &url)], d.path());
+        assert_eq!(
+            l.mgr.skipped(),
+            vec![("s1".to_string(), "disabled".to_string())],
+            "the build skips a disabled server"
+        );
+        l.connect_live("s1").expect("connect");
+        assert!(l.mgr.skipped().is_empty(), "a stale skip outlived the connect: {:?}", l.mgr.skipped());
     }
 }

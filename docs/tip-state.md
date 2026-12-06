@@ -141,7 +141,7 @@ The Revyl minutes are **Ahmed's own account**, not a shared lane budget: free pl
 
 ## Standing steps before any placement
 
-- **Symbol resolution, every time.** Before placing a patch, grep the tree for every method and symbol it names and confirm each resolves. An integration test or a Dart file that names something the tree does not have fails to compile and reads as a broken suite; the distinction between "the patch is wrong" and "the tree has a second consumer the lane did not see" is the point of the check.
+- **Symbol resolution, every time.** Before placing a patch, grep the tree for every method and symbol it names and confirm each resolves. Then grep the same file's own `#[cfg(test)]` module for the struct or type it changed. `0f39c1d` made `McpManager.clients` and `.skipped` locks and added three fields; the shipped library was fine and three test literals in `mcp_client.rs` were not, so `reev-agent-tools`' unit tests stopped compiling and no unit test in that crate ran in any gate for two runs while every job reported its build green. A typecheck that covers `--lib` but not the test target misses exactly this, so the test module is part of the symbol pass, not a separate courtesy. An integration test or a Dart file that names something the tree does not have fails to compile and reads as a broken suite; the distinction between "the patch is wrong" and "the tree has a second consumer the lane did not see" is the point of the check.
 - **A lane's local run is not CI.** A local typecheck proves the code, a gate proves the pipeline, and neither proves the other. Say which one a result came from.
 
 ## Placements, 2026-12-06 02:00-02:12 on batch-rb2
@@ -259,7 +259,11 @@ result diffed against the lane's own tree, before the first patch of the stack i
 patches only work in an order nobody wrote down is not a stack.
 
 State of the MCP stack in this tree, recorded so the next person does not have to rediscover it: the
-connect/disconnect manager (`0f39c1d`) and live (`dfe423a`) halves are placed. `mcp-list-and-status` is NOT -
+connect/disconnect manager (`0f39c1d`) and live (`dfe423a`) halves are placed, and so are the session surface
+(`32e7a55`: `connectLive`/`disconnectLive` on the mcp-pins channel, `McpClient::connect_live`/`disconnect_live`
+and `LivePins` over them) and the `/mcp` slash with the `client_action` handler registry (`4bf3bb9`). That is
+the whole stack the lanes cut; it is complete and it has never been compiled, so the first tip run is its first
+compile. `McpManager`'s unit tests were fixed in `3eac324` after `0f39c1d` left them unbuildable. `mcp-list-and-status` is NOT -
 it was never placed. `mcp_status.rs` therefore still has the old shape: `fn list(&self, params)` at :271 with
 the `user_off` check inline at :310, and the associated `fn list(servers, mode)` at :382; there is no `decide`
 and no `spawn_attempt` anywhere. A delta that assumes those two functions exist cannot apply here, and the

@@ -27249,7 +27249,7 @@ class ReevL10nAr extends ReevL10n {
       count,
       locale: localeName,
       other: '$count أداة',
-      many: '$count أداة',
+      many: '$count أداةً',
       few: '$count أدوات',
       two: 'أداتان',
       one: 'أداة واحدة',
@@ -27305,7 +27305,7 @@ class ReevL10nAr extends ReevL10n {
       'يجب أن يتراوح اسم الجهاز بين 1 و80 حرفًا.';
 
   @override
-  String get hubErrorWidgetStateInvalid => 'حالة الأداة غير صالحة.';
+  String get hubErrorWidgetStateInvalid => 'حالة الودجت غير صالحة.';
 
   @override
   String get hubErrorInternal => 'حدث خطأ ما. حاول لاحقًا.';
@@ -27420,7 +27420,7 @@ class ReevL10nAr extends ReevL10n {
   String get accountSignedIn => 'تم تسجيل الدخول';
 
   @override
-  String get accountSignedOut => 'لم يسجَّل الدخول';
+  String get accountSignedOut => 'تم تسجيل الخروج';
 
   @override
   String get accountExpired => 'انتهت الجلسة';
@@ -27506,11 +27506,11 @@ class ReevL10nAr extends ReevL10n {
   String get subagentsPageHandoff => 'تسليم';
 
   @override
-  String get stopConfirmTitle => 'إيقاف التشغيل؟';
+  String get stopConfirmTitle => 'إيقاف هذا الوكيل الفرعي؟';
 
   @override
   String stopConfirmBody(String runName) {
-    return 'ستتوقف «⁨$runName⁩» عن العمل. تبقى الملفات التي غيّرتها بالفعل.';
+    return 'يتوقف «⁨$runName⁩» الآن، ولا يمكن استئنافه من حيث توقف.';
   }
 
   @override
@@ -27568,7 +27568,7 @@ class ReevL10nAr extends ReevL10n {
   String get reviewCiLabel => 'CI';
 
   @override
-  String get reviewCiNone => 'لا توجد فحوص';
+  String get reviewCiNone => 'لا توجد فحوصات';
 
   @override
   String get reviewCiPending => 'معلّق';
@@ -27585,7 +27585,7 @@ class ReevL10nAr extends ReevL10n {
   }
 
   @override
-  String get reviewSecretsScanFailed => 'فشل فحص الأسرار؛ الإيداع معطّل';
+  String get reviewSecretsScanFailed => 'فشل فحص الأسرار؛ الكوميت معطّل';
 
   @override
   String reviewSummary(int count, int added, int removed) {
@@ -27623,7 +27623,7 @@ class ReevL10nAr extends ReevL10n {
   String get reviewKindDeleted => 'محذوف';
 
   @override
-  String get reviewKindRenamed => 'أُعيدت تسميته';
+  String get reviewKindRenamed => 'مُعاد تسميته';
 
   @override
   String get reviewKindBinary => 'ثنائي';
@@ -27678,7 +27678,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get reviewSecretsBody =>
-      'أزل هذه القيم قبل الإيداع. زر الإيداع معطّل حتى ذلك الحين.';
+      'أزل هذه القيم قبل الكوميت. زر الكوميت معطّل حتى ذلك الحين.';
 
   @override
   String reviewSecretLine(int n) {
@@ -27686,7 +27686,7 @@ class ReevL10nAr extends ReevL10n {
   }
 
   @override
-  String get reviewCommitBlockedNote => 'الإيداع معطّل بسبب الأسرار المكتشفة.';
+  String get reviewCommitBlockedNote => 'الكوميت معطّل بسبب الأسرار المكتشفة.';
 
   @override
   String get reviewPageCreatePr => 'إنشاء طلب دمج';
@@ -27719,7 +27719,7 @@ class ReevL10nAr extends ReevL10n {
   String get reviewErrorTitle => 'تعذّر تحميل المراجعة';
 
   @override
-  String get reviewOffline => 'لا اتصال';
+  String get reviewOffline => 'غير متصل';
 
   @override
   String get reviewProgress => 'جارٍ العمل';

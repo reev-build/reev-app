@@ -353,16 +353,12 @@ class GeneralSection extends StatelessWidget {
                         onPressed: () => c.onRequestAllFiles?.call(),
                       ),
               ),
-            SettingsRow(
-              wide: true,
-              label: l.settingsOnboarding,
-              description: l.settingsOnboardingDescription,
-              control: ReevButton(
-                label: l.settingsOnboardingOpen,
-                variant: ReevButtonVariant.secondary,
-                onPressed: null,
-              ),
-            ),
+            // The reference's manual-open hook for its first-run flow
+            // (`OccupationOnboarding`, reopenable from General). That flow is
+            // not mounted in this app, so the row is not rendered: a permanent
+            // "Open onboarding" button with no handler behind it is a control
+            // that exists only to refuse. The strings stay in the catalog for
+            // the day the flow is mounted.
           ],
         ),
         // Execution environment, above the 2P database block - the position the

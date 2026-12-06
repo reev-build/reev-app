@@ -74,4 +74,18 @@ void main() {
     await t.tap(find.text('Onboard'));
     expect(opened, 1);
   });
+
+  testWidgets('general settings: the permanently disabled row is gone', (
+    t,
+  ) async {
+    // A viewport tall enough that the whole General column builds: absence has
+    // to mean "not rendered", not "below the fold".
+    await pumpAt(
+      t,
+      settingsApp(section: SettingsSectionId.general),
+      const Size(1280, 6000),
+    );
+    expect(find.text('Open onboarding'), findsNothing);
+    expect(find.textContaining('Choose your role'), findsNothing);
+  });
 }

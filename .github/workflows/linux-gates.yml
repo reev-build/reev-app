@@ -245,6 +245,18 @@ jobs:
           # result lines than packages it was asked to run - that is how a parse
           # error or a wrong working directory would otherwise hide behind a red
           # that looks like a test result.
+          # The failure set, written where the next run can read it. Names plus
+          # the counts that decide whether two runs are comparable at all: a run
+          # that executed nothing has no failure set to compare against, and one
+          # that asked for fewer packages cannot say what is new in the rest.
+          {
+            echo "executed=$executed"
+            echo "packages=$expected"
+            echo "failed=$failed_total"
+            echo "unverified=$unverified"
+            find packages -path '*/test/failures/*_masterImage.png' 2>/dev/null \
+              | sed 's#.*/##; s#_masterImage.png##' | sort -u
+          } > "$RUNNER_TEMP/failure-set.txt"
           if [ "$seen" -ne "$expected" ]; then
             echo "HARNESS: result lines for $seen of $expected packages - the loop did not finish"
             exit 3
@@ -270,6 +282,31 @@ jobs:
           path: |
             packages/**/test/failures/**
           if-no-files-found: ignore
+      - name: upload the failure set
+        # The names alone are not enough to compare two runs: the counts travel
+        # with them so a run that never reached the suites cannot be read as a
+        # clean one by the next run that looks at it.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failure-set-packages
+          path: ${{ runner.temp }}/failure-set.txt
+          if-no-files-found: warn
+
+      - name: what changed in the failure set since the previous run
+        # Prints NEW RED, CLEARED and STILL RED by name against the previous
+        # completed run on this branch, and says "no comparable previous run" in
+        # words when there is no baseline. It never fails the job: a reporter
+        # that goes red over a missing baseline gets removed, and then the
+        # information is gone again.
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 tool/failure_delta.py \
+            --artifact failure-set-packages \
+            --file "$RUNNER_TEMP/failure-set.txt" \
+            --workflow linux-gates.yml
   # The app half of the split above: app is the longest single package and it
   # consumes every other package through path dependencies, so it gets a runner
   # of its own. pub get still resolves packages/* because app depends on them;
@@ -470,6 +507,18 @@ jobs:
           # result lines than packages it was asked to run - that is how a parse
           # error or a wrong working directory would otherwise hide behind a red
           # that looks like a test result.
+          # The failure set, written where the next run can read it. Names plus
+          # the counts that decide whether two runs are comparable at all: a run
+          # that executed nothing has no failure set to compare against, and one
+          # that asked for fewer packages cannot say what is new in the rest.
+          {
+            echo "executed=$executed"
+            echo "packages=$expected"
+            echo "failed=$failed_total"
+            echo "unverified=$unverified"
+            find app -path '*/test/failures/*_masterImage.png' 2>/dev/null \
+              | sed 's#.*/##; s#_masterImage.png##' | sort -u
+          } > "$RUNNER_TEMP/failure-set.txt"
           if [ "$seen" -ne "$expected" ]; then
             echo "HARNESS: result lines for $seen of $expected packages - the loop did not finish"
             exit 3
@@ -495,6 +544,31 @@ jobs:
           path: |
             app/test/failures/**
           if-no-files-found: ignore
+      - name: upload the failure set
+        # The names alone are not enough to compare two runs: the counts travel
+        # with them so a run that never reached the suites cannot be read as a
+        # clean one by the next run that looks at it.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failure-set-app
+          path: ${{ runner.temp }}/failure-set.txt
+          if-no-files-found: warn
+
+      - name: what changed in the failure set since the previous run
+        # Prints NEW RED, CLEARED and STILL RED by name against the previous
+        # completed run on this branch, and says "no comparable previous run" in
+        # words when there is no baseline. It never fails the job: a reporter
+        # that goes red over a missing baseline gets removed, and then the
+        # information is gone again.
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 tool/failure_delta.py \
+            --artifact failure-set-app \
+            --file "$RUNNER_TEMP/failure-set.txt" \
+            --workflow linux-gates.yml
   rust-gates:
     needs: changes
     if: needs.changes.outputs.rust == 'true'

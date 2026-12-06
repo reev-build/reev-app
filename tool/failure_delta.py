@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""Print what changed in a job's failure set since the previous comparable run.
+
+A stable count is background. A count that moved is a signal, and a table of
+forty-two names is read as background no matter how red it is. Two failures sat
+unread for hours that way: a golden that went red when a status pill was added to
+a running row, and an analyze failure that meant the cheap Dart lane could not
+return a verdict on any tree at all. Both were printed on every run. What nobody
+printed was the one sentence that matters - this one is new.
+
+So this compares the failing names against the previous run of the same workflow
+on the same branch and prints NEW RED, CLEARED and STILL RED by name.
+
+When there is no comparable previous run it says so in words and stops. Printing
+zero new failures because the baseline was missing is the same silent-success
+shape this gate keeps finding elsewhere: a run that executed nothing is not a
+green run, and a run with nothing to compare against is not a clean one.
+
+"Not comparable" covers: no earlier completed run on the branch, its failure set
+was not kept or has expired, or it did not reach the suites - it executed zero
+tests, or it asked for fewer packages than this run did. A run that ran half the
+suite cannot tell you what is new in the other half.
+
+Exit status is always 0. This reports; it does not gate. A reporter that fails a
+job turns a missing baseline into a red that someone has to triage as if it were
+code, and then the reporter gets removed.
+"""
+
+import argparse
+import io
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+import zipfile
+
+
+API = "https://api.github.com"
+
+
+def _get(url, token, raw=False):
+    req = urllib.request.Request(url)
+    req.add_header("Authorization", "Bearer %s" % token)
+    req.add_header("Accept", "application/vnd.github+json")
+    with urllib.request.urlopen(req, timeout=60) as r:
+        data = r.read()
+    if raw:
+        return data
+    return json.loads(data.decode("utf-8"))
+
+
+def parse_failure_set(text):
+    """Split a failure-set file into its counts and its names.
+
+    The counts are what decide whether two sets are comparable at all, so they
+    live in the same file as the names: a names-only artifact cannot tell you
+    that the run which produced it never reached the suites.
+    """
+    counts = {}
+    names = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if "=" in line and line.split("=", 1)[0] in ("executed", "packages", "unverified", "failed"):
+            k, v = line.split("=", 1)
+            try:
+                counts[k] = int(v)
+            except ValueError:
+                counts[k] = None
+        else:
+            names.append(line)
+    return counts, set(names)
+
+
+def previous_sets(token, repo, workflow, branch, run_id, artifact, limit):
+    """Yield (run, counts, names, why_not) newest first, skipping this run."""
+    url = "%s/repos/%s/actions/workflows/%s/runs?branch=%s&status=completed&per_page=%d" % (
+        API, repo, workflow, branch, limit)
+    runs = _get(url, token).get("workflow_runs", [])
+    for run in runs:
+        if str(run.get("id")) == str(run_id):
+            continue
+        rid = run.get("id")
+        arts = _get("%s/repos/%s/actions/runs/%s/artifacts" % (API, repo, rid), token)
+        hit = None
+        for a in arts.get("artifacts", []):
+            if a.get("name") == artifact:
+                if a.get("expired"):
+                    yield run, None, None, "its %s artifact has expired" % artifact
+                    hit = "expired"
+                else:
+                    hit = a
+                break
+        if hit in (None, "expired"):
+            if hit is None:
+                yield run, None, None, "it uploaded no %s artifact" % artifact
+            continue
+        try:
+            blob = _get("%s/repos/%s/actions/artifacts/%s/zip" % (API, repo, hit["id"]), token, raw=True)
+        except urllib.error.HTTPError as e:
+            yield run, None, None, "its %s artifact could not be downloaded (HTTP %s)" % (artifact, e.code)
+            continue
+        text = None
+        try:
+            with zipfile.ZipFile(io.BytesIO(blob)) as z:
+                for m in z.namelist():
+                    if m.endswith("failure-set.txt"):
+                        text = z.read(m).decode("utf-8", "replace")
+                        break
+        except zipfile.BadZipFile:
+            yield run, None, None, "its %s artifact is not a zip" % artifact
+            continue
+        if text is None:
+            yield run, None, None, "its %s artifact does not contain failure-set.txt" % artifact
+            continue
+        counts, names = parse_failure_set(text)
+        yield run, counts, names, None
+
+
+def comparable(cur, prev):
+    """Return None when the two runs can be compared, else the reason they cannot."""
+    if prev is None:
+        return "the previous run has no failure set"
+    if cur.get("packages") is not None and prev.get("packages") is not None:
+        if prev["packages"] != cur["packages"]:
+            return ("the previous run asked for %s packages and this one asked for %s"
+                    % (prev["packages"], cur["packages"]))
+    if not prev.get("executed"):
+        return "the previous run executed no tests, so it has no failure set to compare"
+    return None
+
+
+def report(cur_counts, cur_names, prev_run, prev_counts, prev_names):
+    new = sorted(cur_names - prev_names)
+    cleared = sorted(prev_names - cur_names)
+    still = sorted(cur_names & prev_names)
+    sha = (prev_run.get("head_sha") or "")[:8]
+    print("### failure delta against run %s at %s (%s)"
+          % (prev_run.get("id"), sha, prev_run.get("head_branch")))
+    print("### previous: executed=%s packages=%s failed=%s"
+          % (prev_counts.get("executed"), prev_counts.get("packages"), prev_counts.get("failed")))
+    print("### this run: executed=%s packages=%s failed=%s"
+          % (cur_counts.get("executed"), cur_counts.get("packages"), cur_counts.get("failed")))
+    if new:
+        print("NEW RED (%d): %s" % (len(new), ", ".join(new)))
+        # A warning annotation puts the new names in the run's own annotation
+        # list, which is the only place on the run page that cannot be scrolled
+        # past without reading.
+        print("::warning title=NEW RED since %s::%s" % (sha, ", ".join(new)))
+    else:
+        print("NEW RED (0): nothing that was not already red on the previous run")
+    if cleared:
+        print("CLEARED (%d): %s" % (len(cleared), ", ".join(cleared)))
+    else:
+        print("CLEARED (0): nothing went green since the previous run")
+    print("STILL RED (%d of %d): %s" % (len(still), len(cur_names), ", ".join(still) if still else "none"))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--artifact", required=True, help="artifact name carrying failure-set.txt")
+    ap.add_argument("--file", required=True, help="this run's failure-set.txt")
+    ap.add_argument("--previous-file", help="compare against a local file instead of the API (for testing)")
+    ap.add_argument("--workflow", default=os.environ.get("GITHUB_WORKFLOW_REF", "").split("@")[0].split("/")[-1] or "linux-gates.yml")
+    ap.add_argument("--limit", type=int, default=10, help="how many previous runs to look at")
+    args = ap.parse_args()
+
+    if not os.path.exists(args.file):
+        print("NO FAILURE DELTA: this run wrote no failure set, so there is nothing to compare. "
+              "That is a harness problem in the recording step, not a clean run.")
+        return 0
+    with open(args.file) as f:
+        cur_counts, cur_names = parse_failure_set(f.read())
+    print("### this run's failure set: %d name(s), executed=%s packages=%s"
+          % (len(cur_names), cur_counts.get("executed"), cur_counts.get("packages")))
+
+    if args.previous_file:
+        with open(args.previous_file) as f:
+            prev_counts, prev_names = parse_failure_set(f.read())
+        reason = comparable(cur_counts, prev_counts)
+        if reason:
+            print("NO COMPARABLE PREVIOUS RUN: %s" % reason)
+            return 0
+        report(cur_counts, cur_names, {"id": "local", "head_sha": "local", "head_branch": "local"},
+               prev_counts, prev_names)
+        return 0
+
+    token = os.environ.get("GITHUB_TOKEN")
+    repo = os.environ.get("GITHUB_REPOSITORY")
+    branch = os.environ.get("GITHUB_REF_NAME")
+    run_id = os.environ.get("GITHUB_RUN_ID")
+    if not (token and repo and branch and run_id):
+        print("NO COMPARABLE PREVIOUS RUN: this step has no GITHUB_TOKEN/GITHUB_REPOSITORY/"
+              "GITHUB_REF_NAME/GITHUB_RUN_ID, so it cannot look up the previous run.")
+        return 0
+
+    looked = []
+    for run, prev_counts, prev_names, why in previous_sets(
+            token, repo, args.workflow, branch, run_id, args.artifact, args.limit):
+        if why:
+            looked.append("run %s: %s" % (run.get("id"), why))
+            continue
+        reason = comparable(cur_counts, prev_counts)
+        if reason:
+            looked.append("run %s: %s" % (run.get("id"), reason))
+            continue
+        report(cur_counts, cur_names, run, prev_counts, prev_names)
+        return 0
+
+    print("NO COMPARABLE PREVIOUS RUN on %s: every earlier run was unusable as a baseline." % branch)
+    for line in looked:
+        print("  looked at %s" % line)
+    print("So this run reports no delta at all. It is not a clean run and it is not a new red; "
+          "it is a run with nothing to be compared against.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

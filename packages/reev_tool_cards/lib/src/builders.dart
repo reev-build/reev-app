@@ -57,12 +57,12 @@ Map<String, Object?> effectiveInput(ToolCallRow r) {
 }
 
 String statusLabel(CardStatus s, ToolStrings l) => switch (s) {
-  CardStatus.pending => l.t('pending'),
-  CardStatus.running => l.t('running'),
-  CardStatus.done => l.t('done'),
-  CardStatus.failed => l.t('failed'),
-  CardStatus.stopped => l.t('stopped'),
-};
+      CardStatus.pending => l.t('pending'),
+      CardStatus.running => l.t('running'),
+      CardStatus.done => l.t('done'),
+      CardStatus.failed => l.t('failed'),
+      CardStatus.stopped => l.t('stopped'),
+    };
 
 ToolCardSpec _base(
   ToolCallRow r,
@@ -172,8 +172,7 @@ ToolCardSpec buildExecute(ToolCallRow r, ToolContext c) {
 ToolCardSpec buildRead(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
   final p = _s(i['file_path'] ?? i['path']);
-  final running =
-      r.status == ToolRowStatus.running ||
+  final running = r.status == ToolRowStatus.running ||
       r.status == ToolRowStatus.inputStreaming;
   // original: kind "Read"/"Reading", primary = file chip, secondary = path, no body
   return _base(
@@ -194,8 +193,7 @@ ToolCardSpec buildSearch(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
   final q = _s(i['pattern'] ?? i['query'] ?? i['prompt']);
   final p = _s(i['path']);
-  final running =
-      r.status == ToolRowStatus.running ||
+  final running = r.status == ToolRowStatus.running ||
       r.status == ToolRowStatus.inputStreaming;
   // original: one full-sentence primary text, no secondary, no body
   final sentence = p.isEmpty
@@ -219,8 +217,7 @@ ToolCardSpec buildSearch(ToolCallRow r, ToolContext c) {
 /// tool name.
 ToolCardSpec buildLs(ToolCallRow r, ToolContext c) {
   final p = _s(effectiveInput(r)['path']);
-  final running =
-      r.status == ToolRowStatus.running ||
+  final running = r.status == ToolRowStatus.running ||
       r.status == ToolRowStatus.inputStreaming;
   return _base(
     r,
@@ -235,8 +232,7 @@ ToolCardSpec buildLs(ToolCallRow r, ToolContext c) {
 
 ToolCardSpec buildWebFetch(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
-  final running =
-      r.status == ToolRowStatus.running ||
+  final running = r.status == ToolRowStatus.running ||
       r.status == ToolRowStatus.inputStreaming;
   // original web-fetch.tsx: canToggle=false, primary = trimmed url only
   return _base(
@@ -272,8 +268,7 @@ ToolCardSpec buildEdit(ToolCallRow r, ToolContext c) {
         ? 0
         : _s(i['old_string']).split('\n').length;
   }
-  final hunks =
-      d?.hunks ??
+  final hunks = d?.hunks ??
       (i['old_string'] != null || i['new_string'] != null
           ? [
               DiffHunk(
@@ -326,9 +321,8 @@ ToolCardSpec buildTodo(ToolCallRow r, ToolContext c) {
     c,
     kind: c.l10n.t('todo'),
     icon: Icons.checklist,
-    primary: active.isNotEmpty
-        ? active.first['content']!
-        : c.l10n.t('currentTask'),
+    primary:
+        active.isNotEmpty ? active.first['content']! : c.l10n.t('currentTask'),
     secondary: todos.isEmpty ? null : '$done/${todos.length}',
     secondaryMono: true,
     body: BodyKind.todo,
@@ -364,8 +358,7 @@ ToolCardSpec buildAgent(ToolCallRow r, ToolContext c) {
 
 ToolCardSpec buildSkill(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
-  final running =
-      r.status == ToolRowStatus.running ||
+  final running = r.status == ToolRowStatus.running ||
       r.status == ToolRowStatus.inputStreaming;
   return _base(
     r,
@@ -379,8 +372,7 @@ ToolCardSpec buildSkill(ToolCallRow r, ToolContext c) {
 
 ToolCardSpec buildMessage(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
-  final sending =
-      r.status == ToolRowStatus.running ||
+  final sending = r.status == ToolRowStatus.running ||
       r.status == ToolRowStatus.inputStreaming;
   return _base(
     r,
@@ -515,20 +507,19 @@ ToolCardSpec buildSubmitResult(ToolCallRow r, ToolContext c) {
     rejected
         ? 'subRejected'
         : stopped
-        ? 'subStopped'
-        : submitting
-        ? 'subSubmitting'
-        : 'subSubmitted',
+            ? 'subStopped'
+            : submitting
+                ? 'subSubmitting'
+                : 'subSubmitted',
   );
   final isProse = res is String;
   final bodyText = !hasResult
       ? ''
       : isProse
-      ? res
-      : const JsonEncoder.withIndent('  ').convert(res);
-  final preview = !hasResult
-      ? null
-      : _oneLine(res is String ? res : jsonEncode(res));
+          ? res
+          : const JsonEncoder.withIndent('  ').convert(res);
+  final preview =
+      !hasResult ? null : _oneLine(res is String ? res : jsonEncode(res));
   return _sectionCard(
     r,
     c,
@@ -559,8 +550,8 @@ ToolCardSpec buildWorkflowQuestion(ToolCallRow r, ToolContext c) {
   final outcome = failed
       ? (r.errorMessage ?? _text(r.outputText))
       : asking
-      ? null
-      : _text(r.outputText);
+          ? null
+          : _text(r.outputText);
   final preview = answer == null ? null : _oneLine(answer);
   return _sectionCard(
     r,
@@ -661,9 +652,8 @@ ToolCardSpec buildWorkflowRun(ToolCallRow r, ToolContext c) {
     errorText: null,
     showFailureStatus: failed,
     bodyKind: BodyKind.code,
-    bodyText: failed
-        ? (r.errorMessage ?? r.outputText ?? '')
-        : (r.outputText ?? ''),
+    bodyText:
+        failed ? (r.errorMessage ?? r.outputText ?? '') : (r.outputText ?? ''),
     isRunning: r.status == ToolRowStatus.running,
   );
 }
@@ -675,9 +665,8 @@ ToolCardSpec buildWorkflowRuns(ToolCallRow r, ToolContext c) {
   final l = c.l10n;
   final failed = r.status == ToolRowStatus.error;
   final listing = !failed && _inFlight(r.status);
-  final raw = r.display is OtherDisplay
-      ? (r.display as OtherDisplay).raw
-      : null;
+  final raw =
+      r.display is OtherDisplay ? (r.display as OtherDisplay).raw : null;
   final runs = parseWorkflowRuns(raw);
   if (runs == null) {
     return ToolCardSpec(
@@ -693,28 +682,28 @@ ToolCardSpec buildWorkflowRuns(ToolCallRow r, ToolContext c) {
     );
   }
   String statusWord(String s) => switch (s) {
-    'pending' => l.t('runPending'),
-    'running' => l.t('runRunning'),
-    'completed' => l.t('runCompleted'),
-    'errored' => l.t('runErrored'),
-    'stopped' => l.t('runStopped'),
-    _ => s,
-  };
+        'pending' => l.t('runPending'),
+        'running' => l.t('runRunning'),
+        'completed' => l.t('runCompleted'),
+        'errored' => l.t('runErrored'),
+        'stopped' => l.t('runStopped'),
+        _ => s,
+      };
   String colourKey(String s) => switch (s) {
-    'running' => 'progress',
-    'completed' => 'success',
-    'errored' => 'destructive',
-    'stopped' => 'subtlest',
-    _ => 'subtle',
-  };
+        'running' => 'progress',
+        'completed' => 'success',
+        'errored' => 'destructive',
+        'stopped' => 'subtlest',
+        _ => 'subtle',
+      };
   String stopWord(String? s) => switch (s) {
-    'user' => l.t('stopUser'),
-    'model' => l.t('stopModel'),
-    'provider' => l.t('stopProvider'),
-    'interrupted' => l.t('stopInterrupted'),
-    'superseded' => l.t('stopSuperseded'),
-    _ => '',
-  };
+        'user' => l.t('stopUser'),
+        'model' => l.t('stopModel'),
+        'provider' => l.t('stopProvider'),
+        'interrupted' => l.t('stopInterrupted'),
+        'superseded' => l.t('stopSuperseded'),
+        _ => '',
+      };
   final truncated = raw != null && raw['truncated'] == true;
   final n = runs.length;
   final rows = <List<String>>[
@@ -743,8 +732,8 @@ ToolCardSpec buildWorkflowRuns(ToolCallRow r, ToolContext c) {
     primaryText: n == 0
         ? l.t('runsNone')
         : n == 1
-        ? l.t('runsOne')
-        : l.t('runsN').replaceAll('{count}', '$n'),
+            ? l.t('runsOne')
+            : l.t('runsN').replaceAll('{count}', '$n'),
     status: cardStatusOf(r.status),
     statusLabel: failed ? statusLabel(CardStatus.failed, c.l10n) : '',
     errorText: failed ? (r.errorMessage ?? _text(r.outputText)) : null,
@@ -808,8 +797,8 @@ ToolCardSpec buildAsk(ToolCallRow r, ToolContext c) {
     secondary: n == 0
         ? null
         : n == 1
-        ? l.t('askOne')
-        : l.t('askN').replaceAll('{count}', '$n'),
+            ? l.t('askOne')
+            : l.t('askN').replaceAll('{count}', '$n'),
     sections: [
       for (final q in questions) [q, answerFor(q) ?? noAnswer, 'subtle'],
     ],
@@ -870,15 +859,12 @@ String formatMcpIdentifier(String v) {
 
 /// plugin:<plugin>:<server> shows only the last segment (original formatMcpServerLabel).
 String formatMcpServerLabel(String v) {
-  final seg = v
-      .split(':')
-      .map((e) => e.trim())
-      .where((e) => e.isNotEmpty)
-      .toList();
+  final seg =
+      v.split(':').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
   final id =
       seg.isNotEmpty && seg.first.toLowerCase() == 'plugin' && seg.length > 1
-      ? seg.last
-      : v;
+          ? seg.last
+          : v;
   return formatMcpIdentifier(id);
 }
 
@@ -909,10 +895,9 @@ ToolCardSpec buildMcp(ToolCallRow r, ToolContext c) {
   final toolName = d?.toolName.isNotEmpty == true
       ? d!.toolName
       : proxied && fromInput.isNotEmpty
-      ? fromInput
-      : tool;
-  final summaryOnly =
-      r.status == ToolRowStatus.pendingApproval ||
+          ? fromInput
+          : tool;
+  final summaryOnly = r.status == ToolRowStatus.pendingApproval ||
       r.status == ToolRowStatus.cancelled;
   return _base(
     r,
@@ -933,15 +918,15 @@ ToolCardSpec buildMcp(ToolCallRow r, ToolContext c) {
 }
 
 ToolCardSpec buildRepl(ToolCallRow r, ToolContext c) => _base(
-  r,
-  c,
-  kind: '', // original node-repl: kindLabel null, summary text only
-  icon: Icons.code,
-  primary: _s(effectiveInput(r)['code']).isEmpty
-      ? c.l10n.t('repl')
-      : _clip(_s(effectiveInput(r)['code']), 120),
-  body: BodyKind.code,
-);
+      r,
+      c,
+      kind: '', // original node-repl: kindLabel null, summary text only
+      icon: Icons.code,
+      primary: _s(effectiveInput(r)['code']).isEmpty
+          ? c.l10n.t('repl')
+          : _clip(_s(effectiveInput(r)['code']), 120),
+      body: BodyKind.code,
+    );
 
 ToolCardSpec buildAutomation(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
@@ -1032,13 +1017,11 @@ String? _savedWorkflowCount(Map<String, Object?>? meta) {
 ToolCardSpec buildWorkflowDraftRow(ToolCallRow r, ToolContext c) {
   final l = c.l10n;
   final i = effectiveInput(r);
-  final raw = r.display is OtherDisplay
-      ? (r.display as OtherDisplay).raw
-      : null;
+  final raw =
+      r.display is OtherDisplay ? (r.display as OtherDisplay).raw : null;
   final fill = r.toolName.toLowerCase() != 'createworkflow';
   final fillBlock = raw?['fill'] is Map ? (raw!['fill'] as Map) : null;
-  final holeName =
-      _text(fillBlock?['name']) ??
+  final holeName = _text(fillBlock?['name']) ??
       (i['hole'] is Map ? _text((i['hole'] as Map)['name']) : null) ??
       _text(i['hole_id']) ??
       '';
@@ -1082,14 +1065,19 @@ ToolCardSpec buildWorkflowDraftRow(ToolCallRow r, ToolContext c) {
       [l.t('wfScript'), numbered(script), 'code'],
     if (compileErrors)
       [
-        '${l.t('wfFeedback')} · ${l.t(errCount == 1 ? 'wfCountOne' : 'wfCount', {'count': '$errCount'})}',
+        '${l.t('wfFeedback')} · ${l.t(errCount == 1 ? 'wfCountOne' : 'wfCount', {
+              'count': '$errCount'
+            })}',
         '${l.t('wfLede')}',
         'subtle',
       ],
     if (compileErrors)
       [
         '',
-        '${[for (final d in diags) 'L${d['line']}:C${d['column']}  ${d['message']}  ${codeLabel(d['code'])}'].join('\n')}'
+        '${[
+          for (final d in diags)
+            'L${d['line']}:C${d['column']}  ${d['message']}  ${codeLabel(d['code'])}'
+        ].join('\n')}'
             '${raw?['truncated'] == true ? '\n\n${l.t('wfTrunc')}' : ''}',
         'mono',
       ],
@@ -1114,8 +1102,9 @@ ToolCardSpec buildWorkflowDraftRow(ToolCallRow r, ToolContext c) {
     kindLabel: base.kindLabel,
     primaryText: base.primaryText,
     status: CardStatus.done,
-    statusLabel:
-        '${l.t(errCount == 1 ? 'wfToFixOne' : 'wfToFix', {'count': '$errCount'})} · ${l.t('wfNotRun')}',
+    statusLabel: '${l.t(errCount == 1 ? 'wfToFixOne' : 'wfToFix', {
+          'count': '$errCount'
+        })} · ${l.t('wfNotRun')}',
     errorText: diags
         .map((d) => 'L${d['line']}:C${d['column']} ${d['message']}')
         .join('\n'),
@@ -1266,16 +1255,40 @@ String? _sessionContextBody(String? output) {
 ToolCardSpec buildRecall(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
   final offset = i['offset'];
+  final id = _s(i['id']).trim();
+  // The id is a content hash of the cleared text (cscontext.rs:63-67 `Store::put`
+  // returns `hash12(text)`; :635 files it under that hash), so it names nothing a
+  // reader knows - but it is the only durable link back to the tombstone they
+  // scrolled past. It stays on the row as a reference token, in mono, and the
+  // headline comes from the record itself.
+  final sec = <String>[
+    if (id.isNotEmpty) id,
+    if (offset is num && offset != 0) '${c.l10n.t('offset')} $offset',
+  ].join(' \u00b7 ');
   return _base(
     r,
     c,
     kind: _inFlight(r.status) ? c.l10n.t('recalling') : c.l10n.t('recall'),
     icon: Icons.restore,
-    primary: _s(i['id']).trim(),
-    secondary: offset is num && offset != 0
-        ? '${c.l10n.t('offset')} $offset'
-        : null,
+    primary: _recordHeadline(r.outputText ?? ''),
+    secondary: sec.isEmpty ? null : sec,
+    secondaryMono: true,
   );
+}
+
+/// The first line of a restored record that has a letter in it, clipped.
+///
+/// A cleared result is whatever the tool returned - a file, JSON, a log - so its
+/// first line can be "{" or "---", and a headline of "{" is worse than none. The
+/// rule is a heuristic and is meant to be read as one: the first line that could
+/// be read as words wins, and a record with no such line gets no headline.
+String _recordHeadline(String text) {
+  for (final line in const LineSplitter().convert(text)) {
+    final t = line.trim();
+    if (t.isEmpty) continue;
+    if (RegExp(r'\p{L}', unicode: true).hasMatch(t)) return _clip(t, 120);
+  }
+  return '';
 }
 
 /// Browser (Android WebView): one command per call, `{"command": {"method": ...}}`.
@@ -1291,8 +1304,11 @@ ToolCardSpec buildBrowser(ToolCallRow r, ToolContext c) {
     c,
     kind: c.l10n.t('browser'),
     icon: Icons.public,
-    primary: url.isNotEmpty ? _clip(url, 120) : method,
-    secondary: url.isNotEmpty && method.isNotEmpty ? method : null,
+    // The url is the only thing on this row a person reads; the method is a wire
+    // command name (36 of them - see wire_value_labels_test.dart, which lists
+    // them and is why this row does not print one) and a catalog of them would
+    // be a table nobody reads. What the command did is in the body.
+    primary: url.isNotEmpty ? _clip(url, 120) : '',
   );
 }
 
@@ -1337,14 +1353,14 @@ ToolCardSpec buildProviders(ToolCallRow r, ToolContext c) {
 /// catalog yet and is with the owner; when it lands this is a one-line change, and this cut does
 /// not touch it.
 ToolCardSpec buildModelCatalog(ToolCallRow r, ToolContext c) => _base(
-  r,
-  c,
-  kind: c.l10n.t('providers'),
-  icon: Icons.dns_outlined,
-  detail: _modelsCount(r.outputText ?? ''),
-  body: BodyKind.code,
-  bodyText: _modelsLines(r.outputText ?? ''),
-);
+      r,
+      c,
+      kind: c.l10n.t('providers'),
+      icon: Icons.dns_outlined,
+      detail: _modelsCount(r.outputText ?? ''),
+      body: BodyKind.code,
+      bodyText: _modelsLines(r.outputText ?? ''),
+    );
 
 /// The number inside `<models count="N">`, or null when the tool did not answer in its envelope.
 String? _modelsCount(String raw) {
@@ -1373,8 +1389,8 @@ ToolCardSpec buildHarness(ToolCallRow r, ToolContext c) {
   final target = _s(i['rule']).isNotEmpty
       ? _s(i['rule'])
       : _s(tool['name']).isNotEmpty
-      ? _s(tool['name'])
-      : _s(i['name']);
+          ? _s(tool['name'])
+          : _s(i['name']);
   final ruleKind = _s(i['kind']).trim();
   return _base(
     r,
@@ -1391,27 +1407,29 @@ ToolCardSpec buildHarness(ToolCallRow r, ToolContext c) {
 /// call's identifying input as the summary, the table text as the body.
 ToolCardSpec buildDb(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
-  final (String primary, String? secondary) = switch (r.toolName
-      .toLowerCase()) {
+  final (String primary, String? secondary) =
+      switch (r.toolName.toLowerCase()) {
     'dbquery' => (_clip(_s(i['sql']), 120), null),
     'dbschema' => (_s(i['scope']).trim(), null),
     'dbsearch' => (
-      _clip(_s(i['query']), 120),
-      _s(i['entityType']).isEmpty ? null : _s(i['entityType']),
-    ),
+        _clip(_s(i['query']), 120),
+        _s(i['entityType']).isEmpty ? null : _s(i['entityType']),
+      ),
     'dbprofile' => (
-      _s(i['entityId']),
-      _s(i['entityType']).isEmpty ? null : _s(i['entityType']),
-    ),
+        _s(i['entityId']),
+        _s(i['entityType']).isEmpty ? null : _s(i['entityType']),
+      ),
     'dblookup' => (
-      _clip(_s(i['value']).isNotEmpty ? _s(i['value']) : _s(i['id']), 120),
-      _s(i['entityType']).isEmpty ? null : _s(i['entityType']),
-    ),
+        _clip(_s(i['value']).isNotEmpty ? _s(i['value']) : _s(i['id']), 120),
+        _s(i['entityType']).isEmpty ? null : _s(i['entityType']),
+      ),
     'dbrelation' => ('${_s(i['fromTable'])} → ${_s(i['toTable'])}', null),
     'dbstatus' => (
-      _s(i['entityType']).isEmpty ? c.l10n.t('database') : _s(i['entityType']),
-      null,
-    ),
+        _s(i['entityType']).isEmpty
+            ? c.l10n.t('database')
+            : _s(i['entityType']),
+        null,
+      ),
     _ => ('', null),
   };
   // No chip from the wire name. `DbQuery`, `DbSchema`, `DbProfile` are identifiers, and the chip
@@ -1438,14 +1456,12 @@ ToolCardSpec buildGoal(ToolCallRow r, ToolContext c) {
   var primary = c.l10n.t('noGoal');
   String? body;
   if (g is Map) {
-    primary =
-        _text(g['title']) ??
+    primary = _text(g['title']) ??
         _text(g['objective']) ??
         _text(g['text']) ??
         _text(g['goal']) ??
         c.l10n.t('goal');
-    body =
-        _text(g['objective']) ??
+    body = _text(g['objective']) ??
         _text(g['text']) ??
         const JsonEncoder.withIndent('  ').convert(g);
   } else if (g is String && g.trim().isNotEmpty) {
@@ -1500,48 +1516,48 @@ ToolCardSpec buildFallback(ToolCallRow r, ToolContext c) {
     secondary: r.status == ToolRowStatus.error
         ? null
         : out.isEmpty
-        ? statusLabel(cardStatusOf(r.status), c.l10n)
-        : _oneLine(out, 120),
+            ? statusLabel(cardStatusOf(r.status), c.l10n)
+            : _oneLine(out, 120),
     body: BodyKind.keyValue,
     data: effectiveInput(r).entries.map((e) => [e.key, _s(e.value)]).toList(),
   );
 }
 
 SpecBuilder builderFor(ToolFamily f) => switch (f) {
-  ToolFamily.fileRead => buildRead,
-  ToolFamily.fileWrite => buildEdit,
-  ToolFamily.shell => buildExecute,
-  ToolFamily.search => buildSearch,
-  ToolFamily.webFetch => buildWebFetch,
-  ToolFamily.todo => buildTodo,
-  ToolFamily.message => buildMessage,
-  ToolFamily.taskControl => buildTaskControl,
-  ToolFamily.agent => buildAgent,
-  ToolFamily.skill => buildSkill,
-  ToolFamily.workflow => buildWorkflow,
-  ToolFamily.nodeRepl => buildRepl,
-  ToolFamily.planGuidance => buildPlan,
-  ToolFamily.switchMode => buildPlan,
-  ToolFamily.mcp => buildMcp,
-  ToolFamily.cua => buildCua,
-  ToolFamily.submitResult => buildSubmitResult,
-  ToolFamily.workflowQuestion => buildWorkflowQuestion,
-  ToolFamily.escalate => buildEscalate,
-  ToolFamily.automation => buildAutomation,
-  ToolFamily.ask => buildAsk,
-  ToolFamily.workflowRuns => buildWorkflowRuns,
-  ToolFamily.offPeak => buildOffPeak,
-  ToolFamily.codeSearch => buildCodeSearch,
-  ToolFamily.repoMap => buildRepoMap,
-  ToolFamily.sessionSearch => buildSessionSearch,
-  ToolFamily.sessionContext => buildSessionContext,
-  ToolFamily.recall => buildRecall,
-  ToolFamily.doctor => buildDoctor,
-  ToolFamily.harness => buildHarness,
-  ToolFamily.providers => buildProviders,
-  ToolFamily.browser => buildBrowser,
-  ToolFamily.db => buildDb,
-  ToolFamily.goal => buildGoal,
-  ToolFamily.memoryWrite => buildMemoryWrite,
-  ToolFamily.unknown => buildFallback,
-};
+      ToolFamily.fileRead => buildRead,
+      ToolFamily.fileWrite => buildEdit,
+      ToolFamily.shell => buildExecute,
+      ToolFamily.search => buildSearch,
+      ToolFamily.webFetch => buildWebFetch,
+      ToolFamily.todo => buildTodo,
+      ToolFamily.message => buildMessage,
+      ToolFamily.taskControl => buildTaskControl,
+      ToolFamily.agent => buildAgent,
+      ToolFamily.skill => buildSkill,
+      ToolFamily.workflow => buildWorkflow,
+      ToolFamily.nodeRepl => buildRepl,
+      ToolFamily.planGuidance => buildPlan,
+      ToolFamily.switchMode => buildPlan,
+      ToolFamily.mcp => buildMcp,
+      ToolFamily.cua => buildCua,
+      ToolFamily.submitResult => buildSubmitResult,
+      ToolFamily.workflowQuestion => buildWorkflowQuestion,
+      ToolFamily.escalate => buildEscalate,
+      ToolFamily.automation => buildAutomation,
+      ToolFamily.ask => buildAsk,
+      ToolFamily.workflowRuns => buildWorkflowRuns,
+      ToolFamily.offPeak => buildOffPeak,
+      ToolFamily.codeSearch => buildCodeSearch,
+      ToolFamily.repoMap => buildRepoMap,
+      ToolFamily.sessionSearch => buildSessionSearch,
+      ToolFamily.sessionContext => buildSessionContext,
+      ToolFamily.recall => buildRecall,
+      ToolFamily.doctor => buildDoctor,
+      ToolFamily.harness => buildHarness,
+      ToolFamily.providers => buildProviders,
+      ToolFamily.browser => buildBrowser,
+      ToolFamily.db => buildDb,
+      ToolFamily.goal => buildGoal,
+      ToolFamily.memoryWrite => buildMemoryWrite,
+      ToolFamily.unknown => buildFallback,
+    };

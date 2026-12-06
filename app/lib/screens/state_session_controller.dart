@@ -461,8 +461,13 @@ class StateSessionController implements pane.SessionPaneController {
     // The engine's own verdict on whether a retry could help. Only an explicit
     // false, or a permanent error, suppresses the affordance; a payload without
     // the flags keeps it live.
-    chatErrorRetryDisabled.value =
-        last['retryable'] == false || last['permanent'] == true;
+    // The engine's verdict, plus the turn's own state: a failure raised between attempts explains a
+    // turn that is still alive, and a live retry there would start a second turn over the running
+    // one. The phase is the only thing that tells the two apart, so it disables the affordance
+    // without touching the reason the banner shows.
+    chatErrorRetryDisabled.value = last['retryable'] == false ||
+        last['permanent'] == true ||
+        '${control['phase'] ?? ''}' != 'error';
     if (sig == _dismissedChatError) return;
     chatError.value = pane.PaneUiError(
       code: _providerErrorCodes[kind],

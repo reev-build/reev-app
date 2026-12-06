@@ -375,4 +375,32 @@ void main() {
         findsOneWidget);
     expect(t.takeException(), isNull);
   });
+
+  testWidgets('a mid-turn failure explains itself without offering to retry a '
+      'turn that is still running', (t) async {
+    await _mount(t,
+        _runningControl(_lastError(kind: 'overloaded', body: 'upstream returned 529')));
+    expect(_banner(), findsOneWidget, reason: 'the reason is still worth showing');
+    // The turn is alive: retrying it would start a second one, so the
+    // affordance is there but dead rather than absent (it still announces
+    // itself to a screen reader as unavailable).
+    final retry = find.byKey(const Key('chat-error-retry'));
+    expect(retry, findsOneWidget);
+    expect(t.widget<IconButton>(retry).onPressed, isNull,
+        reason: 'a live retry against a running turn is a double-run button');
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a turn that ended in error keeps its live retry', (t) async {
+    // The other direction, so this cannot be fixed by disabling the button
+    // everywhere: once the turn is over, the retry is exactly what the user
+    // needs and it must be pressable.
+    await _mount(
+        t, _errorControl(_lastError(kind: 'failed', body: 'upstream returned 503')));
+    expect(_banner(), findsOneWidget);
+    final retry = find.byKey(const Key('chat-error-retry'));
+    expect(retry, findsOneWidget);
+    expect(t.widget<IconButton>(retry).onPressed, isNotNull);
+    expect(t.takeException(), isNull);
+  });
 }

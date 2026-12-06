@@ -179,6 +179,21 @@ reassembly appeared together: nothing in that group executed. With `REEV_FIXTURE
 local run without it goes red. Read `reev_state` normally. The test-side hardening so a local run reads
 green rather than nine path errors is with the shell lane.
 
+## Which branch is authoritative
+
+`batch-rb2` is the branch we ship and the branch to cut every patch against. It became the default branch of
+`reev-build/reev-app` on 2026-12-06 (API PATCH, confirmed by a fresh GET returning `default_branch:
+batch-rb2`). Before that the default was `wip-stack`, which is 260 commits behind `batch-rb2` with
+`ahead_by: 0` - it predates everything built tonight.
+
+That default is the reason two lanes cut patches against a base that was hundreds of commits stale: a plain
+`git clone`, a bare `git ls-remote`, or reading HEAD all returned `wip-stack`, and their diffs were correct
+for the tree they were given. If a patch from outside fails to apply, check the base it names before
+suspecting the change - `refs/heads/wip-stack` is what a bare HEAD used to hand back.
+
+`wip-stack` has not been deleted or renamed. It carries nothing unique (`ahead_by: 0`), but removing a
+branch is not a decision to take quietly, so it is flagged here instead.
+
 ## Where the evidence lives
 
 - `/downloads/placement-log.tsv` - every placement, one line each.

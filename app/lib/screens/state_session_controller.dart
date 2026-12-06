@@ -1370,8 +1370,10 @@ class StateSessionController implements pane.SessionPaneController {
   }
 
   // Per-turn work-group timing (client-side; the wire carries no turn
-  // timestamps). _turnStartMs records when a turn's group first appears;
-  // _turnFrozenSec freezes the elapsed seconds once the turn stops running.
+  // timestamps). _turnStartMs records when a turn's group first appears while it
+  // runs - a turn that was already finished when this client first saw it has no
+  // start and needs none, because its header carries durationMs; _turnFrozenSec
+  // freezes the elapsed seconds once the turn stops running.
   final Map<String, int> _turnStartMs = {};
   final Map<String, int> _turnFrozenSec = {};
 

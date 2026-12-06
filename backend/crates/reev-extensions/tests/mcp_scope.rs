@@ -18,7 +18,7 @@ fn a_project_server_reaches_the_session_and_wins_on_the_same_name() {
         json!({"mcp": {"servers": {"db": {"command": "user-db"}, "shared": {"command": "user-shared"}}}}),
     );
     write(
-        &ws.path().join(".zcode/cli/config.json"),
+        &ws.path().join(".zcode/config.json"),
         json!({"mcp": {"servers": {"shared": {"command": "project-shared"}, "web": {"command": "project-web"}}}}),
     );
 

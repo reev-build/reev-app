@@ -863,3 +863,33 @@ fn a_stream_that_opened_and_ended_empty_is_still_a_retryable_stream_error() {
     assert_eq!(r.text(), "hi again");
     assert_eq!(seen.lock().unwrap().len(), 2, "the broken stream was retried, not reported as a wrong-shaped 200");
 }
+
+// Defect 2, model side: the tool-call preview must reach the core event stream. It used to stop at the models crate -
+// ToolCallStart and ToolCallArgsDelta fell into the adapter's catch-all, so the engine had nothing to forward and the UI
+// saw the call appear only when it was already finished.
+#[test]
+fn tool_input_preview_reaches_the_core_event_stream() {
+    let (url, _seen) = serve(vec![ok(anthropic_stream())]);
+    let dir = ProviderDirectory::fixed(
+        vec![json!({"providerId":"p1","config":{"api":{"type":"anthropic-messages","baseUrl":url},"access":{"type":"api-key","apiKey":"sk"},"builtinModelIds":["GLM-5.3"]}})],
+        Some(json!({"providerId":"p1","modelId":"GLM-5.3"})),
+    );
+    let cm = CoreModelClient::new(Arc::new(dir), None, Arc::new(UreqTransport::new()));
+    let mr = ModelRequest { session_id: None, model: None, model_selection: None, thought_level: Some("high".into()), system: None,
+        messages: vec![Message::user("اقرأ", None)].into(),
+        tools: vec![ToolSpec { name: "read".into(), description: "d".into(), input_schema: json!({"type":"object"}) }] };
+    let mut evs = vec![];
+    cm.stream(&mr, &Arc::new(AtomicBool::new(false)), &mut |e| evs.push(e)).unwrap();
+    let inputs: Vec<(String, Option<String>, String)> = evs.iter().filter_map(|e| match e {
+        ModelEvent::ToolInput { id, name, fragment } => Some((id.clone(), name.clone(), fragment.clone())),
+        _ => None,
+    }).collect();
+    assert_eq!(inputs.len(), 3, "open, two fragments: {inputs:?}");
+    assert_eq!(inputs[0].0, "tu1");
+    assert_eq!(inputs[0].1.as_deref(), Some("read"), "the opening event names the call");
+    assert_eq!(inputs[0].2, "", "and carries no fragment");
+    assert_eq!(inputs[1].1, None, "later events are fragments only");
+    let streamed: String = inputs.iter().map(|(_, _, f)| f.as_str()).collect();
+    assert_eq!(streamed, "{\"path\":\"ملف.txt\"}", "the raw argument fragments, in order");
+    assert!(evs.iter().any(|e| matches!(e, ModelEvent::ToolCall(c) if c.name == "read" && c.input["path"] == "ملف.txt")));
+}

@@ -196,6 +196,9 @@ impl V4Bridge {
             ("model.streaming", "text_delta") => "text.delta",
             ("model.streaming", "reasoning_delta") => "reasoning.delta",
             ("model.streaming", "tool_call") => "tool.call",
+            ("model.streaming", "tool_input_start") => "tool_input_start",
+            ("model.streaming", "tool_input_delta") => "tool_input_delta",
+            ("model.streaming", "tool_input_end") => "tool_input_end",
             ("tool.updated", "started") => "tool.started",
             ("tool.updated", "result") => "tool.result",
             ("turn.failed", _) => "turn.error",
@@ -314,6 +317,33 @@ impl V4Bridge {
                     path: StreamPath::Text,
                     append: d["delta"].as_str().unwrap_or("").into(),
                 });
+            }
+            // The call is forming: append its row as soon as the arguments start arriving, so the UI can show them
+            // being written instead of waiting for the whole call. `tool.call` below already upserts a known id, so the
+            // parsed input lands on this same row - one row per call, never two.
+            "tool_input_start" => {
+                close_open(st, "complete", ts, &mut out);
+                let call = d["toolCallId"].as_str().unwrap_or("").to_string();
+                if !st.tools.contains_key(&call) {
+                    let rid = st.next;
+                    st.next += 1;
+                    let r = base(rid, json!({"kind": "toolCall", "toolCallId": call, "toolName": d["toolName"],
+                        "status": "running", "inputText": ""}));
+                    st.tools.insert(call, r.clone());
+                    out.push(Delta::RowAppended { row: r });
+                }
+            }
+            "tool_input_delta" => {
+                let call = d["toolCallId"].as_str().unwrap_or("").to_string();
+                let frag = d["delta"].as_str().unwrap_or("");
+                if !frag.is_empty() {
+                    if let Some(r) = st.tools.get_mut(&call) {
+                        let cur = r.rest.get("inputText").and_then(Value::as_str).unwrap_or("").to_string();
+                        r.rest.insert("inputText".into(), json!(format!("{cur}{frag}")));
+                        let rid = r.row_id;
+                        out.push(Delta::RowDelta { row_id: rid, path: StreamPath::InputText, append: frag.into() });
+                    }
+                }
             }
             "tool.call" => {
                 close_open(st, "complete", ts, &mut out);
@@ -621,6 +651,42 @@ mod tests {
             "second text opens a NEW row: {t2:?}");
         assert!(t2.iter().all(|d| !matches!(d, Delta::RowDelta { row_id: 1, .. })),
             "nothing folds back into the first text row: {t2:?}");
+    }
+
+    #[test]
+    fn tool_arguments_stream_into_one_call_row() {
+        let b = V4Bridge::new();
+        run(&b, ev("turn.started", 1, json!({"input": "hi"})));
+        let s = run(&b, ev("model.streaming", 2, json!({"kind": "tool_input_start", "toolCallId": "c1", "toolName": "write"})));
+        let rid = match &s[0] {
+            Delta::RowAppended { row } => {
+                assert_eq!(row.kind, crate::frame::RowKind::ToolCall);
+                assert_eq!(row.rest.get("inputText").and_then(Value::as_str), Some(""), "nothing streamed yet");
+                assert_eq!(row.rest.get("status").and_then(Value::as_str), Some("running"));
+                row.row_id
+            }
+            x => panic!("{x:?}"),
+        };
+        let d1 = run(&b, ev("model.streaming", 3, json!({"kind": "tool_input_delta", "toolCallId": "c1", "delta": "{\"a\":"})));
+        assert!(matches!(&d1[0], Delta::RowDelta { row_id, path: StreamPath::InputText, append } if *row_id == rid && append == "{\"a\":"), "{d1:?}");
+        run(&b, ev("model.streaming", 4, json!({"kind": "tool_input_delta", "toolCallId": "c1", "delta": "1}"})));
+        let c = run(&b, ev("model.streaming", 5, json!({"kind": "tool_call", "toolCallId": "c1", "toolName": "write", "input": {"a": 1}})));
+        assert_eq!(c.len(), 1);
+        match &c[0] {
+            Delta::RowUpserted { row } => {
+                assert_eq!(row.row_id, rid, "the streamed row, not a new one");
+                assert_eq!(row.rest["inputText"], "{\"a\":1}", "the parsed input replaces the preview");
+            }
+            x => panic!("{x:?}"),
+        }
+    }
+
+    #[test]
+    fn a_call_that_never_streamed_still_appends_one_row() {
+        let b = V4Bridge::new();
+        run(&b, ev("turn.started", 1, json!({"input": "hi"})));
+        let c = run(&b, ev("model.streaming", 2, json!({"kind": "tool_call", "toolCallId": "c2", "toolName": "read", "input": {"p": 1}})));
+        assert!(matches!(&c[0], Delta::RowAppended { row } if row.rest["inputText"] == "{\"p\":1}"), "{c:?}");
     }
 
     #[test]

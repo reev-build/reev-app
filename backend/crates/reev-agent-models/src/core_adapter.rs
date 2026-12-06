@@ -302,6 +302,10 @@ impl CoreModelClient {
             res = t::ModelProvider::stream_turn(&client, &treq, &token, &mut |ev| match ev {
                 t::StreamEvent::TextDelta(s) => { emitted = true; emit(c::ModelEvent::Text(s)) }
                 t::StreamEvent::ThinkingDelta(s) => { emitted = true; emit(c::ModelEvent::Reasoning(s)) }
+                // Preview only: the engine turns these into tool_input_start / tool_input_delta so the UI can show the
+                // arguments arriving. The assembled ToolCall below is still the truth that reaches history.
+                t::StreamEvent::ToolCallStart { id, name } => emit(c::ModelEvent::ToolInput { id, name: Some(name), fragment: String::new() }),
+                t::StreamEvent::ToolCallArgsDelta { id, json_fragment } => emit(c::ModelEvent::ToolInput { id, name: None, fragment: json_fragment }),
                 t::StreamEvent::ToolCallDone { id, name, input } => {
                     emitted = true;
                     stats.observe(&stat_provider, &stat_model, &name, &input, &stat_tools.iter().map(|(n, s)| (n.as_str(), s)).collect::<Vec<_>>());

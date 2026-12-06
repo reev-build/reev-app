@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'builders.dart';
 import 'cua.dart';
+import 'workflow_runs.dart';
 import 'cua_image_cache.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_file_icons/reev_file_icons.dart';
@@ -571,6 +572,8 @@ class ToolCardBody extends StatelessWidget {
             ]));
       case BodyKind.execute:
         return _ExecutePanel(spec: spec, l: l);
+      case BodyKind.runs:
+        return WorkflowRunsBody(rows: spec.bodyData.cast<List<String>>());
       case BodyKind.mcp:
         return McpBody(spec: spec, l: l);
       case BodyKind.children:

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'cua.dart';
+import 'workflow_runs.dart';
 import 'package:material_ui/material_ui.dart';
 import 'identity.dart';
 import 'model.dart';
@@ -467,6 +468,90 @@ ToolCardSpec buildWorkflowQuestion(ToolCallRow r, ToolContext c) {
       ],
       failed: failed,
       failTooltip: outcome);
+}
+
+/// list-workflow-runs: a history row that expands into one line per run.
+/// The display payload carries the runs (tool_display.rs:581-583); without one
+/// the raw output is shown in a mono block rather than an invented list.
+ToolCardSpec buildWorkflowRuns(ToolCallRow r, ToolContext c) {
+  final l = c.l10n;
+  final failed = r.status == ToolRowStatus.error;
+  final listing = !failed && _inFlight(r.status);
+  final raw =
+      r.display is OtherDisplay ? (r.display as OtherDisplay).raw : null;
+  final runs = parseWorkflowRuns(raw);
+  if (runs == null) {
+    return ToolCardSpec(
+      icon: Icons.history,
+      kindLabel: l.t(listing ? 'runsListing' : 'runsTitle'),
+      status: cardStatusOf(r.status),
+      statusLabel: failed ? statusLabel(CardStatus.failed, c.l10n) : '',
+      errorText: failed ? (r.errorMessage ?? _text(r.outputText)) : null,
+      showFailureStatus: failed,
+      bodyKind: BodyKind.code,
+      bodyText: r.outputText ?? '',
+      isRunning: r.status == ToolRowStatus.running,
+    );
+  }
+  String statusWord(String s) => switch (s) {
+        'pending' => l.t('runPending'),
+        'running' => l.t('runRunning'),
+        'completed' => l.t('runCompleted'),
+        'errored' => l.t('runErrored'),
+        'stopped' => l.t('runStopped'),
+        _ => s,
+      };
+  String colourKey(String s) => switch (s) {
+        'running' => 'progress',
+        'completed' => 'success',
+        'errored' => 'destructive',
+        'stopped' => 'subtlest',
+        _ => 'subtle',
+      };
+  String stopWord(String? s) => switch (s) {
+        'user' => l.t('stopUser'),
+        'model' => l.t('stopModel'),
+        'provider' => l.t('stopProvider'),
+        'interrupted' => l.t('stopInterrupted'),
+        'superseded' => l.t('stopSuperseded'),
+        _ => '',
+      };
+  final truncated = raw != null && raw['truncated'] == true;
+  final n = runs.length;
+  final rows = <List<String>>[
+    for (final run in runs)
+      [
+        colourKey(run.status),
+        statusWord(run.status),
+        stopWord(run.stopReason),
+        run.label,
+        run.runId,
+        run.ownedByThisSession ? l.t('thisSession') : '',
+        run.possiblyInterrupted ? l.t('possiblyInterrupted') : '',
+        [
+          formatRunTime(run.updatedAt),
+          formatTokens(run.spentTokens),
+        ].where((e) => e.isNotEmpty).join(' · '),
+      ],
+    if (truncated) ['note', l.t('runsTruncated')],
+  ];
+  return ToolCardSpec(
+    icon: Icons.history,
+    kindLabel: l.t(listing ? 'runsListing' : 'runsTitle'),
+    primaryText: n == 0
+        ? l.t('runsNone')
+        : n == 1
+            ? l.t('runsOne')
+            : l.t('runsN').replaceAll('{count}', '$n'),
+    status: cardStatusOf(r.status),
+    statusLabel: failed ? statusLabel(CardStatus.failed, c.l10n) : '',
+    errorText: failed ? (r.errorMessage ?? _text(r.outputText)) : null,
+    showFailureStatus: failed,
+    bodyKind: n == 0 ? BodyKind.none : BodyKind.runs,
+    bodyData: rows,
+    canToggle: n > 0,
+    isRunning: r.status == ToolRowStatus.running,
+  );
 }
 
 /// ask-user-question: the reference keeps this row as a record of what was
@@ -1011,6 +1096,7 @@ SpecBuilder builderFor(ToolFamily f) => switch (f) {
       ToolFamily.escalate => buildEscalate,
       ToolFamily.automation => buildAutomation,
       ToolFamily.ask => buildAsk,
+      ToolFamily.workflowRuns => buildWorkflowRuns,
       ToolFamily.codeSearch => buildCodeSearch,
       ToolFamily.repoMap => buildRepoMap,
       ToolFamily.sessionSearch => buildSessionSearch,

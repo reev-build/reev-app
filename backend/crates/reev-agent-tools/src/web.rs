@@ -286,6 +286,37 @@ fn link_key(href: &str) -> String {
     }
 }
 
+/// What the model should do about a status code. A bare "HTTP 404" makes it retry the same URL;
+/// each line here names the state and the next move.
+fn status_advice(status: u16) -> &'static str {
+    match status {
+        404 | 410 => "the page does not exist at that URL; check the path, or search for where it moved",
+        401 => "the page needs a sign-in this fetch does not have; do not retry the same URL",
+        403 => "the site refused this request; it likely blocks automated fetches, so another source is the way in",
+        429 => "the site is rate-limiting us; wait before retrying, or use another source",
+        500..=599 => "the site failed to serve the page; one retry may work, otherwise use another source",
+        400..=499 => "the request was rejected; check the URL and its parameters before retrying",
+        _ => "the fetch did not return usable content",
+    }
+}
+
+/// Same idea for transport failures: the string comes from the HTTP client, so it is classified
+/// rather than trusted, and every class says what to do next.
+fn transport_advice(err: &str) -> &'static str {
+    let e = err.to_lowercase();
+    if e.contains("dns") || e.contains("lookup") || e.contains("resolve") || e.contains("name or service") {
+        "the host name did not resolve; check the domain for a typo, or that the site still exists"
+    } else if e.contains("timed out") || e.contains("timeout") {
+        "the request timed out; the site may be slow or blocking us, so retry once or use another source"
+    } else if e.contains("certificate") || e.contains("tls") || e.contains("ssl") {
+        "the TLS certificate was not accepted; this is a site problem, not a URL problem, so use another source"
+    } else if e.contains("refused") || e.contains("connection reset") || e.contains("unreachable") {
+        "the connection was refused or dropped; the site may be down or blocking us"
+    } else {
+        "the request failed before a response arrived; retrying once is reasonable, then use another source"
+    }
+}
+
 pub struct WebFetch {
     pub http: Arc<dyn HttpClient>,
     pub allow_private: bool,
@@ -319,7 +350,10 @@ impl Tool for WebFetch {
         if !self.allow_private && is_private_host(&host) {
             return Err(ToolError::PermissionDenied(format!("fetching private or local address `{host}` is blocked")));
         }
-        let resp = self.http.get(url, MAX_FETCH_BYTES).map_err(|e| ToolError::Io(format!("fetch failed: {e}")))?;
+        let resp = self
+            .http
+            .get(url, MAX_FETCH_BYTES)
+            .map_err(|e| ToolError::Io(format!("fetch failed: {e} - {}", transport_advice(&e))))?;
         let fhost = host_of(&resp.final_url);
         if fhost != host && !fhost.is_empty() {
             let strip = |h: &str| h.trim_start_matches("www.").to_string();
@@ -332,7 +366,12 @@ impl Tool for WebFetch {
             }
         }
         if resp.status >= 400 {
-            return Ok(ToolOutput::err(format!("HTTP {} fetching {url}", resp.status)).with_meta(json!({"status":resp.status})));
+            return Ok(ToolOutput::err(format!(
+                "HTTP {} fetching {url}: {}",
+                resp.status,
+                status_advice(resp.status)
+            ))
+            .with_meta(json!({"url":resp.final_url,"status":resp.status})));
         }
         let ct = resp.content_type.to_lowercase();
         if !(ct.is_empty() || ct.starts_with("text/") || ct.contains("json") || ct.contains("xml") || ct.contains("javascript")) {
@@ -351,13 +390,25 @@ impl Tool for WebFetch {
             ))
             .with_meta(json!({"url":resp.final_url,"status":resp.status,"bytes":resp.body.len(),"empty":true})));
         }
-        let truncated = text.chars().count() > MAX_FETCH_CHARS;
+        let total_chars = text.chars().count();
+        let truncated = total_chars > MAX_FETCH_CHARS;
         if truncated {
-            text = text.chars().take(MAX_FETCH_CHARS).collect::<String>() + "\n[content truncated]";
+            text = text.chars().take(MAX_FETCH_CHARS).collect::<String>()
+                + &format!(
+                    "\n[content truncated: the first {MAX_FETCH_CHARS} of {total_chars} characters are above; the remaining {} were not returned. Fetch a narrower URL (a section or an anchor) or ask for a specific part to get the rest.]",
+                    total_chars - MAX_FETCH_CHARS
+                );
         }
         let prompt = input.get("prompt").and_then(Value::as_str).unwrap_or("");
         let head = if prompt.is_empty() { String::new() } else { format!("[Requested: {prompt}]\n\n") };
-        Ok(ToolOutput::ok(format!("{head}{text}")).with_meta(json!({"url":resp.final_url,"status":resp.status,"bytes":resp.body.len(),"truncated":truncated})))
+        // A same-host redirect used to be invisible: the model saw content from a URL it did not ask
+        // for and could not tell. One line, only when it moved.
+        let moved = if resp.final_url != url && !resp.final_url.is_empty() {
+            format!("[final URL after redirects: {}]\n\n", resp.final_url)
+        } else {
+            String::new()
+        };
+        Ok(ToolOutput::ok(format!("{head}{moved}{text}")).with_meta(json!({"url":resp.final_url,"status":resp.status,"bytes":resp.body.len(),"truncated":truncated,"chars":total_chars})))
     }
 }
 
@@ -697,5 +748,69 @@ mod tests {
         r.register(Arc::new(WebSearch { provider: Arc::new(P) }));
         let o = r.execute(&ctx, "WebSearch", json!({"query":"rust","blocked_domains":["spam.com"]}));
         assert!(o.text.contains("docs.rs") && !o.text.contains("spam.com"), "{}", o.text);
+    }
+
+    struct Status(u16);
+    impl HttpClient for Status {
+        fn get(&self, url: &str, _: usize) -> Result<HttpResponse, String> {
+            Ok(HttpResponse { status: self.0, final_url: url.to_string(), content_type: "text/html".into(), body: b"<p>x</p>".to_vec(), redirect_location: None })
+        }
+    }
+
+    struct NetFail(&'static str);
+    impl HttpClient for NetFail {
+        fn get(&self, _: &str, _: usize) -> Result<HttpResponse, String> {
+            Err(self.0.to_string())
+        }
+    }
+
+    fn fetch_with(http: Arc<dyn HttpClient>, url: &str) -> ToolOutput {
+        let mut r = Registry::new();
+        r.register(Arc::new(WebFetch { http, allow_private: false }));
+        let ctx = ctx_for_tests(std::path::Path::new("/tmp"));
+        r.execute(&ctx, "WebFetch", json!({"url": url}))
+    }
+
+    #[test]
+    fn a_404_says_the_page_does_not_exist_and_what_to_do_next() {
+        let o = fetch_with(Arc::new(Status(404)), "https://example.com/gone");
+        assert!(o.is_error, "{}", o.text);
+        assert!(o.text.contains("HTTP 404"), "{}", o.text);
+        assert!(o.text.contains("does not exist"), "the state must be named, not just the code: {}", o.text);
+        assert!(o.text.contains("search"), "and the next step: {}", o.text);
+    }
+
+    #[test]
+    fn a_429_says_to_wait_instead_of_retrying_now() {
+        let o = fetch_with(Arc::new(Status(429)), "https://example.com/busy");
+        assert!(o.is_error, "{}", o.text);
+        assert!(o.text.contains("rate-limiting"), "{}", o.text);
+        assert!(o.text.contains("wait"), "{}", o.text);
+    }
+
+    #[test]
+    fn a_transport_failure_names_its_class_and_the_next_step() {
+        let o = fetch_with(Arc::new(NetFail("dns error: failed to lookup address information")), "https://nope.invalid/x");
+        assert!(o.is_error, "{}", o.text);
+        assert!(o.text.contains("did not resolve"), "{}", o.text);
+        let o = fetch_with(Arc::new(NetFail("operation timed out")), "https://slow.example/x");
+        assert!(o.text.contains("timed out"), "{}", o.text);
+    }
+
+    #[test]
+    fn truncation_says_how_much_came_back_and_how_to_get_the_rest() {
+        let big: &'static str = Box::leak("a".repeat(MAX_FETCH_CHARS + 5_000).into_boxed_str());
+        let o = fetch_with(Arc::new(Fake(big, "text/plain", "")), "https://example.com/big");
+        assert!(!o.is_error, "{}", o.text);
+        assert!(o.text.contains(&format!("the first {MAX_FETCH_CHARS} of {}", MAX_FETCH_CHARS + 5_000)), "the sizes must be stated: {}", &o.text[o.text.len().saturating_sub(300)..]);
+        assert!(o.text.contains("were not returned"), "{}", &o.text[o.text.len().saturating_sub(300)..]);
+        assert!(o.text.contains("narrower URL"), "and how to continue: {}", &o.text[o.text.len().saturating_sub(300)..]);
+    }
+
+    #[test]
+    fn a_same_host_redirect_states_the_final_url() {
+        let o = fetch_with(Arc::new(Fake("<p>hi</p>", "text/html", "https://example.com/other")), "https://example.com/x");
+        assert!(!o.is_error, "{}", o.text);
+        assert!(o.text.contains("[final URL after redirects: https://example.com/other]"), "{}", o.text);
     }
 }

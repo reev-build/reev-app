@@ -47,8 +47,8 @@ jobs:
         env: { ANDROID_NDK_HOME: "${{ steps.ndk.outputs.ndk-path }}" }
         run: |
           set -e
-          cargo ndk -t arm64-v8a -o ../jniLibs build --release -p reev-android --no-default-features
-          cargo ndk -t x86_64 -o ../jniLibs build --release -p reev-android --no-default-features
+          cargo ndk -t arm64-v8a -o ../jniLibs build --release --locked -p reev-android --no-default-features
+          cargo ndk -t x86_64 -o ../jniLibs build --release --locked -p reev-android --no-default-features
           ls -laR ../jniLibs
           mkdir -p ../app/android/app/src/main/jniLibs
           cp -r ../jniLibs/* ../app/android/app/src/main/jniLibs/

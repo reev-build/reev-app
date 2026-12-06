@@ -889,7 +889,7 @@ jobs:
         working-directory: backend
         run: |
           echo "feature config: --no-default-features (this is what codemagic.yaml ships)"
-          cargo test --no-fail-fast -p reev-android --no-default-features --test host
+          cargo test --no-fail-fast --locked -p reev-android --no-default-features --test host
       - name: reev-android default config
         if: always()
         # Not what ships, kept because it is what most local builds use. 8 tests
@@ -897,7 +897,7 @@ jobs:
         working-directory: backend
         run: |
           echo "feature config: default features (node on - not what ships)"
-          cargo test --no-fail-fast -p reev-android --test host
+          cargo test --no-fail-fast --locked -p reev-android --test host
       - name: reev cli subcommands run
         # Every CLI subcommand is EXECUTED here, not just compiled. The lanes that
         # write them have no cargo, so this step is the first time a subcommand ever

@@ -311,13 +311,19 @@ class _ModelPickerBodyState extends ConsumerState<ModelPickerBody> {
                           fontWeight: FontWeight.w500,
                           color: colors.foreground)),
                 ]),
-                const SizedBox(height: 6),
-                ReevEffortTrack(
-                  key: const ValueKey('modelPicker.effort'),
-                  count: thoughtLevels.length,
-                  index: effortIndex,
-                  onChanged: (i) => setState(() => _thought = i),
-                ),
+                // Reference (ComposerModelMenu.tsx:205-212): a single level
+                // has no adjustable range, so the heading above carries it and
+                // no track is drawn - a track whose thumb cannot move reads as
+                // adjustable, which is what the reference removed.
+                if (thoughtLevels.length > 1) ...[
+                  const SizedBox(height: 6),
+                  ReevEffortTrack(
+                    key: const ValueKey('modelPicker.effort'),
+                    count: thoughtLevels.length,
+                    index: effortIndex,
+                    onChanged: (i) => setState(() => _thought = i),
+                  ),
+                ],
               ],
             ),
           ),

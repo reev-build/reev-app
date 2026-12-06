@@ -1,14 +1,20 @@
 import 'package:material_ui/material_ui.dart';
+
 import 'dart:convert';
+
 import 'package:flutter/services.dart';
+
 import 'builders.dart';
+import 'subagent_colors.dart';
 import 'automation_cards.dart';
 import 'cua.dart';
 import 'offpeak_card.dart';
 import 'workflow_runs.dart';
 import 'cua_image_cache.dart';
+
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_file_icons/reev_file_icons.dart';
+
 import 'grouper.dart';
 import 'model.dart';
 import 'registry.dart';
@@ -61,17 +67,18 @@ class ToolCard extends StatefulWidget {
 
   /// Row min height. 28 = tight list; the whole row is the tap target.
   final double rowHeight;
-  const ToolCard(
-      {super.key,
-      required this.spec,
-      required this.id,
-      this.store,
-      this.onSummaryAction,
-      this.childrenBody,
-      this.showIcon = true,
-      this.nameOnly = false,
-      this.subLabel,
-      this.rowHeight = 44});
+  const ToolCard({
+    super.key,
+    required this.spec,
+    required this.id,
+    this.store,
+    this.onSummaryAction,
+    this.childrenBody,
+    this.showIcon = true,
+    this.nameOnly = false,
+    this.subLabel,
+    this.rowHeight = 44,
+  });
   @override
   State<ToolCard> createState() => _ToolCardState();
 }
@@ -108,12 +115,12 @@ class _ToolCardState extends State<ToolCard> {
   }
 
   Color _statusColor(ToolCardColors c) => switch (widget.spec.status) {
-        CardStatus.pending => c.warning,
-        CardStatus.running => c.progress,
-        CardStatus.done => c.success,
-        CardStatus.failed => c.destructive,
-        CardStatus.stopped => c.subtle,
-      };
+    CardStatus.pending => c.warning,
+    CardStatus.running => c.progress,
+    CardStatus.done => c.success,
+    CardStatus.failed => c.destructive,
+    CardStatus.stopped => c.subtle,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -121,15 +128,18 @@ class _ToolCardState extends State<ToolCard> {
     final s = widget.spec;
     final ltr = s.forceLtr;
     TextStyle mono(Color col, double sz) => TextStyle(
-        color: col,
-        fontSize: sz,
-        fontFamily: ReevTypography.monoFamily,
-        package: 'reev_design',
-        fontFamilyFallback: ReevTypography.monoFallback);
+      color: col,
+      fontSize: sz,
+      fontFamily: ReevTypography.monoFamily,
+      package: 'reev_design',
+      fontFamilyFallback: ReevTypography.monoFallback,
+    );
     final sub = widget.subLabel?.trim() ?? '';
     final hasSub = sub.isNotEmpty;
-    final showSecondary = !hasSub &&
-        s.secondaryText != null && !(s.hideSecondaryWhenOpen && _open);
+    final showSecondary =
+        !hasSub &&
+        s.secondaryText != null &&
+        !(s.hideSecondaryWhenOpen && _open);
     final primaryRaw = _open && s.expandedPrimaryText != null
         ? s.expandedPrimaryText!
         : s.primaryText;
@@ -149,16 +159,26 @@ class _ToolCardState extends State<ToolCard> {
     );
     // Original ToolSummaryRow: plain inline row (icon + text), no background or
     // border. Running = shimmer sweeping the whole text; done = static.
-    final headerShowsName = s.status == CardStatus.running ||
-        s.status == CardStatus.failed;
+    final headerShowsName =
+        s.status == CardStatus.running || s.status == CardStatus.failed;
     final lead = <Widget>[
       if (s.kindLabel.isNotEmpty && !headerShowsName)
-        Text(s.kindLabel,
-            style:
-                TextStyle(color: tc(c.subtlest), fontWeight: FontWeight.w500)),
+        Text(
+          s.kindLabel,
+          style: TextStyle(color: tc(c.subtlest), fontWeight: FontWeight.w500),
+        ),
       if (s.kindDetail != null) ...[
         const SizedBox(width: 8),
-        Text(s.kindDetail!, style: TextStyle(color: tc(c.subtlest))),
+        Text(
+          s.kindDetail!,
+          style: TextStyle(
+            color: tc(
+              s.kindDetailTint == null
+                  ? c.subtlest
+                  : subagentTextColor(s.kindDetailTint!, c.brightness),
+            ),
+          ),
+        ),
       ],
       if (!widget.nameOnly &&
           s.separator &&
@@ -176,86 +196,108 @@ class _ToolCardState extends State<ToolCard> {
               ? Semantics(
                   button: true,
                   child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => widget.onSummaryAction!(s.summaryActionId!),
-                      child: primary))
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => widget.onSummaryAction!(s.summaryActionId!),
+                    child: primary,
+                  ),
+                )
               : primary,
         ),
       if (!widget.nameOnly && s.primaryTag != null) ...[
         const SizedBox(width: 6),
         Flexible(
-            child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          decoration: BoxDecoration(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            decoration: BoxDecoration(
               border: Border.all(color: c.border),
-              borderRadius: BorderRadius.circular(999)),
-          child: Text(s.primaryTag!,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              s.primaryTag!,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: tc(c.subtlest), fontSize: 12)),
-        )),
+              style: TextStyle(color: tc(c.subtlest), fontSize: 12),
+            ),
+          ),
+        ),
       ],
       if (!widget.nameOnly && showSecondary) ...[
         const SizedBox(width: 8),
         Flexible(
-            child: Text(s.secondaryText!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textDirection:
-                    s.secondaryMono || ltr
-                        ? TextDirection.ltr
-                        : firstStrongDirection(s.secondaryText!),
-                style: s.secondaryMono
-                    ? mono(tc(c.subtlest), 12.5)
-                    : TextStyle(color: tc(c.subtlest)))),
+          child: Text(
+            s.secondaryText!,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textDirection: s.secondaryMono || ltr
+                ? TextDirection.ltr
+                : firstStrongDirection(s.secondaryText!),
+            style: s.secondaryMono
+                ? mono(tc(c.subtlest), 12.5)
+                : TextStyle(color: tc(c.subtlest)),
+          ),
+        ),
       ],
     ];
     Widget seg(List<Widget> kids) => ShimmerMask(
-        running: run,
-        strong: c.foreground,
-        child: Row(mainAxisSize: MainAxisSize.min, children: kids));
-    final row = Row(mainAxisSize: MainAxisSize.min, children: [
-      // The header carries the tool icon for running and failed cards, so the
-      // summary row keeps the indent and drops its copy rather than stacking
-      // two wrenches 80px apart.
-      if (headerShowsName) ...[
-        const SizedBox(width: 24),
-      ] else if (s.icon != null && widget.showIcon) ...[
-        Icon(s.icon, size: 16, color: c.subtlest),
-        const SizedBox(width: 8),
-      ],
-      if (!widget.nameOnly && s.fileChip && !hasSub && primaryStr.isNotEmpty) ...[
-        seg(lead),
-        FileExtIcon(name: primaryStr),
-        const SizedBox(width: 6),
-        Flexible(child: seg(tail)),
-      ] else
-        Flexible(child: seg([...lead, ...tail])),
-      if (!widget.nameOnly && s.diffCount != null) ...[
-        const SizedBox(width: 8),
-        Text.rich(
-            TextSpan(children: [
-              for (final p in s.diffCount!.split(' '))
-                TextSpan(
+      running: run,
+      strong: c.foreground,
+      child: Row(mainAxisSize: MainAxisSize.min, children: kids),
+    );
+    final row = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // The header carries the tool icon for running and failed cards, so the
+        // summary row keeps the indent and drops its copy rather than stacking
+        // two wrenches 80px apart.
+        if (headerShowsName) ...[
+          const SizedBox(width: 24),
+        ] else if (s.icon != null && widget.showIcon) ...[
+          Icon(s.icon, size: 16, color: c.subtlest),
+          const SizedBox(width: 8),
+        ],
+        if (!widget.nameOnly &&
+            s.fileChip &&
+            !hasSub &&
+            primaryStr.isNotEmpty) ...[
+          seg(lead),
+          FileExtIcon(name: primaryStr),
+          const SizedBox(width: 6),
+          Flexible(child: seg(tail)),
+        ] else
+          Flexible(child: seg([...lead, ...tail])),
+        if (!widget.nameOnly && s.diffCount != null) ...[
+          const SizedBox(width: 8),
+          Text.rich(
+            TextSpan(
+              children: [
+                for (final p in s.diffCount!.split(' '))
+                  TextSpan(
                     text: p == s.diffCount!.split(' ').first ? p : ' $p',
                     style: TextStyle(
-                        color: p.startsWith('-') ? c.destructive : c.success)),
-            ]),
+                      color: p.startsWith('-') ? c.destructive : c.success,
+                    ),
+                  ),
+              ],
+            ),
             textDirection: TextDirection.ltr,
-            style: mono(c.success, 12.5)),
-      ],
-      if (s.showFailureStatus &&
-          s.status == CardStatus.failed &&
-          !headerShowsName) ...[
-        const SizedBox(width: 8),
-        _FailedWord(
-            label: s.statusLabel, error: s.errorText, color: _statusColor(c)),
-      ],
-      if (s.hasBody &&
-          !(s.status == CardStatus.running ||
-              s.status == CardStatus.failed)) ...[
-        const SizedBox(width: 4),
-        AnimatedRotation(
+            style: mono(c.success, 12.5),
+          ),
+        ],
+        if (s.showFailureStatus &&
+            s.status == CardStatus.failed &&
+            !headerShowsName) ...[
+          const SizedBox(width: 8),
+          _FailedWord(
+            label: s.statusLabel,
+            error: s.errorText,
+            color: _statusColor(c),
+          ),
+        ],
+        if (s.hasBody &&
+            !(s.status == CardStatus.running ||
+                s.status == CardStatus.failed)) ...[
+          const SizedBox(width: 4),
+          AnimatedRotation(
             // The chevron points along the reading direction and turns down to
             // open. Icon mirrors chevron_right on its own in a right-to-left
             // layout (IconData.matchTextDirection), so the icon is always
@@ -263,14 +305,17 @@ class _ToolCardState extends State<ToolCard> {
             // a clockwise turn would point it up.
             turns: _open
                 ? (Directionality.of(context) == TextDirection.rtl
-                    ? -0.25
-                    : 0.25)
+                      ? -0.25
+                      : 0.25)
                 : 0,
-            duration:
-                context.motion.effective(const Duration(milliseconds: 200)),
-            child: Icon(Icons.chevron_right, size: 16, color: c.subtlest)),
+            duration: context.motion.effective(
+              const Duration(milliseconds: 200),
+            ),
+            child: Icon(Icons.chevron_right, size: 16, color: c.subtlest),
+          ),
+        ],
       ],
-    ]);
+    );
     final header = Semantics(
       // One focus stop per tool call (pane a11y contract): own node, never
       // merged into the turn-group header above it.
@@ -281,20 +326,20 @@ class _ToolCardState extends State<ToolCard> {
         onTap: s.hasBody
             ? _toggle
             : (s.summaryActionId != null && widget.onSummaryAction != null
-                ? () => widget.onSummaryAction!(s.summaryActionId!)
-                : null),
+                  ? () => widget.onSummaryAction!(s.summaryActionId!)
+                  : null),
         child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: widget.rowHeight),
-            child:
-                Align(alignment: AlignmentDirectional.centerStart, child: row)),
+          constraints: BoxConstraints(minHeight: widget.rowHeight),
+          child: Align(alignment: AlignmentDirectional.centerStart, child: row),
+        ),
       ),
     );
     // Reference ToolHeader (packages/ui/src/components/ai-elements/tool.tsx:76-100):
     // wrench + tool name + status badge on the left, chevron on the right.
     // Drawn only for the running and failed states; every other state keeps the
     // single summary row it had before.
-    final showHeader = s.status == CardStatus.running ||
-        s.status == CardStatus.failed;
+    final showHeader =
+        s.status == CardStatus.running || s.status == CardStatus.failed;
     final headerRow = !showHeader
         ? const SizedBox(width: double.infinity)
         : Semantics(
@@ -305,92 +350,111 @@ class _ToolCardState extends State<ToolCard> {
               onTap: s.hasBody ? _toggle : null,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 40),
-                child: Row(children: [
-                  Icon(Icons.handyman, size: 16, color: c.subtle),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      s.kindLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
+                child: Row(
+                  children: [
+                    Icon(Icons.handyman, size: 16, color: c.subtle),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        s.kindLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w500,
-                          color: c.foreground),
+                          color: c.foreground,
+                        ),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  // Fill and label both take the status colour, as the reference
-                  // capture shows (pale blue Running, pale red Error). The
-                  // archive's own tool.tsx gives every state variant secondary,
-                  // so the class and the shipped rendering disagree; this
-                  // follows the capture and resolves through our status tokens.
-                  _StatusBadge(
-                    label: s.statusLabel,
-                    error: s.errorText,
-                    background: _statusColor(c).withValues(alpha: 0.12),
-                    foreground: _statusColor(c),
-                    icon: s.status == CardStatus.failed
-                        ? Icons.cancel
-                        : Icons.schedule,
-                    iconColor: _statusColor(c),
-                    pulse: s.status == CardStatus.running,
-                  ),
-                  const Spacer(),
-                  if (s.hasBody)
-                    AnimatedRotation(
+                    const SizedBox(width: 8),
+                    // Fill and label both take the status colour, as the reference
+                    // capture shows (pale blue Running, pale red Error). The
+                    // archive's own tool.tsx gives every state variant secondary,
+                    // so the class and the shipped rendering disagree; this
+                    // follows the capture and resolves through our status tokens.
+                    _StatusBadge(
+                      label: s.statusLabel,
+                      error: s.errorText,
+                      background: _statusColor(c).withValues(alpha: 0.12),
+                      foreground: _statusColor(c),
+                      icon: s.status == CardStatus.failed
+                          ? Icons.cancel
+                          : Icons.schedule,
+                      iconColor: _statusColor(c),
+                      pulse: s.status == CardStatus.running,
+                    ),
+                    const Spacer(),
+                    if (s.hasBody)
+                      AnimatedRotation(
                         turns: _open ? 0.5 : 0,
-                        duration: context.motion
-                            .effective(const Duration(milliseconds: 200)),
+                        duration: context.motion.effective(
+                          const Duration(milliseconds: 200),
+                        ),
                         // A down chevron is symmetric across the vertical
                         // axis: mirroring it changed nothing and only made the
                         // direction handling look deliberate.
-                        child: Icon(Icons.keyboard_arrow_down,
-                            size: 16, color: c.subtle)),
-                ]),
+                        child: Icon(
+                          Icons.keyboard_arrow_down,
+                          size: 16,
+                          color: c.subtle,
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           );
     if (s.rowless) {
       return RepaintBoundary(
-          child: DefaultTextStyle.merge(
-              style: context.typography.base.copyWith(fontSize: 13),
-              child: ToolCardBody(spec: s)));
+        child: DefaultTextStyle.merge(
+          style: context.typography.base.copyWith(fontSize: 13),
+          child: ToolCardBody(spec: s),
+        ),
+      );
     }
     return RepaintBoundary(
-        child: DefaultTextStyle.merge(
-      style: context.typography.base.copyWith(fontSize: 13),
-      child: Padding(
+      child: DefaultTextStyle.merge(
+        style: context.typography.base.copyWith(fontSize: 13),
+        child: Padding(
           padding: const EdgeInsetsDirectional.symmetric(vertical: 0),
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            headerRow,
-            header,
-            AnimatedSize(
-              duration:
-                  context.motion.effective(const Duration(milliseconds: 300)),
-              alignment: Alignment.topCenter,
-              child: _open && s.hasBody
-                  ? Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child:
-                          ToolCardBody(spec: s, children: widget.childrenBody))
-                  : const SizedBox(width: double.infinity),
-            ),
-            if (s.automationTitle != null || s.automationCron != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: AutomationCard(
-                    summary: AutomationSummary(
-                  title: s.automationTitle,
-                  cronExpr: s.automationCron,
-                  ruleUnit: s.automationRuleUnit,
-                  ruleInterval: s.automationRuleInterval,
-                  recurring: s.automationRecurring,
-                )),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              headerRow,
+              header,
+              AnimatedSize(
+                duration: context.motion.effective(
+                  const Duration(milliseconds: 300),
+                ),
+                alignment: Alignment.topCenter,
+                child: _open && s.hasBody
+                    ? Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: ToolCardBody(
+                          spec: s,
+                          children: widget.childrenBody,
+                        ),
+                      )
+                    : const SizedBox(width: double.infinity),
               ),
-          ])),
-    ));
+              if (s.automationTitle != null || s.automationCron != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: AutomationCard(
+                    summary: AutomationSummary(
+                      title: s.automationTitle,
+                      cronExpr: s.automationCron,
+                      ruleUnit: s.automationRuleUnit,
+                      ruleInterval: s.automationRuleInterval,
+                      recurring: s.automationRecurring,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -407,14 +471,15 @@ class _StatusBadge extends StatefulWidget {
   final Color iconColor;
   final bool pulse;
   final String? error;
-  const _StatusBadge(
-      {required this.label,
-      this.error,
-      required this.background,
-      required this.foreground,
-      required this.icon,
-      required this.iconColor,
-      this.pulse = false});
+  const _StatusBadge({
+    required this.label,
+    this.error,
+    required this.background,
+    required this.foreground,
+    required this.icon,
+    required this.iconColor,
+    this.pulse = false,
+  });
   @override
   State<_StatusBadge> createState() => _StatusBadgeState();
 }
@@ -461,20 +526,27 @@ class _StatusBadgeState extends State<_StatusBadge>
         border: Border.all(color: const Color(0x00000000)),
         borderRadius: BorderRadius.circular(999),
       ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        if (_c == null)
-          icon
-        else
-          FadeTransition(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_c == null)
+            icon
+          else
+            FadeTransition(
               opacity: Tween<double>(begin: 1, end: 0.5).animate(_c!),
-              child: icon),
-        const SizedBox(width: 6),
-        Text(widget.label,
+              child: icon,
+            ),
+          const SizedBox(width: 6),
+          Text(
+            widget.label,
             style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w500,
-                color: widget.foreground)),
-      ]),
+              fontSize: 10,
+              fontWeight: FontWeight.w500,
+              color: widget.foreground,
+            ),
+          ),
+        ],
+      ),
     );
     final err = widget.error;
     if (err == null || err.isEmpty) return pill;
@@ -484,8 +556,9 @@ class _StatusBadgeState extends State<_StatusBadge>
       triggerMode: TooltipTriggerMode.tap,
       showDuration: const Duration(seconds: 6),
       child: GestureDetector(
-          onLongPress: () => Clipboard.setData(ClipboardData(text: err)),
-          child: pill),
+        onLongPress: () => Clipboard.setData(ClipboardData(text: err)),
+        child: pill,
+      ),
     );
   }
 }
@@ -497,20 +570,24 @@ class _FailedWord extends StatelessWidget {
   const _FailedWord({required this.label, this.error, required this.color});
   @override
   Widget build(BuildContext context) {
-    final w = Text(label,
-        style: TextStyle(
-            color: color,
-            decoration: TextDecoration.underline,
-            decorationStyle: TextDecorationStyle.dotted,
-            decorationColor: color));
+    final w = Text(
+      label,
+      style: TextStyle(
+        color: color,
+        decoration: TextDecoration.underline,
+        decorationStyle: TextDecorationStyle.dotted,
+        decorationColor: color,
+      ),
+    );
     if (error == null || error!.isEmpty) return w;
     return Tooltip(
       message: error!.length > 600 ? '${error!.substring(0, 600)}…' : error!,
       triggerMode: TooltipTriggerMode.tap,
       showDuration: const Duration(seconds: 6),
       child: GestureDetector(
-          onLongPress: () => Clipboard.setData(ClipboardData(text: error!)),
-          child: w),
+        onLongPress: () => Clipboard.setData(ClipboardData(text: error!)),
+        child: w,
+      ),
     );
   }
 }
@@ -523,82 +600,99 @@ class ToolCardBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = ToolCardTheme.of(context);
     final l = ToolStrings(
-        Directionality.of(context) == TextDirection.rtl ? 'ar' : 'en');
+      Directionality.of(context) == TextDirection.rtl ? 'ar' : 'en',
+    );
     TextStyle mono(Color col) => TextStyle(
-        color: col,
-        fontSize: 13,
-        height: 20 / 13,
-        fontFamily: ReevTypography.monoFamily,
-        package: 'reev_design',
-        fontFamilyFallback: ReevTypography.monoFallback);
+      color: col,
+      fontSize: 13,
+      height: 20 / 13,
+      fontFamily: ReevTypography.monoFamily,
+      package: 'reev_design',
+      fontFamilyFallback: ReevTypography.monoFallback,
+    );
     final kids = <Widget>[];
     switch (spec.bodyKind) {
       case BodyKind.sections:
-        if (spec.bodyData.cast<List<String>>().any((s) =>
-            const {'kv', 'result', 'list', 'image', 'plain'}.contains(s[2]))) {
+        if (spec.bodyData.cast<List<String>>().any(
+          (s) =>
+              const {'kv', 'result', 'list', 'image', 'plain'}.contains(s[2]),
+        )) {
           return _CuaSections(sections: spec.bodyData.cast<List<String>>());
         }
         return _TreeIndent(
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
               for (final s in spec.bodyData.cast<List<String>>())
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (s[0].isNotEmpty)
-                          Padding(
-                              padding: const EdgeInsets.only(bottom: 6),
-                              child: Text(s[0],
-                                  style: TextStyle(
-                                      color: c.subtlest,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500))),
-                        Container(
-                          width: double.infinity,
-                          constraints: BoxConstraints(
-                              maxHeight: s[2] == 'code' ? 288 : 400),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 12),
-                          decoration: BoxDecoration(
-                            color: s[2] == 'code' ? c.card : c.panel,
-                            borderRadius:
-                                BorderRadius.circular(s[2] == 'code' ? 12 : 8),
-                            border: Border.all(
-                                color: s[2] == 'error'
-                                    ? c.destructive.withValues(alpha: 0.4)
-                                    : c.border),
-                          ),
-                          child: SingleChildScrollView(
-                            child: SelectableText(s[1],
-                                textDirection:
-                                    (s[2] == 'mono' || s[2] == 'code')
-                                        ? TextDirection.ltr
-                                        : firstStrongDirection(s[1]),
-                                style: (s[2] == 'mono' || s[2] == 'code')
-                                    ? mono(s[2] == 'mono'
-                                        ? c.subtle
-                                        : c.foreground)
-                                    : TextStyle(
-                                        color: s[2] == 'subtle'
-                                            ? c.subtle
-                                            : c.foreground,
-                                        fontSize: 13,
-                                        height: 20 / 13)),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (s[0].isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Text(
+                            s[0],
+                            style: TextStyle(
+                              color: c.subtlest,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
                         ),
-                      ]),
+                      Container(
+                        width: double.infinity,
+                        constraints: BoxConstraints(
+                          maxHeight: s[2] == 'code' ? 288 : 400,
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: s[2] == 'code' ? c.card : c.panel,
+                          borderRadius: BorderRadius.circular(
+                            s[2] == 'code' ? 12 : 8,
+                          ),
+                          border: Border.all(
+                            color: s[2] == 'error'
+                                ? c.destructive.withValues(alpha: 0.4)
+                                : c.border,
+                          ),
+                        ),
+                        child: SingleChildScrollView(
+                          child: SelectableText(
+                            s[1],
+                            textDirection: (s[2] == 'mono' || s[2] == 'code')
+                                ? TextDirection.ltr
+                                : firstStrongDirection(s[1]),
+                            style: (s[2] == 'mono' || s[2] == 'code')
+                                ? mono(s[2] == 'mono' ? c.subtle : c.foreground)
+                                : TextStyle(
+                                    color: s[2] == 'subtle'
+                                        ? c.subtle
+                                        : c.foreground,
+                                    fontSize: 13,
+                                    height: 20 / 13,
+                                  ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-            ]));
+            ],
+          ),
+        );
       case BodyKind.execute:
         return _ExecutePanel(spec: spec, l: l);
       case BodyKind.offpeak:
         return OffPeakTaskCard(
-            title: spec.bodyData[0] as String,
-            statusLine: spec.bodyData[1] as String,
-            openLabel: spec.bodyData[2] as String);
+          title: spec.bodyData[0] as String,
+          statusLine: spec.bodyData[1] as String,
+          openLabel: spec.bodyData[2] as String,
+        );
       case BodyKind.runs:
         return WorkflowRunsBody(rows: spec.bodyData.cast<List<String>>());
       case BodyKind.mcp:
@@ -627,21 +721,33 @@ class ToolCardBody extends StatelessWidget {
         break;
     }
     if (spec.truncated) {
-      kids.add(Text(l.t('truncated'),
-          style: TextStyle(color: c.warning, fontSize: 11)));
+      kids.add(
+        Text(
+          l.t('truncated'),
+          style: TextStyle(color: c.warning, fontSize: 11),
+        ),
+      );
     }
     if (spec.errorText != null && spec.errorText!.isNotEmpty) {
-      kids.add(Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
+      kids.add(
+        Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
             color: c.destructive.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(8)),
-        child: SelectableText(spec.errorText!,
-            textDirection: TextDirection.ltr, style: mono(c.destructive)),
-      ));
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: SelectableText(
+            spec.errorText!,
+            textDirection: TextDirection.ltr,
+            style: mono(c.destructive),
+          ),
+        ),
+      );
     }
     return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch, children: kids);
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: kids,
+    );
   }
 }
 
@@ -662,12 +768,13 @@ class _ExecutePanelState extends State<_ExecutePanel> {
     final s = widget.spec;
     final cmd = s.bodyData.isNotEmpty ? s.bodyData.first as String : '';
     TextStyle mono(Color col) => TextStyle(
-        color: col,
-        fontSize: 14,
-        height: 20 / 14,
-        fontFamily: ReevTypography.monoFamily,
-        package: 'reev_design',
-        fontFamilyFallback: ReevTypography.monoFallback);
+      color: col,
+      fontSize: 14,
+      height: 20 / 14,
+      fontFamily: ReevTypography.monoFamily,
+      package: 'reev_design',
+      fontFamilyFallback: ReevTypography.monoFallback,
+    );
     var out = s.bodyText ?? '';
     if (out.length > kPreviewChars)
       out = out.substring(out.length - kPreviewChars);
@@ -679,74 +786,92 @@ class _ExecutePanelState extends State<_ExecutePanel> {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Directionality(
           textDirection: TextDirection.ltr,
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (cmd.isNotEmpty)
-              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(r'$ ', style: mono(c.subtlest)),
-                Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (cmd.isNotEmpty)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(r'$ ', style: mono(c.subtlest)),
+                    Expanded(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: _full ? 200 : 60,
+                        ),
+                        child: SingleChildScrollView(
+                          physics: _full
+                              ? null
+                              : const NeverScrollableScrollPhysics(),
+                          child: Text(
+                            cmd,
+                            maxLines: _full ? null : 3,
+                            overflow: _full ? null : TextOverflow.ellipsis,
+                            style: mono(c.foreground),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              if (long)
+                Semantics(
+                  button: true,
+                  expanded: _full,
+                  child: InkWell(
+                    onTap: () => setState(() => _full = !_full),
                     child: ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: _full ? 200 : 60),
-                  child: SingleChildScrollView(
-                      physics:
-                          _full ? null : const NeverScrollableScrollPhysics(),
-                      child: Text(cmd,
-                          maxLines: _full ? null : 3,
-                          overflow: _full ? null : TextOverflow.ellipsis,
-                          style: mono(c.foreground))),
-                )),
-              ]),
-            if (long)
-              Semantics(
-                button: true,
-                expanded: _full,
-                child: InkWell(
-                  onTap: () => setState(() => _full = !_full),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 44),
-                    child: Align(
+                      constraints: const BoxConstraints(minHeight: 44),
+                      child: Align(
                         alignment: AlignmentDirectional.centerStart,
                         child: Text(
-                            _full
-                                ? widget.l.t('collapse')
-                                : widget.l.t('showFullCommand'),
-                            style: TextStyle(color: c.subtlest, fontSize: 13))),
+                          _full
+                              ? widget.l.t('collapse')
+                              : widget.l.t('showFullCommand'),
+                          style: TextStyle(color: c.subtlest, fontSize: 13),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            const SizedBox(height: 12),
-            ShaderMask(
+              const SizedBox(height: 12),
+              ShaderMask(
                 blendMode: BlendMode.dstIn,
                 shaderCallback: (r) => LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: const [
-                        Color(0xFFFFFFFF),
-                        Color(0xFFFFFFFF),
-                        Color(0x00FFFFFF)
-                      ],
-                      stops: [
-                        0,
-                        (1 - 24 / (r.height == 0 ? 1 : r.height))
-                            .clamp(0.0, 1.0),
-                        1
-                      ],
-                    ).createShader(r),
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: const [
+                    Color(0xFFFFFFFF),
+                    Color(0xFFFFFFFF),
+                    Color(0x00FFFFFF),
+                  ],
+                  stops: [
+                    0,
+                    (1 - 24 / (r.height == 0 ? 1 : r.height)).clamp(0.0, 1.0),
+                    1,
+                  ],
+                ).createShader(r),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: 100),
                   child: SingleChildScrollView(
                     reverse: s.isRunning,
                     child: SizedBox(
                       width: double.infinity,
-                      child: Text(out.isEmpty ? widget.l.t('noOutput') : out,
-                          style: mono(c.subtle).copyWith(fontSize: 14)),
+                      child: Text(
+                        out.isEmpty ? widget.l.t('noOutput') : out,
+                        style: mono(c.subtle).copyWith(fontSize: 14),
+                      ),
                     ),
                   ),
-                )),
-            if (s.truncated)
-              Text(widget.l.t('truncated'),
-                  style: TextStyle(color: c.warning, fontSize: 11)),
-          ]),
+                ),
+              ),
+              if (s.truncated)
+                Text(
+                  widget.l.t('truncated'),
+                  style: TextStyle(color: c.warning, fontSize: 11),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -770,13 +895,16 @@ class _CappedTextState extends State<CappedText> {
     final t = widget.text;
     final shown = t.length > _limit ? t.substring(0, _limit) : t;
     const l = ToolStrings('en');
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Container(
-        constraints: const BoxConstraints(maxHeight: 320),
-        padding: const EdgeInsets.all(8),
-        color: widget.mono ? c.codeBg : null,
-        child: SingleChildScrollView(
-          child: SelectableText(shown,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          constraints: const BoxConstraints(maxHeight: 320),
+          padding: const EdgeInsets.all(8),
+          color: widget.mono ? c.codeBg : null,
+          child: SingleChildScrollView(
+            child: SelectableText(
+              shown,
               textDirection: widget.mono ? TextDirection.ltr : null,
               style: widget.mono
                   ? TextStyle(
@@ -784,25 +912,29 @@ class _CappedTextState extends State<CappedText> {
                       fontSize: 12,
                       fontFamily: ReevTypography.monoFamily,
                       package: 'reev_design',
-                      fontFamilyFallback: ReevTypography.monoFallback)
-                  : TextStyle(color: c.foreground, fontSize: 12)),
+                      fontFamilyFallback: ReevTypography.monoFallback,
+                    )
+                  : TextStyle(color: c.foreground, fontSize: 12),
+            ),
+          ),
         ),
-      ),
-      if (t.length > _limit)
-        TextButton(
+        if (t.length > _limit)
+          TextButton(
             style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
             onPressed: () => setState(() => _limit += kPreviewChars),
-            child: Text('${l.t('showMore')} (${t.length - _limit})')),
-      Align(
-        alignment: AlignmentDirectional.centerEnd,
-        child: IconButton(
-          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-          tooltip: l.t('copy'),
-          icon: Icon(Icons.copy, size: 14, color: c.subtle),
-          onPressed: () => Clipboard.setData(ClipboardData(text: t)),
+            child: Text('${l.t('showMore')} (${t.length - _limit})'),
+          ),
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: IconButton(
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            tooltip: l.t('copy'),
+            icon: Icon(Icons.copy, size: 14, color: c.subtle),
+            onPressed: () => Clipboard.setData(ClipboardData(text: t)),
+          ),
         ),
-      ),
-    ]);
+      ],
+    );
   }
 }
 
@@ -838,15 +970,18 @@ class DiffView extends StatelessWidget {
                 return Container(
                   color: bg,
                   padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: Text(t,
-                      softWrap: false,
-                      overflow: TextOverflow.clip,
-                      style: TextStyle(
-                          color: kind == null ? c.subtle : c.foreground,
-                          fontSize: 11.5,
-                          fontFamily: ReevTypography.monoFamily,
-                          package: 'reev_design',
-                          fontFamilyFallback: ReevTypography.monoFallback)),
+                  child: Text(
+                    t,
+                    softWrap: false,
+                    overflow: TextOverflow.clip,
+                    style: TextStyle(
+                      color: kind == null ? c.subtle : c.foreground,
+                      fontSize: 11.5,
+                      fontFamily: ReevTypography.monoFamily,
+                      package: 'reev_design',
+                      fontFamilyFallback: ReevTypography.monoFallback,
+                    ),
+                  ),
                 );
               },
             ),
@@ -869,29 +1004,37 @@ class TodoList extends StatelessWidget {
         for (final t in items)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 2),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Icon(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
                   t['status'] == 'completed'
                       ? Icons.check_circle_outline
                       : t['status'] == 'in_progress'
-                          ? Icons.arrow_forward
-                          : Icons.circle_outlined,
+                      ? Icons.arrow_forward
+                      : Icons.circle_outlined,
                   size: 14,
-                  color: t['status'] == 'completed' ? c.success : c.subtlest),
-              const SizedBox(width: 6),
-              // no truncation: todo text wraps fully
-              Expanded(
-                  child: Text(t['content'] ?? '',
-                      style: TextStyle(
-                          color: t['status'] == 'completed'
-                              ? c.subtlest
-                              : t['status'] == 'in_progress'
-                                  ? c.foreground
-                                  : c.subtle,
-                          decoration: t['status'] == 'completed'
-                              ? TextDecoration.lineThrough
-                              : null))),
-            ]),
+                  color: t['status'] == 'completed' ? c.success : c.subtlest,
+                ),
+                const SizedBox(width: 6),
+                // no truncation: todo text wraps fully
+                Expanded(
+                  child: Text(
+                    t['content'] ?? '',
+                    style: TextStyle(
+                      color: t['status'] == 'completed'
+                          ? c.subtlest
+                          : t['status'] == 'in_progress'
+                          ? c.foreground
+                          : c.subtle,
+                      decoration: t['status'] == 'completed'
+                          ? TextDecoration.lineThrough
+                          : null,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
       ],
     );
@@ -912,27 +1055,36 @@ class KeyValueTable extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 2),
             child: Directionality(
               textDirection: TextDirection.ltr,
-              child:
-                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                SizedBox(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
                     width: 90,
-                    child: Text(r[0],
-                        style: TextStyle(
-                            color: c.subtle,
-                            fontSize: 11.5,
-                            fontFamily: ReevTypography.monoFamily,
-                            package: 'reev_design',
-                            fontFamilyFallback: ReevTypography.monoFallback))),
-                Expanded(
                     child: Text(
-                        r[1].length > 600 ? '${r[1].substring(0, 600)}…' : r[1],
-                        style: TextStyle(
-                            color: c.foreground,
-                            fontSize: 11.5,
-                            fontFamily: ReevTypography.monoFamily,
-                            package: 'reev_design',
-                            fontFamilyFallback: ReevTypography.monoFallback))),
-              ]),
+                      r[0],
+                      style: TextStyle(
+                        color: c.subtle,
+                        fontSize: 11.5,
+                        fontFamily: ReevTypography.monoFamily,
+                        package: 'reev_design',
+                        fontFamilyFallback: ReevTypography.monoFallback,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      r[1].length > 600 ? '${r[1].substring(0, 600)}…' : r[1],
+                      style: TextStyle(
+                        color: c.foreground,
+                        fontSize: 11.5,
+                        fontFamily: ReevTypography.monoFamily,
+                        package: 'reev_design',
+                        fontFamilyFallback: ReevTypography.monoFallback,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
       ],
@@ -953,7 +1105,8 @@ class _TreeIndent extends StatelessWidget {
       child: Container(
         padding: const EdgeInsetsDirectional.only(start: 14),
         decoration: BoxDecoration(
-            border: BorderDirectional(start: BorderSide(color: c.border))),
+          border: BorderDirectional(start: BorderSide(color: c.border)),
+        ),
         child: child,
       ),
     );
@@ -972,11 +1125,12 @@ class ShimmerMask extends StatefulWidget {
   final bool running;
   final Color strong;
   final Widget child; // text drawn in any opaque colour
-  const ShimmerMask(
-      {super.key,
-      required this.running,
-      required this.strong,
-      required this.child});
+  const ShimmerMask({
+    super.key,
+    required this.running,
+    required this.strong,
+    required this.child,
+  });
   @override
   State<ShimmerMask> createState() => _ShimmerMaskState();
 }
@@ -1040,15 +1194,19 @@ class _ShimmerMaskState extends State<ShimmerMask>
         shaderCallback: (r) {
           final w = r.width;
           final pos = positionAt(ctl.value);
-          final rect =
-              Rect.fromLTWH(r.left - 2 * w * pos, r.top, 3 * w, r.height);
+          final rect = Rect.fromLTWH(
+            r.left - 2 * w * pos,
+            r.top,
+            3 * w,
+            r.height,
+          );
           return LinearGradient(
             colors: [
               widget.strong,
               widget.strong,
               soft,
               widget.strong,
-              widget.strong
+              widget.strong,
             ],
             stops: const [0, 0.34, 0.5, 0.66, 1],
           ).createShader(rect, textDirection: TextDirection.ltr);
@@ -1069,7 +1227,8 @@ ExploreBucket exploreBucketOf(ToolCallRow r) {
   final cmd = '${i['command'] ?? ''}'.toLowerCase();
   final fp = r.toolName.toLowerCase();
   if (RegExp(r'(^|\s)(rg|grep|ripgrep|git\s+grep)(\s|$)').hasMatch(cmd) ||
-      RegExp(r'(grep|search|fetch)').hasMatch(fp)) return ExploreBucket.search;
+      RegExp(r'(grep|search|fetch)').hasMatch(fp))
+    return ExploreBucket.search;
   if (RegExp(r'(^|\s)(ls|find|tree|dir)(\s|$)').hasMatch(cmd) ||
       RegExp(r'(glob|find|list|tree|dir|ls)').hasMatch(fp))
     return ExploreBucket.list;
@@ -1088,9 +1247,9 @@ String exploreSummary(List<ToolCallRow> rows, ToolStrings l) {
       ExploreBucket.fetch,
       ExploreBucket.search,
       ExploreBucket.list,
-      ExploreBucket.file
+      ExploreBucket.file,
     ])
-      if (n[b]! > 0) '${n[b]} ${lbl(b, n[b]!)}'
+      if (n[b]! > 0) '${n[b]} ${lbl(b, n[b]!)}',
   ];
   return parts.isEmpty ? l.t('emptyExplore') : parts.join(', ');
 }
@@ -1108,15 +1267,16 @@ class ToolGroupCard extends StatelessWidget {
   /// the app's cards, its actions and its readOnly gate instead of a second,
   /// simpler card built from the package registry.
   final Widget Function(BuildContext context, List<ToolCallRow> rows)?
-      childBuilder;
-  const ToolGroupCard(
-      {super.key,
-      required this.group,
-      required this.registry,
-      required this.ctx,
-      this.store,
-      this.onSummaryAction,
-      this.childBuilder});
+  childBuilder;
+  const ToolGroupCard({
+    super.key,
+    required this.group,
+    required this.registry,
+    required this.ctx,
+    this.store,
+    this.onSummaryAction,
+    this.childBuilder,
+  });
   @override
   Widget build(BuildContext context) {
     final l = ctx.l10n;
@@ -1147,10 +1307,11 @@ class ToolGroupCard extends StatelessWidget {
       case GroupKind.cua:
         final loc = l.locale;
         final latest = group.rows.lastWhere(
-            (r) =>
-                r.status != ToolRowStatus.running &&
-                r.status != ToolRowStatus.inputStreaming,
-            orElse: () => group.rows.last);
+          (r) =>
+              r.status != ToolRowStatus.running &&
+              r.status != ToolRowStatus.inputStreaming,
+          orElse: () => group.rows.last,
+        );
         final cs = cuaSummary(latest, loc);
         label = running ? cs.appName : cuaT(loc, 'GroupCompletedLabel');
         final n = group.rows.length;
@@ -1182,17 +1343,22 @@ class ToolGroupCard extends StatelessWidget {
       spec: spec,
       store: store,
       childrenBody: _TreeIndent(
-        child: childBuilder?.call(context, group.rows) ??
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              for (final r in group.rows)
-                ToolCard(
+        child:
+            childBuilder?.call(context, group.rows) ??
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final r in group.rows)
+                  ToolCard(
                     key: ValueKey(r.toolCallId),
                     id: r.toolCallId,
                     spec: registry.build(r, ctx),
                     store: store,
                     showIcon: group.kind == GroupKind.cua,
-                    onSummaryAction: onSummaryAction),
-            ]),
+                    onSummaryAction: onSummaryAction,
+                  ),
+              ],
+            ),
       ),
     );
   }
@@ -1229,12 +1395,16 @@ class ToolRowList extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) {
-    final items =
-        groupRows(rows, settings: settings, segmentRunning: segmentRunning);
-    final list = Column(children: [
-      for (final it in items)
-        switch (it) {
-          SingleRow(:final row) => ToolCard(
+    final items = groupRows(
+      rows,
+      settings: settings,
+      segmentRunning: segmentRunning,
+    );
+    final list = Column(
+      children: [
+        for (final it in items)
+          switch (it) {
+            SingleRow(:final row) => ToolCard(
               key: ValueKey(row.toolCallId),
               id: row.toolCallId,
               spec: registry.build(row, ctx),
@@ -1242,26 +1412,30 @@ class ToolRowList extends StatelessWidget {
               subLabel: row.subLabel,
               rowHeight: nameOnly ? 28 : 44,
               store: store,
-              onSummaryAction: onSummaryAction),
-          RowGroup() => ToolGroupCard(
+              onSummaryAction: onSummaryAction,
+            ),
+            RowGroup() => ToolGroupCard(
               key: ValueKey(it.key),
               group: it,
               registry: registry,
               ctx: ctx,
               store: store,
-              onSummaryAction: onSummaryAction),
-        },
-    ]);
+              onSummaryAction: onSummaryAction,
+            ),
+          },
+      ],
+    );
     final t = turn;
     if (t == null) return list;
     return TurnGroupHeader(
-        state: t.state,
-        duration: t.duration,
-        defaultOpen: t.defaultOpen,
-        toolCount: rows.length,
-        showToolCount: showToolCount,
-        l10n: ctx.l10n,
-        child: list);
+      state: t.state,
+      duration: t.duration,
+      defaultOpen: t.defaultOpen,
+      toolCount: rows.length,
+      showToolCount: showToolCount,
+      l10n: ctx.l10n,
+      child: list,
+    );
   }
 }
 
@@ -1280,7 +1454,8 @@ class FileExtIcon extends StatelessWidget {
   const FileExtIcon({super.key, required this.name, this.isDirectory = false});
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
-      child: ReevFileIcon(path: name, isDirectory: isDirectory, size: 16));
+    child: ReevFileIcon(path: name, isDirectory: isDirectory, size: 16),
+  );
 }
 
 bool _looksLikeJson(String v) {
@@ -1327,150 +1502,212 @@ class _McpBodyState extends State<McpBody> {
     final err = spec.errorText;
     final hasDetails = (desc != null && desc.isNotEmpty) || params != null;
     TextStyle mono(Color col) => TextStyle(
-        color: col,
-        fontSize: 12,
-        height: 18 / 12,
-        fontFamily: ReevTypography.monoFamily,
-        package: 'reev_design',
-        fontFamilyFallback: ReevTypography.monoFallback);
+      color: col,
+      fontSize: 12,
+      height: 18 / 12,
+      fontFamily: ReevTypography.monoFamily,
+      package: 'reev_design',
+      fontFamilyFallback: ReevTypography.monoFallback,
+    );
     Widget panel(Widget child) => ReevFakeGlass(
-        borderRadius: BorderRadius.circular(20),
-        padding: EdgeInsets.zero,
-        child: child);
-    Widget heading(String t, Color col) => Text(t,
-        style:
-            TextStyle(color: col, fontWeight: FontWeight.w500, fontSize: 12));
+      borderRadius: BorderRadius.circular(20),
+      padding: EdgeInsets.zero,
+      child: child,
+    );
+    Widget heading(String t, Color col) => Text(
+      t,
+      style: TextStyle(color: col, fontWeight: FontWeight.w500, fontSize: 12),
+    );
 
     final kids = <Widget>[];
     if (err != null && err.isNotEmpty) {
-      kids.add(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(l.t('mcpResult'),
-            style:
-                TextStyle(color: c.destructive, fontWeight: FontWeight.w500)),
-        const SizedBox(height: 6),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-              color: c.destructive.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(12)),
-          child: SelectableText(err, style: TextStyle(color: c.destructive)),
+      kids.add(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              l.t('mcpResult'),
+              style: TextStyle(
+                color: c.destructive,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: c.destructive.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: SelectableText(
+                err,
+                style: TextStyle(color: c.destructive),
+              ),
+            ),
+          ],
         ),
-      ]));
+      );
     } else if (result.isNotEmpty && _isCompact(result)) {
-      kids.add(panel(Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: SelectableText(result, style: TextStyle(color: c.subtle)))));
+      kids.add(
+        panel(
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: SelectableText(result, style: TextStyle(color: c.subtle)),
+          ),
+        ),
+      );
     } else if (result.isNotEmpty) {
       String shown = result;
       if (_looksLikeJson(result)) {
         shown = const JsonEncoder.withIndent('  ').convert(jsonDecode(result));
       }
-      kids.add(panel(
-          Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Padding(
-          padding: const EdgeInsetsDirectional.only(start: 12, end: 4),
-          child: Row(children: [
-            Expanded(
-                child: Text(l.t('mcpResult'),
-                    style: TextStyle(
-                        color: c.subtle, fontWeight: FontWeight.w500))),
-            _IconHit(
-                icon: Icons.wrap_text,
-                label: l.t('mcpWrap'),
-                color: _wrap ? c.foreground : c.subtle,
-                onTap: () => setState(() => _wrap = !_wrap)),
-            _IconHit(
-                icon: _copied ? Icons.check : Icons.copy,
-                label: l.t('mcpCopy'),
-                color: c.subtle,
-                onTap: () async {
-                  await Clipboard.setData(ClipboardData(text: result));
-                  if (mounted) setState(() => _copied = true);
-                }),
-          ]),
-        ),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 288),
-          child: SingleChildScrollView(
-            child: SingleChildScrollView(
-              scrollDirection: _wrap ? Axis.vertical : Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              child: Directionality(
-                  textDirection: TextDirection.ltr,
-                  child: SelectableText(shown, style: mono(c.foreground))),
-            ),
+      kids.add(
+        panel(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 12, end: 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        l.t('mcpResult'),
+                        style: TextStyle(
+                          color: c.subtle,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    _IconHit(
+                      icon: Icons.wrap_text,
+                      label: l.t('mcpWrap'),
+                      color: _wrap ? c.foreground : c.subtle,
+                      onTap: () => setState(() => _wrap = !_wrap),
+                    ),
+                    _IconHit(
+                      icon: _copied ? Icons.check : Icons.copy,
+                      label: l.t('mcpCopy'),
+                      color: c.subtle,
+                      onTap: () async {
+                        await Clipboard.setData(ClipboardData(text: result));
+                        if (mounted) setState(() => _copied = true);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 288),
+                child: SingleChildScrollView(
+                  child: SingleChildScrollView(
+                    scrollDirection: _wrap ? Axis.vertical : Axis.horizontal,
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                    child: Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: SelectableText(shown, style: mono(c.foreground)),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-      ])));
+      );
     } else {
       kids.add(Text(spec.statusLabel, style: TextStyle(color: c.subtle)));
     }
     if (hasDetails) {
-      kids.add(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Semantics(
-          button: true,
-          expanded: _details,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () => setState(() => _details = !_details),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 44),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                // Same rule as the row header: the closed chevron points
-                // along the reading direction, and Icon mirrors chevron_right
-                // on its own in a right-to-left layout. chevron_left also
-                // carries matchTextDirection, so picking it for Arabic drew a
-                // chevron pointing right - a hand-picked mirror on an icon
-                // that already mirrors.
-                Icon(_details ? Icons.expand_more : Icons.chevron_right,
-                    key: const ValueKey('mcp-details-chevron'),
-                    size: 14,
-                    color: c.subtlest),
-                const SizedBox(width: 4),
-                Text(l.t('mcpDetails'), style: TextStyle(color: c.subtlest)),
-              ]),
-            ),
-          ),
-        ),
-        if (_details)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              if (desc != null && desc.isNotEmpty) ...[
-                heading(l.t('mcpDesc'), c.subtlest),
-                const SizedBox(height: 6),
-                Text(desc, style: TextStyle(color: c.subtle)),
-                const SizedBox(height: 12),
-              ],
-              if (params != null) ...[
-                heading(l.t('mcpParams'), c.subtlest),
-                const SizedBox(height: 6),
-                panel(ConstrainedBox(
-                  constraints: const BoxConstraints(
-                      maxHeight: 288, minWidth: double.infinity),
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(12),
-                    child: Directionality(
-                        textDirection: TextDirection.ltr,
-                        child: SelectableText(
-                            const JsonEncoder.withIndent('  ').convert(params),
-                            style: mono(c.foreground))),
+      kids.add(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Semantics(
+              button: true,
+              expanded: _details,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => setState(() => _details = !_details),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 44),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // Same rule as the row header: the closed chevron points
+                      // along the reading direction, and Icon mirrors chevron_right
+                      // on its own in a right-to-left layout. chevron_left also
+                      // carries matchTextDirection, so picking it for Arabic drew a
+                      // chevron pointing right - a hand-picked mirror on an icon
+                      // that already mirrors.
+                      Icon(
+                        _details ? Icons.expand_more : Icons.chevron_right,
+                        key: const ValueKey('mcp-details-chevron'),
+                        size: 14,
+                        color: c.subtlest,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        l.t('mcpDetails'),
+                        style: TextStyle(color: c.subtlest),
+                      ),
+                    ],
                   ),
-                )),
-              ],
-            ]),
-          ),
-      ]));
+                ),
+              ),
+            ),
+            if (_details)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (desc != null && desc.isNotEmpty) ...[
+                      heading(l.t('mcpDesc'), c.subtlest),
+                      const SizedBox(height: 6),
+                      Text(desc, style: TextStyle(color: c.subtle)),
+                      const SizedBox(height: 12),
+                    ],
+                    if (params != null) ...[
+                      heading(l.t('mcpParams'), c.subtlest),
+                      const SizedBox(height: 6),
+                      panel(
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            maxHeight: 288,
+                            minWidth: double.infinity,
+                          ),
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.all(12),
+                            child: Directionality(
+                              textDirection: TextDirection.ltr,
+                              child: SelectableText(
+                                const JsonEncoder.withIndent('  ')
+                                    .convert(params),
+                                style: mono(c.foreground),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+          ],
+        ),
+      );
     }
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        for (var i = 0; i < kids.length; i++) ...[
-          if (i > 0) const SizedBox(height: 12),
-          kids[i],
-        ]
-      ]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < kids.length; i++) ...[
+            if (i > 0) const SizedBox(height: 12),
+            kids[i],
+          ],
+        ],
+      ),
     );
   }
 }
@@ -1480,26 +1717,29 @@ class _IconHit extends StatelessWidget {
   final String label;
   final Color color;
   final VoidCallback onTap;
-  const _IconHit(
-      {required this.icon,
-      required this.label,
-      required this.color,
-      required this.onTap});
+  const _IconHit({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
   @override
   Widget build(BuildContext context) => Semantics(
-        button: true,
-        label: label,
-        child: InkResponse(
-          onTap: onTap,
-          radius: 22,
-          child: Tooltip(
-              message: label,
-              child: SizedBox(
-                  width: 44,
-                  height: 44,
-                  child: Icon(icon, size: 14, color: color))),
+    button: true,
+    label: label,
+    child: InkResponse(
+      onTap: onTap,
+      radius: 22,
+      child: Tooltip(
+        message: label,
+        child: SizedBox(
+          width: 44,
+          height: 44,
+          child: Icon(icon, size: 14, color: color),
         ),
-      );
+      ),
+    ),
+  );
 }
 
 /// Exposed for tests: the css keyframe position curve.
@@ -1549,9 +1789,10 @@ class _CuaSectionsState extends State<_CuaSections> {
   static int _targetWidth(BuildContext context) {
     final mq = MediaQuery.maybeOf(context);
     if (mq == null) return 1080;
-    return (mq.size.width * mq.devicePixelRatio)
-        .round()
-        .clamp(1, CuaImageCache.maxCacheWidth);
+    return (mq.size.width * mq.devicePixelRatio).round().clamp(
+      1,
+      CuaImageCache.maxCacheWidth,
+    );
   }
 
   ImageProvider _provider(int index, String payload) {
@@ -1560,8 +1801,10 @@ class _CuaSectionsState extends State<_CuaSections> {
         (identical(ref.payload, payload) || ref.payload == payload)) {
       return ref.provider;
     }
-    final provider =
-        CuaImageCache.provider(payload, _width == 0 ? 1080 : _width);
+    final provider = CuaImageCache.provider(
+      payload,
+      _width == 0 ? 1080 : _width,
+    );
     _images[index] = _CuaImageRef(payload, provider);
     return provider;
   }
@@ -1571,112 +1814,156 @@ class _CuaSectionsState extends State<_CuaSections> {
     final c = ToolCardTheme.of(context);
     final sections = widget.sections;
     TextStyle mono(Color col, double sz) => TextStyle(
-        color: col,
-        fontSize: sz,
-        fontFamily: ReevTypography.monoFamily,
-        package: 'reev_design',
-        fontFamilyFallback: ReevTypography.monoFallback);
+      color: col,
+      fontSize: sz,
+      fontFamily: ReevTypography.monoFamily,
+      package: 'reev_design',
+      fontFamilyFallback: ReevTypography.monoFallback,
+    );
     Widget body(List<String> s, int index) {
       final lines = s[1].split('\n');
       switch (s[2]) {
         case 'kv':
           return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final ln in lines)
-                  Builder(builder: (_) {
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final ln in lines)
+                Builder(
+                  builder: (_) {
                     final p = ln.split('\u0001');
                     final ok = p.length > 3 ? p[3] : '';
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 6),
                       child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SizedBox(
-                                width: 96,
-                                child: Text(p[0],
-                                    style: TextStyle(
-                                        color: c.subtlest, fontSize: 13))),
-                            const SizedBox(width: 12),
-                            if (ok.isNotEmpty) ...[
-                              Icon(
-                                  ok == '+'
-                                      ? Icons.check_circle_outline
-                                      : Icons.cancel_outlined,
-                                  size: 14,
-                                  color: ok == '+' ? c.success : c.destructive),
-                              const SizedBox(width: 6),
-                            ],
-                            Expanded(
-                                child: Text(p.length > 1 ? p[1] : '',
-                                    textDirection: p.length > 2 && p[2] == 'c'
-                                        ? TextDirection.ltr
-                                        : null,
-                                    style: p.length > 2 && p[2] == 'c'
-                                        ? mono(c.foreground, 13)
-                                        : TextStyle(
-                                            color: c.foreground,
-                                            fontSize: 13))),
-                          ]),
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            width: 96,
+                            child: Text(
+                              p[0],
+                              style: TextStyle(color: c.subtlest, fontSize: 13),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          if (ok.isNotEmpty) ...[
+                            Icon(
+                              ok == '+'
+                                  ? Icons.check_circle_outline
+                                  : Icons.cancel_outlined,
+                              size: 14,
+                              color: ok == '+' ? c.success : c.destructive,
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          Expanded(
+                            child: Text(
+                              p.length > 1 ? p[1] : '',
+                              textDirection: p.length > 2 && p[2] == 'c'
+                                  ? TextDirection.ltr
+                                  : null,
+                              style: p.length > 2 && p[2] == 'c'
+                                  ? mono(c.foreground, 13)
+                                  : TextStyle(
+                                      color: c.foreground,
+                                      fontSize: 13,
+                                    ),
+                            ),
+                          ),
+                        ],
+                      ),
                     );
-                  }),
-              ]);
+                  },
+                ),
+            ],
+          );
         case 'result':
           final p = s[1].split('\u0001');
           final ok = p[0] == 'ok';
           final col = ok ? c.foreground : c.destructive;
-          return Row(children: [
-            Icon(ok ? Icons.check_circle_outline : Icons.cancel_outlined,
-                size: 14, color: col),
-            const SizedBox(width: 8),
-            Expanded(
-                child: Text(p[1], style: TextStyle(color: col, fontSize: 13))),
-          ]);
+          return Row(
+            children: [
+              Icon(
+                ok ? Icons.check_circle_outline : Icons.cancel_outlined,
+                size: 14,
+                color: col,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(p[1], style: TextStyle(color: col, fontSize: 13)),
+              ),
+            ],
+          );
         case 'list':
           return ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 256),
-              child: SingleChildScrollView(
-                  child: Column(children: [
-                for (final ln in lines)
-                  Builder(builder: (_) {
-                    final p = ln.split('\u0001');
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 6),
-                      child: Row(children: [
-                        Icon(Icons.web_asset, size: 16, color: c.subtle),
-                        const SizedBox(width: 8),
-                        Expanded(
-                            child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                              Text(p[0],
-                                  style: TextStyle(
-                                      color: c.foreground, fontSize: 13)),
-                              if (p.length > 1 && p[1].isNotEmpty)
-                                Text(p[1],
-                                    style: TextStyle(
-                                        color: c.subtle, fontSize: 13)),
-                            ])),
-                        if (p.length > 2 && p[2].isNotEmpty)
-                          Text(p[2],
-                              textDirection: TextDirection.ltr,
-                              style: mono(c.subtle, 13)),
-                      ]),
-                    );
-                  }),
-              ])));
+            constraints: const BoxConstraints(maxHeight: 256),
+            child: SingleChildScrollView(
+              child: Column(
+                children: [
+                  for (final ln in lines)
+                    Builder(
+                      builder: (_) {
+                        final p = ln.split('\u0001');
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 6,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(Icons.web_asset, size: 16, color: c.subtle),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      p[0],
+                                      style: TextStyle(
+                                        color: c.foreground,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                    if (p.length > 1 && p[1].isNotEmpty)
+                                      Text(
+                                        p[1],
+                                        style: TextStyle(
+                                          color: c.subtle,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              if (p.length > 2 && p[2].isNotEmpty)
+                                Text(
+                                  p[2],
+                                  textDirection: TextDirection.ltr,
+                                  style: mono(c.subtle, 13),
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                ],
+              ),
+            ),
+          );
         case 'image':
           return ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Image(
-                  image: _provider(index, s[1]),
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) =>
-                      Text('\u2014', style: TextStyle(color: c.subtle))));
+            borderRadius: BorderRadius.circular(8),
+            child: Image(
+              image: _provider(index, s[1]),
+              fit: BoxFit.contain,
+              errorBuilder: (_, __, ___) =>
+                  Text('\u2014', style: TextStyle(color: c.subtle)),
+            ),
+          );
         default:
-          return Text(s[1],
-              style: TextStyle(color: c.foreground, fontSize: 13, height: 1.4));
+          return Text(
+            s[1],
+            style: TextStyle(color: c.foreground, fontSize: 13, height: 1.4),
+          );
       }
     }
 
@@ -1687,24 +1974,34 @@ class _CuaSectionsState extends State<_CuaSections> {
         kids.add(Divider(height: 25, thickness: 1, color: c.border));
       }
       kids.add(
-          Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (s[0].isNotEmpty)
-          Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child:
-                  Text(s[0], style: TextStyle(color: c.subtle, fontSize: 13))),
-        body(s, i),
-      ]));
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (s[0].isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  s[0],
+                  style: TextStyle(color: c.subtle, fontSize: 13),
+                ),
+              ),
+            body(s, i),
+          ],
+        ),
+      );
     }
     return _TreeIndent(
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-            color: c.panel,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: c.border)),
+          color: c.panel,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: c.border),
+        ),
         child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch, children: kids),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: kids,
+        ),
       ),
     );
   }

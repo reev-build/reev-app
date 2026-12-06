@@ -6,6 +6,7 @@ export 'src/builders.dart';
 export 'src/registry.dart';
 export 'src/grouper.dart';
 export 'src/theme.dart';
+export 'src/subagent_colors.dart';
 export 'src/widgets.dart';
 export 'src/turn_group.dart';
 export 'src/permission_prompt.dart';

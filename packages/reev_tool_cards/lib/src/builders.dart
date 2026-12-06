@@ -1,13 +1,17 @@
 import 'dart:convert';
+
 import 'automation_cards.dart';
 import 'cua.dart';
 import 'workflow_runs.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_l10n/reev_l10n.dart';
+
 import 'identity.dart';
 import 'model.dart';
 import 'partial_json.dart';
 import 'spec.dart';
+import 'subagent_colors.dart';
 
 String _s(Object? o) => o is String ? o : (o == null ? '' : '$o');
 String _clip(String s, [int n = 200]) {
@@ -53,38 +57,43 @@ Map<String, Object?> effectiveInput(ToolCallRow r) {
 }
 
 String statusLabel(CardStatus s, ToolStrings l) => switch (s) {
-      CardStatus.pending => l.t('pending'),
-      CardStatus.running => l.t('running'),
-      CardStatus.done => l.t('done'),
-      CardStatus.failed => l.t('failed'),
-      CardStatus.stopped => l.t('stopped'),
-    };
+  CardStatus.pending => l.t('pending'),
+  CardStatus.running => l.t('running'),
+  CardStatus.done => l.t('done'),
+  CardStatus.failed => l.t('failed'),
+  CardStatus.stopped => l.t('stopped'),
+};
 
-ToolCardSpec _base(ToolCallRow r, ToolContext c,
-    {required String kind,
-    IconData? icon,
-    String primary = '',
-    String? secondary,
-    String? detail,
-    BodyKind body = BodyKind.text,
-    String? bodyText,
-    List<Object?> data = const [],
-    String? diffCount,
-    bool autoOpen = false,
-    bool forceLtr = true,
-    String? action,
-    bool canToggle = true,
-    bool hideSecondaryWhenOpen = false,
-    bool secondaryMono = false,
-    bool separator = false,
-    bool fileChip = false,
-    AutomationSummary? automation}) {
+ToolCardSpec _base(
+  ToolCallRow r,
+  ToolContext c, {
+  required String kind,
+  IconData? icon,
+  String primary = '',
+  String? secondary,
+  String? detail,
+  String? detailTint,
+  BodyKind body = BodyKind.text,
+  String? bodyText,
+  List<Object?> data = const [],
+  String? diffCount,
+  bool autoOpen = false,
+  bool forceLtr = true,
+  String? action,
+  bool canToggle = true,
+  bool hideSecondaryWhenOpen = false,
+  bool secondaryMono = false,
+  bool separator = false,
+  bool fileChip = false,
+  AutomationSummary? automation,
+}) {
   final st = cardStatusOf(r.status);
   final text = bodyText ?? r.outputText;
   return ToolCardSpec(
     icon: icon,
     kindLabel: kind,
     kindDetail: detail,
+    kindDetailTint: detailTint,
     primaryText: primary,
     secondaryText: secondary,
     diffCount: diffCount,
@@ -163,17 +172,21 @@ ToolCardSpec buildExecute(ToolCallRow r, ToolContext c) {
 ToolCardSpec buildRead(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
   final p = _s(i['file_path'] ?? i['path']);
-  final running = r.status == ToolRowStatus.running ||
+  final running =
+      r.status == ToolRowStatus.running ||
       r.status == ToolRowStatus.inputStreaming;
   // original: kind "Read"/"Reading", primary = file chip, secondary = path, no body
-  return _base(r, c,
-      kind: running ? c.l10n.t('reading') : c.l10n.t('read'),
-      icon: Icons.search,
-      primary: basename(p),
-      secondary: fileChipDir(p, c.workspacePath),
-      body: BodyKind.none,
-      fileChip: true,
-      canToggle: false);
+  return _base(
+    r,
+    c,
+    kind: running ? c.l10n.t('reading') : c.l10n.t('read'),
+    icon: Icons.search,
+    primary: basename(p),
+    secondary: fileChipDir(p, c.workspacePath),
+    body: BodyKind.none,
+    fileChip: true,
+    canToggle: false,
+  );
 }
 
 ToolCardSpec buildSearch(ToolCallRow r, ToolContext c) {
@@ -181,18 +194,22 @@ ToolCardSpec buildSearch(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
   final q = _s(i['pattern'] ?? i['query'] ?? i['prompt']);
   final p = _s(i['path']);
-  final running = r.status == ToolRowStatus.running ||
+  final running =
+      r.status == ToolRowStatus.running ||
       r.status == ToolRowStatus.inputStreaming;
   // original: one full-sentence primary text, no secondary, no body
   final sentence = p.isEmpty
       ? _clip(q, 120)
       : '${_clip(q, 120)} ${relPath(p, c.workspacePath)}';
-  return _base(r, c,
-      kind: running ? c.l10n.t('searching') : c.l10n.t('search'),
-      icon: Icons.search,
-      primary: sentence,
-      body: BodyKind.none,
-      canToggle: false);
+  return _base(
+    r,
+    c,
+    kind: running ? c.l10n.t('searching') : c.l10n.t('search'),
+    icon: Icons.search,
+    primary: sentence,
+    body: BodyKind.none,
+    canToggle: false,
+  );
 }
 
 /// LS (search_tools.rs:449-528): a directory listing. The row drew none of it - `BodyKind.none`
@@ -202,27 +219,35 @@ ToolCardSpec buildSearch(ToolCallRow r, ToolContext c) {
 /// tool name.
 ToolCardSpec buildLs(ToolCallRow r, ToolContext c) {
   final p = _s(effectiveInput(r)['path']);
-  final running = r.status == ToolRowStatus.running ||
+  final running =
+      r.status == ToolRowStatus.running ||
       r.status == ToolRowStatus.inputStreaming;
-  return _base(r, c,
-      kind: running ? c.l10n.t('searching') : c.l10n.t('search'),
-      icon: Icons.search,
-      primary: p.isEmpty ? '' : relPath(p, c.workspacePath),
-      body: BodyKind.code,
-      bodyText: r.outputText ?? '');
+  return _base(
+    r,
+    c,
+    kind: running ? c.l10n.t('searching') : c.l10n.t('search'),
+    icon: Icons.search,
+    primary: p.isEmpty ? '' : relPath(p, c.workspacePath),
+    body: BodyKind.code,
+    bodyText: r.outputText ?? '',
+  );
 }
 
 ToolCardSpec buildWebFetch(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
-  final running = r.status == ToolRowStatus.running ||
+  final running =
+      r.status == ToolRowStatus.running ||
       r.status == ToolRowStatus.inputStreaming;
   // original web-fetch.tsx: canToggle=false, primary = trimmed url only
-  return _base(r, c,
-      kind: running ? c.l10n.t('fetching') : c.l10n.t('fetch'),
-      icon: Icons.public,
-      primary: _s(i['url']).trim(),
-      body: BodyKind.none,
-      canToggle: false);
+  return _base(
+    r,
+    c,
+    kind: running ? c.l10n.t('fetching') : c.l10n.t('fetch'),
+    icon: Icons.public,
+    primary: _s(i['url']).trim(),
+    body: BodyKind.none,
+    canToggle: false,
+  );
 }
 
 ToolCardSpec buildEdit(ToolCallRow r, ToolContext c) {
@@ -247,57 +272,70 @@ ToolCardSpec buildEdit(ToolCallRow r, ToolContext c) {
         ? 0
         : _s(i['old_string']).split('\n').length;
   }
-  final hunks = d?.hunks ??
+  final hunks =
+      d?.hunks ??
       (i['old_string'] != null || i['new_string'] != null
           ? [
-              DiffHunk(oldStart: 1, newStart: 1, lines: [
-                ..._s(i['old_string'])
-                    .split('\n')
-                    .where((l) => _s(i['old_string']).isNotEmpty)
-                    .map((l) => '-$l'),
-                ..._s(i['new_string'])
-                    .split('\n')
-                    .where((l) => _s(i['new_string']).isNotEmpty)
-                    .map((l) => '+$l'),
-              ])
+              DiffHunk(
+                oldStart: 1,
+                newStart: 1,
+                lines: [
+                  ..._s(i['old_string'])
+                      .split('\n')
+                      .where((l) => _s(i['old_string']).isNotEmpty)
+                      .map((l) => '-$l'),
+                  ..._s(i['new_string'])
+                      .split('\n')
+                      .where((l) => _s(i['new_string']).isNotEmpty)
+                      .map((l) => '+$l'),
+                ],
+              ),
             ]
           : <DiffHunk>[]);
-  return _base(r, c,
-      kind: kind,
-      icon: Icons.edit_outlined,
-      primary: basename(path),
-      secondary: fileChipDir(path, c.workspacePath),
-      diffCount: (add + del) == 0 ? null : '+$add -$del',
-      body: BodyKind.diff,
-      bodyText: '',
-      data: hunks);
+  return _base(
+    r,
+    c,
+    kind: kind,
+    icon: Icons.edit_outlined,
+    primary: basename(path),
+    secondary: fileChipDir(path, c.workspacePath),
+    diffCount: (add + del) == 0 ? null : '+$add -$del',
+    body: BodyKind.diff,
+    bodyText: '',
+    data: hunks,
+  );
 }
 
 ToolCardSpec buildTodo(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
   final todos = (i['todos'] is List ? i['todos'] as List : const [])
       .whereType<Map>()
-      .map((m) => {
-            'content': _s(m['content']),
-            'status': _s(m['status']),
-            'priority': _s(m['priority']),
-          })
+      .map(
+        (m) => {
+          'content': _s(m['content']),
+          'status': _s(m['status']),
+          'priority': _s(m['priority']),
+        },
+      )
       .toList();
   final done = todos.where((t) => t['status'] == 'completed').length;
   final active = todos.where((t) => t['status'] == 'in_progress').toList();
   // original: kind "Todo", primary = active step title, secondary = done/total (mono)
-  return _base(r, c,
-      kind: c.l10n.t('todo'),
-      icon: Icons.checklist,
-      primary: active.isNotEmpty
-          ? active.first['content']!
-          : c.l10n.t('currentTask'),
-      secondary: todos.isEmpty ? null : '$done/${todos.length}',
-      secondaryMono: true,
-      body: BodyKind.todo,
-      bodyText: '',
-      data: todos,
-      forceLtr: false);
+  return _base(
+    r,
+    c,
+    kind: c.l10n.t('todo'),
+    icon: Icons.checklist,
+    primary: active.isNotEmpty
+        ? active.first['content']!
+        : c.l10n.t('currentTask'),
+    secondary: todos.isEmpty ? null : '$done/${todos.length}',
+    secondaryMono: true,
+    body: BodyKind.todo,
+    bodyText: '',
+    data: todos,
+    forceLtr: false,
+  );
 }
 
 ToolCardSpec buildAgent(ToolCallRow r, ToolContext c) {
@@ -308,38 +346,51 @@ ToolCardSpec buildAgent(ToolCallRow r, ToolContext c) {
       : (complete ? 'general' : '');
   // original agent.tsx: label "SubAgent", agent name as kindDetail, canToggle=false,
   // whole row opens the child session (side pane / drawer on phones).
-  return _base(r, c,
-      kind: c.l10n.t('subagent'),
-      icon: Icons.smart_toy_outlined,
-      detail: type.isEmpty ? null : type,
-      primary: _clip(_s(i['description']), 120),
-      body: BodyKind.none,
-      canToggle: false,
-      forceLtr: false,
-      action: r.toolCallId);
+  return _base(
+    r,
+    c,
+    kind: c.l10n.t('subagent'),
+    icon: Icons.smart_toy_outlined,
+    detail: type.isEmpty ? null : type,
+    // The agent's name is its identity: same name, same colour, everywhere.
+    detailTint: type.isEmpty ? null : resolveSubagentColorName(type),
+    primary: _clip(_s(i['description']), 120),
+    body: BodyKind.none,
+    canToggle: false,
+    forceLtr: false,
+    action: r.toolCallId,
+  );
 }
 
 ToolCardSpec buildSkill(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
-  final running = r.status == ToolRowStatus.running ||
+  final running =
+      r.status == ToolRowStatus.running ||
       r.status == ToolRowStatus.inputStreaming;
-  return _base(r, c,
-      kind: running ? c.l10n.t('skillRunning') : c.l10n.t('skillRan'),
-      icon: Icons.bolt,
-      primary: _s(i['skill'] ?? i['name']),
-      secondary: _s(i['args']).isEmpty ? null : _clip(_s(i['args']), 80));
+  return _base(
+    r,
+    c,
+    kind: running ? c.l10n.t('skillRunning') : c.l10n.t('skillRan'),
+    icon: Icons.bolt,
+    primary: _s(i['skill'] ?? i['name']),
+    secondary: _s(i['args']).isEmpty ? null : _clip(_s(i['args']), 80),
+  );
 }
 
 ToolCardSpec buildMessage(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
-  final sending = r.status == ToolRowStatus.running ||
+  final sending =
+      r.status == ToolRowStatus.running ||
       r.status == ToolRowStatus.inputStreaming;
-  return _base(r, c,
-      kind: sending ? c.l10n.t('sending') : c.l10n.t('message'),
-      icon: Icons.send_outlined,
-      primary: _s(i['to']),
-      secondary: _clip(_s(i['message']), 80),
-      forceLtr: false);
+  return _base(
+    r,
+    c,
+    kind: sending ? c.l10n.t('sending') : c.l10n.t('message'),
+    icon: Icons.send_outlined,
+    primary: _s(i['to']),
+    secondary: _clip(_s(i['message']), 80),
+    forceLtr: false,
+  );
 }
 
 ToolCardSpec buildTaskControl(ToolCallRow r, ToolContext c) {
@@ -350,19 +401,27 @@ ToolCardSpec buildTaskControl(ToolCallRow r, ToolContext c) {
   if (d is TaskOutputDisplay) sec = d.status;
   final stop =
       d is TaskStopDisplay || r.toolName.toLowerCase().contains('stop');
-  return _base(r, c,
-      kind: stop ? c.l10n.t('taskStop') : c.l10n.t('task'),
-      icon: Icons.assignment_outlined,
-      primary: _s(i['task_id']),
-      secondary: sec.isEmpty ? null : sec);
+  return _base(
+    r,
+    c,
+    kind: stop ? c.l10n.t('taskStop') : c.l10n.t('task'),
+    icon: Icons.assignment_outlined,
+    primary: _s(i['task_id']),
+    secondary: sec.isEmpty ? null : sec,
+  );
 }
 
 /// Provisional builders for families whose original renderer source was not
 /// available at build time (cua, submit-result, workflow question / rows).
 /// They route by name and show kind + first useful input field + status; the
 /// final visuals follow the original renderers once received.
-ToolCardSpec _simple(ToolCallRow r, ToolContext c, String kind, IconData icon,
-    List<String> keys) {
+ToolCardSpec _simple(
+  ToolCallRow r,
+  ToolContext c,
+  String kind,
+  IconData icon,
+  List<String> keys,
+) {
   final i = effectiveInput(r);
   var primary = '';
   for (final k in keys) {
@@ -372,15 +431,18 @@ ToolCardSpec _simple(ToolCallRow r, ToolContext c, String kind, IconData icon,
       break;
     }
   }
-  return _base(r, c,
-      kind: kind,
-      icon: icon,
-      primary: _clip(primary, 120),
-      secondary: r.status == ToolRowStatus.error
-          ? null
-          : statusLabel(cardStatusOf(r.status), c.l10n),
-      bodyText: r.outputText,
-      forceLtr: false);
+  return _base(
+    r,
+    c,
+    kind: kind,
+    icon: icon,
+    primary: _clip(primary, 120),
+    secondary: r.status == ToolRowStatus.error
+        ? null
+        : statusLabel(cardStatusOf(r.status), c.l10n),
+    bodyText: r.outputText,
+    forceLtr: false,
+  );
 }
 
 ToolCardSpec buildCua(ToolCallRow r, ToolContext c) => buildCuaCard(r, c);
@@ -403,14 +465,17 @@ String _oneLine(String s, [int n = 160]) {
   return one.length > n ? '${one.substring(0, n)}…' : one;
 }
 
-ToolCardSpec _sectionCard(ToolCallRow r, ToolContext c,
-    {required String kind,
-    required IconData icon,
-    required String primary,
-    String? secondary,
-    required List<List<String>> sections,
-    bool failed = false,
-    String? failTooltip}) {
+ToolCardSpec _sectionCard(
+  ToolCallRow r,
+  ToolContext c, {
+  required String kind,
+  required IconData icon,
+  required String primary,
+  String? secondary,
+  required List<List<String>> sections,
+  bool failed = false,
+  String? failTooltip,
+}) {
   final st = cardStatusOf(r.status);
   return ToolCardSpec(
     icon: icon,
@@ -446,35 +511,41 @@ ToolCardSpec buildSubmitResult(ToolCallRow r, ToolContext c) {
   final rejected = r.status == ToolRowStatus.error;
   final stopped = r.status == ToolRowStatus.cancelled;
   final submitting = !rejected && !stopped && _inFlight(r.status);
-  final kind = l.t(rejected
-      ? 'subRejected'
-      : stopped
-          ? 'subStopped'
-          : submitting
-              ? 'subSubmitting'
-              : 'subSubmitted');
+  final kind = l.t(
+    rejected
+        ? 'subRejected'
+        : stopped
+        ? 'subStopped'
+        : submitting
+        ? 'subSubmitting'
+        : 'subSubmitted',
+  );
   final isProse = res is String;
   final bodyText = !hasResult
       ? ''
       : isProse
-          ? res
-          : const JsonEncoder.withIndent('  ').convert(res);
-  final preview =
-      !hasResult ? null : _oneLine(res is String ? res : jsonEncode(res));
-  return _sectionCard(r, c,
-      kind: kind,
-      icon: Icons.assignment_turned_in_outlined,
-      // No result yet is a state, not a name: the kind already says "Submitting result", and the
-      // literal wire name that used to stand here ("submit_result") was the Rust type printed
-      // where a person reads. Empty until there is a result to summarise.
-      primary: (preview == null || preview.isEmpty) ? '' : preview,
-      sections: (!rejected && hasResult)
-          ? [
-              [l.t('secResult'), bodyText, isProse ? 'prose' : 'code']
-            ]
-          : const [],
-      failed: rejected,
-      failTooltip: r.errorMessage ?? _text(r.outputText));
+      ? res
+      : const JsonEncoder.withIndent('  ').convert(res);
+  final preview = !hasResult
+      ? null
+      : _oneLine(res is String ? res : jsonEncode(res));
+  return _sectionCard(
+    r,
+    c,
+    kind: kind,
+    icon: Icons.assignment_turned_in_outlined,
+    // No result yet is a state, not a name: the kind already says "Submitting result", and the
+    // literal wire name that used to stand here ("submit_result") was the Rust type printed
+    // where a person reads. Empty until there is a result to summarise.
+    primary: (preview == null || preview.isEmpty) ? '' : preview,
+    sections: (!rejected && hasResult)
+        ? [
+            [l.t('secResult'), bodyText, isProse ? 'prose' : 'code'],
+          ]
+        : const [],
+    failed: rejected,
+    failTooltip: r.errorMessage ?? _text(r.outputText),
+  );
 }
 
 /// resolve-workflow-question.tsx: answer to an escalated question (qid, answer, outcome).
@@ -488,21 +559,24 @@ ToolCardSpec buildWorkflowQuestion(ToolCallRow r, ToolContext c) {
   final outcome = failed
       ? (r.errorMessage ?? _text(r.outputText))
       : asking
-          ? null
-          : _text(r.outputText);
+      ? null
+      : _text(r.outputText);
   final preview = answer == null ? null : _oneLine(answer);
-  return _sectionCard(r, c,
-      kind: l.t(asking ? 'rqAnswering' : 'rqAnswered'),
-      icon: Icons.question_answer_outlined,
-      primary: preview ?? l.t('rqName'),
-      sections: [
-        if (qid != null) [l.t('rqId'), qid, 'mono'],
-        if (answer != null) [l.t('secAnswer'), answer, 'prose'],
-        if (outcome != null)
-          [l.t('secOutcome'), outcome, failed ? 'error' : 'subtle'],
-      ],
-      failed: failed,
-      failTooltip: outcome);
+  return _sectionCard(
+    r,
+    c,
+    kind: l.t(asking ? 'rqAnswering' : 'rqAnswered'),
+    icon: Icons.question_answer_outlined,
+    primary: preview ?? l.t('rqName'),
+    sections: [
+      if (qid != null) [l.t('rqId'), qid, 'mono'],
+      if (answer != null) [l.t('secAnswer'), answer, 'prose'],
+      if (outcome != null)
+        [l.t('secOutcome'), outcome, failed ? 'error' : 'subtle'],
+    ],
+    failed: failed,
+    failTooltip: outcome,
+  );
 }
 
 /// offpeak-create: the reference draws a card in place of the row, so this
@@ -601,8 +675,9 @@ ToolCardSpec buildWorkflowRuns(ToolCallRow r, ToolContext c) {
   final l = c.l10n;
   final failed = r.status == ToolRowStatus.error;
   final listing = !failed && _inFlight(r.status);
-  final raw =
-      r.display is OtherDisplay ? (r.display as OtherDisplay).raw : null;
+  final raw = r.display is OtherDisplay
+      ? (r.display as OtherDisplay).raw
+      : null;
   final runs = parseWorkflowRuns(raw);
   if (runs == null) {
     return ToolCardSpec(
@@ -618,28 +693,28 @@ ToolCardSpec buildWorkflowRuns(ToolCallRow r, ToolContext c) {
     );
   }
   String statusWord(String s) => switch (s) {
-        'pending' => l.t('runPending'),
-        'running' => l.t('runRunning'),
-        'completed' => l.t('runCompleted'),
-        'errored' => l.t('runErrored'),
-        'stopped' => l.t('runStopped'),
-        _ => s,
-      };
+    'pending' => l.t('runPending'),
+    'running' => l.t('runRunning'),
+    'completed' => l.t('runCompleted'),
+    'errored' => l.t('runErrored'),
+    'stopped' => l.t('runStopped'),
+    _ => s,
+  };
   String colourKey(String s) => switch (s) {
-        'running' => 'progress',
-        'completed' => 'success',
-        'errored' => 'destructive',
-        'stopped' => 'subtlest',
-        _ => 'subtle',
-      };
+    'running' => 'progress',
+    'completed' => 'success',
+    'errored' => 'destructive',
+    'stopped' => 'subtlest',
+    _ => 'subtle',
+  };
   String stopWord(String? s) => switch (s) {
-        'user' => l.t('stopUser'),
-        'model' => l.t('stopModel'),
-        'provider' => l.t('stopProvider'),
-        'interrupted' => l.t('stopInterrupted'),
-        'superseded' => l.t('stopSuperseded'),
-        _ => '',
-      };
+    'user' => l.t('stopUser'),
+    'model' => l.t('stopModel'),
+    'provider' => l.t('stopProvider'),
+    'interrupted' => l.t('stopInterrupted'),
+    'superseded' => l.t('stopSuperseded'),
+    _ => '',
+  };
   final truncated = raw != null && raw['truncated'] == true;
   final n = runs.length;
   final rows = <List<String>>[
@@ -653,8 +728,10 @@ ToolCardSpec buildWorkflowRuns(ToolCallRow r, ToolContext c) {
         run.ownedByThisSession ? l.t('thisSession') : '',
         run.possiblyInterrupted ? l.t('possiblyInterrupted') : '',
         [
-          formatRunTime(run.updatedAt,
-              formatTime: (d) => formatTime12(d, locale: l.locale)),
+          formatRunTime(
+            run.updatedAt,
+            formatTime: (d) => formatTime12(d, locale: l.locale),
+          ),
           formatTokens(run.spentTokens),
         ].where((e) => e.isNotEmpty).join(' · '),
       ],
@@ -666,8 +743,8 @@ ToolCardSpec buildWorkflowRuns(ToolCallRow r, ToolContext c) {
     primaryText: n == 0
         ? l.t('runsNone')
         : n == 1
-            ? l.t('runsOne')
-            : l.t('runsN').replaceAll('{count}', '$n'),
+        ? l.t('runsOne')
+        : l.t('runsN').replaceAll('{count}', '$n'),
     status: cardStatusOf(r.status),
     statusLabel: failed ? statusLabel(CardStatus.failed, c.l10n) : '',
     errorText: failed ? (r.errorMessage ?? _text(r.outputText)) : null,
@@ -707,8 +784,9 @@ ToolCardSpec buildAsk(ToolCallRow r, ToolContext c) {
     try {
       final m = jsonDecode(out);
       if (m is Map && m['answers'] is Map) {
-        answers = (m['answers'] as Map)
-            .map((k, v) => MapEntry('$k', v as Object?));
+        answers = (m['answers'] as Map).map(
+          (k, v) => MapEntry('$k', v as Object?),
+        );
       }
     } catch (_) {}
   }
@@ -721,20 +799,23 @@ ToolCardSpec buildAsk(ToolCallRow r, ToolContext c) {
   final auto = !failed && !asking && answers != null && answers.isEmpty;
   final noAnswer = l.t(auto ? 'askNoAnswerAuto' : 'askNoAnswer');
   final n = questions.length;
-  return _sectionCard(r, c,
-      kind: l.t(asking ? 'askAsking' : 'askAsked'),
-      icon: Icons.help_outline,
-      primary: '',
-      secondary: n == 0
-          ? null
-          : n == 1
-              ? l.t('askOne')
-              : l.t('askN').replaceAll('{count}', '$n'),
-      sections: [
-        for (final q in questions) [q, answerFor(q) ?? noAnswer, 'subtle'],
-      ],
-      failed: failed,
-      failTooltip: r.errorMessage ?? _text(r.outputText));
+  return _sectionCard(
+    r,
+    c,
+    kind: l.t(asking ? 'askAsking' : 'askAsked'),
+    icon: Icons.help_outline,
+    primary: '',
+    secondary: n == 0
+        ? null
+        : n == 1
+        ? l.t('askOne')
+        : l.t('askN').replaceAll('{count}', '$n'),
+    sections: [
+      for (final q in questions) [q, answerFor(q) ?? noAnswer, 'subtle'],
+    ],
+    failed: failed,
+    failTooltip: r.errorMessage ?? _text(r.outputText),
+  );
 }
 
 /// escalate.tsx: sub-agent question parked for the coordinator.
@@ -746,31 +827,37 @@ ToolCardSpec buildEscalate(ToolCallRow r, ToolContext c) {
   final failed = r.status == ToolRowStatus.error;
   final asking = !failed && _inFlight(r.status);
   final ans = asking ? null : _text(r.outputText);
-  return _sectionCard(r, c,
-      kind: l.t(asking ? 'esAsking' : 'esAsked'),
-      icon: Icons.help_outline,
-      primary: q == null ? l.t('esName') : _oneLine(q),
-      sections: [
-        if (q != null) [l.t('secQuestion'), q, 'prose'],
-        if (ctx != null) [l.t('secContext'), ctx, 'subtle'],
-        if (ans != null) [l.t('secAnswer'), ans, 'prose'],
-      ],
-      failed: failed,
-      failTooltip: r.errorMessage ?? _text(r.outputText));
+  return _sectionCard(
+    r,
+    c,
+    kind: l.t(asking ? 'esAsking' : 'esAsked'),
+    icon: Icons.help_outline,
+    primary: q == null ? l.t('esName') : _oneLine(q),
+    sections: [
+      if (q != null) [l.t('secQuestion'), q, 'prose'],
+      if (ctx != null) [l.t('secContext'), ctx, 'subtle'],
+      if (ans != null) [l.t('secAnswer'), ans, 'prose'],
+    ],
+    failed: failed,
+    failTooltip: r.errorMessage ?? _text(r.outputText),
+  );
 }
 
 ToolCardSpec buildPlan(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
-  return _base(r, c,
-      kind: r.toolName.toLowerCase() == 'exitplanmode'
-          ? c.l10n.t('mode')
-          : c.l10n.t('plan'),
-      icon: Icons.map_outlined,
-      primary: _clip(_s(i['plan'] ?? i['content']), 120),
-      bodyText: _s(i['plan'] ?? i['content']).isNotEmpty
-          ? _s(i['plan'] ?? i['content'])
-          : r.outputText,
-      forceLtr: false);
+  return _base(
+    r,
+    c,
+    kind: r.toolName.toLowerCase() == 'exitplanmode'
+        ? c.l10n.t('mode')
+        : c.l10n.t('plan'),
+    icon: Icons.map_outlined,
+    primary: _clip(_s(i['plan'] ?? i['content']), 120),
+    bodyText: _s(i['plan'] ?? i['content']).isNotEmpty
+        ? _s(i['plan'] ?? i['content'])
+        : r.outputText,
+    forceLtr: false,
+  );
 }
 
 String formatMcpIdentifier(String v) {
@@ -783,12 +870,15 @@ String formatMcpIdentifier(String v) {
 
 /// plugin:<plugin>:<server> shows only the last segment (original formatMcpServerLabel).
 String formatMcpServerLabel(String v) {
-  final seg =
-      v.split(':').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+  final seg = v
+      .split(':')
+      .map((e) => e.trim())
+      .where((e) => e.isNotEmpty)
+      .toList();
   final id =
       seg.isNotEmpty && seg.first.toLowerCase() == 'plugin' && seg.length > 1
-          ? seg.last
-          : v;
+      ? seg.last
+      : v;
   return formatMcpIdentifier(id);
 }
 
@@ -819,45 +909,54 @@ ToolCardSpec buildMcp(ToolCallRow r, ToolContext c) {
   final toolName = d?.toolName.isNotEmpty == true
       ? d!.toolName
       : proxied && fromInput.isNotEmpty
-          ? fromInput
-          : tool;
-  final summaryOnly = r.status == ToolRowStatus.pendingApproval ||
+      ? fromInput
+      : tool;
+  final summaryOnly =
+      r.status == ToolRowStatus.pendingApproval ||
       r.status == ToolRowStatus.cancelled;
-  return _base(r, c,
-      kind: c.l10n.t('mcp'),
-      icon: Icons.extension_outlined,
-      detail: serverLabel.isEmpty ? null : serverLabel,
-      primary: proxied && toolName.toLowerCase() == 'deferredtoolcall'
-          ? ''
-          : formatMcpToolLabel(toolName, serverLabel),
-      secondary:
-          r.status == ToolRowStatus.cancelled ? c.l10n.t('stopped') : null,
-      separator: true,
-      canToggle: !summaryOnly,
-      body: BodyKind.mcp,
-      bodyText: r.outputText ?? '',
-      data: [d?.description, input.isEmpty ? null : input]);
+  return _base(
+    r,
+    c,
+    kind: c.l10n.t('mcp'),
+    icon: Icons.extension_outlined,
+    detail: serverLabel.isEmpty ? null : serverLabel,
+    primary: proxied && toolName.toLowerCase() == 'deferredtoolcall'
+        ? ''
+        : formatMcpToolLabel(toolName, serverLabel),
+    secondary: r.status == ToolRowStatus.cancelled ? c.l10n.t('stopped') : null,
+    separator: true,
+    canToggle: !summaryOnly,
+    body: BodyKind.mcp,
+    bodyText: r.outputText ?? '',
+    data: [d?.description, input.isEmpty ? null : input],
+  );
 }
 
-ToolCardSpec buildRepl(ToolCallRow r, ToolContext c) => _base(r, c,
-    kind: '', // original node-repl: kindLabel null, summary text only
-    icon: Icons.code,
-    primary: _s(effectiveInput(r)['code']).isEmpty
-        ? c.l10n.t('repl')
-        : _clip(_s(effectiveInput(r)['code']), 120),
-    body: BodyKind.code);
+ToolCardSpec buildRepl(ToolCallRow r, ToolContext c) => _base(
+  r,
+  c,
+  kind: '', // original node-repl: kindLabel null, summary text only
+  icon: Icons.code,
+  primary: _s(effectiveInput(r)['code']).isEmpty
+      ? c.l10n.t('repl')
+      : _clip(_s(effectiveInput(r)['code']), 120),
+  body: BodyKind.code,
+);
 
 ToolCardSpec buildAutomation(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
   // The tail card carries the title and the human schedule when the result
   // parses, so the row does not repeat the task line.
   final summary = AutomationSummary.parseCron(r.outputText);
-  return _base(r, c,
-      kind: c.l10n.t('automation'),
-      icon: Icons.schedule,
-      primary: _s(i['cron'] ?? i['schedule']),
-      secondary: summary == null ? _clip(_s(i['task']), 80) : null,
-      automation: summary);
+  return _base(
+    r,
+    c,
+    kind: c.l10n.t('automation'),
+    icon: Icons.schedule,
+    primary: _s(i['cron'] ?? i['schedule']),
+    secondary: summary == null ? _clip(_s(i['task']), 80) : null,
+    automation: summary,
+  );
 }
 
 ToolCardSpec buildWorkflow(ToolCallRow r, ToolContext c) {
@@ -890,11 +989,14 @@ ToolCardSpec buildWorkflow(ToolCallRow r, ToolContext c) {
   // ("deploy (project): ... required) -"). The same body the workflow run lines use keeps the
   // lines as the tool wrote them.
   if (tn == 'listsavedworkflows') {
-    return _base(r, c,
-        kind: c.l10n.t('workflow'),
-        icon: Icons.account_tree_outlined,
-        detail: _savedWorkflowCount(r.meta),
-        body: BodyKind.code);
+    return _base(
+      r,
+      c,
+      kind: c.l10n.t('workflow'),
+      icon: Icons.account_tree_outlined,
+      detail: _savedWorkflowCount(r.meta),
+      body: BodyKind.code,
+    );
   }
   // SaveWorkflow, AmendWorkflow and EvalWorkflowSnippet land here, and the chip used to be
   // `r.toolName` - the wire identifier, printed under the kind in either language, so an Arabic
@@ -903,12 +1005,15 @@ ToolCardSpec buildWorkflow(ToolCallRow r, ToolContext c) {
   // owner names the action (Save / Amend / Script would all need a word in both catalogs), and
   // empty is honest in the meantime - the primary already says which workflow, and the body is
   // the tool's own output.
-  return _base(r, c,
-      kind: r.status == ToolRowStatus.running
-          ? c.l10n.t('wfValidating')
-          : c.l10n.t('workflow'),
-      icon: Icons.account_tree_outlined,
-      primary: _s(i['name'] ?? i['run_id'] ?? i['id']));
+  return _base(
+    r,
+    c,
+    kind: r.status == ToolRowStatus.running
+        ? c.l10n.t('wfValidating')
+        : c.l10n.t('workflow'),
+    icon: Icons.account_tree_outlined,
+    primary: _s(i['name'] ?? i['run_id'] ?? i['id']),
+  );
 }
 
 /// The number of saved workflows the tool reported, or null when it did not report one.
@@ -927,11 +1032,13 @@ String? _savedWorkflowCount(Map<String, Object?>? meta) {
 ToolCardSpec buildWorkflowDraftRow(ToolCallRow r, ToolContext c) {
   final l = c.l10n;
   final i = effectiveInput(r);
-  final raw =
-      r.display is OtherDisplay ? (r.display as OtherDisplay).raw : null;
+  final raw = r.display is OtherDisplay
+      ? (r.display as OtherDisplay).raw
+      : null;
   final fill = r.toolName.toLowerCase() != 'createworkflow';
   final fillBlock = raw?['fill'] is Map ? (raw!['fill'] as Map) : null;
-  final holeName = _text(fillBlock?['name']) ??
+  final holeName =
+      _text(fillBlock?['name']) ??
       (i['hole'] is Map ? _text((i['hole'] as Map)['name']) : null) ??
       _text(i['hole_id']) ??
       '';
@@ -950,7 +1057,7 @@ ToolCardSpec buildWorkflowDraftRow(ToolCallRow r, ToolContext c) {
   final compileErrors = diags.isNotEmpty;
   final flagged = {
     for (final d in diags)
-      if (d['line'] is int && (d['line'] as int) > 0) d['line'] as int
+      if (d['line'] is int && (d['line'] as int) > 0) d['line'] as int,
   };
   final script = i['script'] is String ? i['script'] as String : null;
   String numbered(String s) {
@@ -958,7 +1065,7 @@ ToolCardSpec buildWorkflowDraftRow(ToolCallRow r, ToolContext c) {
     final w = '${lines.length}'.length;
     return [
       for (var n = 0; n < lines.length; n++)
-        '${flagged.contains(n + 1) ? '!' : ' '}${'${n + 1}'.padLeft(w)}  ${lines[n]}'
+        '${flagged.contains(n + 1) ? '!' : ' '}${'${n + 1}'.padLeft(w)}  ${lines[n]}',
     ].join('\n');
   }
 
@@ -975,41 +1082,40 @@ ToolCardSpec buildWorkflowDraftRow(ToolCallRow r, ToolContext c) {
       [l.t('wfScript'), numbered(script), 'code'],
     if (compileErrors)
       [
-        '${l.t('wfFeedback')} · ${l.t(errCount == 1 ? 'wfCountOne' : 'wfCount', {
-              'count': '$errCount'
-            })}',
+        '${l.t('wfFeedback')} · ${l.t(errCount == 1 ? 'wfCountOne' : 'wfCount', {'count': '$errCount'})}',
         '${l.t('wfLede')}',
-        'subtle'
+        'subtle',
       ],
     if (compileErrors)
       [
         '',
-        '${[
-          for (final d in diags)
-            'L${d['line']}:C${d['column']}  ${d['message']}  ${codeLabel(d['code'])}'
-        ].join('\n')}'
+        '${[for (final d in diags) 'L${d['line']}:C${d['column']}  ${d['message']}  ${codeLabel(d['code'])}'].join('\n')}'
             '${raw?['truncated'] == true ? '\n\n${l.t('wfTrunc')}' : ''}',
-        'mono'
+        'mono',
       ],
     if (fallback != null) [l.t('secOutcome'), fallback, 'mono'],
   ];
   final inFlight = _inFlight(r.status);
-  final base = _sectionCard(r, c,
-      kind: l.t(fill
+  final base = _sectionCard(
+    r,
+    c,
+    kind: l.t(
+      fill
           ? (inFlight ? 'wfFilling' : 'wfFilled')
-          : (inFlight ? 'wfValidating' : 'workflow')),
-      icon: Icons.account_tree_outlined,
-      primary: fill ? '· $holeName' : name,
-      sections: sections);
+          : (inFlight ? 'wfValidating' : 'workflow'),
+    ),
+    icon: Icons.account_tree_outlined,
+    primary: fill ? '· $holeName' : name,
+    sections: sections,
+  );
   if (!compileErrors) return base;
   return ToolCardSpec(
     icon: base.icon,
     kindLabel: base.kindLabel,
     primaryText: base.primaryText,
     status: CardStatus.done,
-    statusLabel: '${l.t(errCount == 1 ? 'wfToFixOne' : 'wfToFix', {
-          'count': '$errCount'
-        })} · ${l.t('wfNotRun')}',
+    statusLabel:
+        '${l.t(errCount == 1 ? 'wfToFixOne' : 'wfToFix', {'count': '$errCount'})} · ${l.t('wfNotRun')}',
     errorText: diags
         .map((d) => 'L${d['line']}:C${d['column']} ${d['message']}')
         .join('\n'),
@@ -1049,13 +1155,17 @@ ToolCardSpec buildCodeSearch(ToolCallRow r, ToolContext c) {
     if (hits != null) '$hits ${c.l10n.t(hits == 1 ? 'result1' : 'resultN')}',
     if (files != null) '$files ${c.l10n.t(files == 1 ? 'file1' : 'fileN')}',
   ];
-  return _base(r, c,
-      kind:
-          _inFlight(r.status) ? c.l10n.t('codeSearching') : c.l10n.t('codeSearch'),
-      icon: Icons.search,
-      primary: _clip(q, 120),
-      secondary: bits.isEmpty ? null : bits.join(' · '),
-      forceLtr: false);
+  return _base(
+    r,
+    c,
+    kind: _inFlight(r.status)
+        ? c.l10n.t('codeSearching')
+        : c.l10n.t('codeSearch'),
+    icon: Icons.search,
+    primary: _clip(q, 120),
+    secondary: bits.isEmpty ? null : bits.join(' · '),
+    forceLtr: false,
+  );
 }
 
 /// RepoMap: the call's own words are the directory and the focus terms; the body
@@ -1071,12 +1181,15 @@ ToolCardSpec buildRepoMap(ToolCallRow r, ToolContext c) {
   final where = p.isNotEmpty
       ? relPath(p, c.workspacePath)
       : (c.workspacePath.isEmpty ? '.' : basename(c.workspacePath));
-  return _base(r, c,
-      kind: _inFlight(r.status) ? c.l10n.t('repoMapping') : c.l10n.t('repoMap'),
-      icon: Icons.account_tree_outlined,
-      primary: where,
-      secondary: focus.isEmpty ? null : _clip(focus.join(', '), 80),
-      forceLtr: false);
+  return _base(
+    r,
+    c,
+    kind: _inFlight(r.status) ? c.l10n.t('repoMapping') : c.l10n.t('repoMap'),
+    icon: Icons.account_tree_outlined,
+    primary: where,
+    secondary: focus.isEmpty ? null : _clip(focus.join(', '), 80),
+    forceLtr: false,
+  );
 }
 
 ToolCardSpec buildSessionSearch(ToolCallRow r, ToolContext c) {
@@ -1087,27 +1200,33 @@ ToolCardSpec buildSessionSearch(ToolCallRow r, ToolContext c) {
     if (_s(i['scope']) == 'this') c.l10n.t('scopeThis'),
     if (role.isNotEmpty) role,
   ];
-  return _base(r, c,
-      kind: _inFlight(r.status)
-          ? c.l10n.t('sessionSearching')
-          : c.l10n.t('sessionSearch'),
-      icon: Icons.history,
-      primary: _clip(q, 120),
-      secondary: bits.isEmpty ? null : bits.join(' · '),
-      forceLtr: false);
+  return _base(
+    r,
+    c,
+    kind: _inFlight(r.status)
+        ? c.l10n.t('sessionSearching')
+        : c.l10n.t('sessionSearch'),
+    icon: Icons.history,
+    primary: _clip(q, 120),
+    secondary: bits.isEmpty ? null : bits.join(' · '),
+    forceLtr: false,
+  );
 }
 
 ToolCardSpec buildSessionContext(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
   final q = _s(i['query']).trim();
   final strategy = _s(i['strategy']).trim();
-  return _base(r, c,
-      kind: c.l10n.t('sessionContext'),
-      icon: Icons.forum_outlined,
-      primary: _clip(q, 120),
-      secondary: strategy.isEmpty ? null : strategy,
-      bodyText: _sessionContextBody(r.outputText),
-      forceLtr: false);
+  return _base(
+    r,
+    c,
+    kind: c.l10n.t('sessionContext'),
+    icon: Icons.forum_outlined,
+    primary: _clip(q, 120),
+    secondary: strategy.isEmpty ? null : strategy,
+    bodyText: _sessionContextBody(r.outputText),
+    forceLtr: false,
+  );
 }
 
 /// The records the tool found, as the body.
@@ -1147,12 +1266,16 @@ String? _sessionContextBody(String? output) {
 ToolCardSpec buildRecall(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
   final offset = i['offset'];
-  return _base(r, c,
-      kind: _inFlight(r.status) ? c.l10n.t('recalling') : c.l10n.t('recall'),
-      icon: Icons.restore,
-      primary: _s(i['id']).trim(),
-      secondary:
-          offset is num && offset != 0 ? '${c.l10n.t('offset')} $offset' : null);
+  return _base(
+    r,
+    c,
+    kind: _inFlight(r.status) ? c.l10n.t('recalling') : c.l10n.t('recall'),
+    icon: Icons.restore,
+    primary: _s(i['id']).trim(),
+    secondary: offset is num && offset != 0
+        ? '${c.l10n.t('offset')} $offset'
+        : null,
+  );
 }
 
 /// Browser (Android WebView): one command per call, `{"command": {"method": ...}}`.
@@ -1163,20 +1286,26 @@ ToolCardSpec buildBrowser(ToolCallRow r, ToolContext c) {
   final m = cmd is Map ? cmd : const {};
   final method = _s(m['method']).trim();
   final url = _s(m['url']).trim();
-  return _base(r, c,
-      kind: c.l10n.t('browser'),
-      icon: Icons.public,
-      primary: url.isNotEmpty ? _clip(url, 120) : method,
-      secondary: url.isNotEmpty && method.isNotEmpty ? method : null);
+  return _base(
+    r,
+    c,
+    kind: c.l10n.t('browser'),
+    icon: Icons.public,
+    primary: url.isNotEmpty ? _clip(url, 120) : method,
+    secondary: url.isNotEmpty && method.isNotEmpty ? method : null,
+  );
 }
 
 ToolCardSpec buildDoctor(ToolCallRow r, ToolContext c) {
   final check = _s(effectiveInput(r)['check']).trim();
-  return _base(r, c,
-      kind: c.l10n.t('doctor'),
-      icon: Icons.medical_services_outlined,
-      primary: check.isEmpty ? c.l10n.t('allChecks') : check,
-      forceLtr: false);
+  return _base(
+    r,
+    c,
+    kind: c.l10n.t('doctor'),
+    icon: Icons.medical_services_outlined,
+    primary: check.isEmpty ? c.l10n.t('allChecks') : check,
+    forceLtr: false,
+  );
 }
 
 ToolCardSpec buildProviders(ToolCallRow r, ToolContext c) {
@@ -1184,11 +1313,14 @@ ToolCardSpec buildProviders(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
   final action = _s(i['action']).trim();
   final id = _s(i['id']).trim();
-  return _base(r, c,
-      kind: c.l10n.t('providers'),
-      icon: Icons.dns_outlined,
-      primary: [action, if (id.isNotEmpty) id].join(' · '),
-      forceLtr: false);
+  return _base(
+    r,
+    c,
+    kind: c.l10n.t('providers'),
+    icon: Icons.dns_outlined,
+    primary: [action, if (id.isNotEmpty) id].join(' · '),
+    forceLtr: false,
+  );
 }
 
 /// ListModels (catalog.rs:367-410). The tool answers inside its own envelope - `<models
@@ -1204,12 +1336,15 @@ ToolCardSpec buildProviders(ToolCallRow r, ToolContext c) {
 /// The kind is still the providers label. The word this row wants - "Models" - is not in either
 /// catalog yet and is with the owner; when it lands this is a one-line change, and this cut does
 /// not touch it.
-ToolCardSpec buildModelCatalog(ToolCallRow r, ToolContext c) => _base(r, c,
-    kind: c.l10n.t('providers'),
-    icon: Icons.dns_outlined,
-    detail: _modelsCount(r.outputText ?? ''),
-    body: BodyKind.code,
-    bodyText: _modelsLines(r.outputText ?? ''));
+ToolCardSpec buildModelCatalog(ToolCallRow r, ToolContext c) => _base(
+  r,
+  c,
+  kind: c.l10n.t('providers'),
+  icon: Icons.dns_outlined,
+  detail: _modelsCount(r.outputText ?? ''),
+  body: BodyKind.code,
+  bodyText: _modelsLines(r.outputText ?? ''),
+);
 
 /// The number inside `<models count="N">`, or null when the tool did not answer in its envelope.
 String? _modelsCount(String raw) {
@@ -1238,42 +1373,45 @@ ToolCardSpec buildHarness(ToolCallRow r, ToolContext c) {
   final target = _s(i['rule']).isNotEmpty
       ? _s(i['rule'])
       : _s(tool['name']).isNotEmpty
-          ? _s(tool['name'])
-          : _s(i['name']);
+      ? _s(tool['name'])
+      : _s(i['name']);
   final ruleKind = _s(i['kind']).trim();
-  return _base(r, c,
-      kind: c.l10n.t('harness'),
-      icon: Icons.tune,
-      primary: target.isEmpty ? action : '$action · ${_clip(target, 80)}',
-      secondary: ruleKind.isEmpty ? null : ruleKind,
-      forceLtr: false);
+  return _base(
+    r,
+    c,
+    kind: c.l10n.t('harness'),
+    icon: Icons.tune,
+    primary: target.isEmpty ? action : '$action · ${_clip(target, 80)}',
+    secondary: ruleKind.isEmpty ? null : ruleKind,
+    forceLtr: false,
+  );
 }
 
 /// The Db family (db_tools.rs): one card, the tool name as the kind detail, the
 /// call's identifying input as the summary, the table text as the body.
 ToolCardSpec buildDb(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
-  final (String primary, String? secondary) =
-      switch (r.toolName.toLowerCase()) {
+  final (String primary, String? secondary) = switch (r.toolName
+      .toLowerCase()) {
     'dbquery' => (_clip(_s(i['sql']), 120), null),
     'dbschema' => (_s(i['scope']).trim(), null),
     'dbsearch' => (
-        _clip(_s(i['query']), 120),
-        _s(i['entityType']).isEmpty ? null : _s(i['entityType'])
-      ),
+      _clip(_s(i['query']), 120),
+      _s(i['entityType']).isEmpty ? null : _s(i['entityType']),
+    ),
     'dbprofile' => (
-        _s(i['entityId']),
-        _s(i['entityType']).isEmpty ? null : _s(i['entityType'])
-      ),
+      _s(i['entityId']),
+      _s(i['entityType']).isEmpty ? null : _s(i['entityType']),
+    ),
     'dblookup' => (
-        _clip(_s(i['value']).isNotEmpty ? _s(i['value']) : _s(i['id']), 120),
-        _s(i['entityType']).isEmpty ? null : _s(i['entityType'])
-      ),
+      _clip(_s(i['value']).isNotEmpty ? _s(i['value']) : _s(i['id']), 120),
+      _s(i['entityType']).isEmpty ? null : _s(i['entityType']),
+    ),
     'dbrelation' => ('${_s(i['fromTable'])} → ${_s(i['toTable'])}', null),
     'dbstatus' => (
-        _s(i['entityType']).isEmpty ? c.l10n.t('database') : _s(i['entityType']),
-        null
-      ),
+      _s(i['entityType']).isEmpty ? c.l10n.t('database') : _s(i['entityType']),
+      null,
+    ),
     _ => ('', null),
   };
   // No chip from the wire name. `DbQuery`, `DbSchema`, `DbProfile` are identifiers, and the chip
@@ -1282,12 +1420,15 @@ ToolCardSpec buildDb(ToolCallRow r, ToolContext c) {
   // what the reader uses. What the call did, in one word - Query, Schema, Profile - would be
   // better copy and is seven words in two catalogs, so it is the owner's to give; until then the
   // chip is empty rather than wrong.
-  return _base(r, c,
-      kind: c.l10n.t('database'),
-      icon: Icons.storage,
-      primary: primary,
-      secondary: secondary,
-      forceLtr: true);
+  return _base(
+    r,
+    c,
+    kind: c.l10n.t('database'),
+    icon: Icons.storage,
+    primary: primary,
+    secondary: secondary,
+    forceLtr: true,
+  );
 }
 
 /// GoalRead (goal_read.rs): the session goal, or `{"goal": null}` when unset.
@@ -1297,25 +1438,30 @@ ToolCardSpec buildGoal(ToolCallRow r, ToolContext c) {
   var primary = c.l10n.t('noGoal');
   String? body;
   if (g is Map) {
-    primary = _text(g['title']) ??
+    primary =
+        _text(g['title']) ??
         _text(g['objective']) ??
         _text(g['text']) ??
         _text(g['goal']) ??
         c.l10n.t('goal');
-    body = _text(g['objective']) ??
+    body =
+        _text(g['objective']) ??
         _text(g['text']) ??
         const JsonEncoder.withIndent('  ').convert(g);
   } else if (g is String && g.trim().isNotEmpty) {
     primary = _clip(g, 120);
     body = g;
   }
-  return _base(r, c,
-      kind: c.l10n.t('goal'),
-      icon: Icons.flag_outlined,
-      primary: _clip(primary, 120),
-      body: body == null ? BodyKind.none : BodyKind.text,
-      bodyText: body,
-      forceLtr: false);
+  return _base(
+    r,
+    c,
+    kind: c.l10n.t('goal'),
+    icon: Icons.flag_outlined,
+    primary: _clip(primary, 120),
+    body: body == null ? BodyKind.none : BodyKind.text,
+    bodyText: body,
+    forceLtr: false,
+  );
 }
 
 /// MemoryWrite is not registered in the engine yet; the card is here so the day
@@ -1330,11 +1476,14 @@ ToolCardSpec buildMemoryWrite(ToolCallRow r, ToolContext c) {
       break;
     }
   }
-  return _base(r, c,
-      kind: c.l10n.t('memory'),
-      icon: Icons.memory,
-      primary: _clip(primary, 120),
-      forceLtr: false);
+  return _base(
+    r,
+    c,
+    kind: c.l10n.t('memory'),
+    icon: Icons.memory,
+    primary: _clip(primary, 120),
+    forceLtr: false,
+  );
 }
 
 /// Safety net: every unrecognised tool. The row still has to say what the tool
@@ -1342,54 +1491,57 @@ ToolCardSpec buildMemoryWrite(ToolCallRow r, ToolContext c) {
 /// generic card (name + one-line result) instead of the raw call payload.
 ToolCardSpec buildFallback(ToolCallRow r, ToolContext c) {
   final out = (r.outputText ?? '').trim();
-  return _base(r, c,
-      kind: c.l10n.t('tool'),
-      icon: Icons.build_outlined,
-      primary: r.toolName,
-      secondary: r.status == ToolRowStatus.error
-          ? null
-          : out.isEmpty
-              ? statusLabel(cardStatusOf(r.status), c.l10n)
-              : _oneLine(out, 120),
-      body: BodyKind.keyValue,
-      data: effectiveInput(r).entries.map((e) => [e.key, _s(e.value)]).toList());
+  return _base(
+    r,
+    c,
+    kind: c.l10n.t('tool'),
+    icon: Icons.build_outlined,
+    primary: r.toolName,
+    secondary: r.status == ToolRowStatus.error
+        ? null
+        : out.isEmpty
+        ? statusLabel(cardStatusOf(r.status), c.l10n)
+        : _oneLine(out, 120),
+    body: BodyKind.keyValue,
+    data: effectiveInput(r).entries.map((e) => [e.key, _s(e.value)]).toList(),
+  );
 }
 
 SpecBuilder builderFor(ToolFamily f) => switch (f) {
-      ToolFamily.fileRead => buildRead,
-      ToolFamily.fileWrite => buildEdit,
-      ToolFamily.shell => buildExecute,
-      ToolFamily.search => buildSearch,
-      ToolFamily.webFetch => buildWebFetch,
-      ToolFamily.todo => buildTodo,
-      ToolFamily.message => buildMessage,
-      ToolFamily.taskControl => buildTaskControl,
-      ToolFamily.agent => buildAgent,
-      ToolFamily.skill => buildSkill,
-      ToolFamily.workflow => buildWorkflow,
-      ToolFamily.nodeRepl => buildRepl,
-      ToolFamily.planGuidance => buildPlan,
-      ToolFamily.switchMode => buildPlan,
-      ToolFamily.mcp => buildMcp,
-      ToolFamily.cua => buildCua,
-      ToolFamily.submitResult => buildSubmitResult,
-      ToolFamily.workflowQuestion => buildWorkflowQuestion,
-      ToolFamily.escalate => buildEscalate,
-      ToolFamily.automation => buildAutomation,
-      ToolFamily.ask => buildAsk,
-      ToolFamily.workflowRuns => buildWorkflowRuns,
-      ToolFamily.offPeak => buildOffPeak,
-      ToolFamily.codeSearch => buildCodeSearch,
-      ToolFamily.repoMap => buildRepoMap,
-      ToolFamily.sessionSearch => buildSessionSearch,
-      ToolFamily.sessionContext => buildSessionContext,
-      ToolFamily.recall => buildRecall,
-      ToolFamily.doctor => buildDoctor,
-      ToolFamily.harness => buildHarness,
-      ToolFamily.providers => buildProviders,
-      ToolFamily.browser => buildBrowser,
-      ToolFamily.db => buildDb,
-      ToolFamily.goal => buildGoal,
-      ToolFamily.memoryWrite => buildMemoryWrite,
-      ToolFamily.unknown => buildFallback,
-    };
+  ToolFamily.fileRead => buildRead,
+  ToolFamily.fileWrite => buildEdit,
+  ToolFamily.shell => buildExecute,
+  ToolFamily.search => buildSearch,
+  ToolFamily.webFetch => buildWebFetch,
+  ToolFamily.todo => buildTodo,
+  ToolFamily.message => buildMessage,
+  ToolFamily.taskControl => buildTaskControl,
+  ToolFamily.agent => buildAgent,
+  ToolFamily.skill => buildSkill,
+  ToolFamily.workflow => buildWorkflow,
+  ToolFamily.nodeRepl => buildRepl,
+  ToolFamily.planGuidance => buildPlan,
+  ToolFamily.switchMode => buildPlan,
+  ToolFamily.mcp => buildMcp,
+  ToolFamily.cua => buildCua,
+  ToolFamily.submitResult => buildSubmitResult,
+  ToolFamily.workflowQuestion => buildWorkflowQuestion,
+  ToolFamily.escalate => buildEscalate,
+  ToolFamily.automation => buildAutomation,
+  ToolFamily.ask => buildAsk,
+  ToolFamily.workflowRuns => buildWorkflowRuns,
+  ToolFamily.offPeak => buildOffPeak,
+  ToolFamily.codeSearch => buildCodeSearch,
+  ToolFamily.repoMap => buildRepoMap,
+  ToolFamily.sessionSearch => buildSessionSearch,
+  ToolFamily.sessionContext => buildSessionContext,
+  ToolFamily.recall => buildRecall,
+  ToolFamily.doctor => buildDoctor,
+  ToolFamily.harness => buildHarness,
+  ToolFamily.providers => buildProviders,
+  ToolFamily.browser => buildBrowser,
+  ToolFamily.db => buildDb,
+  ToolFamily.goal => buildGoal,
+  ToolFamily.memoryWrite => buildMemoryWrite,
+  ToolFamily.unknown => buildFallback,
+};

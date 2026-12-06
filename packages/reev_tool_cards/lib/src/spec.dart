@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+
 import 'model.dart';
 
 /// Strings for card labels. Ids are stable; en + ar only.
@@ -35,8 +36,7 @@ class ToolStrings {
     'wfFeedback': 'Compiler feedback',
     'wfCount': '{count} notes',
     'wfCountOne': '1 note',
-    'wfLede':
-        'Typecheck did not pass, so nothing ran. The feedback went back to the model to revise and resubmit.',
+    'wfLede': 'Typecheck did not pass, so nothing ran. The feedback went back to the model to revise and resubmit.',
     'wfRule': 'rule {code}',
     'wfToFix': '{count} to fix',
     'wfToFixOne': '1 to fix',
@@ -241,8 +241,7 @@ class ToolStrings {
     'wfFeedback': 'ملاحظات المترجم',
     'wfCount': '{count} ملاحظة',
     'wfCountOne': 'ملاحظة واحدة',
-    'wfLede':
-        'لم يجتز فحص الأنواع، لذا لم يُشغَّل شيء. أُعيدت الملاحظات إلى النموذج لينقّح ويعيد التسليم.',
+    'wfLede': 'لم يجتز فحص الأنواع، لذا لم يُشغَّل شيء. أُعيدت الملاحظات إلى النموذج لينقّح ويعيد التسليم.',
     'wfRule': 'القاعدة ⁨{code}⁩',
     'wfToFix': '{count} للإصلاح',
     'wfToFixOne': 'واحد للإصلاح',
@@ -418,6 +417,7 @@ class ToolStrings {
     'allChecks': 'كل الفحوص',
   };
   String f(String id, String d) => t(id).replaceAll('{d}', d);
+
   /// The keys a locale defines. Test-only: the catalogs are private maps, and
   /// the coverage test needs to compare them and check every call site.
   static Set<String> keysFor(String locale) =>
@@ -474,7 +474,7 @@ enum BodyKind {
   execute,
   mcp,
   runs,
-  offpeak
+  offpeak,
 }
 
 /// Immutable description every card produces. Pure data so cards are unit-testable.
@@ -482,6 +482,11 @@ class ToolCardSpec {
   final IconData? icon;
   final String kindLabel;
   final String? kindDetail;
+
+  /// One of [subagentColorCycle]'s names, when the kind detail is an agent
+  /// name that carries the agent's identity colour. The widget resolves it to
+  /// a shade for the ambient brightness; the builder stays colour-free.
+  final String? kindDetailTint;
   final String primaryText;
   final String? secondaryText;
   final String? diffCount; // e.g. "+3 -1"
@@ -500,10 +505,10 @@ class ToolCardSpec {
   final bool hideSecondaryWhenOpen;
   final bool secondaryMono;
   final bool
-      showFailureStatus; // 'Failed' word with error tooltip, only when failed
+  showFailureStatus; // 'Failed' word with error tooltip, only when failed
   final bool isRunning;
   final bool
-      separator; // '·' between kind label and summary (Explore/Agent/MCP)
+  separator; // '·' between kind label and summary (Explore/Agent/MCP)
   final bool fileChip; // Read: language/file icon before the file name
 
   /// Automation tail card data (CronCreate/CronUpdate). ToolCard draws the
@@ -525,6 +530,7 @@ class ToolCardSpec {
     this.icon,
     required this.kindLabel,
     this.kindDetail,
+    this.kindDetailTint,
     this.primaryText = '',
     this.secondaryText,
     this.diffCount,
@@ -564,4 +570,3 @@ class ToolCardSpec {
           (bodyKind != BodyKind.none &&
               (bodyText?.isNotEmpty == true || bodyData.isNotEmpty)));
 }
-

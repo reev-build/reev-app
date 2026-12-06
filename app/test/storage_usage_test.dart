@@ -139,14 +139,27 @@ void main() {
 
   testWidgets('the page renders one row per path with the exact byte count',
       (t) async {
+    // The readout is now longer than a phone viewport, and a ListView builds
+    // only what is on screen: give the test a surface tall enough that every
+    // row exists, so the assertions are about the page and not about scroll.
+    t.view.physicalSize = const Size(1200, 4000);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.reset);
     final fs = FakeFs(
       dirs: {
-        '/files': [file('/files/rows-spill/rows-spill.jsonl')],
+        '/files': [
+          dir('/files/rows-spill'),
+          // The rootfs archive sits in the files directory as one top-level
+          // file, and no writer row covers it: it is the entry that made 113 MB
+          // unexplainable.
+          file('/files/debian-rootfs.tar.xz'),
+        ],
         '/files/rows-spill': [file('/files/rows-spill/rows-spill.jsonl')],
         '/cache': [file('/cache/shot.png')],
       },
       sizes: {
         '/files/rows-spill/rows-spill.jsonl': 250,
+        '/files/debian-rootfs.tar.xz': 4000,
         '/cache/shot.png': 9000,
       },
     );
@@ -167,15 +180,58 @@ void main() {
     expect(find.text('cache'), findsOneWidget);
     expect(find.text('app files'), findsOneWidget);
     expect(find.text('app cache'), findsOneWidget);
-    // The writer row and the directory total both carry the number: 250 B for
-    // row spill inside app files, 9,000 B for the cache directory.
+    // The composition names the entries the writers do not cover, by their own
+    // names, and closes with the residual so the rows add up to the total.
+    expect(find.text('rows-spill'), findsOneWidget);
+    expect(find.text('debian-rootfs.tar.xz'), findsOneWidget);
+    expect(find.text('unattributed'), findsOneWidget);
+    // The writer row and the directory row both carry the number: 250 B for row
+    // spill inside app files, 9,000 B for the cache directory.
     expect(find.text('250 B'), findsNWidgets(2));
     expect(find.text('9,000 B (8.8 KB)'), findsNWidgets(2));
-    expect(find.text('9,250 B (9.0 KB)'), findsOneWidget,
+    expect(find.text('4,000 B (3.9 KB)'), findsOneWidget,
+        reason: 'the rootfs archive is measured as its own top-level entry');
+    expect(find.text('13,250 B (13 KB)'), findsOneWidget,
         reason: 'the total is files + cache');
     // No advice, no banner, no action: the instrument reports.
     expect(find.byType(TextButton), findsNothing);
     expect(find.textContaining('unhealthy'), findsNothing);
+  });
+
+  test('the composition closes on the files total, largest entry first',
+      () async {
+    final fs = FakeFs(
+      dirs: {
+        '/files': [
+          file('/files/debian-rootfs.tar.xz'),
+          dir('/files/debian-rootfs'),
+          dir('/files/snapshots'),
+          dir('/files/agent'),
+        ],
+        '/files/debian-rootfs': [file('/files/debian-rootfs/vmlinuz')],
+        '/files/snapshots': [file('/files/snapshots/s1.json')],
+        '/files/agent': [dir('/files/agent/sessions')],
+        '/files/agent/sessions': [file('/files/agent/sessions/messages.jsonl')],
+      },
+      sizes: {
+        '/files/debian-rootfs.tar.xz': 100,
+        '/files/debian-rootfs/vmlinuz': 5000,
+        '/files/snapshots/s1.json': 700,
+        '/files/agent/sessions/messages.jsonl': 30,
+      },
+    );
+    final u = await loadStorageUsage(
+        rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
+    expect(u.children.map((c) => c.label).toList(),
+        ['debian-rootfs', 'snapshots', 'debian-rootfs.tar.xz', 'agent'],
+        reason: 'largest first, and a top-level file is an entry like a dir');
+    expect(u.children.first.bytes, 5000);
+    expect(u.children.first.files, 1);
+    expect(u.children.fold<int>(0, (s, c) => s + c.bytes), u.files.bytes,
+        reason: 'the composition accounts for every byte of the total');
+    expect(u.unattributed!.bytes, 0,
+        reason: 'a residual of zero is the rows closing, and it is stated');
+    expect(u.unattributed!.path, '/files');
   });
 
   test('formatBytes keeps the exact number and never rounds it away', () {

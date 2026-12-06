@@ -252,4 +252,68 @@ void main() {
     expect(host.deleted, isEmpty);
     expect(host.totalBytes, 910);
   });
+
+  // The phone said "could not tell which files a message still uses" and gave
+  // nothing else. A null with no reason is unfixable from a log, so every path
+  // that leaves the question unanswered now says which call or which decode.
+  test('an unanswerable attribution names the call that failed', () async {
+    final host = _FakeHost();
+    host.file('$_files/agent/sessions/s1/messages.jsonl', 10, _old);
+    host.contents['$_files/agent/sessions/s1/messages.jsonl'] = '{}\n';
+    host.failReads = true;
+
+    final reasons = <String>[];
+    final refs = await cacheReferences(
+      rpc: host.rpc,
+      sessionsDir: '$_files/agent/sessions',
+      cacheDir: _cache,
+      onUnanswered: reasons.add,
+    );
+
+    expect(refs, isNull);
+    expect(reasons.single, contains('host/file/readFileRange'));
+    expect(reasons.single, contains('messages.jsonl'),
+        reason: 'the file, so a log names the transcript and not just the method');
+    expect(reasons.single, contains('unreadable'),
+        reason: 'the cause the host gave, not only the call');
+  });
+
+  test('a malformed listing is reported as a listing that was not a list',
+      () async {
+    final reasons = <String>[];
+    final refs = await cacheReferences(
+      rpc: (String m, Map<String, dynamic> p) async =>
+          m == 'host/file/readdir' ? 'not a list' : null,
+      sessionsDir: '/files/agent/sessions',
+      cacheDir: '/cache',
+      onUnanswered: reasons.add,
+    );
+
+    expect(refs, isNull);
+    expect(reasons.single, contains('host/file/readdir(/files/agent/sessions)'));
+    expect(reasons.single, contains('not a list'));
+  });
+
+  test('undecodable bytes are reported as a decode, not as an empty answer',
+      () async {
+    final reasons = <String>[];
+    final refs = await cacheReferences(
+      rpc: (String m, Map<String, dynamic> p) async {
+        if (m == 'host/file/readdir') {
+          return [
+            {'path': '/files/agent/sessions/messages.jsonl', 'type': 'file'}
+          ];
+        }
+        if (m == 'host/file/stat') return {'size': 3, 'mtimeMs': 1};
+        return {'path': p['path'], 'dataBase64': '!!!', 'bytesRead': 3};
+      },
+      sessionsDir: '/files/agent/sessions',
+      cacheDir: '/cache',
+      onUnanswered: reasons.add,
+    );
+
+    expect(refs, isNull);
+    expect(reasons.single, contains('decode('));
+    expect(reasons.single, contains('messages.jsonl'));
+  });
 }

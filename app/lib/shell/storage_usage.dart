@@ -11,6 +11,13 @@
 ///   files/exec             background job logs (capped at 10 MB per job)
 ///   files/search           the FTS index
 ///   cache                  screenshots, staged shares, Flutter temp
+///
+/// The writers do not account for the whole files directory, and on a phone
+/// they accounted for 2.3 MB of 113 MB. So the readout also carries the
+/// **composition** of the files directory: one row per top-level entry, measured
+/// rather than named, plus an `unattributed` residual so the rows add up to the
+/// total or say why they do not. Nothing here guesses what a directory is for;
+/// a row is labelled with the entry's own name and path.
 library;
 
 /// `Future<Object?> Function(String method, Map<String, dynamic> params)`,
@@ -48,7 +55,13 @@ class StorageEntry {
 
 /// The whole readout.
 class StorageUsage {
-  const StorageUsage({required this.writers, required this.files, required this.cache});
+  const StorageUsage({
+    required this.writers,
+    required this.files,
+    required this.cache,
+    this.children = const [],
+    this.unattributed,
+  });
 
   /// The five directories that can grow without bound.
   final List<StorageEntry> writers;
@@ -58,9 +71,25 @@ class StorageUsage {
   final StorageEntry files;
   final StorageEntry cache;
 
+  /// Every top-level entry inside the files directory, measured, largest first.
+  /// This is what the five writers leave out: the rootfs archive and its
+  /// unpacked tree, the snapshot store, materialized attachments, and anything
+  /// else that landed there.
+  final List<StorageEntry> children;
+
+  /// The files directory's bytes that no [children] row accounts for. Zero when
+  /// the rows close over [files]; non-zero means the walk could not measure
+  /// part of the tree, and it says so rather than leaving the gap implicit.
+  final StorageEntry? unattributed;
+
   int get totalBytes => files.bytes + cache.bytes;
   int get totalFiles => files.files + cache.files;
-  bool get partial => files.partial || cache.partial || writers.any((w) => w.partial);
+  bool get partial =>
+      files.partial ||
+      cache.partial ||
+      writers.any((w) => w.partial) ||
+      children.any((c) => c.partial) ||
+      (unattributed?.partial ?? false);
 }
 
 /// Entries visited before the walk stops counting.
@@ -143,10 +172,81 @@ Future<StorageUsage> loadStorageUsage({
     await entry('search index', '$filesDir/search'),
     await entry('cache', cacheDir),
   ];
+  final files = await entry('app files', filesDir);
+  final composition = await _composition(rpc, filesDir, files);
   return StorageUsage(
     writers: writers,
-    files: await entry('app files', filesDir),
+    files: files,
     cache: await entry('app cache', cacheDir),
+    children: composition.children,
+    unattributed: composition.unattributed,
+  );
+}
+
+/// The files directory, entry by entry, with the residual against [total].
+///
+/// One row per top-level entry: a directory is walked, a file is one `stat`. The
+/// residual is measured against the independent whole-directory walk rather than
+/// assumed to be zero, so a tree the composition could not read shows up as a
+/// number instead of as a total that quietly disagrees with its parts.
+Future<({List<StorageEntry> children, StorageEntry unattributed})> _composition(
+  StorageRpc rpc,
+  String filesDir,
+  StorageEntry total,
+) async {
+  final budget = _Budget();
+  final out = <StorageEntry>[];
+  Object? listing;
+  try {
+    listing = await rpc('host/file/readdir', {'path': filesDir, 'includeHidden': true});
+  } catch (_) {
+    listing = null;
+  }
+  if (listing is List) {
+    for (final raw in listing) {
+      if (!budget.take()) break;
+      if (raw is! Map) continue;
+      final path = '${raw['path'] ?? ''}';
+      if (path.isEmpty) continue;
+      final name = path.split('/').lastWhere((s) => s.isNotEmpty, orElse: () => path);
+      if (raw['type'] == 'directory') {
+        final m = await _measure(rpc, path, depth: 1, budget: budget);
+        out.add(StorageEntry(
+            label: name, path: path, bytes: m.bytes, files: m.files, partial: m.partial));
+        continue;
+      }
+      var bytes = 0;
+      var files = 0;
+      try {
+        final st = await rpc('host/file/stat', {'path': path});
+        if (st is Map && st['size'] is num) {
+          bytes = (st['size'] as num).toInt();
+          files = 1;
+        }
+      } catch (_) {
+        // Same rule as the walk: a file that will not stat contributes nothing.
+      }
+      out.add(StorageEntry(label: name, path: path, bytes: bytes, files: files));
+    }
+  }
+  out.sort((a, b) => b.bytes.compareTo(a.bytes));
+  var seenBytes = 0;
+  var seenFiles = 0;
+  for (final e in out) {
+    seenBytes += e.bytes;
+    seenFiles += e.files;
+  }
+  final residualBytes = total.bytes - seenBytes;
+  final residualFiles = total.files - seenFiles;
+  return (
+    children: out,
+    unattributed: StorageEntry(
+      label: 'unattributed',
+      path: filesDir,
+      bytes: residualBytes < 0 ? 0 : residualBytes,
+      files: residualFiles < 0 ? 0 : residualFiles,
+      partial: budget.exhausted,
+    ),
   );
 }
 

@@ -24,7 +24,7 @@ library;
 
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show ValueNotifier;
+import 'package:flutter/foundation.dart' show ValueNotifier, debugPrint;
 
 /// The cap. 256 MB: the cache holds derived bytes only, and every writer into it
 /// can regenerate what it lost.
@@ -249,6 +249,10 @@ String formatCacheBytes(int bytes) {
 /// inside them. Bounded on both axes: [maxSessions] newest files and
 /// [maxBytesPerFile] bytes each, so the safety check cannot become the next
 /// unbounded cost on the same phone that ran out of storage.
+///
+/// [onUnanswered] is told which call or which decode left the question
+/// unanswered. A null with no reason is the shape that made a phone report
+/// "could not tell which files a message still uses" with nothing to act on.
 Future<Set<String>?> cacheReferences({
   required CacheRpc rpc,
   required String sessionsDir,
@@ -256,35 +260,54 @@ Future<Set<String>?> cacheReferences({
   int maxSessions = 24,
   int maxBytesPerFile = 4 * 1024 * 1024,
   int chunkBytes = 256 * 1024,
+  void Function(String reason)? onUnanswered,
 }) async {
-  if (cacheDir.isEmpty) return null;
+  Set<String>? stop(String reason) {
+    onUnanswered?.call(reason);
+    return null;
+  }
+
+  if (cacheDir.isEmpty) return stop('the cache directory path is empty');
   final files = <({String path, int mtimeMs})>[];
   // The store is sessions/<sessionId>/messages.jsonl, so a session directory is
   // one level down; a flat layout is accepted too rather than assumed away.
-  Future<bool> scan(String dir, int depth) async {
-    final listing = await rpc('host/file/readdir', {'path': dir, 'includeHidden': true});
-    if (listing is! List) return false;
+  // Returns null when the scan completed, or the reason it could not.
+  Future<String?> scan(String dir, int depth) async {
+    Object? listing;
+    try {
+      listing = await rpc('host/file/readdir', {'path': dir, 'includeHidden': true});
+    } catch (e) {
+      return 'host/file/readdir($dir) failed: $e';
+    }
+    if (listing is! List) {
+      return 'host/file/readdir($dir) returned ${listing.runtimeType}, not a list';
+    }
     for (final raw in listing) {
       if (raw is! Map) continue;
       final path = '${raw['path'] ?? ''}';
       if (path.isEmpty) continue;
       if (raw['type'] == 'directory') {
-        if (depth < 2 && !await scan(path, depth + 1)) return false;
+        if (depth < 2) {
+          final reason = await scan(path, depth + 1);
+          if (reason != null) return reason;
+        }
         continue;
       }
       if (!path.endsWith('.jsonl')) continue;
-      final st = await rpc('host/file/stat', {'path': path});
+      Object? st;
+      try {
+        st = await rpc('host/file/stat', {'path': path});
+      } catch (e) {
+        return 'host/file/stat($path) failed: $e';
+      }
       if (st is! Map) continue;
       files.add((path: path, mtimeMs: st['mtimeMs'] is num ? (st['mtimeMs'] as num).toInt() : 0));
     }
-    return true;
-  }
-
-  try {
-    if (!await scan(sessionsDir, 0)) return null;
-  } catch (_) {
     return null;
   }
+
+  final scanReason = await scan(sessionsDir, 0);
+  if (scanReason != null) return stop(scanReason);
   files.sort((a, b) => b.mtimeMs.compareTo(a.mtimeMs));
   final newest = files.take(maxSessions);
 
@@ -300,18 +323,21 @@ Future<Set<String>?> cacheReferences({
           'offset': offset,
           'length': chunkBytes,
         });
-      } catch (_) {
-        return null;
+      } catch (e) {
+        return stop('host/file/readFileRange(${f.path}@$offset) failed: $e');
       }
-      if (res is! Map) return null;
+      if (res is! Map) {
+        return stop('host/file/readFileRange(${f.path}@$offset) returned '
+            '${res.runtimeType}, not a map');
+      }
       final b64 = '${res['dataBase64'] ?? ''}';
       final n = res['bytesRead'] is num ? (res['bytesRead'] as num).toInt() : 0;
       if (n <= 0 || b64.isEmpty) break;
       String text;
       try {
         text = utf8.decode(base64Decode(b64), allowMalformed: true);
-      } catch (_) {
-        return null;
+      } catch (e) {
+        return stop('decode(${f.path}@$offset) failed: $e');
       }
       found.addAll(_pathsIn(text, cacheDir));
       offset += n;
@@ -365,6 +391,8 @@ Future<CachePruneResult?> pruneCacheOnBoot({
     rpc: rpc,
     sessionsDir: '$filesDir/agent/sessions',
     cacheDir: cacheDir,
+    onUnanswered: (reason) =>
+        debugPrint('REEV cache: attribution unavailable: $reason'),
   );
   if (refs == null) {
     lastCachePruneUnverified.value = true;

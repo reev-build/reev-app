@@ -105,6 +105,11 @@ class _StorageUsagePageState extends State<StorageUsagePage> {
         for (final w in u.writers) _entry(context, w, mono),
         const Divider(height: ReevSpacing.s6),
         _entry(context, u.files, mono),
+        // What the five writers leave out: one measured row per top-level entry
+        // of the files directory, then the residual, so the rows add up to the
+        // total above them or the page says why they do not.
+        for (final c in u.children) _entry(context, c, mono),
+        if (u.unattributed != null) _entry(context, u.unattributed!, mono),
         _entry(context, u.cache, mono),
         const Divider(height: ReevSpacing.s6),
         Padding(

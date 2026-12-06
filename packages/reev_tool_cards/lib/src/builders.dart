@@ -388,18 +388,15 @@ ToolCardSpec buildMessage(ToolCallRow r, ToolContext c) {
 ToolCardSpec buildTaskControl(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
   final d = r.display;
-  String sec = '';
-  if (d is TaskStopDisplay) sec = d.command;
-  if (d is TaskOutputDisplay) sec = d.status;
-  final stop =
-      d is TaskStopDisplay || r.toolName.toLowerCase().contains('stop');
+  final stopD = d is TaskStopDisplay ? d : null;
+  final stop = stopD != null || r.toolName.toLowerCase().contains('stop');
   return _base(
     r,
     c,
     kind: stop ? c.l10n.t('taskStop') : c.l10n.t('task'),
     icon: Icons.assignment_outlined,
     primary: _s(i['task_id']),
-    secondary: sec.isEmpty ? null : sec,
+    secondary: stopD == null || stopD.command.isEmpty ? null : stopD.command,
   );
 }
 

@@ -32,14 +32,14 @@ void main() {
           ToolCallRow.fromJson({
             'toolCallId': 'w1', 'toolName': 'CreateWorkflow', 'status': 'success',
             'input': {'name': 'deploy', 'script': 'const a = 1;\nawait foo(a);\nreturn a;'},
-            'output': {'text': '', 'display': {'kind': 'create-workflow', 'ok': false, 'errorCount': 2, 'diagnostics': [
+            'output': {'text': '', 'display': {'kind': 'create_workflow', 'ok': false, 'errorCount': 2, 'diagnostics': [
               {'line': 2, 'column': 7, 'code': 2304, 'message': 'Cannot find name foo.'},
               {'line': 3, 'column': 1, 'code': 9003, 'message': 'Top-level return is not allowed.'}]}},
           }),
           ToolCallRow.fromJson({
             'toolCallId': 'w2', 'toolName': 'FillWorkflowHole', 'status': 'success',
             'input': {'run_id': 'r1', 'hole_id': 'h1', 'script': 'await agent("x");'},
-            'output': {'text': 'ok', 'display': {'kind': 'create-workflow', 'ok': true, 'fill': {'siteId': 'h1', 'name': 'collect data'}}},
+            'output': {'text': 'ok', 'display': {'kind': 'create_workflow', 'ok': true, 'fill': {'siteId': 'h1', 'name': 'collect data'}}},
           }),
         ];
         await t.pumpWidget(MaterialApp(

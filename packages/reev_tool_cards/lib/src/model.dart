@@ -113,12 +113,17 @@ sealed class ToolDisplay {
           );
         case 'task_output':
           return TaskOutputDisplay(
-              status: _str(m['status']) ?? '',
-              retrieval: _str(m['retrieval_status']) ?? '');
+              retrievalStatus: _str(m['retrievalStatus']) ?? '',
+              taskStatus: _str(m['taskStatus']) ?? '',
+              output: _str(m['output']) ?? '',
+              truncated: m['truncated'] == true);
         case 'task_stop':
           return TaskStopDisplay(
               taskId: _str(m['taskId']) ?? '',
-              command: _str(m['command']) ?? '');
+              taskType: _str(m['taskType']) ?? '',
+              command: _str(m['command']) ?? '',
+              message: _str(m['message']) ?? '',
+              truncated: m['truncated'] == true);
         case 'mcp_tool':
           return McpDisplay(
             serverName: _str(m['serverName']) ?? '',
@@ -130,8 +135,21 @@ sealed class ToolDisplay {
         case 'local_agent_message':
         case 'respond_to_coordinator':
         case 'cua':
-        case 'create-workflow':
-        case 'eval-workflow-snippet':
+        // The wire spells display kinds in snake_case (tool_display.rs:660-671
+        // `validate_tool_call_display`); these two were hyphenated here, so the
+        // cases never matched and both families' displays were dropped.
+        case 'create_workflow':
+        case 'eval_workflow_snippet':
+        // Carried, not yet drawn. Each of these has a validator and no card of
+        // its own yet; decoding them as OtherDisplay keeps the display on the
+        // row instead of throwing it away, and the run-family patch types the
+        // five workflow ones when it builds the cards that read them.
+        case 'get_workflow_run':
+        case 'list_workflow_runs':
+        case 'saved_workflow_list':
+        case 'list_models':
+        case 'resume_workflow_run':
+        case 'node_repl_images':
           return OtherDisplay('${m['kind'] ?? m['type']}', m);
       }
       return null;
@@ -176,13 +194,29 @@ class FileDiffDisplay extends ToolDisplay {
 }
 
 class TaskOutputDisplay extends ToolDisplay {
-  final String status, retrieval;
-  const TaskOutputDisplay({required this.status, required this.retrieval});
+  // The wire sends retrievalStatus, taskStatus, output and truncated
+  // (tool_display.rs:230-236 `validate_task_output`). This used to read `status`
+  // and `retrieval_status`, which nothing sends, so both fields were always
+  // empty and the row's second line never appeared.
+  final String retrievalStatus, taskStatus, output;
+  final bool truncated;
+  const TaskOutputDisplay(
+      {required this.retrievalStatus,
+      required this.taskStatus,
+      required this.output,
+      required this.truncated});
 }
 
 class TaskStopDisplay extends ToolDisplay {
-  final String taskId, command;
-  const TaskStopDisplay({required this.taskId, required this.command});
+  // taskId, taskType, command, message, truncated (tool_display.rs:725).
+  final String taskId, taskType, command, message;
+  final bool truncated;
+  const TaskStopDisplay(
+      {required this.taskId,
+      required this.taskType,
+      required this.command,
+      required this.message,
+      required this.truncated});
 }
 
 class McpDisplay extends ToolDisplay {

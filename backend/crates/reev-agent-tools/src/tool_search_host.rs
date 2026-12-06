@@ -108,11 +108,22 @@ pub struct RegistryCatalog {
     /// schema in the discovery result: it has no provider-side `tool_reference` expansion, so this
     /// is the only place a tool it was never sent can describe its parameters.
     schemas: RwLock<std::collections::HashMap<String, Value>>,
+    /// Tools the model has already loaded through `DeferredToolCall`. A loaded tool leaves the
+    /// catalog: it is registered and callable directly, and keeping the row would let
+    /// `select:<name>` hand it straight back on the next search, which is the loop this set exists
+    /// to stop.
+    loaded: RwLock<HashSet<String>>,
 }
 
 impl RegistryCatalog {
     pub fn new(caps: ToolSearchCapability) -> Self {
-        Self { caps, mode: ResolvedMode::Local, rows: RwLock::new(Vec::new()), schemas: RwLock::new(std::collections::HashMap::new()) }
+        Self {
+            caps,
+            mode: ResolvedMode::Local,
+            rows: RwLock::new(Vec::new()),
+            schemas: RwLock::new(std::collections::HashMap::new()),
+            loaded: RwLock::new(HashSet::new()),
+        }
     }
 
     /// Recompute the rows from the registry and return the names the tool block must not
@@ -144,7 +155,14 @@ impl RegistryCatalog {
     }
 
     pub fn candidates(&self) -> Vec<ToolSearchCandidate> {
-        self.rows.read().unwrap_or_else(|e| e.into_inner()).clone()
+        let loaded = self.loaded.read().unwrap_or_else(|e| e.into_inner()).clone();
+        self.rows
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .filter(|r| !loaded.contains(&r.name))
+            .cloned()
+            .collect()
     }
 }
 
@@ -157,6 +175,9 @@ impl ToolSearchCatalog for RegistryCatalog {
     }
     fn schema(&self, name: &str) -> Option<Value> {
         self.schemas.read().unwrap_or_else(|e| e.into_inner()).get(name).cloned()
+    }
+    fn mark_loaded(&self, name: &str) {
+        self.loaded.write().unwrap_or_else(|e| e.into_inner()).insert(name.to_string());
     }
 }
 
@@ -411,6 +432,49 @@ mod schema_cost {
         );
         println!("MEASURE CreateWorkflow select answer: {} bytes", cf_schema.content.len());
         assert!(cf_schema.content.contains("required") || cf_schema.content.contains("script"), "{}", cf_schema.content);
+    }
+
+    // The catalog side of the loaded set: a loaded tool leaves the catalog, so `select:<name>` -
+    // which falls back to the whole catalog when the deferred lookup misses - cannot hand it back.
+    #[test]
+    fn a_loaded_tool_leaves_the_catalog() {
+        let cat = RegistryCatalog::new(ToolSearchConfig::default().caps);
+        *cat.rows.write().unwrap_or_else(|e| e.into_inner()) = vec![ToolSearchCandidate {
+            name: "CreateWorkflow".into(),
+            description: None,
+            search_hint: None,
+            deferred: true,
+            aliases: vec![],
+            mcp: None,
+        }];
+        let first = crate::catalog::search_tools("select:CreateWorkflow", &cat.catalog(), 8);
+        assert_eq!(first, ["CreateWorkflow"]);
+        cat.mark_loaded("CreateWorkflow");
+        let second = crate::catalog::search_tools("select:CreateWorkflow", &cat.catalog(), 8);
+        assert!(second.is_empty(), "a loaded tool is not discoverable again: {second:?}");
+    }
+
+    // The dispatch side: the wrapper records the load, so the same question asked twice in one turn
+    // answers empty the second time. Negative control: remove the mark from `Registry::execute_inner`
+    // and the two answers are identical, which is the loop the engine's step budget used to bound.
+    #[test]
+    fn a_second_discovery_call_in_one_turn_returns_nothing() {
+        let rt = AgentTools::new(host_like_registry(), ToolsConfig::default());
+        let c = ctx();
+        let cancel = Cancel::new(AtomicBool::new(false));
+        let search = |q: &str| rt.execute(&ToolCall { id: "s".into(), name: "ToolSearch".into(), input: json!({"query": q}) }, &c, &cancel);
+        let first = search("select:CreateWorkflow");
+        assert!(!first.is_error, "{}", first.content);
+        assert!(first.content.contains("CreateWorkflow"), "{}", first.content);
+        let load = rt.execute(
+            &ToolCall { id: "d".into(), name: "DeferredToolCall".into(), input: json!({"name": "CreateWorkflow", "input": {"script": "return 1"}}) },
+            &c,
+            &cancel,
+        );
+        assert!(!load.is_error, "the wrapper has to resolve for the load to be recorded: {}", load.content);
+        let second = search("select:CreateWorkflow");
+        assert!(!second.is_error, "{}", second.content);
+        assert!(!second.content.contains("CreateWorkflow"), "already loaded, so not offered again: {}", second.content);
     }
 }
 

@@ -784,6 +784,9 @@ impl Registry {
                 |n| self.tools.get(n).map(|t| t.provider_native()).unwrap_or(false),
             ) {
                 Ok(resolved) => {
+                    // Loaded: it leaves the catalog, so a second discovery in this turn cannot hand
+                    // the model the same tool again (see `ToolSearchCatalog::mark_loaded`).
+                    catalog.mark_loaded(&resolved.name);
                     let mut out = self.execute(ctx, &resolved.name, resolved.input);
                     out.meta["modelCallWrapper"] = serde_json::json!(resolved.model_call_wrapper);
                     return out;

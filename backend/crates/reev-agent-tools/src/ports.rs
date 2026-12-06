@@ -147,6 +147,10 @@ pub trait ToolSearchCatalog: Send + Sync {
     fn schema(&self, _name: &str) -> Option<Value> {
         None
     }
+    /// A deferred tool the model has now loaded (it went through `DeferredToolCall`). The catalog
+    /// stops offering it, so a second discovery call in the same turn comes back empty instead of
+    /// handing the model the same list again - the loop a discovery tool invites.
+    fn mark_loaded(&self, _name: &str) {}
 }
 
 /// Persisted session history for ReadSessionContext (TS `SessionStorePort`). Sessions and

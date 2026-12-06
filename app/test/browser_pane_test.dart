@@ -1,5 +1,4 @@
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show AndroidView;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_app/l10n/app_localization.dart';
@@ -21,7 +20,7 @@ Widget _wrap(Widget child, {String lang = 'en'}) => MaterialApp(
 /// Stands in for the host: remembers where it was sent, and answers `state`
 /// with the URL it now holds. [error] makes `navigate` refuse.
 class _FakeHost {
-  _FakeHost({this.supported = true, this.url, this.error, this.message});
+  _FakeHost({this.supported = true, this.error, this.message});
 
   final bool supported;
   String? url;
@@ -64,6 +63,13 @@ class _FakeHost {
 Widget _surface(String key) =>
     Text('surface:$key', textDirection: TextDirection.ltr);
 
+/// The pane asks the host which surface to show, so what it renders depends on
+/// a channel round trip: one pump runs it, the next renders what it answered.
+Future<void> _settle(WidgetTester t) async {
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 100));
+}
+
 void main() {
   setUpAll(loadReevTestFonts);
 
@@ -82,14 +88,14 @@ void main() {
     final host = _FakeHost();
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, host.handle);
     await t.pumpWidget(_wrap(const BrowserPane()));
-    await t.pump(const Duration(milliseconds: 100));
+    await _settle(t);
     expect(find.byKey(const Key('webViewPaneEmpty')), findsOneWidget);
     expect(find.textContaining('No interactive preview yet'), findsOneWidget);
     expect(find.byKey(const Key('webViewAddress')), findsNothing);
     await t.pumpWidget(const SizedBox());
   });
 
-  testWidgets('no host means no surface and no bar, even with a URL',
+  testWidgets('no host: the bar keeps the requested URL, nothing is behind it',
       (t) async {
     final host = _FakeHost(supported: false);
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, host.handle);
@@ -97,9 +103,13 @@ void main() {
       initialUrl: 'https://example.com',
       surfaceBuilder: _surface,
     )));
-    await t.pump(const Duration(milliseconds: 100));
-    expect(find.byKey(const Key('webViewPaneEmpty')), findsOneWidget);
+    await _settle(t);
+    // Where the tab was pointed is still shown (open-external works with no
+    // engine), but no page is behind it and the host was never sent anywhere.
+    expect(find.byKey(const Key('webViewAddress')), findsOneWidget);
+    expect(find.textContaining('No interactive preview yet'), findsOneWidget);
     expect(find.byType(AndroidView), findsNothing);
+    expect(find.textContaining('surface:'), findsNothing);
     expect(host.navigations, isEmpty);
     await t.pumpWidget(const SizedBox());
   });
@@ -112,7 +122,7 @@ void main() {
       initialUrl: 'example.com',
       surfaceBuilder: _surface,
     )));
-    await t.pump(const Duration(milliseconds: 100));
+    await _settle(t);
     expect(find.byKey(const Key('webViewAddress')), findsOneWidget);
     expect(host.navigations, ['https://example.com']);
     expect(find.text('surface:ws-1'), findsOneWidget);
@@ -120,18 +130,18 @@ void main() {
     // Typing navigates the host, not a controller of our own.
     await t.enterText(find.byKey(const Key('webViewAddress')), 'reev.dev/docs');
     await t.testTextInput.receiveAction(TextInputAction.go);
-    await t.pump(const Duration(milliseconds: 100));
+    await _settle(t);
     expect(host.navigations, ['https://example.com', 'https://reev.dev/docs']);
 
     // Reload asks the host to reload the same surface, so the view is kept.
     await t.tap(find.byKey(const Key('webViewReload')));
-    await t.pump(const Duration(milliseconds: 100));
+    await _settle(t);
     expect(find.text('surface:ws-1'), findsOneWidget);
 
     // Garbage input is rejected (original: navigate returns void).
     await t.enterText(find.byKey(const Key('webViewAddress')), 'not a url');
     await t.testTextInput.receiveAction(TextInputAction.go);
-    await t.pump(const Duration(milliseconds: 100));
+    await _settle(t);
     expect(host.navigations.length, 2);
     await t.pumpWidget(const SizedBox());
   });
@@ -145,13 +155,34 @@ void main() {
           surfaceBuilder: _surface,
         ));
     await t.pumpWidget(build('https://example.com'));
-    await t.pump(const Duration(milliseconds: 100));
+    await _settle(t);
     expect(host.navigations, ['https://example.com']);
 
     await t.pumpWidget(build('https://reev.dev/docs'));
-    await t.pump(const Duration(milliseconds: 100));
+    await _settle(t);
     expect(host.navigations, ['https://example.com', 'https://reev.dev/docs']);
     expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the bar follows the host when the agent moves the page',
+      (t) async {
+    final host = _FakeHost();
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, host.handle);
+    await t.pumpWidget(_wrap(BrowserPane(
+      initialUrl: 'https://example.com',
+      surfaceBuilder: _surface,
+    )));
+    await _settle(t);
+    expect(find.text('https://example.com'), findsOneWidget);
+
+    // The agent navigates the same WebView while the pane is open. The poll is
+    // 800ms, so one interval plus a frame is enough to see the bar catch up.
+    host.url = 'https://reev.dev/docs';
+    await t.pump(const Duration(milliseconds: 900));
+    await t.pump();
+    expect(find.text('https://reev.dev/docs'), findsOneWidget);
+    expect(find.text('https://example.com'), findsNothing);
     await t.pumpWidget(const SizedBox());
   });
 
@@ -165,7 +196,7 @@ void main() {
       initialUrl: 'http://127.0.0.1:9999/x',
       surfaceBuilder: _surface,
     )));
-    await t.pump(const Duration(milliseconds: 100));
+    await _settle(t);
     expect(find.byKey(const Key('webViewError')), findsOneWidget);
     expect(find.textContaining('loopback host refused'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
@@ -180,7 +211,7 @@ void main() {
           surfaceBuilder: _surface,
         ),
         lang: 'ar'));
-    await t.pump(const Duration(milliseconds: 100));
+    await _settle(t);
     expect(find.byTooltip('إعادة تحميل المعاينة'), findsOneWidget);
     expect(find.byTooltip('فتح في متصفح النظام'), findsOneWidget);
     await t.pumpWidget(const SizedBox());

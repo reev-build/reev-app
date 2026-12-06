@@ -44,16 +44,20 @@ impl Tool for SkillTool {
         format!("Execute a skill: loads its instructions. Available skills:\n{}", if list.is_empty() { "(none)".into() } else { list.join("\n") })
     }
     fn input_schema(&self) -> Value {
+        // `additionalProperties: false` because the contract says so, and because it is the only
+        // thing that makes an undeclared spelling an error the model can read rather than a field
+        // that is silently ignored. `name` used to reach the handler through permission_target's
+        // fallback; with this it is rejected at the boundary and named as unknown.
         json!({"type":"object","properties":{
             "skill":{"type":"string","description":"The name of a skill from the available-skills list. Do not guess names."},
             "args":{"type":"string","description":"Optional arguments for the skill"}
-        },"required":["skill"]})
+        },"required":["skill"],"additionalProperties":false})
     }
     fn kind(&self) -> ToolKind {
         ToolKind::Read
     }
     fn permission_target(&self, input: &Value) -> Option<String> {
-        input.get("skill").or_else(|| input.get("name")).and_then(Value::as_str).map(str::to_string)
+        input.get("skill").and_then(Value::as_str).map(str::to_string)
     }
     fn call(&self, _ctx: &ToolCtx, input: Value) -> ToolResult {
         // accept the legacy `name` field too
@@ -105,11 +109,12 @@ mod tests {
         assert!(!o.is_error && o.text.contains("1. do it") && o.text.contains("ARGUMENTS: q3"), "{}", o.text);
         let o = r.execute(&ctx, "Skill", json!({"skill":"nope"}));
         assert!(o.is_error && o.text.contains("Available: report"), "{}", o.text);
-        // `name` used to work by accident: permission_target falls back to it, but the schema never
-        // declared it. Now it is an unknown argument rather than a second spelling.
-        // Skill's schema does not set additionalProperties: false, so an undeclared key is not
-        // rejected as unknown; what it does now is fail for the required argument it never got.
+        // `name` was a second spelling that reached the handler through permission_target's
+        // fallback and was never in the schema. The contract sets additionalProperties: false, so
+        // with that in place the alias is an unknown argument, named as such - the removal is a
+        // property that is still tested, pointing the other way.
         let o = r.execute(&ctx, "Skill", json!({"name":"nope"}));
-        assert!(o.is_error && o.text.contains("missing required argument"), "{}", o.text);
+        assert!(o.is_error, "an undeclared argument is refused: {}", o.text);
+        assert!(o.text.contains("unknown argument") && o.text.contains("name"), "the refusal names the property: {}", o.text);
     }
 }

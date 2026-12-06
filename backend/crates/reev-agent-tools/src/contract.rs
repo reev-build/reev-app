@@ -376,7 +376,6 @@ const KNOWN_DRIFT: &[&str] = &[
     "DbStatus: /properties/entityIds/maxItems: contract 100, registered absent",
     "TaskOutput: /properties/timeout/maximum: contract 600000, registered absent",
     "TaskOutput: /properties/timeout/minimum: contract 0, registered absent",
-    "Skill: /additionalProperties: contract false, registered absent",
 ];
 
 mod tests {

@@ -62,57 +62,70 @@ class ReevRuntimeService : Service() {
             try { ReevNative.stop() } catch (_: Throwable) {}
         }
         io.execute {
-            // A second start queued behind one that was still in flight (Retry, relaunch while starting): the first
-            // already published the endpoint, so adopt it instead of starting the engine twice.
-            if (endpoint.get() != null) { sendBroadcast(Intent("ai.reev.RUNTIME_READY").setPackage(packageName)); return@execute }
-            // Attach BEFORE start: the engine can issue browser requests the moment it
-            // boots (restored automations resume at engine start), long before
-            // RUNTIME_READY; attaching after start() returned raced those requests
-            // into "no WebView host attached" (device finding, 29d3c22).
-            ReevNative.browserAttach(ReevBrowserHost(applicationContext, reply = { ReevNative.browserReply(it) }).also { browser = it })
-            // Built-in skills: APK assets -> <filesDir>/.zcode/assets/builtin_skills (where the registry reads).
-            // Idempotent (skips when index.json is unchanged). A failure must not stop the hub: the skills
-            // page would be empty, but chat and the rest still work, so log and carry on.
+            // Executor.execute has no Future to capture a throw, so anything escaping this Runnable reaches the
+            // thread's uncaught handler, and on Android that kills the process before a reason is recorded. Most
+            // steps below are guarded where a failure is survivable, but two are not - the browser attach
+            // (UnsatisfiedLinkError when the native lib or symbol is missing) and ReevCaBundle.build (an
+            // IOException from a full or unwritable filesDir) - and a condition that persists turns a failed
+            // start into a crash loop. One catch at the boundary: record why, stop, and let the next start try
+            // again with the reason visible in startState instead of the app dying without one.
             try {
-                val n = ReevBuiltinSkills.seed(File(applicationInfo.sourceDir), filesDir)
-                android.util.Log.i("ReevRuntime", "builtin-skills seed: " + (n?.toString() ?: "no bundle in APK"))
-            } catch (t: Throwable) { android.util.Log.w("ReevRuntime", "builtin-skills seed failed: " + t.message) }
-            // Debian rootfs: APK asset -> <filesDir>/debian-rootfs.tar.xz, where the Rust boot path
-            // reads and extracts it. Before start(), so first boot never races the copy. ~90 MB, copied
-            // once (digest-checked); a missing asset or bad digest only loses Debian, so log and carry on.
-            try {
-                val rfs = ReevDebianRootfs.install(File(applicationInfo.sourceDir), filesDir)
-                android.util.Log.i("ReevRuntime", "debian-rootfs: " + (rfs?.absolutePath ?: "no archive in APK, or digest mismatch"))
-            } catch (t: Throwable) { android.util.Log.w("ReevRuntime", "debian-rootfs install failed: " + t.message) }
-            // UTC offset file for the Rust scheduler (no tz db on device): written before the
-            // hub starts and rewritten on zone/clock/date changes. Never throws.
-            ReevTzOffset.write(filesDir)
-            tzReceiver = ReevTzOffset.register(this@ReevRuntimeService, filesDir)
-            val ca = ReevCaBundle.build(File("/system/etc/security/cacerts"), File(filesDir, "reev-ca-bundle.pem"))
-            val cfg = JSONObject().put("filesDir", filesDir.absolutePath).put("cacheDir", cacheDir.absolutePath)
-                .put("nativeDir", applicationInfo.nativeLibraryDir).put("workspace", File(filesDir, "workspace").absolutePath)
-                .put("caBundle", ca?.absolutePath ?: JSONObject.NULL)
-                .put("powerMode", ReevPowerSettings.mode(filesDir))
-            // A missing/unlinked libreev_android.so or a JNI/engine crash must not be swallowed by the executor:
-            // record WHY (Dart's startState reads it) and stop. Text only, never a token.
-            val res = try { JSONObject(ReevNative.start(cfg.toString())) } catch (t: Throwable) { fail("${t.javaClass.simpleName}: ${t.message}"); stopSelf(); return@execute }
-            if (res.optBoolean("ok")) {
-                // Token stays in memory + the same process. Never log it, never put it in an Intent extra or notification.
-                endpoint.set(Endpoint(res.getInt("port"), res.getString("token")))
-                // approval needed / run finished -> generic lock-screen notification (ids stay in Rust, no titles or command text)
-                // runCatching: no UnsatisfiedLinkError crash if the native lib/symbol is absent
-                runCatching { ReevNative.setNotifier(object : ReevNotifyListener {
-                    override fun onNotification(json: String) {
-                        val n = try { JSONObject(json) } catch (_: Exception) { return }
-                        val id = (n.optString("interactionId").ifEmpty { n.optString("sessionId") }).hashCode()
-                        when (n.optString("kind")) {
-                            "approvalNeeded" -> ReevNotifier.approval(applicationContext, id, ReevNotifStrings.get(applicationContext, ReevNotifStrings.APPROVAL_TITLE), ReevNotifStrings.get(applicationContext, ReevNotifStrings.APPROVAL_BODY))
-                            "runCompleted" -> ReevNotifier.done(applicationContext, id, ReevNotifStrings.get(applicationContext, ReevNotifStrings.DONE_TITLE), ReevNotifStrings.get(applicationContext, ReevNotifStrings.DONE_BODY))
+                // A second start queued behind one that was still in flight (Retry, relaunch while starting): the first
+                // already published the endpoint, so adopt it instead of starting the engine twice.
+                if (endpoint.get() != null) { sendBroadcast(Intent("ai.reev.RUNTIME_READY").setPackage(packageName)); return@execute }
+                // Attach BEFORE start: the engine can issue browser requests the moment it
+                // boots (restored automations resume at engine start), long before
+                // RUNTIME_READY; attaching after start() returned raced those requests
+                // into "no WebView host attached" (device finding, 29d3c22).
+                ReevNative.browserAttach(ReevBrowserHost(applicationContext, reply = { ReevNative.browserReply(it) }).also { browser = it })
+                // Built-in skills: APK assets -> <filesDir>/.zcode/assets/builtin_skills (where the registry reads).
+                // Idempotent (skips when index.json is unchanged). A failure must not stop the hub: the skills
+                // page would be empty, but chat and the rest still work, so log and carry on.
+                try {
+                    val n = ReevBuiltinSkills.seed(File(applicationInfo.sourceDir), filesDir)
+                    android.util.Log.i("ReevRuntime", "builtin-skills seed: " + (n?.toString() ?: "no bundle in APK"))
+                } catch (t: Throwable) { android.util.Log.w("ReevRuntime", "builtin-skills seed failed: " + t.message) }
+                // Debian rootfs: APK asset -> <filesDir>/debian-rootfs.tar.xz, where the Rust boot path
+                // reads and extracts it. Before start(), so first boot never races the copy. ~90 MB, copied
+                // once (digest-checked); a missing asset or bad digest only loses Debian, so log and carry on.
+                try {
+                    val rfs = ReevDebianRootfs.install(File(applicationInfo.sourceDir), filesDir)
+                    android.util.Log.i("ReevRuntime", "debian-rootfs: " + (rfs?.absolutePath ?: "no archive in APK, or digest mismatch"))
+                } catch (t: Throwable) { android.util.Log.w("ReevRuntime", "debian-rootfs install failed: " + t.message) }
+                // UTC offset file for the Rust scheduler (no tz db on device): written before the
+                // hub starts and rewritten on zone/clock/date changes. Never throws.
+                ReevTzOffset.write(filesDir)
+                tzReceiver = ReevTzOffset.register(this@ReevRuntimeService, filesDir)
+                val ca = ReevCaBundle.build(File("/system/etc/security/cacerts"), File(filesDir, "reev-ca-bundle.pem"))
+                val cfg = JSONObject().put("filesDir", filesDir.absolutePath).put("cacheDir", cacheDir.absolutePath)
+                    .put("nativeDir", applicationInfo.nativeLibraryDir).put("workspace", File(filesDir, "workspace").absolutePath)
+                    .put("caBundle", ca?.absolutePath ?: JSONObject.NULL)
+                    .put("powerMode", ReevPowerSettings.mode(filesDir))
+                // A missing/unlinked libreev_android.so or a JNI/engine crash must not be swallowed by the executor:
+                // record WHY (Dart's startState reads it) and stop. Text only, never a token.
+                val res = try { JSONObject(ReevNative.start(cfg.toString())) } catch (t: Throwable) { fail("${t.javaClass.simpleName}: ${t.message}"); stopSelf(); return@execute }
+                if (res.optBoolean("ok")) {
+                    // Token stays in memory + the same process. Never log it, never put it in an Intent extra or notification.
+                    endpoint.set(Endpoint(res.getInt("port"), res.getString("token")))
+                    // approval needed / run finished -> generic lock-screen notification (ids stay in Rust, no titles or command text)
+                    // runCatching: no UnsatisfiedLinkError crash if the native lib/symbol is absent
+                    runCatching { ReevNative.setNotifier(object : ReevNotifyListener {
+                        override fun onNotification(json: String) {
+                            val n = try { JSONObject(json) } catch (_: Exception) { return }
+                            val id = (n.optString("interactionId").ifEmpty { n.optString("sessionId") }).hashCode()
+                            when (n.optString("kind")) {
+                                "approvalNeeded" -> ReevNotifier.approval(applicationContext, id, ReevNotifStrings.get(applicationContext, ReevNotifStrings.APPROVAL_TITLE), ReevNotifStrings.get(applicationContext, ReevNotifStrings.APPROVAL_BODY))
+                                "runCompleted" -> ReevNotifier.done(applicationContext, id, ReevNotifStrings.get(applicationContext, ReevNotifStrings.DONE_TITLE), ReevNotifStrings.get(applicationContext, ReevNotifStrings.DONE_BODY))
+                            }
                         }
-                    }
-                }) }
-                sendBroadcast(Intent("ai.reev.RUNTIME_READY").setPackage(packageName)) // no payload
-            } else { fail(res.optString("error", "hub start failed")); stopSelf() }
+                    }) }
+                    sendBroadcast(Intent("ai.reev.RUNTIME_READY").setPackage(packageName)) // no payload
+                } else { fail(res.optString("error", "hub start failed")); stopSelf() }
+            } catch (t: Throwable) {
+                android.util.Log.e("ReevRuntime", "hub boot body failed", t)
+                fail("${t.javaClass.simpleName}: ${t.message}")
+                stopSelf()
+            }
         }
         return START_NOT_STICKY  // restart only on user action; sticky restarts from background are blocked on API 31+ anyway
     }

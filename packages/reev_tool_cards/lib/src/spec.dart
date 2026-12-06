@@ -423,6 +423,12 @@ class ToolStrings {
   static Set<String> keysFor(String locale) =>
       (locale == 'ar' ? _ar : _en).keys.toSet();
 
+  /// The catalog itself for a locale. Test-only, same reason as [keysFor]:
+  /// a test that only knows the keys cannot tell an Arabic entry apart from
+  /// the English fallback that `t` returns when it ignores the locale.
+  static Map<String, String> catalogFor(String locale) =>
+      Map.unmodifiable(locale == 'ar' ? _ar : _en);
+
   String t(String id, [Map<String, String>? v]) {
     var s = (locale == 'ar' ? _ar : _en)[id] ?? _en[id] ?? id;
     v?.forEach((k, x) => s = s.replaceAll('{$k}', x));

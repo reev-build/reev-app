@@ -1,4 +1,5 @@
-// SKELETON, not compiled. Builds one PEM bundle from the system trust store for the hub's TLS (rustls/ureq roots).
+// Live code: called by ReevRuntimeService before ReevNative.start, and its result is handed to the hub as `caBundle`.
+// Builds one PEM bundle from the system trust store for the hub's TLS (rustls/ureq roots).
 // Android keeps CA certs as one PEM file per cert under /system/etc/security/cacerts (hash-named, may have trailing
 // text after END CERTIFICATE) and user-added ones under /data/misc/user/0/cacerts-added (not readable by apps: skipped).
 package ai.reev.runtime

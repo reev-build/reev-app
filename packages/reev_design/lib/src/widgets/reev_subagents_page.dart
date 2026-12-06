@@ -392,14 +392,17 @@ class ReevSubagentRunCard extends StatelessWidget {
                   child: ReevBadge(status: badgeStatus, label: badgeLabel),
                 ),
                 // Open affordance: the reference opens the child chat from the
-                // row (onOpenSubagentSession). The chevron points the way the
-                // pane opens in this direction.
+                // row (onOpenSubagentSession). The glyph is named once, as the
+                // forward one. This row is not inside a pinned text direction,
+                // so Icon mirrors chevron_right on its own in a right-to-left
+                // layout; picking chevron_left by direction here was a second
+                // flip, and drew an arrow pointing back the way the row came.
+                // See packages/reev_l10n/README.md, "Directional glyphs".
                 if (onOpen != null) ...[
                   const SizedBox(width: ReevSpacing.s1),
                   Icon(
-                    Directionality.of(context) == TextDirection.rtl
-                        ? Icons.chevron_left
-                        : Icons.chevron_right,
+                    Icons.chevron_right,
+                    key: const ValueKey('subagent-open-chevron'),
                     size: 18,
                     color: colors.foregroundSubtle,
                   ),

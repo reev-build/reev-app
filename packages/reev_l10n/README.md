@@ -55,3 +55,43 @@ One Arabic term per English term: Directory/Folder = مجلد, System prompt = �
 - `chatRowToolCount(int count)`: ICU plural, six Arabic categories ("tool/tools").
 - `chatRowWorkedForTools(String seconds, String tools)`: pass `tools = l10n.chatRowToolCount(n)`; seconds is a plain number string.
 - `chatRowTasksChip(String done, String total)`: "Tasks 1/3".
+
+## Directional glyphs (chevrons, arrows)
+
+`Icon` mirrors a glyph on its own when the ambient text direction is
+right-to-left and the glyph carries `matchTextDirection`. `chevron_left`,
+`chevron_right` and every `arrow_*` variant carry it; `Icon.textDirection` opts
+one icon out. So:
+
+- Name the semantic glyph once: `chevron_right` for forward, `chevron_left` for
+  back, and let the framework mirror it. Do not branch on
+  `Directionality.of(context)`.
+- A direction branch is right only inside a subtree whose text direction is
+  pinned (a `Directionality` wrapper, or `textDirection: TextDirection.ltr` on
+  the icon itself), because there the framework does not mirror and the manual
+  swap is the only flip.
+- `EdgeInsets.only(right:)` and other physical values are the same kind of
+  exception: correct inside a pinned ltr subtree, wrong outside it.
+
+Branching by direction outside a pin is a second flip: the arrow ends up
+pointing backwards. A test on `Icon.icon` cannot see that, because the constant
+is right and the drawing is wrong. Measure the pixels instead: `glyphPointsIn`
+in `package:reev_design/testing.dart` reads the direction a chevron actually
+paints, and a test that measures both directions in one run fails if the
+measurement itself is stuck on one answer.
+
+Correct as they stand, so a sweep does not "fix" them:
+
+- `packages/reev_file_explorer/lib/src/file_tree_row.dart:201` - swaps the
+  chevron by direction AND pins the icon (`textDirection: TextDirection.ltr`),
+  so the swap is the only flip; the rotation sign branches with it.
+- `packages/reev_file_explorer/lib/src/code_viewer_entry.dart:306` - a literal
+  `EdgeInsets.only(right: 12)` gutter inside `_CodeBody`'s pinned ltr
+  `Directionality`: physical padding by design.
+- `packages/reev_settings/lib/src/sections/appearance_section.dart:664` - a
+  literal `EdgeInsets.only(right: 10)` inside the pinned ltr unit suffix.
+
+Sweep: grep `Directionality.of(context)` in `app/lib` and `packages/*/lib`, and
+for each hit look for an enclosing pin. The "RTL checklist" cited by
+`packages/reev_design/lib/src/tokens/reev_bidi.dart` is not in this repo; this
+section is the rule that is.

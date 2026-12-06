@@ -1,12 +1,34 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
+import 'package:reev_design/testing.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart';
 import 'test_fonts.dart';
 
 ToolCallRow r(String id, String tool, String status, Map<String, Object?> input) =>
     ToolCallRow.fromJson(
         {'toolCallId': id, 'toolName': tool, 'status': status, 'input': input});
+
+/// The direction the chevron at [icon] actually paints, measured from the frame
+/// captured inside [captureKey] rather than from the IconData.
+Future<AxisDirection> paintedChevron(
+    WidgetTester t, Key captureKey, Finder icon) async {
+  final box = t.getRect(icon).inflate(2);
+  final origin = t.getTopLeft(find.byKey(captureKey));
+  final boundary = t.renderObject<RenderRepaintBoundary>(find.byKey(captureKey));
+  late ByteData frame;
+  late int width;
+  await t.runAsync(() async {
+    final image = await boundary.toImage();
+    frame = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+    width = image.width;
+  });
+  return glyphPointsIn(frame, width, box.shift(-origin));
+}
 
 void main() {
   setUpAll(loadTestFonts);
@@ -128,5 +150,56 @@ void main() {
                 const ToolContext(workspacePath: '/ws', l10n: ToolStrings('ar')))
             .kindLabel,
         'جارٍ التحقق من سير العمل');
+  });
+
+  // The details row names its closed chevron once and lets Icon mirror it. A
+  // hand-picked chevron_left and a mirrored chevron_right both look correct to
+  // a test on the constant, so this measures what is drawn. The en/ar pair in
+  // one run is the control: a measurement stuck on one answer fails the other.
+  testWidgets('the closed details chevron points along the reading direction',
+      (t) async {
+    await t.binding.setSurfaceSize(const Size(414, 700));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    final mcp = ToolCallRow.fromJson({
+      'toolCallId': 'mcp-1',
+      'toolName': 'mcp__plugin:acme:firebase__firebase_get_environment',
+      'status': 'success',
+      'input': {'project': 'demo'},
+      'output': {
+        'text': 'Production',
+        'display': {
+          'kind': 'mcp_tool',
+          'serverName': 'plugin:acme:firebase',
+          'toolName': 'firebase_get_environment',
+          'description': 'Returns the active Firebase environment.',
+        },
+      },
+    });
+    for (final ar in [false, true]) {
+      final l = ToolStrings(ar ? 'ar' : 'en');
+      final spec = reg.build(mcp, ToolContext(workspacePath: '/ws', l10n: l));
+      await t.pumpWidget(RepaintBoundary(
+          key: const Key('mcp-capture'),
+          child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: ReevTheme.zaiDark(),
+              home: Directionality(
+                  textDirection: ar ? TextDirection.rtl : TextDirection.ltr,
+                  child: Scaffold(
+                      body: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: SizedBox(
+                              width: 390,
+                              child: SingleChildScrollView(
+                                  child: McpBody(spec: spec, l: l)))))))));
+      await t.pumpAndSettle();
+      expect(find.text('Returns the active Firebase environment.'), findsNothing,
+          reason: 'the closed chevron is the state under test');
+      final painted = await paintedChevron(t, const Key('mcp-capture'),
+          find.byKey(const ValueKey('mcp-details-chevron')));
+      expect(painted, ar ? AxisDirection.left : AxisDirection.right,
+          reason: 'the details row opens forwards, so the closed chevron '
+              'points ${ar ? 'left' : 'right'} in ${ar ? 'Arabic' : 'English'}');
+    }
   });
 }

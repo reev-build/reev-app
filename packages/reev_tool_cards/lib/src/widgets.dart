@@ -1423,7 +1423,9 @@ class _McpBodyState extends State<McpBody> {
                 // chevron pointing right - a hand-picked mirror on an icon
                 // that already mirrors.
                 Icon(_details ? Icons.expand_more : Icons.chevron_right,
-                    size: 14, color: c.subtlest),
+                    key: const ValueKey('mcp-details-chevron'),
+                    size: 14,
+                    color: c.subtlest),
                 const SizedBox(width: 4),
                 Text(l.t('mcpDetails'), style: TextStyle(color: c.subtlest)),
               ]),

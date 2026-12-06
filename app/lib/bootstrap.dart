@@ -544,25 +544,32 @@ class _ConnectedState extends ConsumerState<_Connected> {
       );
 }
 
-/// kv key of the folder the user picked (survives relaunch).
-const activeWorkspaceKey = 'reev.activeWorkspacePath';
+/// The home composer's access control.
+///
+/// Its own widget because the home path has to be mountable: the pick belongs
+/// to the composer draft (that is what the send freezes), and a control that
+/// can only be reached through the whole bootstrap cannot be shown to write it.
+class HomeAccessControl extends ConsumerWidget {
+  const HomeAccessControl({super.key});
 
-class _HomeHero extends ConsumerWidget {
-  const _HomeHero({required this.load, required this.onRetry, required this.onDisconnect});
-  final _Load load;
-  final VoidCallback onRetry;
-  final VoidCallback onDisconnect;
-
-  /// Draft-path access mode (user ruling 7:34): keep the choice locally and
-  /// send switchCollaborationMode on the prewarmed draft session once it
-  /// reports a revision (CAS command).
+  /// Draft-path access mode (user ruling 7:34): write the choice into the
+  /// composer draft - what the send freezes - and send switchCollaborationMode
+  /// on the prewarmed draft session once it reports a revision (CAS command).
+  /// With no revision the draft write is the pick: there is nothing to commit
+  /// against, and a command sent anyway is refused and dropped.
   void _applyDraftMode(BuildContext context, WidgetRef ref, ApprovalMode m) {
     ref.read(draftAccessModeProvider.notifier).state = m;
+    // The pick goes into the composer draft first, because the draft is what
+    // the send freezes at submit (reev_composer flow.dart: `final submitted =
+    // draft;`). Before the prewarmed session reports a revision this write is
+    // the whole fix: the command below has nothing to CAS on and is not sent.
+    final base = ref.read(activeComposerBaseProvider);
+    if (base != null) writeDraftMode(ref, base.scope, m);
     final sid = ref.read(draftSessionProvider).valueOrNull;
     final t = ref.read(conversationTransportProvider);
     if (sid == null || t is! ReevWsConversationTransport) return;
     final rev = ref.read(conversationProvider(sid)).snapshot?.revision;
-    if (rev == null) return; // no snapshot yet: local choice stands
+    if (rev == null) return; // no snapshot yet: the draft write is the pick
     t.sendCommand(
       type: 'switchCollaborationMode',
       sessionId: sid,
@@ -581,6 +588,38 @@ class _HomeHero extends ConsumerWidget {
       }
     }).ignore();
   }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // The draft's pick, else the in-memory local choice. The draft is what the
+    // send reads, so a trigger showing anything else would show a mode the next
+    // send will not carry - the same lie this control exists to avoid, one
+    // level up.
+    final base = ref.watch(activeComposerBaseProvider);
+    final local = ref.watch(draftAccessModeProvider);
+    final current = base == null
+        ? local
+        : draftModeOr(ref.watch(composerDraftProvider(base.scope)), local);
+    return AccessModeDropdown(
+        key: const Key('access-mode'),
+        current: current,
+        twopAvailable: ref.watch(twopAvailableProvider),
+        onSelected: (m) => _applyDraftMode(context, ref, m),
+        tooltip: PaneStrings.of(context).t('mode'),
+        child: AccessModeTrigger(
+            semanticLabel: PaneStrings.of(context).t('mode')),
+      );
+  }
+}
+
+/// kv key of the folder the user picked (survives relaunch).
+const activeWorkspaceKey = 'reev.activeWorkspacePath';
+
+class _HomeHero extends ConsumerWidget {
+  const _HomeHero({required this.load, required this.onRetry, required this.onDisconnect});
+  final _Load load;
+  final VoidCallback onRetry;
+  final VoidCallback onDisconnect;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -639,15 +678,7 @@ class _HomeHero extends ConsumerWidget {
             );
           },
         ),
-        accessControl: AccessModeDropdown(
-          key: const Key('access-mode'),
-          current: ref.watch(draftAccessModeProvider),
-          twopAvailable: ref.watch(twopAvailableProvider),
-          onSelected: (m) => _applyDraftMode(context, ref, m),
-          tooltip: PaneStrings.of(context).t('mode'),
-          child: AccessModeTrigger(
-              semanticLabel: PaneStrings.of(context).t('mode')),
-        ),
+        accessControl: const HomeAccessControl(),
       );
     }
   }

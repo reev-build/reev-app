@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_session_pane/reev_session_pane.dart' as pane;
+import 'package:reev_state/reev_state.dart';
 
 /// Selected access mode for the home (draft) composer. A live session's mode is
 /// not taken from here: the engine reports it back in the session snapshot
@@ -36,3 +37,24 @@ pane.ApprovalMode? approvalModeFromId(String id) => switch (id) {
       'yolo' => pane.ApprovalMode.yolo,
       _ => null,
     };
+
+/// Writes a pick into the composer draft: the mode, plus the plan flag beside
+/// it. Plan is not a mode of its own on the wire - the composer's submit sends
+/// it as mode "build" with planEnabled true - but it is a row in this control,
+/// so picking any other row turns the flag off explicitly rather than leaving a
+/// previous plan pick to ride along.
+///
+/// The draft is the only place a pick can live before a session has a revision:
+/// switchCollaborationMode CASes on one, so a session that has none cannot
+/// commit a switch, and the send freezes mode and planEnabled from the draft.
+void writeDraftMode(
+        WidgetRef ref, ComposerScope scope, pane.ApprovalMode m) =>
+    ref.read(composerDraftProvider(scope).notifier).update((d) => d.copyWith(
+        mode: accessModeId(m), planEnabled: m == pane.ApprovalMode.plan));
+
+/// The mode a control shows when the session cannot own one: the draft's pick
+/// when it has one, else [fallback]. A control that showed anything else would
+/// be showing a mode the next send will not carry.
+pane.ApprovalMode draftModeOr(
+        ComposerDraft draft, pane.ApprovalMode fallback) =>
+    (draft.mode == null ? null : approvalModeFromId(draft.mode!)) ?? fallback;

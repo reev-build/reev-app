@@ -21,6 +21,7 @@ import '../router.dart';
 import '../shell/model_registry_hub.dart';
 import '../shell/db_profile_hub.dart';
 import '../shell/app_state.dart';
+import '../shell/access_mode.dart';
 import '../shell/followup_sync.dart';
 import '../shell/cas_command.dart';
 import '../shell/hub_error_text.dart';
@@ -1068,9 +1069,9 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
             ref.invalidate(registryModelCatalogProvider),
         accessControl: AccessModeDropdown(
           key: const Key('access-mode'),
-          current: slot.state.mode,
+          current: _shownMode(slot, base),
           twopAvailable: ref.watch(twopAvailableProvider),
-          onSelected: (m) => _onModeSelected(context, slot.controller, m),
+          onSelected: (m) => _onModeSelected(context, slot.controller, base, m),
           tooltip: PaneStrings.of(context).t('mode'),
           child: AccessModeTrigger(
             semanticLabel: PaneStrings.of(context).t('mode'),
@@ -1081,14 +1082,44 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     );
   }
 
+  /// The control's mode.
+  ///
+  /// A session with a revision owns its mode: switchCollaborationMode is the
+  /// authority, and a refusal drops the pick back to the confirmed mode. A
+  /// session with no revision cannot commit a switch at all (the command CASes
+  /// on it), so the pick lives in the composer draft - the thing the next send
+  /// freezes - and the control reads it back from there. Showing the session's
+  /// mode in that case would show a mode the send will not carry.
+  ApprovalMode _shownMode(ComposerSlot slot, dynamic base) {
+    final rev =
+        ref.watch(rs.conversationProvider(widget.sessionId)).snapshot?.revision;
+    if (rev != null) return slot.state.mode;
+    return draftModeOr(
+        ref.watch(rs.composerDraftProvider(base.scope)), slot.state.mode);
+  }
+
   /// The local choice is optimistic; a rejected command (e.g. a hub that has
   /// not implemented switchCollaborationMode yet) surfaces as a toast, never
   /// an unhandled async error.
+  ///
+  /// A session with no revision is not sent a command at all: the pick goes
+  /// into the composer draft, which is what the next send freezes. The CAS
+  /// refusal itself is untouched - a session that has a revision keeps
+  /// dropping a refused pick.
   void _onModeSelected(
     BuildContext context,
     SessionPaneController controller,
+    dynamic base,
     ApprovalMode m,
   ) {
+    if (ref
+            .read(rs.conversationProvider(widget.sessionId))
+            .snapshot
+            ?.revision ==
+        null) {
+      writeDraftMode(ref, base.scope, m);
+      return;
+    }
     controller.setMode(m).catchError((Object e) {
       if (context.mounted) {
         ReevToaster.show(

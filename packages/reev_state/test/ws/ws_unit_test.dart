@@ -6,7 +6,22 @@ import 'package:reev_state/reev_state.dart';
 import 'package:test/test.dart';
 
 /// Fixtures live in the Rust crate (recorded from the reference TS, PH0.4 captures).
-final fixtureDir = Platform.environment['REEV_FIXTURES'] ?? '../../reev/crates/reev-protocol/tests/fixtures';
+///
+/// REEV_FIXTURES wins (CI sets it: linux-gates.yml, goldens.yml,
+/// db-profile-goldens.yml). Without it, look in-repo first - the fixtures ship
+/// inside this repository at backend/crates/reev-protocol/tests/fixtures - and
+/// only then at the sibling `reev/` checkout the original layout assumed. A
+/// local run that needs an env var to be green is a run people learn to ignore,
+/// and nine PathNotFoundExceptions read exactly like nine wire failures.
+String _defaultFixtureDir() {
+  const inRepo = '../../backend/crates/reev-protocol/tests/fixtures';
+  const sibling = '../../reev/crates/reev-protocol/tests/fixtures';
+  if (Directory(inRepo).existsSync()) return inRepo;
+  return sibling;
+}
+
+final fixtureDir =
+    Platform.environment['REEV_FIXTURES'] ?? _defaultFixtureDir();
 
 Map<String, dynamic> fx(String n) =>
     jsonDecode(File('$fixtureDir/$n.json').readAsStringSync()) as Map<String, dynamic>;

@@ -98,7 +98,13 @@ class ToolCard extends StatefulWidget {
   /// o125 server sub-label; replaces the builder's summary text when set.
   final String? subLabel;
 
-  /// Row min height. 28 = tight list; the whole row is the tap target.
+  /// Row min height. 28 = one tight line; the whole row is the tap target.
+  /// The reference sets no height at all and adds no vertical padding to a tool
+  /// row (ToolSummaryRow.tsx:182,209,229 is a single inline flex line; the
+  /// spacing between rows lives only in the group container,
+  /// ConversationTurnGroup.tsx:458). 28 is the package's existing tight-list
+  /// value: one 14px line with 7px above and below, which keeps the row a
+  /// comfortable target without the 44 that made two lines look like a gap.
   final double rowHeight;
 
   /// The strings this card's own labels come from. Required, not defaulted:
@@ -118,7 +124,7 @@ class ToolCard extends StatefulWidget {
     this.showIcon = true,
     this.nameOnly = false,
     this.subLabel,
-    this.rowHeight = 44,
+    this.rowHeight = 28,
     required this.l10n,
   });
   @override
@@ -184,8 +190,14 @@ class _ToolCardState extends State<ToolCard> {
     final c = ToolCardTheme.of(context);
     final s = widget.spec;
     final ltr = s.forceLtr;
-    final showWord =
-        s.statusLabel.isNotEmpty && (s.showStatusLabel || s.showFailureStatus);
+    // Name and data share one line now, so a status word that is the same
+    // string as the kind label would print it twice ("Running Running"). The
+    // running state is already the shimmer; the word only earns its place when
+    // it says something the kind label does not (the reference's badge,
+    // ToolSummaryRow.tsx:92-93).
+    final showWord = s.statusLabel.isNotEmpty &&
+        (s.showStatusLabel || s.showFailureStatus) &&
+        s.statusLabel != s.kindLabel;
     Widget statusWord() => Row(mainAxisSize: MainAxisSize.min, children: [
           if (s.statusIndicator != null) ...[
             Icon(s.statusIndicator, size: 6, color: c.progress),
@@ -236,10 +248,8 @@ class _ToolCardState extends State<ToolCard> {
     );
     // Original ToolSummaryRow: plain inline row (icon + text), no background or
     // border. Running = shimmer sweeping the whole text; done = static.
-    final headerShowsName =
-        s.status == CardStatus.running || s.status == CardStatus.failed;
     final lead = <Widget>[
-      if (s.kindLabel.isNotEmpty && !headerShowsName)
+      if (s.kindLabel.isNotEmpty)
         Text(
           s.kindLabel,
           style: TextStyle(color: tc(c.subtlest), fontWeight: FontWeight.w500),
@@ -261,10 +271,7 @@ class _ToolCardState extends State<ToolCard> {
                 ),
         ),
       ],
-      if (!widget.nameOnly &&
-          s.separator &&
-          primaryStr.isNotEmpty &&
-          !headerShowsName) ...[
+      if (!widget.nameOnly && s.separator && primaryStr.isNotEmpty) ...[
         const SizedBox(width: 8),
         Text('\u00b7', style: TextStyle(color: tc(c.subtlest))),
       ],
@@ -341,12 +348,7 @@ class _ToolCardState extends State<ToolCard> {
     final row = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // The header carries the tool icon for running and failed cards, so the
-        // summary row keeps the indent and drops its copy rather than stacking
-        // two wrenches 80px apart.
-        if (headerShowsName) ...[
-          const SizedBox(width: 24),
-        ] else if (s.icon != null && widget.showIcon) ...[
+        if (s.icon != null && widget.showIcon) ...[
           Icon(s.icon, size: 16, color: c.subtlest),
           const SizedBox(width: 8),
         ],
@@ -378,13 +380,13 @@ class _ToolCardState extends State<ToolCard> {
             style: mono(c.success, 12.5),
           ),
         ],
-        if (showWord && !headerShowsName) ...[
+        if (showWord) ...[
           const SizedBox(width: 8),
           statusWord(),
         ],
-        if (s.hasBody &&
-            !(s.status == CardStatus.running ||
-                s.status == CardStatus.failed)) ...[
+        // One row per call now carries the chevron itself, so a running or
+        // failed card is still expandable from the same line as its name.
+        if (s.hasBody) ...[
           const SizedBox(width: 4),
           AnimatedRotation(
             // The chevron points along the reading direction and turns down to
@@ -428,58 +430,6 @@ class _ToolCardState extends State<ToolCard> {
         ),
       ),
     );
-    final showHeader = headerShowsName;
-    final headerRow = !showHeader
-        ? const SizedBox(width: double.infinity)
-        : Semantics(
-            container: true,
-            button: s.hasBody,
-            label: '${s.kindLabel}$spokenStatus',
-            child: InkWell(
-              onTap: s.hasBody ? _toggle : null,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 40),
-                child: Row(
-                  children: [
-                    Icon(Icons.handyman, size: 16, color: c.subtle),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        s.kindLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                          color: c.foreground,
-                        ),
-                      ),
-                    ),
-                    if (showWord) ...[
-                      const SizedBox(width: 8),
-                      statusWord(),
-                    ],
-                    const Spacer(),
-                    if (s.hasBody)
-                      AnimatedRotation(
-                        turns: _open ? 0.5 : 0,
-                        duration: context.motion.effective(
-                          const Duration(milliseconds: 200),
-                        ),
-                        // A down chevron is symmetric across the vertical
-                        // axis: mirroring it changed nothing and only made the
-                        // direction handling look deliberate.
-                        child: Icon(
-                          Icons.keyboard_arrow_down,
-                          size: 16,
-                          color: c.subtle,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          );
     if (s.rowless) {
       return RepaintBoundary(
         child: DefaultTextStyle.merge(
@@ -488,6 +438,38 @@ class _ToolCardState extends State<ToolCard> {
         ),
       );
     }
+    // Expand and collapse move the same way in every case: one height
+    // animation, top-anchored, so the row that was tapped stays exactly where
+    // it was and nothing above it shifts. The reference animates the content
+    // height over 300ms ease-in-out (ToolLayout.tsx:347-351). Under reduced
+    // motion the swap is one frame, as in the reference's `animation: none`
+    // branch. A zero-duration AnimatedSize is not that instant swap: it
+    // re-dirties itself during its own layout and throws, so the reduced-motion
+    // user would see the transcript fail on every tap. The turn group carries
+    // the same guard for the same reason (turn_group.dart).
+    final bodyDuration =
+        context.motion.effective(const Duration(milliseconds: 300));
+    final body = _open && s.hasBody
+        ? Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: _BodyMemo(
+              store: widget.store,
+              id: widget.id,
+              child: ToolCardBody(
+                spec: s,
+                children: widget.childrenBody,
+              ),
+            ),
+          )
+        : const SizedBox(width: double.infinity);
+    final bodySlot = bodyDuration == Duration.zero
+        ? body
+        : AnimatedSize(
+            duration: bodyDuration,
+            curve: Curves.easeInOut,
+            alignment: Alignment.topCenter,
+            child: body,
+          );
     return RepaintBoundary(
       child: DefaultTextStyle.merge(
         style: context.typography.base.copyWith(fontSize: 13),
@@ -496,27 +478,8 @@ class _ToolCardState extends State<ToolCard> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              headerRow,
               header,
-              AnimatedSize(
-                duration: context.motion.effective(
-                  const Duration(milliseconds: 300),
-                ),
-                alignment: Alignment.topCenter,
-                child: _open && s.hasBody
-                    ? Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: _BodyMemo(
-                          store: widget.store,
-                          id: widget.id,
-                          child: ToolCardBody(
-                            spec: s,
-                            children: widget.childrenBody,
-                          ),
-                        ),
-                      )
-                    : const SizedBox(width: double.infinity),
-              ),
+              bodySlot,
               if (s.automationTitle != null || s.automationCron != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
@@ -1708,7 +1671,7 @@ class ToolRowList extends StatelessWidget {
                 l10n: ctx.l10n,
                 nameOnly: nameOnly,
                 subLabel: row.subLabel,
-                rowHeight: nameOnly ? 28 : 44,
+                rowHeight: 28,
                 store: store,
                 onSummaryAction: onSummaryAction,
               ),

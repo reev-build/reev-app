@@ -68,6 +68,18 @@ class ComposerContextUsage extends StatelessWidget {
   /// Label of the cache hit rate row in the popup.
   final String cacheHitRateTitle;
 
+  /// Floor of the panel's clamp: the smallest window still gets a usable
+  /// panel. The clamp itself is window-relative (see [breakdownPanelMaxFor]),
+  /// so a phone with room shows all the rows and a short window scrolls.
+  static const double kBreakdownPanelMin = 64;
+
+  /// A fifth of the window height, never below [kBreakdownPanelMin]. At a
+  /// 320dp-tall window that is 64, so the whole popup is 148 + 64 = 212, under
+  /// two thirds of that window (213). At a normal phone window it is ~183,
+  /// which fits all seven sources without scrolling.
+  static double breakdownPanelMaxFor(BuildContext context) =>
+      math.max(kBreakdownPanelMin, MediaQuery.sizeOf(context).height * 0.2);
+
   /// Whole localized sentence, e.g. "Context usage 12.3K of 200K".
   final String Function(String used, int total) semanticLabel;
 
@@ -113,6 +125,7 @@ class ComposerContextUsage extends StatelessWidget {
           cacheTitle: cacheHitRateTitle,
           cacheValue: cacheHitRateLabel(u.cacheHitRate),
           load: contextBreakdown,
+          panelMax: breakdownPanelMaxFor(context),
           unavailableLabel: breakdownUnavailableLabel,
           failedLabel: breakdownFailedLabel,
           estimateLabel: breakdownEstimateLabel,
@@ -166,6 +179,7 @@ class _UsageEntry extends PopupMenuEntry<void> {
       required this.cacheTitle,
       this.cacheValue,
       this.load,
+      this.panelMax = ComposerContextUsage.kBreakdownPanelMin,
       required this.unavailableLabel,
       required this.failedLabel,
       required this.estimateLabel});
@@ -178,16 +192,13 @@ class _UsageEntry extends PopupMenuEntry<void> {
   final ContextBreakdownLoad? load;
   final String unavailableLabel, failedLabel, estimateLabel;
 
-  /// The panel never exceeds this, and scrolls inside it past that. It is
-  /// chosen so the whole popup (148 with the cache row) stays under two
-  /// thirds of a 320dp-tall window: 212 <= 213. About three rows are visible
-  /// at that size and the rest scroll; on a normal phone window the clamp is
-  /// what limits it, not the screen.
-  static const double kBreakdownPanelMax = 64;
+  /// How much room the panel was given, decided once in the popup's
+  /// itemBuilder where the window is known.
+  final double panelMax;
 
   @override
-  double get height => (cacheValue == null ? 120 : 148) +
-      (load == null ? 0 : kBreakdownPanelMax);
+  double get height =>
+      (cacheValue == null ? 120 : 148) + (load == null ? 0 : panelMax);
   @override
   bool represents(void value) => false;
   @override
@@ -236,6 +247,23 @@ class _UsageEntryState extends State<_UsageEntry> {
                     textDirection: TextDirection.ltr,
                     style: type.sm.copyWith(color: colors.foreground)),
               ],
+            ),
+          ],
+          // The per-source breakdown, under the cache row: the reference
+          // draws it in the same popup, and it fetches when the popup opens
+          // because this entry only builds then.
+          if (widget.load != null) ...[
+            const SizedBox(height: ReevSpacing.s2),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: widget.panelMax),
+              child: SingleChildScrollView(
+                child: ContextBreakdownSlot(
+                  load: widget.load,
+                  unavailableLabel: widget.unavailableLabel,
+                  failedLabel: widget.failedLabel,
+                  estimateLabel: widget.estimateLabel,
+                ),
+              ),
             ),
           ],
         ],

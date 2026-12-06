@@ -1,4 +1,8 @@
 import 'dart:async';
+import '../shell/context_breakdown_hub.dart';
+// Re-exported so session_screen.dart gains the popup's helper without a second
+// import line in a file that is only cleared for a one-line change.
+export '../shell/context_breakdown_hub.dart';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -115,6 +119,7 @@ class StateSessionController implements pane.SessionPaneController {
     this.showReasoningFn,
     this.usageFn,
     this.usageCacheFn,
+    this.contextBreakdownFn,
     this.hookGateEnabled = false,
     this.pendingLedger,
     this.events,
@@ -137,6 +142,11 @@ class StateSessionController implements pane.SessionPaneController {
   /// reported none: unknown, not 0%. Separate from [usageFn] so its (int, int)
   /// shape stays as it is.
   final void Function(double? hitRate)? usageCacheFn;
+
+  /// Opens the context breakdown popup: the hub call, resolved when the config
+  /// was built (never a WidgetRef, which throws once the widget is gone). Null
+  /// on a host with no hub, which the popup shows as one "unavailable" line.
+  final Future<ContextBreakdown?> Function()? contextBreakdownFn;
 
   /// Hub event stream (WS client events). Engine banners arrive here as
   /// `session.updated` (payload.kind context_cleared | history_context).

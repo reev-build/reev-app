@@ -134,6 +134,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       // Composer context ring: the snapshot's `usage` is the only source; it
       // used to be read by nobody, so the ring never had a number or a popover.
       usageCacheFn: (rate) => _cacheHitRate = rate,
+      contextBreakdownFn: contextBreakdownFn(ref.read(hostRpcProvider), id),
       usageFn: (used, size) {
         final b = ref.read(activeComposerBaseProvider);
         if (b == null) return;

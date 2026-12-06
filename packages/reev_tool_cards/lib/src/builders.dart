@@ -19,6 +19,19 @@ String basename(String p) {
   return i < 0 ? p : p.substring(i + 1);
 }
 
+/// The directory part of a file chip's secondary text: relative to the
+/// workspace, with the trailing slash the reference draws ("lib/"). A file at
+/// the workspace root has no directory and gets none. Read and Edit both use
+/// this, so the same file is spelled the same way in both cards; before, Read
+/// printed the ABSOLUTE directory (from the raw path) while Edit printed the
+/// relative one without the slash, so one fact had two spellings.
+String? fileChipDir(String path, String workspacePath) {
+  final rel = relPath(path, workspacePath);
+  final i = rel.lastIndexOf('/');
+  if (i < 0) return null;
+  return '${rel.substring(0, i)}/';
+}
+
 String relPath(String p, String ws) {
   if (ws.isNotEmpty && p.startsWith(ws)) {
     final r = p.substring(ws.length).replaceFirst(RegExp(r'^[\\/]'), '');
@@ -149,18 +162,14 @@ ToolCardSpec buildExecute(ToolCallRow r, ToolContext c) {
 ToolCardSpec buildRead(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
   final p = _s(i['file_path'] ?? i['path']);
-  final rel = relPath(p, c.workspacePath);
   final running = r.status == ToolRowStatus.running ||
       r.status == ToolRowStatus.inputStreaming;
   // original: kind "Read"/"Reading", primary = file chip, secondary = path, no body
-  final dir = p.contains('/')
-      ? '${p.substring(0, p.lastIndexOf('/'))}/'
-      : null; // original shows the path's dir with trailing slash
   return _base(r, c,
       kind: running ? c.l10n.t('reading') : c.l10n.t('read'),
       icon: Icons.search,
       primary: basename(p),
-      secondary: dir,
+      secondary: fileChipDir(p, c.workspacePath),
       body: BodyKind.none,
       fileChip: true,
       canToggle: false);
@@ -238,10 +247,7 @@ ToolCardSpec buildEdit(ToolCallRow r, ToolContext c) {
       kind: kind,
       icon: Icons.edit_outlined,
       primary: basename(path),
-      secondary: relPath(path, c.workspacePath).contains('/')
-          ? relPath(path, c.workspacePath)
-              .substring(0, relPath(path, c.workspacePath).lastIndexOf('/'))
-          : null,
+      secondary: fileChipDir(path, c.workspacePath),
       diffCount: (add + del) == 0 ? null : '+$add -$del',
       body: BodyKind.diff,
       bodyText: '',

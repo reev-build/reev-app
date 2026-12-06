@@ -28,7 +28,11 @@ void main() {
       'output': {'text': 'void main() {}'},
     });
     expect(s.primaryText, 'main.dart');
-    expect(s.secondaryText, '/w/app/lib/');
+    // Intent, not a snapshot: the chip shows the file, the secondary shows its
+    // directory RELATIVE to the workspace. It used to print the raw absolute
+    // path ('/w/app/lib/'), which is the app leaking its own filesystem into
+    // the transcript, and an Edit card for the same file printed 'app/lib'.
+    expect(s.secondaryText, 'app/lib/');
     expect(s.fileChip, isTrue);
     // The original read card has no body and no toggle.
     expect(s.bodyKind, BodyKind.none);

@@ -104,7 +104,9 @@ void main() {
       expect(s.primaryText, 'main.ts');
       expect(s.canToggle, false);
       expect(s.hasBody, false);
-      expect(s.secondaryText, '/ws/src/');
+      // Intent, not a snapshot: relative to the workspace, with the trailing
+      // slash both file cards use. The absolute form ('/ws/src/') was the bug.
+      expect(s.secondaryText, 'src/');
     });
     test('edit diff', () {
       final s = reg.build(rows['edit']!, ctx);

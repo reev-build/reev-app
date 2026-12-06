@@ -630,13 +630,16 @@ class _ReevStatusPlanSectionState extends State<ReevStatusPlanSection> {
               constraints: const BoxConstraints(minHeight: 32),
               child: Row(
                 children: [
-                  Transform.flip(
-                    flipX: Directionality.of(context) == TextDirection.rtl,
-                    child: Icon(
-                      open ? Icons.keyboard_arrow_down : Icons.chevron_left,
-                      size: 14,
-                      color: colors.foregroundSubtle,
-                    ),
+                  // The reference (TodoPreviewTrigger,
+                  // ConversationStatusPanel.tsx:710) uses a fixed
+                  // ChevronLeftIcon; Icons.chevron_left carries
+                  // matchTextDirection, so the framework mirrors it in RTL
+                  // by itself. A Transform.flip here would cancel that
+                  // mirror and render English direction in Arabic.
+                  Icon(
+                    open ? Icons.keyboard_arrow_down : Icons.chevron_left,
+                    size: 14,
+                    color: colors.foregroundSubtle,
                   ),
                   const SizedBox(width: ReevSpacing.s2),
                   Expanded(

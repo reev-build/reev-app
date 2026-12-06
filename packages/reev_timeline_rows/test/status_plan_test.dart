@@ -74,6 +74,48 @@ void main() {
     expect(find.text('Step number 9'), findsOneWidget);
   });
 
+  testWidgets('the fold chevron is directional and is never flipped',
+      (t) async {
+    // The reference's fold trigger uses a fixed left chevron and has no RTL
+    // build, so direction is ours: Icons.chevron_left mirrors itself in RTL.
+    // A Transform.flip on top of it cancels that mirror, which is exactly
+    // the defect this test exists to stop coming back.
+    for (final locale in [const Locale('en'), const Locale('ar')]) {
+      // A fresh tree per locale: pumping the same shape again would reuse the
+      // State and carry the previous locale's open flag across.
+      await t.pumpWidget(const SizedBox());
+      await t.pumpWidget(hostApp(
+        theme: ReevTheme.zaiDark(),
+        locale: locale,
+        home: Scaffold(
+            body: SingleChildScrollView(
+                child: ReevStatusPlanSection(items: items(10)))),
+      ));
+      await expandPanel(t);
+      final fold = find.byKey(const Key('status-plan-earlier'));
+      expect(fold, findsOneWidget, reason: '$locale');
+      final icon = t.widget<Icon>(
+          find.descendant(of: fold, matching: find.byType(Icon)).first);
+      expect(icon.icon, Icons.chevron_left, reason: '$locale');
+      expect(icon.icon!.matchTextDirection, isTrue,
+          reason: 'the framework mirrors this icon; a flip would cancel it');
+      // No Transform anywhere between the icon and the fold row.
+      var found = false;
+      t.element(find.descendant(of: fold, matching: find.byType(Icon)).first)
+          .visitAncestorElements((e) {
+        if (e.widget is Transform) found = true;
+        return e.widget != fold.evaluate().single.widget;
+      });
+      expect(found, isFalse, reason: 'no flip on the fold chevron: $locale');
+      // Open shows the down chevron, which is symmetric and needs no mirror.
+      await t.tap(fold);
+      await t.pumpAndSettle();
+      final openIcon = t.widget<Icon>(
+          find.descendant(of: fold, matching: find.byType(Icon)).first);
+      expect(openIcon.icon, Icons.keyboard_arrow_down, reason: '$locale');
+    }
+  });
+
   testWidgets('the count turns success-colored when everything is done',
       (t) async {
     await t.pumpWidget(host(ReevStatusPlanSection(items: items(3, done: 3))));

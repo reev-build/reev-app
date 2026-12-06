@@ -28,6 +28,7 @@ pub mod agent;
 pub mod approval;
 pub mod automation;
 pub mod bash;
+pub mod change_log;
 pub mod catalog;
 pub mod deferred;
 pub mod tool_search_host;

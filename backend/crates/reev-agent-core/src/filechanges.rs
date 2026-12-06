@@ -312,3 +312,67 @@ pub fn changed_file_label(workspace: &str, f: &ChangedFileSummary) -> String {
         format!("{rel} {}", parts.join(" "))
     }
 }
+
+// ---- persisted per-session change summary ----
+
+/// File name of the summary persisted inside a session's directory (`<sessions_root>/<session_id>/`).
+pub const CHANGES_FILE: &str = "changes.json";
+
+/// A file that changed but whose content was too large to diff. It is counted in `file_count` and left out of
+/// `files`, so a reader can say why there is no diff instead of drawing an empty one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OverCapFile {
+    pub path: String,
+    pub size: u64,
+}
+
+/// What one session's file edits amount to, as persisted next to its transcript.
+///
+/// Mirrors the legacy store's session columns `summary_additions` / `summary_deletions` / `summary_files`
+/// (`reev-data/src/clistore.rs:51-54`) and adds the per-file detail and the over-cap list.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionChanges {
+    pub file_count: usize,
+    pub added: usize,
+    pub removed: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<ChangedFileSummary>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub over_cap: Vec<OverCapFile>,
+}
+
+impl SessionChanges {
+    /// Aggregate the tracker's turns. Over-cap files are counted, never diffed. `None` when nothing changed, so an
+    /// absent record means "no edits" rather than "a summary of zeroes".
+    pub fn from_turns(turns: &[TurnFileChanges], over_cap: Vec<OverCapFile>) -> Option<Self> {
+        let mut s = match build_task_change_summary(turns) {
+            Some(t) => Self { file_count: t.file_count, added: t.added, removed: t.removed, files: t.files, over_cap: vec![] },
+            None => Self::default(),
+        };
+        if !over_cap.is_empty() {
+            s.file_count += over_cap.len();
+            s.over_cap = over_cap;
+        }
+        if s.file_count == 0 {
+            return None;
+        }
+        Some(s)
+    }
+
+    /// Write atomically: a temp file renamed over the old one, so a kill mid-write leaves one summary or the other.
+    pub fn write(&self, dir: &std::path::Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(dir)?;
+        let body = serde_json::to_vec(self).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        let tmp = dir.join(format!("{CHANGES_FILE}.tmp"));
+        std::fs::write(&tmp, &body)?;
+        std::fs::rename(&tmp, dir.join(CHANGES_FILE))
+    }
+
+    /// Read a persisted summary. `None` when the session recorded none.
+    pub fn read(dir: &std::path::Path) -> Option<Self> {
+        let body = std::fs::read(dir.join(CHANGES_FILE)).ok()?;
+        serde_json::from_slice(&body).ok()
+    }
+}

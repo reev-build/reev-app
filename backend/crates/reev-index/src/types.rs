@@ -99,6 +99,24 @@ pub struct PendingInteractionSummary {
     pub user_input_count: u32,
 }
 
+/// A session's file-change totals, as the change recorder persists them next to the transcript
+/// (`<sessions_root>/<session_id>/changes.json`). The field names follow the reference's `changeSummary`
+/// and the legacy store's `summary_additions` / `summary_deletions` / `summary_files` columns.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangeSummary {
+    pub file_count: usize,
+    pub added: usize,
+    pub removed: usize,
+    /// Per-file detail, passed through as the recorder wrote it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<serde_json::Value>,
+    /// Files that changed but were too large to diff: counted in `file_count`, absent from `files`, so a
+    /// surface can say why there is no diff instead of drawing an empty one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub over_cap: Vec<serde_json::Value>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionSummary {
@@ -122,6 +140,9 @@ pub struct SessionSummary {
     pub pending_interaction_summary: Option<PendingInteractionSummary>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal_status: Option<GoalStatus>,
+    /// The session's file-change totals. Absent when the session recorded no edits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change_summary: Option<ChangeSummary>,
     pub last_activity_at: Timestamp,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_assistant_preview: Option<String>,

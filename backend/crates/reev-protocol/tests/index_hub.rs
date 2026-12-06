@@ -166,6 +166,7 @@ fn summary(id: &str, title: &str) -> SessionSummary {
         pending_interaction: None,
         pending_interaction_summary: None,
         goal_status: None,
+        change_summary: None,
         last_activity_at: 10i64.into(),
         last_assistant_preview: None,
         created_at: 1i64.into(),

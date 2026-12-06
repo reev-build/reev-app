@@ -98,6 +98,28 @@ pub struct ProjectRootInfo {
     pub is_primary: bool,
 }
 
+/// The on-disk roots the hub reads but does not own. One object so that the maintenance pass and the
+/// sessions index cannot disagree about where a session's files live.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HubPaths {
+    /// `<files>/agent/sessions`: one directory per session (`messages.jsonl`, `changes.json`, ...).
+    pub sessions_root: std::path::PathBuf,
+    /// `<files>/snapshots`: the rewind snapshot store.
+    pub snapshots_dir: std::path::PathBuf,
+    /// `<files>/attachments`: materialized attachment copies.
+    pub attachments_dir: std::path::PathBuf,
+}
+
+impl HubPaths {
+    pub fn new(
+        sessions_root: impl Into<std::path::PathBuf>,
+        snapshots_dir: impl Into<std::path::PathBuf>,
+        attachments_dir: impl Into<std::path::PathBuf>,
+    ) -> Self {
+        Self { sessions_root: sessions_root.into(), snapshots_dir: snapshots_dir.into(), attachments_dir: attachments_dir.into() }
+    }
+}
+
 #[derive(Clone)]
 pub struct HubConfig {
     pub server: ServerConfig,
@@ -149,6 +171,9 @@ pub struct HubConfig {
     /// and seq log survive a hub restart if the reloaded session matches the checkpoint (resume
     /// instead of a full snapshot). None = epochs are per process, as before.
     pub log_dir: Option<std::path::PathBuf>,
+    /// Data directories the hub reads beside its own state (session stores, snapshots, attachment copies).
+    /// None = anything that needs them is off. Set through [`HubConfig::with_paths`].
+    pub paths: Option<Arc<HubPaths>>,
     /// Low-rate notifications (approval needed, run finished) for push relays (FCM / UnifiedPush) while
     /// the app is backgrounded. Also pushed as `host/event` on channel `notifications` to connections
     /// subscribed to it. Called under the hub lock: must not block or call back into the hub.
@@ -182,6 +207,12 @@ impl HubConfig {
         self
     }
 
+    /// The data directories this hub reads (see [`HubPaths`]).
+    pub fn with_paths(mut self, paths: Arc<HubPaths>) -> Self {
+        self.paths = Some(paths);
+        self
+    }
+
     pub fn new(server: ServerConfig) -> Self {
         Self {
             server,
@@ -207,6 +238,7 @@ impl HubConfig {
             devices: None,
             on_session_write: None,
             log_dir: None,
+            paths: None,
             notifier: None,
             conn_queue_cap_bytes: 4 << 20,
         }
@@ -573,6 +605,7 @@ fn index_sync_locked(st: &Arc<Mutex<State>>, cfg: &Arc<HubConfig>, sid: &str, re
             .then(|| r.rest.get("text").and_then(Value::as_str).filter(|t| !t.trim().is_empty()).map(str::to_string))
             .flatten()
     });
+    let change_summary = read_change_summary(cfg, sid);
     let facts = ConversationFacts {
         session_id: sid.to_string(),
         title,
@@ -583,6 +616,7 @@ fn index_sync_locked(st: &Arc<Mutex<State>>, cfg: &Arc<HubConfig>, sid: &str, re
         workflow_activity: None,
         pending,
         goal_status: None,
+        change_summary,
         last_assistant_text: last_text,
     };
     let now = now_ms() as i64;
@@ -602,6 +636,16 @@ fn index_sync_locked(st: &Arc<Mutex<State>>, cfg: &Arc<HubConfig>, sid: &str, re
         return true;
     }
     false
+}
+
+/// The change summary the recorder persists next to the transcript (`<sessions_root>/<session_id>/changes.json`).
+/// Absent when the session recorded no edits, or when the hub was built without paths - never a zero summary
+/// standing in for an unknown. One small-file read per session write; measured as noise next to the recorder's
+/// own rewrite on every edit, and it stays a plain read rather than a callback from the recorder into the hub.
+fn read_change_summary(cfg: &HubConfig, sid: &str) -> Option<reev_index::ChangeSummary> {
+    let paths = cfg.paths.as_ref()?;
+    let body = std::fs::read(paths.sessions_root.join(sid).join(reev_agent_core::filechanges::CHANGES_FILE)).ok()?;
+    serde_json::from_slice::<reev_index::ChangeSummary>(&body).ok()
 }
 
 fn new_epoch(cfg: &HubConfig, n: u64) -> String {
@@ -2409,5 +2453,55 @@ mod checkpoint_tests {
         let err = write_checkpoint(&blocked, "s1", "{}").expect_err("must fail");
         assert!(matches!(err.kind(), std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::NotADirectory | std::io::ErrorKind::Other), "{err:?}");
         let _ = std::fs::remove_dir_all(&base);
+    }
+}
+
+#[cfg(test)]
+mod change_summary_tests {
+    use super::*;
+
+    fn cfg_with(root: &std::path::Path) -> HubConfig {
+        let server = ServerConfig {
+            token: Arc::new("t".into()),
+            allowed_origins: vec![],
+            allow_missing_origin: true,
+            allowed_hosts: vec![],
+            host_caps: crate::handshake::HelloMessage::mobile_default_capabilities(),
+            auth_rate: None,
+        };
+        HubConfig::new(server).with_paths(Arc::new(HubPaths::new(root.join("agent").join("sessions"), root.join("snapshots"), root.join("attachments"))))
+    }
+
+    #[test]
+    fn the_hub_reads_the_summary_the_recorder_persisted() {
+        let root = std::env::temp_dir().join(format!(
+            "hubchg-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let dir = root.join("agent").join("sessions").join("s1");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(reev_agent_core::filechanges::CHANGES_FILE),
+            br#"{"fileCount":2,"added":7,"removed":3,"overCap":[{"path":"big.bin","size":10485761}]}"#,
+        )
+        .unwrap();
+
+        let got = read_change_summary(&cfg_with(&root), "s1").expect("summary read from the sessions root");
+        assert_eq!((got.file_count, got.added, got.removed), (2, 7, 3));
+        assert_eq!(got.over_cap[0]["size"], serde_json::json!(10485761u64));
+
+        // A session that recorded nothing reads as absent, not as a zero summary.
+        assert!(read_change_summary(&cfg_with(&root), "s2").is_none());
+        // And a hub built without paths never claims one.
+        let bare = HubConfig::new(ServerConfig {
+            token: Arc::new("t".into()),
+            allowed_origins: vec![],
+            allow_missing_origin: true,
+            allowed_hosts: vec![],
+            host_caps: crate::handshake::HelloMessage::mobile_default_capabilities(),
+            auth_rate: None,
+        });
+        assert!(read_change_summary(&bare, "s1").is_none());
     }
 }

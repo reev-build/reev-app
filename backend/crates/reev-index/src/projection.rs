@@ -36,6 +36,8 @@ pub struct ConversationFacts {
     pub workflow_activity: Option<serde_json::Value>,
     pub pending: Vec<PendingFact>,
     pub goal_status: Option<GoalStatus>,
+    /// Persisted file-change totals for this session (read by the host from the session's directory).
+    pub change_summary: Option<ChangeSummary>,
     /// text of the LAST assistantText row whose text is non-blank (`trim().length > 0`)
     pub last_assistant_text: Option<String>,
 }
@@ -108,6 +110,7 @@ pub fn derive_session_summary(facts: &ConversationFacts, workspace_id: &str, ext
             None
         },
         goal_status: facts.goal_status,
+        change_summary: facts.change_summary.clone(),
         last_activity_at: extra.last_activity_at,
         last_assistant_preview: preview,
         created_at: extra.created_at,

@@ -14,6 +14,7 @@ fn facts(id: &str) -> ConversationFacts {
         workflow_activity: None,
         pending: vec![],
         goal_status: None,
+        change_summary: None,
         last_assistant_text: None,
     }
 }
@@ -36,6 +37,7 @@ fn seed_summary() -> SessionSummary {
         pending_interaction: None,
         pending_interaction_summary: None,
         goal_status: None,
+        change_summary: None,
         last_activity_at: 100.into(),
         last_assistant_preview: Some("旧预览".into()),
         created_at: 10.into(),
@@ -417,4 +419,34 @@ fn pinned_archived_serialize_only_when_true() {
     assert_eq!(v["archived"], true);
     let back: SessionSummary = serde_json::from_value(v).unwrap();
     assert!(back.pinned && back.archived);
+}
+
+/// The key a client reads is `changeSummary`, and the numbers are the recorder's: this is the wire object,
+/// not a Dart-side name.
+#[test]
+fn the_summary_carries_change_summary_on_the_wire() {
+    let mut f = facts("s1");
+    f.change_summary = Some(ChangeSummary {
+        file_count: 2,
+        added: 7,
+        removed: 3,
+        files: vec![json!({"path": "a.rs", "added": 7, "removed": 3})],
+        over_cap: vec![json!({"path": "big.bin", "size": 10485761})],
+    });
+    let mut idx = SessionsIndexProjection::new("ws-1", "e1");
+    idx.upsert_from_conversation(&f, &SummaryExtra::new(1, 2));
+    let v = serde_json::to_value(&idx.get_snapshot()).unwrap();
+    let find = |v: &serde_json::Value, id: &str| v["sessions"].as_array().unwrap().iter().find(|s| s["sessionId"] == json!(id)).cloned();
+    let s = find(&v, "s1").expect("s1 in the snapshot");
+    assert_eq!(s["changeSummary"]["fileCount"], json!(2));
+    assert_eq!(s["changeSummary"]["added"], json!(7));
+    assert_eq!(s["changeSummary"]["removed"], json!(3));
+    assert_eq!(s["changeSummary"]["overCap"][0]["size"], json!(10485761u64));
+    // A session with no edits carries no key at all: absent, not a zero summary.
+    let mut f2 = facts("s2");
+    f2.change_summary = None;
+    idx.upsert_from_conversation(&f2, &SummaryExtra::new(1, 3));
+    let v2 = serde_json::to_value(&idx.get_snapshot()).unwrap();
+    let s2 = find(&v2, "s2").expect("s2 in the snapshot");
+    assert!(s2.get("changeSummary").is_none());
 }

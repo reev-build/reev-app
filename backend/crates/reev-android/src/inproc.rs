@@ -137,7 +137,10 @@ pub fn build_agent_allow(
         // mirror the production wiring so tests exercise the device path
         root_remap: Some((files_dir.to_path_buf(), workspace.to_path_buf())),
         ..Default::default()
-    });
+    })
+    .with_file_history(std::sync::Arc::new(reev_agent_tools::change_log::ChangeRecorder::new(
+        files_dir.join("agent").join("sessions"),
+    )));
     let mut ecfg = reev_agent_core::EngineConfig::new(Arc::new(store), model, Arc::new(tools));
     ecfg.default_cwd = Some(workspace.to_string_lossy().into_owned());
     // mirror the production wiring: permissionTimeoutSeconds from <files>/agent/settings.json
@@ -757,7 +760,19 @@ pub fn build_production_agent(
                     doctor_http.get(url, 1024).map(|r| (r.status, t0.elapsed().as_millis())).map_err(|e| format!("{e}"))
                 })
             }))
-            .with_probe(Probe::new("recorder-consent", "recorder consent", || probe_skip("no session recorder in this build")));
+            .with_probe({
+                // Reports where the change recorder writes, and proves it can: a hardcoded "no session recorder in
+                // this build" would be a lie the Doctor screen shows a user, and an empty probe would pass by
+                // having nothing to say.
+                let rec_root = files_dir.join("agent").join("sessions");
+                Probe::new("recorder-consent", "change recorder", move || {
+                    let probe = rec_root.join(".recorder-probe");
+                    match std::fs::write(&probe, b"x").and_then(|_| std::fs::remove_file(&probe)) {
+                        Ok(()) => probe_ok(format!("records file changes to {}", rec_root.display())),
+                        Err(e) => probe_fail(format!("cannot write {}: {e}", rec_root.display())),
+                    }
+                })
+            });
         reg.register(Arc::new(doctor));
     }
     let tools = AgentTools::new(
@@ -776,7 +791,13 @@ pub fn build_production_agent(
     .with_harness(reev_agent_tools::admin::Harness::load(files_dir.join("agent").join("harness.json")))
     .with_providers(Arc::new(reev_agent_models::personal_admin::PersonalProviderAdmin::new(services_arc.clone())))
     // CodeSearch: lexical always, vector when an embedder is configured (none on device yet)
-    .with_code_search(Some(data_dir.join("code-index")), None);
+    .with_code_search(Some(data_dir.join("code-index")), None)
+    // The change recorder is the FileHistoryPort's first listener. Before this, `with_file_history` had no
+    // caller, so every history_before/history_after in the write tools was a no-op and no session carried a
+    // change summary. It writes <files>/agent/sessions/<session>/changes.json, never the cache directory.
+    .with_file_history(std::sync::Arc::new(reev_agent_tools::change_log::ChangeRecorder::new(
+        files_dir.join("agent").join("sessions"),
+    )));
     let tools = std::sync::Arc::new(tools);
     // Live pin gate for host/mcp-pins/pending + approveLive: the app lists withheld MCP tools and
     // approves them; released tools are registered into this live registry (next specs() read).

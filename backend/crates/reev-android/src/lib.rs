@@ -429,6 +429,8 @@ impl HubRuntime {
         });
         let e = |x: std::io::Error| x.to_string();
         let data_dir = cfg.files_dir.clone();
+        // Kept for the hub's data roots, which are set inside a closure that has already moved the rest.
+        let files_root = cfg.files_dir.clone();
         // Review/memory/checkpoint services resolve <ZCODE_DATA_BASE_DIR>/...; keep it equal to files_dir so
         // the snapshot store (files_dir/snapshots) and the review reads agree. Set before any worker thread starts.
         std::env::set_var("ZCODE_DATA_BASE_DIR", &data_dir);
@@ -695,6 +697,14 @@ impl HubRuntime {
                         auth_rate: reev_protocol::auth_rate::AuthRateLimiter::for_bind(&addr).map(std::sync::Arc::new),
                     };
                     let mut hc = HubConfig::new(server);
+                    // The data roots the hub reads but does not own: the session store, the snapshot store and the
+                    // attachment copies. One object, shared with the maintenance pass, so the sessions index and
+                    // the sweeps cannot disagree about where a session's files live.
+                    hc.paths = Some(std::sync::Arc::new(reev_protocol::hub::HubPaths::new(
+                        files_root.join("agent").join("sessions"),
+                        files_root.join("snapshots"),
+                        files_root.join("attachments"),
+                    )));
                     // Connection lifecycle to logcat: the hub emits conn_open/conn_close/keepalive_timeout/
                     // handler_panic/conn_force_closed events, but nothing on device subscribed them, so a
                     // dropping websocket left no trace. One line per event is the recycle evidence.
@@ -893,6 +903,10 @@ fn engine_summaries(base: &std::path::Path, ws: &str) -> Vec<reev_index::Session
             pending_interaction: None,
             pending_interaction_summary: None,
             goal_status: None,
+            change_summary: store
+                .change_summary(&m.session_id)
+                .and_then(|c| serde_json::to_value(&c).ok())
+                .and_then(|v| serde_json::from_value(v).ok()),
             last_activity_at: (m.updated_at as i64).into(),
             last_assistant_preview: None,
             created_at: (m.created_at as i64).into(),
@@ -947,6 +961,9 @@ fn legacy_stored_summaries(base: &std::path::Path, ws: &str) -> Option<Vec<reev_
                     pending_interaction: None,
                     pending_interaction_summary: None,
                     goal_status: None,
+                    // A migrated CLI session has no recorder file; its totals live in the CLI store's own
+                    // summary columns, which this path does not read.
+                    change_summary: None,
                     last_activity_at: r["time"]["updated"].as_i64()?.into(),
                     last_assistant_preview: None,
                     created_at: r["time"]["created"].as_i64()?.into(),

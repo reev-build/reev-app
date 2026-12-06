@@ -382,3 +382,10 @@ impl SessionStore for FileStore {
         Ok(())
     }
 }
+
+impl FileStore {
+    /// The session's persisted change summary (`<id>/changes.json`), or `None` when it recorded none.
+    pub fn change_summary(&self, id: &str) -> Option<crate::filechanges::SessionChanges> {
+        crate::filechanges::SessionChanges::read(&self.dir(id).ok()?)
+    }
+}

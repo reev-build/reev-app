@@ -70,9 +70,19 @@ class SavedWorkflowsSection extends ConsumerWidget {
       children: [
         Row(children: [
           Expanded(
-            child: Text(r.workflowsHubSectionTitle,
-                key: const Key('saved-workflows-title'),
-                style: Theme.of(context).textTheme.titleMedium),
+            child: Row(children: [
+              Flexible(
+                child: Text(r.workflowsHubSectionTitle,
+                    key: const Key('saved-workflows-title'),
+                    style: Theme.of(context).textTheme.titleMedium),
+              ),
+              const SizedBox(width: ReevSpacing.s2),
+              // The total the reference puts beside the title: the sum of the groups' counts, which
+              // is the number of workflows that can actually run (the invalid files are not one).
+              Text('${saved.length}',
+                  key: const Key('saved-workflows-count'),
+                  style: Theme.of(context).textTheme.bodySmall),
+            ]),
           ),
           IconButton(
             key: const Key('saved-workflows-refresh'),

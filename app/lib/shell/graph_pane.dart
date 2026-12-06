@@ -25,7 +25,8 @@ class GraphPane extends StatelessWidget {
     child: GitGraphTab(
       workspacePath: workspacePath,
       service: service,
-      builder: (_, c) => GitGraphPane(controller: c),
+      // The tab already names the graph, so the pane skips its own header.
+      builder: (_, c) => GitGraphPane(controller: c, showHeader: false),
     ),
   );
 }

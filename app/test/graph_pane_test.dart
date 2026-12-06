@@ -101,6 +101,8 @@ void main() {
 
     expect(find.byType(GraphPane), findsOneWidget);
     expect(find.byType(GitGraphPane), findsOneWidget);
+    // The tab names the graph, so the pane does not repeat it in a header.
+    expect(find.text('Git Graph'), findsOneWidget);
     expect(find.textContaining('the graph draws its lanes'), findsWidgets);
     // The lanes are a painter, not decoration: without it the graph is a
     // table with an empty first column.

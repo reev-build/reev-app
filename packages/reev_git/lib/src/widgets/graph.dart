@@ -118,8 +118,16 @@ class GitGraphPainter extends CustomPainter {
 }
 
 class GitGraphPane extends StatefulWidget {
-  const GitGraphPane({super.key, required this.controller});
+  const GitGraphPane({
+    super.key,
+    required this.controller,
+    this.showHeader = true,
+  });
   final GitGraphController controller;
+
+  /// False when the pane is mounted under a tab that already names it: the
+  /// header row would repeat the tab title and cost a line of a narrow pane.
+  final bool showHeader;
   @override
   State<GitGraphPane> createState() => _GitGraphPaneState();
 }
@@ -185,7 +193,7 @@ class _GitGraphPaneState extends State<GitGraphPane> {
         if (c.commits.isEmpty) {
           return Column(
             children: [
-              _paneHeader(context, strings),
+              if (widget.showHeader) _paneHeader(context, strings),
               Expanded(
                 child: ReevEmptyState(
                   title: strings.t('gitGraph.empty.title'),
@@ -206,7 +214,7 @@ class _GitGraphPaneState extends State<GitGraphPane> {
             : c.commits.where((x) => x.hash == c.selectedHash).firstOrNull;
         return Column(
           children: [
-            _paneHeader(context, strings),
+            if (widget.showHeader) _paneHeader(context, strings),
             Expanded(
               child: LayoutBuilder(
                 builder: (context, box) {

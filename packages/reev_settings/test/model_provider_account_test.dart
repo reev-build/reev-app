@@ -263,6 +263,40 @@ void main() {
     expect(realException(t), isNull);
   });
 
+  testWidgets('a stale read whose window reset shows numbers, not a sentence',
+      (t) async {
+    // The sequence the report was about: the read is two hours old, the session
+    // window was spent when it was taken, and that window's reset has passed since.
+    // The numbers are still 0% left; the limit itself lifted, so the card must not
+    // go on saying it was reached.
+    final now = DateTime.now();
+    await pumpAccount(
+      t,
+      accountItem(
+        account: ProviderAccount(
+          signedIn: true,
+          email: 'a@b.c',
+          usageLoaded: true,
+          plan: 'plus',
+          fetchedAt: now.subtract(const Duration(hours: 2)),
+          session: ProviderUsageWindow(
+            remainingPercent: 0,
+            resetAt: now.subtract(const Duration(hours: 2)),
+          ),
+          weekly: ProviderUsageWindow(
+            remainingPercent: 45,
+            resetAt: now.add(const Duration(days: 3)),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Session: 0% left'), findsOneWidget);
+    expect(find.textContaining('limit reached'), findsNothing);
+    expect(find.text('Updated 2h ago'), findsOneWidget);
+    expect(find.textContaining('Weekly: 45% left'), findsOneWidget);
+    expect(realException(t), isNull);
+  });
+
   testWidgets('the age line speaks Arabic with the unit inside the token',
       (t) async {
     await pumpAccount(

@@ -793,15 +793,16 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
     );
   }
 
-  /// "2d 3h", "5h 10m", "12m" since the read; the unit travels inside the
-  /// token, and a read under a minute old still counts as "1m" so the line
-  /// never says "Updated 0m ago".
+  /// "2d", "2d 3h", "2h", "2h 10m", "5m" since the read; the unit travels
+  /// inside the token, a zero remainder is left off ("2h", not "2h 0m"), and a
+  /// read under a minute old still counts as "1m" so the line never says
+  /// "Updated 0m ago".
   static String _ageOf(DateTime at, DateTime now) {
     final d = now.difference(at);
     if (d.isNegative) return '1m';
     final days = d.inDays, hours = d.inHours % 24, mins = d.inMinutes % 60;
-    if (days > 0) return '${days}d ${hours}h';
-    if (d.inHours > 0) return '${d.inHours}h ${mins}m';
+    if (days > 0) return hours == 0 ? '${days}d' : '${days}d ${hours}h';
+    if (d.inHours > 0) return mins == 0 ? '${d.inHours}h' : '${d.inHours}h ${mins}m';
     return '${d.inMinutes < 1 ? 1 : d.inMinutes}m';
   }
 

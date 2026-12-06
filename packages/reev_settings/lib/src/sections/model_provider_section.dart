@@ -105,11 +105,17 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
 
   void _mutateProvider(String id, ProviderItem Function(ProviderItem) f) {
     _c.update((s) {
-      s.providers = [for (final p in s.providers) if (p.id == id) f(p) else p];
+      s.providers = [
+        for (final p in s.providers)
+          if (p.id == id) f(p) else p,
+      ];
     });
   }
 
-  Future<void> _run(Future<String?> Function()? hook, void Function() local) async {
+  Future<void> _run(
+    Future<String?> Function()? hook,
+    void Function() local,
+  ) async {
     if (hook == null) {
       local();
       return;
@@ -193,38 +199,51 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
           child: LayoutBuilder(
             builder: (ctx, cons) {
               // Reference: icon rail collapses to 56px below md, 224px with
-              // provider names at md and up.
+              // provider names at md and up. That 56pt column is still a column
+              // beside the detail, and on a phone it takes the width the detail
+              // does not have - the providers run down the side of a screen
+              // that has no side to spare. Below md the list therefore runs
+              // along the top instead, and the detail keeps the whole width.
               final wide = cons.maxWidth >= 620;
+              final pane = _picker
+                  ? _templatePicker()
+                  : sel == null
+                  ? (providers.isEmpty
+                        ? SettingsEmpty(
+                            icon: Icons.inventory_2_outlined,
+                            title: l.settingsModelProviderEmptyState,
+                          )
+                        // Providers exist but the selected one is gone: an
+                        // empty pane until the user picks from the list, never
+                        // a different provider's models.
+                        : const SizedBox.shrink())
+                  : _detail(sel);
+              if (!wide) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (providers.isNotEmpty) _navStrip(providers, sel),
+                    pane,
+                  ],
+                );
+              }
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // No providers: the rail would be an empty 56pt column, and its end
+                  // No providers: the rail would be an empty 200pt column, and its end
                   // border draws a stray short line beside the empty state.
                   if (providers.isNotEmpty)
                     Container(
-                      width: wide ? 200 : 56,
+                      width: 200,
                       decoration: BoxDecoration(
                         border: BorderDirectional(
                           end: BorderSide(color: c.border),
                         ),
                       ),
-                      child: _navRail(providers, sel, wide),
+                      child: _navRail(providers, sel),
                     ),
-                  Expanded(
-                    child: _picker
-                        ? _templatePicker()
-                        : sel == null
-                        ? (providers.isEmpty
-                              ? SettingsEmpty(
-                                  icon: Icons.inventory_2_outlined,
-                                  title: l.settingsModelProviderEmptyState,
-                                )
-                              // Providers exist but the selected one is gone:
-                              // an empty pane until the user picks from the
-                              // rail, never a different provider's models.
-                              : const SizedBox.shrink())
-                        : _detail(sel),
-                  ),
+                  Expanded(child: pane),
                 ],
               );
             },
@@ -234,15 +253,9 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
     );
   }
 
-  /// 56pt icon rail (reference: grid-cols-[56px_minmax(0,1fr)] on mobile;
-  /// group headers hidden at that width). Built-in providers form the
-  /// reference's preset group; custom providers are drag-sortable.
-  Widget _navRail(List<ProviderItem> providers, ProviderItem? sel, bool wide) {
+  Widget _providerAvatar(ProviderItem p, bool selected) {
     final c = context.colors;
-    final preset = providers.where((p) => p.builtIn).toList();
-    final custom = providers.where((p) => !p.builtIn).toList();
-
-    Widget avatar(ProviderItem p, bool selected) => Container(
+    return Container(
       width: 40,
       height: 40,
       alignment: Alignment.center,
@@ -279,50 +292,55 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
         ],
       ),
     );
+  }
+
+  /// The provider rail at md and up (reference: grid-cols-[56px_minmax(0,1fr)]
+  /// on mobile, where we run the list along the top instead - see _navStrip).
+  /// Built-in providers form the reference's preset group; custom providers are
+  /// drag-sortable.
+  Widget _navRail(List<ProviderItem> providers, ProviderItem? sel) {
+    final c = context.colors;
+    final preset = providers.where((p) => p.builtIn).toList();
+    final custom = providers.where((p) => !p.builtIn).toList();
 
     Widget tile(ProviderItem p) {
       final selected = p.id == sel?.id && !_picker;
-      final content = wide
-          ? Container(
-              constraints: const BoxConstraints(
-                minHeight: ReevSpacing.minTouchTarget,
+      final content = Container(
+        constraints: const BoxConstraints(
+          minHeight: ReevSpacing.minTouchTarget,
+        ),
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: 8,
+          vertical: 4,
+        ),
+        decoration: BoxDecoration(
+          color: selected ? c.selected : null,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          children: [
+            _providerAvatar(p, selected),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                p.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.typography.base.copyWith(
+                  color: c.foreground,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                ),
               ),
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 8,
-                vertical: 4,
-              ),
-              decoration: BoxDecoration(
-                color: selected ? c.selected : null,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                children: [
-                  avatar(p, selected),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      p.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.typography.base.copyWith(
-                        color: c.foreground,
-                        fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            )
-          : Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: avatar(p, selected),
-            );
+            ),
+          ],
+        ),
+      );
       return Semantics(
         button: true,
         selected: selected,
         label: p.name,
         child: InkWell(
-          borderRadius: BorderRadius.circular(wide ? 10 : 20),
+          borderRadius: BorderRadius.circular(10),
           onTap: () => setState(() {
             _selected = p.id;
             _picker = false;
@@ -359,6 +377,110 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
             },
           ),
         ],
+      ),
+    );
+  }
+
+  /// The provider list along the top, for the widths where the rail would eat
+  /// the detail's width. Same items, same selection, same drag-reorder for the
+  /// providers the user added - laid out across the screen instead of down it.
+  Widget _navStrip(List<ProviderItem> providers, ProviderItem? sel) {
+    final c = context.colors;
+    final t = context.typography;
+    final preset = providers.where((p) => p.builtIn).toList();
+    final custom = providers.where((p) => !p.builtIn).toList();
+
+    Widget chip(ProviderItem p) {
+      final selected = p.id == sel?.id && !_picker;
+      return Semantics(
+        button: true,
+        selected: selected,
+        label: p.name,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(22),
+          onTap: () => setState(() {
+            _selected = p.id;
+            _picker = false;
+          }),
+          child: Container(
+            constraints: const BoxConstraints(
+              minHeight: ReevSpacing.minTouchTarget,
+              maxWidth: 180,
+            ),
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: 8,
+              vertical: 4,
+            ),
+            decoration: BoxDecoration(
+              color: selected ? c.selected : null,
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _providerAvatar(p, selected),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    p.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.base.copyWith(
+                      color: c.foreground,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        border: BorderDirectional(bottom: BorderSide(color: c.border)),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        child: Row(
+          children: [
+            for (final p in preset) chip(p),
+            if (preset.isNotEmpty && custom.isNotEmpty)
+              Container(
+                width: 1,
+                height: 32,
+                margin: const EdgeInsets.symmetric(horizontal: 6),
+                color: c.border,
+              ),
+            if (custom.isNotEmpty)
+              _ReorderColumn(
+                axis: Axis.horizontal,
+                itemCount: custom.length,
+                itemKey: (i) => custom[i].id,
+                itemBuilder: (i) => chip(custom[i]),
+                feedbackWidth: 140,
+                feedbackText: (i) => custom[i].name,
+                onReorder: (oldIndex, newIndex) {
+                  final ids = [for (final p in custom) p.id];
+                  final moved = ids.removeAt(oldIndex);
+                  ids.insert(
+                    newIndex > oldIndex ? newIndex - 1 : newIndex,
+                    moved,
+                  );
+                  _c.update((s) {
+                    final byId = {for (final p in s.providers) p.id: p};
+                    s.providers = [
+                      for (final p in preset) p,
+                      for (final id in ids) byId[id]!,
+                    ];
+                  });
+                },
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -563,9 +685,7 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
             Text(
               _connFeedback!,
               key: const ValueKey('provider-connection-feedback'),
-              style: t.sm.copyWith(
-                color: _connOk ? c.success : c.destructive,
-              ),
+              style: t.sm.copyWith(color: _connOk ? c.success : c.destructive),
             ),
           ],
           if (_error != null) ...[
@@ -992,7 +1112,10 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
     await _run(
       _c.onProviderDelete == null ? null : () => _c.onProviderDelete!(sel.id),
       () => _c.update(
-        (s) => s.providers = [for (final p in s.providers) if (p.id != sel.id) p],
+        (s) => s.providers = [
+          for (final p in s.providers)
+            if (p.id != sel.id) p,
+        ],
       ),
     );
     if (mounted) {
@@ -1061,11 +1184,15 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
               itemKey: (i) => sel.models[i],
               itemBuilder: (i) => _modelRow(sel, sel.models[i]),
               feedbackWidth: 280,
-              feedbackText: (i) => sel.modelLabels[sel.models[i]] ?? sel.models[i],
+              feedbackText: (i) =>
+                  sel.modelLabels[sel.models[i]] ?? sel.models[i],
               onReorder: (oldIndex, newIndex) {
                 final ids = [...sel.models];
                 final moved = ids.removeAt(oldIndex);
-                ids.insert(newIndex > oldIndex ? newIndex - 1 : newIndex, moved);
+                ids.insert(
+                  newIndex > oldIndex ? newIndex - 1 : newIndex,
+                  moved,
+                );
                 _run(
                   _c.onModelReorder == null
                       ? null
@@ -1080,9 +1207,7 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
             padding: const EdgeInsets.only(top: 8),
             child: Text(
               _testFeedback!,
-              style: t.sm.copyWith(
-                color: _testOk ? c.success : c.destructive,
-              ),
+              style: t.sm.copyWith(color: _testOk ? c.success : c.destructive),
             ),
           ),
       ],
@@ -1181,11 +1306,7 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
         IconButton(
           visualDensity: VisualDensity.compact,
           tooltip: l.settingsModelProviderDelete,
-          icon: Icon(
-            Icons.delete_outline,
-            size: 18,
-            color: c.foregroundSubtle,
-          ),
+          icon: Icon(Icons.delete_outline, size: 18, color: c.foregroundSubtle),
           onPressed: _busy ? null : () => _deleteModel(sel, modelId),
         ),
       ],
@@ -1225,7 +1346,10 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
               children: [
                 name,
                 const SizedBox(height: 4),
-                Row(mainAxisAlignment: MainAxisAlignment.end, children: actions),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: actions,
+                ),
               ],
             )
           : Row(
@@ -1266,10 +1390,15 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
 
   Future<void> _deleteModel(ProviderItem sel, String modelId) async {
     await _run(
-      _c.onModelDelete == null ? null : () => _c.onModelDelete!(sel.id, modelId),
+      _c.onModelDelete == null
+          ? null
+          : () => _c.onModelDelete!(sel.id, modelId),
       () => _mutateProvider(
         sel.id,
-        (p) => p.copyWithModels([for (final m in p.models) if (m != modelId) m]),
+        (p) => p.copyWithModels([
+          for (final m in p.models)
+            if (m != modelId) m,
+        ]),
       ),
     );
   }
@@ -1337,9 +1466,7 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
             modelLabels: {
               ...p.modelLabels,
               if (result.label.isNotEmpty) modelId: result.label,
-            }..removeWhere(
-                (k, _) => result.label.isEmpty && k == modelId,
-              ),
+            }..removeWhere((k, _) => result.label.isEmpty && k == modelId),
           ),
         ),
       );
@@ -1555,9 +1682,9 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
           sel.id,
           (p) => p.models.contains(m.id)
               ? p
-              : p.copyWithModels([...p.models, m.id]).copyWith(
-                  modelMeta: {...p.modelMeta, m.id: meta},
-                ),
+              : p
+                    .copyWithModels([...p.models, m.id])
+                    .copyWith(modelMeta: {...p.modelMeta, m.id: meta}),
         ),
       );
     }
@@ -1724,13 +1851,16 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
 
   Future<void> _createFromTemplate(ProviderTemplateItem tpl) async {
     await _create(
-      ProviderDraft(name: tpl.name, baseUrl: tpl.baseUrl, apiFormat: tpl.apiFormat),
+      ProviderDraft(
+        name: tpl.name,
+        baseUrl: tpl.baseUrl,
+        apiFormat: tpl.apiFormat,
+      ),
     );
   }
 
-  Future<void> _createCustom() => _create(
-    const ProviderDraft(name: '', baseUrl: ''),
-  );
+  Future<void> _createCustom() =>
+      _create(const ProviderDraft(name: '', baseUrl: ''));
 
   Future<void> _create(ProviderDraft draft) async {
     // The hub rejects an empty providerName, so a blank-name draft (pure custom)
@@ -1802,6 +1932,7 @@ class _ReorderColumn extends StatefulWidget {
     required this.onReorder,
     required this.feedbackWidth,
     this.feedbackText,
+    this.axis = Axis.vertical,
   });
   final int itemCount;
   final String Function(int index) itemKey;
@@ -1809,6 +1940,10 @@ class _ReorderColumn extends StatefulWidget {
   final void Function(int oldIndex, int newIndex) onReorder;
   final double feedbackWidth;
   final String Function(int index)? feedbackText;
+
+  /// Which way the list runs. The rail is vertical; the phone's provider strip
+  /// is the same reorderable list laid out along the row.
+  final Axis axis;
 
   @override
   State<_ReorderColumn> createState() => _ReorderColumnState();
@@ -1829,11 +1964,14 @@ class _ReorderColumnState extends State<_ReorderColumn> {
         setState(() => _hover = null);
         widget.onReorder(d.data, index);
       },
-      builder: (ctx, _, __) => Column(
+      builder: (ctx, _, __) => Flex(
+        direction: widget.axis,
         mainAxisSize: MainAxisSize.min,
         children: [
           if (_hover == index)
-            Container(height: 2, color: c.primary),
+            widget.axis == Axis.horizontal
+                ? Container(width: 2, height: 40, color: c.primary)
+                : Container(height: 2, color: c.primary),
           LongPressDraggable<int>(
             data: index,
             feedback: Material(
@@ -1866,14 +2004,18 @@ class _ReorderColumnState extends State<_ReorderColumn> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Column(
+    return Flex(
+      direction: widget.axis,
       mainAxisSize: MainAxisSize.min,
       children: [
         for (var i = 0; i < widget.itemCount; i++)
-          _target(i, KeyedSubtree(
-            key: ValueKey(widget.itemKey(i)),
-            child: widget.itemBuilder(i),
-          )),
+          _target(
+            i,
+            KeyedSubtree(
+              key: ValueKey(widget.itemKey(i)),
+              child: widget.itemBuilder(i),
+            ),
+          ),
         DragTarget<int>(
           onWillAcceptWithDetails: (d) {
             setState(() => _hover = widget.itemCount);
@@ -1884,12 +2026,19 @@ class _ReorderColumnState extends State<_ReorderColumn> {
             setState(() => _hover = null);
             widget.onReorder(d.data, widget.itemCount);
           },
-          builder: (ctx, _, __) => SizedBox(
-            height: 8,
-            child: _hover == widget.itemCount
-                ? Container(height: 2, color: c.primary)
-                : null,
-          ),
+          builder: (ctx, _, __) => widget.axis == Axis.horizontal
+              ? SizedBox(
+                  width: 8,
+                  child: _hover == widget.itemCount
+                      ? Container(width: 2, height: 40, color: c.primary)
+                      : null,
+                )
+              : SizedBox(
+                  height: 8,
+                  child: _hover == widget.itemCount
+                      ? Container(height: 2, color: c.primary)
+                      : null,
+                ),
         ),
       ],
     );
@@ -2139,10 +2288,14 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
   late final _mapping = TextEditingController(
     text: widget.initialMeta.reasoningMapping,
   );
+
   /// Text is in the set from the start and cannot leave it (reference:
   /// createProviderModelDraftValues defaults supportsText to true and the text
   /// option is drawn selected and disabled).
-  late final Set<String> _inputs = {...widget.initialMeta.inputModalities, 'text'};
+  late final Set<String> _inputs = {
+    ...widget.initialMeta.inputModalities,
+    'text',
+  };
   // Declared capabilities (reference: the capabilities group in
   // ProviderModelMetadataDialog, three BooleanModelOption switches).
   late bool _jsonSchemaOutput = widget.initialMeta.supportsJsonSchemaOutput;
@@ -2182,10 +2335,9 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
     final index = _editingLevel;
     if (index == null) return;
     final value = _levelEdit.text.trim();
-    final duplicate = _levels
-        .asMap()
-        .entries
-        .any((entry) => entry.key != index && entry.value == value);
+    final duplicate = _levels.asMap().entries.any(
+      (entry) => entry.key != index && entry.value == value,
+    );
     if (value.isEmpty || duplicate) {
       _cancelLevelEdit();
       return;
@@ -2570,12 +2722,7 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
       },
     };
     Navigator.of(context).pop(
-      _ModelDraft(
-        id: id,
-        label: _label.text.trim(),
-        meta: meta,
-        patch: patch,
-      ),
+      _ModelDraft(id: id, label: _label.text.trim(), meta: meta, patch: patch),
     );
   }
 

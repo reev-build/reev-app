@@ -4,6 +4,10 @@ One word per concept, everywhere. A surface that uses a synonym is the defect,
 not a matter of taste: mixed vocabulary is what makes a product read as
 machine-translated.
 
+The reference ships no Arabic: its locale directory holds en, ko and ru. Every
+Arabic string in this product is ours, so this file is the source of truth for
+them rather than a diff against someone else's translation.
+
 Register: formal MSA. The owner writes to Instinct in Egyptian Arabic; that is
 conversation, not product copy. Imperatives take the standard form (اختر، أدخل،
 ألغِ), never the colloquial one.
@@ -58,11 +62,23 @@ record rather than quietly swapping a word.
 
 ## Corrections to shipped strings
 
-- **harness**: shipped as التهيئة, which means setup or initialization. A
-  harness is the runner around the model, so التهيئة reads wrong to anyone who
-  knows the domain. Proposed المشغّل, **not applied**: المشغّل is already the
-  shipped Arabic for `settingsHooksType`, and reusing it would make two concepts
-  share a word. Waiting on a decision between المشغّل with a qualifier and a
-  third word; nothing has been changed in the catalog.
-- **mode**: kept as وضع (see above) rather than corrected to نمط. Consistency
-  with what ships beats precision here, and the composer context decides it.
+- **harness** was التهيئة, which means setup or initialization. A harness is the
+  runner around the model, so التهيئة read wrong to anyone who knows the
+  domain. Now **المشغّل**.
+- **settingsHooksType** was also المشغّل, for the English "Runner" (the hook
+  type beside Process and Shell command). The reference has no Arabic for it -
+  the reference ships ko, ru and en only - so both strings are ours, and the
+  collision is ours to resolve. Resolved by the rule that the frequent,
+  app-wide concept keeps the plain word: harness is المشغّل, and the one-off
+  settings row is qualified as **مشغّل الخطاف**. Rejected: منفّذ, which is the
+  more literal rendering of the Russian Исполнитель but would give the same
+  concept a second word.
+- **mode** kept as وضع rather than corrected to نمط. Consistency with what
+  ships beats precision here, and the composer context decides it.
+
+## Provenance
+
+The reference ships no Arabic: its locale directory holds en, ko and ru. So
+every Arabic string in this product is ours, and "port the reference" applies
+to nothing today. Where a reference locale does exist, its wording is a source
+for the English intent, never for the Arabic.

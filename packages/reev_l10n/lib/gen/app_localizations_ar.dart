@@ -11754,7 +11754,7 @@ class ReevL10nAr extends ReevL10n {
   String get settingsModelProviderDiscoveryUnknown => 'غير معروف';
 
   @override
-  String get settingsModelProviderDiscoveryContextUnset => 'not reported';
+  String get settingsModelProviderDiscoveryContextUnset => 'غير مُبلَّغ عنه';
 
   @override
   String get settingsModelProviderDiscoveryTest => 'اختبار';
@@ -28086,76 +28086,76 @@ class ReevL10nAr extends ReevL10n {
       'افتح جلسة أولًا، ثم وافق على التجاوز من هناك.';
 
   @override
-  String get settingsModelProviderAccountSignedIn => 'Signed in';
+  String get settingsModelProviderAccountSignedIn => 'تم تسجيل الدخول';
 
   @override
   String settingsModelProviderAccountSignedInAs(String email) {
-    return 'Signed in as $email';
+    return 'تم تسجيل الدخول باسم $email';
   }
 
   @override
   String get settingsModelProviderAccountUsageNotLoaded =>
-      'Usage not loaded yet';
+      'لم يُحمَّل الاستخدام بعد';
 
   @override
   String get settingsModelProviderAccountUsageLimitReached =>
-      'Usage limit reached';
+      'تم بلوغ حد الاستخدام';
 
   @override
   String settingsModelProviderAccountUsageSession(String percent) {
-    return 'Session: $percent% left';
+    return 'الجلسة: يتبقى $percent%';
   }
 
   @override
   String get settingsModelProviderAccountUsageSessionLimit =>
-      'Session: limit reached';
+      'الجلسة: تم بلوغ الحد';
 
   @override
   String settingsModelProviderAccountUsageWeekly(String percent) {
-    return 'Weekly: $percent% left';
+    return 'الأسبوع: يتبقى $percent%';
   }
 
   @override
   String get settingsModelProviderAccountUsageWeeklyLimit =>
-      'Weekly: limit reached';
+      'الأسبوع: تم بلوغ الحد';
 
   @override
   String settingsModelProviderAccountResetsIn(String time) {
-    return 'Resets in $time';
+    return 'يتجدد خلال $time';
   }
 
   @override
-  String get settingsModelProviderAccountSignOut => 'Sign out';
+  String get settingsModelProviderAccountSignOut => 'تسجيل الخروج';
 
   @override
   String get settingsModelProviderAccountNoModelsYet =>
-      'No models yet. Discover what this account can use.';
+      'لا توجد نماذج بعد. اكتشف ما يمكن لهذا الحساب استخدامه.';
 
   @override
   String get settingsModelProviderDiscoveryNoneFound =>
-      'Discovery found no models for this account.';
+      'لم يعثر الاكتشاف على أي نماذج لهذا الحساب.';
 
   @override
   String get settingsModelProviderDiscoveryNotSignedIn =>
-      'This account is not signed in, so no models could be loaded.';
+      'هذا الحساب غير مسجّل الدخول، لذا تعذّر تحميل النماذج.';
 
   @override
   String get settingsModelProviderDiscoveryNetwork =>
-      'Could not reach the server. Check the connection and try again.';
+      'تعذّر الوصول إلى الخادم. تحقق من الاتصال وحاول مرة أخرى.';
 
   @override
   String get settingsModelProviderDiscoveryNotJson =>
-      'The reply from the server could not be read. Try again.';
+      'تعذّرت قراءة رد الخادم. حاول مرة أخرى.';
 
   @override
   String settingsModelProviderDiscoveryHttp(String status) {
-    return 'The server returned $status while listing models.';
+    return 'أعاد الخادم الرمز $status أثناء سرد النماذج.';
   }
 
   @override
   String get settingsModelProviderAccountDiscoveryFailed =>
-      'Discovery failed. Try again.';
+      'تعذّر الاكتشاف. حاول مرة أخرى.';
 
   @override
-  String get settingsModelProviderRetry => 'Retry';
+  String get settingsModelProviderRetry => 'إعادة المحاولة';
 }

@@ -29,12 +29,13 @@ import 'side_pane_drawer.dart';
 import 'subagent_directory_pane.dart';
 import 'subagents_hub.dart';
 import 'package:reev_screens/reev_screens.dart';
-import 'package:reev_git/reev_git.dart' show GitChangeSourceId, GitFileChange;
+import 'package:reev_git/reev_git.dart' show GitChangeSourceId, GitFileChange, GitStrings;
 
 import '../l10n/app_localization.dart';
 import '../l10n/package_strings.dart';
 import 'diff_pane.dart';
 import 'code_pane.dart';
+import 'history_pane.dart';
 import 'slots.dart';
 
 /// Kinds of tab the app can host in the side pane today. The original also
@@ -42,7 +43,7 @@ import 'slots.dart';
 /// trajectory, plugin market, developer tools, web view, browser-use,
 /// bash output, subagent, selection chat, plan detail, plugin UI and
 /// workflow tabs: those open a labelled placeholder until their tracks land.
-enum PaneTabKind { files, review, terminal, diff, code, browser, plan, selectionChat, subagent, subagentDirectory, plugin, other }
+enum PaneTabKind { files, review, terminal, diff, code, history, browser, plan, selectionChat, subagent, subagentDirectory, plugin, other }
 
 class PaneTab {
   const PaneTab(this.id, this.kind, this.title,
@@ -110,6 +111,7 @@ class PaneTab {
           PaneTabKind.review => SidePaneTabType.git,
           PaneTabKind.diff => SidePaneTabType.diff,
           PaneTabKind.code => SidePaneTabType.codeViewer,
+          PaneTabKind.history => SidePaneTabType.git,
           // The untitled "other" tab is the new-tab picker: strip label and
           // icon come from the new-tab fallback, never the code-viewer one.
           PaneTabKind.other => title.isEmpty
@@ -332,6 +334,13 @@ class _Body extends ConsumerWidget {
                 onOpenFile: (change) => ref
                     .read(paneTabsProvider.notifier)
                     .open(PaneTab.diff(change)),
+                onOpenHistory: () => ref.read(paneTabsProvider.notifier).open(
+                      PaneTab(
+                        'history',
+                        PaneTabKind.history,
+                        GitStrings.of(context).t('git.history.title'),
+                      ),
+                    ),
               );
       case PaneTabKind.terminal:
         if (slots.terminal != null) return slots.terminal!(context);
@@ -370,6 +379,15 @@ class _Body extends ConsumerWidget {
                 .open(PaneTab.diffFor(path, tab.changeSource)),
           );
         }
+      case PaneTabKind.history:
+        if (ws == null) {
+          return _Stub(ScreensL10n.of(context).sidePaneNoWorkspace);
+        }
+        return HistoryPane(
+          workspacePath: ws,
+          service: ref.watch(gitServiceProvider) ??
+              const UnimplementedGitService(),
+        );
       case PaneTabKind.selectionChat:
         return SessionScreen(sessionId: tab.sessionId ?? '', embedded: true);
       case PaneTabKind.subagent:

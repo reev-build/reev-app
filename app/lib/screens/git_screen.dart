@@ -4,6 +4,7 @@ import 'package:reev_design/reev_design.dart';
 import 'package:reev_git/reev_git.dart';
 
 import '../shell/services.dart';
+import '../shell/side_pane_drawer.dart';
 
 /// Placeholder GitService until the backend track supplies the protocol
 /// implementation. Every call fails with an explicit message (the UI shows
@@ -59,10 +60,15 @@ class GitScreen extends ConsumerStatefulWidget {
     required this.workspacePath,
     this.service = const UnimplementedGitService(),
     this.onOpenFile,
+    this.onOpenHistory,
   });
   final String workspacePath;
   final GitService service;
   final void Function(GitFileChange change)? onOpenFile;
+
+  /// Opens the repository's history. Null hides the action rather than
+  /// showing a button that does nothing.
+  final VoidCallback? onOpenHistory;
   @override
   ConsumerState<GitScreen> createState() => _GitScreenState();
 }
@@ -123,6 +129,13 @@ class _GitScreenState extends ConsumerState<GitScreen> {
                 ),
               ),
               const SizedBox(width: 8),
+              if (widget.onOpenHistory != null)
+                PaneRoundButton(
+                  k: 'gitHistory',
+                  icon: Icons.history,
+                  label: GitStrings.of(context).t('git.history.title'),
+                  onTap: widget.onOpenHistory!,
+                ),
               if (_actions != null)
                 GitActionButton(
                   controller: _actions!,

@@ -4,6 +4,14 @@ name: dart-test
 # build is paused. Cheap: one standard runner, ~10 min, no artifacts.
 # Triggers: manual dispatch only. Push trigger removed while runner allocation is
 # failing on this account; re-add `push: {branches: [wip-stack]}` when it clears.
+#
+# THIS LANE ONCE RAN ELEVEN PATCHES WITH NO VERDICT. It used to be a bare
+# `flutter test --no-pub || rc=1` per package: no counts, no failing names, and a
+# package whose test file did not compile simply printed nothing and read as a
+# pass. So it now counts the same four numbers the gate counts, names every
+# failing test, and diffs the set against the previous run - the gate's rule that
+# a run which executed nothing is its own outcome applies here first, because
+# this is the lane that shipped that failure once already.
 on:
   workflow_dispatch:
 concurrency:
@@ -22,18 +30,118 @@ jobs:
           set -e
           for d in packages/* app; do (cd "$d" && flutter pub get); done
       - name: analyze
+        # Same flags as the gate: fatal on errors only. Infos and warnings are
+        # counted and printed rather than hidden, because a log whose first line
+        # is always the same info is a log nobody reads, and a real error inside
+        # it then looks like the noise it sits in.
         run: |
           rc=0
+          info_total=0
           for d in packages/* app; do
             echo "=== analyze $d"
-            (cd "$d" && flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings) || rc=1
+            (cd "$d" && flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings) > "$RUNNER_TEMP/analyze.log" 2>&1 || rc=1
+            cat "$RUNNER_TEMP/analyze.log"
+            n=$(grep -c 'info •' "$RUNNER_TEMP/analyze.log" || true)
+            e=$(grep -c 'error •' "$RUNNER_TEMP/analyze.log" || true)
+            info_total=$((info_total + ${n:-0}))
+            echo "### $d analyze: errors=${e:-0} infos=${n:-0}"
           done
+          echo "### analyze info total across the tree: $info_total (non-fatal by the flags above)"
           exit $rc
       - name: test
         run: |
+          # Same shape as the gate's test step, for the same reason: one failing
+          # package must not abort the loop, and a package with no summary line
+          # is not a package with zero failures.
+          set +e
           rc=0
+          executed=0
+          passed_total=0
+          failed_total=0
+          unverified=0
+          notbuilt=0
+          seen=0
+          nosummary=0
+          expected=$(ls -d packages/* app 2>/dev/null | wc -l)
+          if [ "$expected" -eq 0 ]; then
+            echo "HARNESS: no packages matched 'packages/* app' in $(pwd), so there is nothing to run"
+            exit 7
+          fi
+          : > "$RUNNER_TEMP/failures.txt"
+          echo "### asked for $expected package(s)"
           for d in packages/* app; do
             echo "=== test $d"
-            (cd "$d" && flutter test --no-pub) || rc=1
+            ( cd "$d" && flutter test --no-pub ) > "$RUNNER_TEMP/test.log" 2>&1
+            trc=$?
+            cat "$RUNNER_TEMP/test.log"
+            [ "$trc" -ne 0 ] && rc=1
+            passed=$(grep -oE '[0-9]+ tests? passed' "$RUNNER_TEMP/test.log" | tail -1 | grep -oE '^[0-9]+' || echo 0)
+            failed=$(grep -oE '[0-9]+ tests? passed, [0-9]+ failed' "$RUNNER_TEMP/test.log" | tail -1 | grep -oE '[0-9]+ failed' | grep -oE '^[0-9]+' || echo 0)
+            loadfail=$(grep -c 'loading .*(failed)' "$RUNNER_TEMP/test.log" || true)
+            if ! grep -q 'tests passed' "$RUNNER_TEMP/test.log"; then
+              echo "### $d NO SUMMARY LINE: flutter test printed no result line, so its counts are unknown rather than zero"
+              nosummary=$((nosummary + 1))
+              rc=1
+            fi
+            notrun=0
+            if [ "${loadfail:-0}" -gt 0 ]; then notrun="${loadfail}"; fi
+            echo "### $d: executed=$(( ${passed:-0} + ${failed:-0} )) passed=${passed:-0} failed=${failed:-0} not-run=${notrun}"
+            if [ "${loadfail:-0}" -gt 0 ]; then
+              echo "### $d UNVERIFIED: ${loadfail} file(s) did not load or compile, so its ${failed:-0} assertion failure(s) are unverified, not failures"
+              unverified=$((unverified + ${failed:-0}))
+              notbuilt=$((notbuilt + 1))
+            else
+              failed_total=$((failed_total + ${failed:-0}))
+            fi
+            passed_total=$((passed_total + ${passed:-0}))
+            executed=$((executed + ${passed:-0} + ${failed:-0}))
+            seen=$((seen + 1))
+            # The failing names, which is what a delta can be computed from. The
+            # reporter prints them as "❌ <absolute path>: <test name> (failed)";
+            # only the basename is kept so the same test reads the same across
+            # packages and runners.
+            grep -oE '❌ [^ ]+\.dart: .*\(failed\)' "$RUNNER_TEMP/test.log" \
+              | sed -E 's#^❌ .*/([^/]+\.dart): #\1: #' >> "$RUNNER_TEMP/failures.txt"
           done
+          sort -u -o "$RUNNER_TEMP/failures.txt" "$RUNNER_TEMP/failures.txt"
+          {
+            echo "executed=$executed"
+            echo "packages=$expected"
+            echo "failed=$failed_total"
+            echo "unverified=$unverified"
+            cat "$RUNNER_TEMP/failures.txt"
+          } > "$RUNNER_TEMP/failure-set.txt"
+          if [ "$seen" -ne "$expected" ]; then
+            echo "HARNESS: result lines for $seen of $expected packages - the loop did not finish"
+            exit 3
+          fi
+          if [ "$executed" -eq 0 ]; then
+            echo "HARNESS: no tests executed in any of the $expected package(s) asked for - this is not a green run and not a zero-failure run"
+            exit 4
+          fi
+          if [ "$nosummary" -gt 0 ]; then
+            echo "HARNESS: $nosummary of $expected package(s) printed no summary line - their counts are unknown, never zero"
+            exit 6
+          fi
+          echo "### totals: packages=$expected executed=$executed passed=$passed_total failed=$failed_total unverified=$unverified not-built-packages=$notbuilt"
           exit $rc
+      - name: upload the failure set
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failure-set-darttest
+          path: ${{ runner.temp }}/failure-set.txt
+          if-no-files-found: warn
+      - name: what changed in the failure set since the previous run
+        # The lane with the scar. It ran eleven patches with no verdict because
+        # nothing counted and nothing compared; this prints NEW RED by name, and
+        # says "no comparable previous run" in words when there is no baseline
+        # rather than reporting zero.
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 tool/failure_delta.py \
+            --artifact failure-set-darttest \
+            --file "$RUNNER_TEMP/failure-set.txt" \
+            --workflow dart-test.yml

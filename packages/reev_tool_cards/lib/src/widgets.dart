@@ -56,6 +56,24 @@ class OpenStateStore {
   int get length => _m.length;
 }
 
+/// The card's own store, handed to its body so the body's toggles ("show
+/// more", "View call details") survive the lazy list disposing the row. Keys
+/// are `<toolCallId>#<name>`, in the same bounded LRU as the open flag.
+class _BodyMemo extends InheritedWidget {
+  const _BodyMemo({required this.store, required this.id, required super.child});
+  final OpenStateStore? store;
+  final String id;
+
+  static _BodyMemo? maybeOf(BuildContext c) =>
+      c.getInheritedWidgetOfExactType<_BodyMemo>();
+
+  bool? read(String name) => store?.get('$id#$name');
+  void write(String name, bool v) => store?.set('$id#$name', v);
+
+  @override
+  bool updateShouldNotify(_BodyMemo o) => false;
+}
+
 const int kPreviewChars = 4000;
 
 class ToolCard extends StatefulWidget {
@@ -469,9 +487,13 @@ class _ToolCardState extends State<ToolCard> {
                 child: _open && s.hasBody
                     ? Padding(
                         padding: const EdgeInsets.only(top: 8),
-                        child: ToolCardBody(
-                          spec: s,
-                          children: widget.childrenBody,
+                        child: _BodyMemo(
+                          store: widget.store,
+                          id: widget.id,
+                          child: ToolCardBody(
+                            spec: s,
+                            children: widget.childrenBody,
+                          ),
                         ),
                       )
                     : const SizedBox(width: double.infinity),
@@ -893,6 +915,14 @@ class _ExecutePanel extends StatefulWidget {
 
 class _ExecutePanelState extends State<_ExecutePanel> {
   bool _full = false;
+  _BodyMemo? _memo;
+
+  @override
+  void initState() {
+    super.initState();
+    _memo = _BodyMemo.maybeOf(context);
+    _full = _memo?.read('full') ?? false;
+  }
   @override
   Widget build(BuildContext context) {
     final c = ToolCardTheme.of(context);
@@ -950,7 +980,10 @@ class _ExecutePanelState extends State<_ExecutePanel> {
                   button: true,
                   expanded: _full,
                   child: InkWell(
-                    onTap: () => setState(() => _full = !_full),
+                    onTap: () {
+                      setState(() => _full = !_full);
+                      _memo?.write('full', _full);
+                    },
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(minHeight: 44),
                       child: Align(
@@ -1736,6 +1769,15 @@ class McpBody extends StatefulWidget {
 
 class _McpBodyState extends State<McpBody> {
   bool _details = false, _wrap = true, _copied = false;
+  _BodyMemo? _memo;
+
+  @override
+  void initState() {
+    super.initState();
+    _memo = _BodyMemo.maybeOf(context);
+    _details = _memo?.read('details') ?? false;
+    _wrap = _memo?.read('wrap') ?? true;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1830,7 +1872,10 @@ class _McpBodyState extends State<McpBody> {
                       icon: Icons.wrap_text,
                       label: l.t('mcpWrap'),
                       color: _wrap ? c.foreground : c.subtle,
-                      onTap: () => setState(() => _wrap = !_wrap),
+                      onTap: () {
+                        setState(() => _wrap = !_wrap);
+                        _memo?.write('wrap', _wrap);
+                      },
                     ),
                     _IconHit(
                       icon: _copied ? Icons.check : Icons.copy,
@@ -1874,7 +1919,10 @@ class _McpBodyState extends State<McpBody> {
               expanded: _details,
               child: InkWell(
                 borderRadius: BorderRadius.circular(12),
-                onTap: () => setState(() => _details = !_details),
+                onTap: () {
+                  setState(() => _details = !_details);
+                  _memo?.write('details', _details);
+                },
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: 44),
                   child: Row(

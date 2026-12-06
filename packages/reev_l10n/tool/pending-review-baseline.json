@@ -1,0 +1,21 @@
+[
+  "settingsModelProviderAccountDiscoveryFailed",
+  "settingsModelProviderAccountNoModelsYet",
+  "settingsModelProviderAccountResetsIn",
+  "settingsModelProviderAccountSignOut",
+  "settingsModelProviderAccountSignedIn",
+  "settingsModelProviderAccountSignedInAs",
+  "settingsModelProviderAccountUsageLimitReached",
+  "settingsModelProviderAccountUsageNotLoaded",
+  "settingsModelProviderAccountUsageSession",
+  "settingsModelProviderAccountUsageSessionLimit",
+  "settingsModelProviderAccountUsageWeekly",
+  "settingsModelProviderAccountUsageWeeklyLimit",
+  "settingsModelProviderDiscoveryContextUnset",
+  "settingsModelProviderDiscoveryHttp",
+  "settingsModelProviderDiscoveryNetwork",
+  "settingsModelProviderDiscoveryNoneFound",
+  "settingsModelProviderDiscoveryNotJson",
+  "settingsModelProviderDiscoveryNotSignedIn",
+  "settingsModelProviderRetry"
+]

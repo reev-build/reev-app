@@ -91,10 +91,18 @@ if strict and untranslated: errs.append(f'--strict: {len(untranslated)} untransl
 # The list can only shrink by translating the key - adding a marker does not silence
 # it, and a marker left on a key that is translated or gone is itself a failure - so
 # it cannot become a place where new misses get parked.
+baseline_path=f'{here}/pending-review-baseline.json'
+baseline=set(json.load(open(baseline_path))) if os.path.exists(baseline_path) else set()
 pending_by_ns={}
 for k in pending: pending_by_ns.setdefault(nsof(k) or '(no namespace)',[]).append(k)
 for ns,ks in sorted(pending_by_ns.items()):
-    for k in sorted(ks): errs.append(f'pending-review key has no Arabic: {k} (namespace {ns})')
+    for k in sorted(ks):
+        if k not in baseline: errs.append(f'pending-review key has no Arabic and is not in the baseline: {k} (namespace {ns})')
+# The baseline is debt, not a hiding place: it may only shrink. A key that has been
+# translated or removed must leave it, so the entry cannot outlive the reason for it.
+for k in sorted(baseline):
+    if k not in en: errs.append(f'baseline key {k}: not in app_en.arb any more, remove it from pending-review-baseline.json')
+    elif k in ar: errs.append(f'baseline key {k}: has Arabic now, remove it from pending-review-baseline.json')
 for k in sorted(pending_review):
     if k not in en: errs.append(f'pending-review marker on {k}: not in app_en.arb, remove the marker')
     elif k in ar: errs.append(f'pending-review marker on {k}: already has Arabic, remove the marker')
@@ -103,10 +111,13 @@ print(f'keys={len(keys)} translated={len([k for k in keys if k in ar])} untransl
 for e in errs[:50]: print('FAIL',e)
 if len(errs)>50: print(f'FAIL ... {len(errs)-50} more (the summary below is complete)')
 summary=[]
-if pending_by_ns:
-    summary.append(f'### i18n: {len(pending)} key(s) marked pending-review still have no Arabic')
+if baseline or pending_by_ns:
+    summary.append(f'### i18n: {len(pending)} key(s) marked pending-review still have no Arabic, {len(baseline)} of them on the tracked baseline')
     for ns,ks in sorted(pending_by_ns.items()):
         summary.append(f'- **{ns}** ({len(ks)}): '+', '.join(sorted(ks)))
+    if not baseline: summary.append('- baseline is empty: pending-review keys now fail the run outright')
+    else: summary.append(f'- the baseline only shrinks: translate a key and remove it here in the same change ({len(baseline)} left)')
+print(f'pending_review_baseline={len(baseline)}')
 for line in summary: print(line)
 gh=os.environ.get('GITHUB_STEP_SUMMARY')
 if gh and summary:

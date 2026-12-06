@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'automation_cards.dart';
 import 'cua.dart';
 import 'workflow_runs.dart';
 import 'package:material_ui/material_ui.dart';
@@ -62,7 +63,8 @@ ToolCardSpec _base(ToolCallRow r, ToolContext c,
     bool hideSecondaryWhenOpen = false,
     bool secondaryMono = false,
     bool separator = false,
-    bool fileChip = false}) {
+    bool fileChip = false,
+    AutomationSummary? automation}) {
   final st = cardStatusOf(r.status);
   final text = bodyText ?? r.outputText;
   return ToolCardSpec(
@@ -90,6 +92,11 @@ ToolCardSpec _base(ToolCallRow r, ToolContext c,
     secondaryMono: secondaryMono,
     separator: separator,
     fileChip: fileChip,
+    automationTitle: automation?.title,
+    automationCron: automation?.cronExpr,
+    automationRuleUnit: automation?.ruleUnit,
+    automationRuleInterval: automation?.ruleInterval,
+    automationRecurring: automation?.recurring,
     showFailureStatus: r.status == ToolRowStatus.error,
     isRunning: r.status == ToolRowStatus.running,
   );
@@ -763,11 +770,15 @@ ToolCardSpec buildRepl(ToolCallRow r, ToolContext c) => _base(r, c,
 
 ToolCardSpec buildAutomation(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
+  // The tail card carries the title and the human schedule when the result
+  // parses, so the row does not repeat the task line.
+  final summary = AutomationSummary.parseCron(r.outputText);
   return _base(r, c,
       kind: c.l10n.t('automation'),
       icon: Icons.schedule,
       primary: _s(i['cron'] ?? i['schedule']),
-      secondary: _clip(_s(i['task']), 80));
+      secondary: summary == null ? _clip(_s(i['task']), 80) : null,
+      automation: summary);
 }
 
 ToolCardSpec buildWorkflow(ToolCallRow r, ToolContext c) {

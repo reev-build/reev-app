@@ -492,6 +492,15 @@ class ToolCardSpec {
   final bool
       separator; // '·' between kind label and summary (Explore/Agent/MCP)
   final bool fileChip; // Read: language/file icon before the file name
+
+  /// Automation tail card data (CronCreate/CronUpdate). ToolCard draws the
+  /// existing AutomationCard from these, so the card renders whichever way the
+  /// host builds the row - through ToolRowList or a bare ToolCard.
+  final String? automationTitle;
+  final String? automationCron;
+  final String? automationRuleUnit;
+  final int? automationRuleInterval;
+  final bool? automationRecurring;
   final String? primaryTag; // pill after the primary text (CUA action target)
   final String? expandedPrimaryText; // shown instead of primaryText when open
 
@@ -526,6 +535,11 @@ class ToolCardSpec {
     this.primaryTag,
     this.separator = false,
     this.fileChip = false,
+    this.automationTitle,
+    this.automationCron,
+    this.automationRuleUnit,
+    this.automationRuleInterval,
+    this.automationRecurring,
     this.rowless = false,
   });
 

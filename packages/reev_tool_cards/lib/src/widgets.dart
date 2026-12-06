@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'builders.dart';
+import 'automation_cards.dart';
 import 'cua.dart';
 import 'offpeak_card.dart';
 import 'workflow_runs.dart';
@@ -374,6 +375,18 @@ class _ToolCardState extends State<ToolCard> {
                           ToolCardBody(spec: s, children: widget.childrenBody))
                   : const SizedBox(width: double.infinity),
             ),
+            if (s.automationTitle != null || s.automationCron != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: AutomationCard(
+                    summary: AutomationSummary(
+                  title: s.automationTitle,
+                  cronExpr: s.automationCron,
+                  ruleUnit: s.automationRuleUnit,
+                  ruleInterval: s.automationRuleInterval,
+                  recurring: s.automationRecurring,
+                )),
+              ),
           ])),
     ));
   }

@@ -77,6 +77,9 @@ const _names = <String, ToolFamily>{
   'enterplanmode': ToolFamily.planGuidance,
   'exitplanmode': ToolFamily.switchMode,
   'croncreate': ToolFamily.automation,
+  'cronupdate': ToolFamily.automation,
+  'cronlist': ToolFamily.automation,
+  'crondelete': ToolFamily.automation,
   // Our own tools.
   'codesearch': ToolFamily.codeSearch,
   'repomap': ToolFamily.repoMap,

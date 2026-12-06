@@ -1,3 +1,9 @@
+// AGP 9's newDsl makes `java` resolve to the Java plugin extension inside the
+// `android { }` scope, so `java.security.MessageDigest` there is an unresolved
+// reference (it was the first thing to fail once anything compiled this script).
+// Importing the class and naming it unqualified is correct under any AGP version.
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -192,7 +198,7 @@ abstract class SyncDebianRootfs : DefaultTask() {
         if (size != expectedBytes) {
             throw GradleException("Debian rootfs archive is $size bytes, expected $expectedBytes: $src")
         }
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        val digest = MessageDigest.getInstance("SHA-256")
         src.inputStream().use { input ->
             val buf = ByteArray(1 shl 16)
             while (true) {

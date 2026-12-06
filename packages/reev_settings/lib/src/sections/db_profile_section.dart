@@ -4,6 +4,7 @@ import 'package:reev_design/reev_design.dart';
 import '../state/settings_state.dart';
 import '../widgets/parts.dart';
 import 'common.dart';
+import 'db_profile_text.dart';
 
 /// Client-side blocking validation. The reference UI
 /// (DatabaseProfileSection.tsx) sends the raw values and shows the server's
@@ -203,11 +204,11 @@ class _DbProfileSectionState extends State<DbProfileSection> {
     final t = context.typography;
     final test = _localTest;
     final secretMissing = b.profile != null && !b.availability.secretReady;
+    // A certificate failure gets a sentence that says what happened and what
+    // to do; every other failure keeps the hub's own text (db_profile_text).
     String testText(DbLastTest x) => x.ok
         ? l.settingsDbTestOk('${x.latencyMs ?? 0}', x.serverVersion ?? '?')
-        : (x.error == null || x.error!.isEmpty
-              ? l.settingsDbTestFailed
-              : '${l.settingsDbTestFailed}: ${x.error}');
+        : dbTestFailureText(l, x.error);
     final canSave = _c.onDbProfileSave != null && !_busy;
 
     // Reference DatabaseProfileSection: host, port, username, password,
@@ -255,11 +256,24 @@ class _DbProfileSectionState extends State<DbProfileSection> {
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: SettingsSwitch(
+              key: const Key('db-encrypt'),
               label: l.settingsDbEncrypt,
               value: _encrypt,
               onChanged: (v) => setState(() => _encrypt = v),
             ),
           ),
+          // Off is encryption without authentication: the connection still
+          // encrypts, but the server certificate is not verified. Without this
+          // line the switch reads as "TLS off", which is not what it does.
+          if (!_encrypt)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: 6),
+              child: Text(
+                l.settingsDbEncryptHint,
+                key: const Key('db-encrypt-hint'),
+                style: t.sm.copyWith(color: c.warningSurfaceForeground),
+              ),
+            ),
         ],
       ),
     ];

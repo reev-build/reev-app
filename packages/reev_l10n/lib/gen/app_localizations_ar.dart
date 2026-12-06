@@ -1085,6 +1085,10 @@ class ReevL10nAr extends ReevL10n {
   String get settingsDbEncrypt => 'تشفير الاتصال (TLS)';
 
   @override
+  String get settingsDbEncryptHint =>
+      'عند الإيقاف يبقى الاتصال مشفّرًا، لكن شهادة الخادم لا تُتحقق، فلا تثبت هوية الخادم.';
+
+  @override
   String get settingsDbSystemPrompt => 'تعليمات نظام مخصصة';
 
   @override
@@ -1110,6 +1114,10 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsDbTestFailed => 'فشل الاتصال';
+
+  @override
+  String get settingsDbTestCertFailed =>
+      'لم تتحقق شهادة الخادم مقابل جهات إصدار الشهادات العامة المضمنة في التطبيق. الشهادات العامة تعمل، أما الشهادة الموقعة ذاتيًا أو شهادة جهة داخلية فغير مدعومة بعد.';
 
   @override
   String get settingsDbClear => 'مسح الملف';

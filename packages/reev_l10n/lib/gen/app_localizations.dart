@@ -2047,6 +2047,12 @@ abstract class ReevL10n {
   /// **'Encrypt connection (TLS)'**
   String get settingsDbEncrypt;
 
+  /// REEV only: the TLS switch is off, so the connection is encrypted but not authenticated
+  ///
+  /// In en, this message translates to:
+  /// **'Off still encrypts the connection, but the server certificate is not verified, so the server identity is not proven.'**
+  String get settingsDbEncryptHint;
+
   /// Source key: settings.db.systemPrompt
   ///
   /// In en, this message translates to:
@@ -2094,6 +2100,12 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Connection failed'**
   String get settingsDbTestFailed;
+
+  /// REEV only: shown instead of the raw TLS error when the server certificate does not validate
+  ///
+  /// In en, this message translates to:
+  /// **'The server certificate did not validate against the public CAs built into the app. Public CAs work; a self-signed or internal CA is not supported yet.'**
+  String get settingsDbTestCertFailed;
 
   /// Source key: settings.db.clear
   ///

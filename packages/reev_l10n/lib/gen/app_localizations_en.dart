@@ -1085,6 +1085,10 @@ class ReevL10nEn extends ReevL10n {
   String get settingsDbEncrypt => 'Encrypt connection (TLS)';
 
   @override
+  String get settingsDbEncryptHint =>
+      'Off still encrypts the connection, but the server certificate is not verified, so the server identity is not proven.';
+
+  @override
   String get settingsDbSystemPrompt => 'Custom system prompt';
 
   @override
@@ -1110,6 +1114,10 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String get settingsDbTestFailed => 'Connection failed';
+
+  @override
+  String get settingsDbTestCertFailed =>
+      'The server certificate did not validate against the public CAs built into the app. Public CAs work; a self-signed or internal CA is not supported yet.';
 
   @override
   String get settingsDbClear => 'Clear profile';

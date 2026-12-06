@@ -65,13 +65,18 @@ void main() {
     await _open(tester);
 
     final screen = tester.getSize(find.byType(MaterialApp));
-    final actionBottom = tester.getBottomLeft(find.text('Save')).dy;
+    // Measured on the action's bottom edge, not on its label: the button pads
+    // its own label, so the label's bottom sits inside that padding and reads
+    // as a second inset when it is not one.
+    final actionsBottom = tester
+        .getBottomLeft(find.widgetWithText(ReevButton, 'Save'))
+        .dy;
 
     // The actions row carries the inset itself, so its content clears the
     // gesture bar by exactly the sheet padding, not by padding plus inset.
-    expect(actionBottom, lessThanOrEqualTo(screen.height - inset));
+    expect(actionsBottom, lessThanOrEqualTo(screen.height - inset));
     expect(
-      actionBottom,
+      actionsBottom,
       greaterThanOrEqualTo(screen.height - inset - ReevSpacing.s4 - 1),
     );
   });

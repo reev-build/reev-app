@@ -362,7 +362,14 @@ void main() {
     final h = t.ensureSemantics();
     await t.pumpWidget(_host(_page()));
     await t.pumpAndSettle();
-    expect(find.bySemanticsLabel('السياق المستخدم'), findsWidgets);
+    // A run card is one semantics node, so the meter's label and value arrive
+    // as part of the card rather than as a node of their own. Match inside the
+    // card's label, then read the value the meter contributes.
+    final cards = find.bySemanticsLabel(RegExp('السياق المستخدم'));
+    expect(cards, findsNWidgets(4));
+    final first = t.getSemantics(cards.first);
+    expect(first.label, contains('السياق المستخدم'));
+    expect(first.value, '62%');
     h.dispose();
   });
 

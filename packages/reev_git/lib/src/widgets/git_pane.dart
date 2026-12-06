@@ -18,7 +18,6 @@ class GitFileActions {
   const GitFileActions({
     this.copyAbsolutePath,
     this.copyRelativePath,
-    this.revealInFileManager,
     this.revealInFileTree,
     this.onOpenFile,
     this.onStageToggle,
@@ -32,14 +31,12 @@ class GitFileActions {
   final void Function(GitFileChange change)? onOpenFile;
   final void Function(GitFileChange change)? copyAbsolutePath;
   final void Function(GitFileChange change)? copyRelativePath;
-  final void Function(GitFileChange change)? revealInFileManager;
   final void Function(GitFileChange change)? revealInFileTree;
 
   /// Clipboard-backed copy actions (workspace-relative path is what the
   /// original copies for "relative").
   factory GitFileActions.clipboard({
     required String workspacePath,
-    void Function(GitFileChange change)? revealInFileManager,
     void Function(GitFileChange change)? revealInFileTree,
     void Function(GitFileChange change)? onOpenFile,
     void Function(String copied)? onCopied,
@@ -62,7 +59,6 @@ class GitFileActions {
         Clipboard.setData(ClipboardData(text: c.workspaceRelativePath));
         onCopied?.call(c.workspaceRelativePath);
       },
-      revealInFileManager: revealInFileManager,
       revealInFileTree: revealInFileTree,
       onOpenFile: onOpenFile,
     );
@@ -624,8 +620,11 @@ Future<void> showGitFileContextMenu(
     String label,
     void Function(GitFileChange)? cb,
   ) {
+    // A row with no action is not drawn. A greyed row is still a row that
+    // promises something, and on this platform some of these can never act.
+    if (cb == null) return const SizedBox.shrink();
     final colors = ctx.colors;
-    final enabled = cb != null;
+    const enabled = true;
     return Semantics(
       button: true,
       enabled: enabled,
@@ -691,12 +690,6 @@ Future<void> showGitFileContextMenu(
             ),
           item(
             ctx,
-            Icons.folder_open_outlined,
-            strings.t('git.changeContext.revealInFileManager'),
-            actions.revealInFileManager,
-          ),
-          item(
-            ctx,
             Icons.copy_outlined,
             strings.t('fileActions.copyAbsolutePath'),
             actions.copyAbsolutePath,
@@ -707,7 +700,7 @@ Future<void> showGitFileContextMenu(
             strings.t('fileActions.copyRelativePath'),
             actions.copyRelativePath,
           ),
-          const ReevDivider(),
+          if (actions.revealInFileTree != null) const ReevDivider(),
           item(
             ctx,
             Icons.account_tree_outlined,

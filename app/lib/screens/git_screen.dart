@@ -63,6 +63,7 @@ class GitScreen extends ConsumerStatefulWidget {
     this.onOpenHistory,
     this.onOpenGraph,
     this.onOpenWorktrees,
+    this.onRevealInFileTree,
   });
   final String workspacePath;
   final GitService service;
@@ -77,6 +78,10 @@ class GitScreen extends ConsumerStatefulWidget {
 
   /// Opens the worktree sheet. Null hides the action.
   final VoidCallback? onOpenWorktrees;
+
+  /// Reveals a changed file in the Files tab. Null hides the row rather than
+  /// offering an action that cannot fire.
+  final void Function(GitFileChange change)? onRevealInFileTree;
   @override
   ConsumerState<GitScreen> createState() => _GitScreenState();
 }
@@ -172,7 +177,14 @@ class _GitScreenState extends ConsumerState<GitScreen> {
         Expanded(
           child: GitPane(
             controller: _c,
-            actions: GitFileActions(onOpenFile: widget.onOpenFile),
+            // The clipboard factory, not the bare constructor: the bare one
+            // leaves both copy actions null, so the change menu offered two
+            // rows that could never act.
+            actions: GitFileActions.clipboard(
+              workspacePath: widget.workspacePath,
+              onOpenFile: widget.onOpenFile,
+              revealInFileTree: widget.onRevealInFileTree,
+            ),
             reviewNotes: _notes,
           ),
         ),

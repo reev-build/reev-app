@@ -21,7 +21,6 @@ const gitStringsEn = <String, String>{
   'git.diff.truncatedTitle': 'Diff has been truncated',
   'git.diff.unavailableTitle': 'This diff is unavailable right now',
   'git.action.refresh': 'Refresh',
-  'git.changeContext.revealInFileManager': 'Open in file manager',
   'git.changeContext.revealInFileTree': 'Reveal in file tree',
   // Package stand-in (no original id): diff-header open file.
   'git.changeContext.openFile': 'Open file',
@@ -266,7 +265,6 @@ const gitStringsAr = <String, String>{
   'git.diff.truncatedTitle': 'تم اقتطاع الفروقات',
   'git.diff.unavailableTitle': 'هذه الفروقات غير متاحة حاليًا',
   'git.action.refresh': 'تحديث',
-  'git.changeContext.revealInFileManager': 'فتح في مدير الملفات',
   'git.changeContext.revealInFileTree': 'إظهار في شجرة الملفات',
   'git.changeContext.openFile': 'فتح الملف',
   'fileActions.copyAbsolutePath': 'نسخ المسار الكامل',

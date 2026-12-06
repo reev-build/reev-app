@@ -348,10 +348,42 @@ impl V4Bridge {
         let sid = params.get("sessionId")?.as_str()?.to_string();
         let ev = params.get("event")?;
         let ty = ev.get("type")?.as_str()?;
-        let d = ev.get("payload").cloned().unwrap_or(Value::Null);
+        let mut d = ev.get("payload").cloned().unwrap_or(Value::Null);
         let seq = ev.get("seq").and_then(Value::as_u64).unwrap_or(0);
         let ts = ev.get("timestamp").and_then(Value::as_u64).unwrap_or(0);
         // CLI envelope type (+ streaming/tool sub-kind) -> internal kind names used below
+        // ONE UNFOLD, HERE, and the reason it is one place rather than a translation per arm.
+        //
+        // The live path feeds this map wire events: the engine's notify loop forwards what
+        // `feed_auto` produced (engine.rs:3886-3902), the services layer wraps each one
+        // (services/mod.rs:344), and the hub hands that inner event straight to `map`
+        // (hub.rs:1114). The wire folds the engine's non-row events into `session.updated`, carrying
+        // the engine's own name with its first `.` replaced by `_` under `payload.kind` and the
+        // engine's payload under `payload.detail` (wire.rs:719-722). The seed path replays the same
+        // events under their engine names. So an arm keyed on an engine name fired on a restored
+        // session and never on a live turn: the producers for `plan`, `queue` items and the subagent
+        // strip were all in that position, green in tests that fed engine-shaped events and
+        // invisible on a device. Unfolding once, before the match, makes the arms reachable from
+        // both paths without a second set of arms for the wire spelling.
+        //
+        // Only a folded event is unfolded: `session.updated` also carries the turn's usage
+        // (wire.rs:652), which has no `kind`/`detail` and has to pass through untouched.
+        let folded = match (ty, d.get("kind").and_then(Value::as_str).map(str::to_string), d.get("detail").cloned()) {
+            ("session.updated", Some(kind), Some(detail)) => Some((kind, detail)),
+            _ => None,
+        };
+        let unfolded: String;
+        let ty = match folded {
+            Some((kind, detail)) => {
+                d = detail;
+                unfolded = match kind.split_once('_') {
+                    Some((family, rest)) => format!("{family}.{rest}"),
+                    None => kind,
+                };
+                unfolded.as_str()
+            }
+            None => ty,
+        };
         let sub = d.get("kind").and_then(Value::as_str).unwrap_or("");
         let kind: &str = match (ty, sub) {
             ("model.streaming", "text_delta") => "text.delta",
@@ -798,6 +830,36 @@ impl V4Bridge {
                     "autoDrain": d.get("autoDrain").cloned().unwrap_or_else(|| json!(true)),
                     "length": d["length"].clone(),
                 })));
+            }
+            "todos.updated" => {
+                // The plan section at the top of the pane reads `snapshot.plan.items`, and nothing wrote
+                // that key: it is declared required-but-nullable in the state contract, seeded null, and
+                // no state patch ever set it. The list existed the whole time - `SessionMeta.todos`,
+                // emitted here as `todos.updated` - so the section was always empty on a device, and
+                // every test that showed rows there was supplying a fixture.
+                //
+                // The shape is the client's (`_planTasks`): `content`, a status of pending / inProgress /
+                // completed, and an id so a row keeps its identity when the list is re-sent. The engine
+                // already speaks pending / in_progress / completed, so `in_progress` is normalised here
+                // rather than making every consumer know both spellings.
+                let items: Vec<Value> = d["todos"]
+                    .as_array()
+                    .map(|list| {
+                        list.iter()
+                            .enumerate()
+                            .filter_map(|(i, t)| {
+                                let content = t["content"].as_str().map(str::trim).filter(|c| !c.is_empty())?;
+                                let status = match t["status"].as_str().unwrap_or("pending") {
+                                    "completed" => "completed",
+                                    "in_progress" | "inProgress" => "inProgress",
+                                    _ => "pending",
+                                };
+                                Some(json!({"id": format!("todo-{i}"), "content": content, "status": status}))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                out.push(patch("plan", json!({"items": items})));
             }
             "usage" => {
                 // o125: the engine's per-step usage event carries the context-window fill the composer
@@ -1775,6 +1837,55 @@ mod source_tests {
         let d: Vec<Delta> = d.into_iter().flatten().collect();
         assert_eq!(appended_source(&d), None);
     }
+
+    /// The plan key the client reads (`snapshot.plan.items`), written from the engine's own todo
+    /// event. Shape only: the status vocabulary is normalised to the client's, a blank item is
+    /// dropped rather than rendered as an empty row, and every item gets an id. The proof that this
+    /// reaches a real snapshot is `v4_plan::a_session_with_a_todo_list_publishes_plan_items`.
+    #[test]
+    fn todos_updated_becomes_the_plan_items_the_client_reads() {
+        let b = V4Bridge::new();
+        let run = |v: Value| -> Vec<Delta> { b.map(&v, 1, None).map(|x| x.1.into_iter().flatten().collect()).unwrap_or_default() };
+        let d = run(ev(
+                "todos.updated",
+                1,
+                json!({"todos": [
+                    {"content": "wire the plan producer", "status": "in_progress", "priority": "high"},
+                    {"content": "   ", "status": "pending", "priority": "low"},
+                    {"content": "guard the state keys", "status": "completed", "priority": "medium"},
+                    {"content": "unknown status", "status": "weird", "priority": "low"}
+                ]}),
+            ),
+        );
+        let plan = d
+            .iter()
+            .find_map(|x| match x {
+                Delta::StateUpdated { patch } => patch.get("plan").cloned(),
+                _ => None,
+            })
+            .expect("todos.updated has to patch plan");
+        assert_eq!(
+            plan["items"],
+            json!([
+                {"id": "todo-0", "content": "wire the plan producer", "status": "inProgress"},
+                {"id": "todo-2", "content": "guard the state keys", "status": "completed"},
+                {"id": "todo-3", "content": "unknown status", "status": "pending"}
+            ]),
+            "{plan}"
+        );
+        // An empty list is a real state (every todo cleared), not a missing one: the patch still goes
+        // out, with items: [], so the pane clears instead of keeping the last plan it drew.
+        let empty = run(ev("todos.updated", 2, json!({"todos": []})));
+        let cleared = empty
+            .iter()
+            .find_map(|x| match x {
+                Delta::StateUpdated { patch } => patch.get("plan").cloned(),
+                _ => None,
+            })
+            .expect("a cleared list still patches plan");
+        assert_eq!(cleared["items"], json!([]), "{cleared}");
+    }
+
     fn usage_patch(d: &[Delta]) -> Option<Value> {
         d.iter().find_map(|x| match x { Delta::StateUpdated { patch } if patch.get("usage").is_some() => Some(patch["usage"].clone()), _ => None })
     }
@@ -1858,11 +1969,10 @@ mod state_key_producers {
     /// Declared, and the app reads it, and nothing in this tree writes it: a surface the client
     /// draws from a key that never leaves its seed. Each line names what breaks.
     const UNPRODUCED: &[(&str, &str)] = &[
-        ("goal", "SessionMeta.goal is written and read through the goal tools, but no state patch carries it; the app reads snapshot.state.goal (state_session_controller.dart:1173, :1208, :1216)"),
-        ("pendingCommands", "seeded []; no writer. The app decides whether a sent message is still pending from this list (session_screen.dart:500), so that reconciliation always sees an empty one"),
+        ("goal", "SessionMeta.goal is written and read through the goal tools, but no state patch carries it; the app reads snapshot.state.goal (state_session_controller.dart:1253, :1288, :1296)"),
+        ("pendingCommands", "seeded []; no writer. The app decides whether a sent message is still pending from this list (session_screen.dart:506, pendingCommandsLedgerProvider), so that reconciliation always sees an empty one"),
         ("workflowRuns", "reev-hub/src/rows_bridge.rs answers unsupported(\"workflowRuns\"), and the app draws a Workflows section from it (session_screen.dart:1310, :1344)"),
-        ("workspaceHookAdmission", "seeded null; no writer. The app needs pendingCount/bundleDigest/workspaceIdentity before it draws the workspace-hooks banner (state_session_controller.dart:753), so the banner cannot appear"),
-        ("plan", "no writer: `todos.updated` never becomes a state patch, so plan.items stays the empty array the seed writes, and the plan section of the session pane reads snapshot.state.plan.items (app/lib/screens/state_session_controller.dart:1470-1491)"),
+        ("workspaceHookAdmission", "seeded null; no writer. The app needs pendingCount/bundleDigest/workspaceIdentity before it draws the workspace-hooks banner , so the banner cannot appear (state_session_controller.dart:781)"),
     ];
 
     /// Declared, nothing writes it, and nothing in app/lib reads it either. Harmless today, carried

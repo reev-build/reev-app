@@ -2439,10 +2439,20 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Row(
                   children: [
+                    // keyboard_arrow_right carries no matchTextDirection, so
+                    // the framework does not mirror it: the direction branch and
+                    // the ltr pin are the only flip here, and without them the
+                    // closed arrow points back against the reading direction in
+                    // Arabic. See packages/reev_l10n/README.md, "Directional
+                    // glyphs", for when a branch is the right answer.
                     Icon(
                       _advanced
                           ? Icons.keyboard_arrow_down
-                          : Icons.keyboard_arrow_right,
+                          : (Directionality.of(context) == TextDirection.rtl
+                              ? Icons.keyboard_arrow_left
+                              : Icons.keyboard_arrow_right),
+                      key: const ValueKey('model-advanced-chevron'),
+                      textDirection: TextDirection.ltr,
                       size: 18,
                       color: c.foregroundSubtle,
                     ),

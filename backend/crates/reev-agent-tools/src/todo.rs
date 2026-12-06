@@ -31,7 +31,7 @@ impl Tool for TodoWrite {
             "content":{"type":"string","minLength":1},
             "status":{"type":"string","enum":["pending","in_progress","completed"]},
             "priority":{"type":"string","enum":["high","medium","low"]}
-        },"required":["content","status","priority"]}}},"required":["todos"],"additionalProperties":false})
+        },"required":["content","status","priority"],"additionalProperties":false}}},"required":["todos"],"additionalProperties":false})
     }
     fn kind(&self) -> ToolKind {
         ToolKind::Session
@@ -213,5 +213,25 @@ mod tests {
         let o = r.execute(&ctx, "ExitPlanMode", json!({"plan":"p"}));
         assert!(o.is_error);
         assert_eq!(ctx.perms.mode(), Mode::Plan);
+    }
+
+    /// The contract entry declares `additionalProperties: false` on each todo item and the
+    /// registered schema did not, so the two descriptions of one tool disagreed - the drift the
+    /// crate's guard recorded as a KNOWN_DRIFT line. A todo item carrying an unknown field is now
+    /// refused by the schema the model is shown, not only by the contract file.
+    #[test]
+    fn todo_item_schema_is_closed() {
+        let t = TodoWrite;
+        let s = t.input_schema();
+        assert_eq!(
+            s["properties"]["todos"]["items"]["additionalProperties"],
+            serde_json::json!(false),
+            "each todo item must be closed: {s}"
+        );
+        assert_eq!(
+            s["properties"]["todos"]["items"]["required"],
+            serde_json::json!(["content", "status", "priority"]),
+            "{s}"
+        );
     }
 }

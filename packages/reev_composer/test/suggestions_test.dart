@@ -25,12 +25,21 @@ void main() {
     expect(filterSlashCommands(cmds, 'cmpt').first.name, 'compact'); // subsequence
   });
 
-  test('slash source maps skills to skill chips, commands to command chips', () {
+  test('slash source: `/` is one panel - commands, then skills, then agents', () {
     final s = ComposerSuggestionSource(
-        workspacePath: '/w', port: FakePort(), commands: () => cmds, onChanged: () {}, titles: titles);
+        workspacePath: '/w',
+        port: FakePort(),
+        commands: () => cmds,
+        onChanged: () {},
+        titles: titles,
+        catalog: () => const MentionCatalog(subagents: [MentionEntry('ag-1', 'reviewer')]));
     final r = s.suggestionsFor(r'$', 'p');
     expect(r.first.chip.kind, ReevChipKind.skill);
-    expect(s.suggestionsFor('/', 'p').any((e) => e.chip.kind == ReevChipKind.skill), isFalse);
+    // `/` reaches skills: the reference has one panel with three groups, so a
+    // user who types `/` finds a skill (the split `$` panel was ours alone).
+    final slash = s.suggestionsFor('/', '');
+    expect(slash.map((e) => e.group).toSet().toList(), ['Commands', 'Skills', 'Agents']);
+    expect(slash.where((e) => e.chip.kind == ReevChipKind.skill).map((e) => e.chip.label), ['pdf']);
     expect(s.suggestionsFor('/', 'com').first.chip.kind, ReevChipKind.command);
     s.dispose();
   });

@@ -91,6 +91,80 @@ void main() {
     expect(c.text, isNot(contains('@o')));
   });
 
+  testWidgets('slash panel: Enter takes the best match across groups', (
+    t,
+  ) async {
+    final handle = t.ensureSemantics();
+    final c = ReevComposerController();
+    addTearDown(c.dispose);
+    await t.pumpWidget(
+      MaterialApp(
+        theme: ReevTheme.zaiDark(),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: ReevComposer(
+              controller: c,
+              hint: 'h',
+              sendLabel: 's',
+              stopLabel: 'x',
+              attachLabel: 'a',
+              onSend: () {},
+              suggestionsFor: (trigger, q) => [
+                ReevSuggestion(
+                  chip: const ReevComposerChip(
+                    kind: ReevChipKind.command,
+                    label: 'compact',
+                    id: 'compact',
+                  ),
+                  subtitle: 'Compact the conversation and review notes',
+                  group: 'Commands',
+                ),
+                ReevSuggestion(
+                  chip: const ReevComposerChip(
+                    kind: ReevChipKind.skill,
+                    label: 'review',
+                    id: 'skills/review',
+                  ),
+                  subtitle: 'Review the diff',
+                  group: 'Skills',
+                ),
+                ReevSuggestion(
+                  chip: const ReevComposerChip(
+                    kind: ReevChipKind.subagent,
+                    label: 'reviewer',
+                    id: 'ag-1',
+                  ),
+                  subtitle: 'Reviews changes',
+                  group: 'Agents',
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.enterText(find.byType(TextField), '/rev');
+    await t.pump();
+    Semantics sem(String label) => t.widget<Semantics>(
+      find.byWidgetPredicate(
+        (w) => w is Semantics && w.properties.label == label,
+      ),
+    );
+    // Row one is a command whose description merely contains "review"; the
+    // skill's name starts with the query, so the skill is the default.
+    expect(sem('review').properties.selected, isTrue);
+    expect(sem('compact').properties.selected, isFalse);
+    expect(sem('reviewer').properties.selected, isFalse);
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pump();
+    expect(c.text, isNot(contains('/rev')));
+    // The skill was picked, not the command that only mentions "review".
+    expect(c.chips.single.label, 'review');
+    expect(c.chips.single.kind, ReevChipKind.skill);
+    handle.dispose();
+  });
+
   testWidgets('popup rows meet the 48dp android tap target', (t) async {
     final handle = t.ensureSemantics();
     final c = ReevComposerController();

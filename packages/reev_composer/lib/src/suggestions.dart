@@ -126,12 +126,7 @@ List<MentionEntry> _filterEntries(List<MentionEntry> all, String query, {bool de
 }
 
 /// Synchronous `suggestionsFor` for ReevComposer, routed like the original
-/// (mentionPanelRouting.ts):
-///  `/` (line start only): commands, then agents
-///  `$`: skills
-///  `@`: plugins, files, sessions (async file search, stale-guarded)
-/// With no query each group previews 3 items (files 10); with a query up to
-/// [limit] per group.
+/// (mentionPanelRouting.ts plus SlashCommandPlugin.tsx for the `/` panel).
 class ComposerSuggestionSource {
   ComposerSuggestionSource({
     required this.workspacePath,
@@ -170,31 +165,54 @@ class ComposerSuggestionSource {
           ),
       ];
 
+  List<ReevSuggestion> _slashEntries(
+    List<SlashCommand> all,
+    String query,
+    int max, {
+    required ReevChipKind kind,
+    required String group,
+  }) =>
+      [
+        for (final c in filterSlashCommands(all, query).take(max))
+          ReevSuggestion(
+            chip: ReevComposerChip(kind: kind, label: c.name, id: c.path ?? c.name),
+            subtitle: c.description.isEmpty ? null : c.description,
+            group: group,
+          ),
+      ];
+
+  /// One panel per trigger, groups in a fixed order:
+  ///  `/` (line start only): commands, then skills, then subagents - the
+  ///     reference's single panel (SlashCommandPlugin.tsx:223-230), so typing
+  ///     `/` finds a skill, which the split `$`-only panel never did.
+  ///  `$`: skills only (kept: the phone keyboard makes a line-start `/`
+  ///     awkward, and the hint row advertises the trigger).
+  ///  `@`: plugins, files, sessions (async file search, stale-guarded).
+  /// With no query each group previews 3 items (files 10); with a query up to
+  /// [limit] per group.
   List<ReevSuggestion> suggestionsFor(String trigger, String query) {
     final has = query.trim().isNotEmpty;
     final preview = has ? limit : 3;
-    if (trigger == '/') {
+    final perGroup = has ? limit : 1000;
+    if (trigger == '/' || trigger == r'$') {
       final all = commands();
-      final cmds = [for (final c in all) if (!c.isSkill && !c.isAgent) c];
+      final skills = [for (final c in all) if (c.isSkill) c];
+      if (trigger == r'$') {
+        return _slashEntries(skills, query, perGroup,
+            kind: ReevChipKind.skill, group: titles.skills);
+      }
       return [
-        for (final c in filterSlashCommands(cmds, query).take(has ? limit : 1000))
-          ReevSuggestion(
-            chip: ReevComposerChip(kind: ReevChipKind.command, label: c.name, id: c.path ?? c.name),
-            subtitle: c.description.isEmpty ? null : c.description,
-            group: titles.commands,
-          ),
-        ..._entries(_filterEntries(catalog().subagents, query), ReevChipKind.subagent, titles.agents, preview),
-      ];
-    }
-    if (trigger == r'$') {
-      final skills = [for (final c in commands()) if (c.isSkill) c];
-      return [
-        for (final c in filterSlashCommands(skills, query).take(has ? limit : 1000))
-          ReevSuggestion(
-            chip: ReevComposerChip(kind: ReevChipKind.skill, label: c.name, id: c.path ?? c.name),
-            subtitle: c.description.isEmpty ? null : c.description,
-            group: titles.skills,
-          ),
+        ..._slashEntries(
+          [for (final c in all) if (!c.isSkill && !c.isAgent) c],
+          query,
+          perGroup,
+          kind: ReevChipKind.command,
+          group: titles.commands,
+        ),
+        ..._slashEntries(skills, query, perGroup,
+            kind: ReevChipKind.skill, group: titles.skills),
+        ..._entries(_filterEntries(catalog().subagents, query),
+            ReevChipKind.subagent, titles.agents, preview),
       ];
     }
     _latest = query;

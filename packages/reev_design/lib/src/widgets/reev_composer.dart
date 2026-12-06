@@ -356,12 +356,74 @@ class _ReevComposerState extends State<ReevComposer> {
     if (next.length != _sugg.length || next.isNotEmpty) {
       setState(() {
         _sugg = next;
-        final first = next.indexWhere((e) => e.enabled);
-        _sel = first < 0 ? 0 : first;
+        _sel = _defaultIndex(next, tok?.trigger, tok?.query ?? '');
       });
     } else {
       setState(() {}); // send button enabled-state follows text
     }
+  }
+
+  /// The row Enter takes first.
+  ///
+  /// Reference SlashCommandPlugin.tsx:241-248: the `/` panel's default is the
+  /// best fuzzy match across every group, not the first row of the first
+  /// group. With `/rev` a command whose description only weakly matches can
+  /// sort above the subagent the user meant, and Enter then picks the wrong
+  /// thing. Group order stays commands / skills / subagents; only the
+  /// selection moves.
+  static int _defaultIndex(
+    List<ReevSuggestion> items,
+    String? trigger,
+    String query,
+  ) {
+    final q = query.trim().toLowerCase();
+    if (trigger == '/' && q.isNotEmpty) {
+      var best = -1;
+      var bestScore = 1 << 30;
+      for (var i = 0; i < items.length; i++) {
+        if (!items[i].enabled) continue;
+        final score = _matchScore(items[i], q);
+        if (score != null && score < bestScore) {
+          bestScore = score;
+          best = i;
+        }
+      }
+      if (best >= 0) return best;
+    }
+    final first = items.indexWhere((e) => e.enabled);
+    return first < 0 ? 0 : first;
+  }
+
+  /// Port of scorePromptInputSuggestion (promptInputTriggers.ts:96-118): the
+  /// name carries the score, the description costs 250.
+  static int? _matchScore(ReevSuggestion s, String query) {
+    final name = _fuzzyScore(s.chip.label, query);
+    final description =
+        s.subtitle == null ? null : _fuzzyScore(s.subtitle!, query);
+    final best = [?name, if (description != null) description + 250];
+    if (best.isEmpty) return null;
+    best.sort();
+    return best.first;
+  }
+
+  /// Port of scoreFuzzyMatch (promptInputTriggers.ts:59-95), the same scale
+  /// reev_composer's filterSlashCommands uses.
+  static int? _fuzzyScore(String text, String query) {
+    final t = text.trim().toLowerCase();
+    if (t.isEmpty) return null;
+    if (query.isEmpty) return 0;
+    if (t.startsWith(query)) return t.length - query.length;
+    final at = t.indexOf(query);
+    if (at != -1) return 100 + at;
+    var score = 200;
+    var start = 0;
+    for (final ch in query.split('')) {
+      final found = t.indexOf(ch, start);
+      if (found == -1) return null;
+      score += found - start;
+      start = found + 1;
+    }
+    return score + (t.length - query.length);
   }
 
   void _move(int delta) {

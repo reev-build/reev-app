@@ -228,7 +228,10 @@ class ArtifactRow extends ConversationRow {
   int get hashCode => Object.hash(ArtifactRow, id, title);
 }
 
-enum MarkerType { compact, forkNotice, goalVerify, modelChange }
+/// [notice] is a host statement in the transcript (for example the answer to a
+/// slash command that never reached the model). It is a fact, not a failure,
+/// so it renders as plain wrapped text in the subtle colour, not as an error.
+enum MarkerType { compact, forkNotice, goalVerify, modelChange, notice }
 
 class TimelineMarkerRow extends ConversationRow {
   const TimelineMarkerRow(super.id, {required this.type, this.label = ''});

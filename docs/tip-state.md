@@ -205,6 +205,29 @@ Before treating a patch that will not apply as a rejected change, check whether 
 present: `git apply --check -R` against the tree proves a delivered patch is in place byte for byte, and it
 is faster and safer than reading a diff by eye.
 
+### The default-branch change is provably safe, not hopefully safe
+
+`main` in `ahmedabdo29cc-otlobx/reev-app` is an ancestor of `batch-rb2`: compare reports ahead_by 975,
+behind_by 0. Nothing exists on `main` that `batch-rb2` does not contain, so pointing the default at
+`batch-rb2` cannot hide or strand a commit.
+
+`wip-stack` is different and is the one to be careful with: it diverges by seven commits (behind_by 266,
+ahead_by 7), and those seven are a re-cut of the tool-identity series plus a Rust `js_reset` tool and its
+registry entry - an engine change `batch-rb2` deliberately does not make. **Do not merge it, do not build it,
+do not delete it.** A lane that finds that branch and reasons about it needs to know which of those three it
+is; it is none of them.
+
+### `git apply --check` is not sufficient
+
+A patch can apply cleanly and still be wrong. The models lane's first context-breakdown cut had copied its
+local copies of two screens over the newer tip, and `git apply --check` would have passed it; the diffstat is
+what caught it, showing `state_session_controller.dart` at -92 lines in a patch that was supposed to add a
+field.
+
+So: read `git apply --stat` before placing anything, and treat any deletion in a file the patch did not
+intend to change as a defect in the patch rather than as a rebase artifact. A patch that legitimately deletes
+lines outside its stated scope needs a sentence in its message saying why.
+
 ## Where the evidence lives
 
 - `/downloads/placement-log.tsv` - every placement, one line each.

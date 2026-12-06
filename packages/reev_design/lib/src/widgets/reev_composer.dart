@@ -340,6 +340,27 @@ class _ReevComposerState extends State<ReevComposer> {
     _dir = _dirFor(widget.controller.text);
   }
 
+  /// Two hint lines at the current text scale.
+  double _hintReserve(BuildContext context) {
+    final style = context.typography.mobileInputSafe.copyWith(
+      fontSize: widget.cardStyle?.fieldFontSize,
+      height: widget.cardStyle?.fieldLineHeight,
+    );
+    // Measured with the same style the hint renders in, so the reserve equals
+    // the natural two-line height exactly: a language that already needs two
+    // lines keeps its height and a language that needs one grows to match,
+    // instead of both shifting.
+    final painter = TextPainter(
+      text: TextSpan(text: 'Mg', style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final line = painter.height;
+    painter.dispose();
+    return line * 2;
+  }
+
   @override
   void didUpdateWidget(ReevComposer old) {
     super.didUpdateWidget(old);
@@ -513,9 +534,24 @@ class _ReevComposerState extends State<ReevComposer> {
             fontSize: widget.cardStyle?.fieldFontSize,
             height: widget.cardStyle?.fieldLineHeight,
           ),
-          constraints: widget.cardStyle?.fieldFontSize != null
-              ? null
-              : const BoxConstraints(minHeight: ReevSpacing.minTouchTarget),
+          // The hint is the one string in this card whose shape changes with
+          // the language: at 390 dp the English hint wraps to two lines and the
+          // Arabic one fits on one, so the same screen measured 108.7 tall in
+          // English and 89.7 in Arabic. Reserving two hint lines makes the card
+          // one layout in every language, and the reserve is invisible when the
+          // hint is short. Computed from the style and the text scaler, so it
+          // follows large-text settings instead of a fixed pixel value.
+          constraints: BoxConstraints(
+            // The compact card sets its own type scale, so the 48 dp touch
+            // floor does not apply to it - the reserve alone keeps the card the
+            // same height in every language. Without a cardStyle the field
+            // still gets the touch floor.
+            minHeight: widget.cardStyle?.fieldFontSize != null
+                ? _hintReserve(context)
+                : (_hintReserve(context) > ReevSpacing.minTouchTarget
+                    ? _hintReserve(context)
+                    : ReevSpacing.minTouchTarget),
+          ),
           contentPadding: widget.cardStyle?.fieldFontSize != null
               ? EdgeInsetsDirectional.only(
                   start: widget.cardStyle!.fieldInset)

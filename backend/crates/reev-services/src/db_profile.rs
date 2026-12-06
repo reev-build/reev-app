@@ -339,6 +339,9 @@ impl DbProfileService {
         if !self.secret_ready() {
             return None;
         }
+        // `resolve_conn` refuses an empty password, so a secret that vanished between the check above and the read
+        // lands here as None: nothing to warm, and no login attempted with an empty password. The tools then report
+        // NoSecret, because `secret_ready()` is false by the time they ask.
         let cfg = self.resolve_conn(None).ok()?;
         let fingerprint = profile_fingerprint(&cfg, &profile);
         let (rtx, rrx) = std::sync::mpsc::sync_channel(1);
@@ -526,6 +529,16 @@ impl DbProfileService {
             .map(String::from)
             .or_else(|| std::fs::read_to_string(secret_file(&self.root)).ok())
             .unwrap_or_default();
+        // A resolved-empty password is not a connection to attempt. `secret_ready()` above is a metadata length
+        // check and the read happens here, so a secret deleted or emptied in between used to fall through to
+        // `unwrap_or_default()` and attempt a login with an empty password. Against a real SQL Server that counts
+        // toward the lockout policy and lands in the DBA's audit log, on a machine we do not own. Refuse it here,
+        // where every path that builds a connection passes: warm, the query paths, and Test.
+        if password.is_empty() {
+            return Err(ServiceError::NotFound(
+                "db_secret_missing: the 2P database password is not saved - enter it in Settings -> Remote Database (2P Mode)".into(),
+            ));
+        }
         Ok(ConnCfg { host: pick("host"), port, username: pick("username"), password, database: pick("database"), encrypt })
     }
 
@@ -1607,6 +1620,33 @@ mod pool_tests {
         match svc.pool_health() {
             PoolHealth::Down(why) => assert!(!why.is_empty(), "the cause has to be nameable, not an empty string"),
             other => panic!("expected PoolDown, got {other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The empty-password guard: a profile whose secret is gone is refused before any socket is opened, never
+    /// turned into a login attempt with an empty password. That attempt counts toward the server's lockout policy
+    /// and lands in its audit log, on a machine the user does not own.
+    #[test]
+    fn a_profile_with_no_password_is_refused_instead_of_attempting_a_login() {
+        let dir = std::env::temp_dir().join(format!("reev-dbguard-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("db-profile.json"),
+            json!({"version": 1, "engine": "mssql", "host": "127.0.0.1", "port": 1, "username": "u", "database": "d",
+                   "encrypt": false, "applicationName": "Reev 2P Mode", "updatedAt": "2026-12-06T00:00:00Z"})
+            .to_string(),
+        )
+        .unwrap();
+        let svc = DbProfileService::new(dir.clone());
+        let err = match svc.resolve_conn(None) {
+            Ok(_) => panic!("an empty password must be refused before any connect"),
+            Err(e) => e,
+        };
+        match err {
+            ServiceError::NotFound(m) => assert!(m.starts_with("db_secret_missing"), "the refusal has to name the missing password: {m}"),
+            _ => panic!("expected the missing-password refusal"),
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

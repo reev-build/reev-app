@@ -4,6 +4,12 @@
 //! nothing Node ships). Tool handlers use these instead of hand-copied schemas so the provider-
 //! visible contract stays letter-for-letter identical to the reference.
 //!
+//! This file is not a closed enumeration of what the model is offered: the registry is, and
+//! `reev-android`'s `APP_NATIVE_TOOLS` declares the tools Reev owns that have no row here. So a row in
+//! this file does not by itself mean a tool is reachable, and a missing row does not by itself mean a
+//! tool is missing. The drift guard below and the app's advertised-surface guard are what keep the two
+//! descriptions of the surface honest, and neither is complete without the other.
+//!
 //! Also home of the strict JSON-schema subset validator that replaces the zod `.strict()` parse
 //! each original handler started with.
 

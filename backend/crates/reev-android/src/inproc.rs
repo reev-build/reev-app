@@ -1651,6 +1651,14 @@ mod app_tool_surface_tests {
     /// looks to learn that an advertised tool exists on purpose and where its schema lives - not a set
     /// of exceptions to it.
     ///
+    /// The surface is not closed, and this list is where that is stated first: contract/tools.json is
+    /// not a closed enumeration of what the model is offered, the registry is, and the guard below
+    /// reads `specs()` on top of it. The eleven below are declared while their schemas are written in
+    /// Rust, so the contract file is no longer the only place a tool's shape is described - two places
+    /// describe tools now, and this guard is what keeps them honest. It fails on an advertised name
+    /// neither place declares, on an advertised tool whose description or input schema a model cannot
+    /// act on, and on a line here that the contract has since taken over or the app no longer serves.
+    ///
     /// Two rules, both from the review of this guard. The list only shrinks: a tool that acquires a
     /// contract entry, or stops being advertised, loses its line in the same patch. And a name new to
     /// it needs the owner's approval - a newly advertised tool with no contract entry is a question

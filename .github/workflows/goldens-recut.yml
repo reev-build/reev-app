@@ -1,0 +1,189 @@
+name: goldens-recut
+# A golden's baseline is the gating environment's render. A master cut on a box
+# that anti-aliases differently records that box, not the gate, and the next gate
+# run fails on a difference nobody changed - which is how seventeen stale masters
+# happened. So masters are cut here, on the same image and the same pinned Flutter
+# as the gate, and the same run then dispatches the gate on the commit it just
+# pushed. A re-cut nobody re-checked is not a fix.
+#
+# The pin is read out of linux-gates.yml at run time rather than copied into this
+# file. Two copies drift, and when they do the recut starts cutting masters the
+# gate cannot match, silently.
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: "Space-separated package dirs relative to the repo root, e.g. 'packages/reev_settings app'"
+        required: true
+        type: string
+      test_files:
+        description: "Optional space-separated test files inside those packages, e.g. 'test/settings_test.dart'. Empty means the whole package suite."
+        required: false
+        default: ""
+        type: string
+      reason:
+        description: "Why these masters are being re-cut. Goes into the commit body. Required: an unexplained re-cut is a master nobody can audit."
+        required: true
+        type: string
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: goldens-recut-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  recut:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      REEV_FIXTURES: ${{ github.workspace }}/backend/crates/reev-protocol/tests/fixtures
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: refuse to run without a reason and a package
+        run: |
+          set -e
+          if [ -z "${{ inputs.reason }}" ]; then
+            echo "::error::a re-cut needs a reason. An unexplained master is one nobody can audit six weeks later."
+            exit 1
+          fi
+          if [ -z "${{ inputs.packages }}" ]; then
+            echo "::error::name at least one package to re-cut."
+            exit 1
+          fi
+          for d in ${{ inputs.packages }}; do
+            if [ ! -d "$d" ]; then
+              echo "::error::no such package directory: $d"
+              exit 1
+            fi
+          done
+
+      - name: read the Flutter pin from the gate
+        id: pin
+        run: |
+          set -e
+          v=$(grep -o 'flutter-version: "[^"]*"' .github/workflows/linux-gates.yml | head -1 | sed 's/.*"\(.*\)"/\1/')
+          if [ -z "$v" ]; then
+            echo "::error::could not read the flutter-version pin out of .github/workflows/linux-gates.yml. Not falling back to a default: a guessed pin cuts masters the gate cannot match."
+            exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "pinned Flutter read from linux-gates.yml: $v"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ steps.pin.outputs.version }}
+          cache: true
+
+      - name: pub get
+        run: |
+          set -e
+          for d in ${{ inputs.packages }}; do
+            (cd "$d" && flutter pub get)
+          done
+
+      - name: re-cut the named goldens
+        run: |
+          # A failing assertion does not stop the re-cut: the point of the pass is
+          # to rewrite masters, and a suite with a real red still rewrites the ones
+          # it reached. The exit code is recorded per package and printed, and the
+          # change check below is what decides whether this run did anything.
+          set +e
+          files="${{ inputs.test_files }}"
+          for d in ${{ inputs.packages }}; do
+            echo "### $d"
+            if [ -n "$files" ]; then
+              ( cd "$d" && flutter test --update-goldens $files ) 2>&1 | tail -20
+            else
+              ( cd "$d" && flutter test --update-goldens ) 2>&1 | tail -20
+            fi
+            echo "### $d exit: $?"
+          done
+
+      - name: only goldens may change, and something must have changed
+        id: changed
+        run: |
+          set -e
+          { git diff --name-only; git ls-files --others --exclude-standard; } | sort -u > "$RUNNER_TEMP/changed.txt"
+          n=$(wc -l < "$RUNNER_TEMP/changed.txt" | tr -d ' ')
+          if [ "$n" = "0" ]; then
+            echo "::error::the run changed nothing. Either the named tests did not run, or nothing in them was failing on a golden. A re-cut that writes no master is a failed re-cut, not a clean one."
+            exit 1
+          fi
+          echo "changed paths:"; sed 's/^/  /' "$RUNNER_TEMP/changed.txt"
+          bad=$(grep -v -E '(^|/)goldens/.*\.png$' "$RUNNER_TEMP/changed.txt" || true)
+          if [ -n "$bad" ]; then
+            echo "::error::this run changed paths that are not goldens. Refusing to commit: a re-cut that also carries code is two changes nobody reviewed together."
+            echo "$bad" | sed 's/^/  not a golden: /'
+            exit 1
+          fi
+          for f in $(cat "$RUNNER_TEMP/changed.txt"); do
+            if [ "$(head -c 8 "$f" | od -An -tx1 | tr -d ' \n')" != "89504e470d0a1a0a" ]; then
+              echo "::error::$f is not a PNG after the re-cut (bad magic bytes). A text file in a goldens path compares as garbage and only fails on the next run."
+              exit 1
+            fi
+          done
+          echo "sha_before=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: commit and push
+        id: commit
+        run: |
+          set -e
+          git config user.name "Ahmed Elmohands"
+          git config user.email "ahmedabdo29cc@gmail.com"
+          xargs -a "$RUNNER_TEMP/changed.txt" git add -A --
+          git commit -F - <<MSG
+          test: re-cut goldens on the runner that checks them
+
+          Reason: ${{ inputs.reason }}
+
+          Cut on ubuntu-latest with Flutter ${{ steps.pin.outputs.version }}, read from the
+          gate's own pin so the two cannot drift. Files:
+          $(sed 's/^/  /' "$RUNNER_TEMP/changed.txt")
+          MSG
+          sha=$(git rev-parse HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          git push "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:${{ github.ref_name }}"
+          echo "pushed $sha to ${{ github.ref_name }}"
+
+      - name: dispatch the gate on the new commit and wait for its verdict
+        run: |
+          set -e
+          sha="${{ steps.commit.outputs.sha }}"
+          api="https://api.github.com/repos/${GITHUB_REPOSITORY}"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            "$api/actions/workflows/linux-gates.yml/dispatches" \
+            -d "{\"ref\":\"${{ github.ref_name }}\"}")
+          if [ "$code" != "204" ]; then
+            echo "::error::could not dispatch linux-gates (HTTP $code). The re-cut is pushed but UNVERIFIED - re-dispatch the gate by hand on $sha before anyone trusts these masters."
+            exit 1
+          fi
+          echo "dispatched linux-gates on ${{ github.ref_name }}"
+          id=""
+          for i in $(seq 1 100); do
+            sleep 30
+            runs=$(curl -s -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+              "$api/actions/runs?head_sha=$sha&per_page=5")
+            id=$(echo "$runs" | jq -r '[.workflow_runs[] | select(.name=="linux-gates")][0].id // empty')
+            status=$(echo "$runs" | jq -r '[.workflow_runs[] | select(.name=="linux-gates")][0].status // empty')
+            conclusion=$(echo "$runs" | jq -r '[.workflow_runs[] | select(.name=="linux-gates")][0].conclusion // empty')
+            if [ -n "$id" ] && [ "$status" = "completed" ]; then break; fi
+            id=""
+          done
+          if [ -z "$id" ]; then
+            echo "::error::the gate on $sha had not completed after 50 minutes. The re-cut is pushed and UNVERIFIED - check run history for $sha before trusting these masters."
+            exit 1
+          fi
+          echo "gate run $id on $sha: $conclusion"
+          echo "https://github.com/${GITHUB_REPOSITORY}/actions/runs/$id" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$conclusion" != "success" ]; then
+            echo "::error::the gate on the re-cut commit $sha is $conclusion. The masters were cut and the pipeline that checks them still fails - read run $id rather than re-cutting again."
+            exit 1
+          fi
+          echo "the gate on $sha is green"

@@ -113,6 +113,27 @@ pub fn build_registry_with_agent(b: Bootstrap, agent: Arc<dyn reev_agent_core::A
 
 /// As `build_registry_with_agent`, with an externally held settings `Services` (so the agent's model client can use
 /// the same OAuth/credential state instance as the settings channels).
+/// The preview origin's HTTP options, in one place so the OAuth loopback callback cannot be forgotten here
+/// again. `GET /oauth/mcp/callback` answers 404 whenever `oauth_callback` is None (http_routes.rs:292), and
+/// that is exactly where an MCP server sign-in lands: the browser is sent to the provider, the provider
+/// redirects to the loopback route, and without this the user authorizes and then meets a 404 while the row
+/// still reads not authenticated. The callback runs the same `mcp_oauth_flow::complete` the Android shell
+/// wires, so the `state` this hub minted is the state the flow completes.
+pub(crate) fn http_options(data_dir: &std::path::Path, roots: Vec<std::path::PathBuf>) -> reev_protocol::http_routes::HttpOptions {
+    reev_protocol::http_routes::HttpOptions {
+        roots,
+        cache_dir: Some(data_dir.join(".zcode")),
+        allow_private_hosts: false,
+        oauth_callback: Some(std::sync::Arc::new(|params: std::collections::HashMap<String, String>| {
+            reev_agent_tools::mcp_oauth_flow::global().complete(&params).map(|_| "Authorization complete.".to_string())
+        })),
+        dyn_roots: None,
+        pressure: None,
+        api: None,
+        ..Default::default()
+    }
+}
+
 pub fn build_registry_with_agent_shared(
     b: Bootstrap,
     agent: Arc<dyn reev_agent_core::AgentClient>,
@@ -205,7 +226,7 @@ pub fn build_registry_shared(b: Bootstrap, services: Option<Arc<reev_services::r
         // Separate tokenless preview origin (F5): capability URLs for workspace html files only.
         let mut roots = vec![b.data_dir.join(".zcode").join("workspace"), b.data_dir.join(".zcode")];
         roots.extend(PREVIEW_ROOTS.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned());
-        let opts = reev_protocol::http_routes::HttpOptions { roots, cache_dir: Some(b.data_dir.join(".zcode")), allow_private_hosts: false, oauth_callback: None, dyn_roots: None, pressure: None, api: None, ..Default::default() };
+        let opts = http_options(&b.data_dir, roots);
         match reev_protocol::preview_origin::PreviewOrigin::start(0, opts.clone()) {
             Ok(origin) => reev_protocol::services_taskgroups::register_preview(&mut r, origin, opts),
             Err(e) => eprintln!("preview origin disabled: {e}"),
@@ -306,4 +327,36 @@ fn workflow_call(method: &str, a: &[serde_json::Value]) -> Result<serde_json::Va
 /// Install the usage RPC backend (`UsageStore::call`). Safe to call before or after `build_registry*`.
 pub fn set_usage_handler(h: UsageHandler) {
     *USAGE_HANDLER.lock().unwrap_or_else(|e| e.into_inner()) = Some(h);
+}
+
+#[cfg(test)]
+mod tests {
+    /// The MCP OAuth flow finishes on a loopback redirect from the user's browser, and the hub's preview
+    /// origin answers `/oauth/mcp/callback` with 404 when no callback is wired. This asserts the route answers
+    /// through the hub's own options: an unknown state is the flow's own 400, never a 404, which is what a
+    /// user would see after authorizing at the provider.
+    #[tokio::test]
+    async fn the_hub_answers_the_oauth_loopback_route_instead_of_404() {
+        let dir = tempfile::tempdir().unwrap();
+        let opts = super::http_options(dir.path(), vec![]);
+        let server = reev_protocol::ws::ServerConfig {
+            token: std::sync::Arc::new("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".into()),
+            allowed_origins: vec![],
+            allow_missing_origin: true,
+            allowed_hosts: vec![],
+            host_caps: reev_protocol::handshake::HelloMessage::mobile_default_capabilities(),
+            auth_rate: None,
+        };
+        let r = reev_protocol::http_routes::handle_head(
+            "GET /oauth/mcp/callback?state=not-a-live-state HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+            &server,
+            &opts,
+            "127.0.0.1",
+        )
+        .await;
+        let body = String::from_utf8_lossy(&r.body).to_string();
+        assert_ne!(r.status, 404, "the hub must answer the OAuth loopback route, not 404 it: {body}");
+        assert_eq!(r.status, 400, "an unknown state is refused by the flow itself: {body}");
+        assert!(body.contains("unknown or expired state"), "the refusal names the reason: {body}");
+    }
 }

@@ -37,7 +37,19 @@ jobs:
           rust=true; dart=true; android=true
           echo "rust=$rust dart=$dart android=$android"
           { echo "rust=$rust"; echo "dart=$dart"; echo "android=$android"; } >> "$GITHUB_OUTPUT"
-  dart-gates:
+  # Split from one job into two on 2026-12-06, on one measurement: the single
+  # job spent 21m53s of its 23m38s inside the test step, app alone was 4m29s of
+  # that, and the twenty package directories were the other 17m24s. Two jobs run
+  # in parallel on separate runners, so the wall is the longer of the two instead
+  # of their sum. Nothing else changed: same pin, same -j 1, same per-package
+  # ceiling, same four counts. A further split into five balanced shards is
+  # analysed and deliberately held until this has run once, so a misbehaviour has
+  # one variable rather than two.
+  #
+  # -j 1 stays per package. The compiler crash this guards against was parallel
+  # compile inside one job, so running packages in parallel across jobs is the
+  # safe direction and raising -j is not.
+  dart-packages:
     needs: changes
     if: needs.changes.outputs.dart == 'true'
     runs-on: ubuntu-latest
@@ -53,7 +65,7 @@ jobs:
       - name: pub get
         run: |
           set -e
-          for d in packages/* app; do (cd "$d" && flutter pub get); done
+          for d in packages/*; do (cd "$d" && flutter pub get); done
       - name: i18n
         # An unmatched apostrophe in an ARB value fails gen-l10n here and takes
         # the job down before analyze; see the Quoting bullet in
@@ -83,8 +95,8 @@ jobs:
           notbuilt=0
           seen=0
           executed=0
-          expected=$(ls -d packages/* app | wc -l)
-          for d in packages/* app; do
+          expected=$(ls -d packages/* | wc -l)
+          for d in packages/*; do
             echo "=== analyze $d"
             # Errors are printed as their own line before any test count, because
             # a package that does not analyse explains most of its test failures
@@ -144,7 +156,7 @@ jobs:
         if: always()
         run: |
           rc=0
-          for d in packages/* app; do
+          for d in packages/*; do
             echo "=== test $d"
             # Per-package ceiling: one hanging package must not hold the whole
             # job. 25 minutes for the job, 5 for any single package; a package
@@ -204,9 +216,183 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: golden-failures
+          name: golden-failures-packages
           path: |
             packages/**/test/failures/**
+          if-no-files-found: ignore
+  # The app half of the split above: app is the longest single package and it
+  # consumes every other package through path dependencies, so it gets a runner
+  # of its own. pub get still resolves packages/* because app depends on them;
+  # analyze and test run on app only.
+  dart-app:
+    needs: changes
+    if: needs.changes.outputs.dart == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # The ws fixture tests default to ../../reev/crates/... (a Flutter-only
+      # sibling layout); in this repo the fixtures live in the Rust crate.
+      REEV_FIXTURES: ${{ github.workspace }}/backend/crates/reev-protocol/tests/fixtures
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, flutter-version: "3.50.2", cache: true }
+      - name: pub get
+        run: |
+          set -e
+          for d in packages/* app; do (cd "$d" && flutter pub get); done
+      - name: i18n
+        # An unmatched apostrophe in an ARB value fails gen-l10n here and takes
+        # the job down before analyze; see the Quoting bullet in
+        # packages/reev_l10n/README.md.
+        # The l10n check has its own workflow at packages/reev_l10n/.github/
+        # workflows/i18n.yml, which GitHub never runs - it only reads the repo
+        # root's .github/workflows - so this script had never executed in any
+        # job. It reads the ARB files and the policy files directly and needs no
+        # toolchain. Exit 1 fails this step and the job; linux-gates keeps
+        # running its other jobs, so the run is red with dart-gates named.
+        run: python3 packages/reev_l10n/tool/check_i18n.py
+      - name: analyze
+        # Runs even when an earlier step failed. A resource error - one unmatched
+        # apostrophe in an .arb is enough - used to fail the i18n step and take
+        # this one down with it, so a syntax error in a string hid every compile
+        # error in the tree and the job looked like a test failure. With
+        # `always()` the analyzer still reports, and a stale generated l10n
+        # package is visible as its own error rather than as silence.
+        if: always()
+        # Info and warning level lints are pre-existing across most packages; only
+        # analyzer errors fail the gate, so the test step below always runs.
+        run: |
+          rc=0
+          passed_total=0
+          failed_total=0
+          unverified=0
+          notbuilt=0
+          seen=0
+          executed=0
+          expected=1
+          for d in app; do
+            echo "=== analyze $d"
+            # Errors are printed as their own line before any test count, because
+            # a package that does not analyse explains most of its test failures
+            # and the reader should never meet 99 red tests before the two errors
+            # that caused them.
+            if (cd "$d" && flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings) > "$RUNNER_TEMP/analyze.log" 2>&1; then
+              cat "$RUNNER_TEMP/analyze.log"
+            else
+              n=$(grep -c 'error •' "$RUNNER_TEMP/analyze.log" || true)
+              if [ "${n:-0}" -gt 0 ]; then echo "### $d DOES NOT ANALYSE: $n errors"; else echo "### $d: analyze failed without errors (infos or warnings treated as fatal)"; fi
+              grep 'error •' "$RUNNER_TEMP/analyze.log" | head -20
+              cat "$RUNNER_TEMP/analyze.log"
+              rc=1
+            fi
+          done
+          exit $rc
+      - name: shell syntax check on every run block in this workflow
+        # A step whose script does not parse never runs, and a red step that ran
+        # nothing reads exactly like tests failing. This extracts every `run: |`
+        # block from this file and bash -n's it before anything executes.
+        run: |
+          python3 - <<'PYCHECK'
+          import re, subprocess, sys
+          path = '.github/workflows/linux-gates.yml'
+          lines = open(path).read().split('\n')
+          blocks, i = [], 0
+          while i < len(lines):
+              if re.match(r'^\s*run: \|\s*$', lines[i]):
+                  indent = len(lines[i]) - len(lines[i].lstrip())
+                  body = []
+                  j = i + 1
+                  while j < len(lines):
+                      ln = lines[j]
+                      if ln.strip() == '':
+                          body.append('')
+                          j += 1
+                          continue
+                      if len(ln) - len(ln.lstrip()) <= indent:
+                          break
+                      body.append(ln[indent + 2:] if len(ln) > indent + 2 else '')
+                      j += 1
+                  blocks.append((i + 1, '\n'.join(body)))
+                  i = j
+              else:
+                  i += 1
+          bad = 0
+          for lineno, body in blocks:
+              r = subprocess.run(['bash', '-n'], input=body, text=True, capture_output=True)
+              if r.returncode != 0:
+                  bad += 1
+                  print(f'::error file=.github/workflows/linux-gates.yml,line={lineno}::run block at line {lineno} does not parse: {r.stderr.strip()}')
+          print(f'checked {len(blocks)} run blocks, {bad} broken')
+          sys.exit(1 if bad else 0)
+          PYCHECK
+
+      - name: test
+        if: always()
+        run: |
+          rc=0
+          for d in app; do
+            echo "=== test $d"
+            # Per-package ceiling: one hanging package must not hold the whole
+            # job. 25 minutes for the job, 5 for any single package; a package
+            # that hits this is named in the log rather than silently killing
+            # the run. Suspected shape: a widget test that exercises startup
+            # without a hub, polling for 20s a test (shell/runtime_channel.dart
+            # startAndWaitResult). If that is it, the fix is an injected hub.
+            # -j 1: the Dart compiler crashes under parallel compile in this
+            # repo (Bad state: Cannot add event while adding stream; null check
+            # in test_compiler.dart), and those crashes were being reported as
+            # test failures. A slow gate beats a gate that lies.
+            if (cd "$d" && timeout 600 flutter test --no-pub -j 1) > "$RUNNER_TEMP/test.log" 2>&1; then :; else rc=1; fi
+            cat "$RUNNER_TEMP/test.log"
+            # Four numbers per package, never one, and the fourth is the one that
+            # matters: executed, passed, failed on an assertion, and NOT RUN
+            # because the package or one of its files did not build. A failure in
+            # a package that did not build is unverified, not failed - the file
+            # never ran, so no assertion was ever evaluated. Mixing the two is how
+            # twelve Arabic overflow failures were reported as a real defect when
+            # they were downstream of one stale test double.
+            passed=$(grep -oE '[0-9]+ tests? passed' "$RUNNER_TEMP/test.log" | tail -1 | grep -oE '^[0-9]+' || echo 0)
+            failed=$(grep -oE '[0-9]+ tests? passed, [0-9]+ failed' "$RUNNER_TEMP/test.log" | tail -1 | grep -oE '[0-9]+ failed' | grep -oE '^[0-9]+' || echo 0)
+            loadfail=$(grep -c 'loading .*(failed)' "$RUNNER_TEMP/test.log" || true)
+            notrun=0
+            if [ "${loadfail:-0}" -gt 0 ]; then notrun="${loadfail}"; fi
+            echo "### $d: executed=$(( ${passed:-0} + ${failed:-0} )) passed=${passed:-0} failed=${failed:-0} not-run=${notrun}"
+            if [ "${loadfail:-0}" -gt 0 ]; then
+              echo "### $d UNVERIFIED: ${loadfail} file(s) did not load or compile, so its ${failed:-0} assertion failure(s) are unverified, not failures"
+              unverified=$((unverified + ${failed:-0}))
+              notbuilt=$((notbuilt + 1))
+            else
+              failed_total=$((failed_total + ${failed:-0}))
+            fi
+            passed_total=$((passed_total + ${passed:-0}))
+            seen=$((seen + 1))
+            executed=$((executed + ${passed:-0} + ${failed:-0}))
+          done
+          # A run that executed zero tests is its own outcome: not green, not
+          # "test failed", not "0 failures". Same for a loop that printed fewer
+          # result lines than packages it was asked to run - that is how a parse
+          # error or a wrong working directory would otherwise hide behind a red
+          # that looks like a test result.
+          if [ "$seen" -ne "$expected" ]; then
+            echo "HARNESS: result lines for $seen of $expected packages - the loop did not finish"
+            exit 3
+          fi
+          if [ "$executed" -eq 0 ]; then
+            echo "HARNESS: no tests executed across $expected packages"
+            exit 4
+          fi
+          echo "### totals: packages=$expected executed=$executed passed=$passed_total failed=$failed_total unverified=$unverified not-built-packages=$notbuilt"
+          if [ "$notbuilt" -gt 0 ]; then
+            echo "### $notbuilt of $expected packages did not build: their failures are counted as unverified above, never as failed"
+          fi
+          exit $rc
+      - name: upload golden failure images
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-failures-app
+          path: |
             app/test/failures/**
           if-no-files-found: ignore
   rust-gates:

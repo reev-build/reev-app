@@ -794,6 +794,49 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
             );
           }
         }
+        // A background shell row opens its output in a side tab, the same
+        // shape the plan row above opens its detail tab (the only other
+        // row-type action in this builder): the row names the work, the tab is
+        // keyed on that work, and the pane reads the live row back out of the
+        // session registry. It follows that precedent deliberately rather than
+        // adding a second way for one row type to open a tab.
+        //
+        // Gated on a work id because that is the join key the pane needs: a
+        // shell row without one has nothing to look up, and a control that
+        // opens a pane which can only say "no output" is a dead control.
+        final workId = '${raw['workId'] ?? ''}';
+        if (!widget.readOnly &&
+            workId.isNotEmpty &&
+            tc.familyOf(call.toolName) == tc.ToolFamily.shell) {
+          return Column(
+            key: ValueKey('tool.${row.id}'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              tc.ToolCard(id: row.id, spec: spec, store: _toolOpen),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  key: ValueKey('bash-output.${row.id}'),
+                  icon: const Icon(Icons.terminal, size: 16),
+                  label: Text(ctx.r.bashOutputOpen(spec.primaryText)),
+                  onPressed: () {
+                    ref.read(paneTabsProvider.notifier).open(
+                          PaneTab(
+                            'bash.$workId',
+                            PaneTabKind.bashOutput,
+                            spec.primaryText,
+                            sessionId: widget.sessionId,
+                            toolCallId: row.id,
+                            workId: workId,
+                          ),
+                        );
+                    ref.read(chromeProvider.notifier).openSidePane();
+                  },
+                ),
+              ),
+            ],
+          );
+        }
         return tc.ToolCard(
           key: ValueKey('tool.${row.id}'),
           id: row.id,

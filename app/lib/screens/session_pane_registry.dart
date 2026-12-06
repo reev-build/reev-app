@@ -62,6 +62,11 @@ class SessionPaneRegistry extends ChangeNotifier {
   /// microtask is enough: the whole frame is one synchronous callback, so the
   /// notification lands after build, layout and paint, and the pane still
   /// learns to look again rather than the notification being dropped.
+  ///
+  /// The cost, and it is the reason not to copy this everywhere: a listener
+  /// notified this way rebuilds on the NEXT frame. That is right for a
+  /// registry, which is asked what exists and can be one frame stale, and
+  /// wrong for anything that has to be visible in the frame it was registered.
   void _notify() {
     if (_disposed) return;
     scheduleMicrotask(() {

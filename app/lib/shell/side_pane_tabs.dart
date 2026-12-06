@@ -8,8 +8,10 @@ import 'package:reev_file_explorer/reev_file_explorer.dart';
 import 'package:reev_session_pane/reev_session_pane.dart' as pane;
 
 import '../screens/git_screen.dart';
+import '../screens/session_pane_registry.dart';
 import '../screens/session_screen.dart';
 import '../screens/active_composer_base.dart';
+import 'bash_output_pane.dart';
 import 'browser_pane.dart';
 import 'plugins/plugin_pane_host.dart';
 import 'plan_pane.dart';
@@ -50,13 +52,14 @@ import 'slots.dart';
 /// trajectory, plugin market, developer tools, web view, browser-use,
 /// bash output, subagent, selection chat, plan detail, plugin UI and
 /// workflow tabs: those open a labelled placeholder until their tracks land.
-enum PaneTabKind { files, review, terminal, diff, code, history, graph, conflict, blame, browser, plan, selectionChat, subagent, subagentDirectory, plugin, other }
+enum PaneTabKind { files, review, terminal, diff, code, history, graph, conflict, blame, browser, plan, bashOutput, selectionChat, subagent, subagentDirectory, plugin, other }
 
 class PaneTab {
   const PaneTab(this.id, this.kind, this.title,
       {this.path,
       this.sessionId,
       this.toolCallId,
+      this.workId,
       this.initialMarkdown,
       this.changeSource = GitChangeSourceId.unstaged});
   final String id;
@@ -127,6 +130,17 @@ class PaneTab {
   /// shown until the live snapshot resolves.
   final String? sessionId;
   final String? toolCallId;
+
+  /// The background work a bash-output tab is about (`PaneTabKind.bashOutput`).
+  ///
+  /// It is the tab's identity as well as its subject: the id is
+  /// `bash.<workId>`, and `PaneTabsNotifier.open` keeps one tab per id, so a
+  /// second open focuses the first rather than stacking a duplicate. That is
+  /// safe here only because nothing about a work id changes - the command
+  /// cannot change under it. `open` does NOT refresh an existing tab's title
+  /// or fields, so anything keyed on live state would keep a stale title.
+  final String? workId;
+
   final String? initialMarkdown;
 
   SidePaneTab toStrip() => SidePaneTab(
@@ -150,6 +164,7 @@ class PaneTab {
         title: title,
         icon: switch (kind) {
           PaneTabKind.terminal => Icons.terminal,
+          PaneTabKind.bashOutput => Icons.terminal,
           PaneTabKind.browser => Icons.language,
           _ => null,
         },
@@ -512,6 +527,21 @@ class _Body extends ConsumerWidget {
           title: tab.title,
           onClose: () =>
               ref.read(paneTabsProvider.notifier).close(tab.id),
+        );
+      case PaneTabKind.bashOutput:
+        // Watched, not read. The registry notifies when a session appears, so
+        // a tab restored before its session opened stops saying "unavailable"
+        // as soon as the session opens. Absent now and absent forever are
+        // different answers, and only the notification tells them apart - a
+        // plain read would leave the pane lying for the life of the tab.
+        return BashOutputPane(
+          workId: tab.workId ?? '',
+          state:
+              ref.watch(sessionPaneRegistryProvider).of(tab.sessionId ?? ''),
+          // The command's full output is a file on disk; the pane opens it in
+          // a code tab the way the git pane opens a changed file.
+          onOpenFullFile: (path) =>
+              ref.read(paneTabsProvider.notifier).open(PaneTab.code(path)),
         );
       case PaneTabKind.other:
         return tab.title.isEmpty

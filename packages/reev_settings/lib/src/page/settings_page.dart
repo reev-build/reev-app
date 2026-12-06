@@ -51,6 +51,11 @@ class SettingsPage extends StatefulWidget {
 
   /// Back to workspace. Button shows only when set (like `onBack` in the source).
   final VoidCallback? onBack;
+
+  /// Reopen the first-run flow. The reference mounts `OccupationOnboarding` as
+  /// an app-level gate (Root.tsx) and lets settings reopen it by hand; that
+  /// mount has not been ported here, so with no handler the entry is not
+  /// rendered at all rather than rendered and inert.
   final VoidCallback? onOnboarding;
 
   /// Persist the last section (`writeLastSettingsSectionPreference`).
@@ -267,13 +272,18 @@ class _SettingsNav extends StatelessWidget {
             filled: true,
             onTap: onBack!,
           );
-    final onboarding = _NavButton(
-      icon: Icons.rocket_launch_outlined,
-      label: l.settingsOnboarding,
-      compact: mode == _NavMode.rail,
-      dashed: true,
-      onTap: onOnboarding ?? () {},
-    );
+    // The reference's manual-open hook with the mount removed: build the entry
+    // only when a host can act on it. The label and icon stay in the catalog
+    // for the day `OccupationOnboarding` is mounted.
+    final Widget? onboarding = onOnboarding == null
+        ? null
+        : _NavButton(
+            icon: Icons.rocket_launch_outlined,
+            label: l.settingsOnboarding,
+            compact: mode == _NavMode.rail,
+            dashed: true,
+            onTap: onOnboarding!,
+          );
     List<Widget> items(SettingsSectionGroup g) => [
       for (final s in g.sections)
         if (isSettingsSectionAvailable(s.id, env.isDesktop))
@@ -302,7 +312,7 @@ class _SettingsNav extends StatelessWidget {
                 horizontal: 4,
                 vertical: 4,
               ),
-              children: [?back, for (final g in groups) ...items(g), onboarding]
+              children: [?back, for (final g in groups) ...items(g), ?onboarding]
                   .map(
                     (w) => Padding(
                       padding: const EdgeInsetsDirectional.only(end: 4),
@@ -365,8 +375,10 @@ class _SettingsNav extends StatelessWidget {
                       child: w,
                     ),
                 ],
-                const SizedBox(height: 16),
-                onboarding,
+                if (onboarding != null) ...[
+                  const SizedBox(height: 16),
+                  onboarding,
+                ],
               ],
             ),
           ),
@@ -727,13 +739,15 @@ class _PhoneHub extends StatelessWidget {
                   ),
                 const SizedBox(height: 8),
               ],
-              const SizedBox(height: 16),
-              _NavButton(
-                icon: Icons.rocket_launch_outlined,
-                label: l.settingsOnboarding,
-                dashed: true,
-                onTap: onOnboarding ?? () {},
-              ),
+              if (onOnboarding != null) ...[
+                const SizedBox(height: 16),
+                _NavButton(
+                  icon: Icons.rocket_launch_outlined,
+                  label: l.settingsOnboarding,
+                  dashed: true,
+                  onTap: onOnboarding!,
+                ),
+              ],
             ],
           ),
         ),

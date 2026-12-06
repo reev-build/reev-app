@@ -16,6 +16,7 @@ Widget settingsApp({
   bool hub = false,
   Widget? footer,
   ValueChanged<SettingsSectionId>? onSectionChanged,
+  VoidCallback? onOnboarding,
 }) {
   final c = controller ?? SettingsController.fixture();
   return MaterialApp(
@@ -37,6 +38,7 @@ Widget settingsApp({
         onBack: withBack ? () {} : null,
         sidebarFooter: footer,
         onSectionChanged: onSectionChanged,
+        onOnboarding: onOnboarding,
       ),
     ),
   );

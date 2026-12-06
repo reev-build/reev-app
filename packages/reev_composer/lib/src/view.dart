@@ -1393,6 +1393,38 @@ class _State extends ConsumerState<ReevComposerView> {
           );
 
     final showStop = flow.showStop;
+    final VoidCallback? sendAction = flow.canSend
+      ? () {
+          // A sent message must not leave the recognizer listening behind
+          // it; the draft is read right after, so cancel first.
+          unawaited(_cancelDictation());
+          unawaited(flow
+              .submit(
+                text: serializeComposerMarkdown(_c),
+                // Mid-turn steering: a live turn takes the message as
+                // guidance (Ahmed: guide is the default, matching the
+                // reference); an idle session starts a fresh turn. The
+                // predicate is canStop, not showStop: showStop is false
+                // whenever the draft has content, which is every send.
+                delivery: flow.session.canStop
+                    ? Delivery.guide
+                    : Delivery.startNow,
+              )
+              .then((r) {
+            if (r == SubmitResult.sent) {
+              // Adopt the canonical session id when the hub promoted a
+              // draft (else the opened task keeps the draft id and
+              // stop/mailbox commands 404 engine-side).
+              final key = widget.composerKey.sessionId;
+              final resolved = ref.read(composerFlowProvider(_k)).createdSessionId ??
+                  (key == null
+                      ? null
+                      : resolveSessionId(ref.read(sessionIdAliasesProvider), key));
+              widget.onSent?.call(resolved);
+            }
+          }));
+        }
+      : null;
     final composer = ReevComposer(
       controller: _c,
       focusNode: _focus,
@@ -1401,38 +1433,7 @@ class _State extends ConsumerState<ReevComposerView> {
       stopLabel: l.stop,
       attachLabel: l.attach,
       running: showStop,
-      onSend: flow.canSend
-          ? () {
-              // A sent message must not leave the recognizer listening behind
-              // it; the draft is read right after, so cancel first.
-              unawaited(_cancelDictation());
-              unawaited(flow
-                  .submit(
-                    text: serializeComposerMarkdown(_c),
-                    // Mid-turn steering: a live turn takes the message as
-                    // guidance (Ahmed: guide is the default, matching the
-                    // reference); an idle session starts a fresh turn. The
-                    // predicate is canStop, not showStop: showStop is false
-                    // whenever the draft has content, which is every send.
-                    delivery: flow.session.canStop
-                        ? Delivery.guide
-                        : Delivery.startNow,
-                  )
-                  .then((r) {
-                if (r == SubmitResult.sent) {
-                  // Adopt the canonical session id when the hub promoted a
-                  // draft (else the opened task keeps the draft id and
-                  // stop/mailbox commands 404 engine-side).
-                  final key = widget.composerKey.sessionId;
-                  final resolved = ref.read(composerFlowProvider(_k)).createdSessionId ??
-                      (key == null
-                          ? null
-                          : resolveSessionId(ref.read(sessionIdAliasesProvider), key));
-                  widget.onSent?.call(resolved);
-                }
-              }));
-            }
-          : null,
+      onSend: sendAction,
       onStop: showStop ? () => unawaited(flow.stop()) : null,
       // "+" opens the ADD action menu (original ChatPromptActionMenu);
       // the menu's Attachments row calls widget.onAttach.
@@ -1481,15 +1482,25 @@ class _State extends ConsumerState<ReevComposerView> {
               flow: flow,
               markdown: () => serializeComposerMarkdown(_c),
             ),
+          // A failed send is a banner block above the card, not a red line:
+          // the reference renders ChatErrorBanner there, so the reason gets a
+          // surface, an icon and its own retry instead of one string
+          // (ConversationComposer.tsx:2940-2968).
           if (flowState.error != null)
             Padding(
               padding: const EdgeInsetsDirectional.only(bottom: ReevSpacing.s2),
-              child: Text(
-                sendErrorText(l, flowState.error, flowState.errorDetail),
+              child: ReevBanner(
                 key: const ValueKey('composer-error'),
-                style: context.typography.sm.copyWith(
-                  color: context.colors.destructive,
-                ),
+                kind: ReevBannerKind.destructive,
+                message: sendErrorText(l, flowState.error, flowState.errorDetail),
+                action: sendAction == null
+                    ? null
+                    : ReevButton(
+                        label: l10n?.commonRetry ?? 'Retry',
+                        size: ReevButtonSize.compact,
+                        variant: ReevButtonVariant.secondary,
+                        onPressed: sendAction,
+                      ),
               ),
             ),
           // A refused model switch: the pill went back, and this says why, in

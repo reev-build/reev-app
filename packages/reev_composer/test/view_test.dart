@@ -269,8 +269,10 @@ void main() {
     await tester.pump();
     await tester.pump();
     await tester.pump();
-    final t = tester.widget<Text>(find.byKey(const ValueKey('composer-error'))).data!;
-    expect(t, contains('Bad state: net down'));
+    final banner =
+        tester.widget<ReevBanner>(find.byKey(const ValueKey('composer-error')));
+    expect(banner.kind, ReevBannerKind.destructive);
+    expect(banner.message, contains('Bad state: net down'));
   });
 
   testWidgets('slash suggestions from workspace config insert a command chip', (tester) async {

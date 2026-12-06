@@ -29,6 +29,10 @@ pub const MAINTENANCE_INTERVAL: Duration = Duration::from_secs(600);
 /// from timestamps. Absent means the loop has not run on this device, which is a fact worth showing too.
 pub const MAINTENANCE_STATUS_FILE: &str = "maintenance.json";
 
+/// The version of the status document this build writes. A reader compares it with what it knows and says the
+/// document is newer than it, rather than showing fields it does not understand as if they were current.
+pub const MAINTENANCE_STATUS_VERSION: u32 = 1;
+
 /// The paths one pass needs. Every one is optional: a host that has no snapshot store simply has no snapshot
 /// half, and the pass reports that rather than failing.
 #[derive(Debug, Clone, Default)]
@@ -176,6 +180,8 @@ impl Maintenance {
 /// is looking at a device where the loop never ran rather than at a stale or defaulted value.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MaintenanceStatus {
+    /// The document version. Bumped only when a field changes meaning, never when one is added.
+    pub version: u32,
     /// When the loop started (epoch ms).
     pub started_ms: u64,
     /// The last time the loop looked, whether or not a pass was due (epoch ms). The heartbeat.
@@ -214,7 +220,12 @@ impl MaintenanceLoop {
             pass: Arc::new(pass),
             runs: Arc::new(AtomicU64::new(0)),
             interval_s: AtomicU64::new(interval_s),
-            status: Mutex::new(MaintenanceStatus { started_ms: now_ms(), interval_s, ..Default::default() }),
+            status: Mutex::new(MaintenanceStatus {
+                version: MAINTENANCE_STATUS_VERSION,
+                started_ms: now_ms(),
+                interval_s,
+                ..Default::default()
+            }),
         }
     }
 

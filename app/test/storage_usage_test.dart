@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' show MaterialApp, TextButton;
@@ -9,11 +11,20 @@ import 'package:reev_design/reev_design.dart';
 /// A virtual filesystem behind the two host RPCs the walk uses. `dirs` maps a
 /// directory path to its children; `sizes` maps a file path to its byte size.
 class FakeFs {
-  FakeFs({required this.dirs, required this.sizes, this.failDirs = const {}});
+  FakeFs({
+    required this.dirs,
+    required this.sizes,
+    this.failDirs = const {},
+    this.contents = const {},
+  });
 
   final Map<String, List<Map<String, Object?>>> dirs;
   final Map<String, int> sizes;
   final Set<String> failDirs;
+
+  /// Path -> file text, served through the same range read the real host
+  /// answers, so the reader is exercised on the wire shape it will see.
+  final Map<String, String> contents;
   int readdirCalls = 0;
   int statCalls = 0;
 
@@ -26,6 +37,18 @@ class FakeFs {
         final children = dirs[path];
         if (children == null) throw StateError('not found: $path');
         return children;
+      case 'host/file/readFileRange':
+        final text = contents[path];
+        if (text == null) throw StateError('not found: $path');
+        final bytes = utf8.encode(text);
+        final offset = (params['offset'] as num?)?.toInt() ?? 0;
+        final length = (params['length'] as num?)?.toInt() ?? bytes.length;
+        final slice = bytes.sublist(offset, (offset + length).clamp(0, bytes.length));
+        return {
+          'path': path,
+          'dataBase64': base64Encode(slice),
+          'bytesRead': slice.length,
+        };
       case 'host/file/stat':
         statCalls++;
         final size = sizes[path];
@@ -176,6 +199,116 @@ void main() {
         reason: 'the rows close over the total, so the residual is zero');
   });
 
+
+  /// The exact document the Rust side writes: field names as serde emits them.
+  String statusJson({
+    int runs = 1,
+    int? lastRunMs = 1000,
+    bool fts = true,
+    int snapshots = 0,
+    int attachments = 0,
+    int attachmentsBytes = 0,
+    List<String> errors = const [],
+  }) =>
+      jsonEncode({
+        'started_ms': 500,
+        'tick_ms': 1000,
+        'interval_s': 600,
+        'runs': runs,
+        'last_run_ms': lastRunMs,
+        'fts_maintained': fts,
+        'snapshots_removed': snapshots,
+        'snapshot_bytes_freed': 0,
+        'attachments_removed': attachments,
+        'attachments_bytes': attachmentsBytes,
+        'errors': errors,
+      });
+
+  test('the maintenance line says the pass has not run when there is no file',
+      () async {
+    final fs = FakeFs(dirs: {'/files': []}, sizes: {});
+    final u = await loadStorageUsage(
+        rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
+    expect(u.maintenance, isNull);
+    expect(maintenanceLine(u.maintenance, DateTime.now()),
+        'maintenance: the pass has not run on this device');
+  });
+
+  test('the maintenance line repeats what the pass reported', () async {
+    final now = DateTime.fromMillisecondsSinceEpoch(1000 + 5 * 60 * 1000);
+    final fs = FakeFs(
+      dirs: {'/files': []},
+      sizes: {},
+      contents: {'/files/maintenance.json': statusJson()},
+    );
+    final u = await loadStorageUsage(
+        rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
+    expect(u.maintenance, isNotNull);
+    expect(u.maintenance!.runs, 1);
+    expect(maintenanceLine(u.maintenance, now),
+        'maintenance: last run 5 min ago, folded the search index');
+  });
+
+  test('a pass that found nothing says so, and does not read as a fold',
+      () async {
+    final now = DateTime.fromMillisecondsSinceEpoch(1000 + 60000);
+    final fs = FakeFs(
+      dirs: {'/files': []},
+      sizes: {},
+      contents: {
+        '/files/maintenance.json': statusJson(fts: false),
+      },
+    );
+    final u = await loadStorageUsage(
+        rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
+    expect(maintenanceLine(u.maintenance, now),
+        'maintenance: last run 1 min ago, nothing to do');
+  });
+
+  test('a pass that could not finish carries the store\'s own words', () async {
+    final now = DateTime.fromMillisecondsSinceEpoch(1000 + 60000);
+    final fs = FakeFs(
+      dirs: {'/files': []},
+      sizes: {},
+      contents: {
+        '/files/maintenance.json': statusJson(errors: ['fts open: disk I/O error']),
+      },
+    );
+    final u = await loadStorageUsage(
+        rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
+    expect(maintenanceLine(u.maintenance, now),
+        'maintenance: last run 1 min ago, could not finish: fts open: disk I/O error');
+  });
+
+  test('a loop that stopped looking is said on top of the last run', () async {
+    // The heartbeat is 1000 ms; one interval is 600 s, so two intervals later
+    // the loop has clearly not looked.
+    final now = DateTime.fromMillisecondsSinceEpoch(1000 + 3 * 600 * 1000);
+    final fs = FakeFs(
+      dirs: {'/files': []},
+      sizes: {},
+      contents: {'/files/maintenance.json': statusJson()},
+    );
+    final u = await loadStorageUsage(
+        rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
+    final line = maintenanceLine(u.maintenance, now);
+    expect(line, contains('folded the search index'));
+    expect(line, contains('the loop last looked'));
+    expect(line, contains('and has not since'));
+  });
+
+  test('a file that is not this document is reported as never having run',
+      () async {
+    final fs = FakeFs(
+      dirs: {'/files': []},
+      sizes: {},
+      contents: {'/files/maintenance.json': '{"something":"else"}'},
+    );
+    final u = await loadStorageUsage(
+        rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
+    expect(u.maintenance, isNull);
+  });
+
   testWidgets('the page renders one row per path with the exact byte count',
       (t) async {
     // The readout is now longer than a phone viewport, and a ListView builds
@@ -236,6 +369,10 @@ void main() {
         reason: 'the rootfs archive is measured as its own top-level entry');
     expect(find.text('13,250 B (13 KB)'), findsOneWidget,
         reason: 'the total is files + cache');
+    // The maintenance line is drawn from the loop's own status file, and with
+    // no file it says the pass has not run rather than leaving a blank.
+    expect(find.text('maintenance: the pass has not run on this device'),
+        findsOneWidget);
     // No advice, no banner, no action: the instrument reports.
     expect(find.byType(TextButton), findsNothing);
     expect(find.textContaining('unhealthy'), findsNothing);

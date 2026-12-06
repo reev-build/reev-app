@@ -103,6 +103,13 @@ class _StorageUsagePageState extends State<StorageUsagePage> {
       padding: const EdgeInsets.all(ReevSpacing.s3),
       children: [
         for (final w in u.writers) _entry(context, w, mono),
+        // The claim the maintenance wiring makes, in the pass's own words: it
+        // ran, when, and what it did. "Never ran" is its own sentence rather
+        // than a blank, because a missing line and a missing pass look alike.
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: ReevSpacing.s2),
+          child: Text(maintenanceLine(u.maintenance, DateTime.now()), style: mono),
+        ),
         const Divider(height: ReevSpacing.s6),
         _entry(context, u.files, mono),
         // What the five writers leave out: one measured row per top-level entry

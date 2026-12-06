@@ -24,10 +24,123 @@
 /// shape that made a phone report a cache figure nobody could attribute.
 library;
 
+import 'dart:convert';
+
 /// `Future<Object?> Function(String method, Map<String, dynamic> params)`,
 /// the same shape as `HostRpc`, so a test can pass a fake.
 typedef StorageRpc = Future<Object?> Function(
     String method, Map<String, dynamic> params);
+
+/// The file the maintenance loop writes what it last did into. Absent means the
+/// loop has not run on this device, which is a fact and not an error.
+const String maintenanceStatusFile = 'maintenance.json';
+
+/// What the maintenance loop last did, as the loop itself published it.
+///
+/// Every field is the pass's own word: the fold happened or it did not, the
+/// errors are the stores' own strings. Nothing here is inferred from a
+/// timestamp. The one derived reading is whether the loop is still looking,
+/// which is [intervalS] against the heartbeat, and it is only ever used to say
+/// the loop has stopped.
+class MaintenanceStatus {
+  const MaintenanceStatus({
+    required this.startedMs,
+    required this.tickMs,
+    required this.intervalS,
+    required this.runs,
+    required this.ftsMaintained,
+    required this.snapshotsRemoved,
+    required this.snapshotBytesFreed,
+    required this.attachmentsRemoved,
+    required this.attachmentsBytes,
+    required this.errors,
+    this.lastRunMs,
+  });
+
+  /// When the loop started (epoch ms).
+  final int startedMs;
+
+  /// The last time the loop looked, whether or not a pass was due (epoch ms).
+  final int tickMs;
+
+  /// The interval the loop ticks at, in seconds.
+  final int intervalS;
+
+  /// Passes the loop has run since it started.
+  final int runs;
+
+  /// When the last pass finished (epoch ms), null when none has.
+  final int? lastRunMs;
+
+  final bool ftsMaintained;
+  final int snapshotsRemoved;
+  final int snapshotBytesFreed;
+  final int attachmentsRemoved;
+  final int attachmentsBytes;
+  final List<String> errors;
+
+  /// Null when the document is not the one this build writes: a reader that
+  /// guessed at a partial object would show numbers nobody measured.
+  static MaintenanceStatus? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final started = raw['started_ms'];
+    final tick = raw['tick_ms'];
+    final interval = raw['interval_s'];
+    final runs = raw['runs'];
+    if (started is! num || tick is! num || interval is! num || runs is! num) {
+      return null;
+    }
+    final last = raw['last_run_ms'];
+    final errors = raw['errors'];
+    return MaintenanceStatus(
+      startedMs: started.toInt(),
+      tickMs: tick.toInt(),
+      intervalS: interval.toInt(),
+      runs: runs.toInt(),
+      lastRunMs: last is num ? last.toInt() : null,
+      ftsMaintained: raw['fts_maintained'] == true,
+      snapshotsRemoved: (raw['snapshots_removed'] as num?)?.toInt() ?? 0,
+      snapshotBytesFreed: (raw['snapshot_bytes_freed'] as num?)?.toInt() ?? 0,
+      attachmentsRemoved: (raw['attachments_removed'] as num?)?.toInt() ?? 0,
+      attachmentsBytes: (raw['attachments_bytes'] as num?)?.toInt() ?? 0,
+      errors: errors is List ? errors.map((e) => '$e').toList() : const [],
+    );
+  }
+
+  /// True when the last pass found nothing to do, said by the pass and not by
+  /// the absence of a number.
+  bool get nothingToDo =>
+      !ftsMaintained &&
+      snapshotsRemoved == 0 &&
+      attachmentsRemoved == 0 &&
+      attachmentsBytes == 0 &&
+      errors.isEmpty;
+}
+
+/// Read the loop's status file. Null when there is no file, which is the loop
+/// never having run; a file that will not parse is also null, because a page
+/// that invented numbers would be worse than one that says it cannot tell.
+Future<MaintenanceStatus?> loadMaintenanceStatus(
+    StorageRpc rpc, String filesDir) async {
+  Object? r;
+  try {
+    r = await rpc('host/file/readFileRange', {
+      'path': '$filesDir/$maintenanceStatusFile',
+      'offset': 0,
+      'length': 65536,
+    });
+  } catch (_) {
+    return null;
+  }
+  if (r is! Map) return null;
+  final b64 = r['dataBase64'];
+  if (b64 is! String || b64.isEmpty) return null;
+  try {
+    return MaintenanceStatus.fromJson(jsonDecode(utf8.decode(base64.decode(b64))));
+  } catch (_) {
+    return null;
+  }
+}
 
 /// One measured directory.
 class StorageEntry {
@@ -67,6 +180,7 @@ class StorageUsage {
     this.unattributed,
     this.cacheChildren = const [],
     this.cacheUnattributed,
+    this.maintenance,
   });
 
   /// The five directories that can grow without bound.
@@ -96,6 +210,9 @@ class StorageUsage {
   /// The cache directory's bytes that no [cacheChildren] row accounts for, on
   /// the same rule as [unattributed].
   final StorageEntry? cacheUnattributed;
+
+  /// What the maintenance loop last did, or null when it has never run here.
+  final MaintenanceStatus? maintenance;
 
   int get totalBytes => files.bytes + cache.bytes;
   int get totalFiles => files.files + cache.files;
@@ -201,6 +318,7 @@ Future<StorageUsage> loadStorageUsage({
     unattributed: composition.unattributed,
     cacheChildren: cacheComposition.children,
     cacheUnattributed: cacheComposition.unattributed,
+    maintenance: await loadMaintenanceStatus(rpc, filesDir),
   );
 }
 
@@ -291,4 +409,44 @@ String formatBytes(int bytes) {
   }
   if (bytes < 1024) return '$exact B';
   return '$exact B (${value.toStringAsFixed(value >= 10 ? 0 : 1)} ${units[unit]})';
+}
+
+/// The maintenance line, as one sentence, from the pass's own report.
+///
+/// Four states and no more: never ran, could not finish, did something, found
+/// nothing to do. A stopped loop is said on top of whichever of those is true,
+/// because "the pass last ran an hour ago" and "the loop is still looking" are
+/// two different facts and a reader needs both.
+String maintenanceLine(MaintenanceStatus? s, DateTime now) {
+  String ago(int ms) {
+    final d = now.millisecondsSinceEpoch - ms;
+    if (d < 60000) return 'just now';
+    if (d < 3600000) return '${d ~/ 60000} min ago';
+    if (d < 86400000) return '${d ~/ 3600000} h ago';
+    return '${d ~/ 86400000} d ago';
+  }
+
+  if (s == null) return 'maintenance: the pass has not run on this device';
+  final last = s.lastRunMs;
+  final String body;
+  if (s.errors.isNotEmpty) {
+    body = 'last run ${last == null ? 'unknown' : ago(last)}, could not finish: ${s.errors.first}';
+  } else if (last == null) {
+    body = 'no pass yet: the loop is looking every ${s.intervalS}s';
+  } else if (s.nothingToDo) {
+    body = 'last run ${ago(last)}, nothing to do';
+  } else {
+    final did = <String>[
+      if (s.ftsMaintained) 'folded the search index',
+      if (s.snapshotsRemoved > 0)
+        'removed ${s.snapshotsRemoved} snapshots (${formatBytes(s.snapshotBytesFreed)})',
+      if (s.attachmentsRemoved > 0)
+        'removed ${s.attachmentsRemoved} attachment copies (${formatBytes(s.attachmentsBytes)})',
+    ];
+    body = 'last run ${ago(last)}, ${did.isEmpty ? 'changed nothing' : did.join(', ')}';
+  }
+  final stale = now.millisecondsSinceEpoch - s.tickMs > s.intervalS * 2000;
+  final heartbeat =
+      stale ? ' (the loop last looked ${ago(s.tickMs)} and has not since)' : '';
+  return 'maintenance: $body$heartbeat';
 }

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use reev_hub::maintenance::{
     Maintenance, MaintenanceLoop, MaintenancePaths, MaintenanceReport, MaintenanceStatus,
-    MAINTENANCE_INTERVAL, MAINTENANCE_STATUS_FILE,
+    MAINTENANCE_INTERVAL, MAINTENANCE_STATUS_FILE, MAINTENANCE_STATUS_VERSION,
 };
 
 /// A loop with no stores wired is the trigger on its own: every pass is a no-op, so a run can only be seen
@@ -149,6 +149,7 @@ fn the_loop_publishes_what_it_did_where_the_page_can_read_it() {
     lp.tick(t0).expect("first tick runs");
     let first: MaintenanceStatus =
         serde_json::from_slice(&std::fs::read(&status_path).expect("the tick published a status")).expect("json");
+    assert_eq!(first.version, MAINTENANCE_STATUS_VERSION, "the document names the version it is");
     assert_eq!(first.runs, 1);
     assert!(first.started_ms > 0 && first.tick_ms >= first.started_ms);
     assert!(first.last_run_ms.is_some(), "a pass ran, so it has a finish time");

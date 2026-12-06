@@ -540,7 +540,43 @@ ToolCardSpec buildOffPeak(ToolCallRow r, ToolContext c) {
 /// list-workflow-runs: a history row that expands into one line per run.
 /// The display payload carries the runs (tool_display.rs:581-583); without one
 /// the raw output is shown in a mono block rather than an invented list.
+/// GetWorkflowRun (workflow_runs.rs:154-232): one run, not a listing. The body is the tool's own
+/// lines - `run <id>`, `name:`, `status:`, `stopped:`, `script:`, `session:`, `waiting at holes:`,
+/// `pending questions:` - and the row drew them under the listing's label with an empty primary.
+///
+/// The primary is the `run_id` from the input, which the contract makes required, so nothing is
+/// read out of the body - not the id, not the name that sits in a `name: ...` line. Those are
+/// fields in the tool's meta (`runId`, `name`), and a card that scrapes prose today has to be
+/// un-taught tomorrow. When the input is empty the primary stays empty.
+///
+/// The kind is still the listing's label. The word this row wants - "Run" - is in neither catalog
+/// and is with the owner; when it lands this is one line, and this cut does not touch it.
+ToolCardSpec buildWorkflowRun(ToolCallRow r, ToolContext c) {
+  final l = c.l10n;
+  final failed = r.status == ToolRowStatus.error;
+  final listing = !failed && _inFlight(r.status);
+  return ToolCardSpec(
+    icon: Icons.history,
+    kindLabel: l.t(listing ? 'runsListing' : 'runsTitle'),
+    primaryText: _s(effectiveInput(r)['run_id']),
+    status: cardStatusOf(r.status),
+    statusLabel: failed ? statusLabel(CardStatus.failed, c.l10n) : '',
+    // A failed run's reason is its output, and the card draws it once, in the body, under a red
+    // Failed badge. The error block would draw the same string a second time underneath it.
+    errorText: null,
+    showFailureStatus: failed,
+    bodyKind: BodyKind.code,
+    bodyText: failed
+        ? (r.errorMessage ?? r.outputText ?? '')
+        : (r.outputText ?? ''),
+    isRunning: r.status == ToolRowStatus.running,
+  );
+}
+
 ToolCardSpec buildWorkflowRuns(ToolCallRow r, ToolContext c) {
+  if (r.toolName.toLowerCase() == 'getworkflowrun') {
+    return buildWorkflowRun(r, c);
+  }
   final l = c.l10n;
   final failed = r.status == ToolRowStatus.error;
   final listing = !failed && _inFlight(r.status);

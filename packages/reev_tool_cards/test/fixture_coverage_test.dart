@@ -5,8 +5,8 @@
 // green. The fixture list is the package's rendering evidence, so a family
 // with no fixture has none.
 //
-// Eight of the thirty-six families have no fixture today, and they are not
-// one kind of debt. Three are reachable and owe a fixture; five have no tool
+// Seven of the thirty-six families have no fixture today, and they are not
+// one kind of debt. Three are reachable and owe a fixture; four have no tool
 // in the runtime registry at all, so no row can ever arrive and a fixture
 // would be a rendering test for a shape nothing produces. Both lists only
 // shrink, and the tests fail if a listed family becomes covered without the
@@ -50,9 +50,13 @@ const _noRegisteredTool = <ToolFamily>{
   // AskUserQuestion: contract/tools.json only. No Tool impl anywhere in
   // reev-agent-tools; the question flow lives in the bot service instead.
   ToolFamily.ask,
-  // ListWorkflowRuns / GetWorkflowRun / ResumeWorkflowRun: contract and the
-  // simple-surface spec (simple.rs:928) only, no impl, nothing registers them.
-  ToolFamily.workflowRuns,
+  // `workflowRuns` used to sit here, on the claim that ListWorkflowRuns and
+  // GetWorkflowRun had no implementation and nothing registered them. Both
+  // halves were wrong: `workflow_runs.rs` implements the pair and
+  // `reev-android/src/workflow_host.rs` registers it, so a row can arrive and
+  // the family now has fixtures. `ResumeWorkflowRun` is the one still uncalled
+  // (`with_resume_workflow_run` runs only from `workflow_resume.rs`'s tests),
+  // and it shares this family, so it is covered by them rather than listed.
   // MemoryWrite: no impl; the name appears only as a tool-call fixture in the
   // memory-extract test.
   ToolFamily.memoryWrite,

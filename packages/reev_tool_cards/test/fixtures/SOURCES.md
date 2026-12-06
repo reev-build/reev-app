@@ -82,3 +82,9 @@ source is a row someone invented.
   `<models count="0">` and one sentence. The card drops the envelope, puts the count on the chip
   and keeps every line verbatim, marks included: `current` and `disabledReason` are fields in the
   tool's meta, so the card that should read them is the one that gets meta.
+
+- `get_workflow_run`, `get_workflow_run_missing`: `GetWorkflowRun` (`workflow_runs.rs:154-232`).
+  One run, described by the tool's own lines: `run <id>`, then `name:`, `status:`, `stopped:`,
+  `script:`, `session:`, `waiting at holes:`, `pending questions:`, each omitted when it does not
+  apply. A run the app is not tracking answers `run_not_found: ...` as an error. The card takes its
+  primary from the input `run_id` and reads nothing out of these lines.

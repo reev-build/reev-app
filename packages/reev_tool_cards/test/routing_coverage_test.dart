@@ -19,7 +19,7 @@ void main() {
       'mcp__fs__read', 'mcp__computer_use__left_click',
       'mcp__plugin_zcode_cua_computer_use__type',
       // Our own tools, plus the shared ones the family map used to miss.
-      'AskUserQuestion', 'ListWorkflowRuns', 'ListSavedWorkflows', 'ListModels', 'OffPeakCreate',
+      'AskUserQuestion', 'ListWorkflowRuns', 'GetWorkflowRun', 'ListSavedWorkflows', 'ListModels', 'OffPeakCreate',
       'CodeSearch', 'RepoMap', 'SessionSearch', 'ReadSessionContext', 'Recall',
       'Doctor', 'ManageHarness', 'ManageProviders', 'DbQuery', 'DbSchema',
       'DbSearch', 'DbProfile', 'DbRules', 'DbLookup', 'DbRelation', 'DbStatus',

@@ -284,6 +284,41 @@ void main() {
     });
   });
 
+  group('workflow run', () {
+    // GetWorkflowRun answers with its own lines (workflow_runs.rs:154-232). The primary is the
+    // run_id from the input - the contract makes it required - so nothing here reads the body:
+    // not the id in "run <id>", not the name in "name: ...". Both are fields in the tool's meta,
+    // and a card that scrapes prose today has to be un-taught tomorrow.
+    test('primary is the input run id, body is the lines', () {
+      final s = reg.build(rows['get_workflow_run']!, ctx);
+      expect(s.primaryText, 'run_7f3a');
+      expect(s.bodyKind, BodyKind.code);
+      expect(s.bodyText, contains('status: waiting'));
+      expect(s.bodyText, contains('waiting at holes: h1 (deploy env)'));
+      expect(s.bodyText, contains('pending questions: none'));
+    });
+    test('an empty input leaves the primary empty rather than reading the body', () {
+      final r = ToolCallRow.fromJson({
+        'toolCallId': 'gwr-noinput',
+        'toolName': 'GetWorkflowRun',
+        'status': 'success',
+        'input': <String, Object?> {},
+        'output': {'text': 'run run_abc\nname: nightly-release\nstatus: waiting'},
+      });
+      final s = reg.build(r, ctx);
+      expect(s.primaryText, '');
+      expect(s.bodyText, contains('run run_abc'));
+    });
+    test('a missing run keeps the id and says why, once', () {
+      final s = reg.build(rows['get_workflow_run_missing']!, ctx);
+      expect(s.primaryText, 'run_missing');
+      expect(s.status, CardStatus.failed);
+      // The reason is the body: the error block would draw the same string a second time under it.
+      expect(s.bodyText, contains('run_not_found'));
+      expect(s.errorText, isNull);
+    });
+  });
+
   group('grouper', () {
     ToolCallRow r(String id, String name, [Map<String, Object?>? inp]) =>
         ToolCallRow(

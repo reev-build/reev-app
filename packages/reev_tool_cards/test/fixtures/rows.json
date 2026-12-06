@@ -448,5 +448,27 @@
     "output": {
       "text": "<models count=\"0\">\nNo models are configured on this host. Omit `subagent_model`: the workflow's subagents run on the session model.\n</models>"
     }
+  },
+  "get_workflow_run": {
+    "toolCallId": "t_gwr",
+    "toolName": "GetWorkflowRun",
+    "status": "success",
+    "input": {
+      "run_id": "run_7f3a"
+    },
+    "output": {
+      "text": "run run_7f3a\nname: nightly-release\nstatus: waiting\nscript: /ws/.reev/workflows/nightly.ts\nsession: sess_9\nwaiting at holes: h1 (deploy env)\npending questions: none"
+    }
+  },
+  "get_workflow_run_missing": {
+    "toolCallId": "t_gwr_missing",
+    "toolName": "GetWorkflowRun",
+    "status": "error",
+    "input": {
+      "run_id": "run_missing"
+    },
+    "output": {
+      "text": "run_not_found: no workflow run with ID run_missing is being tracked by this app. Use ListWorkflowRuns to see the runs it has."
+    }
   }
 }

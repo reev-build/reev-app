@@ -37,10 +37,6 @@ pub const NOT_IMPLEMENTED: &[(&str, &str)] = &[
         "catalog entry in simple.rs:823 - description, schema, usage - with no Tool impl anywhere; \
          the model cannot ask the user a question mid-run in this build",
     ),
-    (
-        "ReplyToChannel",
-        "reference Feishu/Lark tool with no device equivalent; schema removed in d302",
-    ),
 ];
 
 /// Contract tools registered only under a cargo feature, so this registry has them exactly when a

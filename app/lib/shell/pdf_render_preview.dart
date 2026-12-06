@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:material_ui/material_ui.dart';
 
 /// The labels the PDF page controls show. Built from the catalog at the mount
@@ -14,7 +14,8 @@ class PdfRenderLabels {
     required this.zoomIn,
     required this.zoomOut,
     required this.loading,
-    required this.loadError,
+    required this.failed,
+    required this.noData,
   });
 
   final String previousPage;
@@ -23,7 +24,15 @@ class PdfRenderLabels {
   final String zoomIn;
   final String zoomOut;
   final String loading;
-  final String loadError;
+
+  /// Headline when the file could not be opened or a page could not be
+  /// rendered: the app's own words for a file that failed, never a sentence
+  /// that reads like the feature is missing.
+  final String failed;
+
+  /// The reason line when there was nothing to draw at all (the renderer
+  /// reported no pages, or produced no bitmap for a page).
+  final String noData;
 }
 
 /// The native half of the viewer: a MethodChannel to Android's own
@@ -102,7 +111,11 @@ class _PdfRenderPreviewState extends State<PdfRenderPreview> {
   int _page = 1;
   int _renderedPage = 0;
   Uint8List? _bytes;
-  Object? _error;
+  bool _failed = false;
+
+  /// What the platform said when it failed, shown under [PdfRenderLabels.failed]
+  /// so a broken file reads as broken rather than as an absent feature.
+  String? _reason;
   double _zoom = 1;
 
   @override
@@ -120,15 +133,49 @@ class _PdfRenderPreviewState extends State<PdfRenderPreview> {
     super.dispose();
   }
 
+  /// The reason a failure carries: the platform's own message when it sent
+  /// one, because that is the only place a password-protected or truncated
+  /// file is named.
+  String? _reasonOf(Object e) {
+    String? raw;
+    if (e is PlatformException) {
+      final m = (e.message ?? '').trim();
+      raw = m.isNotEmpty ? m : e.code.trim();
+    } else {
+      raw = e.toString();
+    }
+    if (raw == null) return null;
+    // Android hands back the throwable's own text, so a truncated file arrives
+    // as "java.io.IOException: cannot open ...". The class name is noise in a
+    // pane; what it says after the colon is the reason.
+    raw = raw.replaceFirst(RegExp(r'^[\w.$]+(?:Exception|Error):\s*'), '').trim();
+    if (raw.isEmpty) return null;
+    return raw.length > 200 ? '${raw.substring(0, 200)}...' : raw;
+  }
+
+  void _fail(String? reason) {
+    if (!mounted) return;
+    setState(() {
+      _failed = true;
+      _reason = reason;
+      _bytes = null;
+    });
+  }
+
   Future<void> _open() async {
     try {
       final count = await widget.renderer.open(widget.path);
       if (!mounted) return;
+      if (count <= 0) {
+        // A renderer that opens nothing has not succeeded: staying on the
+        // loading line would be a spinner that never resolves.
+        _fail(widget.labels.noData);
+        return;
+      }
       setState(() => _count = count);
-      if (count > 0) await _show(1);
+      await _show(1);
     } catch (e) {
-      if (!mounted) return;
-      setState(() => _error = e);
+      _fail(_reasonOf(e));
     }
   }
 
@@ -137,11 +184,18 @@ class _PdfRenderPreviewState extends State<PdfRenderPreview> {
     if (_count == 0) return;
     final target = page.clamp(1, _count);
     if (target != _renderedPage) {
-      final bytes = await widget.renderer.render(
-        target - 1,
-        widget.renderWidth,
-      );
+      final Uint8List? bytes;
+      try {
+        bytes = await widget.renderer.render(target - 1, widget.renderWidth);
+      } catch (e) {
+        _fail(_reasonOf(e));
+        return;
+      }
       if (!mounted) return;
+      if (bytes == null) {
+        _fail(widget.labels.noData);
+        return;
+      }
       setState(() {
         _bytes = bytes;
         _renderedPage = target;
@@ -163,16 +217,36 @@ class _PdfRenderPreviewState extends State<PdfRenderPreview> {
   Widget build(BuildContext context) {
     final th = Theme.of(context);
     final l = widget.labels;
-    if (_error != null) {
-      // The same shape the pdfrx viewer used for its failure surface: a centred
-      // line of the app's own words, not the exception.
+    if (_failed) {
+      // A file that will not parse says so, and says why. The headline is the
+      // app's own words for a failed file; the line under it is what the
+      // platform reported, because "unavailable" is what a missing feature
+      // says and a corrupt PDF is not a missing feature.
+      final th2 = Theme.of(context);
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: Text(
-            l.loadError,
-            key: const ValueKey('pdf-error'),
-            textAlign: TextAlign.center,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                l.failed,
+                key: const ValueKey('pdf-error'),
+                textAlign: TextAlign.center,
+              ),
+              if (_reason != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    _reason!,
+                    key: const ValueKey('pdf-error-reason'),
+                    textAlign: TextAlign.center,
+                    style: th2.textTheme.bodySmall?.copyWith(
+                      color: th2.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
       );
@@ -195,7 +269,9 @@ class _PdfRenderPreviewState extends State<PdfRenderPreview> {
                   icon: Icon(rtl ? Icons.chevron_right : Icons.chevron_left),
                 ),
                 SizedBox(
-                  width: 56,
+                  // 80, not 56: "Page number" is the catalog's own label and
+                  // at 56 it floated above the field as "Page num...".
+                  width: 80,
                   child: TextField(
                     key: const ValueKey('pdf-page-field'),
                     controller: _pageField,
@@ -204,6 +280,7 @@ class _PdfRenderPreviewState extends State<PdfRenderPreview> {
                     decoration: InputDecoration(
                       isDense: true,
                       labelText: l.pageInput,
+                      border: InputBorder.none,
                     ),
                     onSubmitted: (v) {
                       final n = int.tryParse(v.trim());
@@ -211,7 +288,10 @@ class _PdfRenderPreviewState extends State<PdfRenderPreview> {
                     },
                   ),
                 ),
-                Text(' / $_count', key: const ValueKey('pdf-page-count')),
+                // Nothing to count yet while the document is still opening:
+                // "1 / 0" is a page count of a file we have not read.
+                if (_count > 0)
+                  Text(' / $_count', key: const ValueKey('pdf-page-count')),
                 IconButton(
                   key: const ValueKey('pdf-next'),
                   tooltip: l.nextPage,
@@ -243,21 +323,30 @@ class _PdfRenderPreviewState extends State<PdfRenderPreview> {
                     child: Text(widget.labels.loading),
                   ),
                 )
-              : SingleChildScrollView(
-                  scrollDirection: Axis.vertical,
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Transform.scale(
-                      scale: _zoom,
-                      alignment: Alignment.topCenter,
-                      child: Image.memory(
-                        _bytes!,
-                        key: const ValueKey('pdf-page-image'),
-                        fit: BoxFit.contain,
-                        gaplessPlayback: true,
+              : LayoutBuilder(
+                  builder: (context, cons) {
+                    // The bitmap is rendered at 1400px so it stays sharp when
+                    // zoomed; drawing it at that size in a 360px pane would
+                    // show a corner of the page. At zoom 1 it is fitted to the
+                    // pane's width, and zooming widens it, which is what the
+                    // horizontal scroll is for.
+                    final width = cons.maxWidth * _zoom;
+                    return SingleChildScrollView(
+                      scrollDirection: Axis.vertical,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: SizedBox(
+                          width: width,
+                          child: Image.memory(
+                            _bytes!,
+                            key: const ValueKey('pdf-page-image'),
+                            fit: BoxFit.fitWidth,
+                            gaplessPlayback: true,
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
         ),
       ],

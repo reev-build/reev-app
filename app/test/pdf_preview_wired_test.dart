@@ -24,8 +24,9 @@ const _labels = PdfRenderLabels(
   pageInput: 'Page',
   zoomIn: 'Zoom in',
   zoomOut: 'Zoom out',
-  loading: 'Loading preview...',
-  loadError: 'Preview unavailable for this file.',
+  loading: 'Loading PDF...',
+  failed: 'Failed to load PDF',
+  noData: 'No PDF data',
 );
 
 class _FakeRender implements PdfRenderChannel {

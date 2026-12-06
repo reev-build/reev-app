@@ -871,8 +871,15 @@ class _FilesState extends ConsumerState<_Files> {
                       pageInput: r.codeViewerPdfPageInput,
                       zoomIn: r.codeViewerPdfZoomIn,
                       zoomOut: r.codeViewerPdfZoomOut,
-                      loading: labels.loading,
-                      loadError: labels.loadError,
+                      // codeViewerPdfLoading, not the document preview's
+                      // generic "Loading...": this pane is only ever a PDF.
+                      loading: r.codeViewerPdfLoading,
+                      // A file that fails says "Failed to load PDF" with the
+                      // platform's reason under it. The old placeholder branch
+                      // answered a PDF with a sentence that read like a missing
+                      // feature; it is gone on purpose.
+                      failed: r.codeViewerPdfLoadError,
+                      noData: r.codeViewerPdfNoData,
                     ),
                   ),
                 );

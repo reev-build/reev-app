@@ -4,6 +4,7 @@
 //! that constructed one: the FTS WAL fold, the snapshot prune and the attachment sweep all had a bound and no
 //! caller, so on a device none of them ever ran. These tests cover the caller: that boot starts it, and that the
 //! timer asks for a second pass instead of stopping after the first.
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use reev_hub::maintenance::{
@@ -61,4 +62,69 @@ fn production_boot_starts_the_loop() {
 
     let pass_src = std::fs::read_to_string(manifest.join("src/maintenance.rs")).expect("pass source readable");
     assert!(pass_src.contains("pub fn start("), "positive control: the helper this test looks for exists");
+}
+
+/// The claim the wiring makes, watched rather than asserted about the code: started with nobody ticking it,
+/// the loop runs a pass at once and the pass folds a real FTS WAL to zero. No store is stubbed here.
+#[test]
+fn the_boot_pass_folds_a_real_fts_wal() {
+    let dir = std::env::temp_dir().join(format!("reev-maint-wal-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let db = dir.join("search").join("fts.db");
+    std::fs::create_dir_all(db.parent().expect("parent")).expect("mkdir");
+    // Kept open for the whole test: the last connection to close checkpoints the WAL away, and then there
+    // is nothing left to watch fold.
+    let mut ix = reev_fts::FtsIndex::open(&db).expect("open index");
+    {
+        ix.upsert_session(&reev_fts::SessionRec {
+            session_id: "s1".into(),
+            title: "a session".into(),
+            project: None,
+            updated_at: 0,
+        })
+        .expect("session");
+        for i in 0..200i64 {
+            ix.upsert_message(&reev_fts::MessageRec {
+                message_id: format!("m{i}"),
+                session_id: "s1".into(),
+                seq: i,
+                role: "user".into(),
+                ts: i,
+                text: format!("message body {i} with enough words in it to be indexed properly"),
+            })
+            .expect("message");
+        }
+    }
+    let wal = db.with_extension("db-wal");
+    let before = std::fs::metadata(&wal).map(|m| m.len()).unwrap_or(0);
+    assert!(before > 0, "the writes must leave a WAL worth folding, got {before} bytes");
+
+    let seen: Arc<Mutex<Option<MaintenanceReport>>> = Arc::new(Mutex::new(None));
+    let sink = seen.clone();
+    let _lp = reev_hub::maintenance::start(
+        MaintenancePaths { fts_db: Some(db.clone()), ..Default::default() },
+        Duration::from_secs(30),
+        Some(Arc::new(move |r: &MaintenanceReport| {
+            *sink.lock().unwrap_or_else(|e| e.into_inner()) = Some(r.clone());
+        })),
+    )
+    .expect("the loop starts");
+
+    for _ in 0..100 {
+        if seen.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let report = seen
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .expect("the loop must run a pass at start, with nobody ticking it");
+    assert!(report.fts_maintained, "the pass must fold the index: {:?}", report.errors);
+    let after = std::fs::metadata(&wal).map(|m| m.len()).unwrap_or(0);
+    assert_eq!(after, 0, "the fold truncates the WAL: {before} bytes -> {after}");
+    // The fold must not have cost the index: the same rows are still there afterwards.
+    assert_eq!(ix.message_count().expect("count after the pass"), 200, "the pass folded the WAL, not the rows");
+    drop(ix);
 }

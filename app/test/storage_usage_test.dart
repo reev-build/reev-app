@@ -137,6 +137,45 @@ void main() {
   });
 
 
+  test('the cache composition names what is in the cache, largest first',
+      () async {
+    // The cache row alone can only say a number. When it grows, the page has to
+    // be able to say what grew, which is the difference between a number he has
+    // to clear and a number he can act on.
+    final fs = FakeFs(
+      dirs: {
+        '/files': [],
+        '/cache': [
+          dir('/cache/browser-shots'),
+          file('/cache/tmp.bin'),
+          dir('/cache/flutter'),
+        ],
+        '/cache/browser-shots': [
+          file('/cache/browser-shots/shot-1.png'),
+          file('/cache/browser-shots/shot-2.png'),
+        ],
+        '/cache/flutter': [file('/cache/flutter/asset')],
+      },
+      sizes: {
+        '/cache/browser-shots/shot-1.png': 5000,
+        '/cache/browser-shots/shot-2.png': 4000,
+        '/cache/tmp.bin': 500,
+        '/cache/flutter/asset': 20,
+      },
+    );
+    final u = await loadStorageUsage(
+        rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
+    expect(u.cache.bytes, 9520, reason: 'the cache row is still the whole dir');
+    expect(u.cacheChildren.map((e) => e.label).toList(),
+        ['browser-shots', 'tmp.bin', 'flutter'],
+        reason: 'one row per top-level entry, largest first, by its own name');
+    expect(u.cacheChildren.map((e) => e.bytes).toList(), [9000, 500, 20]);
+    expect(u.cacheChildren.first.files, 2);
+    expect(u.cacheUnattributed, isNotNull);
+    expect(u.cacheUnattributed!.bytes, 0,
+        reason: 'the rows close over the total, so the residual is zero');
+  });
+
   testWidgets('the page renders one row per path with the exact byte count',
       (t) async {
     // The readout is now longer than a phone viewport, and a ListView builds
@@ -184,11 +223,15 @@ void main() {
     // names, and closes with the residual so the rows add up to the total.
     expect(find.text('rows-spill'), findsOneWidget);
     expect(find.text('debian-rootfs.tar.xz'), findsOneWidget);
-    expect(find.text('unattributed'), findsOneWidget);
-    // The writer row and the directory row both carry the number: 250 B for row
-    // spill inside app files, 9,000 B for the cache directory.
+    // The cache directory gets the same treatment: the entry inside it is named,
+    // so a cache number that grows has something under it.
+    expect(find.text('shot.png'), findsOneWidget);
+    // Two residuals, one per composition: files and cache.
+    expect(find.text('unattributed'), findsNWidgets(2));
+    // The writer row, the directory row and the cache entry all carry the same
+    // 9,000 B, and row spill appears both as a writer and as a top-level entry.
     expect(find.text('250 B'), findsNWidgets(2));
-    expect(find.text('9,000 B (8.8 KB)'), findsNWidgets(2));
+    expect(find.text('9,000 B (8.8 KB)'), findsNWidgets(3));
     expect(find.text('4,000 B (3.9 KB)'), findsOneWidget,
         reason: 'the rootfs archive is measured as its own top-level entry');
     expect(find.text('13,250 B (13 KB)'), findsOneWidget,

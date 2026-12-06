@@ -18,6 +18,10 @@
 /// rather than named, plus an `unattributed` residual so the rows add up to the
 /// total or say why they do not. Nothing here guesses what a directory is for;
 /// a row is labelled with the entry's own name and path.
+///
+/// The cache directory carries the same composition for the same reason: the
+/// cache row is one number, and a number that grows with nothing under it is the
+/// shape that made a phone report a cache figure nobody could attribute.
 library;
 
 /// `Future<Object?> Function(String method, Map<String, dynamic> params)`,
@@ -61,6 +65,8 @@ class StorageUsage {
     required this.cache,
     this.children = const [],
     this.unattributed,
+    this.cacheChildren = const [],
+    this.cacheUnattributed,
   });
 
   /// The five directories that can grow without bound.
@@ -82,6 +88,15 @@ class StorageUsage {
   /// part of the tree, and it says so rather than leaving the gap implicit.
   final StorageEntry? unattributed;
 
+  /// Every top-level entry inside the cache directory, measured, largest first.
+  /// The cache row on its own can only report a number; when that number grows,
+  /// this is what says what grew.
+  final List<StorageEntry> cacheChildren;
+
+  /// The cache directory's bytes that no [cacheChildren] row accounts for, on
+  /// the same rule as [unattributed].
+  final StorageEntry? cacheUnattributed;
+
   int get totalBytes => files.bytes + cache.bytes;
   int get totalFiles => files.files + cache.files;
   bool get partial =>
@@ -89,7 +104,9 @@ class StorageUsage {
       cache.partial ||
       writers.any((w) => w.partial) ||
       children.any((c) => c.partial) ||
-      (unattributed?.partial ?? false);
+      (unattributed?.partial ?? false) ||
+      cacheChildren.any((c) => c.partial) ||
+      (cacheUnattributed?.partial ?? false);
 }
 
 /// Entries visited before the walk stops counting.
@@ -173,17 +190,21 @@ Future<StorageUsage> loadStorageUsage({
     await entry('cache', cacheDir),
   ];
   final files = await entry('app files', filesDir);
+  final cache = await entry('app cache', cacheDir);
   final composition = await _composition(rpc, filesDir, files);
+  final cacheComposition = await _composition(rpc, cacheDir, cache);
   return StorageUsage(
     writers: writers,
     files: files,
-    cache: await entry('app cache', cacheDir),
+    cache: cache,
     children: composition.children,
     unattributed: composition.unattributed,
+    cacheChildren: cacheComposition.children,
+    cacheUnattributed: cacheComposition.unattributed,
   );
 }
 
-/// The files directory, entry by entry, with the residual against [total].
+/// One directory, entry by entry, with the residual against [total].
 ///
 /// One row per top-level entry: a directory is walked, a file is one `stat`. The
 /// residual is measured against the independent whole-directory walk rather than
@@ -191,14 +212,14 @@ Future<StorageUsage> loadStorageUsage({
 /// number instead of as a total that quietly disagrees with its parts.
 Future<({List<StorageEntry> children, StorageEntry unattributed})> _composition(
   StorageRpc rpc,
-  String filesDir,
+  String root,
   StorageEntry total,
 ) async {
   final budget = _Budget();
   final out = <StorageEntry>[];
   Object? listing;
   try {
-    listing = await rpc('host/file/readdir', {'path': filesDir, 'includeHidden': true});
+    listing = await rpc('host/file/readdir', {'path': root, 'includeHidden': true});
   } catch (_) {
     listing = null;
   }
@@ -242,7 +263,7 @@ Future<({List<StorageEntry> children, StorageEntry unattributed})> _composition(
     children: out,
     unattributed: StorageEntry(
       label: 'unattributed',
-      path: filesDir,
+      path: root,
       bytes: residualBytes < 0 ? 0 : residualBytes,
       files: residualFiles < 0 ? 0 : residualFiles,
       partial: budget.exhausted,

@@ -111,6 +111,11 @@ class _StorageUsagePageState extends State<StorageUsagePage> {
         for (final c in u.children) _entry(context, c, mono),
         if (u.unattributed != null) _entry(context, u.unattributed!, mono),
         _entry(context, u.cache, mono),
+        // The same treatment as the files directory, for the row that is most
+        // likely to grow without an explanation: what is inside the cache, by
+        // its own entry names, then the residual.
+        for (final c in u.cacheChildren) _entry(context, c, mono),
+        if (u.cacheUnattributed != null) _entry(context, u.cacheUnattributed!, mono),
         const Divider(height: ReevSpacing.s6),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: ReevSpacing.s2),

@@ -18,9 +18,16 @@ name: rust-shipped
 #   static_port_falls_back_when_taken          a held port falls back instead of failing the boot
 #   a_failed_rootfs_upgrade_reaches_the_execution_status  a bad archive reaches the status line
 on:
+  # Its own path is in the filter so a change to this workflow runs this
+  # workflow: without it, the next edit is untested until someone happens to
+  # touch backend, and a workflow nobody has run is a workflow nobody knows.
+  # workflow_dispatch is here so it can be proven on demand rather than waiting
+  # for a coincidence - the first fire should be the test, not a push that also
+  # has to be right for other reasons.
   push:
     branches: [batch-rb2]
-    paths: ["backend/**"]
+    paths: ["backend/**", ".github/workflows/rust-shipped.yml"]
+  workflow_dispatch:
 concurrency:
   # Per branch, cancel in progress: a superseded push is cancelled rather than
   # queued, which is what makes a per-push gate affordable.

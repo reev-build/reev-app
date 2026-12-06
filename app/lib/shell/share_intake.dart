@@ -452,14 +452,23 @@ class _ShareIntakeHostState extends ConsumerState<ShareIntakeHost> {
     }
   }
 
-  /// One failed file as the user reads it. The two codes the native side sends
-  /// today (the sender revoked access, the batch went over its size cap) have
-  /// no l10n key yet, so the line uses the read-failure text with the native
-  /// code in parentheses: the file is always named and no reason is invented.
-  /// The l10n lane's `shareIntakeFileRevoked` / `shareIntakeFileTooLarge`
-  /// replace this line for those two codes.
-  String _fileReason(String name, String? code) => context.r
-      .chatAttachmentsReadFailed(code == null ? name : '$name ($code)');
+  /// One failed file as the user reads it. A revoked share grant has its own
+  /// sentence, so the user is told what to do about it; every other native code
+  /// (UNSUPPORTED_URI, UNREADABLE, COPY_FAILED, TOO_LARGE) keeps the
+  /// read-failure text with the code in parentheses, so the file is always
+  /// named and no reason is invented.
+  ///
+  /// TOO_LARGE stays on the generic line on purpose: the native side sends it
+  /// for a file over the 20 MiB per-file cap and for a share over the 64 MiB
+  /// batch cap (ReevSharePlugin.kt), and `shareIntakeFileTooLarge` only says
+  /// the batch limit, so it would be wrong for a single 25 MiB file.
+  String _fileReason(String name, String? code) {
+    final r = context.r;
+    return switch (code) {
+      'PERMISSION_DENIED' => r.shareIntakeFileRevoked(name),
+      _ => r.chatAttachmentsReadFailed(code == null ? name : '$name ($code)'),
+    };
+  }
 
   void _scheduleDrain() {
     if (!mounted || _scheduled) return;

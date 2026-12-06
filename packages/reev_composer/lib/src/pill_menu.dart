@@ -345,7 +345,6 @@ class _PillEntryState<T> extends State<_PillEntry<T>> {
 
   Widget _back(ReevOptionSection<T> s) {
     final colors = context.colors;
-    final rtl = Directionality.of(context) == TextDirection.rtl;
     return Semantics(
       button: true,
       label: s.label,
@@ -360,8 +359,10 @@ class _PillEntryState<T> extends State<_PillEntry<T>> {
             
           ),
           child: Row(children: [
-            Icon(rtl ? Icons.chevron_right : Icons.chevron_left,
-                size: 22, color: colors.foreground),
+            // chevron_left mirrors itself in RTL (IconData.matchTextDirection),
+            // so picking the glyph by hand flipped it twice and 'back' pointed
+            // the wrong way in Arabic.
+            Icon(Icons.chevron_left, size: 22, color: colors.foreground),
             const SizedBox(width: ReevSpacing.s1),
             Expanded(
               child: Text(
@@ -380,7 +381,6 @@ class _PillEntryState<T> extends State<_PillEntry<T>> {
 
   @override
   Widget build(BuildContext context) {
-    final rtl = Directionality.of(context) == TextDirection.rtl;
     final Widget list;
     if (!widget.drill) {
       list = ConstrainedBox(
@@ -416,9 +416,9 @@ class _PillEntryState<T> extends State<_PillEntry<T>> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           if (_holdsSelected(s)) const Icon(Icons.check),
-                          Icon(rtl
-                              ? Icons.chevron_left
-                              : Icons.chevron_right),
+                          // Mirrors itself in RTL; a hand-picked glyph
+                          // double-flipped and pointed outward in Arabic.
+                          const Icon(Icons.chevron_right),
                         ]),
                     onTap: () => setState(() => _open = i),
                   ),

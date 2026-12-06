@@ -141,16 +141,36 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('rtl: back chevron points right', (tester) async {
-    await mount(tester, sections, dir: TextDirection.rtl);
+  // "Back" points left in LTR and right in RTL. chevron_left already carries
+  // IconData.matchTextDirection, so the framework mirrors it from the ambient
+  // Directionality (flutter/lib/src/widgets/icon.dart:333) and the row must
+  // keep ONE logical glyph. The old version of this test asserted the widget's
+  // IconData was chevron_right in RTL, which is the double flip itself: that
+  // glyph mirrors again and points left, the wrong way. Assert what is drawn.
+  Future<void> backChevron(WidgetTester tester, TextDirection dir) async {
+    await mount(tester, sections, dir: dir);
     await tester.tap(find.text('Model'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Z.ai'));
     await tester.pumpAndSettle();
-    final icon = tester.widget<Icon>(find.descendant(
-        of: find.byKey(const ValueKey('composer.menu.back')),
-        matching: find.byType(Icon)));
-    expect(icon.icon, Icons.chevron_right);
+    final back = find.byKey(const ValueKey('composer.menu.back'));
+    final icon = tester.widget<Icon>(
+        find.descendant(of: back, matching: find.byType(Icon)));
+    expect(icon.icon, Icons.chevron_left,
+        reason: '$dir: the logical glyph is the same in both directions');
+    final mirrored = tester
+        .widgetList<Transform>(find.descendant(of: back, matching: find.byType(Transform)))
+        .any((t) => t.transform.storage[0] < 0);
+    expect(mirrored, dir == TextDirection.rtl,
+        reason: '$dir: the framework mirrors the glyph in RTL only');
+  }
+
+  testWidgets('back chevron points left in ltr', (tester) async {
+    await backChevron(tester, TextDirection.ltr);
+  });
+
+  testWidgets('back chevron points right in rtl', (tester) async {
+    await backChevron(tester, TextDirection.rtl);
   });
 
   testWidgets('popup width is capped and the long list scrolls, footer stays', (tester) async {
@@ -198,5 +218,31 @@ void main() {
     expect(n.label, contains('GLM'));
     expect(n.value, 'low');
     h.dispose();
+  });
+
+  // Direction icons: the drill-down chevron carries matchTextDirection too, so
+  // a hand-picked glyph double-flipped and pointed outward in Arabic. One
+  // logical glyph in both directions, mirrored by the framework.
+  Future<void> drillChevron(WidgetTester tester, TextDirection dir) async {
+    await mount(tester, sections, dir: dir);
+    await tester.tap(find.text('Model'));
+    await tester.pumpAndSettle();
+
+    final drill = tester.widgetList<Icon>(find.byIcon(Icons.chevron_right));
+    expect(drill, isNotEmpty, reason: '$dir: drill chevron present');
+    for (final icon in drill) {
+      expect(icon.icon!.matchTextDirection, isTrue,
+          reason: '$dir: the framework mirrors chevron_right itself');
+    }
+    expect(find.byIcon(Icons.chevron_left), findsNothing,
+        reason: '$dir: no hand-picked left chevron on the provider list');
+  }
+
+  testWidgets('drill chevron is one logical glyph in ltr', (tester) async {
+    await drillChevron(tester, TextDirection.ltr);
+  });
+
+  testWidgets('drill chevron is one logical glyph in rtl', (tester) async {
+    await drillChevron(tester, TextDirection.rtl);
   });
 }

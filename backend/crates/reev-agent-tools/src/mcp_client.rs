@@ -844,7 +844,7 @@ done
         let d = tempfile::tempdir().unwrap();
         let t = StdioTransport::spawn("sh", &["-c".into(), FAKE.into()], &[], None).unwrap();
         let c = Arc::new(McpClient::connect("srv", Arc::new(t)).unwrap());
-        let m = McpManager { clients: vec![c.clone()].into(), skipped: vec![].into(), records: vec![].into(), cwd: None, resolver: None, sampling: None };
+        let m = bare_manager(vec![c.clone()]);
         let pins = reev_extensions::pinning::Pins::new(d.path());
         let (ok, withheld) = m.tools_pinned(&pins);
         assert!(ok.is_empty() && withheld.len() == 2 && withheld[0].2 == "new");
@@ -920,8 +920,8 @@ done
             mk("missing", json!({"command":"/no/such/bin"}), true),
         ];
         let m = McpManager::from_records(&recs, None);
-        assert_eq!(m.clients.len(), 1);
-        assert_eq!(m.skipped.len(), 3);
+        assert_eq!(m.clients().len(), 1);
+        assert_eq!(m.skipped().len(), 3);
         assert_eq!(m.tools().len(), 2);
         m.close();
     }
@@ -1010,7 +1010,7 @@ done
         assert!(c.forward_ui_message(&json!({"id":2,"method":"tools/call","params":{"name":"plot"}}), Duration::from_secs(1)).is_ok());
         assert!(c.forward_ui_message(&json!({"id":3,"method":"sampling/createMessage"}), Duration::from_secs(1)).is_err());
         assert!(c.forward_ui_message(&json!({"id":4}), Duration::from_secs(1)).is_err());
-        let m = McpManager { clients: vec![Arc::new(c)].into(), skipped: vec![].into(), records: vec![].into(), cwd: None, resolver: None, sampling: None };
+        let m = bare_manager(vec![Arc::new(c)]);
         assert!(m.ui_message("nope", &json!({"method":"ping"})).is_err());
         assert!(m.ui_message("chart", &json!({"id":1,"method":"ping"})).is_ok());
     }
@@ -1020,7 +1020,7 @@ done
         let (tx, rx) = std::sync::mpsc::channel::<(String, Value)>();
         let tx = Mutex::new(tx);
         let c = client(json!({}), None);
-        let m = McpManager { clients: vec![Arc::new(c)].into(), skipped: vec![].into(), records: vec![].into(), cwd: None, resolver: None, sampling: None };
+        let m = bare_manager(vec![Arc::new(c)]);
         // transports without notification support ignore the handler; the routing closure is exercised directly
         m.wire_ui_notifications(Arc::new(move |k, v| { let _ = tx.lock().unwrap().send((k.to_string(), v)); }));
         assert!(rx.try_recv().is_err());
@@ -1038,6 +1038,26 @@ done
 
     fn empty_manager() -> McpManager {
         McpManager::from_records_shared(&[], None, Arc::new(crate::mcp_remote::NoSecrets), None)
+    }
+
+    /// A manager holding these clients and nothing else. One place builds the bare struct, so a field the
+    /// manager gains breaks one function instead of three literals - which is how this test target stopped
+    /// compiling when the client lists became locks and `home` arrived.
+    fn bare_manager(clients: Vec<Arc<McpClient>>) -> McpManager {
+        McpManager { clients: clients.into(), skipped: vec![].into(), records: vec![].into(), cwd: None, resolver: None, sampling: None, home: None }
+    }
+
+    /// A manager built with no records refuses a name it does not know, by name, and invents nothing. This is
+    /// the test that builds a manager rather than one that reads the code - the kind whose absence let the
+    /// test target stop compiling without anyone noticing.
+    #[test]
+    fn an_empty_manager_refuses_an_unknown_name() {
+        let mgr = empty_manager();
+        let err = mgr.connect_named("nope").unwrap_err();
+        assert!(err.contains("MCP server is not configured: nope"), "{err}");
+        assert!(mgr.record("nope").is_none(), "an unknown name must not resolve to a server");
+        assert_eq!(mgr.tools().len(), 0);
+        assert_eq!(mgr.clients().len(), 0);
     }
 
     /// Connect after start puts a server on the manager; disconnect takes the server and the exact tool

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_file_explorer/reev_file_explorer.dart';
+import 'package:reev_git/reev_git.dart';
 import 'package:reev_session_pane/reev_session_pane.dart' as pane;
 
 import '../screens/git_screen.dart';
@@ -333,7 +334,7 @@ final fileTreeSourceProvider = Provider<FileTreeDataSource?>((ref) {
 });
 
 /// Git backend over host/git/*; null until a WS transport is connected.
-final gitServiceProvider = Provider<RpcGitService?>((ref) {
+final gitServiceProvider = Provider<GitService?>((ref) {
   final rpc = ref.watch(hostRpcProvider);
   return rpc == null ? null : RpcGitService(rpc);
 });

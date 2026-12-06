@@ -1627,21 +1627,29 @@ mod app_tool_surface_tests {
     }
 
     /// Advertised tools with no entry in contract/tools.json, each with where its schema does come
-    /// from. The contract file declares the contract-backed tools; these nine carry a hand-written
+    /// from. The contract file declares the contract-backed tools; these eleven carry a hand-written
     /// Rust schema instead, so nothing the model sees is missing - what is missing is the declaration
     /// a reader would look for. Named here rather than asserted away, following the precedent of
     /// `KNOWN_UNREGISTERED` in workflow_host.rs: a name that leaves this list must leave it in the
     /// same change, and a name new to it needs a reason.
     ///
     /// Two rules, both from the review of this guard. The list only shrinks: declaring one of these
-    /// nine removes its line in the same patch. And a name new to it needs the owner's approval - a
+    /// eleven removes its line in the same patch. And a name new to it needs the owner's approval - a
     /// newly advertised tool with no contract entry is a question for him, not a line to append.
+    ///
+    /// The guard reads the surface the boot path builds, not the registry it starts from, because
+    /// four tools are added after the registry is complete: `AgentTools` registers the two idle-time
+    /// tools and the builder chain adds the harness, provider and catalog tools. Those four are
+    /// exactly where an undeclared or unusable tool would hide from a registry-only read - and two of
+    /// them were hiding there.
     const KNOWN_UNDECLARED: &[(&str, &str)] = &[
         ("ApplyPatch", "hand-written schema in patch.rs"),
         ("Browser", "hand-written schema in browser_tool.rs (the WebView command envelope)"),
         ("CodeSearch", "hand-written schema in semantic.rs"),
         ("Doctor", "hand-written schema in doctor.rs"),
         ("LS", "hand-written schema in fs_tools.rs"),
+        ("ManageHarness", "hand-written schema in reev-agent-tools/src/admin.rs (the agent's own harness config)"),
+        ("ManageProviders", "hand-written schema in reev-agent-tools/src/admin.rs (provider admin, secrets never pass through)"),
         ("MultiEdit", "hand-written schema in fs_tools.rs"),
         ("RepoMap", "hand-written schema in repo_map.rs"),
         ("Recall", "hand-written schema in recall.rs"),
@@ -1680,7 +1688,41 @@ mod app_tool_surface_tests {
         let mut reg = reev_agent_tools::Registry::with_builtin();
         let handles = register_app_tools(&mut reg, &deps);
 
-        let defs = reg.model_definitions();
+        // The advertised surface is not the registry either. `AgentTools::new` registers the two
+        // idle-time tools on every runtime, and the builder chain adds the harness, provider and
+        // catalog tools on top; the deferral decision can also take ToolSearch and DeferredToolCall
+        // back out. So the guard builds the same chain the boot path builds and reads `specs()`,
+        // which is the block the model is actually sent - the tools a registry-only read cannot see
+        // are the ones an undeclared or unusable tool would hide behind.
+        let mut tools_cfg = reev_agent_tools::runtime::ToolsConfig {
+            extra_roots: vec![ws.clone(), files.clone(), cache.clone()],
+            ..Default::default()
+        };
+        if tool_search_mode(&files) == "off" {
+            tools_cfg.tool_search = reev_agent_tools::tool_search_host::ToolSearchConfig::off();
+        }
+        let tools = reev_agent_tools::runtime::AgentTools::new(reg, tools_cfg)
+            .with_harness(reev_agent_tools::admin::Harness::load(files.join("agent").join("harness.json")))
+            .with_providers(Arc::new(reev_agent_models::personal_admin::PersonalProviderAdmin::new(deps.services.clone())))
+            .with_model_catalog(crate::model_catalog::live_catalog(&deps.directory))
+            .with_session_context(
+                Arc::new(crate::session_context_port::FileStoreSessions::new(files.join("agent").join("sessions")).unwrap()),
+                None,
+                None,
+                None,
+            )
+            .with_code_search(Some(d.path().join("code-index")), None)
+            .with_file_history(std::sync::Arc::new(reev_agent_tools::change_log::ChangeRecorder::new(
+                files.join("agent").join("sessions"),
+            )));
+        let defs: Vec<serde_json::Value> = {
+            use reev_agent_core::ToolRuntime as _;
+            tools
+                .specs()
+                .into_iter()
+                .map(|s| serde_json::json!({"name": s.name, "description": s.description, "input_schema": s.input_schema}))
+                .collect()
+        };
         let mut served: Vec<&str> = defs.iter().filter_map(|d| d["name"].as_str()).collect();
         served.sort_unstable();
         assert!(!served.is_empty(), "the app advertises no tools at all");

@@ -222,7 +222,7 @@
       "sessionId": "s1"
     },
     "output": {
-      "text": "{\n  \"status\": \"success\",\n  \"sessionId\": \"s1\",\n  \"strategy\": \"topic\",\n  \"query\": \"deploy\",\n  \"source\": \"local\",\n  \"content\": \"{\\\"coverage\\\": \\\"Previously archived messages only; unread history is not available.\\\", \\\"records\\\": []}\",\n  \"messageCount\": 12,\n  \"selectedMessageCount\": 0,\n  \"truncated\": false,\n  \"references\": []\n}"
+      "text": "{\n  \"status\": \"success\",\n  \"sessionId\": \"s1\",\n  \"strategy\": \"topic\",\n  \"query\": \"deploy\",\n  \"source\": \"local\",\n  \"content\": \"{\\\"coverage\\\": \\\"Previously archived messages only; unread history is not available.\\\", \\\"records\\\": [{\\\"id\\\": \\\"m1\\\", \\\"role\\\": \\\"user\\\", \\\"text\\\": \\\"how do I deploy the worker\\\"}, {\\\"id\\\": \\\"m2\\\", \\\"role\\\": \\\"assistant\\\", \\\"text\\\": \\\"run the release script, then watch the queue\\\"}]}\",\n  \"messageCount\": 12,\n  \"selectedMessageCount\": 2,\n  \"truncated\": false,\n  \"references\": [\n    {\n      \"messageId\": \"m1\"\n    },\n    {\n      \"messageId\": \"m2\"\n    }\n  ]\n}"
     }
   },
   "repo_map": {

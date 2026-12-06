@@ -992,7 +992,41 @@ ToolCardSpec buildSessionContext(ToolCallRow r, ToolContext c) {
       icon: Icons.forum_outlined,
       primary: _clip(q, 120),
       secondary: strategy.isEmpty ? null : strategy,
+      bodyText: _sessionContextBody(r.outputText),
       forceLtr: false);
+}
+
+/// The records the tool found, as the body.
+///
+/// ReadSessionContext returns an envelope whose `content` is itself a JSON
+/// string holding `records` (session_context.rs:846-866). Rendering the
+/// envelope shows the user the wire - braces, and the records as an escaped
+/// quoted string - so the records are lifted out and rendered as text. Anything
+/// that does not parse falls back to null, which leaves the raw output as the
+/// body exactly as before.
+String? _sessionContextBody(String? output) {
+  final out = output?.trim() ?? '';
+  if (!out.startsWith('{')) return null;
+  try {
+    final envelope = jsonDecode(out);
+    if (envelope is! Map) return null;
+    final content = envelope['content'];
+    final inner = content is String ? jsonDecode(content) : content;
+    if (inner is! Map) return null;
+    final records = inner['records'];
+    if (records is! List) return null;
+    final lines = <String>[];
+    for (final rec in records) {
+      if (rec is! Map) continue;
+      final text = _s(rec['text']).trim();
+      if (text.isEmpty) continue;
+      final role = _s(rec['role']).trim();
+      lines.add(role.isEmpty ? text : '$role: $text');
+    }
+    return lines.isEmpty ? null : lines.join('\n\n');
+  } catch (_) {
+    return null;
+  }
 }
 
 /// Recall: restores a tool result the engine cleared from the context, by id.

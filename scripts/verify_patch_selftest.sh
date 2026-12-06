@@ -463,6 +463,27 @@ else
   ok "a count in the header that does not match the block is rejected"
 fi
 
+# --- an inline Declared-Files block is a block ------------------------------
+# The queue-items cut at 50ff01aa writes "Declared-Files: a b" on one line. The
+# old split was on commas only, so the two paths became one name and the guard
+# rejected a patch that had declared both of its files.
+cat > "$work/inline.patch" <<PATCH
+Base-Commit: $(git rev-parse HEAD)
+Declared-Files: app/count_check.dart
+
+diff --git a/app/count_check.dart b/app/count_check.dart
+new file mode 100644
+--- /dev/null
++++ b/app/count_check.dart
+@@ -0,0 +1 @@
++void c() {}
+PATCH
+if python3 "$guard" "$work/inline.patch" >/dev/null 2>&1; then
+  ok "a space-separated inline Declared-Files block is accepted"
+else
+  bad "rejected a patch whose declared files are space-separated on one line"
+fi
+
 if [ "$fails" -ne 0 ]; then
   echo "patch-guard self-test: $fails failed"
   exit 1

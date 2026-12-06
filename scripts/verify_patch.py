@@ -104,7 +104,9 @@ def declared_files(path, lines):
         m = DECLARED.match(line.strip())
         if m:
             collecting = True
-            names += [p.strip() for p in m.group(2).split(",") if p.strip()]
+            # A block may be inline ("Declared-Files: a b") or comma-separated; the
+            # cross-check against the diff's own targets catches a path with a space.
+            names += [p.strip() for p in re.split(r"[,\s]+", m.group(2)) if p.strip()]
             continue
         if collecting:
             if not line.strip():

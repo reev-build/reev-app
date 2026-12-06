@@ -863,15 +863,25 @@ pub fn build_production_agent(
             Some(account_runtime),
         ));
         // Settings card for the signed-in account: provider-settings/getView lists account:chatgpt-plan with
-        // its state and its last cached usage, so the card renders without an API key. The view never
-        // fetches: the usage endpoint is called here, off the view path, and provider.auth.chatgpt.quota
-        // {force:true} stays the live read.
+        // its state and its last cached usage, so the card renders without an API key. The view never blocks
+        // on the network: it serves the last read and, when that read is older than the cache window, asks for
+        // a fresh one off the view path. Without that kick the card painted the boot-time read forever, so a
+        // reached state stayed on screen after its window had reset.
         {
             let st = signin.clone();
+            let refreshing = Arc::new(std::sync::atomic::AtomicBool::new(false));
             tokens.set_account_state(std::sync::Arc::new(move || {
                 let s = st.status();
                 if s["signedIn"] != serde_json::json!(true) {
                     return Vec::new();
+                }
+                if st.quota_is_stale() && !refreshing.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    let w = st.clone();
+                    let done = refreshing.clone();
+                    std::thread::spawn(move || {
+                        let _ = w.quota(&serde_json::json!({}));
+                        done.store(false, std::sync::atomic::Ordering::SeqCst);
+                    });
                 }
                 let usage = st.cached_quota().filter(|q| q["success"] == serde_json::json!(true)).unwrap_or(serde_json::Value::Null);
                 vec![serde_json::json!({

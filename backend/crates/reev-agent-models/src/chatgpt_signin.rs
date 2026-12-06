@@ -336,16 +336,30 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> { m.lock().unwrap_or_el
 pub const QUOTA_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
 /// Whole-call budget, DNS included (ureq cannot time out getaddrinfo).
 const QUOTA_TIMEOUT: Duration = Duration::from_secs(20);
-/// Cached this long to keep provider 429s away; `force` bypasses.
-const QUOTA_CACHE_TTL: Duration = Duration::from_secs(300);
+/// How long a read stays current. Past this the settings view asks for a new one, so a
+/// reached state cannot outlive the window it described: 9router re-probes a limited
+/// account at most once a minute (src/sse/services/codexQuotaRecovery.js:19-21).
+const QUOTA_CACHE_TTL: Duration = Duration::from_secs(60);
+
+/// `used_percent` is a number in most bodies and a string ("1") in others; both are the same
+/// percent. A window with no percent at all is not a zero: it is a window we were not told
+/// about, so it renders nothing rather than an invented "100% left".
+fn percent(v: &Value) -> Option<f64> {
+    match v {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.trim().parse::<f64>().ok(),
+        _ => None,
+    }
+}
 
 /// One rate-limit window as the shell renders it: used/remaining percent + when it resets.
+/// No per-window `limit_reached`: the body carries that flag on the rate-limit envelope, and
+/// a window whose numbers are spent is what the card reads instead.
 fn quota_window(w: &Value) -> Option<Value> {
-    let used = w.get("used_percent").or_else(|| w.get("percent_used")).and_then(Value::as_f64)?;
+    let used = percent(w.get("used_percent").or_else(|| w.get("percent_used"))?)?;
     let used = used.clamp(0.0, 100.0);
     let reset_at = w.get("reset_at").or_else(|| w.get("resets_at")).or_else(|| w.get("resetAt")).and_then(reset_iso);
-    Some(json!({"usedPercent": used, "remainingPercent": (100.0 - used).max(0.0), "resetAt": reset_at,
-                "limitReached": w.get("limit_reached").and_then(Value::as_bool).unwrap_or(false)}))
+    Some(json!({"usedPercent": used, "remainingPercent": (100.0 - used).max(0.0), "resetAt": reset_at}))
 }
 
 /// reset_at comes as epoch seconds (Codex) or an ISO string; both become ISO. None if unparseable.
@@ -387,8 +401,9 @@ fn quota_error(message: &str) -> Value {
 }
 
 impl ChatGptSignIn {
-    /// `provider.auth.chatgpt.quota {force?}` -> `{success:true, plan, limitReached, resetCredits,
-    /// quotas:{session?, weekly?}}` | `{success:false, error:{message, code}}`.
+    /// `provider.auth.chatgpt.quota {force?}` -> `{success:true, plan, limitReached, fetchedAt, resetCredits,
+    /// quotas:{session?, weekly?}}` | `{success:false, error:{message, code}}`. `fetchedAt` is the read's own
+    /// clock (ms since the epoch), so a consumer can age it instead of trusting it forever.
     pub fn quota(&self, args: &Value) -> Value {
         let force = args["force"].as_bool().unwrap_or(false);
         if !force {
@@ -409,6 +424,13 @@ impl ChatGptSignIn {
     /// blocks on the usage endpoint. `None` until some fetch succeeded; `quota {force:true}` is the live read.
     pub fn cached_quota(&self) -> Option<Value> {
         lock(&self.p.quota_cache).as_ref().map(|(_, v)| v.clone())
+    }
+
+    /// True when there is no read yet, or the one on hand is older than [`QUOTA_CACHE_TTL`].
+    /// The settings view answers from the cache and asks for a refresh off the view path, so a
+    /// card opened after a window reset is never painted from a read that predates it.
+    pub fn quota_is_stale(&self) -> bool {
+        lock(&self.p.quota_cache).as_ref().is_none_or(|(at, _)| at.elapsed() >= QUOTA_CACHE_TTL)
     }
 
     fn fetch_quota(&self) -> Value {
@@ -436,29 +458,47 @@ impl ChatGptSignIn {
         if !(200..300).contains(&resp.status) {
             return quota_error(&format!("chatgpt.network: the usage endpoint answered HTTP {}", resp.status));
         }
+        // One line, debug: the body is usage numbers, so it answers "was that a real limit or a
+        // stale flag" the next time the card looks wrong. Headers and the token are never logged.
+        log::debug!(target: "REEV", "REEV_AUTH chatgpt usage body {} bytes: {}", resp.body.len(), resp.body);
         let data: Value = match serde_json::from_str(&resp.body) {
             Ok(v) => v,
             Err(e) => return quota_error(&format!("chatgpt.failed: the usage response was not JSON ({e})")),
         };
-        normalize_quota_body(&data)
+        let mut v = normalize_quota_body(&data);
+        // The read carries its own time, so the card can age it instead of guessing.
+        v["fetchedAt"] = json!(crate::usage::now_ms());
+        v
     }
 }
 
 /// wham/usage body -> the shell's quota shape. Pure; unit-tested without network.
 #[doc(hidden)]
 pub fn normalize_quota_body(data: &Value) -> Value {
-    let rl = data.get("rate_limit").cloned().unwrap_or_else(|| json!({}));
+    // The windows sit under `rate_limit`; some accounts answer `rate_limits` or
+    // `rate_limits_by_limit_id.codex` instead, and that last one wraps them one level deeper.
+    // All three are the same snapshot (9router open-sse/services/usage/codex.js:35-38,122).
+    let rl = ["rate_limit", "rate_limits"]
+        .iter()
+        .find_map(|k| data.get(*k).filter(|v| v.is_object()))
+        .or_else(|| data.get("rate_limits_by_limit_id").and_then(|m| m.get("codex")).filter(|v| v.is_object()))
+        .map(|v| v.get("rate_limit").filter(|r| r.is_object()).unwrap_or(v))
+        .cloned()
+        .unwrap_or_else(|| json!({}));
     let mut quotas = Map::new();
-    if let Some(w) = rl.get("primary_window").and_then(quota_window) {
+    if let Some(w) = rl.get("primary_window").or_else(|| rl.get("primary")).and_then(quota_window) {
         quotas.insert("session".into(), w);
     }
-    if let Some(w) = rl.get("secondary_window").and_then(quota_window) {
+    if let Some(w) = rl.get("secondary_window").or_else(|| rl.get("secondary")).and_then(quota_window) {
         quotas.insert("weekly".into(), w);
     }
     let limit_reached = rl.get("limit_reached").and_then(Value::as_bool).unwrap_or(false);
     let credits = data.get("rate_limit_reset_credits").and_then(|c| c.get("available_count")).and_then(Value::as_i64).unwrap_or(0);
+    let plan = data.get("plan_type").cloned()
+        .or_else(|| data.get("summary").and_then(|s| s.get("plan")).cloned())
+        .unwrap_or(Value::Null);
     json!({"success": true,
-           "plan": data.get("plan_type").cloned().unwrap_or(Value::Null),
+           "plan": plan,
            "limitReached": limit_reached,
            "resetCredits": {"availableCount": credits},
            "quotas": Value::Object(quotas)})

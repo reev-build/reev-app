@@ -1152,13 +1152,11 @@ class ProviderUsageWindow {
   const ProviderUsageWindow({
     required this.remainingPercent,
     this.resetAt,
-    this.limitReached = false,
   });
 
   /// 0..100 exactly as the host reports it. Never computed here.
   final double remainingPercent;
   final DateTime? resetAt;
-  final bool limitReached;
 }
 
 /// Subscription-account state of a provider row. [usageLoaded] is false while
@@ -1171,7 +1169,7 @@ class ProviderAccount {
     this.planUsageGranted,
     this.usageLoaded = false,
     this.plan,
-    this.limitReached = false,
+    this.fetchedAt,
     this.session,
     this.weekly,
   });
@@ -1182,7 +1180,11 @@ class ProviderAccount {
 
   /// Plan name as the host reports it ("plus"); null when omitted.
   final String? plan;
-  final bool limitReached;
+
+  /// When the host made this read (its own clock, ms since the epoch). Null
+  /// when the host did not say, and the card then treats the numbers as
+  /// timeless rather than guessing an age for them.
+  final DateTime? fetchedAt;
   final ProviderUsageWindow? session;
   final ProviderUsageWindow? weekly;
 }

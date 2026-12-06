@@ -309,4 +309,52 @@ void main() {
     ]);
     expect(calls.contains('host/provider-settings/savePersonalProviderOverlay'), isFalse);
   });
+
+  // The card paints what the host sent and nothing else: the windows, their reset
+  // times, and when the read was made. No reached flag travels from here - a window
+  // with numbers spent is what the card reads.
+  test('the account row carries the usage windows and the time they were read', () {
+    final items = providersFromView({
+      'revision': 1,
+      'providers': [
+        {
+          'providerId': 'account:chatgpt-plan',
+          'providerName': 'ChatGPT plan',
+          'config': {
+            'api': {
+              'type': 'openai-responses',
+              'baseUrl': 'https://chatgpt.com/backend-api/codex',
+            },
+            'access': {'type': 'chatgpt-account', 'entitled': true},
+          },
+          'models': [
+            {'modelId': 'gpt-5-codex'},
+          ],
+          'account': {
+            'signedIn': true,
+            'email': 'a@b.c',
+            'planUsageGranted': true,
+            'usage': {
+              'success': true,
+              'plan': 'plus',
+              'fetchedAt': 1765000000000,
+              'quotas': {
+                'session': {
+                  'remainingPercent': 63.0,
+                  'resetAt': '2027-01-15T08:00:00Z',
+                },
+              },
+            },
+          },
+        },
+      ],
+    });
+    final a = items.single.account!;
+    expect(a.usageLoaded, isTrue);
+    expect(a.plan, 'plus');
+    expect(a.session!.remainingPercent, 63.0);
+    expect(a.session!.resetAt, DateTime.parse('2027-01-15T08:00:00Z'));
+    expect(a.fetchedAt, DateTime.fromMillisecondsSinceEpoch(1765000000000));
+    expect(a.weekly, isNull, reason: 'a window the host did not send renders nothing');
+  });
 }

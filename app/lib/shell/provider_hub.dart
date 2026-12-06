@@ -115,7 +115,6 @@ List<ProviderItem> providersFromView(Map<String, dynamic> v) {
     return ProviderUsageWindow(
       remainingPercent: p.toDouble().clamp(0, 100).toDouble(),
       resetAt: at is String ? DateTime.tryParse(at) : null,
-      limitReached: q['limitReached'] == true,
     );
   }
 
@@ -181,7 +180,11 @@ List<ProviderItem> providersFromView(Map<String, dynamic> v) {
                             (usage['plan'] as String).isNotEmpty
                         ? usage['plan'] as String
                         : null,
-                    limitReached: usage != null && usage['limitReached'] == true,
+                    fetchedAt: usage != null && usage['fetchedAt'] is num
+                        ? DateTime.fromMillisecondsSinceEpoch(
+                            (usage['fetchedAt'] as num).toInt(),
+                          )
+                        : null,
                     session: window(quotas['session']),
                     weekly: window(quotas['weekly']),
                   )

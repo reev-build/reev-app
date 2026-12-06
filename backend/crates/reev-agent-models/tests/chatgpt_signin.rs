@@ -304,6 +304,46 @@ fn quota_normalization_matches_the_codex_usage_body() {
     assert_eq!(v["quotas"], json!({}));
 }
 
+/// The same account answers `used_percent` as a number or as the string "1" depending on its
+/// client version. Read as a number either way, or the window disappears and the card has no
+/// percentage to show - which is one way a user ends up looking at a sentence instead of a number.
+#[test]
+fn quota_window_accepts_a_string_percent() {
+    let v = normalize_quota_body(&json!({
+        "rate_limit": {"primary_window": {"used_percent": "1", "reset_at": 1_800_000_000}}
+    }));
+    assert_eq!(v["quotas"]["session"]["usedPercent"], json!(1.0));
+    assert_eq!(v["quotas"]["session"]["remainingPercent"], json!(99.0));
+}
+
+/// A window with no percent is a window we were not told about. Rendering it as 0 used would
+/// claim "100% left" on no evidence, so it is left out and the card shows nothing for it.
+#[test]
+fn quota_window_without_a_percent_renders_nothing() {
+    let v = normalize_quota_body(&json!({
+        "rate_limit": {"primary_window": {"reset_at": 1_800_000_000}}
+    }));
+    assert!(v["quotas"]["session"].is_null(), "no percent, no window: {}", v["quotas"]);
+}
+
+/// Accounts that answer `rate_limits_by_limit_id.codex` wrap the same envelope one level deeper,
+/// and the windows there can be named `primary`/`secondary`. Both shapes are the same snapshot
+/// (9router open-sse/services/usage/codex.js:35-38,57-58,122), and a body we cannot read renders
+/// no windows at all - no session, no weekly, no percentage.
+#[test]
+fn quota_body_falls_back_to_rate_limits_by_limit_id() {
+    let v = normalize_quota_body(&json!({
+        "rate_limits_by_limit_id": {"codex": {"rate_limit": {
+            "limit_reached": false,
+            "primary": {"used_percent": 37.0, "reset_at": 1_800_000_000}
+        }}},
+        "summary": {"plan": "pro"}
+    }));
+    assert_eq!(v["plan"], json!("pro"));
+    assert_eq!(v["limitReached"], json!(false));
+    assert_eq!(v["quotas"]["session"]["usedPercent"], json!(37.0));
+}
+
 #[test]
 fn quota_requires_sign_in_and_reports_it() {
     let r = rig(Target::CodexPlan);

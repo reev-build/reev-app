@@ -149,6 +149,65 @@ void main() {
     expect(realException(t), isNull);
   });
 
+  testWidgets('a spent window with a reset ahead reads limit reached',
+      (t) async {
+    // Both conditions, not either: nothing left AND the window is still the current one.
+    final reset = DateTime.now().add(const Duration(hours: 3));
+    await pumpAccount(
+      t,
+      accountItem(
+        account: ProviderAccount(
+          signedIn: true,
+          email: 'a@b.c',
+          usageLoaded: true,
+          plan: 'plus',
+          session: ProviderUsageWindow(remainingPercent: 0, resetAt: reset),
+        ),
+      ),
+    );
+    expect(find.textContaining('Session: limit reached'), findsOneWidget);
+    // The provider-level sentence is gone: the numbers are what he came for.
+    expect(find.byKey(const ValueKey('account-limit-reached')), findsNothing);
+    expect(realException(t), isNull);
+  });
+
+  testWidgets('a window whose reset has passed shows its numbers, not a sentence',
+      (t) async {
+    // The reset lifted the limit; the read behind it is older than the window it describes.
+    final reset = DateTime.now().subtract(const Duration(minutes: 5));
+    await pumpAccount(
+      t,
+      accountItem(
+        account: ProviderAccount(
+          signedIn: true,
+          email: 'a@b.c',
+          usageLoaded: true,
+          session: ProviderUsageWindow(remainingPercent: 0, resetAt: reset),
+        ),
+      ),
+    );
+    expect(find.text('Session: 0% left'), findsOneWidget);
+    expect(find.textContaining('limit reached'), findsNothing);
+    expect(realException(t), isNull);
+  });
+
+  testWidgets('a window with no reset time never reads limit reached', (t) async {
+    await pumpAccount(
+      t,
+      accountItem(
+        account: const ProviderAccount(
+          signedIn: true,
+          email: 'a@b.c',
+          usageLoaded: true,
+          session: ProviderUsageWindow(remainingPercent: 0),
+        ),
+      ),
+    );
+    expect(find.text('Session: 0% left'), findsOneWidget);
+    expect(find.textContaining('limit reached'), findsNothing);
+    expect(realException(t), isNull);
+  });
+
   testWidgets('Sign out reaches the hook and shows its error', (t) async {
     final c = SettingsController.fixture();
     var calls = 0;

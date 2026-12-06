@@ -709,18 +709,6 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
             ),
           )
         else ...[
-          if (a.limitReached)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                l.settingsModelProviderAccountUsageLimitReached,
-                key: const ValueKey('account-limit-reached'),
-                style: t.sm.copyWith(
-                  color: c.destructive,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
           if (a.session != null)
             _accountUsageLine(
               l.settingsModelProviderAccountUsageSession,
@@ -751,8 +739,12 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
     );
   }
 
-  /// One usage window: "<label>  ·  Resets in 2d 3h". The countdown is left
-  /// out when the host sent no reset time or it has already passed.
+  /// One usage window: "<label>  ·  Resets in 2d 3h". The numbers are always shown, because
+  /// they are what tells a user how much is left. A window reads as reached only when both
+  /// hold: it has nothing left (0, or the reference's 5% depleted threshold) and its reset is
+  /// still ahead. A window with no reset time never gets the reached label - nothing says the
+  /// window is still the current one - and a window whose reset has passed is the next window,
+  /// so it shows its numbers instead of a sentence about a limit that already lifted.
   Widget _accountUsageLine(
     String Function(String percent) label,
     String limitLabel,
@@ -766,8 +758,12 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
         ? '${w.remainingPercent.round()}'
         : w.remainingPercent.toStringAsFixed(1);
     final at = w.resetAt;
-    final left = at == null ? '' : _resetsIn(at.toLocal(), DateTime.now());
-    final head = w.limitReached ? limitLabel : label(pct);
+    final now = DateTime.now();
+    final local = at?.toLocal();
+    final reached =
+        w.remainingPercent <= 5 && local != null && local.isAfter(now);
+    final left = local == null ? '' : _resetsIn(local, now);
+    final head = reached ? limitLabel : label(pct);
     final text = left.isEmpty
         ? head
         : '$head  ·  ${l.settingsModelProviderAccountResetsIn(left)}';
@@ -777,7 +773,7 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
         text,
         key: ValueKey(keyName),
         style: t.sm.copyWith(
-          color: w.limitReached ? c.destructive : c.foregroundSubtle,
+          color: reached ? c.destructive : c.foregroundSubtle,
         ),
       ),
     );

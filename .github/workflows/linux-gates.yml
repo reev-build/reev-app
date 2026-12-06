@@ -813,6 +813,25 @@ jobs:
         # to apply to crates that do not have it.
         working-directory: backend
         run: cargo test --no-fail-fast -p reev-agent-tools --lib --tests --features quickjs,auth
+      - name: cargo test reev-agent-tools without quickjs
+        # The other configuration, and the reason it needs its own step: the js
+        # tool is registered only under `quickjs` (lib.rs:652), so anything that
+        # pins the registered or advertised set has an arm that exists in one
+        # build and not the other. Without this step that arm COMPILES and never
+        # RUNS - the workspace is built without the feature by the two --no-run
+        # steps, so a type error there is caught and a wrong value is not. A
+        # cfg-gated const whose only risk is the arm nobody executes would then
+        # be closed by adding a value correct only in the configuration we test.
+        #
+        # The whole lib, no test filter: the recompile is the cost and a filter
+        # does not reduce it, while a filter on a name that has moved runs zero
+        # tests and exits 0 - the same silent pass as a skipped check.
+        #
+        # The note above about surface_is_core_only is stale: its assertion is
+        # cfg-gated now (simple.rs:1070), so the plain build passes it by
+        # asserting the absence of js rather than by never running.
+        working-directory: backend
+        run: cargo test --no-fail-fast -p reev-agent-tools --lib
       - name: cargo test data and safety crates
         # Ordered by what a failure costs. reev-data first: migrations, backup
         # roundtrip, crash migrate, downgrade, golden - data loss is the most

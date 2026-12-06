@@ -599,6 +599,60 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// What the model can call is the registry, not the contract. `AgentTools::specs`
+    /// (reev-agent-tools/src/runtime.rs:531) builds the block from
+    /// `Registry::model_definitions()` minus the deferred set, and nothing else reads
+    /// contract/tools.json for it - `contract::get` is a tool fetching its own schema, and
+    /// `contract::all()` appears only in drift tests.
+    ///
+    /// So the two directions are not equal, and only one of them is a bug:
+    /// - served but not declared: the model is offered a tool with no contract entry. That is the
+    ///   failure this asserts against.
+    /// - declared but not served: the tool is invisible to the model. A missing feature, not a
+    ///   failed turn - the reason ResumeWorkflowRun and AmendWorkflow can sit unregistered without
+    ///   anything going red. Printed rather than asserted, because it cannot break a session and a
+    ///   permanently red test gets ignored.
+    #[test]
+    fn every_served_workflow_tool_is_declared() {
+        let (rt, _ev, dir) = rt();
+        let mut reg = Registry::with_builtin();
+        rt.register_tools(&mut reg, None);
+        let served: Vec<String> = reg
+            .model_definitions()
+            .iter()
+            .filter_map(|d| d["name"].as_str().map(str::to_string))
+            .collect();
+        let declared: Vec<&str> = reev_agent_tools::contract::all()
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect();
+
+        let mut undeclared: Vec<&str> = served
+            .iter()
+            .map(String::as_str)
+            .filter(|n| n.contains("Workflow"))
+            .filter(|n| !declared.contains(n))
+            .collect();
+        undeclared.sort_unstable();
+        assert!(
+            undeclared.is_empty(),
+            "this host serves workflow tool(s) the contract does not declare: {:?}. The model is offered them with no schema, because the served list is the registry (runtime.rs:531), so a user can call a tool whose contract nobody wrote. Declare it in contract/tools.json or stop registering it.",
+            undeclared
+        );
+
+        let mut absent: Vec<&str> = declared
+            .iter()
+            .copied()
+            .filter(|n| n.contains("Workflow"))
+            .filter(|n| !served.iter().any(|s| s == n))
+            .collect();
+        absent.sort_unstable();
+        println!(
+            "workflow tools the contract declares and this host does not serve (invisible to the model, so a missing feature rather than a failed turn): {absent:?}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn tools_register_into_a_registry() {
         let (rt, _ev, dir) = rt();

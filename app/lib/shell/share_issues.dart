@@ -166,7 +166,7 @@ String? shareIssueSentence(ReevL10n l, ShareIssue i) {
     case 'artifact_size_limit':
       if (i.actual == null || name == null || i.limit == null) return null;
       return l.conversationShareIssueArtifactSizeLimit(
-          _bytesText(i.actual!), name, i.limit!);
+          _bytesText(i.actual!), name, _bytesText(i.limit!));
     case 'artifact_protocol_not_ready':
       // The hub raises this two ways: a row that references an artifact through
       // a scheme this share pipeline cannot resolve, and an attachment the
@@ -183,7 +183,7 @@ String? shareIssueSentence(ReevL10n l, ShareIssue i) {
     case 'artifact_total_size_limit':
       if (i.actual == null || i.limit == null) return null;
       return l.conversationShareIssueArtifactTotalSizeLimit(
-          _bytesText(i.actual!), i.limit!);
+          _bytesText(i.actual!), _bytesText(i.limit!));
     // skippable
     case 'artifact_type_not_allowed':
       if (turn == null || name == null || i.artifactType == null) return null;

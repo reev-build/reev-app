@@ -4582,14 +4582,14 @@ abstract class ReevL10n {
   String conversationShareIssueArtifactSizeLimit(
     String actual,
     String artifactDisplayName,
-    num limit,
+    String limit,
   );
 
   /// Source key: conversationShare.issue.artifactTotalSizeLimit
   ///
   /// In en, this message translates to:
   /// **'Artifacts total {actual}, above the limit of {limit}. Reduce artifacts or deselect the affected turn(s).'**
-  String conversationShareIssueArtifactTotalSizeLimit(String actual, num limit);
+  String conversationShareIssueArtifactTotalSizeLimit(String actual, String limit);
 
   /// Source key: conversationShare.issue.payloadSizeLimit
   ///

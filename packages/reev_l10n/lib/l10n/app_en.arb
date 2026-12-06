@@ -3302,7 +3302,7 @@
         "type": "String"
       },
       "limit": {
-        "type": "num"
+        "type": "String"
       }
     }
   },
@@ -3314,7 +3314,7 @@
         "type": "String"
       },
       "limit": {
-        "type": "num"
+        "type": "String"
       }
     }
   },

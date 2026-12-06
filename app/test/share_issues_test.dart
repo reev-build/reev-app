@@ -265,8 +265,11 @@ void main() {
       'artifactDisplayName': 'report.pdf',
     })!;
     final sizeText = shareIssueText(l, size);
+    // Both halves carry a unit: the size and the limit it is over.
     expect(sizeText, contains('80 MB'));
+    expect(sizeText, contains('64 MB'));
     expect(sizeText, isNot(contains('83886080')));
+    expect(sizeText, isNot(contains('67108864')));
 
     // A count that arrives as 12.0 must not read as "12.0 rows".
     final rows = ShareIssue.fromWire(ShareIssueSeverity.blocking, {

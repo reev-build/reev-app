@@ -2601,7 +2601,7 @@ class ReevL10nEn extends ReevL10n {
   String conversationShareIssueArtifactSizeLimit(
     String actual,
     String artifactDisplayName,
-    num limit,
+    String limit,
   ) {
     return '$artifactDisplayName is $actual, above the per-file limit of $limit. Deselect the turn or regenerate a smaller file.';
   }
@@ -2609,7 +2609,7 @@ class ReevL10nEn extends ReevL10n {
   @override
   String conversationShareIssueArtifactTotalSizeLimit(
     String actual,
-    num limit,
+    String limit,
   ) {
     return 'Artifacts total $actual, above the limit of $limit. Reduce artifacts or deselect the affected turn(s).';
   }

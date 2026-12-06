@@ -2621,7 +2621,7 @@ class ReevL10nAr extends ReevL10n {
   String conversationShareIssueArtifactSizeLimit(
     String actual,
     String artifactDisplayName,
-    num limit,
+    String limit,
   ) {
     return 'حجم ⁨$artifactDisplayName⁩ هو ⁨$actual⁩، وهو أعلى من حد الملف $limit. ألغِ تحديد الدورة أو أعد إنشاء ملف أصغر.';
   }
@@ -2629,7 +2629,7 @@ class ReevL10nAr extends ReevL10n {
   @override
   String conversationShareIssueArtifactTotalSizeLimit(
     String actual,
-    num limit,
+    String limit,
   ) {
     return 'مجموع النواتج ⁨$actual⁩، وهو أعلى من الحد $limit. قلّل النواتج أو ألغِ تحديد الدورات المتأثرة.';
   }

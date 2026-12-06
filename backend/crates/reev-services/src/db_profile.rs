@@ -204,8 +204,14 @@ fn tiberius_config(cfg: &ConnCfg) -> tiberius::Config {
     c.authentication(tiberius::AuthMethod::sql_server(&cfg.username, &cfg.password));
     c.application_name("Reev 2P Mode");
     if cfg.encrypt {
-        // Validated TLS (static webpki roots - Android has no openssl probe paths).
+        // Validated TLS against the bundled Mozilla roots, never the platform store. tiberius defaults to
+        // `RootSource::Native` (rustls-native-certs), and Android has no /etc/ssl/certs for it to read: the store
+        // comes back empty and tiberius fails closed with "no usable CA certificates found in the platform trust
+        // store" before a byte of TLS is exchanged. That is every encrypted SQL Server connection on the phone.
+        // The `rustls-webpki-roots` feature is already compiled in (Cargo.toml); this call is the per-connection
+        // opt-in that actually selects those roots.
         c.encryption(tiberius::EncryptionLevel::Required);
+        c.trust_webpki_roots();
     } else {
         // Reference semantics: encrypt=false still encrypts but trusts the server certificate.
         c.encryption(tiberius::EncryptionLevel::On);
@@ -1285,5 +1291,94 @@ mod prompt_context_tests {
         assert!(s.save(&input(Some(&"😀".repeat(10_000)), "pw")).is_ok());
         assert!(s.save(&input(Some(&"😀".repeat(10_001)), "pw")).is_err(), "astral chars count as 2, like zod");
         assert_eq!(s.prompt_context().unwrap().custom_system_prompt, "😀".repeat(10_000), "a rejected save changes nothing");
+    }
+}
+
+#[cfg(test)]
+mod tls_root_tests {
+    use super::*;
+
+    /// An encrypted connection must not need the platform trust store.
+    ///
+    /// The defect this pins: tiberius's default root source is the OS store (rustls-native-certs). Android has
+    /// none, so the store comes back empty and tiberius fails closed with "no usable CA certificates found in
+    /// the platform trust store" - every encrypted SQL Server connection on the phone, before any TLS byte.
+    ///
+    /// The test empties the platform store the way Android does (rustls-native-certs reads SSL_CERT_FILE and
+    /// SSL_CERT_DIR; pointing both at an empty file and an empty directory is the same "no roots" state), then
+    /// drives the real connect path against a peer that answers PRELOGIN and closes. Reaching the TLS handshake
+    /// at all proves a root store was built; failing at the handshake is the expected, honest outcome. With
+    /// `trust_webpki_roots()` removed from `tiberius_config` this fails with the platform-store message instead.
+    ///
+    /// The two env vars are process-wide. The only reader of the platform store in this crate is tiberius, and
+    /// its other test (a refused TCP connect on port 1) expects a failed connection either way, so nothing else
+    /// here can observe them.
+    #[test]
+    fn an_encrypted_connection_does_not_need_the_platform_trust_store() {
+        use std::io::{Read, Write};
+
+        let dir = tempfile::tempdir().unwrap();
+        let empty_pem = dir.path().join("empty.pem");
+        std::fs::write(&empty_pem, b"").unwrap();
+        let empty_dir = dir.path().join("certs");
+        std::fs::create_dir_all(&empty_dir).unwrap();
+
+        // A peer that answers the TDS PRELOGIN with "encryption on" and then closes. The TLS handshake that
+        // follows cannot succeed - what matters is that the client gets far enough to attempt one.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let peer = std::thread::spawn(move || {
+            if let Ok((mut sock, _)) = listener.accept() {
+                let mut head = [0u8; 8];
+                if sock.read_exact(&mut head).is_ok() {
+                    let len = u16::from_be_bytes([head[2], head[3]]) as usize;
+                    let mut body = vec![0u8; len.saturating_sub(8)];
+                    let _ = sock.read_exact(&mut body);
+                    // PRELOGIN response: header(type 0x04, EOM, length, spid, packetid 1, window) + one
+                    // ENCRYPTION option (token 0x01, offset 6, len 1, ENCRYPT_ON) + terminator 0xFF.
+                    let payload = [0x01u8, 0x00, 0x06, 0x00, 0x01, 0xFF, 0x01];
+                    let total = (8 + payload.len()) as u16;
+                    let mut out = vec![0x04u8, 0x01];
+                    out.extend_from_slice(&total.to_be_bytes());
+                    out.extend_from_slice(&[0x00, 0x00, 0x01, 0x00]);
+                    out.extend_from_slice(&payload);
+                    let _ = sock.write_all(&out);
+                    let _ = sock.flush();
+                }
+                // Drop the socket: the client's TLS handshake sees a closed peer.
+            }
+        });
+
+        let cfg = ConnCfg {
+            host: "127.0.0.1".into(),
+            port,
+            username: "sa".into(),
+            password: "x".into(),
+            database: "master".into(),
+            encrypt: true,
+        };
+
+        let prev_file = std::env::var_os("SSL_CERT_FILE");
+        let prev_dir = std::env::var_os("SSL_CERT_DIR");
+        std::env::set_var("SSL_CERT_FILE", &empty_pem);
+        std::env::set_var("SSL_CERT_DIR", &empty_dir);
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let outcome = rt.block_on(test_connection(cfg));
+        match prev_file {
+            Some(v) => std::env::set_var("SSL_CERT_FILE", v),
+            None => std::env::remove_var("SSL_CERT_FILE"),
+        }
+        match prev_dir {
+            Some(v) => std::env::set_var("SSL_CERT_DIR", v),
+            None => std::env::remove_var("SSL_CERT_DIR"),
+        }
+        peer.join().ok();
+
+        assert!(!outcome.ok, "a peer that closes mid-handshake cannot succeed");
+        let err = outcome.error.unwrap_or_default();
+        assert!(
+            !err.contains("no usable CA certificates") && !err.contains("could not load platform certificates"),
+            "the encrypted path must not depend on the platform trust store: {err}"
+        );
     }
 }

@@ -362,9 +362,6 @@ fn validate_into(schema: &Value, value: &Value, path: &str, out: &mut Vec<Violat
 /// first run and not yet fixed. Each line names the tool and the path; fixing one deletes its line.
 const KNOWN_DRIFT: &[&str] = &[
     "DbQuery: /properties/includeDeparted/type: contract \"boolean\", registered absent",
-    "DbSchema: /additionalProperties: contract false, registered absent",
-    "DbSchema: /properties/scope/enum/0: contract \"business\", registered absent",
-    "DbSchema: /properties/scope/enum/1: contract \"all\", registered absent",
     "DbLookup: /required/0: contract absent, registered \"entityType\"",
     "DbStatus: /properties/entityIds/maxItems: contract 100, registered absent",
 ];

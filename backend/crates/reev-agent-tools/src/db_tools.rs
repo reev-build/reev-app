@@ -85,7 +85,7 @@ impl Tool for DbSchemaTool {
             .into()
     }
     fn input_schema(&self) -> Value {
-        json!({"type":"object","properties":{"scope":{"type":"string","description":"Optional: only \"all\" is supported today (every user table)"}}})
+        json!({"type":"object","properties":{"scope":{"type":"string","enum":["business","all"],"description":"Optional: the scope is passed to the host, which decides what it supports and refuses the rest."}},"additionalProperties":false})
     }
     fn kind(&self) -> ToolKind {
         ToolKind::Read
@@ -690,6 +690,27 @@ mod tests {
             "rowCount": 1,
             "elapsedMs": 3
         })
+    }
+
+    /// The contract's DbSchema takes exactly `scope`, and that scope is one of business or all.
+    /// The registered schema took any string and described "only all is supported today" - our
+    /// claim about the host's code, which nothing here can keep true. The tool passes the scope
+    /// straight to the host, so the description now says that and the enum is the contract's.
+    #[test]
+    fn dbschema_declares_the_contracts_scope_enum_and_is_closed() {
+        let tool = DbSchemaTool { port: Arc::new(MockPort { available: true, result: json!({"tableCount": 0, "schema": ""}) }) };
+        let schema = tool.input_schema();
+        assert_eq!(schema["additionalProperties"], json!(false), "the registered schema is closed: {schema}");
+        assert_eq!(schema["properties"]["scope"]["enum"], json!(["business", "all"]), "the enum is the contract's: {schema}");
+        let d = schema["properties"]["scope"]["description"].as_str().unwrap_or("");
+        assert!(!d.contains("only"), "the description does not claim what the host supports: {d}");
+        assert!(d.contains("host"), "it says who decides: {d}");
+        let mut r = crate::Registry::new();
+        r.register(Arc::new(tool));
+        let bad = r.execute(&ctx(EngineMode::Twop), "DbSchema", json!({"scope": "everything"}));
+        assert!(bad.is_error, "a scope outside the enum is refused: {}", bad.text);
+        let ok = r.execute(&ctx(EngineMode::Twop), "DbSchema", json!({"scope": "all"}));
+        assert!(!ok.is_error, "a declared scope passes the schema: {}", ok.text);
     }
 
     /// The contract says DbQuery takes exactly `sql`; the registered schema declared nothing, so

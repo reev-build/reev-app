@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart' show Icons, MaterialApp, Dialog;
 import 'package:reev_design/reev_design.dart' show ReevSwitch;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_settings/reev_settings.dart';
+import 'package:reev_settings/src/sections/skills_section.dart'
+    show skillsRemoteSyncHiddenReason;
 
 import 'harness.dart';
 
@@ -380,5 +382,81 @@ void main() {
       matchesGoldenFile('goldens/skills_empty_en_dark_390.png'),
     );
     expect(realException(t), isNull);
+  });
+
+  _remoteSyncGateTests();
+}
+
+/// The remote-sync button is the remote workspace feature's skill sync, so it must be absent for
+/// every condition the reference checks and present only for an ssh or wsl session. Both branches
+/// are asserted, so the day a remote target exists the button is proven to appear rather than hoped to.
+void _remoteSyncGateTests() {
+  const phone = Size(390, 844);
+  group('skills remote sync gate', () {
+    test('hidden reasons are the reference four conditions, and null only for ssh or wsl', () {
+      expect(
+        skillsRemoteSyncHiddenReason(
+          clientMode: 'web-remote-replayable',
+          remoteSessionId: 's1',
+          remoteTargetKind: 'ssh',
+        ),
+        isNotNull,
+      );
+      expect(
+        skillsRemoteSyncHiddenReason(
+          hasLocalSourceService: false,
+          remoteSessionId: 's1',
+          remoteTargetKind: 'ssh',
+        ),
+        isNotNull,
+      );
+      expect(
+        skillsRemoteSyncHiddenReason(remoteTargetKind: 'ssh'),
+        'no remote session',
+      );
+      expect(
+        skillsRemoteSyncHiddenReason(remoteSessionId: 's1', remoteTargetKind: 'local'),
+        'the session target is not ssh or wsl',
+      );
+      expect(
+        skillsRemoteSyncHiddenReason(remoteSessionId: 's1', remoteTargetKind: 'ssh'),
+        isNull,
+      );
+      expect(
+        skillsRemoteSyncHiddenReason(remoteSessionId: 's1', remoteTargetKind: 'wsl'),
+        isNull,
+      );
+    });
+
+    testWidgets('the button is absent on a phone-only client', (t) async {
+      final c = SettingsController.fixture()
+        ..skills = _catalog()
+        ..onSkillsRemoteSync = () {};
+      await pumpAt(
+        t,
+        settingsApp(section: SettingsSectionId.skill, controller: c),
+        phone,
+      );
+      expect(find.byIcon(Icons.sync), findsNothing);
+    });
+
+    testWidgets('the button appears for a session on an ssh target', (t) async {
+      var tapped = 0;
+      final c = SettingsController.fixture()
+        ..skills = _catalog()
+        ..skillsRemoteSessionId = 's1'
+        ..skillsRemoteTargetKind = 'ssh'
+        ..onSkillsRemoteSync = () => tapped++;
+      await pumpAt(
+        t,
+        settingsApp(section: SettingsSectionId.skill, controller: c),
+        phone,
+      );
+      final sync = find.byIcon(Icons.sync);
+      expect(sync, findsOneWidget);
+      await t.tap(sync);
+      await t.pumpAndSettle();
+      expect(tapped, 1);
+    });
   });
 }

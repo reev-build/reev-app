@@ -22,10 +22,36 @@ import 'common.dart';
 ///   rows (rows stay), "No skills installed" with New/Import only when the
 ///   registry answered empty (SettingsController.skillsLoad).
 ///
-/// Not built, deliberately: diagnostics banner (the hub sends none), remote
-/// sync, external-agent import dialog, open-in-file-manager (paths render as
-/// mono text), and a Delete action on builtin bundle skills (the backend
-/// rejects it).
+/// Not built, deliberately: diagnostics banner (the hub sends none), the
+/// remote-sync dialog and the external-agent import dialog, open-in-file-manager
+/// (paths render as mono text), and a Delete action on builtin bundle skills
+/// (the backend rejects it). The remote-sync BUTTON is built and gated, not
+/// omitted: see skillsRemoteSyncHiddenReason.
+
+/// Why the skills header hides remote sync, or null when it shows. The four conditions are the
+/// reference's `shouldShowRemoteSyncActions` (ui/src/settings/RemoteSyncActions.tsx:38-54), one for
+/// one: hidden on a web-remote-replayable client, hidden without a local source service, and
+/// otherwise shown only for a session on an ssh or wsl target. That feature is the remote
+/// workspace's skill sync, not a general one, so a phone-only client answers "no remote session" by
+/// design - the button is absent for a reason that can be printed, not for a flag someone can set.
+String? skillsRemoteSyncHiddenReason({
+  String? remoteSessionId,
+  String? remoteTargetKind,
+  String? clientMode,
+  bool hasLocalSourceService = true,
+}) {
+  if (clientMode == 'web-remote-replayable') {
+    return 'this client is a remote replay surface';
+  }
+  if (!hasLocalSourceService) return 'this client has no local skill source';
+  if (remoteSessionId == null || remoteSessionId.trim().isEmpty) {
+    return 'no remote session';
+  }
+  if (remoteTargetKind != 'ssh' && remoteTargetKind != 'wsl') {
+    return 'the session target is not ssh or wsl';
+  }
+  return null;
+}
 
 class SkillsSection extends StatefulWidget {
   const SkillsSection({super.key, required this.scope});
@@ -261,6 +287,21 @@ class _SkillsSectionState extends State<SkillsSection> {
                 onNew: _c.onSkillCreate,
                 newLabel: l.settingsSkillsCreateOpen,
               ),
+              // Remote sync: shown only where the reference shows it, and only when there is a
+              // dialog to open. Absent, not disabled: a button that fails on tap is the defect.
+              if (skillsRemoteSyncHiddenReason(
+                    remoteSessionId: _c.skillsRemoteSessionId,
+                    remoteTargetKind: _c.skillsRemoteTargetKind,
+                    clientMode: _c.skillsRemoteClientMode,
+                    hasLocalSourceService: _c.skillsRemoteHasLocalSource,
+                  ) ==
+                      null &&
+                  _c.onSkillsRemoteSync != null)
+                SettingsPillButton(
+                  label: l.settingsRemoteSyncOpen,
+                  icon: Icons.sync,
+                  onPressed: _c.onSkillsRemoteSync,
+                ),
             ],
           ),
         ),

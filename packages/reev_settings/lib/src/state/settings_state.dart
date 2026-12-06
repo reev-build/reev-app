@@ -1332,6 +1332,16 @@ class SettingsController extends ChangeNotifier {
   void Function()? onSkillCreate;
   void Function()? onSkillImport;
 
+  /// Remote skill sync. The reference's skills remote sync is the remote workspace feature's skill
+  /// sync, not a general one: it exists only for a session on an ssh or wsl target. Every value here
+  /// is null (or true for the source flag) on a phone-only client, so the button is absent rather
+  /// than present and failing on tap - see skillsRemoteSyncHiddenReason.
+  String? skillsRemoteSessionId;
+  String? skillsRemoteTargetKind;
+  String? skillsRemoteClientMode;
+  bool skillsRemoteHasLocalSource = true;
+  void Function()? onSkillsRemoteSync;
+
   /// Subagent definitions (app layer, host/subagents). Save gets the item
   /// being edited (null = create); each returns an error text or null, and
   /// the app reloads [subagents] afterwards. Without a hook the Add entry is

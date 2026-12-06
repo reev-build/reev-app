@@ -33,7 +33,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   recut:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     timeout-minutes: 120
     env:
       REEV_FIXTURES: ${{ github.workspace }}/backend/crates/reev-protocol/tests/fixtures
@@ -203,7 +203,7 @@ jobs:
 
           Reason: ${{ inputs.reason }}
 
-          Cut on ubuntu-latest with Flutter ${{ steps.pin.outputs.version }}, read from the
+          Cut on ubuntu-22.04 with Flutter ${{ steps.pin.outputs.version }}, read from the
           gate's own pin so the two cannot drift. Files:
           $(sed 's/^/  /' "$RUNNER_TEMP/changed.txt")
 

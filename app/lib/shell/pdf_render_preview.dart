@@ -251,12 +251,16 @@ class _PdfRenderPreviewState extends State<PdfRenderPreview> {
         ),
       );
     }
-    final rtl = Directionality.of(context) == TextDirection.rtl;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Material(
           color: th.colorScheme.surfaceContainer,
+          // The control row stays left to right in both directions: the page
+          // count and the page field are numbers, and an RTL row renders
+          // " / 3" as "3 /". Because the row does not mirror, the chevrons
+          // must not mirror either, which is why there is no RTL flip here:
+          // a flipped chevron in an unmirrored row points the wrong way.
           child: Directionality(
             textDirection: TextDirection.ltr,
             child: Row(
@@ -266,7 +270,7 @@ class _PdfRenderPreviewState extends State<PdfRenderPreview> {
                   key: const ValueKey('pdf-prev'),
                   tooltip: l.previousPage,
                   onPressed: _page > 1 ? () => _show(_page - 1) : null,
-                  icon: Icon(rtl ? Icons.chevron_right : Icons.chevron_left),
+                  icon: const Icon(Icons.chevron_left),
                 ),
                 SizedBox(
                   // 80, not 56: "Page number" is the catalog's own label and
@@ -296,7 +300,7 @@ class _PdfRenderPreviewState extends State<PdfRenderPreview> {
                   key: const ValueKey('pdf-next'),
                   tooltip: l.nextPage,
                   onPressed: _page < _count ? () => _show(_page + 1) : null,
-                  icon: Icon(rtl ? Icons.chevron_left : Icons.chevron_right),
+                  icon: const Icon(Icons.chevron_right),
                 ),
                 const SizedBox(width: 12),
                 IconButton(

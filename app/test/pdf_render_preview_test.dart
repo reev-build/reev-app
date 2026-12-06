@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:reev_app/l10n/app_localization.dart';
 import 'package:reev_app/shell/pdf_render_preview.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
@@ -369,6 +370,61 @@ void main() {
       expect(t.takeException(), isNull,
           reason: 'no overflow in the $dir failure surface');
     }
+  });
+
+  testWidgets('the page controls read left to right in Arabic too', (t) async {
+    t.view.physicalSize = const Size(360, 640);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(
+      MaterialApp(
+        theme: ReevTheme.zaiDark(),
+        locale: const Locale('ar'),
+        supportedLocales: AppL10n.supportedLocales,
+        localizationsDelegates: AppL10n.delegates,
+        debugShowCheckedModeBanner: false,
+        home: Builder(
+          builder: (ctx) {
+            final r = ctx.r;
+            return Scaffold(
+              body: PdfRenderPreview(
+                path: '/w/paper.pdf',
+                renderer: _FakeRender(bytes: _pageBytes()),
+                labels: PdfRenderLabels(
+                  previousPage: r.codeViewerPdfPreviousPage,
+                  nextPage: r.codeViewerPdfNextPage,
+                  pageInput: r.codeViewerPdfPageInput,
+                  zoomIn: r.codeViewerPdfZoomIn,
+                  zoomOut: r.codeViewerPdfZoomOut,
+                  loading: r.codeViewerPdfLoading,
+                  failed: r.codeViewerPdfLoadError,
+                  noData: r.codeViewerPdfNoData,
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    await t.pump();
+    await t.pump();
+    await _decodeImage(t);
+    expect(t.takeException(), isNull,
+        reason: 'no overflow in the Arabic toolbar');
+    // The control row does not mirror, so the chevrons must not either.
+    final prev = t.widget<IconButton>(find.byKey(const ValueKey('pdf-prev')));
+    final next = t.widget<IconButton>(find.byKey(const ValueKey('pdf-next')));
+    expect((prev.icon as Icon).icon, Icons.chevron_left);
+    expect((next.icon as Icon).icon, Icons.chevron_right);
+    expect(t.getRect(find.byKey(const ValueKey('pdf-prev'))).left,
+        lessThan(t.getRect(find.byKey(const ValueKey('pdf-next'))).left));
+    // The catalog's own Arabic label for the field, not a guessed one.
+    expect(find.text('رقم الصفحة'), findsOneWidget);
+    expect(
+      t.getRect(find.byKey(const ValueKey('pdf-page-field'))).width,
+      greaterThanOrEqualTo(80),
+      reason: 'the field must fit the Arabic label it carries',
+    );
   });
 }
 

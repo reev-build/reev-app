@@ -38,6 +38,7 @@ class TaskSearchController extends ChangeNotifier {
   List<SessionHit> _sessions = const <SessionHit>[];
   MessageSearchResult? _messages;
   bool _partial = false;
+  bool _feedBehind = false;
   int _generation = 0;
   Timer? _timer;
   bool _disposed = false;
@@ -63,6 +64,11 @@ class TaskSearchController extends ChangeNotifier {
   List<MessageHit> get messages => _messages?.hits ?? const <MessageHit>[];
   bool get degraded => _messages?.degraded ?? false;
   bool get partial => _partial;
+
+  /// The index itself is behind: the feeder could not read the whole session store, so a short or
+  /// empty list is not proof that nothing matches. Read from `search.status` with the rest of the
+  /// status, once per query run.
+  bool get indexBehind => _feedBehind;
 
   /// The last message page came back full, so there is probably more behind it.
   bool get hasMore => _hasMore;
@@ -109,6 +115,7 @@ class TaskSearchController extends ChangeNotifier {
     _generation++;
     _statusChecked = false;
     _indexEmpty = false;
+    _feedBehind = false;
     _unavailable = null;
     if (_query.isEmpty) {
       _reset();
@@ -194,10 +201,12 @@ class TaskSearchController extends ChangeNotifier {
         if (_stale(generation)) return;
         _statusChecked = true;
         _indexEmpty = status.isEmpty;
+        _feedBehind = status.feedBehind;
       } catch (e) {
         if (_stale(generation)) return;
         _statusChecked = true;
         _indexEmpty = true;
+        _feedBehind = false;
         _unavailable = _reasonOf(e);
       }
     }

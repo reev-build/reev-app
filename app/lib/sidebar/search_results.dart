@@ -44,6 +44,7 @@ class SearchResultsView {
     required this.messages,
     required this.degraded,
     required this.partial,
+    required this.behind,
   });
 
   final List<SearchSessionRow> sessions;
@@ -54,6 +55,9 @@ class SearchResultsView {
 
   /// One of the two calls failed, so this list is incomplete.
   final bool partial;
+
+  /// The index is behind the session store, so a missing match may not have been indexed yet.
+  final bool behind;
 
   bool get isEmpty => sessions.isEmpty && messages.isEmpty;
 }
@@ -70,6 +74,7 @@ SearchResultsView mergeSearchResults({
   required List<SearchLocalRow> local,
   required bool degraded,
   required bool partial,
+  required bool behind,
 }) {
   final seen = <String>{};
   final sessions = <SearchSessionRow>[];
@@ -99,6 +104,7 @@ SearchResultsView mergeSearchResults({
     ],
     degraded: degraded,
     partial: partial,
+    behind: behind,
   );
 }
 

@@ -152,6 +152,7 @@ class _TaskSearchSheetState extends State<_TaskSearchSheet> {
       local: local,
       degraded: _search.degraded,
       partial: _search.partial,
+      behind: _search.indexBehind,
     );
     final unavailable = _search.phase == SearchPhase.unavailable;
     final loading = _search.phase == SearchPhase.loading;
@@ -181,7 +182,8 @@ class _TaskSearchSheetState extends State<_TaskSearchSheet> {
               _unavailableBanner(context, s, _search.unavailableReason),
             Expanded(
               child: rows.isEmpty
-                  ? _emptyBody(context, s, r, query: query, loading: loading)
+                  ? _emptyBody(context, s, r,
+                      query: query, loading: loading, behind: view.behind)
                   : ListView.builder(
                       padding: const EdgeInsetsDirectional.fromSTEB(8, 0, 8, 8),
                       itemCount: rows.length,
@@ -224,6 +226,7 @@ class _TaskSearchSheetState extends State<_TaskSearchSheet> {
       }
       return rows;
     }
+    if (view.behind && !view.isEmpty) rows.add(_NoteRow(s.behindNote));
     if (view.partial && !view.isEmpty) rows.add(_NoteRow(s.partialNote));
     if (view.degraded && !view.isEmpty) rows.add(_NoteRow(s.degradedNote));
     if (view.sessions.isNotEmpty) {
@@ -474,6 +477,7 @@ class _TaskSearchSheetState extends State<_TaskSearchSheet> {
     ReevL10n r, {
     required String query,
     required bool loading,
+    required bool behind,
   }) {
     final colors = context.colors;
     if (loading) {
@@ -490,15 +494,17 @@ class _TaskSearchSheetState extends State<_TaskSearchSheet> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            // "No results" while the index is behind is a false statement, not an empty list: the
+            // match may simply not be indexed yet. Say what is true instead.
             Text(
-              r.taskSearchNoResults,
+              behind ? s.behindEmptyTitle : r.taskSearchNoResults,
               textAlign: TextAlign.center,
               style: context.typography.sm.copyWith(color: colors.foreground),
             ),
             if (query.isNotEmpty) ...[
               const SizedBox(height: 6),
               Text(
-                s.noResultsHint,
+                behind ? s.behindEmptyHint : s.noResultsHint,
                 textAlign: TextAlign.center,
                 style: context.typography.sm
                     .copyWith(color: colors.foregroundSubtle),

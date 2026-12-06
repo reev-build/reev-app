@@ -186,11 +186,27 @@ class SearchIndexStatus {
     required this.sessions,
     required this.messages,
     required this.cliStoreConfigured,
+    this.feedBehind = false,
+    this.feedLastAt,
+    this.feedLastError,
   });
 
   final int sessions;
   final int messages;
   final bool cliStoreConfigured;
+
+  /// The feeder could not read the whole store on its last pass, so sessions are missing from the
+  /// index or a session was cut to its newest messages. `search.status` reports it as `feedBehind`
+  /// (`FeedReport::behind`, backend/crates/reev-fts/src/feed.rs). While this is true, a short result
+  /// list is not evidence that the conversation has no match, and "no results" would be a false
+  /// statement rather than an empty one.
+  final bool feedBehind;
+
+  /// Unix time of the last feed pass, when the backend says.
+  final int? feedLastAt;
+
+  /// Why the last feed pass failed, when it did.
+  final String? feedLastError;
 
   bool get isEmpty => sessions == 0 && messages == 0;
 
@@ -198,6 +214,9 @@ class SearchIndexStatus {
         sessions: _int(j['sessions']),
         messages: _int(j['messages']),
         cliStoreConfigured: j['cliStoreConfigured'] == true,
+        feedBehind: j['feedBehind'] == true,
+        feedLastAt: j['feedLastAt'] == null ? null : _int(j['feedLastAt']),
+        feedLastError: j['feedLastError'] as String?,
       );
 }
 

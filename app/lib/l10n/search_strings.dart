@@ -20,6 +20,9 @@ class SearchStrings {
     required this.unavailableFailed,
     required this.degradedNote,
     required this.partialNote,
+    required this.behindNote,
+    required this.behindEmptyTitle,
+    required this.behindEmptyHint,
     required this.retry,
     required this.loadMore,
     required this.loadMoreFailed,
@@ -44,6 +47,13 @@ class SearchStrings {
   final String unavailableFailed;
   final String degradedNote;
   final String partialNote;
+
+  /// The index is behind the session store: the list may be missing matches that exist.
+  final String behindNote;
+
+  /// Empty list while the index is behind: what to say instead of "no results".
+  final String behindEmptyTitle;
+  final String behindEmptyHint;
   final String retry;
 
   /// Label on the row that fetches the next page of message hits.
@@ -81,6 +91,10 @@ class SearchStrings {
     unavailableFailed: 'Search failed. Check the connection and try again.',
     degradedNote: 'Showing the newest matches.',
     partialNote: 'Some results may be missing.',
+    behindNote: 'Some results may be missing: the index is still catching up.',
+    behindEmptyTitle: 'Nothing found yet.',
+    behindEmptyHint:
+        'The index has not finished reading your sessions, so this is not a complete answer.',
     retry: 'Retry',
     loadMore: 'Load more',
     loadMoreFailed: 'Could not load more. Tap to retry.',
@@ -106,6 +120,10 @@ class SearchStrings {
     unavailableFailed: 'فشل البحث. تحقّق من الاتصال وحاول مرة أخرى.',
     degradedNote: 'يتم عرض أحدث النتائج.',
     partialNote: 'قد تكون بعض النتائج مفقودة.',
+    behindNote: 'قد تكون بعض النتائج مفقودة: الفهرس ما زال يلحق بالجلسات.',
+    behindEmptyTitle: 'لا نتائج بعد.',
+    behindEmptyHint:
+        'لم ينتهِ الفهرس من قراءة جلساتك، لذا هذه ليست إجابة كاملة.',
     retry: 'إعادة المحاولة',
     loadMore: 'تحميل المزيد',
     loadMoreFailed: 'تعذّر تحميل المزيد. اضغط للمحاولة.',

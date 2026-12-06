@@ -240,6 +240,23 @@ void main() {
     expect(backend.sessionCalls, isEmpty);
   });
 
+  test('an index that is behind is carried out, and is not an empty index', () async {
+    final timers = _Timers();
+    final backend = _FakeBackend(
+      statusValue: const SearchIndexStatus(
+          sessions: 32, messages: 1, cliStoreConfigured: false, feedBehind: true),
+    );
+    final c = TaskSearchController(backend: () => backend, timerFactory: timers.factory);
+
+    c.updateQuery('login');
+    timers.fireNewest();
+    await pumpEventQueue();
+
+    expect(c.indexBehind, isTrue);
+    expect(c.indexEmpty, isFalse, reason: 'a behind index has rows; it is not empty');
+    expect(c.phase, isNot(SearchPhase.unavailable), reason: 'the search still runs');
+  });
+
   test('one failed side keeps the other side and says results are partial', () async {
     final timers = _Timers();
     final backend = _FakeBackend();

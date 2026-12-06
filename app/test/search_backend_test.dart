@@ -188,6 +188,25 @@ void main() {
     expect(status.messages, 0);
     expect(status.cliStoreConfigured, isFalse);
     expect(status.isEmpty, isTrue);
+    expect(status.feedBehind, isFalse, reason: 'a status that does not say is not "behind"');
+  });
+
+  test('status carries the feeder being behind', () async {
+    final rec = _Recorder()
+      ..reply = (_) => <String, dynamic>{
+            'sessions': 32,
+            'messages': 1,
+            'cliStoreConfigured': false,
+            'feedBehind': true,
+            'feedLastAt': 1765000000,
+          };
+    final backend = HubSearchBackend(() => rec.rpc);
+
+    final status = await backend.status();
+
+    expect(status.feedBehind, isTrue);
+    expect(status.feedLastAt, 1765000000);
+    expect(status.isEmpty, isFalse, reason: 'an index that is behind is not an empty index');
   });
 
   test('a missing transport is its own reason, not an empty result', () async {

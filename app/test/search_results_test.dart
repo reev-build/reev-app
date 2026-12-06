@@ -33,6 +33,7 @@ void main() {
         ],
         degraded: false,
         partial: false,
+        behind: false,
       );
 
       expect(view.sessions.map((r) => r.sessionId), ['s1', 's2']);
@@ -51,12 +52,27 @@ void main() {
         local: const [],
         degraded: false,
         partial: true,
+        behind: false,
       );
 
       expect(view.messages, isEmpty);
       expect(view.sessions, isEmpty);
       expect(view.isEmpty, isTrue);
       expect(view.partial, isTrue);
+    });
+
+    test('an index that is behind survives the merge, even with no rows', () {
+      final view = mergeSearchResults(
+        indexSessions: const [],
+        messages: const [],
+        local: const [],
+        degraded: false,
+        partial: false,
+        behind: true,
+      );
+
+      expect(view.behind, isTrue, reason: 'the sheet has to be able to say so');
+      expect(view.isEmpty, isTrue);
     });
   });
 

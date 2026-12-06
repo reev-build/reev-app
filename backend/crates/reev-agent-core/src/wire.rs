@@ -424,7 +424,37 @@ pub struct WireConv {
     pending_turn: Option<Event>,
     /// rows evicted from `out`, waiting for the engine to write them to the store
     spill: Vec<Value>,
+    /// Kinds that arrived with no route and no declared silence. Deduped and bounded: this is a
+    /// diagnostic, not a log, and a test fails on it rather than letting the kind vanish.
+    unrouted: Vec<String>,
 }
+
+/// Kinds the engine emits that are deliberately not projected, each with the reason it is silent.
+/// The match in `feed_auto` is the router; this list is the other half of it, and a kind in neither
+/// is a defect. The reason is the part that matters: "silent" without a reason is how a fact gets
+/// lost twice.
+const SILENT_KINDS: &[(&str, &str)] = &[
+    ("breaker.level", "circuit-breaker telemetry; no client surface reads it"),
+    ("config.changed", "the snapshot carries model, thought level and mode, and the app reads them there"),
+    ("conversation.rewound", "the rewind sheet drives a host RPC and reloads; nothing reads an event"),
+    ("goal.updated", "the app reads the goal from the snapshot"),
+    ("loop_guard.blocked", "the stop reaches the client through turn.error; a separate notice is a product call"),
+    ("mailbox.delivered", "the delivered message arrives as message.added"),
+    ("mcp.sampling", "answered through the host callback, not the event stream"),
+    ("memory.extracted", "bookkeeping behind memory.proposed and memory.updated"),
+    ("memory.proposed", "no client surface yet: memory approval is a product decision, not a routing one"),
+    ("memory.rejected", "no client surface yet, as memory.proposed"),
+    ("memory.undone", "no client surface yet, as memory.proposed"),
+    ("memory.updated", "no client surface yet, as memory.proposed"),
+    ("mentions.expanded", "the composer expands mentions locally; nothing reads the trace"),
+    ("model.selection.fallback", "the resolved model reaches the client in the snapshot"),
+    ("sched.batch", "turn.completed carries the same schedule on its dedicated arm"),
+    ("session.persistError", "diagnostic; no client reader exists"),
+    ("subagent.progress", "the strip is fed by subagent.started and subagent.finished; progress on it is a product call"),
+    ("subagent.result", "the child's final text already arrives on the Agent tool's result row"),
+    ("tools.held", "no held-tools surface exists yet"),
+    ("usage", "turn.completed carries the same usage on its dedicated arm"),
+];
 
 impl WireConv {
     #[doc(hidden)]
@@ -580,6 +610,11 @@ impl WireConv {
                 self.push(ev.ts, "tool.updated", json!({"toolCallId": id, "assistantMessageId": asst, "toolName": name, "dependencies": [], "parallelGroupIndex": 0, "canRunParallel": true,
                     "schedule": {"parallelGroups": [[id]], "executionOrder": [id]}, "kind": "scheduled", "inputByteLength": raw.len(), "inputOmitted": true, "inputRef": "model_stream"}), &mut fresh);
             }
+            // A retry announcement is a wire event of its own: the bridge reads it by type name, so
+            // enrolling it in the session.updated list below would deliver it under a kind no arm matches.
+            "model.retry" => {
+                self.push(ev.ts, "model.retry", ev.data.clone(), &mut fresh);
+            }
             "tool.started" => {
                 self.call_ts.insert(ev.data["id"].as_str().unwrap_or("").to_string(), ev.ts);
                 self.push(ev.ts, "tool.updated", json!({"toolCallId": ev.data["id"], "toolName": ev.data["name"], "startedAt": ev.ts, "readOnly": false, "sideEffectScope": "workspace", "kind": "started"}), &mut fresh);
@@ -681,13 +716,27 @@ impl WireConv {
                         "cacheStats": {"totalMessages": 0, "cachedMessages": 0, "lastCacheHit": false}}), &mut fresh);
                 }
             }
-            "todos.updated" | "context.cleared" | "history.context" | "compact.completed" | "compact.failed" | "queue.updated" | "input.steered" | "input.blocked" | "input.dropped" | "hook.result" | "model.error" | "mcp-apps.toolResult" | "session.historyImported" | "instructions.changed" | "skills.live" | "subagent.directive" | "subagent.reportFailed" | "subagent.handoffFailed" | "tool.argsInvalid" | "model.switchQueued" | "model.switchApplied" | "model.switchFailed" | "model.switchCancelled" | "model.switchSuperseded" | "subagent.started" | "subagent.finished" | "turn.notice" => {
+            "todos.updated" | "context.cleared" | "history.context" | "compact.started" | "compact.completed" | "compact.failed" | "queue.updated" | "input.steered" | "input.blocked" | "input.dropped" | "hook.result" | "model.error" | "mcp-apps.toolResult" | "session.historyImported" | "instructions.changed" | "skills.live" | "subagent.directive" | "subagent.reportFailed" | "subagent.handoffFailed" | "tool.argsInvalid" | "model.switchQueued" | "model.switchApplied" | "model.switchFailed" | "model.switchCancelled" | "model.switchSuperseded" | "subagent.started" | "subagent.finished" | "turn.notice" => {
                 let kind = ev.kind.replace('.', "_");
                 self.push(ev.ts, "session.updated", json!({"kind": kind, "detail": ev.data}), &mut fresh);
             }
-            _ => {}
+            other => self.note_unrouted(other),
         }
         fresh
+    }
+
+    /// A kind with no route and no declared silence used to disappear here with nothing to notice.
+    /// It is recorded, and in a test it fails: a new engine event has to be projected or declared
+    /// silent with a reason, and the difference must not be a memory.
+    fn note_unrouted(&mut self, kind: &str) {
+        if SILENT_KINDS.iter().any(|(k, _)| *k == kind) {
+            return;
+        }
+        if !self.unrouted.iter().any(|k| k == kind) && self.unrouted.len() < 64 {
+            self.unrouted.push(kind.to_string());
+        }
+        #[cfg(test)]
+        panic!("event kind {kind:?} has no route and no declared silence: project it, or add it to SILENT_KINDS with the reason it is silent");
     }
 }
 
@@ -1017,4 +1066,47 @@ fn runtime_preferences(e: &Engine, p: &Value) -> Result<Value, RpcError> {
     let r = json!({"askUserQuestionAutoResolutionEnabled": e.auto_resolution().is_enabled(), "nativeSearchEnhancementsEnabled": true, "memoryEnabled": true,
         "toolSearchMode": "off", "modelContextBudgetStrategy": "preflight-v1", "subagentRuntimeConfigEnabled": false});
     Ok(r)
+}
+
+#[cfg(test)]
+mod routing_tests {
+    use super::*;
+
+    fn ev(kind: &str, data: Value) -> Event {
+        Event { seq: 1, ts: 5, kind: kind.to_string(), data }
+    }
+
+    #[test]
+    fn a_retry_announcement_is_a_wire_event_of_its_own() {
+        // Not a session.updated kind: the bridge matches the wire type by name, and a kind it does not
+        // know is a retry the client never hears about.
+        let mut w = WireConv::new("s1");
+        let out = w.feed_auto(&ev("model.retry", json!({"turnId": "t1", "delayMs": 180000, "nextAttempt": 2, "reason": "rate limited", "maxAttempts": 11})), false);
+        let e = out.iter().find(|v| v["type"] == "model.retry").expect("the retry is its own wire event");
+        assert_eq!(e["payload"]["nextAttempt"], json!(2));
+        assert_eq!(e["payload"]["maxAttempts"], json!(11));
+    }
+
+    #[test]
+    fn a_compacting_session_reaches_the_client_as_an_update() {
+        // The arm makes it routable, not visible: no client reads compact.* yet, and a reader is owed.
+        let mut w = WireConv::new("s1");
+        let out = w.feed_auto(&ev("compact.started", json!({"turnId": "t1"})), false);
+        assert!(out.iter().any(|v| v["type"] == "session.updated" && v["payload"]["kind"] == "compact_started"), "{out:?}");
+    }
+
+    #[test]
+    #[should_panic(expected = "has no route")]
+    fn an_unrouted_kind_fails_a_test_instead_of_vanishing() {
+        let mut w = WireConv::new("s1");
+        w.feed_auto(&ev("not.a.real.kind", json!({})), false);
+    }
+
+    #[test]
+    fn every_silent_kind_names_the_reason_it_is_silent() {
+        for (kind, why) in SILENT_KINDS {
+            assert!(!kind.is_empty());
+            assert!(why.len() > 20, "{kind} must say why it is silent, not only that it is: {why:?}");
+        }
+    }
 }

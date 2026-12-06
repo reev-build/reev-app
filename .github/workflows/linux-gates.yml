@@ -1001,6 +1001,17 @@ jobs:
             esac
           done
           exit "$fail"
+      - name: soak, uncaptured - the tail spread on a green run
+        if: always()
+        working-directory: backend
+        # libtest captures stderr on a passing test, so the spread line - which exists to
+        # show the tail drifting toward its bound BEFORE it fails - only appears on the run
+        # where it is already too late. The workspace-wide `cargo test` above cannot carry
+        # --nocapture: it would uncapture nine packages' worth of output and bury the line
+        # it was meant to surface. So the soak runs alone here, with the flag, on green runs
+        # too. It sits last so that inserting it does not renumber steps 14-23, which every
+        # report and the ledger refer to by number.
+        run: cargo test -p reev-agent-core --test soak --test soak_spill -- --nocapture
   android-aarch64:
     needs: changes
     if: needs.changes.outputs.android == 'true'

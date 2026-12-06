@@ -28,6 +28,7 @@ pub mod browser_tool;
 pub mod memory_extract;
 pub mod mcp_status;
 pub mod mcp_live;
+pub mod model_catalog;
 pub mod skills_glue;
 pub mod selftest;
 #[cfg(target_os = "android")]

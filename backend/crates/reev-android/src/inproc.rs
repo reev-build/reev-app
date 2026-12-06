@@ -800,6 +800,10 @@ pub fn build_production_agent(
     // the agent's own harness config (ask/deny rules + custom tools); lives inside files_dir, a sandbox root
     .with_harness(reev_agent_tools::admin::Harness::load(files_dir.join("agent").join("harness.json")))
     .with_providers(Arc::new(reev_agent_models::personal_admin::PersonalProviderAdmin::new(services_arc.clone())))
+    // ListModels over the same live directory the send path resolves through. Before this, the tool
+    // existed and the contract knew it, and workflow_support told the model to "call ListModels" for
+    // a tool no session had: reachable now, and read fresh per call so a mid-session sign-in shows up.
+    .with_model_catalog(Arc::new(crate::model_catalog::DirectoryModelCatalog::live(core_client.clone())))
     // CodeSearch: lexical always, vector when an embedder is configured (none on device yet)
     .with_code_search(Some(data_dir.join("code-index")), None)
     // The change recorder is the FileHistoryPort's first listener. Before this, `with_file_history` had no

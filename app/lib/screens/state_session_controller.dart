@@ -2027,6 +2027,41 @@ class StateSessionController implements pane.SessionPaneController {
           items: items));
       i = j;
     }
+    // Send-to-first-token gap. The Working indicator is drawn by a running
+    // group, and a group only exists once a tool or assistant row does. From
+    // turn.started (control running, header running, the user row) until that
+    // first row, the timeline had nothing to hang the indicator on, so the app
+    // looked dead. The turn's own header says it is running and the session is
+    // live: draw the group with no items, which renders the indicator alone
+    // (the pane draws a group header only for tool or thought items). It takes
+    // the id the first real group will take, so the group continues in place.
+    if (live) {
+      var t = rows.length - 1;
+      while (t >= 0 && '${rows[t]['kind']}' == 'turnHeader') {
+        t--;
+      }
+      if (t >= 0 && '${rows[t]['kind']}' == 'userInput') {
+        final turn = '${rows[t]['turnId']}';
+        final headerRunning = rows.any((r) =>
+            '${r['kind']}' == 'turnHeader' &&
+            '${r['turnId']}' == turn &&
+            '${r['state']}' == 'running');
+        if (headerRunning && !closedTurns.contains(turn)) {
+          final aw = _activeWorkStartMs;
+          if (aw != null) _turnStartMs[turn] = aw;
+          _turnStartMs.putIfAbsent(
+              turn, () => _now().millisecondsSinceEpoch);
+          out.add(pane.WorkedForRow('worked:$turn',
+              seconds: _turnSeconds(turn, true, null),
+              running: true,
+              startedAt:
+                  aw != null ? DateTime.fromMillisecondsSinceEpoch(aw) : null,
+              end: pane.WorkedTurnEnd.completed,
+              answered: false,
+              items: const []));
+        }
+      }
+    }
     boundTurnTiming({for (final r in rows) '${r['turnId']}'});
     return out;
   }

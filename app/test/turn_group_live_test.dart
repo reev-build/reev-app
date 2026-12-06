@@ -90,4 +90,40 @@ void main() {
     expect(g.startedAt, isNotNull);
     c.dispose();
   });
+
+  // Send-to-first-token gap: turn.started gives a running header, a live
+  // control and the user row, and nothing else until the first token.
+  List<Row> startedRows() => [
+        {'rowId': 1, 'kind': 'turnHeader', 'turnId': 't1', 'state': 'running'},
+        {'rowId': 2, 'kind': 'userInput', 'text': 'fix it', 'turnId': 't1'},
+      ];
+
+  test('a started turn with no reply yet already shows the Working group', () {
+    final c = controller();
+    c.update(stateWith(startedRows(), canStop: true));
+    final g = c.state.value.rows.whereType<WorkedForRow>().single;
+    expect(g.running, isTrue);
+    expect(g.items, isEmpty);
+    expect(g.id, 'worked:t1');
+    c.dispose();
+  });
+
+  test('the first real group takes over the same id', () {
+    final c = controller();
+    c.update(stateWith([
+      ...startedRows(),
+      {'rowId': 3, 'kind': 'toolCall', 'toolName': 'Read', 'status': 'running', 'turnId': 't1'},
+    ], canStop: true));
+    final g = c.state.value.rows.whereType<WorkedForRow>().single;
+    expect(g.id, 'worked:t1');
+    expect(g.items, hasLength(1));
+    c.dispose();
+  });
+
+  test('a settled session shows no Working group for the same rows', () {
+    final c = controller();
+    c.update(stateWith(startedRows(), canStop: false));
+    expect(c.state.value.rows.whereType<WorkedForRow>(), isEmpty);
+    c.dispose();
+  });
 }

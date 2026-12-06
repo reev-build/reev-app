@@ -723,7 +723,7 @@ jobs:
           CARGO_TARGET_DIR: ${{ runner.temp }}/target-norun
         run: |
           set +e
-          cargo test --no-run --workspace --no-fail-fast > "$RUNNER_TEMP/no-run.log" 2>&1
+          cargo test --locked --no-run --workspace --no-fail-fast > "$RUNNER_TEMP/no-run.log" 2>&1
           rc=$?
           if [ "$rc" -ne 0 ]; then
             echo "### test targets that failed to compile"
@@ -800,7 +800,7 @@ jobs:
           # is not declared, and for a suite that failed without naming a test at
           # all - that second case is a build or harness failure, never a red.
           set +eo pipefail
-          cargo test --no-fail-fast -p reev-protocol -p reev-hub -p reev-extensions -p reev-agent-models -p reev-services -p reev-supervisor -p reev-agent-core -p reev-android -p reev-fts 2>&1 | tee "$RUNNER_TEMP/suite.log"
+          cargo test --locked --no-fail-fast -p reev-protocol -p reev-hub -p reev-extensions -p reev-agent-models -p reev-services -p reev-supervisor -p reev-agent-core -p reev-android -p reev-fts 2>&1 | tee "$RUNNER_TEMP/suite.log"
           rc=${PIPESTATUS[0]}
           printf '%s\n' "$KNOWN_RED" | sed '/^$/d' | cut -d'|' -f1 > "$RUNNER_TEMP/known_red.txt"
           failed=$(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/suite.log" | sed -n 's/^test \(.*\) \.\.\. FAILED$/\1/p' | sort -u)
@@ -836,7 +836,7 @@ jobs:
         # gone; the step below runs that configuration. Do not delete it as
         # redundant on the strength of this comment's old wording.
         working-directory: backend
-        run: cargo test --no-fail-fast -p reev-agent-tools --lib --tests --features quickjs,auth
+        run: cargo test --locked --no-fail-fast -p reev-agent-tools --lib --tests --features quickjs,auth
       - name: cargo test reev-agent-tools without quickjs
         # if: always() is not decoration. Without it, one failing step skips every
         # step after it, and a skipped step is indistinguishable from a green one in
@@ -864,7 +864,7 @@ jobs:
         # claim the plain build fails surface_is_core_only, which stopped being
         # true when that assertion was cfg-gated (simple.rs:1070).
         working-directory: backend
-        run: cargo test --no-fail-fast -p reev-agent-tools --lib
+        run: cargo test --locked --no-fail-fast -p reev-agent-tools --lib
       - name: cargo test data and safety crates
         if: always()
         # Ordered by what a failure costs. reev-data first: migrations, backup
@@ -874,21 +874,21 @@ jobs:
         # secret leaks. 156 and 58 tests. reev-data lib target has zero tests;
         # its tests are integration targets, so a green lib is not coverage.
         working-directory: backend
-        run: cargo test --no-fail-fast -p reev-data -p reev-snapshots
+        run: cargo test --locked --no-fail-fast -p reev-data -p reev-snapshots
       - name: cargo test workflow and search crates
         if: always()
         working-directory: backend
-        run: cargo test --no-fail-fast -p reev-workflow -p reev-agent-auth -p reev-highlight -p reev-index -p reev-search
+        run: cargo test --locked --no-fail-fast -p reev-workflow -p reev-agent-auth -p reev-highlight -p reev-index -p reev-search
       - name: cargo test reev-context
         if: always()
         # Its own step: 68 tests, about a minute on one CPU.
         working-directory: backend
-        run: cargo test --no-fail-fast -p reev-context
+        run: cargo test --locked --no-fail-fast -p reev-context
       - name: cargo test android probe and smoke
         if: always()
         # One test each, last on purpose.
         working-directory: backend
-        run: cargo test --no-fail-fast -p reev-android-probe -p reev-android-smoke
+        run: cargo test --locked --no-fail-fast -p reev-android-probe -p reev-android-smoke
       - name: crates with no tests
         if: always()
         # A static count of #[test] per crate, printed so a green suite can
@@ -1011,7 +1011,7 @@ jobs:
         # it was meant to surface. So the soak runs alone here, with the flag, on green runs
         # too. It sits last so that inserting it does not renumber steps 14-23, which every
         # report and the ledger refer to by number.
-        run: cargo test -p reev-agent-core --test soak --test soak_spill -- --nocapture
+        run: cargo test --locked -p reev-agent-core --test soak --test soak_spill -- --nocapture
   android-aarch64:
     needs: changes
     if: needs.changes.outputs.android == 'true'
@@ -1065,7 +1065,7 @@ jobs:
           } >> "$GITHUB_ENV"
       - name: cargo check aarch64-linux-android (reev-agent-models)
         working-directory: backend
-        run: cargo check -p reev-agent-models --target aarch64-linux-android
+        run: cargo check --locked -p reev-agent-models --target aarch64-linux-android
   android-host-rust:
     needs: changes
     if: needs.changes.outputs.android == 'true'
@@ -1645,7 +1645,7 @@ jobs:
           CARGO_TARGET_DIR: ${{ runner.temp }}/target-compile
         run: |
           set +e
-          cargo test --no-run --workspace --no-fail-fast > "$RUNNER_TEMP/compile.log" 2>&1
+          cargo test --locked --no-run --workspace --no-fail-fast > "$RUNNER_TEMP/compile.log" 2>&1
           rc=$?
           if [ "$rc" -ne 0 ]; then
             echo "### test targets that failed to compile"

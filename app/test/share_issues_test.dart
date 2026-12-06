@@ -115,11 +115,13 @@ void main() {
   test('the optional FailureIssue fields survive the read', () {
     final p = preflight(blocking: [
       {
-        'code': 'payload_limit',
-        'scope': 'conversation',
+        'code': 'artifact_size_limit',
+        'scope': 'artifact',
         'actual': 700,
         'limit': 500,
         'artifactDisplayName': 'report.pdf',
+        'artifactType': 'pdf',
+        'allowedFormats': ['md', 'txt'],
         'turnOrdinal': 3,
         'availability': 'summary',
       },
@@ -129,29 +131,141 @@ void main() {
     expect(i.limit, 500);
     expect(i.artifactDisplayName, 'report.pdf');
     expect(i.turnOrdinal, 3);
+    expect(i.allowedFormats, 'md, txt');
     expect(i.availability, 'summary');
   });
 
-  test('a line names the file and the budget, never the wire code', () async {
+  test('every code the service can list gets its own sentence', () async {
     final l = await load('en');
-    final p = preflight(blocking: [
-      {
-        'code': 'payload_limit',
-        'scope': 'conversation',
-        'artifactDisplayName': 'report.pdf',
-        'actual': 700,
-        'limit': 500,
+    // The blocking set, the skippable set and the deferred one, with the
+    // fields each sentence needs.
+    final cases = <String, Map<String, dynamic>>{
+      'invalid_selection': {'code': 'invalid_selection', 'scope': 'conversation'},
+      'no_shareable_content': {
+        'code': 'no_shareable_content',
+        'scope': 'conversation'
       },
-      {'code': 'invalid_selection', 'scope': 'conversation'},
-    ]);
-    final issues = shareIssuesOf(p, ShareIssueSeverity.blocking);
-    expect(shareIssueText(l, issues[0]), 'report.pdf · 700/500');
-    // Nothing to name and no budget: the section heading carries it, so the
-    // row is empty rather than showing a code.
-    expect(shareIssueText(l, issues[1]), isEmpty);
-    for (final issue in issues) {
-      expect(shareIssueText(l, issue), isNot(contains(issue.code)));
+      'rows_limit': {'code': 'rows_limit', 'scope': 'conversation', 'actual': 900, 'limit': 500},
+      'input_attachment': {'code': 'input_attachment', 'scope': 'turn', 'turnOrdinal': 2},
+      'artifact_size_limit': {
+        'code': 'artifact_size_limit',
+        'scope': 'artifact',
+        'actual': '80 MB',
+        'limit': 64,
+        'artifactDisplayName': 'report.pdf',
+      },
+      'artifact_count_limit': {
+        'code': 'artifact_count_limit',
+        'scope': 'conversation',
+        'actual': 12,
+        'limit': 10
+      },
+      'artifact_manifest': {'code': 'artifact_manifest', 'scope': 'conversation'},
+      'artifact_total_size_limit': {
+        'code': 'artifact_total_size_limit',
+        'scope': 'conversation',
+        'actual': '200 MB',
+        'limit': 128
+      },
+      'artifact_type_not_allowed': {
+        'code': 'artifact_type_not_allowed',
+        'scope': 'artifact',
+        'turnOrdinal': 4,
+        'artifactDisplayName': 'sheet.xlsx',
+        'artifactType': 'xlsx',
+        'allowedFormats': ['md', 'pdf'],
+      },
+      'artifact_changed': {
+        'code': 'artifact_changed',
+        'scope': 'artifact',
+        'turnOrdinal': 4,
+        'artifactDisplayName': 'sheet.xlsx',
+      },
+      'input_attachment_unavailable': {
+        'code': 'input_attachment_unavailable',
+        'scope': 'turn',
+        'turnOrdinal': 5,
+        'artifactDisplayName': 'notes.txt',
+      },
+      'content_unavailable': {'code': 'content_unavailable', 'scope': 'turn'},
+      'artifact_read_failed': {
+        'code': 'artifact_read_failed',
+        'scope': 'artifact',
+        'turnOrdinal': 6,
+        'artifactDisplayName': 'chart.png',
+      },
+    };
+    for (final entry in cases.entries) {
+      final issue = ShareIssue.fromWire(ShareIssueSeverity.blocking, entry.value)!;
+      final sentence = shareIssueSentence(l, issue);
+      expect(sentence, isNotNull, reason: entry.key);
+      expect(sentence!.trim(), isNotEmpty, reason: entry.key);
+      // The sentence is the app's, so the wire code never reaches the user.
+      expect(sentence, isNot(contains(entry.key)), reason: entry.key);
+      expect(shareIssueText(l, issue), sentence, reason: entry.key);
     }
+  });
+
+  test('a sentence names the turn and the file it is about', () async {
+    final l = await load('en');
+    final issue = ShareIssue.fromWire(ShareIssueSeverity.blocking, {
+      'code': 'artifact_read_failed',
+      'scope': 'artifact',
+      'turnOrdinal': 6,
+      'artifactDisplayName': 'chart.png',
+    })!;
+    expect(shareIssueText(l, issue), contains('Turn 6'));
+    expect(shareIssueText(l, issue), contains('chart.png'));
+  });
+
+  test('a code with no sentence degrades to facts and a bracketed code',
+      () async {
+    final l = await load('en');
+    // artifact_protocol_not_ready is a real blocking code the app has no
+    // message for yet; it must still say something the user can act on.
+    final unknown = ShareIssue.fromWire(ShareIssueSeverity.blocking, {
+      'code': 'artifact_protocol_not_ready',
+      'scope': 'artifact',
+      'artifactDisplayName': 'report.pdf',
+      'actual': 700,
+      'limit': 500,
+    })!;
+    expect(shareIssueSentence(l, unknown), isNull);
+    final text = shareIssueText(l, unknown);
+    expect(text, contains('report.pdf'));
+    expect(text, contains('700/500'));
+    expect(text, contains('[artifact_protocol_not_ready]'));
+
+    // An issue deferred only because its availability is unknown has no
+    // sentence either.
+    final deferred = ShareIssue.fromWire(ShareIssueSeverity.deferred, {
+      'code': 'content_unavailable',
+      'scope': 'turn',
+      'availability': 'unknown',
+    })!;
+    expect(shareIssueText(l, deferred), isNotEmpty);
+  });
+
+  test('a sentence missing a field it needs falls back to the facts', () async {
+    final l = await load('en');
+    // artifact_read_failed needs the turn and the file name; with neither, the
+    // line must not read as a half-built sentence.
+    final issue = ShareIssue.fromWire(ShareIssueSeverity.deferred, {
+      'code': 'artifact_read_failed',
+      'scope': 'artifact',
+    })!;
+    expect(shareIssueSentence(l, issue), isNull);
+    expect(shareIssueText(l, issue), '[artifact_read_failed]');
+  });
+
+  test('the two error codes are never rendered as list rows', () {
+    final p = preflight(blocking: [
+      {'code': 'payload_size_limit', 'scope': 'conversation'},
+      {'code': 'upload_incomplete', 'scope': 'artifact'},
+      {'code': 'artifact_manifest', 'scope': 'conversation'},
+    ]);
+    expect(shareIssuesOf(p, ShareIssueSeverity.blocking).map((i) => i.code),
+        ['artifact_manifest']);
   });
 
   test('each severity has its own heading', () async {

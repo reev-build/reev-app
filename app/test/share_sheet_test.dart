@@ -209,6 +209,10 @@ void main() {
 
     expect(find.text('Some content cannot be shared. Fix the issues below first.'),
         findsOneWidget);
+    // invalid_selection has its own sentence, so the row is not the raw code.
+    expect(find.text('The selected turns changed. Return to selection and choose them again.'),
+        findsOneWidget);
+    expect(find.textContaining('invalid_selection'), findsNothing);
 
     await t.ensureVisible(find.byType(ReevCheckbox));
     await t.pump();
@@ -226,15 +230,24 @@ void main() {
     final rpc = FakeRpc()
       ..skippableWarnings = [
         {
-          'code': 'artifact_not_allowed',
+          'code': 'artifact_type_not_allowed',
           'scope': 'artifact',
-          'artifactDisplayName': 'report.pdf',
+          'turnOrdinal': 2,
+          'artifactDisplayName': 'sheet.xlsx',
+          'artifactType': 'xlsx',
+          'allowedFormats': ['md', 'pdf'],
         },
       ];
     await mount(t, rpc);
 
     expect(find.text('Files will be skipped · Details'), findsOneWidget);
-    expect(find.text('report.pdf'), findsOneWidget);
+    // The app's sentence for that code, naming the turn and the file, and no
+    // wire code on screen.
+    expect(
+        find.text(
+            'Turn 2: sheet.xlsx (xlsx) is not supported and was skipped. Supported types: md, pdf.'),
+        findsOneWidget);
+    expect(find.textContaining('artifact_type_not_allowed'), findsNothing);
 
     await t.ensureVisible(find.byType(ReevCheckbox));
     await t.pump();

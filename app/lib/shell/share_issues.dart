@@ -9,6 +9,12 @@ enum ShareIssueSeverity { blocking, warning, deferred }
 /// number so it never claims to list what it dropped.
 const shareIssueCap = 5;
 
+/// Codes that never appear in an issue list: on the service they become a
+/// ShareError and reach the sheet as a publish failure, so there is no row for
+/// them to be. If one ever shows up in a list it is dropped rather than
+/// rendered in the wrong place.
+const _notListRows = {'payload_size_limit', 'upload_incomplete'};
+
 /// One preflight issue, as much of the hub's FailureIssue as the sheet reads.
 /// Only [code] and [scope] are guaranteed on the wire; every other field is
 /// optional, so each read here tolerates a missing or oddly typed value.
@@ -22,6 +28,7 @@ class ShareIssue {
     this.artifactType,
     this.actual,
     this.limit,
+    this.allowedFormats,
     this.availability,
   });
 
@@ -33,6 +40,9 @@ class ShareIssue {
   final String? artifactType;
   final num? actual;
   final num? limit;
+
+  /// FailureIssue.allowedFormats, joined for the sentences that name them.
+  final String? allowedFormats;
   final String? availability;
 
   /// Reads one wire issue. Anything that is not a map with a string code is
@@ -50,6 +60,7 @@ class ShareIssue {
       artifactType: _str(wire['artifactType']),
       actual: _num(wire['actual']),
       limit: _num(wire['limit']),
+      allowedFormats: _formats(wire['allowedFormats']),
       availability: _str(wire['availability']),
     );
   }
@@ -57,6 +68,12 @@ class ShareIssue {
   static String? _str(Object? v) => v is String && v.isNotEmpty ? v : null;
   static int? _int(Object? v) => v is num ? v.toInt() : null;
   static num? _num(Object? v) => v is num ? v : null;
+
+  static String? _formats(Object? v) {
+    if (v is! List) return _str(v);
+    final items = [for (final e in v) if (e is String && e.isNotEmpty) e];
+    return items.isEmpty ? null : items.join(', ');
+  }
 }
 
 /// The issues of one severity that belong together: the conversation-level
@@ -89,7 +106,7 @@ List<ShareIssueGroup> shareIssueGroups(
     for (final w in list) {
       if (taken >= shareIssueCap) break;
       final issue = ShareIssue.fromWire(severity, w);
-      if (issue == null) continue;
+      if (issue == null || _notListRows.contains(issue.code)) continue;
       out.add(issue);
       taken++;
     }
@@ -119,25 +136,87 @@ List<ShareIssue> shareIssuesOf(
         Map<String, dynamic>? preflight, ShareIssueSeverity severity) =>
     [for (final g in shareIssueGroups(preflight, severity)) ...g.issues];
 
-/// One issue as a line the user can act on: the file it is about, and the
-/// budget when the hub sent one. The sentence per issue code is not written
-/// yet on purpose: the hub's issue code enum has not been read here, and a
-/// guessed code would put a confident wrong sentence in front of the user.
-/// When the enum lands, the per-code sentences slot in at the switch marked
-/// below and nothing else here changes. An issue that carries neither a name
-/// nor a budget renders nothing, so the group carries it alone rather than an
-/// empty row.
+/// The sentence for an issue code, or null when the app has no message for
+/// that code or the hub left out a field the sentence needs.
+///
+/// The code set is the service's, pinned by the backend lane: blocking
+/// (invalid_selection, no_shareable_content, rows_limit, input_attachment,
+/// artifact_size_limit, artifact_protocol_not_ready, artifact_count_limit,
+/// artifact_manifest, artifact_total_size_limit), skippable
+/// (artifact_type_not_allowed, artifact_changed, input_attachment_unavailable,
+/// content_unavailable) and deferred (artifact_read_failed, and an issue whose
+/// availability is "unknown"). payload_size_limit and upload_incomplete are
+/// errors on the service and never list rows; unknown is test-only.
+String? shareIssueSentence(ReevL10n l, ShareIssue i) {
+  final turn = i.turnOrdinal?.toString();
+  final name = i.artifactDisplayName;
+  final actual = i.actual?.toString();
+  switch (i.code) {
+    // blocking
+    case 'invalid_selection':
+      return l.conversationShareIssueInvalidSelection;
+    case 'no_shareable_content':
+      return l.conversationShareIssueNoShareableContent;
+    case 'rows_limit':
+      if (actual == null || i.limit == null) return null;
+      return l.conversationShareIssueRowsLimit(actual, i.limit!);
+    case 'input_attachment':
+      return turn == null ? null : l.conversationShareIssueInputAttachment(turn);
+    case 'artifact_size_limit':
+      if (actual == null || name == null || i.limit == null) return null;
+      return l.conversationShareIssueArtifactSizeLimit(actual, name, i.limit!);
+    case 'artifact_count_limit':
+      if (actual == null || i.limit == null) return null;
+      return l.conversationShareIssueArtifactCountLimit(actual, i.limit!);
+    case 'artifact_manifest':
+      return l.conversationShareIssueArtifactManifest;
+    case 'artifact_total_size_limit':
+      if (actual == null || i.limit == null) return null;
+      return l.conversationShareIssueArtifactTotalSizeLimit(actual, i.limit!);
+    // skippable
+    case 'artifact_type_not_allowed':
+      if (turn == null || name == null || i.artifactType == null) return null;
+      final formats = i.allowedFormats;
+      if (formats == null) return null;
+      return l.conversationShareWarningArtifactTypeSkipped(
+          formats, name, i.artifactType!, turn);
+    case 'artifact_changed':
+      if (turn == null || name == null) return null;
+      return l.conversationShareWarningArtifactChangedSkipped(name, turn);
+    case 'input_attachment_unavailable':
+      if (turn == null || name == null) return null;
+      return l.conversationShareWarningInputAttachmentUnavailable(name, turn);
+    case 'content_unavailable':
+      return l.conversationShareIssueContentUnavailable;
+    // deferred
+    case 'artifact_read_failed':
+      if (turn == null || name == null) return null;
+      return l.conversationShareIssueArtifactReadFailed(name, turn);
+  }
+  // No message for this code (artifact_protocol_not_ready and the
+  // availability-"unknown" case are the two known holes), or a field the
+  // sentence needs was missing: the caller keeps the code as a diagnostic.
+  return null;
+}
+
+/// One issue as a line the user can act on. A code with a sentence reads as
+/// that sentence; a code without one degrades to the facts the hub did send
+/// plus the code in brackets, never to silence and never to invented English.
+/// The section's generic line is the message above it either way.
 String shareIssueText(ReevL10n l, ShareIssue issue) {
-  // switch (issue.code) { ... per-code sentences, when the enum is known ... }
-  final name = issue.artifactDisplayName ?? issue.artifactType;
-  final budget = issue.actual != null && issue.limit != null
-      ? '${issue.actual}/${issue.limit}'
-      : null;
-  return [if (name != null) name, if (budget != null) budget].join(' · ');
+  final sentence = shareIssueSentence(l, issue);
+  if (sentence != null) return sentence;
+  final facts = [
+    if (issue.artifactDisplayName != null) issue.artifactDisplayName!,
+    if (issue.artifactType != null) issue.artifactType!,
+    if (issue.actual != null && issue.limit != null)
+      '${issue.actual}/${issue.limit}',
+  ];
+  return [...facts, '[${issue.code}]'].join(' · ');
 }
 
 /// The heading over a severity section: what this group of issues means, and
-/// the only sentence the sheet can stand behind without the issue codes.
+/// the message that stands behind an issue whose own code has no sentence.
 String shareIssueHeading(ReevL10n l, ShareIssueSeverity severity) =>
     switch (severity) {
       ShareIssueSeverity.blocking => l.conversationSharePartialPreflightBlocked,

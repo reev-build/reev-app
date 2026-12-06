@@ -113,8 +113,19 @@ pub struct StartInfo {
     pub token: String,
 }
 
-/// Background builtin-skills seeds started in this process. Test-visible only.
-static SEED_OFFLOADED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// What the start path did with the skills bundle, returned by `seed_builtin_skills_on_start`.
+///
+/// The answer used to live in a process-global counter that a test read before and after the call,
+/// so any other test deferring a seed moved it in between: `a_first_install_seeds_before_start_returns`
+/// failed with "first install must not go off-thread" while passing alone and inside its module.
+/// The call knows what it did, so it says so and no test reads shared state to find out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SeedOnStart {
+    /// Copied on the start path: first install, already current, or no bundle to copy.
+    Copied,
+    /// Handed to `reev-skills-seed`; the tree lands on that thread.
+    Deferred,
+}
 
 pub struct HubRuntime {
     pub info: StartInfo,
@@ -279,24 +290,25 @@ impl HubRuntime {
     /// `state_json` read do not wait for it (`ffi::start_json` holds the RUNTIME mutex for all of
     /// `start_inner`). Anything else - first install, already current, no bundle - runs here, where it
     /// is either free or needed before a reader can ask.
-    fn seed_builtin_skills_on_start(data_dir: &std::path::Path) {
+    fn seed_builtin_skills_on_start(data_dir: &std::path::Path) -> SeedOnStart {
         let seeded = Self::bundle_dest(data_dir).join("index.json").is_file();
         let pending = Self::seed_pending_src(data_dir);
         if seeded && pending.is_some() {
             let d = data_dir.to_path_buf();
-            SEED_OFFLOADED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             log::info!("REEV_SKILLS seed outcome=deferred (update, copy on reev-skills-seed)");
             let spawned = std::thread::Builder::new()
                 .name("reev-skills-seed".into())
                 .spawn(move || Self::seed_builtin_skills(&d));
-            if let Err(e) = spawned {
+            match spawned {
+                Ok(_) => return SeedOnStart::Deferred,
                 // A thread we cannot start is not a reason to leave the bundle stale with no record.
-                log::warn!("REEV_SKILLS seed outcome=error spawn failed err={e}; copying on the start path");
-                Self::seed_builtin_skills(data_dir);
+                // The copy then happens here, so the answer is Copied: the enum says what happened,
+                // not what was intended.
+                Err(e) => log::warn!("REEV_SKILLS seed outcome=error spawn failed err={e}; copying on the start path"),
             }
-            return;
         }
         Self::seed_builtin_skills(data_dir);
+        SeedOnStart::Copied
     }
 
     /// Reclaim `<files>/rows-spill/<sanitized-session-id>/` directories whose session is gone. The
@@ -334,12 +346,6 @@ impl HubRuntime {
             log::info!("REEV_ROWS_SPILL prune kept={kept} removed={removed} root={}", root.display());
         }
         (kept, removed)
-    }
-
-    /// Background seeds started in this process (a test asserts an update goes off the start path).
-    #[cfg(test)]
-    fn seed_offload_count() -> usize {
-        SEED_OFFLOADED.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// `<files>/.zcode/assets/builtin_skills`: what the extension skill registry reads
@@ -1199,9 +1205,8 @@ mod bundled_skills_tests {
         fs::create_dir_all(src.join("pdf")).unwrap();
         fs::write(src.join("pdf").join("SKILL.md"), "---\nname: pdf\n---\nbody").unwrap();
         fs::write(src.join("index.json"), r#"{"skills":[{"id":"pdf"}]}"#).unwrap();
-        let before = crate::HubRuntime::seed_offload_count();
-        crate::HubRuntime::seed_builtin_skills_on_start(&files);
-        assert_eq!(crate::HubRuntime::seed_offload_count(), before, "first install must not go off-thread");
+        let outcome = crate::HubRuntime::seed_builtin_skills_on_start(&files);
+        assert_eq!(outcome, crate::SeedOnStart::Copied, "first install must not go off-thread");
         let dest = files.join(".zcode").join("assets").join("builtin_skills");
         assert!(dest.join("index.json").is_file(), "the tree must be complete when start returns");
         assert!(dest.join("pdf").join("SKILL.md").is_file());
@@ -1225,9 +1230,8 @@ mod bundled_skills_tests {
         fs::create_dir_all(src.join("xlsx")).unwrap();
         fs::write(src.join("xlsx").join("SKILL.md"), "---\nname: xlsx\n---\nv2").unwrap();
         fs::write(src.join("index.json"), r#"{"skills":[{"id":"pdf"},{"id":"xlsx"}]}"#).unwrap();
-        let before = crate::HubRuntime::seed_offload_count();
-        crate::HubRuntime::seed_builtin_skills_on_start(&files);
-        assert_eq!(crate::HubRuntime::seed_offload_count(), before + 1, "an update must not copy on the start path");
+        let outcome = crate::HubRuntime::seed_builtin_skills_on_start(&files);
+        assert_eq!(outcome, crate::SeedOnStart::Deferred, "an update must not copy on the start path");
 
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
         loop {

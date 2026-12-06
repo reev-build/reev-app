@@ -50,11 +50,15 @@ impl DirectoryModelCatalog {
     pub fn new(rows: Arc<dyn Fn() -> Vec<Value> + Send + Sync>) -> Self {
         Self { rows }
     }
+}
 
-    /// The production wiring: the agent's own live directory client.
-    pub fn live(client: Arc<reev_agent_models::core_adapter::CoreModelClient>) -> Self {
-        Self::new(Arc::new(move || client.catalog()))
-    }
+/// The one live catalog the app wires. `ListModels` serves it, and `AmendWorkflow` resolves a
+/// requested subagent model against it - both re-read the directory per call, so a sign-in or a
+/// pasted key mid-session shows up in both. One named construction instead of one per call site:
+/// two of these is how one surface ends up reading a copy that never updates.
+pub fn live_catalog(dir: &Arc<reev_agent_models::directory::ProviderDirectory>) -> Arc<dyn ModelCatalogPort> {
+    let rows = dir.clone();
+    Arc::new(DirectoryModelCatalog::new(Arc::new(move || rows.catalog(&rows.rules()))))
 }
 
 impl ModelCatalogPort for DirectoryModelCatalog {

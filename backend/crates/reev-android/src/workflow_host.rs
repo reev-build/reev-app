@@ -4,8 +4,9 @@
 //! Actor sessions: the `Driver` is injected (`DriverFactoryFn`); production uses `reev_workflow::actor_driver::ActorDriver`
 //! over the agent engine (see `inproc.rs`), tests use [`UnwiredDriver`], which refuses `create_actor_session`.
 //! Journals are files (`<drafts>/runs/<run id>.jsonl`): unsettled runs resume by replay at startup (`resume_unsettled`).
-//! Not covered (documented): AmendWorkflow (needs the workflow service's `AmendPort`) and settled runs' rows after a
-//! restart (the row state is in memory). Saved workflow archives are real: the store is injected (`SavedWorkflowFiles`),
+//! Not covered (documented): the amend UI and the workflow service's `AmendPort` - AmendWorkflow itself is
+//! registered, over the run host, with the host's live model catalog for a requested subagent model - and settled
+//! runs' rows after a restart (the row state is in memory). Saved workflow archives are real: the store is injected (`SavedWorkflowFiles`),
 //! `SaveWorkflow`/`ListSavedWorkflows` are registered against it, and the `workflow` hub channel answers `saved` and
 //! `start` on top of `reev_workflow::service::start_saved_workflow`.
 use reev_agent_tools::fill_host::FillHost;
@@ -17,6 +18,7 @@ use reev_agent_tools::workflow_create::CreateWorkflow;
 use reev_agent_tools::workflow_eval_snippet::EvalWorkflowSnippet;
 use reev_agent_tools::workflow_fill::FillWorkflowHole;
 use reev_agent_tools::saved_workflow_tools::{ListSavedWorkflows, SaveWorkflow};
+use reev_agent_tools::ports::ModelCatalogPort;
 use reev_agent_tools::workflow_support::*;
 use reev_agent_tools::Registry;
 use reev_services::v4_workflow::{reduce_workflow_runs_state, WorkflowRunProgressEnvelope, WorkflowRunsState, ENTRY_LIMITS};
@@ -467,7 +469,14 @@ impl WorkflowRuntime {
 
     /// Register CreateWorkflow, FillWorkflowHole, EvalWorkflowSnippet, SaveWorkflow and
     /// ListSavedWorkflows. `skill_probe`: whether the dynamic-workflows skill is loaded.
-    pub fn register_tools(self: &Arc<Self>, reg: &mut Registry, skill_probe: Option<SkillProbe>) {
+    /// `model_catalog`: the host's live catalog, which AmendWorkflow resolves a requested subagent
+    /// model against (`None` = the typecheck-only host, where a requested model is refused).
+    pub fn register_tools(
+        self: &Arc<Self>,
+        reg: &mut Registry,
+        skill_probe: Option<SkillProbe>,
+        model_catalog: Option<Arc<dyn ModelCatalogPort>>,
+    ) {
         let analyzer: Arc<dyn WorkflowScriptAnalyzer> = Arc::new(FrontEndAnalyzer(TsFrontEnd));
         let mut create = CreateWorkflow::new(analyzer.clone(), self.files.clone())
             .with_run_port(Arc::new(RunSubmit::new(self.host.clone())));
@@ -491,6 +500,12 @@ impl WorkflowRuntime {
             eval = eval.with_skill_probe(p.clone());
             save = save.with_skill_probe(p.clone());
             amend = amend.with_skill_probe(p);
+        }
+        // The amend tool's catalog. `AmendWorkflow::with_catalog` had no caller at all, so every
+        // requested `subagent_model` came back workflow_subagent_model_unresolved while the same
+        // name resolved fine through ListModels in the same session.
+        if let Some(c) = model_catalog {
+            amend = amend.with_catalog(c);
         }
         reg.register(Arc::new(create));
         reg.register(Arc::new(fill));
@@ -667,6 +682,78 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// AmendWorkflow's catalog, through the registration the host actually runs.
+    ///
+    /// `AmendWorkflow::with_catalog` existed and nothing called it, so `resolve_amend_subagent_model_choice`
+    /// refused every requested model with `workflow_subagent_model_unresolved` while the same name
+    /// resolved fine through ListModels in the same session. This drives the production path - the
+    /// host's own `register_tools`, the same `live_catalog` the boot path wires - and the negative
+    /// control is the same call with the catalog left out, which has to refuse.
+    #[test]
+    fn the_amend_tool_resolves_a_requested_subagent_model_from_the_live_catalog() {
+        use reev_agent_tools::Tool as _;
+        // One provider, one model, in the shape the directory produces: the rows ListModels serves.
+        let directory = Arc::new(reev_agent_models::directory::ProviderDirectory::fixed(
+            vec![json!({
+                "providerId": "mine", "providerName": "Mine",
+                "config": {
+                    "personalModelIds": ["glm-5"],
+                    "api": {"type": "openai-chat-completions", "baseUrl": "https://api.example.com/v1"},
+                    "access": {"type": "api-key", "apiKey": "k"}
+                }
+            })],
+            None,
+        ));
+        let catalog = crate::model_catalog::live_catalog(&directory);
+        let entries = catalog.list_models();
+        assert_eq!(entries.len(), 1, "the fixed directory has to produce one model: {entries:?}");
+        let requested = format!("{}/{}", entries[0].provider_id, entries[0].model_id);
+        let ctx = reev_agent_tools::ToolCtx::new(
+            std::path::Path::new("/tmp"),
+            reev_agent_tools::perm::Permissions::new(reev_agent_tools::perm::Mode::Yolo, vec![]),
+            Arc::new(reev_agent_tools::perm::DenyAsker),
+        );
+
+        // A real run: the amend tool reads its predecessor through the run port, and the model is
+        // resolved against the snapshot that comes back.
+        let (rt, _ev, tmp) = rt();
+        let id = submit(&rt, "return 1;");
+        assert!(rt.host.join(&id, Duration::from_secs(10)), "the run has to settle before it can be amended");
+        let input = json!({"run_id": id, "subagent_model": requested});
+
+        let mut reg = Registry::with_builtin();
+        rt.register_tools(&mut reg, None, Some(catalog));
+        let wired = reg
+            .get("AmendWorkflow")
+            .expect("the host registers AmendWorkflow")
+            .resolve_input(&ctx, &input);
+        let wired = wired.unwrap_or_else(|e| {
+            assert!(
+                !e.message.contains("workflow_subagent_model_unresolved"),
+                "the requested model was refused even though the live catalog carries it: {}",
+                e.message
+            );
+            panic!("the amend did not get past model resolution: {}", e.message)
+        });
+        let resolved = wired["subagent_model"].as_str().unwrap_or_default();
+        assert!(
+            resolved.starts_with(&requested),
+            "the requested model has to come back resolved, not dropped: {resolved:?}"
+        );
+
+        // Negative control: the same call, the same registration, with the catalog left out.
+        let mut bare = Registry::with_builtin();
+        rt.register_tools(&mut bare, None, None);
+        let bare = bare
+            .get("AmendWorkflow")
+            .expect("the host registers AmendWorkflow")
+            .resolve_input(&ctx, &input)
+            .expect_err("a requested model with no catalog is refused");
+        assert!(bare.message.contains("workflow_subagent_model_unresolved"), "{}", bare.message);
+
+        let _ = std::fs::remove_dir_all(tmp);
+    }
+
     /// The contract offers ten workflow tools; this asserts that every one of them has a handler in
     /// the registry this host builds. `tools_register_into_a_registry` checks three names by hand,
     /// which is why ResumeWorkflowRun could sit in the contract, be offered to the model, and have
@@ -694,7 +781,7 @@ mod tests {
         ];
         let (rt, _ev, dir) = rt();
         let mut reg = Registry::with_builtin();
-        rt.register_tools(&mut reg, None);
+        rt.register_tools(&mut reg, None, None);
         let names = reg.names();
         let mut missing: Vec<&str> = reev_agent_tools::contract::all()
             .iter()
@@ -731,7 +818,7 @@ mod tests {
     fn every_served_workflow_tool_is_declared() {
         let (rt, _ev, dir) = rt();
         let mut reg = Registry::with_builtin();
-        rt.register_tools(&mut reg, None);
+        rt.register_tools(&mut reg, None, None);
         let served: Vec<String> = reg
             .model_definitions()
             .iter()
@@ -879,7 +966,7 @@ mod tests {
     fn tools_register_into_a_registry() {
         let (rt, _ev, dir) = rt();
         let mut reg = Registry::with_builtin();
-        rt.register_tools(&mut reg, None);
+        rt.register_tools(&mut reg, None, None);
         let names = reg.names();
         // The whole workflow family the contract declares, in one assertion: what this function
         // registers IS what the model is offered (`AgentTools::specs` reads the registry), so a name

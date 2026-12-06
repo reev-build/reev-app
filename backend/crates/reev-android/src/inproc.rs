@@ -394,7 +394,10 @@ pub fn register_app_tools(reg: &mut reev_agent_tools::Registry, deps: &AppToolDe
             registry.clone(),
             saved_workflows,
         );
-        wf.register_tools(reg, None);
+        // The catalog AmendWorkflow resolves a requested subagent model against: the same live port
+        // ListModels serves, built by the same function. Without it the tool refuses every requested
+        // model with workflow_subagent_model_unresolved and carries only an inherited one.
+        wf.register_tools(reg, None, Some(crate::model_catalog::live_catalog(&deps.directory)));
         let ctl = Arc::new(ActorToolPorts::new(registry));
         reg.register(Arc::new(reev_agent_tools::workflow_ctl::SubmitResult { port: ctl.clone() }));
         reg.register(Arc::new(reev_agent_tools::workflow_ctl::Escalate { port: ctl.clone() }));
@@ -892,7 +895,7 @@ pub fn build_production_agent(
     // ListModels over the same live directory the send path resolves through. Before this, the tool
     // existed and the contract knew it, and workflow_support told the model to "call ListModels" for
     // a tool no session had: reachable now, and read fresh per call so a mid-session sign-in shows up.
-    .with_model_catalog(Arc::new(crate::model_catalog::DirectoryModelCatalog::live(core_client.clone())))
+    .with_model_catalog(crate::model_catalog::live_catalog(&dir))
     // CodeSearch: lexical always, vector when an embedder is configured (none on device yet)
     .with_code_search(Some(data_dir.join("code-index")), None)
     // The change recorder is the FileHistoryPort's first listener. Before this, `with_file_history` had no

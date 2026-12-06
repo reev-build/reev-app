@@ -215,6 +215,21 @@ mod tests {
         t.specs().into_iter().map(|s| s.name).collect()
     }
 
+    /// The MCP tools on the model surface, by name.
+    ///
+    /// These tests are about a delta: a connect adds exactly one server's tools, a disconnect takes
+    /// back exactly those and nothing else. An absolute count of the whole surface cannot say that -
+    /// it fails the day any other tool is added anywhere, which is what happened when the idle-time
+    /// tools (`OffPeakCreate`/`OffPeakList`) reached the surface. They are there by design:
+    /// `AgentTools::new` registers them on every runtime with a port that refuses by name, because a
+    /// tool missing from the registry is invisible to the model AND to tests (see
+    /// `ports::UnconfiguredOffPeak`). So the assertion is the mcp__ subset, not the total.
+    fn mcp_tools(t: &AgentTools) -> Vec<String> {
+        let mut names: Vec<String> = advertised(t).into_iter().filter(|n| n.starts_with("mcp__")).collect();
+        names.sort();
+        names
+    }
+
     #[test]
     fn connect_refuses_a_server_it_was_not_built_with() {
         let d = tempfile::tempdir().unwrap();
@@ -297,14 +312,13 @@ mod tests {
         assert_eq!(v["registered"], json!([]), "a connect registered an unapproved tool: {v}");
         assert_eq!(v["withheld"][0]["tool"], "echo", "{v}");
         assert_eq!(v["withheld"][0]["status"], "new", "{v}");
-        assert!(advertised(&t).is_empty(), "unapproved tool reached the model: {:?}", advertised(&t));
+        assert!(mcp_tools(&t).is_empty(), "unapproved tool reached the model: {:?}", mcp_tools(&t));
         // The withheld tool is what the approval UI lists, and approving it is what releases it.
         assert_eq!(l.pending().len(), 1, "{:?}", l.pending());
         let a = l.approve_live("s1", None).expect("approve");
         assert_eq!(a["registered"].as_array().map(|a| a.len()), Some(1), "{a}");
-        let now = advertised(&t);
-        assert_eq!(now.len(), 1, "{now:?}");
-        assert!(now[0].contains("echo"), "{now:?}");
+        let now = mcp_tools(&t);
+        assert_eq!(now, vec!["mcp__s1__echo".to_string()], "the approval released exactly that one tool: {now:?}");
     }
 
     #[cfg(unix)]
@@ -317,13 +331,12 @@ mod tests {
             l.connect_live(s).expect("connect");
             l.approve_live(s, None).expect("approve");
         }
-        assert_eq!(advertised(&t).len(), 2, "{:?}", advertised(&t));
+        assert_eq!(mcp_tools(&t), vec!["mcp__s1__one".to_string(), "mcp__s2__two".to_string()], "{:?}", mcp_tools(&t));
         let v = l.disconnect_live("s1").expect("disconnect").expect("s1 was connected");
         assert_eq!(v["status"], "disconnected", "{v}");
         assert_eq!(v["unregistered"].as_array().map(|a| a.len()), Some(1), "{v}");
-        let left = advertised(&t);
-        assert_eq!(left.len(), 1, "one name left behind: {left:?}");
-        assert!(left[0].contains("two"), "{left:?}");
+        let left = mcp_tools(&t);
+        assert_eq!(left, vec!["mcp__s2__two".to_string()], "one name left behind: {left:?}");
         // The reference answers "not connected" for a server that is already gone, not an error.
         assert!(l.disconnect_live("s1").expect("second disconnect").is_none());
     }

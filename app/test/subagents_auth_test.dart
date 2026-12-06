@@ -29,7 +29,10 @@ void main() {
         };
       }
       if (m == 'host/subagent-runs/policyGet') {
-        return {'thresholdPct': 55, 'action': 'handoff', 'maxDepth': 4};
+        // Envelope, as the service sends it (subagent_runs.rs:25).
+        return {
+          'policy': {'thresholdPct': 55, 'action': 'handoff', 'maxDepth': 4}
+        };
       }
       return null;
     }

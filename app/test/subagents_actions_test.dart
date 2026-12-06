@@ -12,7 +12,10 @@ void main() {
       (calls[m] ??= []).add(p);
       if (m == 'host/subagent-runs/list') return {'runs': []};
       if (m == 'host/subagent-runs/policyGet') {
-        return pol;
+        // The service answers with an envelope (subagent_runs.rs:25 reads
+        // ["policy"]). Returning the bare map here is what let the hub read
+        // nulls off the top level and pass.
+        return {'policy': pol};
       }
       if (m == 'host/subagent-runs/policySet') pol = {...p};
       return null;
@@ -53,6 +56,14 @@ void main() {
     final s = c.read(subagentRunsProvider);
     expect(s.policy.action, ReevContextAction.handoff);
     expect(s.policy.thresholdPct, 70);
+    // The assertions above read the optimistic set. Reopening the editor reads
+    // policyGet, so read it back through the wire too - that is where the
+    // envelope bug lived.
+    await n.refresh();
+    final back = c.read(subagentRunsProvider).policy;
+    expect(back.thresholdPct, 70);
+    expect(back.action, ReevContextAction.handoff);
+    expect(back.maxDepth, 5);
     await Future<void>.delayed(Duration.zero);
     expect(calls['host/subagent-runs/list']!.length, greaterThanOrEqualTo(3));
   });

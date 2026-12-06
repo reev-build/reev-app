@@ -288,15 +288,23 @@ class SubagentRunsController extends Notifier<SubagentRunsState> {
     if (rpc == null) return;
     try {
       final listRes = _asMap(await rpc('host/subagent-runs/list', const {}));
-      final polRes =
-          _asMap(await rpc('host/subagent-runs/policyGet', const {}));
+      // policyGet answers `{"policy": {...}}` - an envelope, and the service's
+      // own test reads `["policy"]` (subagent_runs.rs:25). Reading the three
+      // fields straight off the top level gave null for all of them, so the
+      // editor showed the app's defaults and a saved threshold read back as 40.
+      // Unwrap the same way the list handler does on the line above.
+      final raw = _asMap(await rpc('host/subagent-runs/policyGet', const {}));
+      final polRes = _asMap(raw['policy'] ?? raw);
       // Live and ended rows come back together with no cursor
       // (subagent_runs.rs:173, rpc.rs:1365): the directory splits them itself.
       _raw = [for (final e in _asList(listRes['runs'] ?? listRes)) _asMap(e)];
       final policy = ReevSubagentPolicy(
         thresholdPct: (polRes['thresholdPct'] as num?)?.round() ?? 40,
         action: _policyAction(polRes['action'] as String?),
-        maxDepth: (polRes['maxDepth'] as num?)?.round() ?? 3,
+        // The service's stored default depth is 1 (subagent_runs.rs:63), not
+        // the app's own 3: after the unwrap this should never fire, and it has
+        // to be right the day it does.
+        maxDepth: (polRes['maxDepth'] as num?)?.round() ?? 1,
       );
       state = _stateFrom(_raw, policy);
     } catch (_) {

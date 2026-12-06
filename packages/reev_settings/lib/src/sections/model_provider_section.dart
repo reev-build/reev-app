@@ -2439,10 +2439,14 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Row(
                   children: [
+                    // chevron_right_rounded / expand_more_rounded carry
+                    // matchTextDirection, unlike keyboard_arrow_right, so the
+                    // collapsed indicator points the way the content opens in
+                    // Arabic. Same pair as reev_subagents.dart.
                     Icon(
                       _advanced
-                          ? Icons.keyboard_arrow_down
-                          : Icons.keyboard_arrow_right,
+                          ? Icons.expand_more_rounded
+                          : Icons.chevron_right_rounded,
                       size: 18,
                       color: c.foregroundSubtle,
                     ),

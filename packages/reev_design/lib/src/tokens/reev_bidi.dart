@@ -160,6 +160,38 @@ class ReevDirectionalIcon extends StatelessWidget {
   );
 }
 
+/// Glyphs whose meaning is a real-world reference rather than a direction in
+/// the sentence: a clock hand, a refresh arc, a question mark. Material marks
+/// two of the ones we use as matchTextDirection, so they mirror in RTL on their
+/// own - a mirrored question mark reads as a broken glyph and a flipped
+/// clipboard is quietly wrong. These are pinned to LTR wherever they render.
+final kReferenceGlyphs = <IconData>{
+  Icons.help_outline,
+  Icons.assignment_outlined,
+};
+
+/// [Icon] that applies the reference-glyph rule: a glyph in [kReferenceGlyphs]
+/// never mirrors, every other glyph follows the ambient direction exactly as
+/// Material intends. Use this in place of a bare [Icon] for any glyph that can
+/// appear in both directions, and never wrap one in a Transform.flip - the
+/// glyphs that mirror already do it themselves.
+class ReevIcon extends StatelessWidget {
+  const ReevIcon(this.icon, {super.key, this.size, this.color});
+
+  final IconData? icon;
+  final double? size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => Icon(
+        icon,
+        size: size,
+        color: color,
+        textDirection:
+            kReferenceGlyphs.contains(icon) ? TextDirection.ltr : null,
+      );
+}
+
 /// True when [text] contains Arabic-script letters. Arabic is a cursive
 /// script: any nonzero letterSpacing disables letter joining and renders
 /// isolated forms, so tracking must never reach Arabic text.

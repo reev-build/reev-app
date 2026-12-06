@@ -383,10 +383,12 @@ class _GroupHeader extends StatelessWidget {
                   style: const TextStyle(
                       fontSize: 12.2, color: NewTaskSheet._group)),
               const SizedBox(width: 3.8),
+              // chevron_right_rounded carries matchTextDirection, so the
+              // collapsed indicator mirrors; keyboard_arrow_right does not.
               Icon(
                   expanded
-                      ? Icons.keyboard_arrow_down
-                      : Icons.keyboard_arrow_right,
+                      ? Icons.expand_more_rounded
+                      : Icons.chevron_right_rounded,
                   size: 13.2,
                   color: NewTaskSheet._group),
             ]),

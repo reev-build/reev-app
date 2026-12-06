@@ -52,4 +52,21 @@ void main() {
     expect(find.byKey(const Key('injected-body')), findsNothing);
     expect(find.byKey(const Key('auto-new')), findsOneWidget);
   });
+
+  testWidgets('three pills are one height, whatever the labels say', (t) async {
+    await t.pumpWidget(_app(AutomationsScreen(
+      source: MockAutomationsSource(now: _now),
+      now: _now,
+      // A phrase, not a word: this is the label that used to make its own pill taller.
+      workflowsTabLabel: 'Saved workflows',
+      workflowsTab: const SizedBox.shrink(),
+    )));
+    await t.pumpAndSettle();
+
+    final heights = {
+      for (final k in ['tab-automations', 'tab-inbox', 'tab-workflows'])
+        t.getSize(find.byKey(Key(k))).height,
+    };
+    expect(heights.length, 1, reason: 'pills of two heights read as an unfinished row');
+  });
 }

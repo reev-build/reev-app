@@ -679,38 +679,7 @@ class _AutomationsScreenState extends State<AutomationsScreen> {
         Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(
               ReevSpacing.s4, 0, ReevSpacing.s4, ReevSpacing.s2),
-          child: Row(children: [
-            Expanded(
-                child: _Tab(
-                    key: const Key('tab-automations'),
-                    label: s.t('tabAutomations'),
-                    selected: _tab == 0,
-                    onTap: () => setState(() => _tab = 0))),
-            const SizedBox(width: ReevSpacing.s2),
-            Expanded(
-              child: _Tab(
-                key: const Key('tab-inbox'),
-                label: s.t('tabInbox'),
-                semanticLabel: unread > 0
-                    ? '${s.t('tabInbox')}, ${s.t('inboxUnread', {'n': unread})}'
-                    : s.t('tabInbox'),
-                selected: _tab == 1,
-                badge: unread,
-                onTap: () => setState(() => _tab = 1),
-              ),
-            ),
-            if (_hasWorkflows) ...[
-              const SizedBox(width: ReevSpacing.s2),
-              Expanded(
-                child: _Tab(
-                  key: const Key('tab-workflows'),
-                  label: widget.workflowsTabLabel!,
-                  selected: _tab == 2,
-                  onTap: () => setState(() => _tab = 2),
-                ),
-              ),
-            ],
-          ]),
+          child: _tabRow(context, s, unread),
         ),
         Expanded(
           child: _tab == 2
@@ -772,6 +741,50 @@ class _AutomationsScreenState extends State<AutomationsScreen> {
           ),
       ]),
     );
+  }
+
+  /// The segmented row. With two pills it is exactly the row this page has always had; with the
+  /// third (a phrase, not a word) the row takes a fixed height and every pill stretches to it, so
+  /// the long label wraps at a smaller size instead of leaving one pill taller than its neighbours.
+  Widget _tabRow(BuildContext context, ScreenStrings s, int unread) {
+    final row = Row(
+      crossAxisAlignment:
+          _hasWorkflows ? CrossAxisAlignment.stretch : CrossAxisAlignment.center,
+      children: [
+        Expanded(
+            child: _Tab(
+                key: const Key('tab-automations'),
+                label: s.t('tabAutomations'),
+                selected: _tab == 0,
+                onTap: () => setState(() => _tab = 0))),
+        const SizedBox(width: ReevSpacing.s2),
+        Expanded(
+          child: _Tab(
+            key: const Key('tab-inbox'),
+            label: s.t('tabInbox'),
+            semanticLabel: unread > 0
+                ? '${s.t('tabInbox')}, ${s.t('inboxUnread', {'n': unread})}'
+                : s.t('tabInbox'),
+            selected: _tab == 1,
+            badge: unread,
+            onTap: () => setState(() => _tab = 1),
+          ),
+        ),
+        if (_hasWorkflows) ...[
+          const SizedBox(width: ReevSpacing.s2),
+          Expanded(
+            child: _Tab(
+              key: const Key('tab-workflows'),
+              label: widget.workflowsTabLabel!,
+              selected: _tab == 2,
+              dense: true,
+              onTap: () => setState(() => _tab = 2),
+            ),
+          ),
+        ],
+      ],
+    );
+    return _hasWorkflows ? SizedBox(height: 56, child: row) : row;
   }
 
   Widget _inbox(BuildContext context, ScreenStrings s, ReevColors c) {
@@ -869,11 +882,17 @@ class _Tab extends StatelessWidget {
       required this.selected,
       required this.onTap,
       this.badge = 0,
-      this.semanticLabel});
+      this.semanticLabel,
+      this.dense = false});
   final String label;
   final String? semanticLabel;
   final bool selected;
   final int badge;
+
+  /// A pill whose label is a phrase rather than a word: smaller type, two lines at most, so it
+  /// wraps inside the row's fixed height instead of making its own pill taller than its
+  /// neighbours.
+  final bool dense;
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) {
@@ -899,10 +918,15 @@ class _Tab extends StatelessWidget {
                 Flexible(
                     child: Text(label,
                         textAlign: TextAlign.center,
-                        style: context.typography.base.copyWith(
-                            color: selected
-                                ? c.primaryForeground
-                                : c.foreground))),
+                        maxLines: dense ? 2 : null,
+                        overflow: dense ? TextOverflow.ellipsis : null,
+                        style: (dense
+                                ? context.typography.caption
+                                : context.typography.base)
+                            .copyWith(
+                                color: selected
+                                    ? c.primaryForeground
+                                    : c.foreground))),
                 if (badge > 0) ...[
                   const SizedBox(width: ReevSpacing.s2),
                   DecoratedBox(

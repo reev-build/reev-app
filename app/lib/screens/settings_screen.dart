@@ -541,8 +541,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     _c.onStoreRefresh =
         () async => ref.invalidate(pluginsOverviewProvider);
     // Reference header actions with a backend: refresh rescans the roots,
-    // delete uninstalls. Import stays hidden (no picker flow ported) and
-    // create stays hidden (the registry has no create command).
+    // import copies the skills other agents left on this machine into the
+    // user root, delete uninstalls. Create stays hidden, and not for the old
+    // reason: the host has createSkill, but the reference's New is a composer
+    // hand-off with skill-creator mentioned, not a form. Until the composer
+    // can restore a chip from a draft, a New button would land literal
+    // [$skill-creator](/path) text in the composer, so there is no button.
     _c.onSkillsRefresh = () async {
       final rpc = ref.read(hostRpcProvider);
       if (rpc == null) return;
@@ -554,6 +558,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             message: hubErrorText(context, 'fault.service.unavailable'),
             kind: ReevToastKind.warning);
       }
+    };
+    _c.onSkillImport = () async {
+      final rpc = ref.read(hostRpcProvider);
+      if (rpc == null) return;
+      await showSkillImportDialog(
+        context,
+        loadCandidates: () => listSkillImportCandidates(rpc),
+        importNames: (names) => importLocalSkills(rpc, names),
+      );
+      // The import writes skills into the user root, so the registry has to
+      // be asked again for the page to show them.
+      ref.invalidate(skillsListProvider);
     };
     _c.onSkillDelete = (item) async {
       final rpc = ref.read(hostRpcProvider);

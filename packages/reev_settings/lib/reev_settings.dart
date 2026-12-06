@@ -9,4 +9,5 @@ export 'src/sections/budget_text.dart' show budgetExceededText;
 export 'src/page/settings_page.dart';
 export 'src/sections/common.dart' show SettingsEnv, SectionScope;
 export 'src/widgets/parts.dart';
+export 'src/widgets/skill_import_dialog.dart';
 export 'src/sections/forms.dart';

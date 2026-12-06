@@ -76,3 +76,29 @@ Future<bool> uninstallSkill(
     return false;
   }
 }
+
+/// Candidates for the skills import dialog (host/skill-sync/
+/// listLocalUserSkillCandidates): the skills other agents left on this
+/// machine, which are exactly the ones this app cannot see otherwise.
+Future<List<SkillImportCandidate>> listSkillImportCandidates(HostRpc rpc) async {
+  final res =
+      await rpc('host/skill-sync/listLocalUserSkillCandidates', const {});
+  final m = res is Map ? res : const {};
+  final rows = m['candidates'] is List ? m['candidates'] as List : const [];
+  return [for (final r in rows) ?SkillImportCandidate.fromRow(r)];
+}
+
+/// Import the selected candidates (host/skill-sync/importLocalSkills). Each
+/// row comes back with its own outcome and, when it failed, the reason: the
+/// dialog shows them per row rather than summarising.
+Future<List<SkillImportResult>> importLocalSkills(
+  HostRpc rpc,
+  List<String> directoryNames,
+) async {
+  final res = await rpc('host/skill-sync/importLocalSkills', {
+    'directoryNames': directoryNames,
+  });
+  final m = res is Map ? res : const {};
+  final rows = m['results'] is List ? m['results'] as List : const [];
+  return [for (final r in rows) ?SkillImportResult.fromRow(r)];
+}

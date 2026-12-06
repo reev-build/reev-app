@@ -1524,7 +1524,15 @@ class StateSessionController implements pane.SessionPaneController {
     return false;
   }
 
-  int _turnSeconds(String turn, bool running) {
+  /// Seconds the group shows. While the turn runs that is wall time since it
+  /// started; once it is over it is the turn's own stored duration when the
+  /// header carries one, because a clock that starts when the row is first
+  /// drawn makes "Worked for 0 s" an artefact of when the screen painted, and
+  /// a restored session has no paint history at all.
+  int _turnSeconds(String turn, bool running, [int? storedMs]) {
+    if (!running && storedMs != null && storedMs >= 0) {
+      return (storedMs / 1000).floor();
+    }
     final nowMs = _now().millisecondsSinceEpoch;
     final start = _turnStartMs.putIfAbsent(turn, () => nowMs);
     if (running) return ((nowMs - start) / 1000).floor();
@@ -1711,6 +1719,8 @@ class StateSessionController implements pane.SessionPaneController {
     // failed or was interrupted opens so the partial work is visible instead
     // of folding away like a clean one.
     final endByTurn = <String, pane.WorkedTurnEnd>{};
+    // The turn's own duration, from the same header row. Absent while it runs.
+    final durationByTurn = <String, int>{};
     for (final r in rows) {
       if ('${r['kind']}' != 'turnHeader') continue;
       final state = '${r['state'] ?? ''}';
@@ -1719,6 +1729,8 @@ class StateSessionController implements pane.SessionPaneController {
           : state == 'completedInterrupted'
               ? pane.WorkedTurnEnd.interrupted
               : pane.WorkedTurnEnd.completed;
+      final ms = r['durationMs'];
+      if (ms is num) durationByTurn['${r['turnId']}'] = ms.toInt();
     }
     var i = 0;
     while (i < rows.length) {
@@ -1784,7 +1796,7 @@ class StateSessionController implements pane.SessionPaneController {
           '${rows[j]['turnId']}' == turn &&
           rows[j]['state'] != 'streaming';
       out.add(pane.WorkedForRow(nth == 1 ? 'worked:$turn' : 'worked:$turn#$nth',
-          seconds: _turnSeconds(turn, running),
+          seconds: _turnSeconds(turn, running, durationByTurn[turn]),
           running: running,
           startedAt: running && aw != null
               ? DateTime.fromMillisecondsSinceEpoch(aw)

@@ -1,0 +1,9 @@
+# Tags used by this package's tests.
+#
+# `perf` marks the wall-clock tests: they measure Stopwatch elapsed time, so a
+# busy machine moves their numbers and they are only meaningful when they run
+# on their own. Run the suite with --exclude-tags perf and the perf files with
+# --tags perf in a separate invocation; never re-enable them inside the shared
+# run to "get the count up".
+tags:
+  perf:

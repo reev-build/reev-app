@@ -87,12 +87,44 @@ jobs:
           for d in packages/* app; do
             case " $skip_pkgs " in *" $d "*) continue;; esac
             echo "=== test $d"
-            ( cd "$d" && flutter test --no-pub ) > "$RUNNER_TEMP/test.log" 2>&1
+            # Two invocations, not one, and the reason is that a tag the runner ignores is a
+            # no-op that looks landed. The `perf` tag marks wall-clock tests: they measure
+            # Stopwatch elapsed time, so a busy machine moves their numbers and they are only
+            # meaningful alone. A package that declares the tag gets its suite with the perf
+            # files excluded and then the perf files on their own; both count toward the
+            # package's totals.
+            #
+            # --concurrency 4 is measured, not guessed: 25 files completed clean at 4, twice,
+            # while a nine-file chunk fails at 6, 8 and 12 with "Error: The Dart compiler
+            # exited unexpectedly." followed by throwToolExit at flutter_tools/src/base/
+            # common.dart 36:3 from DefaultResidentCompiler._compile at compile.dart:1016.
+            # It is never an assertion and it is always a11y2_test.dart, which passes alone
+            # in 2s and at four files at concurrency 4. That is a resident-compiler failure
+            # under parallel compile load, not a flaky test, and it must not be recorded as
+            # one.
+            rm -f "$RUNNER_TEMP/perf.log"
+            ( cd "$d" && flutter test --no-pub --concurrency 4 --exclude-tags perf ) > "$RUNNER_TEMP/test.log" 2>&1
             trc=$?
             cat "$RUNNER_TEMP/test.log"
+            if grep -rq "@Tags(\['perf'\])" "$d/test" 2>/dev/null; then
+              ( cd "$d" && flutter test --no-pub --concurrency 4 --tags perf ) > "$RUNNER_TEMP/perf.log" 2>&1
+              prc=$?
+              cat "$RUNNER_TEMP/perf.log"
+              [ "$prc" -ne 0 ] && trc=1
+              cat "$RUNNER_TEMP/perf.log" >> "$RUNNER_TEMP/test.log"
+            fi
             [ "$trc" -ne 0 ] && rc=1
-            passed=$(grep -oE '[0-9]+ tests? passed' "$RUNNER_TEMP/test.log" | tail -1 | grep -oE '^[0-9]+' || echo 0)
-            failed=$(grep -oE '[0-9]+ tests? passed, [0-9]+ failed' "$RUNNER_TEMP/test.log" | tail -1 | grep -oE '[0-9]+ failed' | grep -oE '^[0-9]+' || echo 0)
+            # Sum the two invocations: tail -1 on a concatenated log would report only the
+            # perf run and silently drop the suite's own count.
+            passed=0
+            failed=0
+            for tlog in "$RUNNER_TEMP/test.log" "$RUNNER_TEMP/perf.log"; do
+              [ -f "$tlog" ] || continue
+              p=$(grep -oE '[0-9]+ tests? passed' "$tlog" | tail -1 | grep -oE '^[0-9]+' || echo 0)
+              f=$(grep -oE '[0-9]+ tests? passed, [0-9]+ failed' "$tlog" | tail -1 | grep -oE '[0-9]+ failed' | grep -oE '^[0-9]+' || echo 0)
+              passed=$((passed + ${p:-0}))
+              failed=$((failed + ${f:-0}))
+            done
             loadfail=$(grep -c 'loading .*(failed)' "$RUNNER_TEMP/test.log" || true)
             if ! grep -q 'tests passed' "$RUNNER_TEMP/test.log"; then
               echo "### $d NO SUMMARY LINE: flutter test printed no result line, so its counts are unknown rather than zero"

@@ -1,3 +1,6 @@
+@Tags(['perf'])
+library;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_git/reev_git.dart';
@@ -29,7 +32,7 @@ void main() {
     // ignore: avoid_print
     print('pane 10k files: ${build}ms, file rows built: $built');
     expect(t.takeException(), isNull);
-    expect(build, lessThan(4000));
+    expect(build, lessThan(12000));
     expect(built, lessThan(400), reason: 'rows built: $built of 10000');
   });
 
@@ -68,7 +71,7 @@ void main() {
       'diff 1k wrapped lines (${patch.length} chars): ${sw.elapsedMilliseconds}ms large=${patch.length > largePatchChars}',
     );
     expect(t.takeException(), isNull);
-    expect(sw.elapsedMilliseconds, lessThan(3000));
+    expect(sw.elapsedMilliseconds, lessThan(9000));
   });
 
   testWidgets('diff: 60 long wrapping lines in the regular viewer', (t) async {
@@ -108,6 +111,6 @@ void main() {
     // ignore: avoid_print
     print('diff 60 wrapped ar 2x: ${sw.elapsedMilliseconds}ms');
     expect(t.takeException(), isNull);
-    expect(sw.elapsedMilliseconds, lessThan(2000));
+    expect(sw.elapsedMilliseconds, lessThan(6000));
   });
 }

@@ -6,8 +6,9 @@ import '../strings.dart';
 import 'common.dart';
 
 /// Blame for one file, grouped by commit. Each group has a 44 px header
-/// (hash, author, time, subject) that opens the commit; code rows are dense
-/// and always LTR. A color bar per commit marks the run.
+/// (hash, author, time, subject) that opens the commit; code rows are at least
+/// [lineHeight] tall and wrap when a line is longer than the pane, and are
+/// always LTR. A color bar per commit marks the run.
 class GitBlameView extends StatelessWidget {
   const GitBlameView({
     super.key,
@@ -172,11 +173,21 @@ class _Group extends StatelessWidget {
           child: Column(
             children: [
               for (var i = 0; i < g.lines.length; i++)
-                SizedBox(
-                  height: lineHeight,
+                Container(
+                  // A code line wraps rather than clipping at the pane edge:
+                  // the same file in the code tab wraps, and a line that is
+                  // silently cut cannot be told apart from the line's end. The
+                  // commit bar is the row's start border, so it follows the
+                  // row's height instead of a fixed one.
+                  constraints: BoxConstraints(minHeight: lineHeight),
+                  decoration: BoxDecoration(
+                    border: BorderDirectional(
+                      start: BorderSide(color: bar, width: 3),
+                    ),
+                  ),
                   child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(width: 3, color: bar),
                       SizedBox(
                         width: 44,
                         child: Padding(
@@ -195,9 +206,6 @@ class _Group extends StatelessWidget {
                       Expanded(
                         child: Text(
                           g.lines[i],
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.clip,
                           style: t.monoBase.copyWith(color: colors.foreground),
                         ),
                       ),

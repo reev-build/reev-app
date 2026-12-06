@@ -13,9 +13,10 @@ const _path = '/w/lib/shell/repository.dart';
 
 /// Answers the blame call and the file read the code viewer makes.
 class _Hub {
-  _Hub({this.lines = 2, this.fail = false});
+  _Hub({this.lines = 2, this.fail = false, this.longLine = false});
   final int lines;
   final bool fail;
+  final bool longLine;
   final blamePaths = <String>[];
 
   Future<Object?> call(String method, Map<String, dynamic> params) async {
@@ -28,7 +29,9 @@ class _Hub {
             'line': i + 1,
             'hash': i == 0 ? '0' * 40 : 'abc1234def5678',
             'author': i == 0 ? 'Ahmed' : 'Layla',
-            'text': i == 0 ? '  final changes = 1;' : '  return changes;',
+            'text': i == 0
+                ? (longLine ? _longLine : '  final changes = 1;')
+                : '  return changes;',
             'summary': i == 0 ? 'wip' : 'feat: the repository reads changes',
             'boundary': false,
           },
@@ -47,6 +50,11 @@ class _Hub {
     };
   }
 }
+
+/// One line far longer than the pane, so a clipping row and a wrapping row
+/// are told apart by the row's own height.
+const _longLine =
+    '    final changes = await service.getChanges(workspacePath, includeStaged: true, includeUntracked: true, includeConflicted: true);';
 
 class _FakeGit extends RpcGitService {
   _FakeGit() : super((m, p) async => throw UnimplementedError(m));
@@ -118,6 +126,18 @@ void main() {
     await t.pumpAndSettle();
 
     expect(find.text('No lines to show.'), findsOneWidget);
+  });
+
+  testWidgets('a long line wraps instead of running off the pane', (t) async {
+    await phone(t);
+    final hub = _Hub(longLine: true);
+    await t.pumpWidget(_pane(hub, PaneTab.blame(_path)));
+    await t.pumpAndSettle();
+
+    final line = find.text(_longLine);
+    expect(line, findsOneWidget);
+    // A single 20 px row would mean the line was cut at the pane edge.
+    expect(t.getSize(line).height, greaterThan(20));
   });
 
   testWidgets('the code viewer opens blame for the same file', (t) async {

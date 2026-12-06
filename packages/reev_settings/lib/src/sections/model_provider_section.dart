@@ -1073,12 +1073,21 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
     final meta = sel.metaFor(modelId);
     final label = sel.modelLabels[modelId] ?? '';
     final testing = _testing.contains(modelId);
+    // Reference ProviderFormControls.tsx:245-249 (spec 28.6, D18.6): at <=767px
+    // four action controls fill the row and the name column is left with about
+    // 16px, so the name takes the first line alone and the actions move to a
+    // second line, end-aligned. At md and up the row is the single flex it
+    // always was, so desktop geometry does not move.
+    final narrow = MediaQuery.sizeOf(context).width < 768;
     // What the model declares it can take, on its own row. The reference draws
     // both badges together (ProviderFormControls.tsx:262-285) and its vision
     // badge is ModelInputCapabilityBadge: a pill that follows the input format
     // the hub parsed into inputModalities. The reference hides that badge for
     // glm-5.3 on a zhipu coding-plan account; we do not model that access kind,
-    // so the badge follows the capability fact alone.
+    // so the badge follows the capability fact alone. They stay under the name
+    // at every width: the reference hides them below md (`max-md:hidden`)
+    // because its name shares the line with them, and ours does not, so on a
+    // phone they sit on their own line under a name that now has the full row.
     final badges = <Widget>[
       if (meta.contextWindow != null)
         FittedBox(
@@ -1093,6 +1102,90 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
       if (meta.inputModalities.contains('image'))
         _VisionBadge(l.modelCapabilityVision),
     ];
+    final name = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label.isNotEmpty ? label : modelId,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: t.base.copyWith(
+            color: meta.enabled ? c.foreground : c.foregroundSubtle,
+          ),
+        ),
+        if (label.isNotEmpty)
+          Text(
+            modelId,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: t.sm.copyWith(
+              color: c.foregroundSubtle,
+              fontFamily: 'monospace',
+            ),
+          ),
+        if (badges.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: badges,
+            ),
+          ),
+      ],
+    );
+    final actions = <Widget>[
+      if (testing)
+        const SizedBox(
+          width: 18,
+          height: 18,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        )
+      else ...[
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          tooltip: l.settingsModelProviderTestModel,
+          icon: Icon(Icons.speed, size: 18, color: c.foregroundSubtle),
+          onPressed: _busy ? null : () => _test(sel, modelId),
+        ),
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          tooltip: l.settingsModelProviderEditModel,
+          icon: Icon(Icons.tune, size: 18, color: c.foregroundSubtle),
+          onPressed: _busy ? null : () => _editModel(sel, modelId),
+        ),
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          tooltip: l.settingsModelProviderDelete,
+          icon: Icon(
+            Icons.delete_outline,
+            size: 18,
+            color: c.foregroundSubtle,
+          ),
+          onPressed: _busy ? null : () => _deleteModel(sel, modelId),
+        ),
+      ],
+      Switch(
+        value: meta.enabled,
+        onChanged: _busy
+            ? null
+            : (v) => _run(
+                _c.onModelSetEnabled == null
+                    ? null
+                    : () => _c.onModelSetEnabled!(sel.id, modelId, v),
+                () => _mutateProvider(
+                  sel.id,
+                  (p) => p.copyWith(
+                    modelMeta: {
+                      ...p.modelMeta,
+                      modelId: meta.copyWith(enabled: v),
+                    },
+                  ),
+                ),
+              ),
+      ),
+    ];
 
     return Container(
       constraints: const BoxConstraints(minHeight: ReevSpacing.minTouchTarget),
@@ -1103,94 +1196,21 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: c.border, width: 0.5)),
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: narrow
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  label.isNotEmpty ? label : modelId,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.base.copyWith(
-                    color: meta.enabled ? c.foreground : c.foregroundSubtle,
-                  ),
-                ),
-                if (label.isNotEmpty)
-                  Text(
-                    modelId,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.sm.copyWith(
-                      color: c.foregroundSubtle,
-                      fontFamily: 'monospace',
-                    ),
-                  ),
-                if (badges.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: badges,
-                    ),
-                  ),
+                name,
+                const SizedBox(height: 4),
+                Row(mainAxisAlignment: MainAxisAlignment.end, children: actions),
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(child: name),
+                ...actions,
               ],
             ),
-          ),
-          if (testing)
-            const SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          else ...[
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              tooltip: l.settingsModelProviderTestModel,
-              icon: Icon(Icons.speed, size: 18, color: c.foregroundSubtle),
-              onPressed: _busy ? null : () => _test(sel, modelId),
-            ),
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              tooltip: l.settingsModelProviderEditModel,
-              icon: Icon(Icons.tune, size: 18, color: c.foregroundSubtle),
-              onPressed: _busy ? null : () => _editModel(sel, modelId),
-            ),
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              tooltip: l.settingsModelProviderDelete,
-              icon: Icon(
-                Icons.delete_outline,
-                size: 18,
-                color: c.foregroundSubtle,
-              ),
-              onPressed: _busy ? null : () => _deleteModel(sel, modelId),
-            ),
-          ],
-          Switch(
-            value: meta.enabled,
-            onChanged: _busy
-                ? null
-                : (v) => _run(
-                    _c.onModelSetEnabled == null
-                        ? null
-                        : () => _c.onModelSetEnabled!(sel.id, modelId, v),
-                    () => _mutateProvider(
-                      sel.id,
-                      (p) => p.copyWith(
-                        modelMeta: {
-                          ...p.modelMeta,
-                          modelId: meta.copyWith(enabled: v),
-                        },
-                      ),
-                    ),
-                  ),
-          ),
-        ],
-      ),
     );
   }
 

@@ -231,14 +231,17 @@ Widget host(
   locale: Locale(rtl ? 'ar' : 'en'),
   supportedLocales: const [Locale('en'), Locale('ar')],
   localizationsDelegates: GlobalMaterialLocalizations.delegates,
-  builder: (c, w) => MediaQuery(
-    data: MediaQuery.of(c).copyWith(textScaler: TextScaler.linear(scale)),
-    child: w!,
-  ),
-  home: GitStringsScope(
+  // The scope goes in builder, not around home: a dialog is built in the
+  // Navigator's overlay, which is above home, so a scope placed inside home
+  // leaves every dialog rendering the device zone again.
+  builder: (c, w) => GitStringsScope(
     strings: GitStrings(rtl ? 'ar' : 'en', toLocal: _utcClock),
-    child: Scaffold(body: child),
+    child: MediaQuery(
+      data: MediaQuery.of(c).copyWith(textScaler: TextScaler.linear(scale)),
+      child: w!,
+    ),
   ),
+  home: Scaffold(body: child),
 );
 
 const _gw = int.fromEnvironment('GOLDEN_W', defaultValue: 390);

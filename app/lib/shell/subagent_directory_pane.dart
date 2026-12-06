@@ -251,6 +251,11 @@ enum SubagentRowStatus {
   unknown,
 }
 
+/// The wire's state word, read as a row state.
+///
+/// When you add a case here, first ask which value in the switch below has no
+/// arm of its own: that is where the next bug is hiding, because the default
+/// is what was serving it and nothing tested it.
 SubagentRowStatus subagentRowStatusFor(String wireStatus) =>
     switch (wireStatus) {
       'running' => SubagentRowStatus.running,

@@ -245,10 +245,15 @@ enum SubagentRowStatus {
   success,
   failed,
   handedOff,
+
+  /// A state this build does not name. It is not live and not ended: the
+  /// reader cannot tell, so it says so instead of picking one.
+  unknown,
 }
 
 SubagentRowStatus subagentRowStatusFor(String wireStatus) =>
     switch (wireStatus) {
+      'running' => SubagentRowStatus.running,
       'pending' => SubagentRowStatus.waiting,
       'blocked' => SubagentRowStatus.blocked,
       'lost' => SubagentRowStatus.lost,
@@ -257,7 +262,10 @@ SubagentRowStatus subagentRowStatusFor(String wireStatus) =>
       'done' => SubagentRowStatus.success,
       'failed' => SubagentRowStatus.failed,
       'handedOff' || 'handed_off' => SubagentRowStatus.handedOff,
-      _ => SubagentRowStatus.running,
+      // A state the wire adds later is a state this build cannot judge. It
+      // must not fold to running: that is how a dead child keeps a live Stop
+      // control on it.
+      _ => SubagentRowStatus.unknown,
     };
 
 ({String label, IconData icon}) _statusOf(SubagentRunData d, ReevL10n r) =>
@@ -297,6 +305,11 @@ SubagentRowStatus subagentRowStatusFor(String wireStatus) =>
       SubagentRowStatus.running => (
           label: r.subagentDirectoryStatusRunning,
           icon: Icons.autorenew
+        ),
+      // The wire word itself, the way the phase label falls back to it.
+      SubagentRowStatus.unknown => (
+          label: d.wireStatus.isEmpty ? '\u2014' : d.wireStatus,
+          icon: Icons.help_outline
         ),
     };
 
@@ -338,7 +351,8 @@ class _DirectoryRow extends StatelessWidget {
     final canStop = onStop != null &&
         canOpen &&
         !run.isEnded &&
-        rowStatus != SubagentRowStatus.blocked;
+        rowStatus != SubagentRowStatus.blocked &&
+        rowStatus != SubagentRowStatus.unknown;
     final time = relativeTaskTime(run.atMs, context);
     final live = !run.isEnded;
     // The reference's summary slot: what the child is doing now, then how

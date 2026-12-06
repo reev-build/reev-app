@@ -133,9 +133,12 @@ void main() {
     expect(subagentRowStatusFor('failed'), SubagentRowStatus.failed);
     expect(subagentRowStatusFor('handedOff'), SubagentRowStatus.handedOff);
     expect(subagentRowStatusFor('handed_off'), SubagentRowStatus.handedOff);
-    // A status the wire adds later still draws a row, as a live one.
-    expect(subagentRowStatusFor(''), SubagentRowStatus.running);
-    expect(subagentRowStatusFor('something-new'), SubagentRowStatus.running);
+    expect(subagentRowStatusFor('blocked'), SubagentRowStatus.blocked);
+    expect(subagentRowStatusFor('lost'), SubagentRowStatus.lost);
+    // A status the wire adds later is not live. It draws as unknown, which is
+    // what keeps a state this build cannot judge from showing a Stop control.
+    expect(subagentRowStatusFor(''), SubagentRowStatus.unknown);
+    expect(subagentRowStatusFor('something-new'), SubagentRowStatus.unknown);
   });
 
   test('state/updated is recognised in both shapes the hub sends', () {

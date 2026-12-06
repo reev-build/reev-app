@@ -117,6 +117,25 @@ void main() {
     expect(find.text('Show 20 more'), findsNothing);
   });
 
+  testWidgets('a state the build does not name draws as itself, with no Stop',
+      (t) async {
+    _runs = [
+      {
+        'id': 'r1',
+        'name': 'Child from a newer host',
+        'state': 'quarantined',
+        'childSessionId': 'c1',
+        'parentSessionId': 'p1',
+      },
+    ];
+    await _pump(t);
+    // The row is there and says the word the host sent, rather than claiming
+    // the child is running.
+    expect(find.text('quarantined'), findsOneWidget);
+    expect(find.text('Running'), findsNothing);
+    expect(find.byIcon(Icons.stop_circle_outlined), findsNothing);
+  });
+
   testWidgets('both statuses read in Arabic', (t) async {
     _runs = [
       {

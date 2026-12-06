@@ -15,7 +15,8 @@
 //! The pass is constructed with the paths it needs rather than reading them off the hub bootstrap: it stays
 //! testable in isolation and nothing that already exists has to change to hold it.
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use reev_protocol::attachments::{sweep_materialized, MaterializedSweep, MATERIALIZED_GRACE_MS};
@@ -55,6 +56,20 @@ pub struct MaintenanceReport {
     /// What could not be done, in the store's own words. A pass that fails quietly would look like a pass that
     /// found nothing, which is the defect this module exists to remove.
     pub errors: Vec<String>,
+}
+
+impl MaintenancePaths {
+    /// The pass's paths for a device layout: the same four roots the host itself opens, derived here so the
+    /// caller cannot hand the pass a different set from the one the writers use.
+    pub fn for_device(files_root: &Path, data_dir: &Path) -> Self {
+        Self {
+            fts_db: Some(data_dir.join("search").join("fts.db")),
+            snapshots_dir: Some(files_root.join("snapshots")),
+            attachments_dir: Some(files_root.join("attachments")),
+            sessions_root: Some(files_root.join("agent").join("sessions")),
+            snapshot_config: reev_snapshots::Config::default(),
+        }
+    }
 }
 
 impl MaintenanceReport {
@@ -143,6 +158,65 @@ impl Maintenance {
         }
         store.prune().map(|p| p.bytes_freed).map_err(|e| e.to_string())
     }
+}
+
+/// The caller the pass never had. Every store in here had a bound and nothing that ran it on a device, so the
+/// fix is a trigger rather than another bound: one thread that asks [`Maintenance::due`] on its own tick and
+/// runs the pass when it says yes. Kept separate from the pass so the trigger is testable without touching a
+/// store, and so a test can see it fire instead of reading a log line.
+pub struct MaintenanceLoop {
+    pass: Arc<Maintenance>,
+    runs: Arc<AtomicU64>,
+}
+
+impl MaintenanceLoop {
+    pub fn new(pass: Maintenance) -> Self {
+        Self { pass: Arc::new(pass), runs: Arc::new(AtomicU64::new(0)) }
+    }
+
+    /// How many passes this loop has run. The trigger's observable effect.
+    pub fn runs(&self) -> u64 {
+        self.runs.load(Ordering::SeqCst)
+    }
+
+    /// One tick. The pass runs only when it is due, so a ticker may wake more often than the interval.
+    pub fn tick(&self, now: Instant) -> Option<MaintenanceReport> {
+        if !self.pass.due(now) {
+            return None;
+        }
+        let report = self.pass.run_once();
+        self.runs.fetch_add(1, Ordering::SeqCst);
+        Some(report)
+    }
+
+    /// The production caller: one pass at boot (the one moment the app is certainly alive), then one per
+    /// `interval`. The loop never exits and a failing pass is not fatal: every store it touches is derived.
+    pub fn spawn(
+        self: &Arc<Self>,
+        interval: Duration,
+        on_run: Option<Arc<dyn Fn(&MaintenanceReport) + Send + Sync>>,
+    ) -> std::io::Result<std::thread::JoinHandle<()>> {
+        let me = self.clone();
+        std::thread::Builder::new().name("reev-maintenance".into()).spawn(move || loop {
+            if let Some(report) = me.tick(Instant::now()) {
+                if let Some(f) = on_run.as_ref() {
+                    f(&report);
+                }
+            }
+            std::thread::sleep(interval);
+        })
+    }
+}
+
+/// Construct the pass for a device layout and start its loop.
+pub fn start(
+    paths: MaintenancePaths,
+    interval: Duration,
+    on_run: Option<Arc<dyn Fn(&MaintenanceReport) + Send + Sync>>,
+) -> std::io::Result<Arc<MaintenanceLoop>> {
+    let lp = Arc::new(MaintenanceLoop::new(Maintenance::new(paths)));
+    lp.spawn(interval, on_run)?;
+    Ok(lp)
 }
 
 /// The attachment refs the stored transcripts still mention. A ref is `att_<hex16>_<serial>`; the scan is over

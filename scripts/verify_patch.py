@@ -43,7 +43,8 @@ import sys
 
 PLACEHOLDER = re.compile(r"\(\s*unseen\b", re.IGNORECASE)
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
-DECLARED = re.compile(r"^Declared-Files:\s*(.*)$", re.IGNORECASE)
+DECLARED = re.compile(r"^Declared-Files(?:\s*\((\d+)\))?:\s*(.*)$", re.IGNORECASE)
+DECLARED_COUNT = re.compile(r"^Declared-Files\s*\((\d+)\)\s*:", re.IGNORECASE)
 BASE = re.compile(r"^Base-Commit:\s*([0-9a-f]{7,40})\s*$", re.IGNORECASE)
 ROOTS = [("repo root", []), ("backend/", ["-p1", "--directory=backend"])]
 
@@ -103,7 +104,7 @@ def declared_files(path, lines):
         m = DECLARED.match(line.strip())
         if m:
             collecting = True
-            names += [p.strip() for p in m.group(1).split(",") if p.strip()]
+            names += [p.strip() for p in m.group(2).split(",") if p.strip()]
             continue
         if collecting:
             if not line.strip():
@@ -120,6 +121,22 @@ def declared_files(path, lines):
             names += [l.strip() for l in f if l.strip() and not l.startswith("#")]
     names = [n for n in names if n]
     return names or None
+
+
+def declared_count(lines):
+    """The number the preamble claims, when it writes "Declared-Files (18):".
+
+    A count in the header is a claim, so it is checked against the block rather
+    than ignored: the automations cut at f2629b6a writes "Declared-Files (18):",
+    and a lane that states a number invites someone to trust it.
+    """
+    for line in lines:
+        if line.startswith("diff --git"):
+            break
+        m = DECLARED_COUNT.match(line.strip())
+        if m:
+            return int(m.group(1))
+    return None
 
 
 def base_commit(path, lines):
@@ -921,6 +938,11 @@ def verify(path, allow_stale_base=False, allow_live_refs=False):
         return False
     if undeclared:
         print(f"FAIL {name}: touches {', '.join(undeclared)} without declaring it")
+        return False
+    claimed = declared_count(lines)
+    if claimed is not None and claimed != len(said):
+        print(f"FAIL {name}: the preamble says {claimed} declared files, but the block lists "
+              f"{len(said)}. A count in the header is a claim, and this one is wrong.")
         return False
 
     for bpath, has_git, has_hunks, has_bare in binary_sections(lines):

@@ -434,6 +434,35 @@ else
   ok "a message with no blank line after the subject is rejected"
 fi
 
+# --- a count in the Declared-Files header is a claim, not decoration --------
+# The automations cut at f2629b6a writes "Declared-Files (18):", which the old
+# regex did not match at all: the guard rejected a patch that had declared its
+# files perfectly, for not declaring them. Now the form parses, and a stated
+# count is checked against the block rather than trusted.
+cat > "$work/count-ok.patch" <<PATCH
+Declared-Files (1):
+app/count_check.dart
+Base-Commit: $(git rev-parse HEAD)
+
+diff --git a/app/count_check.dart b/app/count_check.dart
+new file mode 100644
+--- /dev/null
++++ b/app/count_check.dart
+@@ -0,0 +1 @@
++void b() {}
+PATCH
+if python3 "$guard" "$work/count-ok.patch" >/dev/null 2>&1; then
+  ok "a Declared-Files block with a correct count in the header is accepted"
+else
+  bad "rejected a declared block because the header carries a count"
+fi
+sed 's/^Declared-Files (1):/Declared-Files (2):/' "$work/count-ok.patch" > "$work/count-bad.patch"
+if python3 "$guard" "$work/count-bad.patch" >/dev/null 2>&1; then
+  bad "a header claiming two files with one declared was accepted"
+else
+  ok "a count in the header that does not match the block is rejected"
+fi
+
 if [ "$fails" -ne 0 ]; then
   echo "patch-guard self-test: $fails failed"
   exit 1

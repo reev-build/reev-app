@@ -76,6 +76,17 @@ impl ToolRuntime for EgressApproval {
     fn critical_ask(&self, call: &ToolCall) -> Option<String> {
         self.inner.critical_ask(call)
     }
+    /// The structured result a finished call produced (engine.rs:2706 reads it). Default: `None`, so
+    /// a wrapper that does not forward it hands the engine an empty result for every call.
+    fn take_result_meta(&self, call: &ToolCall) -> Option<Value> {
+        self.inner.take_result_meta(call)
+    }
+    /// Images a finished call returned (engine.rs:2728 projects them into the transcript). Default:
+    /// empty, so a wrapper that does not forward it deletes every image in transit - the tool looks
+    /// broken while the wrapper discards what it produced.
+    fn output_media(&self, call: &ToolCall) -> Vec<Value> {
+        self.inner.output_media(call)
+    }
     fn send_class(&self, call: &ToolCall) -> bool {
         self.inner.send_class(call)
     }
@@ -145,6 +156,28 @@ mod tests {
             self.receipts.lock().unwrap().push(format!("{session_id}:{tool}:{}", target.unwrap_or("")));
         }
         fn critical_ask(&self, _c: &ToolCall) -> Option<String> { Some("critical rule: destructive command".into()) }
+        fn take_result_meta(&self, _c: &ToolCall) -> Option<serde_json::Value> { Some(json!({"pending_approval": true})) }
+        fn output_media(&self, _c: &ToolCall) -> Vec<serde_json::Value> { vec![json!({"base64": "iVBORw0KGgo=", "mimeType": "image/png"})] }
+    }
+
+    /// The engine reads these two off the runtime it holds (engine.rs:2706 and :2728). Their defaults
+    /// are None and empty, so a wrapper that does not forward them discards the structured result and
+    /// every image a tool returned - the tool looks broken while the wrapper deletes what it produced.
+    #[test]
+    fn a_results_media_and_meta_survive_this_wrapper() {
+        let inner = Arc::new(Recording { receipts: std::sync::Mutex::new(vec![]) });
+        let t = EgressApproval::new(inner, Arc::new(EgressPolicy::new()));
+        let c = ToolCall { id: "1".into(), name: "Browser".into(), input: json!({"command": {"method": "screenshot"}}) };
+        assert_eq!(
+            t.take_result_meta(&c),
+            Some(json!({"pending_approval": true})),
+            "the engine's structured-result hook arrives empty through this wrapper"
+        );
+        assert_eq!(
+            t.output_media(&c),
+            vec![json!({"base64": "iVBORw0KGgo=", "mimeType": "image/png"})],
+            "images a tool returned are dropped in transit: the screenshot never reaches the transcript"
+        );
     }
 
     #[test]

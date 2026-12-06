@@ -168,6 +168,27 @@ fn control(phase: &str, can_stop: bool, err: Value, works: &[Value], api_retry: 
     patch("control", c)
 }
 
+/// `control.lastError` as the banner reads it (the app's PaneUiError{code, message, detail, traceId}):
+/// the code the pane words its line from, one line for the banner, the raw provider body behind the
+/// Details sheet, and the flags the retry affordance reads. Both paths that publish a failure build it
+/// here - a turn that ended in one, and one raised between attempts - because they are the same banner
+/// and a shape built twice drifts: the mid-turn path had the whole multi-line body in the one line and
+/// carried neither the flags nor the turn marker the engine sends with it.
+fn error_info(code: &str, retryable: bool, permanent: bool, turn: &str, msg: &str) -> Value {
+    let mut e = json!({"kind": code, "retryable": retryable, "permanent": permanent, "turnId": turn});
+    if msg.is_empty() {
+        e["message"] = Value::Null;
+        return e;
+    }
+    // The first line is the banner; the rest is the body the user opens. Details stays hidden for a
+    // one-liner rather than repeating the same sentence in both places.
+    e["message"] = json!(msg.lines().next().unwrap_or(""));
+    if msg.lines().count() > 1 {
+        e["detail"] = json!(msg);
+    }
+    e
+}
+
 /// o125: closing a streaming reasoning row stamps the Thought-block duration (reference
 /// ReasoningRow.durationMs, packages/shared/src/zcode-protocol-v4/rows.ts): close ts minus
 /// the first-delta createdAt. While streaming the client ticks from createdAt.
@@ -634,9 +655,17 @@ impl V4Bridge {
                 out.push(patch("pendingInteractions", Value::Array(st.pending.clone())));
             }
             "model.error" => {
+                // The engine sends all four fields (engine.rs:1945: turnId, kind, message, retryable,
+                // permanent), so nothing here is inferred. A payload without the two flags keeps the
+                // retry affordance live rather than claiming the failure is final.
+                let code = d["kind"].as_str().unwrap_or("failed");
+                let retryable = d["retryable"].as_bool().unwrap_or(true);
+                let permanent = d["permanent"].as_bool().unwrap_or(false);
+                let msg = d["message"].as_str().unwrap_or("");
+                let turn = d["turnId"].as_str().filter(|t| !t.is_empty()).unwrap_or(st.turn.as_str());
                 // Recorded, not just published: the retry notice that follows this failure rebuilds the
                 // control object, and a banner that only survives when nothing else follows is not a banner.
-                st.last_error = json!({"kind": d["kind"], "message": d["message"]});
+                st.last_error = error_info(code, retryable, permanent, turn, msg);
                 out.push(control("running", true, st.last_error.clone(), &st.works, &st.api_retry, st.turn.as_str()));
             }
             "turn.completed" | "turn.interrupted" | "turn.error" => {
@@ -670,19 +699,7 @@ impl V4Bridge {
                     // truncated line plus Details/Copy. message = the first line; detail = the full body only
                     // when it has more than one line (Details stays hidden for one-liners, as designed).
                     // turnId lets the pane mark the failed turn's user row and show a trace id.
-                    "turn.error" => ("error", {
-                        let mut e = json!({"kind": code, "retryable": retryable, "permanent": permanent, "turnId": tid});
-                        if err_msg.is_empty() {
-                            e["message"] = Value::Null;
-                        } else {
-                            let first = err_msg.lines().next().unwrap_or("");
-                            e["message"] = json!(first);
-                            if err_msg.lines().count() > 1 {
-                                e["detail"] = json!(err_msg);
-                            }
-                        }
-                        e
-                    }),
+                    "turn.error" => ("error", error_info(&code, retryable, permanent, &tid, &err_msg)),
                     _ => ("completedSuccess", Value::Null),
                 };
                 // The header learns how the turn ended and how long it took. `take()` makes this idempotent:

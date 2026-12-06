@@ -214,3 +214,31 @@ fn a_new_turn_and_a_clean_turn_end_both_clear_the_error_banner() {
     assert_eq!(ctl["phase"], "completedSuccess");
     assert!(ctl["lastError"].is_null(), "a healthy turn does not carry the previous turn's failure: {ctl}");
 }
+
+// A failure raised between attempts is the same banner, so it must carry the same shape: one line for
+// the banner, the raw provider body behind Details, and the fields the retry affordance and the row
+// marker read. The engine publishes all of them (engine.rs:1945 sends turnId, kind, message, retryable
+// and permanent); forwarding only kind and message put a multi-line provider body in a one-line banner
+// and dropped the retry hint and the turn marker.
+#[test]
+fn a_mid_turn_model_error_is_one_line_with_the_body_behind_detail() {
+    let b = V4Bridge::new();
+    let body = "Provider returned status 529\n{\"error\":{\"code\":529,\"message\":\"overloaded\"}}";
+    let d = run1(&b, ev("model.error", 1, json!({"turnId": "t1", "kind": "overloaded", "message": body, "retryable": true, "permanent": false})));
+    let ctl = last_error(&d);
+    let e = &ctl["lastError"];
+    assert_eq!(e["message"], "Provider returned status 529", "the banner is one line: {e}");
+    assert_eq!(e["detail"], body, "the raw body stays behind Details: {e}");
+    assert_eq!(e["kind"], "overloaded");
+    assert_eq!(e["turnId"], "t1", "the pane marks the failed row and shows the trace id from this: {e}");
+    assert_eq!(e["retryable"], true);
+    assert_eq!(e["permanent"], false);
+
+    // A one-liner stays one line and keeps Details hidden, exactly like the turn-end path.
+    let d = run1(&b, ev("model.error", 2, json!({"turnId": "t2", "kind": "config", "message": "no model configured", "retryable": false, "permanent": true})));
+    let e = &last_error(&d)["lastError"];
+    assert_eq!(e["message"], "no model configured");
+    assert!(e.get("detail").is_none(), "Details stays hidden for one-liners: {e}");
+    assert_eq!(e["turnId"], "t2");
+    assert_eq!(e["retryable"], false, "the flags survive so the retry affordance can be suppressed: {e}");
+}

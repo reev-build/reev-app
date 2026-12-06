@@ -23,16 +23,16 @@ read_ref() {
   printf '%s' "$out" | cut -f1
 }
 
-src=$(read_ref origin origin) || { echo "check_remotes: cannot read origin/$branch" >&2; exit 2; }
+src=$(read_ref origin origin) || { echo "check_remotes: cannot read origin/$branch - UNREADABLE is neither agreement nor mismatch, nothing was compared" >&2; exit 2; }
 if [ -n "${GTOK:-}" ]; then
   gate_url="https://x-access-token:${GTOK}@${GATE_HOST:-github.com}/reev-build/reev-app.git"
 else
   gate_url=$gate_public
 fi
-gate=$(read_ref gate "$gate_url") || { echo "check_remotes: cannot read gate/$branch" >&2; exit 2; }
+gate=$(read_ref gate "$gate_url") || { echo "check_remotes: cannot read gate/$branch - UNREADABLE is neither agreement nor mismatch, nothing was compared" >&2; exit 2; }
 
 if [ -z "$src" ] || [ -z "$gate" ]; then
-  echo "check_remotes: $branch is missing on one side (source='$src' gate='$gate')" >&2
+  echo "check_remotes: $branch is missing on one side (source='$src' gate='$gate') - UNREADABLE is neither agreement nor mismatch" >&2
   exit 2
 fi
 

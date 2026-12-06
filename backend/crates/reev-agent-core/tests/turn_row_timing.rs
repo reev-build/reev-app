@@ -77,3 +77,29 @@ fn a_failed_turn_carries_both_ends_and_its_duration() {
     assert_eq!(p["duration"].as_u64(), Some(ended - started), "the duration is the two ends: {p}");
     assert_eq!(p["errorKind"], "provider", "the code is still there: {p}");
 }
+
+#[test]
+fn a_cancelled_turn_carries_both_ends_too() {
+    use reev_agent_core::wire::WireConv;
+    // A real session meta, read from disk, so the wire converter runs with production shapes.
+    let d = tempfile::tempdir().unwrap();
+    let e = Engine::new(EngineConfig::new(Arc::new(FileStore::new(d.path()).unwrap()), Arc::new(ScriptedModel::new(vec![])), Arc::new(FakeTools)));
+    let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    let dir = std::fs::read_dir(d.path()).unwrap().flatten().map(|x| x.path()).find(|p| p.is_dir()).unwrap();
+    let meta: SessionMeta = serde_json::from_slice(&std::fs::read(dir.join("meta.json")).unwrap()).unwrap();
+
+    let mut w = WireConv::new(&id);
+    let started = Event { seq: 1, ts: 1_000, kind: "turn.started".into(), data: json!({"turnId": "t1"}) };
+    let _ = w.feed(&started, &meta);
+    let interrupted = Event { seq: 2, ts: 2_500, kind: "turn.interrupted".into(), data: json!({}) };
+    let out = w.feed(&interrupted, &meta);
+    let done = out
+        .iter()
+        .find(|v| v["type"] == "turn.completed")
+        .unwrap_or_else(|| panic!("no turn.completed; saw {:?}", out.iter().map(|v| v["type"].clone()).collect::<Vec<_>>()));
+    let p = &done["payload"];
+    assert_eq!(p["resultType"], "cancelled", "{p}");
+    assert_eq!(p["executionStartedAt"], 1_000, "a cancelled turn has a start: {p}");
+    assert_eq!(p["executionEndedAt"], 2_500, "and an end: {p}");
+    assert_eq!(p["duration"], 1_500, "and a duration, from the two: {p}");
+}

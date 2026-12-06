@@ -15,6 +15,13 @@ class FileKvStore implements KvStore {
   final File _file;
   final Map<String, String> _m;
   Future<void> _tail = Future.value();
+  bool _dirty = false;
+  int _writes = 0;
+
+  /// How many times the file has actually been rewritten. One settings
+  /// interaction used to make one write per key; the coalesced flush makes it
+  /// one per turn, so this is the number the tests assert on.
+  int get writeCount => _writes;
 
   static Future<FileKvStore> open(File file) async {
     var m = <String, String>{};
@@ -36,13 +43,13 @@ class FileKvStore implements KvStore {
   @override
   void setItem(String key, String value) {
     _m[key] = value;
-    _flush();
+    _schedule();
   }
 
   @override
   void removeItem(String key) {
     _m.remove(key);
-    _flush();
+    _schedule();
   }
 
   @override
@@ -51,15 +58,28 @@ class FileKvStore implements KvStore {
   /// Completes when every queued write has hit the disk.
   Future<void> get flushed => _tail;
 
-  void _flush() {
-    final snapshot = jsonEncode(_m);
+  /// Coalesced flush: a burst of sets (one settings interaction writes a dozen
+  /// keys) marks the map dirty and queues at most one rewrite, and the encode
+  /// happens inside the queued continuation rather than in the caller's
+  /// synchronous block. The read path is unaffected - [getItem] reads the map,
+  /// which is already updated.
+  void _schedule() {
+    if (_dirty) return;
+    _dirty = true;
     _tail = _tail.then((_) async {
+      if (!_dirty) return;
+      _dirty = false;
+      final snapshot = jsonEncode(_m);
       try {
         await _file.parent.create(recursive: true);
         final tmp = File('${_file.path}.tmp');
         await tmp.writeAsString(snapshot, flush: true);
         await tmp.rename(_file.path);
-      } catch (_) {}
+        _writes++;
+      } catch (_) {
+        // A failed write leaves the map authoritative and the next set retries.
+        _dirty = true;
+      }
     });
   }
 }

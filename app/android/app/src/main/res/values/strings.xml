@@ -11,4 +11,8 @@
     <string name="reev_notif_approval_body">Open REEV to review.</string>
     <string name="reev_notif_done_title">Run finished</string>
     <string name="reev_notif_done_body">Open REEV to see the result.</string>
+    <string name="reev_notif_allow">Allow</string>
+    <string name="reev_notif_deny">Deny</string>
+    <string name="reev_notif_stale_title">Approval no longer valid</string>
+    <string name="reev_notif_stale_body">That request has already been answered or the app restarted. Open REEV to check.</string>
 </resources>

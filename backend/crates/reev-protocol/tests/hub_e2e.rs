@@ -1255,7 +1255,13 @@ async fn notifier_fires_once_for_approval_needed_and_run_completed() {
     let st = |k: &str, v: Value| Delta::StateUpdated { patch: serde_json::from_value(json!({ k: v })).unwrap() };
     let ctl = |p: &str| st("control", json!({"phase": p, "sessionEnded": false, "canStop": true, "stopState": "none", "stopTargetKind": null, "activeWorks": [], "lastError": null, "apiRetry": null}));
     t.hub.publish("s1", vec![ctl("running")]).unwrap();
-    let pend = json!([{"interactionId": "i1", "kind": "permission", "toolName": "bash"}]);
+    // The row v4_bridge publishes: toolName and the answer options live under `payload`, not at the top.
+    // A fixture with toolName at the top made this event's `toolName` look correct while every real one
+    // was null, so the shape here is the producer's, not the reader's.
+    let pend = json!([{"interactionId": "i1", "kind": "permission", "anchorRowId": null, "createdAt": 1,
+        "payload": {"kind": "permission", "toolName": "bash", "options": [
+            {"optionId": "allow_once", "label": "Allow once", "kind": "allowOnce"},
+            {"optionId": "deny", "label": "Deny", "kind": "deny"}]}}]);
     t.hub.publish("s1", vec![st("pendingInteractions", pend.clone())]).unwrap();
     // an unrelated update with the same pending set must not re-notify
     t.hub.publish("s1", vec![st("pendingInteractions", pend)]).unwrap();
@@ -1266,7 +1272,11 @@ async fn notifier_fires_once_for_approval_needed_and_run_completed() {
     assert_eq!(n.len(), 2, "{n:?}");
     assert_eq!(n[0]["kind"], "approvalNeeded");
     assert_eq!(n[0]["interactionId"], "i1");
-    assert_eq!(n[0]["toolName"], "bash");
+    assert_eq!(n[0]["toolName"], "bash", "toolName comes from the row's payload");
+    // The notification's two buttons need the request's own optionIds; the labels stay on the device.
+    assert_eq!(n[0]["options"], json!([{"optionId": "allow_once", "kind": "allowOnce"},
+                                       {"optionId": "deny", "kind": "deny"}]), "{:?}", n[0]);
+    assert!(!n[0].to_string().contains("Allow once"), "a label never leaves Rust: {}", n[0]);
     assert_eq!(n[1]["kind"], "runCompleted");
     assert_eq!(n[1]["phase"], "completedSuccess");
 }

@@ -1,5 +1,5 @@
 // Live code: the JNI surface of backend/crates/reev-android/src/jni_glue.rs, called from ReevRuntimeService.kt
-// (start, stop, state, browserAttach, browserReply, setNotifier).
+// (start, stop, state, browserAttach, browserReply, setNotifier, answerInteraction).
 package ai.reev.runtime
 
 object ReevNative {
@@ -21,7 +21,13 @@ object ReevNative {
     external fun browserAttach(host: ReevBrowserHost?)
     /** One `REEV_BROWSER_RES {...}` line from the host back to the engine. */
     external fun browserReply(line: String)
-    /** Backgrounded-app notifications: l.onNotification(json) with {"kind":"approvalNeeded|runCompleted","sessionId","interactionId"?,"phase"?}. null detaches. Called on a worker thread. */
+    /** Answer one pending permission / user-input interaction with one of its own option ids:
+     *  returns {"ok":true,"result":{}} or {"ok":false,"code","message"}. The only door the service has into the
+     *  hub, and it is narrow on purpose - it cannot name a command. Goes through the same resolveInteraction the
+     *  WebSocket uses, so an id that is not pending is refused (fault.session.interactionNotPending) rather than
+     *  answering something else. */
+    external fun answerInteraction(requestId: String, optionId: String): String
+    /** Backgrounded-app notifications: l.onNotification(json) with {"kind":"approvalNeeded|runCompleted","sessionId","interactionId"?,"phase"?,"options"?} where options is [{optionId, kind}] for an approval - the request's own answer ids, never their labels. null detaches. Called on a worker thread. */
     external fun setNotifier(l: ReevNotifyListener?)
 }
 

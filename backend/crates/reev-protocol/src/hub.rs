@@ -1003,8 +1003,22 @@ impl State {
             for it in arr {
                 let id = it["interactionId"].as_str().unwrap_or("");
                 if !id.is_empty() && ids.iter().any(|x| x == id) && !before.1.iter().any(|x| x == id) {
+                    // The answer options, as ids and kinds only. A notification's Allow and Deny buttons have to
+                    // carry the request's own optionIds - resolve_interaction looks the id up in that request's
+                    // permission_options and refuses anything else - while the labels stay in the state, so a
+                    // lock-screen notification cannot carry them. `toolName` and `options` live under `payload`:
+                    // the row is {interactionId, kind, anchorRowId, createdAt, payload} (v4_bridge.rs:576-577).
+                    let options: Vec<Value> = it["payload"]["options"]
+                        .as_array()
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|o| Some(json!({"optionId": o["optionId"].as_str()?, "kind": o["kind"].as_str()?})))
+                                .collect()
+                        })
+                        .unwrap_or_default();
                     out.push(json!({"kind": "approvalNeeded", "sessionId": sid, "interactionId": id,
-                        "interactionKind": it["kind"], "toolName": it["toolName"], "title": title}));
+                        "interactionKind": it["kind"], "toolName": it["payload"]["toolName"], "title": title,
+                        "options": options}));
                 }
             }
         }

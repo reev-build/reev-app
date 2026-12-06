@@ -48,6 +48,17 @@ pub extern "system" fn Java_ai_reev_runtime_ReevNative_browserAttach(env: JNIEnv
     })));
 }
 
+/// Kotlin `ReevNative.answerInteraction(requestId: String, optionId: String): String`:
+/// `{"ok":true,"result":{}}` or `{"ok":false,"code","message"}`. Answers one pending permission /
+/// user-input interaction through the same door the WebSocket uses; see `ffi::answer_interaction_json`
+/// for why it is this narrow and what it does not check itself.
+#[no_mangle]
+pub extern "system" fn Java_ai_reev_runtime_ReevNative_answerInteraction(mut env: JNIEnv, _c: JClass, request_id: JString, option_id: JString) -> jstring {
+    let req: String = env.get_string(&request_id).map(Into::into).unwrap_or_default();
+    let opt: String = env.get_string(&option_id).map(Into::into).unwrap_or_default();
+    env.new_string(ffi::answer_interaction_json(&req, &opt)).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
 /// Kotlin `ReevNative.browserReply(line: String)`: one `REEV_BROWSER_RES {...}` line from the host.
 #[no_mangle]
 pub extern "system" fn Java_ai_reev_runtime_ReevNative_browserReply(mut env: JNIEnv, _c: JClass, line: JString) {

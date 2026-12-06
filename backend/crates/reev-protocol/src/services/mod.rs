@@ -1077,6 +1077,56 @@ mod tests {
         assert_eq!(got[2].1["decision"], "deny");
         assert_eq!(got[2].1["content"], json!({"note": "x"}));
     }
+
+    /// The two ways an answer can be wrong, both refused at the door, neither answering anything.
+    ///
+    /// An optionId the request never offered, and a requestId that is not pending at all. The second is the
+    /// stale-notification case: a tap that arrives after the process restarted, or after the request was
+    /// answered elsewhere. It has to fail closed - not resolve to whatever happens to be live now - because
+    /// a notification outlives the process that posted it.
+    #[test]
+    fn an_answer_to_nothing_is_refused_and_answers_nothing() {
+        use reev_agent_core::{AgentClient, AgentError, HostRequestFn, NotifyFn};
+        #[derive(Default)]
+        struct Capture {
+            responses: std::sync::Mutex<Vec<(Value, Value)>>,
+        }
+        impl AgentClient for Capture {
+            fn request(&self, _: &str, _: Value) -> Result<Value, AgentError> {
+                unreachable!("resolve only responds")
+            }
+            fn respond(&self, id: &Value, result: Value) {
+                self.responses.lock().unwrap().push((id.clone(), result));
+            }
+            fn respond_error(&self, _: &Value, _: i64, _: &str) {}
+            fn set_notification_handler(&self, _: NotifyFn) {}
+            fn set_request_handler(&self, _: HostRequestFn) {}
+            fn close(&self) {}
+        }
+        let cap = Arc::new(Capture::default());
+        let b = AgentBackend::new(cap.clone());
+        let opt = |id: &str, decision: &str| {
+            json!({"optionId": id, "kind": id, "name": id, "response": {"decision": decision, "optionId": id}})
+        };
+        crate::lock_recover(&b.pending).insert(
+            "perm-1".to_string(),
+            PendingInteraction { protocol_id: json!(7), permission_options: vec![opt("allow_once", "allow"), opt("deny", "deny")] },
+        );
+        // An option this request never offered: refused, and the request stays answerable.
+        let (code, _) = b
+            .resolve_interaction(json!({"requestId": "perm-1", "answer": {"optionId": "allow_forever"}}))
+            .unwrap_err();
+        assert_eq!(code, "proto.invalidPayload");
+        assert!(cap.responses.lock().unwrap().is_empty(), "a refused option answers nothing");
+        assert!(crate::lock_recover(&b.pending).contains_key("perm-1"), "the request is put back, not dropped");
+        // A request id that was never minted: refused, and nothing is answered.
+        let (code2, msg2) = b
+            .resolve_interaction(json!({"requestId": "perm-404", "answer": {"optionId": "deny"}}))
+            .unwrap_err();
+        assert_eq!(code2, "fault.session.interactionNotPending");
+        assert!(msg2.contains("perm-404"), "the refusal names the id it could not find: {msg2}");
+        assert!(cap.responses.lock().unwrap().is_empty(), "a stale id answers nothing");
+    }
     #[test]
     fn model_and_workspace_calls() {
         let r = ServiceRegistry::with_defaults();

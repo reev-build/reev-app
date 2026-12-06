@@ -24,6 +24,11 @@ class ReevRuntimeService : Service() {
         const val CH_APPROVAL = "reev-approval"  // HIGH: needs the user
         const val CH_DONE = "reev-done"          // DEFAULT: run finished
         const val ACTION_STOP = "ai.reev.STOP"
+        /** A tap on an approval notification's Allow or Deny. Carries the request and the option it stands for. */
+        const val ACTION_ANSWER = "ai.reev.ANSWER"
+        const val EXTRA_REQUEST_ID = "requestId"
+        const val EXTRA_OPTION_ID = "optionId"
+        const val EXTRA_NOTIF_ID = "notifId"
         @Volatile var endpoint = AtomicReference<Endpoint?>(null)  // read by the Flutter plugin
         /** Why the hub did not start (null = no failure recorded). Read by the plugin's startState(); text only, never a token. */
         val startError = AtomicReference<String?>(null)
@@ -44,6 +49,9 @@ class ReevRuntimeService : Service() {
 
     override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
         if (i?.action == ACTION_STOP) { stoppedByUser.set(true); stopSelf(); return START_NOT_STICKY }
+        // A tap on an approval notification's Allow or Deny. Not a start: it must not re-announce the hub,
+        // re-post the running notification or touch startError, so it returns before any of that.
+        if (i != null && i.action == ACTION_ANSWER) return answerFromNotification(i)
         stoppedByUser.set(false)  // any start (app start, retry, share) is the user wanting the hub again
         val stop = PendingIntent.getService(this, 0, Intent(this, javaClass).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(this, CH_RUN).setContentTitle(ReevNotifStrings.get(this, ReevNotifStrings.RUNNING_TITLE))
@@ -107,14 +115,44 @@ class ReevRuntimeService : Service() {
                 if (res.optBoolean("ok")) {
                     // Token stays in memory + the same process. Never log it, never put it in an Intent extra or notification.
                     endpoint.set(Endpoint(res.getInt("port"), res.getString("token")))
-                    // approval needed / run finished -> generic lock-screen notification (ids stay in Rust, no titles or command text)
+                    // approval needed / run finished -> generic lock-screen notification (only ids, kinds and
+                    // phases leave Rust: no titles, command text or option labels)
                     // runCatching: no UnsatisfiedLinkError crash if the native lib/symbol is absent
                     runCatching { ReevNative.setNotifier(object : ReevNotifyListener {
                         override fun onNotification(json: String) {
                             val n = try { JSONObject(json) } catch (_: Exception) { return }
                             val id = (n.optString("interactionId").ifEmpty { n.optString("sessionId") }).hashCode()
                             when (n.optString("kind")) {
-                                "approvalNeeded" -> ReevNotifier.approval(applicationContext, id, ReevNotifStrings.get(applicationContext, ReevNotifStrings.APPROVAL_TITLE), ReevNotifStrings.get(applicationContext, ReevNotifStrings.APPROVAL_BODY))
+                                "approvalNeeded" -> {
+                                    val title = ReevNotifStrings.get(applicationContext, ReevNotifStrings.APPROVAL_TITLE)
+                                    val body = ReevNotifStrings.get(applicationContext, ReevNotifStrings.APPROVAL_BODY)
+                                    // The hub sends the request's own option ids and kinds, never the labels: an
+                                    // answer is only accepted with one of those ids. Allow and Deny are offered
+                                    // only when the request actually has one of each; anything else (a userInput
+                                    // row, an odd option set) keeps today's open-the-app notification.
+                                    val reqId = n.optString("interactionId")
+                                    val opts = n.optJSONArray("options")
+                                    var allow: String? = null
+                                    var deny: String? = null
+                                    if (opts != null) for (k in 0 until opts.length()) {
+                                        val o = opts.optJSONObject(k) ?: continue
+                                        val oid = o.optString("optionId")
+                                        if (oid.isEmpty()) continue
+                                        when (o.optString("kind")) {
+                                            "allowOnce", "allowAlways" -> if (allow == null) allow = oid
+                                            "deny" -> if (deny == null) deny = oid
+                                        }
+                                    }
+                                    val a = allow
+                                    val d = deny
+                                    if (reqId.isNotEmpty() && a != null && d != null) {
+                                        ReevNotifier.approval(applicationContext, id, title, body, reqId, listOf(
+                                            ReevNotifStrings.get(applicationContext, ReevNotifStrings.ALLOW) to a,
+                                            ReevNotifStrings.get(applicationContext, ReevNotifStrings.DENY) to d))
+                                    } else {
+                                        ReevNotifier.approval(applicationContext, id, title, body)
+                                    }
+                                }
                                 "runCompleted" -> ReevNotifier.done(applicationContext, id, ReevNotifStrings.get(applicationContext, ReevNotifStrings.DONE_TITLE), ReevNotifStrings.get(applicationContext, ReevNotifStrings.DONE_BODY))
                             }
                         }
@@ -135,6 +173,47 @@ class ReevRuntimeService : Service() {
     override fun onBind(i: Intent?): IBinder = binder
     // Lifecycle decision: the service OUTLIVES the activity on purpose (agents keep running with the app swiped away;
     // the notification has Stop and the idle-stop setting ends it). A relaunch ADOPTS the live hub (guard above).
+    /**
+     * One tap on a notification action. Answers through [ReevNative.answerInteraction], the same door the
+     * WebSocket uses, with the request's own optionId - the hub refuses any other.
+     *
+     * Allow from a locked screen is a decision nobody made, so a locked device opens the app instead of
+     * answering and leaves the notification where it is.
+     *
+     * A refusal is shown, never swallowed: if that interaction is no longer pending (the process restarted,
+     * or it was answered elsewhere) the notification is replaced by a "no longer valid" note with no
+     * actions. A button that appears to work and does not is worse than no button, and a notification
+     * outliving its process is exactly the case this path exists for.
+     */
+    private fun answerFromNotification(i: Intent): Int {
+        val req = i.getStringExtra(EXTRA_REQUEST_ID)
+        val opt = i.getStringExtra(EXTRA_OPTION_ID)
+        val notifId = i.getIntExtra(EXTRA_NOTIF_ID, req?.hashCode() ?: 0)
+        if (req.isNullOrEmpty() || opt.isNullOrEmpty()) { ReevNotifier.stale(this, notifId); return START_NOT_STICKY }
+        if (getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true) {
+            runCatching {
+                packageManager.getLaunchIntentForPackage(packageName)?.let {
+                    startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+            return START_NOT_STICKY  // the notification stays, to be answered once the device is unlocked
+        }
+        val reply = try { JSONObject(ReevNative.answerInteraction(req, opt)) } catch (t: Throwable) {
+            android.util.Log.i("REEV", "REEV_NOTIF answer threw " + t.javaClass.simpleName) // logcat marker
+            ReevNotifier.stale(this, notifId)
+            return START_NOT_STICKY
+        }
+        if (reply.optBoolean("ok")) {
+            ReevNotifier.cancel(this, notifId)
+        } else {
+            // fault.session.interactionNotPending: nothing to answer. Anything else: the hub could not take
+            // it. Both end the same way for the user - the notification stops pretending it can be answered.
+            android.util.Log.i("REEV", "REEV_NOTIF answer refused code=" + reply.optString("code")) // logcat marker
+            ReevNotifier.stale(this, notifId)
+        }
+        return START_NOT_STICKY
+    }
+
     override fun onDestroy() { ReevRunLock.release(); endpoint.set(null); runCatching { tzReceiver?.let { unregisterReceiver(it) } }; tzReceiver = null; runCatching { ReevNative.browserAttach(null) }; runCatching { ReevNative.setNotifier(null) }; runCatching { ReevNative.stop() }; io.shutdownNow(); super.onDestroy() }
 }
 
@@ -145,12 +224,44 @@ object ReevNotifier {
     // Localized title/text come from the app (catalog keys); never pass command text, URLs or secrets.
     fun approval(c: Context, id: Int, title: String, text: String) = post(c, ReevRuntimeService.CH_APPROVAL, id, title, text)
     fun done(c: Context, id: Int, title: String, text: String) = post(c, ReevRuntimeService.CH_DONE, id, title, text)
-    private fun post(c: Context, ch: String, id: Int, title: String, text: String) {
+
+    /** An approval with Allow and Deny buttons. `options` is (label, optionId): the label is ours, the id is the
+     *  request's own and the only thing the hub will accept as an answer. */
+    fun approval(c: Context, id: Int, title: String, text: String, requestId: String, options: List<Pair<String, String>>) =
+        post(c, ReevRuntimeService.CH_APPROVAL, id, title, text, requestId, options)
+
+    fun cancel(c: Context, id: Int) {
+        c.getSystemService(NotificationManager::class.java).cancel(id)
+    }
+
+    /** The interaction this notification was about is gone: say so and drop the buttons, rather than leave a
+     *  control that answers nothing. Replaces the notification in place, so the shade does not grow. */
+    fun stale(c: Context, id: Int) {
+        val open = PendingIntent.getActivity(c, id, c.packageManager.getLaunchIntentForPackage(c.packageName), PendingIntent.FLAG_IMMUTABLE)
+        c.getSystemService(NotificationManager::class.java).notify(id, Notification.Builder(c, ReevRuntimeService.CH_APPROVAL)
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentTitle(ReevNotifStrings.get(c, ReevNotifStrings.STALE_TITLE))
+            .setContentText(ReevNotifStrings.get(c, ReevNotifStrings.STALE_BODY))
+            .setContentIntent(open).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build())
+    }
+
+    private fun post(c: Context, ch: String, id: Int, title: String, text: String,
+                     requestId: String? = null, options: List<Pair<String, String>> = emptyList()) {
         val open = PendingIntent.getActivity(c, id, c.packageManager.getLaunchIntentForPackage(c.packageName), PendingIntent.FLAG_IMMUTABLE)
         // Keep text generic ("Approval needed in project X"); never put command text, URLs or secrets on the lock screen.
-        c.getSystemService(NotificationManager::class.java).notify(id, Notification.Builder(c, ch)
+        val b = Notification.Builder(c, ch)
             .setSmallIcon(android.R.drawable.stat_notify_sync).setContentTitle(title).setContentText(text)
-            .setContentIntent(open).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build())
+            .setContentIntent(open).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE)
+        if (requestId != null) for ((label, optionId) in options) {
+            val answer = Intent(c, ReevRuntimeService::class.java).setAction(ReevRuntimeService.ACTION_ANSWER)
+                .putExtra(ReevRuntimeService.EXTRA_REQUEST_ID, requestId)
+                .putExtra(ReevRuntimeService.EXTRA_OPTION_ID, optionId)
+                .putExtra(ReevRuntimeService.EXTRA_NOTIF_ID, id)
+            // One PendingIntent per (request, option): two buttons sharing one would answer whichever was built last.
+            val pi = PendingIntent.getService(c, (requestId + "/" + optionId).hashCode(), answer, PendingIntent.FLAG_IMMUTABLE)
+            b.addAction(Notification.Action.Builder(null, label, pi).build())
+        }
+        c.getSystemService(NotificationManager::class.java).notify(id, b.build())
     }
 }
 
@@ -189,13 +300,18 @@ object ReevNotifStrings {
     const val RUNNING_TITLE = "runningTitle"; const val STOP = "stopLabel"
     const val APPROVAL_TITLE = "approvalTitle"; const val APPROVAL_BODY = "approvalBody"
     const val DONE_TITLE = "doneTitle"; const val DONE_BODY = "doneBody"
+    const val ALLOW = "allowLabel"; const val DENY = "denyLabel"
+    const val STALE_TITLE = "staleTitle"; const val STALE_BODY = "staleBody"
     const val CH_RUN = "channelRun"; const val CH_APPROVAL = "channelApproval"; const val CH_DONE = "channelDone"
-    private val ALL = listOf(RUNNING_TITLE, STOP, APPROVAL_TITLE, APPROVAL_BODY, DONE_TITLE, DONE_BODY, CH_RUN, CH_APPROVAL, CH_DONE)
+    private val ALL = listOf(RUNNING_TITLE, STOP, APPROVAL_TITLE, APPROVAL_BODY, DONE_TITLE, DONE_BODY,
+        ALLOW, DENY, STALE_TITLE, STALE_BODY, CH_RUN, CH_APPROVAL, CH_DONE)
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("reev_notif_strings", Context.MODE_PRIVATE)
     private fun fallback(c: Context, key: String): String = c.getString(when (key) {
         RUNNING_TITLE -> R.string.reev_notif_running_title; STOP -> R.string.reev_notif_stop
         APPROVAL_TITLE -> R.string.reev_notif_approval_title; APPROVAL_BODY -> R.string.reev_notif_approval_body
         DONE_TITLE -> R.string.reev_notif_done_title; DONE_BODY -> R.string.reev_notif_done_body
+        ALLOW -> R.string.reev_notif_allow; DENY -> R.string.reev_notif_deny
+        STALE_TITLE -> R.string.reev_notif_stale_title; STALE_BODY -> R.string.reev_notif_stale_body
         CH_RUN -> R.string.reev_notif_channel_run; CH_APPROVAL -> R.string.reev_notif_channel_approval
         else -> R.string.reev_notif_channel_done })
     fun get(c: Context, key: String): String = prefs(c).getString(key, null)?.takeIf { it.isNotBlank() } ?: fallback(c, key)

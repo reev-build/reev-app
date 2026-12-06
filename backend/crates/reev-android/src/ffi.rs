@@ -59,6 +59,28 @@ pub fn selftest_json() -> String {
     }
 }
 
+/// Answer one pending permission / user-input interaction, and nothing else.
+///
+/// The only door the Android service has into the hub, and it is deliberately narrow: it cannot name a
+/// command, and its whole parameter space is two ids. It routes into the same `dispatch` the WebSocket
+/// uses, so `resolveInteraction` -> `resolve_interaction` -> `Engine::respond` is the one path an answer
+/// can take, with the same `unknownCommand` gate and the same validation: an optionId that is not one of
+/// that request's own `permission_options` is refused (`proto.invalidPayload`) and the request is put
+/// back, and a requestId that is not pending is refused with `fault.session.interactionNotPending`.
+/// Nothing here re-implements either check.
+pub fn answer_interaction_json(request_id: &str, option_id: &str) -> String {
+    let g = crate::lock_recover(&RUNTIME);
+    let Some(r) = g.as_ref() else {
+        return serde_json::json!({"ok": false, "code": "fault.runtime.notStarted", "message": "the hub is not running"}).to_string();
+    };
+    let params = serde_json::json!({"requestId": request_id, "answer": {"optionId": option_id}});
+    match r.registry().dispatch("host/zcode-session/resolveInteraction", params) {
+        Some(Ok(v)) => serde_json::json!({"ok": true, "result": v}).to_string(),
+        Some(Err((code, message))) => serde_json::json!({"ok": false, "code": code, "message": message}).to_string(),
+        None => serde_json::json!({"ok": false, "code": "fault.session.unsupported", "message": "resolveInteraction is not on this build's registry"}).to_string(),
+    }
+}
+
 fn to_c(s: String) -> *mut c_char {
     CString::new(s.replace('\0', "")).map(CString::into_raw).unwrap_or(std::ptr::null_mut())
 }

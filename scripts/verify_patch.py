@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check a patch against the real tree before it is allowed to land.
 
-Three checks, in this order. Each one exists because a patch got past the one
+Four checks, in this order. Each one exists because a patch got past the one
 before it:
 
 1. Skeleton placeholders. A patch cut against a skeleton tree can carry the
@@ -16,7 +16,15 @@ before it:
    set is compared with the diff headers, so a patch cannot quietly carry a
    fifth file the reviewer never looked at.
 
-3. The real tree. `git apply --check` must pass under exactly one path root: our
+3. Binary files. An image or any other byte-carrying file has to travel in a
+   `GIT binary patch` section. A text hunk for a .png applies cleanly and writes
+   text where the image goes, so the file lands looking like an image and
+   comparing as garbage: placement passes, every other check here passes, and
+   the defect only appears on the next golden run. `Binary files a/x and b/x
+   differ` is refused for the same reason - it names the change and carries none
+   of it.
+
+4. The real tree. `git apply --check` must pass under exactly one path root: our
    diffs arrive rooted at the repo root (a/app/lib/...) or at backend/
    (a/crates/reev-agent-models/...). Then every hunk's pre-image (its context and
    removed lines) must appear verbatim and contiguously in the target file. When
@@ -698,6 +706,49 @@ def live_reference_check(name, lines, touched, allow):
     return ok
 
 
+BINARY_EXT = re.compile(
+    r"\.(png|jpe?g|gif|webp|ico|bmp|tiff?|ttf|otf|woff2?|zip|gz|tgz|jar|so|a|"
+    r"dylib|pdf|mp3|mp4|wav|keystore|jks|bin|wasm|db|sqlite3?)$", re.IGNORECASE)
+
+
+def binary_sections(lines):
+    """[(path, has_git_binary, has_text_hunks, has_bare_note)] per binary file.
+
+    Only files whose name says they carry bytes are returned; a patch with no
+    such file costs nothing here.
+    """
+    out = []
+    state = {"path": None, "section": []}
+    has_git_headers = any(l.startswith("diff --git ") for l in lines)
+
+    def flush():
+        path = state["path"]
+        section = state["section"]
+        if path is not None and BINARY_EXT.search(path):
+            body = "\n".join(section)
+            out.append((path,
+                        "GIT binary patch" in body,
+                        any(l.startswith("@@") for l in section),
+                        "Binary files" in body))
+
+    for line in lines:
+        if line.startswith("diff --git "):
+            flush()
+            parts = line.split()
+            state = {"path": parts[3][2:] if len(parts) == 4 else None,
+                     "section": []}
+            continue
+        if line.startswith("--- a/") and not has_git_headers:
+            flush()
+            state = {"path": None, "section": []}
+            continue
+        if state["path"] is None and line.startswith("+++ b/"):
+            state["path"] = line[len("+++ b/"):].strip()
+        state["section"].append(line)
+    flush()
+    return out
+
+
 def verify(path, allow_stale_base=False, allow_live_refs=False):
     name = os.path.basename(path)
     if not os.path.isfile(path):
@@ -778,6 +829,25 @@ def verify(path, allow_stale_base=False, allow_live_refs=False):
         return False
     if undeclared:
         print(f"FAIL {name}: touches {', '.join(undeclared)} without declaring it")
+        return False
+
+    for bpath, has_git, has_hunks, has_bare in binary_sections(lines):
+        if has_git:
+            continue
+        if has_hunks:
+            print(f"FAIL {name}: {bpath} is a binary file but the patch carries it as a "
+                  "text hunk. The bytes that land are not the image, so the file looks "
+                  "present and compares as garbage - placement passes and the next golden "
+                  "run fails on a master nobody can read. Re-cut with `git diff --binary` "
+                  "so the image travels in a GIT binary patch section.")
+            return False
+        if has_bare:
+            print(f"FAIL {name}: {bpath} is a binary file and the patch only says it differs "
+                  "('Binary files ... differ'), which carries none of the bytes - applying "
+                  "it cannot reproduce the file. Re-cut with `git diff --binary`.")
+            return False
+        print(f"FAIL {name}: {bpath} is a binary file and the patch carries no data for it "
+              "at all. Re-cut with `git diff --binary`.")
         return False
 
     if not live_reference_check(name, lines, touched, allow_live_refs):

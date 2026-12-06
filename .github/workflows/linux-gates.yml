@@ -854,6 +854,10 @@ jobs:
     # real tree; that is how the ChatGPT account card was lost from a build and
     # found on the phone instead. The self-test proves the guard still catches
     # that case and still refuses a patch that does not apply.
+    # The guard also refuses a patch that carries an image as a text hunk: the
+    # bytes that land are not the image, so placement passes and the next golden
+    # run fails on a master nobody can read. A .png has to arrive in a
+    # `GIT binary patch` section, cut with `git diff --binary`.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

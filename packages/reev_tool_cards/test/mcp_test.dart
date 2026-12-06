@@ -91,4 +91,45 @@ void main() {
       await expectLater(find.byType(Scaffold), matchesGoldenFile('goldens/mcp_${ar ? 'ar' : 'en'}.png'));
     });
   }
+
+  // The goldens above tap before they capture, so they have only ever held the
+  // open expand_more state: the closed chevron was never photographed in
+  // either locale, which is how a hand-picked mirror survived in this card
+  // while the row header was fixed. This one captures the state the bug lives
+  // in, and the pair below asserts the behaviour so a regression fails on the
+  // icon and not only on pixels.
+  testWidgets('golden collapsed ar', (t) async {
+    await t.binding.setSurfaceSize(const Size(414, 560));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    final spec = reg.build(
+        row(ok('{"project":"demo","env":"production"}')),
+        const ToolContext(workspacePath: '/ws', l10n: ToolStrings('ar')));
+    await t.pumpWidget(
+        host(McpBody(spec: spec, l: const ToolStrings('ar')), ar: true));
+    await t.pumpAndSettle();
+    await expectLater(find.byType(Scaffold),
+        matchesGoldenFile('goldens/mcp_collapsed_ar.png'));
+  });
+
+  for (final dir in [TextDirection.ltr, TextDirection.rtl]) {
+    final name = dir == TextDirection.ltr ? 'en' : 'ar';
+    testWidgets(
+        '$name: closed details chevron points along the reading direction',
+        (t) async {
+      final spec = reg.build(row(ok('Production')), ctx);
+      await t.pumpWidget(host(McpBody(spec: spec, l: ToolStrings(name)),
+          ar: name == 'ar'));
+      await t.pumpAndSettle();
+      final icon = t.widget<Icon>(find.byWidgetPredicate((w) =>
+          w is Icon &&
+          (w.icon == Icons.chevron_right || w.icon == Icons.chevron_left)));
+      // chevron_right in both directions: Icon mirrors it for right-to-left
+      // layouts itself (IconData.matchTextDirection), so choosing chevron_left
+      // by hand drew a right-pointing chevron in Arabic.
+      expect(icon.icon, Icons.chevron_right);
+      expect(Icons.chevron_right.matchTextDirection, isTrue);
+      expect(find.text('Returns the active Firebase environment.'), findsNothing,
+          reason: 'the details must start collapsed, or this asserts the wrong state');
+    });
+  }
 }

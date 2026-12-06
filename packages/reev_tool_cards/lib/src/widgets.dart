@@ -1416,14 +1416,14 @@ class _McpBodyState extends State<McpBody> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 44),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(
-                    _details
-                        ? Icons.expand_more
-                        : (Directionality.of(context) == TextDirection.rtl
-                            ? Icons.chevron_left
-                            : Icons.chevron_right),
-                    size: 14,
-                    color: c.subtlest),
+                // Same rule as the row header: the closed chevron points
+                // along the reading direction, and Icon mirrors chevron_right
+                // on its own in a right-to-left layout. chevron_left also
+                // carries matchTextDirection, so picking it for Arabic drew a
+                // chevron pointing right - a hand-picked mirror on an icon
+                // that already mirrors.
+                Icon(_details ? Icons.expand_more : Icons.chevron_right,
+                    size: 14, color: c.subtlest),
                 const SizedBox(width: 4),
                 Text(l.t('mcpDetails'), style: TextStyle(color: c.subtlest)),
               ]),

@@ -15,7 +15,12 @@ const HASH_ID: &str = "hash256-v1";
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_FILES: usize = 20_000;
 const LINE_CLIP: usize = 300;
-const MAGIC: &[u8; 4] = b"RSI1";
+// Bumped when an index written by an older build must not be read: the token dictionary is
+// append-only, so an index that holds a credential store's words keeps them even after the file is
+// dropped from the file list. RSI2 is the build that refuses to index credential stores at all;
+// an RSI1 blob is discarded and rebuilt rather than filtered, which is the only way to be sure the
+// old bytes are gone.
+const MAGIC: &[u8; 4] = b"RSI2";
 
 /// Dense embedding backend (remote provider or on-device model). Vectors need not be normalised.
 pub trait Embedder: Send + Sync {
@@ -535,6 +540,13 @@ fn update_index(ix: &mut Index, root: &Path, ctx: &ToolCtx, emb: Option<&Arc<dyn
         let p = e.into_path();
         let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
         if skip_ext(&rel) {
+            continue;
+        }
+        // A credential store is not indexable material. The walker skips hidden entries and
+        // skip_ext skips binaries, so neither of them was ever a decision about credentials:
+        // prod.env and secrets.yaml are ordinary files to both, and their contents were read,
+        // chunked and returned as snippets - and written into the persisted index blob.
+        if crate::scrub::is_secret_file(&p.to_string_lossy()) {
             continue;
         }
         let mt = meta.modified().ok().and_then(|m| m.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_nanos() as u64).unwrap_or(0);
@@ -1071,6 +1083,57 @@ mod tests {
         assert!(o.text.lines().nth(1).unwrap().contains("cleanup.rs"), "{}", o.text);
         // snippet has line numbers
         assert!(o.text.contains("remove_temp_files"), "{}", o.text);
+    }
+
+    /// A credential store that is not a dotfile is an ordinary file to the walker: prod.env and
+    /// secrets.yaml are neither hidden nor in skip_ext, so the indexer read them and a search handed
+    /// their contents back. The index is also written to disk, so the value lands in the index blob
+    /// too. The file decides, at the one point the indexer knows which file it is reading.
+    #[test]
+    fn a_credential_store_never_enters_the_index() {
+        let d = tempfile::tempdir().unwrap();
+        corpus(d.path());
+        put(d.path(), "deploy/prod.env", "DB_PASSWORD=hunter2hunter2\n");
+        let ctx = ctx_for_tests(d.path());
+        let store = tempfile::tempdir().unwrap();
+        let tool = CodeSearch::new().with_index_dir(store.path());
+        // The query is echoed in the header line, so the assertion is on results, not on the text.
+        let o = tool.call(&ctx, json!({"query":"hunter2hunter2","mode":"keyword"})).unwrap();
+        assert!(o.text.contains("0 result(s)"), "a credential store was indexed and returned: {}", o.text);
+        // Not only the result: the index is written to disk, so the blob itself has to be clean.
+        let blob = String::from_utf8_lossy(&std::fs::read(tool.store_path(d.path()).expect("index dir set")).unwrap()).into_owned();
+        assert!(!blob.contains("hunter2hunter2"), "the credential is in the persisted index blob");
+        assert!(!blob.contains("prod.env"), "the store is still listed in the index");
+        // The index still holds everything else: this must not become a way to switch search off.
+        let o = tool.call(&ctx, json!({"query":"session token sign in","mode":"keyword"})).unwrap();
+        assert!(o.text.contains("session.rs"), "the index stopped working: {}", o.text);
+    }
+
+    /// An index written before this change already holds what it holds, and the token dictionary is
+    /// append-only: dropping the file from the file list would leave its words in the blob. So the
+    /// format version is bumped and an older blob is refused and rebuilt, not filtered.
+    #[test]
+    fn an_index_written_before_the_fix_is_rebuilt_not_filtered() {
+        let d = tempfile::tempdir().unwrap();
+        corpus(d.path());
+        put(d.path(), "deploy/prod.env", "DB_PASSWORD=hunter2hunter2\n");
+        let store = tempfile::tempdir().unwrap();
+        let tool = CodeSearch::new().with_index_dir(store.path());
+        let path = tool.store_path(d.path()).expect("index dir set");
+        // A blob from the previous build: previous magic, and the credential's words in its dictionary.
+        let mut ix = Index::new(HASH_ID.to_string(), HASH_DIM);
+        ix.dict.push("hunter2hunter2".to_string());
+        ix.dict_map.insert("hunter2hunter2".to_string(), 0);
+        let mut blob = serialize(&ix);
+        blob[0..4].copy_from_slice(b"RSI1");
+        std::fs::write(&path, &blob).unwrap();
+        assert!(String::from_utf8_lossy(&blob).contains("hunter2hunter2"));
+        let ctx = ctx_for_tests(d.path());
+        let o = tool.call(&ctx, json!({"query":"session token sign in","mode":"keyword"})).unwrap();
+        assert!(o.text.contains("session.rs"), "the index was not rebuilt: {}", o.text);
+        let after = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
+        assert!(!after.contains("hunter2hunter2"), "the old credential survived in the index blob");
+        assert!(!after.contains("prod.env"), "the credential store is still listed in the index");
     }
 
     #[test]

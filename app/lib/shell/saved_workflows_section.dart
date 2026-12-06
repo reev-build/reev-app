@@ -6,6 +6,7 @@ import 'package:reev_state/reev_state.dart'
 
 import '../l10n/app_localization.dart';
 import 'host_services.dart';
+import 'saved_workflow_launch_dialog.dart';
 import 'saved_workflows_hub.dart';
 
 /// Saved workflows for one workspace: the body of the Automations page's workflows tab.
@@ -169,6 +170,16 @@ class _RowState extends ConsumerState<_Row> {
     final w = widget.workflow;
     final messenger = ScaffoldMessenger.maybeOf(context);
     final errorColor = Theme.of(context).colorScheme.error;
+    // A workflow that declares arguments opens the launch form first, so the user can fill and
+    // override them; one with no declaration starts straight away. Same rule as the reference
+    // (SavedWorkflowProjectGroup.tsx:178: any declaration at all, not only required ones).
+    final declared = w['args'];
+    if (declared is Map && declared.isNotEmpty) {
+      final message = await showSavedWorkflowLaunchDialog(context,
+          workflow: w, workspace: widget.workspace);
+      if (message != null) messenger?.showSnackBar(SnackBar(content: Text(message)));
+      return;
+    }
     final rpc = ref.read(hostRpcProvider);
     setState(() => _launching = true);
     try {

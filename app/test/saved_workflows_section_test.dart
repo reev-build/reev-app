@@ -97,12 +97,26 @@ void main() {
     await t.pumpWidget(_app(hub));
     await t.pumpAndSettle();
 
-    await t.tap(find.byKey(const Key('saved-workflow-run-project:nightly')));
+    // A workflow with no declared arguments starts straight from the row.
+    await t.tap(find.byKey(const Key('saved-workflow-run-global:shared')));
     await t.pumpAndSettle();
 
     expect(hub.starts.single,
-        {'cwd': '/w', 'name': 'nightly', 'scope': 'project'});
+        {'cwd': '/w', 'name': 'shared', 'scope': 'global'});
     expect(find.text('Started nightly'), findsOneWidget);
+  });
+
+  testWidgets('a workflow that declares arguments opens the launch form first', (t) async {
+    final hub = _Hub(() async => _reply());
+    await t.pumpWidget(_app(hub));
+    await t.pumpAndSettle();
+
+    // `nightly` declares four arguments, so Run asks for them instead of launching.
+    await t.tap(find.byKey(const Key('saved-workflow-run-project:nightly')));
+    await t.pumpAndSettle();
+
+    expect(find.byKey(const Key('workflow-launch-dialog')), findsOneWidget);
+    expect(hub.starts, isEmpty);
   });
 
   testWidgets('a read that fails says why and retries through the same provider', (t) async {

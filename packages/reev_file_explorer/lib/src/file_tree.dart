@@ -119,6 +119,30 @@ class FileTreeController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Expands every directory between the workspace root and [path], then
+  /// selects it. A file inside a collapsed directory is not in the tree at
+  /// all, so selecting it alone would highlight nothing: the ancestors have to
+  /// be opened first, the way revealing a file in an editor works.
+  Future<void> revealFile(String path) async {
+    if (!isPathInside(workspacePath, path)) {
+      // Outside the root there is no row to open; still mark it selected so
+      // the tree and whatever opened it agree on what is current.
+      select(path);
+      return;
+    }
+    final root = normalizePath(workspacePath);
+    final rest = normalizePath(path).substring(root.length);
+    final parts = rest.split('/').where((s) => s.isNotEmpty).toList();
+    if (parts.isNotEmpty) parts.removeLast(); // the file itself
+    var dir = root;
+    for (final part in parts) {
+      dir = '$dir/$part';
+      expanded.add(dir);
+      await loadDirectory(dir, directoryChildDepth(workspacePath, dir));
+    }
+    select(path);
+  }
+
   Future<void> toggle(TreeRow row) async {
     if (!row.isDirectory) return;
     if (hasQuery) return revealSearchDirectory(row);

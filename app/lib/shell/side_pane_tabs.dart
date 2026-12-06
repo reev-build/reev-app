@@ -317,6 +317,12 @@ final activeWorkspacePathProvider = Provider<String?>((ref) {
       ?.workspacePath;
 });
 
+/// A path the Files tab should open and reveal, set by whatever wants a file
+/// shown there (today: a changed file's "Reveal in file tree" row). The tab
+/// consumes it and clears it, so a reveal is an event rather than a stored
+/// selection that would re-fire on every rebuild.
+final fileTreeRevealProvider = StateProvider<String?>((ref) => null);
+
 /// File-tree backend over host/file/readdir + host/git; null (empty state)
 /// until a WS transport and an active workspace both exist.
 final fileTreeSourceProvider = Provider<FileTreeDataSource?>((ref) {
@@ -446,6 +452,16 @@ class _Body extends ConsumerWidget {
                         GitStrings.of(context).t('git.history.title'),
                       ),
                     ),
+                // The change menu's "Reveal in file tree": show the file in
+                // the Files tab, which expands its ancestors to reach it.
+                onRevealInFileTree: (change) {
+                  final p = change.path;
+                  final abs = p.startsWith('/') ? p : '$ws/$p';
+                  ref.read(fileTreeRevealProvider.notifier).state = abs;
+                  ref
+                      .read(paneTabsProvider.notifier)
+                      .open(const PaneTab('files', PaneTabKind.files, ''));
+                },
                 onOpenGraph: () => ref.read(paneTabsProvider.notifier).open(
                       PaneTab(
                         'graph',
@@ -982,6 +998,21 @@ class _FilesState extends ConsumerState<_Files> {
     if (src != null && ws != null) {
       _c = FileTreeController(workspacePath: ws, source: src)..init();
     }
+    // A reveal that arrived before this tab was built (the git pane sets it and
+    // then opens the tab) is picked up here, after the first frame, when the
+    // tree has something to expand.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final pending = ref.read(fileTreeRevealProvider);
+      if (pending != null) _reveal(pending);
+    });
+  }
+
+  /// Opens the tree down to [path] and selects it, then clears the request.
+  Future<void> _reveal(String path) async {
+    final c = _c;
+    if (c == null) return;
+    ref.read(fileTreeRevealProvider.notifier).state = null;
+    await c.revealFile(path);
   }
 
   @override
@@ -1012,6 +1043,11 @@ class _FilesState extends ConsumerState<_Files> {
   Widget build(BuildContext context) {
     // File-watcher push events refresh the tree + git overlay (debounced).
     ref.listen(workspaceFsTickProvider, (_, _) => _c?.refresh());
+    // A reveal while this tab is already built: the tree is live, so it can be
+    // opened down to the path straight away.
+    ref.listen<String?>(fileTreeRevealProvider, (_, next) {
+      if (next != null) _reveal(next);
+    });
     final c = _c;
     if (c == null) {
       final sl = ScreensL10n.of(context);

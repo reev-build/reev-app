@@ -2,11 +2,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_app/l10n/app_localization.dart';
+import 'package:reev_app/shell/code_pane.dart';
 import 'package:reev_app/shell/diff_pane.dart';
 import 'package:reev_app/shell/host_services.dart';
 import 'package:reev_app/shell/side_pane_tabs.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
+import 'package:reev_code/reev_code.dart';
 import 'package:reev_diff_viewer/reev_diff_viewer.dart';
 import 'package:reev_git/reev_git.dart';
 
@@ -55,6 +57,19 @@ Widget _pane({required PaneTab? tab}) => ProviderScope(
   overrides: [
     activeWorkspacePathProvider.overrideWithValue('/w'),
     gitServiceProvider.overrideWithValue(_FakeGit()),
+    // The code tab reads the file through the host file channel.
+    hostRpcProvider.overrideWithValue(
+      (method, params) async => <String, dynamic>{
+        'path': params['path'],
+        'content': 'void main() {\n  print(1);\n}\n',
+        'offset': 0,
+        'bytesRead': 26,
+        'totalBytes': 26,
+        'truncated': false,
+        'isBinary': false,
+        'revision': 'r1',
+      },
+    ),
     paneTabsProvider.overrideWith((ref) {
       final n = PaneTabsNotifier();
       if (tab != null) n.open(tab);
@@ -91,7 +106,8 @@ void main() {
     // The stub this replaces printed the raw path in the pane.
     expect(find.text(_path), findsNothing);
     // The strip names the tab after the file, not after the path.
-    expect(find.text('main.dart'), findsOneWidget);
+    // The strip names the tab, and the pane's own header names the file.
+    expect(find.text('main.dart'), findsNWidgets(2));
   });
 
   testWidgets('a diff tab with no path shows the workspace stub, not an '
@@ -103,5 +119,18 @@ void main() {
     await t.pumpAndSettle();
 
     expect(find.byType(DiffPane), findsNothing);
+  });
+
+  testWidgets('the diff tab opens the same file in the code viewer', (t) async {
+    await phone(t);
+    await t.pumpWidget(_pane(tab: PaneTab.diff(_change())));
+    await t.pumpAndSettle();
+    expect(find.byType(CodePane), findsNothing);
+
+    await t.tap(find.byKey(const Key('pane-diffViewCode')));
+    await t.pumpAndSettle();
+
+    expect(find.byType(CodePane), findsOneWidget);
+    expect(find.byType(ReevCodeViewer), findsOneWidget);
   });
 }

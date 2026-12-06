@@ -38,6 +38,7 @@ dependencies:
   reev_composer: {path: ../packages/reev_composer}
   reev_onboarding: {path: ../packages/reev_onboarding}
   reev_git: {path: ../packages/reev_git}
+  reev_code: {path: ../packages/reev_code}
   reev_diff_viewer: {path: ../packages/reev_diff_viewer}
   reev_settings: {path: ../packages/reev_settings}
   reev_timeline_rows: {path: ../packages/reev_timeline_rows}

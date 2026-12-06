@@ -4,7 +4,9 @@ import 'package:reev_design/reev_design.dart';
 import 'package:reev_git/reev_git.dart';
 import 'package:reev_screens/reev_screens.dart';
 
+import '../l10n/app_localization.dart';
 import 'services.dart';
+import 'side_pane_drawer.dart';
 
 /// Which diff source a git section is read from.
 ///
@@ -35,6 +37,7 @@ class DiffPane extends ConsumerStatefulWidget {
     required this.changeSource,
     required this.workspacePath,
     required this.service,
+    this.onViewCode,
   });
 
   /// Absolute path of the file, as [GitFileChange.path] carries it.
@@ -42,6 +45,10 @@ class DiffPane extends ConsumerStatefulWidget {
   final GitChangeSourceId changeSource;
   final String workspacePath;
   final GitService service;
+
+  /// Opens the same file in the code viewer. Null hides the action rather
+  /// than showing a button that does nothing.
+  final VoidCallback? onViewCode;
 
   @override
   ConsumerState<DiffPane> createState() => _DiffPaneState();
@@ -112,6 +119,42 @@ class _DiffPaneState extends ConsumerState<DiffPane> {
     // The working tree moving under an open tab re-reads it, the same way the
     // git pane re-pulls on a file-watcher tick.
     ref.listen(workspaceFsTickProvider, (_, _) => _reload());
+    final colors = context.colors;
+    final t = context.typography;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 4, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _fileName(widget.path),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.sm.copyWith(
+                    color: colors.foreground,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (widget.onViewCode != null)
+                PaneRoundButton(
+                  k: 'diffViewCode',
+                  icon: Icons.code,
+                  label: context.r.codeViewerViewCode,
+                  onTap: widget.onViewCode!,
+                ),
+            ],
+          ),
+        ),
+        Expanded(child: _body(context)),
+      ],
+    );
+  }
+
+  Widget _body(BuildContext context) {
     final strings = GitStrings.of(context);
     final error = _error;
     if (error != null) {
@@ -129,5 +172,11 @@ class _DiffPaneState extends ConsumerState<DiffPane> {
     return SingleChildScrollView(
       child: GitDiffBody(diff: _diff, loading: _loading, strings: strings),
     );
+  }
+
+  static String _fileName(String path) {
+    final p = path.replaceAll('\\', '/');
+    final i = p.lastIndexOf('/');
+    return i < 0 ? p : p.substring(i + 1);
   }
 }

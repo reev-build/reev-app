@@ -34,6 +34,7 @@ import 'package:reev_git/reev_git.dart' show GitChangeSourceId, GitFileChange;
 import '../l10n/app_localization.dart';
 import '../l10n/package_strings.dart';
 import 'diff_pane.dart';
+import 'code_pane.dart';
 import 'slots.dart';
 
 /// Kinds of tab the app can host in the side pane today. The original also
@@ -41,7 +42,7 @@ import 'slots.dart';
 /// trajectory, plugin market, developer tools, web view, browser-use,
 /// bash output, subagent, selection chat, plan detail, plugin UI and
 /// workflow tabs: those open a labelled placeholder until their tracks land.
-enum PaneTabKind { files, review, terminal, diff, browser, plan, selectionChat, subagent, subagentDirectory, plugin, other }
+enum PaneTabKind { files, review, terminal, diff, code, browser, plan, selectionChat, subagent, subagentDirectory, plugin, other }
 
 class PaneTab {
   const PaneTab(this.id, this.kind, this.title,
@@ -64,22 +65,36 @@ class PaneTab {
   /// The diff tab a changed file opens. One tab per file and source, so
   /// re-opening the same file focuses its tab instead of stacking a second
   /// copy of the same diff.
-  factory PaneTab.diff(GitFileChange change) {
-    final source = gitSourceForSection(change.section);
-    return PaneTab(
-      'diff:${source.name}:${change.path}',
-      PaneTabKind.diff,
-      _fileName(change.workspaceRelativePath),
-      path: change.path,
-      changeSource: source,
-    );
-  }
+  factory PaneTab.diff(GitFileChange change) =>
+      PaneTab.diffFor(change.path, gitSourceForSection(change.section));
+
+  /// The diff tab for one path and source: what a changed file opens, and
+  /// what a code tab goes back to.
+  factory PaneTab.diffFor(String path, GitChangeSourceId source) => PaneTab(
+        'diff:${source.name}:$path',
+        PaneTabKind.diff,
+        _fileName(path),
+        path: path,
+        changeSource: source,
+      );
 
   static String _fileName(String path) {
     final p = path.replaceAll('\\', '/');
     final i = p.lastIndexOf('/');
     return i < 0 ? p : p.substring(i + 1);
   }
+
+  /// The code tab a file opens in. It remembers which diff it was opened
+  /// from, so "view diff" goes back to that diff rather than to whichever
+  /// source happens to be first.
+  factory PaneTab.code(String path, {GitChangeSourceId source = GitChangeSourceId.unstaged}) =>
+      PaneTab(
+        'code:$path',
+        PaneTabKind.code,
+        _fileName(path),
+        path: path,
+        changeSource: source,
+      );
 
   /// Plan-detail tabs: the owning conversation and its plan tool call
   /// (original PlanDetailSidePaneTab). [initialMarkdown] is the fallback
@@ -94,6 +109,7 @@ class PaneTab {
           PaneTabKind.files => SidePaneTabType.fileManager,
           PaneTabKind.review => SidePaneTabType.git,
           PaneTabKind.diff => SidePaneTabType.diff,
+          PaneTabKind.code => SidePaneTabType.codeViewer,
           // The untitled "other" tab is the new-tab picker: strip label and
           // icon come from the new-tab fallback, never the code-viewer one.
           PaneTabKind.other => title.isEmpty
@@ -336,6 +352,22 @@ class _Body extends ConsumerWidget {
             workspacePath: ws,
             service: ref.watch(gitServiceProvider) ??
                 const UnimplementedGitService(),
+            onViewCode: () => ref
+                .read(paneTabsProvider.notifier)
+                .open(PaneTab.code(path, source: tab.changeSource)),
+          );
+        }
+      case PaneTabKind.code:
+        {
+          final path = tab.path;
+          if (path == null || path.isEmpty) {
+            return _Stub(ScreensL10n.of(context).sidePaneNoWorkspace);
+          }
+          return CodePane(
+            path: path,
+            onViewDiff: () => ref
+                .read(paneTabsProvider.notifier)
+                .open(PaneTab.diffFor(path, tab.changeSource)),
           );
         }
       case PaneTabKind.selectionChat:

@@ -37,6 +37,17 @@ def phs(v):
     v=v.replace("''","")  # escaped apostrophes
     v=re.sub(r"'[^']*'","",v)
     return set(re.findall(r'(?<!zero)(?<!one)(?<!two)(?<!few)(?<!many)(?<!other)(?<!=0)(?<!=1)(?<!=2)\{(\w+)\}',v))|set(re.findall(r'\{(\w+),\s*plural',v))
+def selectors(v):
+    # Every branch an ICU plural declares: the six CLDR categories plus exact
+    # value branches (=0, =1, =2...). =0 is the same branch as zero, so it is
+    # normalized rather than counted twice. "Arabic uses valid CLDR categories"
+    # and "Arabic carries the branches English declares" are different claims;
+    # this one is the second, and an =1 branch that exists only in English falls
+    # through to whichever form Arabic happens to have.
+    out=set(re.findall(r'\b(zero|one|two|few|many|other)\s*\{',v))
+    for n in re.findall(r'=(\d+)\s*\{',v):
+        out.add('zero' if n=='0' else '='+n)
+    return out
 def balanced(v):
     d=0
     for c in re.sub(r"''","",v):
@@ -60,7 +71,7 @@ def nsof(k):
     for ns in pol['requiredNamespaces']:
         if low.startswith(ns.lower()): return ns
     return ''
-untranslated=[]; pending=[]
+untranslated=[]; pending=[]; plural_seen=0; exact_seen=0
 pending_review={k for k,v in status.items() if v=='pending-review'}
 for k in keys:
     ev=en[k]
@@ -76,6 +87,11 @@ for k in keys:
     if not balanced(av): errs.append(f'{k}: ar braces unbalanced')
     if phs(ev)!=phs(av): errs.append(f'{k}: placeholder mismatch en={sorted(phs(ev))} ar={sorted(phs(av))}')
     if ', plural,' in ev:
+        plural_seen+=1
+        if re.search(r'=\d+\s*\{',ev): exact_seen+=1
+        _miss=selectors(ev)-selectors(av)
+        if _miss:
+            errs.append(f'{k}: ar plural is missing branch(es) {sorted(_miss)} that en declares (en {sorted(selectors(ev))}, ar {sorted(selectors(av))})')
         for c in ('zero','one','two','few','many','other'):
             if not re.search(r'\b'+c+r'\{',av) and not (c=='zero' and '=0{' in av): errs.append(f'{k}: ar plural missing category {c}')
     if re.search(r'[\u4e00-\u9fff]',av): errs.append(f'{k}: CJK text in ar')
@@ -147,8 +163,12 @@ for pair in found_pairs:
                 errs.append(f'{pair}: {k}: placeholders differ, en {sorted(phs(pen[k]))} ar {sorted(phs(par[k]))}')
             if not balanced(par[k]): errs.append(f'{pair}: {k}: unbalanced ICU braces in Arabic')
             if not str(par[k]).strip(): errs.append(f'{pair}: {k}: empty Arabic')
-            if '{' in pen[k] and ', plural' in pen[k] and not AR_PLURAL <= set(re.findall(r'\b(zero|one|two|few|many|other)\s*\{',par[k])):
-                errs.append(f'{pair}: {k}: Arabic plural is missing CLDR categories')
+            if '{' in pen[k] and ', plural' in pen[k]:
+                if not AR_PLURAL <= selectors(par[k]):
+                    errs.append(f'{pair}: {k}: Arabic plural is missing CLDR categories')
+                _miss=selectors(pen[k])-selectors(par[k])
+                if _miss:
+                    errs.append(f'{pair}: {k}: Arabic plural is missing branch(es) {sorted(_miss)} that English declares')
     for k in akeys:
         if k not in pen: errs.append(f'{pair}: Arabic-only key {k} has no English')
 # The debt list may only shrink: a pair that passes now must leave it.
@@ -158,6 +178,12 @@ for pair in sorted(debt):
 if debt:
     still=[e for e in errs if e.split(':')[0] in debt or any(e.startswith(p+':') or e.startswith(p+'/') for p in debt)]
     if still: print(f'arb_pairs_known={len(known_pairs)} found={len(found_pairs)} pairs_on_baseline={len(debt)}')
+# A plural check that found no plural message would pass on an empty set - the
+# defect this whole gate exists to catch. If the template ever carries none,
+# that is a change of ground, not a green run.
+if plural_seen==0:
+    errs.append('no ICU plural message found in the English template: the plural branch check is evaluating nothing')
+print(f'plural_branches: messages={plural_seen} with_exact_value={exact_seen}')
 print(f'arb_pairs: found={len(found_pairs)} known={len(known_pairs)}')
 # Two pairs sharing a key with different Arabic is a decision, not a bug the
 # gate can settle - print it so it is visible instead of silent.

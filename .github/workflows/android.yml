@@ -80,6 +80,18 @@ jobs:
           exit $rc
       # No --target-platform: gradle pins the APK to exactly the supported ABIs
       # (arm64-v8a + x86_64); foreign dartjni ABIs are packaging-excluded.
+      - name: fetch the Debian rootfs the APK carries
+        # assembleDebug validates :app:syncDebianRootfs's input at configuration
+        # time and fails when backend/assets/rootfs/debian-rootfs.tar.xz is
+        # absent, so the archive has to be on disk before the build starts, not
+        # after it complains. 90 MB of binary that does not belong in git: it
+        # comes from this repo's own release asset
+        # rootfs-trixie-arm64-20261205_0524 (sha256
+        # 534dfa7b43f6a222c7d88645a9a866769f3b4065b21f230fd72660642ceb6e6f,
+        # 90,357,752 bytes) and scripts/fetch-rootfs.sh verifies both before the
+        # build can see it. The script never falls back to a mirror: a build that
+        # silently fetches nothing is worse than one that fails.
+        run: bash scripts/fetch-rootfs.sh
       - name: universal debug APK
         working-directory: app
         run: flutter build apk --debug

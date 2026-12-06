@@ -5,7 +5,7 @@
 // green. The fixture list is the package's rendering evidence, so a family
 // with no fixture has none.
 //
-// Twenty-six of the thirty-five families have no fixture today. That list is
+// Eighteen of the thirty-five families have no fixture today. That list is
 // a starting debt, not a permission: it only shrinks. Adding a family, or
 // adding a fixture, has to move it, and the second test fails if a listed
 // family becomes covered without the entry being deleted.
@@ -17,9 +17,7 @@ import 'package:reev_tool_cards/reev_tool_cards.dart';
 
 /// Families with no fixture yet. Delete entries as fixtures land; never add.
 const _knownUncovered = <ToolFamily>{
-  ToolFamily.message,
   ToolFamily.taskControl,
-  ToolFamily.skill,
   ToolFamily.workflow,
   ToolFamily.nodeRepl,
   ToolFamily.planGuidance,
@@ -28,16 +26,10 @@ const _knownUncovered = <ToolFamily>{
   ToolFamily.submitResult,
   ToolFamily.workflowQuestion,
   ToolFamily.escalate,
-  ToolFamily.automation,
   ToolFamily.ask,
   ToolFamily.workflowRuns,
-  ToolFamily.offPeak,
   ToolFamily.codeSearch,
-  ToolFamily.repoMap,
   ToolFamily.sessionSearch,
-  ToolFamily.sessionContext,
-  ToolFamily.recall,
-  ToolFamily.doctor,
   ToolFamily.harness,
   ToolFamily.providers,
   ToolFamily.db,

@@ -1,15 +1,286 @@
 {
- "bash_ok": {"toolCallId":"t1","toolName":"Bash","status":"success","input":{"command":"ls -la","description":"list"},"output":{"text":"a\nb","display":{"kind":"bash","stdout":"a\nb","stderr":"","exitCode":0}}},
- "bash_fail": {"toolCallId":"t2","toolName":"Bash","status":"success","input":{"command":"false"},"output":{"text":"","display":{"kind":"bash","stdout":"","stderr":"boom","exitCode":2}}},
- "bash_running": {"toolCallId":"t3","toolName":"Bash","status":"running","input":{"command":"npm test"},"outputPreview":"running tests..."},
- "read": {"toolCallId":"t4","toolName":"Read","status":"success","input":{"file_path":"/ws/src/main.ts","offset":10,"limit":5},"output":{"text":"line"}},
- "edit": {"toolCallId":"t5","toolName":"Edit","status":"success","input":{"file_path":"/ws/a.dart"},"output":{"text":"ok","display":{"kind":"file_diff","filePath":"/ws/a.dart","additions":2,"deletions":1,"structuredPatch":[{"oldStart":1,"newStart":1,"lines":[" keep","-old","+new1","+new2"]}]}}},
- "todo": {"toolCallId":"t6","toolName":"TodoWrite","status":"success","input":{"todos":[{"content":"A very long todo item that must never be truncated even when it goes past the width of the phone screen, wrapping across several lines to be fully visible","status":"in_progress","priority":"high"},{"content":"done one","status":"completed","priority":"low"}]}},
- "agent_streaming": {"toolCallId":"t7","toolName":"Agent","status":"inputStreaming","inputText":"{\"description\":\"Explore the rep"},
- "agent_done": {"toolCallId":"t8","toolName":"Agent","status":"success","input":{"description":"Explore","prompt":"p"},"output":{"text":"result"}},
- "mcp": {"toolCallId":"t9","toolName":"mcp__github__list_issues","status":"success","input":{"repo":"x"},"output":{"text":"[]","display":{"kind":"mcp_tool","serverName":"github","toolName":"list_issues","description":"List"}}},
- "unknown": {"toolCallId":"t10","toolName":"BrandNewTool","status":"error","input":{"a":1},"error":{"code":"E","message":"it broke"}},
- "bad_display": {"toolCallId":"t11","toolName":"Bash","status":"success","input":{"command":"x"},"output":{"text":"hi","display":{"kind":"bash","stdout":12,"exitCode":"zz"}}},
- "web": {"toolCallId":"t12","toolName":"WebFetch","status":"success","input":{"url":"https://example.com"},"output":{"text":"page"}},
- "search": {"toolCallId":"t13","toolName":"Grep","status":"success","input":{"pattern":"foo","path":"/ws/src"},"output":{"text":"x"}}
+  "bash_ok": {
+    "toolCallId": "t1",
+    "toolName": "Bash",
+    "status": "success",
+    "input": {
+      "command": "ls -la",
+      "description": "list"
+    },
+    "output": {
+      "text": "a\nb",
+      "display": {
+        "kind": "bash",
+        "stdout": "a\nb",
+        "stderr": "",
+        "exitCode": 0
+      }
+    }
+  },
+  "bash_fail": {
+    "toolCallId": "t2",
+    "toolName": "Bash",
+    "status": "success",
+    "input": {
+      "command": "false"
+    },
+    "output": {
+      "text": "",
+      "display": {
+        "kind": "bash",
+        "stdout": "",
+        "stderr": "boom",
+        "exitCode": 2
+      }
+    }
+  },
+  "bash_running": {
+    "toolCallId": "t3",
+    "toolName": "Bash",
+    "status": "running",
+    "input": {
+      "command": "npm test"
+    },
+    "outputPreview": "running tests..."
+  },
+  "read": {
+    "toolCallId": "t4",
+    "toolName": "Read",
+    "status": "success",
+    "input": {
+      "file_path": "/ws/src/main.ts",
+      "offset": 10,
+      "limit": 5
+    },
+    "output": {
+      "text": "line"
+    }
+  },
+  "edit": {
+    "toolCallId": "t5",
+    "toolName": "Edit",
+    "status": "success",
+    "input": {
+      "file_path": "/ws/a.dart"
+    },
+    "output": {
+      "text": "ok",
+      "display": {
+        "kind": "file_diff",
+        "filePath": "/ws/a.dart",
+        "additions": 2,
+        "deletions": 1,
+        "structuredPatch": [
+          {
+            "oldStart": 1,
+            "newStart": 1,
+            "lines": [
+              " keep",
+              "-old",
+              "+new1",
+              "+new2"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "todo": {
+    "toolCallId": "t6",
+    "toolName": "TodoWrite",
+    "status": "success",
+    "input": {
+      "todos": [
+        {
+          "content": "A very long todo item that must never be truncated even when it goes past the width of the phone screen, wrapping across several lines to be fully visible",
+          "status": "in_progress",
+          "priority": "high"
+        },
+        {
+          "content": "done one",
+          "status": "completed",
+          "priority": "low"
+        }
+      ]
+    }
+  },
+  "agent_streaming": {
+    "toolCallId": "t7",
+    "toolName": "Agent",
+    "status": "inputStreaming",
+    "inputText": "{\"description\":\"Explore the rep"
+  },
+  "agent_done": {
+    "toolCallId": "t8",
+    "toolName": "Agent",
+    "status": "success",
+    "input": {
+      "description": "Explore",
+      "prompt": "p"
+    },
+    "output": {
+      "text": "result"
+    }
+  },
+  "mcp": {
+    "toolCallId": "t9",
+    "toolName": "mcp__github__list_issues",
+    "status": "success",
+    "input": {
+      "repo": "x"
+    },
+    "output": {
+      "text": "[]",
+      "display": {
+        "kind": "mcp_tool",
+        "serverName": "github",
+        "toolName": "list_issues",
+        "description": "List"
+      }
+    }
+  },
+  "unknown": {
+    "toolCallId": "t10",
+    "toolName": "BrandNewTool",
+    "status": "error",
+    "input": {
+      "a": 1
+    },
+    "error": {
+      "code": "E",
+      "message": "it broke"
+    }
+  },
+  "bad_display": {
+    "toolCallId": "t11",
+    "toolName": "Bash",
+    "status": "success",
+    "input": {
+      "command": "x"
+    },
+    "output": {
+      "text": "hi",
+      "display": {
+        "kind": "bash",
+        "stdout": 12,
+        "exitCode": "zz"
+      }
+    }
+  },
+  "web": {
+    "toolCallId": "t12",
+    "toolName": "WebFetch",
+    "status": "success",
+    "input": {
+      "url": "https://example.com"
+    },
+    "output": {
+      "text": "page"
+    }
+  },
+  "search": {
+    "toolCallId": "t13",
+    "toolName": "Grep",
+    "status": "success",
+    "input": {
+      "pattern": "foo",
+      "path": "/ws/src"
+    },
+    "output": {
+      "text": "x"
+    }
+  },
+  "automation": {
+    "toolCallId": "t_auto",
+    "toolName": "CronCreate",
+    "status": "success",
+    "input": {
+      "title": "Weekday standup",
+      "prompt": "post the standup summary",
+      "cron": "0 9 * * 1-5",
+      "recurring": true
+    },
+    "output": {
+      "text": "{\n  \"automation\": {\n    \"automationId\": \"auto_1\",\n    \"title\": \"Weekday standup\",\n    \"cronExpr\": \"0 9 * * 1-5\",\n    \"prompt\": \"post the standup summary\",\n    \"enabled\": true,\n    \"lifecycleStatus\": \"active\",\n    \"recurring\": true,\n    \"runCount\": 0,\n    \"maxRuns\": null\n  },\n  \"message\": \"Created automation auto_1.\"\n}"
+    }
+  },
+  "offpeak": {
+    "toolCallId": "t_offpeak",
+    "toolName": "OffPeakList",
+    "status": "success",
+    "input": {},
+    "output": {
+      "text": "{\n  \"tasks\": [\n    {\n      \"title\": \"Nightly index\",\n      \"cron\": \"0 2 * * *\",\n      \"prompt\": \"reindex the workspace\",\n      \"recurring\": true\n    }\n  ]\n}"
+    }
+  },
+  "session_context": {
+    "toolCallId": "t_sctx",
+    "toolName": "ReadSessionContext",
+    "status": "success",
+    "input": {
+      "query": "deploy",
+      "sessionId": "s1"
+    },
+    "output": {
+      "text": "{\n  \"status\": \"success\",\n  \"sessionId\": \"s1\",\n  \"strategy\": \"topic\",\n  \"query\": \"deploy\",\n  \"source\": \"local\",\n  \"content\": \"{\\\"coverage\\\": \\\"Previously archived messages only; unread history is not available.\\\", \\\"records\\\": []}\",\n  \"messageCount\": 12,\n  \"selectedMessageCount\": 0,\n  \"truncated\": false,\n  \"references\": []\n}"
+    }
+  },
+  "repo_map": {
+    "toolCallId": "t_repomap",
+    "toolName": "RepoMap",
+    "status": "success",
+    "input": {
+      "path": "src"
+    },
+    "output": {
+      "text": "src/index.ts:\n  main()\n  boot()\nsrc/util.ts:\n  clamp()"
+    }
+  },
+  "recall": {
+    "toolCallId": "t_recall",
+    "toolName": "Recall",
+    "status": "success",
+    "input": {
+      "id": "a1"
+    },
+    "output": {
+      "text": "the first bytes of a stored artifact\n[recall slice 0..44 of 4096 bytes; pass offset=44 for more]"
+    }
+  },
+  "doctor": {
+    "toolCallId": "t_doctor",
+    "toolName": "Doctor",
+    "status": "success",
+    "input": {
+      "check": "cache layout stability"
+    },
+    "output": {
+      "text": "ok: tool list stable, cache layout unchanged"
+    }
+  },
+  "skill": {
+    "toolCallId": "t_skill",
+    "toolName": "Skill",
+    "status": "success",
+    "input": {
+      "skill": "/Report",
+      "args": "q3"
+    },
+    "output": {
+      "text": "# Report\n\nGenerate the quarterly report from the workspace."
+    }
+  },
+  "message": {
+    "toolCallId": "t_message",
+    "toolName": "SendMessage",
+    "status": "success",
+    "input": {
+      "to": "agent_abc",
+      "summary": "assign task 1",
+      "message": "start on task #1"
+    },
+    "output": {
+      "text": "Sent to agent_abc: assign task 1"
+    }
+  }
 }

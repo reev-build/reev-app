@@ -24,6 +24,19 @@ bool _isPlaceholderOnly(String v) =>
     !RegExp(r'[A-Za-z\u0600-\u06FF]').hasMatch(v.replaceAll(RegExp(r'\{[^}]*\}'), ''));
 
 void main() {
+  // Without this, every assertion below is isEmpty on a computed difference set
+  // and an empty import would pass them all. git carries 197 keys per language.
+  test('the catalogs are non-trivial', () {
+    expect(gitStringsEn.length, greaterThan(150),
+        reason: 'english map came back with ' +
+            gitStringsEn.length.toString() +
+            ' entries - the import is empty and the rest of this file proves nothing');
+    expect(gitStringsAr.length, greaterThan(150),
+        reason: 'arabic map came back with ' +
+            gitStringsAr.length.toString() +
+            ' entries - the import is empty and the rest of this file proves nothing');
+  });
+
   test('en and ar carry the same key set', () {
     final missingAr = gitStringsEn.keys.where((k) => !gitStringsAr.containsKey(k)).toList()..sort();
     final missingEn = gitStringsAr.keys.where((k) => !gitStringsEn.containsKey(k)).toList()..sort();

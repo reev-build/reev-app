@@ -108,6 +108,58 @@ struct TestOutcome {
     error: Option<String>,
 }
 
+/// Certificate-trust words as they arrive from tiberius and rustls. Same
+/// list, same order, as `_certTokens` in
+/// packages/reev_settings/lib/src/sections/db_profile_text.dart, so the
+/// settings screen and a tool card can never disagree about what failed.
+const CERT_TOKENS: [&str; 9] = [
+    "certificate",
+    "ca cert",
+    "unknown issuer",
+    "invalid peer",
+    "handshake",
+    "self-signed",
+    "self signed",
+    "webpki",
+    "tls alert",
+];
+
+/// The sentence a certificate-trust failure is reported as, in place of the
+/// TLS library's own text. Word for word the English `settingsDbTestCertFailed`
+/// string in packages/reev_l10n/lib/l10n/app_en.arb.
+const CERT_FAILURE_TEXT: &str = "The server certificate did not validate against the public CAs built into the app. Public CAs work; a self-signed or internal CA is not supported yet.";
+
+/// True when a failure is about certificate trust rather than credentials,
+/// reachability or SQL.
+fn is_certificate_failure(raw: &str) -> bool {
+    let s = raw.to_ascii_lowercase();
+    CERT_TOKENS.iter().any(|t| s.contains(t))
+}
+
+/// One failure as it leaves this module. A certificate-trust failure becomes
+/// the fixed sentence with the code prefix it already carries
+/// (`connection_failed: ...`); every other failure keeps its own text, which
+/// names the host, the login or the object and is worth showing as it arrived.
+fn humanize_error(msg: &str) -> String {
+    if !is_certificate_failure(msg) {
+        return msg.to_string();
+    }
+    match msg.split_once(':') {
+        Some((code, _)) => format!("{code}: {CERT_FAILURE_TEXT}"),
+        None => CERT_FAILURE_TEXT.to_string(),
+    }
+}
+
+/// The `(code, message)` form of [`humanize_error`]: the code is the
+/// machine-readable half and never changes, only the message does.
+fn humanize_pair((code, msg): (String, String)) -> (String, String) {
+    if is_certificate_failure(&msg) {
+        (code, CERT_FAILURE_TEXT.to_string())
+    } else {
+        (code, msg)
+    }
+}
+
 fn worker_loop(rx: Receiver<DbReq>, idle: Arc<Mutex<PoolIdleFn>>, health: Arc<Mutex<PoolHealth>>) {
     let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(rt) => rt,
@@ -122,7 +174,11 @@ fn worker_loop(rx: Receiver<DbReq>, idle: Arc<Mutex<PoolIdleFn>>, health: Arc<Mu
     for req in rx {
         match req {
             DbReq::Test { cfg, resp } => {
-                let out = rt.block_on(test_connection(cfg));
+                let mut out = rt.block_on(test_connection(cfg));
+                // The raw text stays inside test_connection: the TLS guard test drives it
+                // directly and must still see the platform-store sentence when the root
+                // selection regresses, so only the copy that leaves the module is rewritten.
+                out.error = out.error.map(|e| humanize_error(&e));
                 let _ = resp.send(out);
             }
             DbReq::DropAll => {
@@ -138,7 +194,7 @@ fn worker_loop(rx: Receiver<DbReq>, idle: Arc<Mutex<PoolIdleFn>>, health: Arc<Mu
                         Err(e) => Err(e),
                     }
                 });
-                let _ = resp.send(out);
+                let _ = resp.send(out.map_err(humanize_pair));
             }
             DbReq::Query { fingerprint, cfg, sql, resp } => {
                 let out = rt.block_on(async {
@@ -152,7 +208,7 @@ fn worker_loop(rx: Receiver<DbReq>, idle: Arc<Mutex<PoolIdleFn>>, health: Arc<Mu
                     }
                     r
                 });
-                let _ = resp.send(out);
+                let _ = resp.send(out.map_err(humanize_pair));
             }
             DbReq::QueryMeta { fingerprint, cfg, sql, resp } => {
                 let out = rt.block_on(async {
@@ -166,7 +222,7 @@ fn worker_loop(rx: Receiver<DbReq>, idle: Arc<Mutex<PoolIdleFn>>, health: Arc<Mu
                     }
                     r
                 });
-                let _ = resp.send(out);
+                let _ = resp.send(out.map_err(humanize_pair));
             }
             DbReq::Schema { fingerprint, cfg, resp } => {
                 let out = rt.block_on(async {
@@ -180,7 +236,7 @@ fn worker_loop(rx: Receiver<DbReq>, idle: Arc<Mutex<PoolIdleFn>>, health: Arc<Mu
                     }
                     r
                 });
-                let _ = resp.send(out);
+                let _ = resp.send(out.map_err(humanize_pair));
             }
             DbReq::PQuery { fingerprint, cfg, sql, params, resp } => {
                 let out = rt.block_on(async {
@@ -194,7 +250,7 @@ fn worker_loop(rx: Receiver<DbReq>, idle: Arc<Mutex<PoolIdleFn>>, health: Arc<Mu
                     }
                     r
                 });
-                let _ = resp.send(out);
+                let _ = resp.send(out.map_err(humanize_pair));
             }
         }
     }
@@ -204,6 +260,18 @@ fn worker_loop(rx: Receiver<DbReq>, idle: Arc<Mutex<PoolIdleFn>>, health: Arc<Mu
 /// call, so a change in Settings lands on the next request instead of at the next restart. The health
 /// cell is what the tools' refusal text reports: a connect that fails names its cause there, and the
 /// next successful connect clears it.
+/// The cause the tools' refusal text reports. `reev-android/src/inproc.rs` reads
+/// this cell into `DbPortState::PoolDown(why)`, so it is a second surface where
+/// the TLS library's own sentence could reach a user. Humanised here for the
+/// same reason the send sites are: one failure, one story, whichever surface
+/// shows it.
+fn health_down(e: &(String, String)) -> PoolHealth {
+    // The cell holds the message only, the way it did before, so it is the pair's
+    // message half that is humanised - `humanize_error` would read a bare TLS
+    // sentence as a code prefix and produce "invalid peer certificate: <sentence>".
+    PoolHealth::Down(humanize_pair((e.0.clone(), e.1.clone())).1)
+}
+
 async fn pooled_client(pool: &mut Pool, fingerprint: &str, cfg: &ConnCfg, health: &Arc<Mutex<PoolHealth>>) -> Result<PooledClient, (String, String)> {
     pool.trim();
     if let Some(c) = pool.take(fingerprint) {
@@ -215,7 +283,7 @@ async fn pooled_client(pool: &mut Pool, fingerprint: &str, cfg: &ConnCfg, health
             Ok(c)
         }
         Err(e) => {
-            *health.lock().unwrap_or_else(|e| e.into_inner()) = PoolHealth::Down(e.1.clone());
+            *health.lock().unwrap_or_else(|e| e.into_inner()) = health_down(&e);
             Err(e)
         }
     }
@@ -1795,5 +1863,70 @@ mod secret_tests {
         assert_eq!(a["available"], json!(false));
         assert_eq!(a["secretFault"], json!("credential_unreadable"), "the cause has to survive to the refusal text");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod cert_text_tests {
+    use super::*;
+
+    /// The classifier and the sentence are deliberately duplicated on the two
+    /// surfaces. This test holds the Rust half to the tokens and to the exact
+    /// wording, so a change on one side that misses the other shows up as a
+    /// failure here rather than as two different stories for the same failure.
+    #[test]
+    fn a_certificate_failure_is_reported_as_one_sentence() {
+        for raw in [
+            "invalid peer certificate: UnknownIssuer",
+            "no usable CA certificates found in the platform trust store",
+            "tls handshake failed: self-signed certificate",
+            "received fatal alert: HandshakeFailure",
+        ] {
+            assert!(is_certificate_failure(raw), "not classified as certificate trust: {raw}");
+            assert_eq!(
+                humanize_error(&format!("connection_failed: login: {raw}")),
+                format!("connection_failed: {CERT_FAILURE_TEXT}"),
+                "the code prefix survives, the library text does not"
+            );
+            assert_eq!(
+                humanize_pair(("connection_failed".to_string(), format!("login: {raw}"))),
+                ("connection_failed".to_string(), CERT_FAILURE_TEXT.to_string())
+            );
+        }
+
+        // Everything else keeps the hub's text: it names a host, a login or an
+        // object, and that detail is worth showing.
+        for raw in [
+            "Login failed for user sa",
+            "TCP connect exceeded 15s",
+            "Connection refused (os error 111)",
+            "Invalid object name dbo.Orderz",
+        ] {
+            assert!(!is_certificate_failure(raw), "wrongly classified: {raw}");
+            assert_eq!(humanize_error(&format!("connection_failed: login: {raw}")), format!("connection_failed: login: {raw}"));
+            assert_eq!(humanize_pair(("connection_failed".to_string(), raw.to_string())), ("connection_failed".to_string(), raw.to_string()));
+        }
+
+        assert!(!is_certificate_failure(""));
+        // No prefix at all: the sentence stands alone rather than growing a
+        // stray colon.
+        assert_eq!(humanize_error("no usable CA certificates found in the platform trust store"), CERT_FAILURE_TEXT);
+    }
+
+    /// The health cell is the tools' refusal text, not an internal detail: it is
+    /// read back as `DbPortState::PoolDown(why)` and shown. A certificate failure
+    /// has to arrive there as the same sentence the settings row shows.
+    #[test]
+    fn the_health_cell_carries_the_sentence_the_tools_show() {
+        let raw = ("connection_failed".to_string(), "invalid peer certificate: UnknownIssuer".to_string());
+        match health_down(&raw) {
+            PoolHealth::Down(why) => assert_eq!(why, CERT_FAILURE_TEXT),
+            other => panic!("a failed connect must record Down, got {other:?}"),
+        }
+        let login = ("connection_failed".to_string(), "Login failed for user sa".to_string());
+        match health_down(&login) {
+            PoolHealth::Down(why) => assert_eq!(why, "Login failed for user sa", "a login failure keeps its own text"),
+            other => panic!("a failed connect must record Down, got {other:?}"),
+        }
     }
 }

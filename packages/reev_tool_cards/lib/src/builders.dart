@@ -879,12 +879,18 @@ ToolCardSpec buildWorkflow(ToolCallRow r, ToolContext c) {
         detail: _savedWorkflowCount(r.meta),
         body: BodyKind.code);
   }
+  // SaveWorkflow, AmendWorkflow and EvalWorkflowSnippet land here, and the chip used to be
+  // `r.toolName` - the wire identifier, printed under the kind in either language, so an Arabic
+  // card carried the English word "SaveWorkflow". A wire name is an identifier, not a label: the
+  // reader of the card is being told which Rust type answered. The chip stays empty until the
+  // owner names the action (Save / Amend / Script would all need a word in both catalogs), and
+  // empty is honest in the meantime - the primary already says which workflow, and the body is
+  // the tool's own output.
   return _base(r, c,
       kind: r.status == ToolRowStatus.running
           ? c.l10n.t('wfValidating')
           : c.l10n.t('workflow'),
       icon: Icons.account_tree_outlined,
-      detail: r.toolName,
       primary: _s(i['name'] ?? i['run_id'] ?? i['id']));
 }
 

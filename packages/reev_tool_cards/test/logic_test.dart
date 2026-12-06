@@ -409,6 +409,8 @@ void main() {
     });
   });
 
+  wireNameChipTests();
+
   test('open state LRU bounded', () {
     final s = OpenStateStore(capacity: 3);
     for (var i = 0; i < 10; i++) {
@@ -418,6 +420,33 @@ void main() {
     expect(s.get('0'), isNull);
     expect(s.get('9'), true);
   });
+}
+
+// The chip under a card's kind is a label, and a label is never the wire identifier. Three
+// workflow tools reach the shared fallthrough in buildWorkflow, and each of them used to print
+// its own Rust type name there ("SaveWorkflow"), in English, on a card in either language. The
+// chip is empty for them now and this test keeps it empty: a wire name coming back is a defect
+// whether or not the row otherwise looks fine.
+void wireNameChipTests() {
+  const ctx = ToolContext(l10n: ToolStrings('en'));
+  const ar = ToolContext(l10n: ToolStrings('ar'));
+  final reg = ToolRendererRegistry();
+  for (final tool in ['SaveWorkflow', 'AmendWorkflow', 'EvalWorkflowSnippet']) {
+    test('$tool does not print its wire name in the chip', () {
+      for (final c in [ctx, ar]) {
+        final r = ToolCallRow.fromJson({
+          'toolCallId': 'w1',
+          'toolName': tool,
+          'status': 'success',
+          'input': {'name': 'nightly'},
+          'output': {'text': 'saved'},
+        });
+        final s = reg.build(r, c);
+        expect(s.kindDetail, isNull);
+        expect(s.primaryText, 'nightly');
+      }
+    });
+  }
 }
 
 // appended: turn-group duration formatter (port of lib/workDuration.ts)

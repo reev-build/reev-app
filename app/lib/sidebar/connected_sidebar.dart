@@ -12,6 +12,7 @@ import '../shell/app_state.dart';
 import '../shell/host_services.dart' show hostRpcProvider;
 import '../shell/services.dart';
 import 'sidebar.dart';
+import 'sidebar_sort.dart';
 import 'sidebar_view.dart';
 import 'task_context_menu.dart';
 import 'task_search_sheet.dart';
@@ -40,6 +41,7 @@ class ConnectedSidebar extends ConsumerWidget {
     final workspaces = ref.watch(workspaceEntriesProvider);
     final projects = ref.watch(projectEntriesProvider);
     final view = ref.watch(sidebarViewProvider);
+    final sort = ref.watch(sidebarSortProvider);
     final groupedView = view == SidebarView.projects &&
         (projects.isNotEmpty || workspaces.length > 1);
     if (groupedView) {
@@ -55,6 +57,7 @@ class ConnectedSidebar extends ConsumerWidget {
           ..._pinnedFirst(
               sidebarTasksFromSummaries(idx.ordered, ov, context,
                   nowMs: nowMs,
+                  sort: sort,
                   remoteUnavailable:
                       remoteUnavailableOf(w.workspaceIdentity, w.connectionState)),
               sel0),
@@ -107,6 +110,7 @@ class ConnectedSidebar extends ConsumerWidget {
         tasks = _pinnedFirst(
             sidebarTasksFromSummaries(idx.ordered, ov, context,
                 nowMs: nowMs,
+                sort: sort,
                 remoteUnavailable: remoteUnavailableOf(
                     entry?.workspaceIdentity ?? flat.identity, entry?.connectionState)),
             sel0);
@@ -343,12 +347,15 @@ List<SidebarTask> sidebarTasksFromSummaries(
   BuildContext context, {
   int? nowMs,
   bool remoteUnavailable = false,
+  SidebarSort sort = SidebarSort.manual,
 }) =>
-    [
-      for (final s in summaries)
-        taskOf(withFlagOverrides(overrides, s), context,
-            nowMs: nowMs, remoteUnavailable: remoteUnavailable),
-    ];
+    sortSidebarTasks(
+        [
+          for (final s in summaries)
+            taskOf(withFlagOverrides(overrides, s), context,
+                nowMs: nowMs, remoteUnavailable: remoteUnavailable),
+        ],
+        sort);
 
 /// The hub reports a connection state per workspace; anything other than
 /// "online" (today it only ever sends "online") means a remote workspace whose
@@ -431,6 +438,8 @@ SidebarTask taskOf(Map<String, dynamic> s, BuildContext context,
         : s['status'] == 'error'
             ? context.colors.destructive
             : null,
+    createdAtMs: (s['createdAt'] as num?)?.toInt(),
+    updatedAtMs: (s['lastActivityAt'] as num?)?.toInt(),
   );
 }
 

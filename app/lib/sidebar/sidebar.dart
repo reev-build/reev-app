@@ -38,7 +38,9 @@ class SidebarTask {
       this.archived = false,
       this.added = 0,
       this.removed = 0,
-      this.remoteUnavailable = false});
+      this.remoteUnavailable = false,
+      this.createdAtMs,
+      this.updatedAtMs});
   final bool pinned, archived;
   final String id;
   /// Lines added/removed by the task's turns (reference TaskListItem.tsx:433:
@@ -60,6 +62,11 @@ class SidebarTask {
 
   /// Status dot color (brand while running, destructive on error).
   final Color? statusColor;
+
+  /// Raw timestamps for the ordering model (reference ZCodeTaskMeta.createdAt /
+  /// updatedAt). [time] is the drawn label; these are what a sort reads. Null
+  /// when the index did not report one - an absent timestamp is not a zero.
+  final int? createdAtMs, updatedAtMs;
 }
 
 /// A project node with its tasks (original "by project" view).

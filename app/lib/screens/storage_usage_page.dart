@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_l10n/reev_l10n.dart';
 
+import '../shell/cache_prune.dart'
+    show CachePruneResult, formatCacheBytes, lastCachePrune, lastCachePruneUnverified;
 import '../shell/storage_usage.dart';
 
 /// Where the app's bytes are, by directory.
@@ -117,6 +119,8 @@ class _StorageUsagePageState extends State<StorageUsagePage> {
             ],
           ),
         ),
+        const SizedBox(height: ReevSpacing.s2),
+        const _CacheTrimLine(),
         if (u.partial)
           Padding(
             padding: const EdgeInsets.only(top: ReevSpacing.s2),
@@ -141,6 +145,60 @@ class _StorageUsagePageState extends State<StorageUsagePage> {
           ),
           Text('${e.path}  ·  ${e.files} files', style: mono),
         ],
+      ),
+    );
+  }
+}
+
+/// What the boot prune did, in the same units the page uses.
+///
+/// Four states, and they are deliberately four: a prune that could not tell
+/// which files a message still uses deletes nothing, and that is NOT the same
+/// as a prune that found nothing to delete. Saying "nothing to clean" for the
+/// first would be the silent-success shape this page exists to avoid, so the
+/// cannot-tell sentence is its own branch and never shares a word with the
+/// clean one.
+class _CacheTrimLine extends StatelessWidget {
+  const _CacheTrimLine();
+
+  @override
+  Widget build(BuildContext context) {
+    final r = ReevL10n.of(context);
+    final mono = context.typography.monoBase
+        .copyWith(color: context.colors.foregroundSubtle);
+    return ValueListenableBuilder<bool>(
+      valueListenable: lastCachePruneUnverified,
+      builder: (context, unverified, _) => ValueListenableBuilder<CachePruneResult?>(
+        valueListenable: lastCachePrune,
+        builder: (context, result, child) {
+          final String? text;
+          if (unverified) {
+            // Batch key: CacheNotTrimmed. English until the batch lands; the
+            // Arabic comes with the six storage strings.
+            text = 'Could not tell which files a message still uses, so nothing '
+                'was trimmed.';
+          } else if (result == null) {
+            // The pruner has not run in this process yet: no claim either way.
+            text = null;
+          } else if (result.deletedFiles == 0) {
+            text = r.resourceManagerStorageCleanNothing;
+          } else {
+            // A prune that ran: the before and after of one measurement, with
+            // no prose to translate. The catalog's Freed keys take a `num`, so
+            // they cannot carry a formatted size; the pair says the same thing
+            // in the units this page already uses, and it is the number the
+            // morning report wants.
+            text = '${formatCacheBytes(result.beforeBytes)} → '
+                '${formatCacheBytes(result.afterBytes)}';
+          }
+          if (text == null) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.only(bottom: ReevSpacing.s2),
+            child: Text(text,
+                key: const ValueKey('storage.cacheTrim'),
+                style: mono),
+          );
+        },
       ),
     );
   }

@@ -469,6 +469,9 @@ impl V4Bridge {
                 // The map above is rebuilt key by key, so a field the event carries and this list does not
                 // is dropped here with no error: the denominator the line divides by has to be named.
                 if let Some(a) = d.get("maxAttempts").filter(|v| !v.is_null()) { m.insert("maxAttempts".into(), a.clone()); }
+                // The attempt that failed, beside the one the wait leads to: the line names both and
+                // deriving one from the other is how it ends up stuck on the first pair it ever saw.
+                if let Some(a) = d.get("attempt").filter(|v| !v.is_null()) { m.insert("attempt".into(), a.clone()); }
                 if let Some(t) = d.get("turnId").filter(|v| !v.is_null()) { m.insert("turnId".into(), t.clone()); }
                 st.api_retry = Value::Object(m);
                 // The event names the turn it belongs to; the bridge's own turn is the fallback for an
@@ -880,9 +883,13 @@ impl V4Bridge {
         }
     }
 
-    /// Map a `session/telemetry` fact. Only `hookInvocation` becomes a conversation row;
-    /// `model.request.status` stays a host push (it is not part of the conversation projection).
+    /// Map a `session/telemetry` fact. `hookInvocation` becomes a conversation row; `model.request.status`
+    /// stays a host push for the debug panel and additionally feeds the retry line, which is the one piece
+    /// of it the user sees (see `map_request_status`).
     pub fn map_fact(&self, sid: &str, fact: &Value, publisher_next_row: u64) -> Option<Vec<Vec<Delta>>> {
+        if fact["kind"] == "model.request.status" {
+            return self.map_request_status(sid, fact);
+        }
         if fact["kind"] != "hookInvocation" {
             return None;
         }
@@ -909,6 +916,34 @@ impl V4Bridge {
             o["anchorToolCallId"] = json!(a);
         }
         Some(vec![vec![Delta::RowAppended { row: row(o) }]])
+    }
+
+    /// `model.request.status` -> the retry line, following the reference's rule
+    /// (`zcodeApiRetryFromModelNetworkStatusPayload`, packages/shared/src/zcode-api-retry-status.ts:39):
+    /// a first attempt and a finished or non-retryable-failed request clear the notice, while a later attempt
+    /// starting and a retryable failure leave it up. A notice that is cleared by the request that follows it
+    /// is the defect this rule exists for: the line says "retrying" and disappears the moment the retry runs.
+    fn map_request_status(&self, sid: &str, fact: &Value) -> Option<Vec<Vec<Delta>>> {
+        let status = fact["status"].as_str()?;
+        // Absent attempt reads as the first one: a fact that cannot say is not evidence of a retry.
+        let attempt = fact["attempt"].as_u64().unwrap_or(1);
+        let clears = match status {
+            "model_request_started" => attempt <= 1,
+            "model_request_completed" => true,
+            "model_request_failed" => fact["retryable"].as_bool() != Some(true),
+            _ => return None,
+        };
+        if !clears {
+            return None;
+        }
+        let mut g = crate::lock_recover(&self.s);
+        let st = g.entry(sid.to_string()).or_default();
+        if st.api_retry.is_null() {
+            return None;
+        }
+        st.api_retry = Value::Null;
+        let turn = st.turn.clone();
+        Some(vec![vec![control("running", true, st.last_error.clone(), &st.works, &Value::Null, turn.as_str())]])
     }
 
     /// Engine `projection.backgroundJobs` -> v4 `backgroundWorks` state patch.
@@ -994,6 +1029,35 @@ mod tests {
         let c = control_of(&d).expect("content clears the notice");
         assert!(c["apiRetry"].is_null(), "the wait is over, the notice goes: {c}");
     }
+    #[test]
+    fn a_retry_notice_names_both_attempts_and_survives_the_retry_it_announced() {
+        let b = V4Bridge::default();
+        let d = run(&b, ev("model.retry", 1, json!({"turnId": "t1", "attempt": 1, "delayMs": 2000, "nextAttempt": 2, "reason": "503", "statusCode": 503, "retryAfterMs": null, "maxAttempts": 11})));
+        let c = control_of(&d).expect("the retry rides the control object");
+        assert_eq!((c["apiRetry"]["attempt"].clone(), c["apiRetry"]["nextAttempt"].clone()), (json!(1), json!(2)), "the attempt that failed beside the one the wait leads to: {c}");
+        assert_eq!(c["apiRetry"]["maxAttempts"], json!(11), "{c}");
+        // The retry starting is not the retry finishing: the notice stays up until the model makes progress.
+        assert!(b.map_fact("s1", &json!({"kind": "model.request.status", "status": "model_request_started", "attempt": 2}), 3).is_none(), "a second attempt starting leaves the line up");
+        let d = b.map_fact("s1", &json!({"kind": "model.request.status", "status": "model_request_completed", "attempt": 2}), 3).expect("the finished request clears it");
+        let flat: Vec<Delta> = d.into_iter().flatten().collect();
+        assert!(control_of(&flat).expect("a control patch")["apiRetry"].is_null(), "the wait is over");
+    }
+
+    #[test]
+    fn a_first_attempt_and_a_final_failure_clear_the_notice_but_a_retryable_one_keeps_it() {
+        let b = V4Bridge::default();
+        run(&b, ev("model.retry", 1, json!({"turnId": "t1", "attempt": 1, "delayMs": 2000, "nextAttempt": 2, "reason": "503", "statusCode": 503, "maxAttempts": 11})));
+        assert!(b.map_fact("s1", &json!({"kind": "model.request.status", "status": "model_request_failed", "attempt": 2, "retryable": true}), 3).is_none(), "a retryable failure is the retry continuing, not its end");
+        let d = b.map_fact("s1", &json!({"kind": "model.request.status", "status": "model_request_started", "attempt": 1}), 3).expect("a fresh first attempt clears a stale notice");
+        let flat: Vec<Delta> = d.into_iter().flatten().collect();
+        assert!(control_of(&flat).expect("a control patch")["apiRetry"].is_null(), "a first attempt has no wait to show");
+        // and a non-retryable failure ends it too, from a notice set again
+        run(&b, ev("model.retry", 4, json!({"turnId": "t2", "attempt": 1, "delayMs": 2000, "nextAttempt": 2, "reason": "503", "statusCode": 503, "maxAttempts": 11})));
+        let d = b.map_fact("s1", &json!({"kind": "model.request.status", "status": "model_request_failed", "attempt": 2, "retryable": false}), 5).expect("a final failure clears it");
+        let flat: Vec<Delta> = d.into_iter().flatten().collect();
+        assert!(control_of(&flat).expect("a control patch")["apiRetry"].is_null(), "nothing is being retried any more");
+    }
+
     fn failed_tool_row(b: &V4Bridge, result: Value) -> Value {
         run(b, ev("model.streaming", 1, json!({"kind": "tool_call", "toolCallId": "c1", "toolName": "bash", "input": {"command": "make"}})));
         let c = run(b, ev("tool.result", 2, json!({"toolCallId": "c1", "result": result})));

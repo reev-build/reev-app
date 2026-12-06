@@ -2035,3 +2035,34 @@ fn a_stall_does_not_replace_the_failure_that_follows_it() {
     let st: Vec<&str> = t.iter().filter(|f| f["kind"] == "model.request.status").map(|f| f["status"].as_str().unwrap()).collect();
     assert_eq!(st, vec!["model_request_started", "model_stream_stalled", "model_request_failed"], "the report and the failure both land: {t:?}");
 }
+
+#[test]
+fn the_status_facts_and_the_retry_line_carry_the_real_attempt_not_a_hardcoded_one() {
+    let steps = vec![vec![
+        ModelEvent::RetryScheduled { delay_ms: 2_000, next_attempt: 2, reason: "503".into(), status_code: Some(503), retry_after_ms: None, max_attempts: 11 },
+        ModelEvent::Text("ok".into()),
+    ]];
+    let m = Arc::new(ScriptedModel::new(steps));
+    let e = Engine::new(EngineConfig::new(Arc::new(MemStore::new()), m, Arc::new(FakeTools)));
+    let tele: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let t2 = tele.clone();
+    let c = InProcessClient::new(e.clone());
+    c.set_notification_handler(Arc::new(move |m, p| {
+        if m == "session/telemetry" { t2.lock().unwrap().push(p["fact"].clone()); }
+    }));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "ازيك"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let evs = e.handle("session/events", json!({"sessionId": id})).unwrap();
+    let retry = evs["events"].as_array().unwrap().iter().find(|x| x["type"] == "model.retry").expect("the retry announcement").clone();
+    assert_eq!((retry["data"]["attempt"].as_u64(), retry["data"]["nextAttempt"].as_u64()), (Some(1), Some(2)), "the attempt that failed beside the one the wait leads to: {retry}");
+    assert_eq!(retry["data"]["maxAttempts"].as_u64(), Some(11), "the client's own budget: {retry}");
+    let t = tele.lock().unwrap().clone();
+    let st: Vec<(String, u64, u64)> = t.iter().filter(|f| f["kind"] == "model.request.status")
+        .map(|f| (f["status"].as_str().unwrap().to_string(), f["attempt"].as_u64().unwrap(), f["maxAttempts"].as_u64().unwrap())).collect();
+    assert_eq!(st, vec![
+        ("model_request_started".to_string(), 1, 1),
+        ("model_request_completed".to_string(), 2, 11),
+    ], "the second request is attempt 2 of the budget the client stated, not 1 of 1: {t:?}");
+    e.close_session(&id).unwrap();
+}

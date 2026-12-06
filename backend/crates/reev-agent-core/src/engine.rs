@@ -1814,8 +1814,13 @@ impl Engine {
                 Some(sel) => (sel["providerId"].as_str().unwrap_or("").to_string(), sel["modelId"].as_str().unwrap_or("").to_string()),
                 None => (String::new(), meta.model.clone().unwrap_or_default()),
             };
+            // The attempt in force and the client's own budget, kept as they are reported rather than
+            // assumed: the retry announcement is the only place that knows either number, and a fact that
+            // hardcodes attempt 1 is a field that exists and lies.
+            let attempt_no = std::cell::Cell::new(1u32);
+            let max_attempts_no = std::cell::Cell::new(1u32);
             let fact = |status: &str, extra: Value| {
-                let mut f = json!({"kind": "model.request.status", "requestId": rid, "status": status, "providerId": prov, "modelId": mid, "transport": "http", "attempt": 1, "maxAttempts": 1, "turnId": turn_id});
+                let mut f = json!({"kind": "model.request.status", "requestId": rid, "status": status, "providerId": prov, "modelId": mid, "transport": "http", "attempt": attempt_no.get(), "maxAttempts": max_attempts_no.get(), "turnId": turn_id});
                 for (k, v) in extra.as_object().cloned().unwrap_or_default() {
                     f[k] = v;
                 }
@@ -1857,7 +1862,13 @@ impl Engine {
                         ModelEvent::RetryScheduled { delay_ms, next_attempt, reason, status_code, retry_after_ms, max_attempts } => {
                             // The provider refused and the client is about to wait. Without this the turn
                             // says nothing at all until the retry lands, for as long as the hint allows.
-                            self.emit(s, "model.retry", json!({"turnId": turn_id, "delayMs": delay_ms, "nextAttempt": next_attempt, "reason": reason, "statusCode": status_code, "retryAfterMs": retry_after_ms, "maxAttempts": max_attempts}));
+                            // `attempt` is the attempt that just failed, which is what the retry line names;
+                            // it rides beside nextAttempt because the two are one number apart and deriving
+                            // either from the other is how a line ends up saying "attempt 2 of 11" forever.
+                            let failed_attempt = next_attempt.saturating_sub(1).max(1);
+                            attempt_no.set(next_attempt);
+                            max_attempts_no.set(max_attempts);
+                            self.emit(s, "model.retry", json!({"turnId": turn_id, "attempt": failed_attempt, "delayMs": delay_ms, "nextAttempt": next_attempt, "reason": reason, "statusCode": status_code, "retryAfterMs": retry_after_ms, "maxAttempts": max_attempts}));
                         }
                         ModelEvent::Stalled { idle_ms, timeout_ms } => {
                             // Reporting only: the read that produced this is already failing, and the error

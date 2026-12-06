@@ -45,7 +45,9 @@ PLACEHOLDER = re.compile(r"\(\s*unseen\b", re.IGNORECASE)
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 DECLARED = re.compile(r"^Declared-Files(?:\s*\((\d+)\))?:\s*(.*)$", re.IGNORECASE)
 DECLARED_COUNT = re.compile(r"^Declared-Files\s*\((\d+)\)\s*:", re.IGNORECASE)
-BASE = re.compile(r"^Base-Commit:\s*([0-9a-f]{7,40})\s*$", re.IGNORECASE)
+# The sha, then anything: a lane that writes "Base-Commit: abc1234 (cut at the tip)"
+# has declared its base, and an anchored match called that a missing declaration.
+BASE = re.compile(r"^Base-Commit:\s*([0-9a-f]{7,40})\b", re.IGNORECASE)
 ROOTS = [("repo root", []), ("backend/", ["-p1", "--directory=backend"])]
 
 
@@ -835,7 +837,10 @@ def binary_sections(lines):
     def flush():
         path = state["path"]
         section = state["section"]
-        if path is not None and BINARY_EXT.search(path):
+        # A placeholder section is binary evidence whatever the path is called:
+        # keying only on the extension let an extensionless asset through.
+        says_binary = any(l.startswith("Binary files") for l in section)
+        if path is not None and (BINARY_EXT.search(path) or says_binary):
             body = "\n".join(section)
             out.append((path,
                         "GIT binary patch" in body,
@@ -918,8 +923,11 @@ def verify(path, allow_stale_base=False, allow_live_refs=False):
     said = declared_files(path, lines)
     if said is None:
         print(f"FAIL {name}: the patch does not say which files it touches. Add a "
-              "'Declared-Files:' block to the patch preamble, or a "
-              f"'{name}.files' sidecar next to it, one path per line.")
+              "Declared-Files block to the preamble, or a "
+              f"'{name}.files' sidecar next to it. Three forms are accepted: "
+              "one path per line indented under the header, comma-separated on the "
+              "header line, or space-separated on the header line. A count may follow "
+              "the header in parentheses and is checked against the block.")
         return False
     def norm(p):
         p = p.replace("\\", "/")

@@ -484,6 +484,39 @@ else
   bad "rejected a patch whose declared files are space-separated on one line"
 fi
 
+# --- shape strictness, third and fourth instances ---------------------------
+# The parser has twice been narrower than the formats lanes use. These pin the
+# two remaining shapes rather than waiting for the next cut to find them.
+cat > "$work/base-prose.patch" <<PATCH
+Base-Commit: $(git rev-parse HEAD) (cut at the tip, retargeted later)
+Declared-Files: app/count_check.dart
+
+diff --git a/app/count_check.dart b/app/count_check.dart
+new file mode 100644
+--- /dev/null
++++ b/app/count_check.dart
+@@ -0,0 +1 @@
++void d() {}
+PATCH
+if python3 "$guard" "$work/base-prose.patch" >/dev/null 2>&1; then
+  ok "a Base-Commit with trailing prose after the sha is accepted"
+else
+  bad "rejected a declared base because prose followed the sha"
+fi
+cat > "$work/extless-binary.patch" <<PATCH
+Base-Commit: $(git rev-parse HEAD)
+Declared-Files: assets/logo
+
+diff --git a/assets/logo b/assets/logo
+index 1111111..2222222 100644
+Binary files a/assets/logo and b/assets/logo differ
+PATCH
+if python3 "$guard" "$work/extless-binary.patch" >/dev/null 2>&1; then
+  bad "accepted a binary placeholder for a path with no recognised extension"
+else
+  ok "a binary placeholder is rejected whatever the path is called"
+fi
+
 if [ "$fails" -ne 0 ]; then
   echo "patch-guard self-test: $fails failed"
   exit 1

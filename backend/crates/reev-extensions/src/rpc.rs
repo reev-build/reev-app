@@ -1299,7 +1299,7 @@ pub struct SkillSyncSvc(pub Env);
 impl Service for SkillSyncSvc {
     fn channel(&self) -> &'static str { "skill-sync" }
     fn commands(&self) -> &'static [&'static str] {
-        &["listLocalUserSkillCandidates", "listRemoteUserSkillStatuses", "exportSkillsArchive", "checkRemoteUserSkillWriteAccess", "importSkillsArchive"]
+        &["listLocalUserSkillCandidates", "listRemoteUserSkillStatuses", "exportSkillsArchive", "checkRemoteUserSkillWriteAccess", "importSkillsArchive", "importLocalSkills", "createSkill"]
     }
     fn call(&self, c: &str, p: Value) -> SvcResult {
         let (st, home) = (self.0.storage(), self.0.home.clone());
@@ -1318,11 +1318,22 @@ impl Service for SkillSyncSvc {
                 let ids: Vec<String> = p.get("skillIds").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
                 skill_sync::export(&st, &home, &ids, skill_sync::MAX_ARCHIVE).map_err(size_err)
             }
-            "checkRemoteUserSkillWriteAccess" => {
-                let dir = st.join("skills");
-                let ok = fs::create_dir_all(&dir).and_then(|_| { let f = dir.join(".write-probe"); fs::write(&f, b"")?; fs::remove_file(f) });
-                Ok(match ok { Ok(()) => json!({"writable": true, "path": dir.to_string_lossy()}), Err(e) => json!({"writable": false, "path": dir.to_string_lossy(), "error": e.to_string()}) })
+            "checkRemoteUserSkillWriteAccess" => Ok(skill_sync::write_probe(&st)),
+            // The two writes the skills page offers. Both ask the same probe first, so a dialog that
+            // offered to write and the write itself cannot disagree about whether the target is writable.
+            "importLocalSkills" => {
+                let names: Vec<String> = p.get("directoryNames").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
+                skill_sync::import_local(&st, &home, &names, skill_sync::MAX_ARCHIVE).map_err(size_err)
             }
+            "createSkill" => skill_sync::create(
+                &st,
+                &home,
+                s(&p, "name")?,
+                p.get("description").and_then(|v| v.as_str()).unwrap_or(""),
+                p.get("body").and_then(|v| v.as_str()).unwrap_or(""),
+                skill_sync::MAX_SKILL_MD,
+            )
+            .map_err(size_err),
             "importSkillsArchive" => {
                 if p.get("overwrite") == Some(&json!(true)) { return Err(bad("skill sync overwrite is not supported")) }
                 skill_sync::import(&st, &home, s(&p, "archive")?, skill_sync::MAX_ARCHIVE).map_err(size_err)

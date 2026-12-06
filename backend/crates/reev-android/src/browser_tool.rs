@@ -96,10 +96,39 @@ impl Tool for BrowserTool {
         "Browser"
     }
     fn description(&self) -> String {
-        "Control the in-app browser (Android WebView). Input: {\"command\": {\"method\": ...}}. Supported methods: newTab, navigate {url}, back, forward, reload, getState (tab url/title/history/viewport only, no page text), snapshot {maxElements?} (reads the page text and assigns element refs e1..eN; use this for questions about page content), screenshot (saved to a PNG file, the path is returned; viewport only), click {ref | x,y, button?: left|right|middle, doubleClick?, modifiers?: Alt|Control|Meta|Shift}, fill {ref, value}, type {text, ref?}, hover {ref}, select {ref, values}, check {ref, checked?}, press {key: Enter|Backspace|Escape|Tab|Arrow*}, scroll {scrollX,scrollY}, waitFor {selector|text|textGone, timeoutMs?}, browserViewportSet {width,height}, getConsoleLogs, close, closeSession. Refs come from the last snapshot and are resolved against it: a stale ref fails with ref_not_found, so take a fresh snapshot after the page changes. Modifiers, right/middle button and doubleClick are synthetic events, and a page that requires trusted input will not react to them. evaluate and playwright locators are not supported. Only http/https to public hosts.".into()
+        "Control the in-app browser (Android WebView). Input: {\"command\": {\"method\": ...}}, e.g. {\"command\": {\"method\": \"navigate\", \"url\": \"https://example.com\"}}. The method is the bare name and each method accepts only its own fields (an unknown field is refused), so the URL rides in its own field and never inside the method string. Supported methods: newTab, navigate {url}, back, forward, reload, getState (tab url/title/history/viewport only, no page text), snapshot {maxElements?} (reads the page text and assigns element refs e1..eN; use this for questions about page content), screenshot (saved to a PNG file, the path is returned; viewport only), click {ref | x,y, button?: left|right|middle, doubleClick?, modifiers?: Alt|Control|Meta|Shift}, fill {ref, value}, type {text, ref?}, hover {ref}, select {ref, values}, check {ref, checked?}, press {key: Enter|Backspace|Escape|Tab|Arrow*}, scroll {x,y, ref?}, waitFor {selector|text|textGone, timeoutMs?}, browserViewportSet {width,height}, getConsoleLogs, close, closeSession. Refs come from the last snapshot and are resolved against it: a stale ref fails with ref_not_found, so take a fresh snapshot after the page changes. Modifiers, right/middle button and doubleClick are synthetic events, and a page that requires trusted input will not react to them. evaluate and playwright locators are not supported. Only http/https to public hosts.".into()
     }
     fn input_schema(&self) -> Value {
-        json!({"type": "object", "properties": {"command": {"type": "object", "description": "A BrowserCommand: an object with a `method` and that method's fields", "properties": {"method": {"type": "string"}}, "required": ["method"]}}, "required": ["command"]})
+        // The command envelope used to declare `method` alone, so the model had to guess where a
+        // method's arguments go: on the device it sent {"method": "navigate https://youtube.com"}
+        // and read back "expected exactly one matching variant, got 0 matches" (Ahmed's audit,
+        // 2026-12-06). The fields below are the union's own names (browser/schemas.rs), repeated
+        // here as the shape hint the model sees; `validate::command` still decides, per method.
+        json!({"type": "object", "properties": {"command": {
+            "type": "object",
+            "description": "A BrowserCommand: an object with a `method` and that method's own fields",
+            "properties": {
+                "method": {"type": "string", "enum": ["newTab", "navigate", "back", "forward", "reload", "getState", "snapshot", "screenshot", "click", "fill", "type", "hover", "select", "check", "press", "scroll", "waitFor", "browserViewportSet", "getConsoleLogs", "close", "closeSession"]},
+                "url": {"type": "string", "description": "navigate: the absolute http/https URL to open"},
+                "ref": {"type": "string", "description": "click/fill/type/hover/select/check/press/scroll: the element ref from the last snapshot, e.g. e12"},
+                "x": {"type": "number", "description": "click/hover/scroll: x coordinate (or scroll delta when no ref)"},
+                "y": {"type": "number", "description": "click/hover/scroll: y coordinate (or scroll delta when no ref)"},
+                "text": {"type": "string", "description": "type: the text to type; waitFor: wait until this text appears"},
+                "textGone": {"type": "string", "description": "waitFor: wait until this text disappears"},
+                "selector": {"type": "string", "description": "waitFor: CSS selector to wait for"},
+                "value": {"type": "string", "description": "fill: the value to set"},
+                "values": {"type": "array", "items": {"type": "string"}, "description": "select: the option values to select"},
+                "checked": {"type": "boolean", "description": "check: target state, default true"},
+                "key": {"type": "string", "description": "press: Enter | Backspace | Escape | Tab | ArrowUp | ArrowDown | ArrowLeft | ArrowRight"},
+                "button": {"type": "string", "enum": ["left", "right", "middle"], "description": "click: mouse button, default left"},
+                "doubleClick": {"type": "boolean", "description": "click: double click"},
+                "modifiers": {"type": "array", "items": {"type": "string", "enum": ["Alt", "Control", "Meta", "Shift"]}},
+                "maxElements": {"type": "number", "description": "snapshot: cap on the element refs assigned"},
+                "timeoutMs": {"type": "number", "description": "waitFor: how long to wait"},
+                "width": {"type": "number", "description": "browserViewportSet: viewport width, 320-3840"},
+                "height": {"type": "number", "description": "browserViewportSet: viewport height, 320-2160"}
+            },
+            "required": ["method"]}}, "required": ["command"]})
     }
     fn kind(&self) -> ToolKind {
         ToolKind::Network

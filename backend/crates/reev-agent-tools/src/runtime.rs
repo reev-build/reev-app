@@ -60,6 +60,9 @@ pub struct AgentTools {
     /// Tool-output media awaiting the engine's `output_media` pull, keyed by tool call id
     /// (bounded; any successful result carrying `meta.images` lands here, js and Browser alike).
     media: Mutex<Vec<(String, Vec<serde_json::Value>)>>,
+    /// Structured results by call id, taken once by the engine's `take_result_meta` hook. Capped:
+    /// a tool may put a whole provider response in its meta, and the engine only needs the flags.
+    meta: Mutex<Vec<(String, serde_json::Value)>>,
     /// Deferred tool loading: the live catalog `ToolSearch` searches, when the path is on. `None`
     /// = every registered tool is advertised (pre-deferral behaviour).
     tool_search: Option<Arc<crate::tool_search_host::RegistryCatalog>>,
@@ -77,7 +80,7 @@ impl AgentTools {
         // never re-decided from a tool call, so a discovery cannot move the tool block (see
         // tool_search_host's module docs).
         let tool_search = crate::tool_search_host::enable(&mut registry, &cfg.tool_search);
-        Self { registry: RwLock::new(registry), cfg, sessions: Mutex::new(HashMap::new()), harness: None, harness_applied: Mutex::new((0, vec![])), history: None, media: Mutex::new(Vec::new()), tool_search }
+        Self { registry: RwLock::new(registry), cfg, sessions: Mutex::new(HashMap::new()), harness: None, harness_applied: Mutex::new((0, vec![])), meta: Mutex::new(Vec::new()), history: None, media: Mutex::new(Vec::new()), tool_search }
     }
 
     /// The call a `DeferredToolCall` really asks for, resolved at the same boundary
@@ -110,6 +113,16 @@ impl AgentTools {
         match stash.iter().position(|(id, _)| id == call_id) {
             Some(i) => stash.remove(i).1,
             None => Vec::new(),
+        }
+    }
+    /// Takes (and forgets) the structured result a finished call produced. Capped at 8 KiB and 16
+    /// entries: the engine needs the flags (`pending_approval` and the like), not a provider body,
+    /// and an uncapped stash is the shape that grows without a reader.
+    pub fn take_result_meta(&self, call_id: &str) -> Option<serde_json::Value> {
+        let mut stash = self.meta.lock().unwrap_or_else(|e| e.into_inner());
+        match stash.iter().position(|(id, _)| id == call_id) {
+            Some(i) => Some(stash.remove(i).1),
+            None => None,
         }
     }
     /// Rewind: every Write/Edit/MultiEdit/ApplyPatch snapshots the files before and records them after.
@@ -658,6 +671,12 @@ impl ToolRuntime for AgentTools {
     fn output_media(&self, call: &ToolCall) -> Vec<serde_json::Value> {
         self.take_output_media(&call.id)
     }
+
+    /// The engine's structured-result hook: see `ToolRuntime::take_result_meta`. Taken once, so a
+    /// repeated read of the same call cannot resurrect a stale flag on a later row.
+    fn take_result_meta(&self, call: &ToolCall) -> Option<serde_json::Value> {
+        AgentTools::take_result_meta(self, &call.id)
+    }
 }
 
 
@@ -695,6 +714,17 @@ impl AgentTools {
         // Any successful tool may hand images back for the reply through the agreed `meta.images`
         // contract (`[{base64, mimeType}]`): the js tool's `nodeRepl.emitImage` and the Browser
         // tool's screenshot both ride this path. The engine validates, sniffs and caps them.
+        if !o.meta.is_null() {
+            let bytes = o.meta.to_string().len();
+            if bytes <= 8 * 1024 {
+                let mut stash = self.meta.lock().unwrap_or_else(|e| e.into_inner());
+                stash.retain(|(id, _)| id != &call.id);
+                stash.push((call.id.clone(), o.meta.clone()));
+                while stash.len() > 16 {
+                    stash.remove(0);
+                }
+            }
+        }
         if !o.is_error {
             if let Some(images) = o.meta.get("images").and_then(|v| v.as_array()).filter(|a| !a.is_empty()) {
                 let mut stash = self.media.lock().unwrap_or_else(|e| e.into_inner());
@@ -803,6 +833,22 @@ mod tests {
         assert_eq!(info.session_id, "s-prev");
         assert!(info.visible_tools.contains(&"Bash".to_string()));
         assert_eq!(sess.cwd().display().to_string(), "/tmp");
+    }
+
+    #[test]
+    fn a_structured_result_is_stashed_and_taken_once() {
+        let rt = AgentTools::builtin(ToolsConfig::default());
+        let ctx = tctx("s-meta", "/tmp");
+        let c = ToolCall { id: "c-meta".into(), name: "Bash".into(), input: json!({"command": "true"}) };
+        // Nothing ran, so nothing is stashed: a take before a call must not invent a value.
+        assert!(rt.take_result_meta("c-meta").is_none());
+        {
+            let mut stash = rt.meta.lock().unwrap_or_else(|e| e.into_inner());
+            stash.push(("c-meta".into(), json!({"pending_approval": true})));
+        }
+        assert_eq!(rt.take_result_meta("c-meta"), Some(json!({"pending_approval": true})));
+        assert!(rt.take_result_meta("c-meta").is_none(), "taken once: a second read cannot resurrect the flag");
+        let _ = (ctx, c);
     }
 
     #[cfg(feature = "quickjs")]

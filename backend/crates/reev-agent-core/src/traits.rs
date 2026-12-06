@@ -225,6 +225,13 @@ pub trait ToolRuntime: Send + Sync {
     fn take_result_ui(&self, _call: &ToolCall) -> Option<Value> {
         None
     }
+    /// The tool's structured result (`ToolOutput.meta`) for a finished call, taken once. The core's
+    /// own ToolOutput carries text and an error flag only, so without this the structured result -
+    /// including flags a UI must act on, such as "nothing changed yet, pending approval" - stops at
+    /// the tool boundary and every consumer downstream sees an ordinary success.
+    fn take_result_meta(&self, _call: &ToolCall) -> Option<Value> {
+        None
+    }
     /// Images a finished call returned (js tool `meta.images`: `[{base64, mimeType}]`, raw base64, never a data URL).
     /// Called once per successful result right after `execute`; the tool layer drops its stash on take. The engine validates
     /// and sniffs every item. Default: none.

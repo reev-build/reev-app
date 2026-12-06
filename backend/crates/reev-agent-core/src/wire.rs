@@ -589,7 +589,13 @@ impl WireConv {
                 let err = ev.data["isError"].as_bool().unwrap_or(false);
                 let content = ev.data["output"].as_str().unwrap_or("");
                 let dur = ev.ts.saturating_sub(self.call_ts.remove(&id).unwrap_or(ev.ts));
-                self.push(ev.ts, "tool.updated", json!({"toolCallId": id, "result": {"success": !err, "content": content, "perf": {"totalMs": dur, "permissionWaitMs": 0}, "truncated": false, "originalBytes": content.len(), "returnedBytes": content.len(), "budgetStrategy": "truncate"}, "duration": dur, "kind": "result"}), &mut fresh);
+                // The tool's structured result rides the same object the text does, so a consumer of
+                // the v4 row can read a flag like pending_approval instead of sniffing the body.
+                let mut result = json!({"success": !err, "content": content, "perf": {"totalMs": dur, "permissionWaitMs": 0}, "truncated": false, "originalBytes": content.len(), "returnedBytes": content.len(), "budgetStrategy": "truncate"});
+                if let Some(m) = ev.data.get("meta").filter(|m| !m.is_null()) {
+                    result["meta"] = m.clone();
+                }
+                self.push(ev.ts, "tool.updated", json!({"toolCallId": id, "result": result, "duration": dur, "kind": "result"}), &mut fresh);
                 self.batch.push((id, err));
                 self.turn_text.clear();
             }

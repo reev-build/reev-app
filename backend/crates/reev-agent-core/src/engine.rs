@@ -680,6 +680,12 @@ fn persisted_event(ev: &Event) -> std::borrow::Cow<'_, Event> {
     if let Some(o) = data.as_object_mut() {
         o.remove("output");
         o.insert("outputBytes".into(), json!(bytes));
+        // The structured result is the same kind of payload as the text: a tool may put a whole
+        // provider response in it, and the live wire has no use for it once the session is on disk.
+        // Dropped here, beside output, so the two rules cannot drift apart.
+        if let Some(m) = o.remove("meta") {
+            o.insert("metaBytes".into(), json!(m.to_string().len()));
+        }
     }
     std::borrow::Cow::Owned(Event { seq: ev.seq, ts: ev.ts, kind: ev.kind.clone(), data })
 }
@@ -2431,7 +2437,17 @@ impl Engine {
             }
         }
         self.track_background(s, call, &out);
-        self.emit(s, "tool.result", json!({"turnId": turn_id, "id": call.id, "name": call.name, "isError": out.is_error, "output": out.content}));
+        // `meta` is the tool's structured result (ToolOutput.meta). It has to cross here or it does
+        // not cross at all: a tool that returns {"pending_approval": true} is telling the UI that
+        // nothing changed yet, and a wire that drops the flag leaves the card rendering the result
+        // as a success - the user reads that the change was made when it was only proposed.
+        let mut payload = json!({"turnId": turn_id, "id": call.id, "name": call.name, "isError": out.is_error, "output": out.content});
+        // The core's ToolOutput carries text and an error flag only, so the structured result comes
+        // back from the tool layer through the same take-once hook the media rides.
+        if let Some(m) = self.0.cfg.tools.take_result_meta(call) {
+            payload["meta"] = m;
+        }
+        self.emit(s, "tool.result", payload);
         // MCP Apps: a successful result that carries a UI descriptor is announced to the hub (never for errors)
         let ui = self.0.cfg.tools.take_result_ui(call);
         if let (Some(d), false) = (ui, out.is_error) {

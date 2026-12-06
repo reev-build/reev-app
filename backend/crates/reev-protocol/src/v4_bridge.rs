@@ -437,7 +437,16 @@ impl V4Bridge {
                 if let Some(r) = st.tools.get_mut(&call) {
                     if kind == "tool.result" {
                         let failed = d["result"]["success"] == false;
-                        r.rest.insert("status".into(), json!(if failed { "error" } else { "success" }));
+                        // A result that says nothing changed yet is not a success. The flag is
+                        // structured (ToolOutput.meta.pending_approval), never read out of the text:
+                        // a body sniff is untranslatable and breaks on any wording change. The status
+                        // is derived here, once, so the pane's needs-action check, the host row view
+                        // and any export all read the same answer as the card.
+                        let pending = d["result"]["meta"]["pending_approval"] == true;
+                        r.rest.insert("status".into(), json!(if failed { "error" } else if pending { "pendingApproval" } else { "success" }));
+                        if let Some(m) = d["result"].get("meta").filter(|m| !m.is_null()) {
+                            r.rest.insert("meta".into(), m.clone());
+                        }
                         if failed {
                             r.rest.insert("error".into(), json!({"code": "tool.failed", "message": d["result"]["content"].as_str().unwrap_or("tool failed")}));
                         }
@@ -968,6 +977,39 @@ mod tests {
             }
             x => panic!("{x:?}"),
         }
+    }
+
+    fn tool_row_status(ds: &[Delta]) -> Option<String> {
+        ds.iter().find_map(|d| match d {
+            Delta::RowUpserted { row } if row.kind == crate::frame::RowKind::ToolCall => {
+                row.rest.get("status").and_then(Value::as_str).map(str::to_string)
+            }
+            _ => None,
+        })
+    }
+
+    // A tool that reports "nothing changed yet" must not render as a success: the user would read
+    // that the change was made. The flag is structured and the status is derived from it here.
+    #[test]
+    fn a_result_that_changed_nothing_yet_comes_out_pending() {
+        let b = V4Bridge::new();
+        run(&b, ev("turn.started", 1, json!({"input": "go"})));
+        run(&b, ev("model.streaming", 2, json!({"kind": "tool_call", "toolCallId": "c1", "toolName": "ManageProviders", "input": {}})));
+        let r = run(&b, ev("tool.updated", 3, json!({"kind": "result", "toolCallId": "c1",
+            "result": {"success": true, "content": "saved", "meta": {"pending_approval": true}}})));
+        assert_eq!(tool_row_status(&r).as_deref(), Some("pendingApproval"), "{r:?}");
+    }
+
+    // The same sentence in the body, with no flag, is a success. This is the case that fails if
+    // anyone ever derives the status by sniffing the text instead of reading meta.
+    #[test]
+    fn a_plain_ok_result_is_not_pending_even_when_its_text_says_pending() {
+        let b = V4Bridge::new();
+        run(&b, ev("turn.started", 1, json!({"input": "go"})));
+        run(&b, ev("model.streaming", 2, json!({"kind": "tool_call", "toolCallId": "c1", "toolName": "ManageProviders", "input": {}})));
+        let r = run(&b, ev("tool.updated", 3, json!({"kind": "result", "toolCallId": "c1",
+            "result": {"success": true, "content": "PENDING: nothing changed yet; tell the user to approve it in the app."}})));
+        assert_eq!(tool_row_status(&r).as_deref(), Some("success"), "{r:?}");
     }
 
     #[test]

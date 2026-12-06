@@ -168,6 +168,23 @@ fn require_writable(storage: &Path) -> Result<(), String> {
 /// `directoryName`s, and a name that is not a candidate is refused rather than resolved, so a caller
 /// cannot name an arbitrary path. Existing directories and existing skill names are skipped, not
 /// overwritten, exactly as `import` does.
+/// Why a candidate cannot be imported, if it cannot. Checked before the copy so a skill that would
+/// land unreadable fails on its own row instead of reporting `synced` and only breaking later, when
+/// the registry parses it and the caller is no longer holding this list.
+fn refuse_reason(src: &Path) -> Option<String> {
+    let p = src.join("SKILL.md");
+    let Ok(text) = fs::read_to_string(&p) else {
+        return Some(format!("SKILL.md is missing or not readable as UTF-8: {}", p.to_string_lossy()));
+    };
+    let n = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    // `split` reports no frontmatter for both "there is none" and "it never closes". Only the second
+    // is a defect: a document that opens with --- and never closes it loses its whole header.
+    if n.lines().next().map(str::trim) == Some("---") && frontmatter::split(&n).0.is_none() {
+        return Some("SKILL.md opens with --- but its frontmatter is never closed".to_string());
+    }
+    None
+}
+
 pub fn import_local(storage: &Path, home: &Path, names: &[String], max: u64) -> Result<Value, String> {
     if names.is_empty() { return Err("no skills selected".to_string()) }
     require_writable(storage)?;
@@ -190,18 +207,31 @@ pub fn import_local(storage: &Path, home: &Path, names: &[String], max: u64) -> 
             return Err(format!("not a skill candidate: {n}"));
         };
         let size = c["sizeBytes"].as_u64().unwrap_or(0);
-        if size > max { return Err(format!("sizeLimit:selected-content:{size}:{max}")) }
         let Some(src) = c["path"].as_str().map(PathBuf::from).and_then(|p| p.parent().map(|d| d.to_path_buf())) else {
             return Err(format!("candidate has no path: {n}"));
         };
         let (name, _) = meta(&src.join("SKILL.md"), n);
         let target = archive::resolve_within(&target_root, n)?;
+        // Already-installed is answered before the size and content checks: the truthful row for a
+        // skill that is not going to be copied is "it is already there", not why it could not be.
         if target.exists() {
             results.push(json!({"name": name, "directoryName": n, "status": "skipped", "path": target.to_string_lossy()}));
             continue;
         }
         if let Some(p) = existing.get(&key(&name)) {
             results.push(json!({"name": name, "directoryName": n, "status": "skipped", "path": p.to_string_lossy()}));
+            continue;
+        }
+        // One skill the user selected that cannot be imported fails its own row. It used to abort the
+        // whole call with a fault, which left the caller with no per-row answer for the skills that
+        // would have imported fine.
+        if size > max {
+            results.push(json!({"name": name, "directoryName": n, "status": "failed", "path": target.to_string_lossy(),
+                "error": format!("too large: {size} of {max} bytes allowed")}));
+            continue;
+        }
+        if let Some(why) = refuse_reason(&src) {
+            results.push(json!({"name": name, "directoryName": n, "status": "failed", "path": target.to_string_lossy(), "error": why}));
             continue;
         }
         match copy_dir(&src, &target) {
@@ -357,6 +387,28 @@ mod write_tests {
         assert!(err.contains("not a skill candidate"), "{err}");
         let err = import_local(&st, &home, &[], MAX_ARCHIVE).unwrap_err();
         assert!(err.contains("no skills selected"), "{err}");
+    }
+
+    /// A skill that would land broken fails its own row and says why, and the skill beside it still
+    /// imports: one bad selection is not allowed to take the whole batch down.
+    #[test]
+    fn import_local_reports_a_broken_candidate_on_its_own_row() {
+        let (_d, home, st) = home();
+        let good = home.join(".agents").join("skills").join("good");
+        fs::create_dir_all(&good).unwrap();
+        fs::write(good.join("SKILL.md"), "---\nname: good\ndescription: Fine.\n---\n\nBody.\n").unwrap();
+        // Opens with --- and never closes it: `split` reads that as no frontmatter at all, so the skill
+        // would import and lose its whole header without a word.
+        let broken = home.join(".agents").join("skills").join("broken");
+        fs::create_dir_all(&broken).unwrap();
+        fs::write(broken.join("SKILL.md"), "---\nname: broken\ndescription: Lost.\n\nBody.\n").unwrap();
+        let out = import_local(&st, &home, &["broken".to_string(), "good".to_string()], MAX_ARCHIVE).unwrap();
+        let rows = out["results"].as_array().unwrap();
+        assert_eq!(rows[0]["status"], json!("failed"), "{out}");
+        assert!(rows[0]["error"].as_str().unwrap().contains("never closed"), "{out}");
+        assert_eq!(rows[1]["status"], json!("synced"), "{out}");
+        assert!(st.join("skills").join("good").join("SKILL.md").is_file());
+        assert!(!st.join("skills").join("broken").exists(), "a refused candidate must not leave a directory");
     }
 
     /// The probe is the gate both writes ask, so its failing branch is the one that matters: a root under

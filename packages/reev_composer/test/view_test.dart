@@ -590,6 +590,27 @@ void main() {
     );
   });
 
+  testWidgets('an external insert keeps the chip already in the field',
+      (tester) async {
+    final h = H();
+    await h.mount(tester);
+    final ctrl = tester.widget<TextField>(find.byType(TextField)).controller!
+        as ReevComposerController;
+    ctrl.insertChip(
+        const ReevComposerChip(kind: ReevChipKind.command, label: 'plan'));
+    await tester.pump();
+    expect(ctrl.chips, hasLength(1));
+    final bus = h.c.read(composerCommandBusProvider);
+    bus.requestInsert(const ComposerInsert('hello '));
+    await tester.pump();
+    await tester.pump();
+    // The insert lands in the existing text; the chip the user placed is
+    // still a chip, not a serialized markdown string.
+    expect(ctrl.chips, hasLength(1));
+    expect(ctrl.chips.single.label, 'plan');
+    expect(ctrl.plainText.contains('hello '), isTrue);
+  });
+
   for (final width in [390.0, 412.0, 430.0]) {
     for (final scale in [1.0, 2.0]) {
       testWidgets(

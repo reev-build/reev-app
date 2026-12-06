@@ -676,13 +676,24 @@ class _State extends ConsumerState<ReevComposerView> {
   void _onInsert(ComposerInsert i) {
     final n = ref.read(composerDraftProvider(_k.scope).notifier);
     final cur = _c.plainText;
-    if (i.mode == 'prepend-if-missing') {
-      if (cur.contains(i.text)) return;
-      n.update((d) => d.copyWith(text: '${i.text}$cur', mention: i.mention));
-    } else {
-      n.update((d) => d.copyWith(text: i.text, mention: i.mention));
-    }
-    _setControllerText(ref.read(composerDraftProvider(_k.scope)).text);
+    final prepend = i.mode == 'prepend-if-missing';
+    if (prepend && cur.contains(i.text)) return;
+    // Insert into what is already in the field. Writing the draft text back
+    // over the controller dropped every chip already there: the draft carries
+    // the plain serialization, and the chip code units live only in the
+    // controller, so a slash command or a suggestion wiped a chip the user had
+    // placed. The draft still persists plainText; the controller keeps its own.
+    final sel = _c.selection;
+    final s = prepend ? 0 : (sel.isValid ? sel.start.clamp(0, _c.text.length) : _c.text.length);
+    final e = prepend ? 0 : (sel.isValid ? sel.end.clamp(0, _c.text.length) : _c.text.length);
+    final next = _c.text.replaceRange(s, e, i.text);
+    _syncing = true;
+    _c.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: s + i.text.length),
+    );
+    _syncing = false;
+    n.update((d) => d.copyWith(text: _c.plainText, mention: i.mention));
   }
 
   // ---- Voice input --------------------------------------------------------

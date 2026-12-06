@@ -13,6 +13,59 @@ use std::time::{Duration, Instant};
 pub const DEFAULT_TIMEOUT_MS: u64 = 120_000;
 pub const MAX_TIMEOUT_MS: u64 = 600_000;
 pub const MAX_CAPTURE_BYTES: usize = 10_000_000;
+/// What a foreground command keeps before scrubbing: the first 64 KiB and the last 1 MiB.
+/// The terminal cleaner and the scrubber are linear in what they see, and the model's budget
+/// (8000 tokens, roughly 26 KB) throws nearly all of it away a few lines later, so holding the
+/// whole 10 MB bought four copies of it, a scrub pass over all of it, and a note that said
+/// "10MB" without ever saying what the model actually got. A command that produces more keeps a
+/// head and a tail, and is told in bytes what it lost.
+pub const CAPTURE_HEAD_BYTES: usize = 64 * 1024;
+pub const CAPTURE_TAIL_BYTES: usize = 1024 * 1024;
+
+/// The bounded capture behind a foreground command: head, tail, and the true total.
+#[derive(Default, Clone)]
+pub struct Capture {
+    pub head: Vec<u8>,
+    pub tail: Vec<u8>,
+    pub seen: usize,
+}
+
+impl Capture {
+    pub fn push(&mut self, chunk: &[u8]) {
+        self.seen += chunk.len();
+        let room = CAPTURE_HEAD_BYTES.saturating_sub(self.head.len());
+        let take = room.min(chunk.len());
+        self.head.extend_from_slice(&chunk[..take]);
+        self.push_tail(&chunk[take..]);
+    }
+    fn push_tail(&mut self, chunk: &[u8]) {
+        if chunk.is_empty() {
+            return;
+        }
+        self.tail.extend_from_slice(chunk);
+        if self.tail.len() > CAPTURE_TAIL_BYTES {
+            let excess = self.tail.len() - CAPTURE_TAIL_BYTES;
+            self.tail.drain(..excess);
+        }
+    }
+    /// Bytes the capture dropped from the middle: what the model is not getting.
+    pub fn omitted(&self) -> usize {
+        self.seen.saturating_sub(self.head.len() + self.tail.len())
+    }
+    /// Head and tail joined, with the gap named where it was. Each half is decoded on its own, so
+    /// a character cut by either boundary costs one replacement char instead of garbling both.
+    pub fn text(&self) -> String {
+        let mut s = String::from_utf8_lossy(&self.head).into_owned();
+        let gap = self.omitted();
+        if gap > 0 {
+            s.push_str(&format!("\n[{gap} bytes omitted from the middle of this command's output]\n"));
+        }
+        // a stream short enough that head and tail overlap: skip the part of the tail the head already has
+        let overlap = (self.head.len() + self.tail.len()).saturating_sub(self.seen).min(self.tail.len());
+        s.push_str(&String::from_utf8_lossy(&self.tail[overlap..]));
+        s
+    }
+}
 const CWD_MARK: &str = "__REEV_CWD__";
 
 pub fn shell_path() -> &'static str {
@@ -567,7 +620,7 @@ impl Tool for Bash {
                 .with_meta(json!({"status":"backgrounded","backgroundTaskId":id,"stdout":"","stderr":"","interrupted":false})));
         }
 
-        let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let buf = Arc::new(Mutex::new(Capture::default()));
         let b2 = buf.clone();
         // Event-driven: the reader signals EOF and a waiter thread signals process exit, so a finished command
         // returns immediately. The loop only wakes on a short tick while the command is still running, to honour
@@ -579,10 +632,8 @@ impl Tool for Bash {
                 if n == 0 {
                     break;
                 }
-                let mut b = crate::lock_recover(&b2);
-                if b.len() < MAX_CAPTURE_BYTES {
-                    b.extend_from_slice(&chunk[..n]);
-                }
+                // keep reading whatever happens: a reader that stops would block the child on a full pipe
+                crate::lock_recover(&b2).push(&chunk[..n]);
             }
             let _ = rd_tx.send(());
         });
@@ -623,10 +674,16 @@ impl Tool for Bash {
         // after a kill, grandchildren holding the pipe could block the reader forever: bounded wait for EOF
         let join_wait = Duration::from_millis(if status == "completed" || status == "failed" { 2000 } else { 300 });
         let _ = rd_rx.recv_timeout(join_wait);
-        let raw = crate::lock_recover(&buf).clone();
-        let truncated = raw.len() >= MAX_CAPTURE_BYTES;
-        let text = String::from_utf8_lossy(&raw).into_owned();
+        let cap = { let mut g = crate::lock_recover(&buf); std::mem::take(&mut *g) };
+        let omitted = cap.omitted();
+        let text = cap.text();
         let (body, new_cwd) = split_marker(&text);
+        // the cwd marker is ours, not the command's: it must not inflate the byte count the model is shown
+        let marker_bytes = text
+            .rfind(CWD_MARK)
+            .map(|i| text.len() - i + usize::from(i > 0 && text.as_bytes()[i - 1] == b'\n'))
+            .unwrap_or(0);
+        let produced = cap.seen.saturating_sub(marker_bytes);
         let mut note = String::new();
         if let Some(nc) = new_cwd {
             let p = PathBuf::from(&nc);
@@ -646,16 +703,26 @@ impl Tool for Bash {
             "failed" => out.push_str(&format!("\n[exit code {}]", code.map(|c| c.to_string()).unwrap_or_else(|| "signal".into()))),
             _ => {}
         }
-        if truncated {
-            out.push_str("\n[output capture truncated at 10MB]");
+        // The middle is gone; say it again at the end, where the model's own output budget keeps it.
+        if omitted > 0 {
+            out.push_str(&format!(
+                "\n[output capture: {} bytes produced, kept the first {} and the last {}]",
+                produced,
+                cap.head.len(),
+                cap.tail.len()
+            ));
         }
         if status == "failed" {
             if let Some(h) = missing_command_hint(&out, code) {
                 out.push_str(&h);
             }
         }
+        // `stdoutBytes` is what the command produced, not what we kept; `stdoutTruncated` says the
+        // model is not seeing all of it, whether the capture dropped the middle or the output budget
+        // dropped lines further down the pipeline.
+        let over_budget = reev_context::trim_command_output(&out, self.max_output_tokens().unwrap_or(8000)) != out;
         let meta = json!({"stdout":out,"stderr":"","status":status,"exitCode":code,"timedOut":status=="timed_out","cancelled":status=="cancelled",
-            "stdoutTruncated":truncated,"stdoutBytes":raw.len(),"interrupted":status=="cancelled"||status=="timed_out"});
+            "stdoutTruncated":omitted>0||over_budget,"stdoutBytes":produced,"interrupted":status=="cancelled"||status=="timed_out"});
         let mut o = ToolOutput::ok(if out.is_empty() { "(no output)".to_string() } else { out }).with_meta(meta);
         o.is_error = status != "completed";
         Ok(o)
@@ -1095,5 +1162,54 @@ mod tests {
         assert_eq!(job.total_bytes as u64, MAX_CAPTURE_BYTES as u64 + out.meta["droppedBytes"].as_u64().unwrap());
         assert!(job.total_bytes > 12_000_000, "the whole 12 MB went through the reader: {}", job.total_bytes);
         *crate::lock_recover(&LOG_ROOT) = None;
+    }
+
+    #[test]
+    fn the_capture_keeps_a_head_and_a_tail_without_double_counting() {
+        let mut c = Capture::default();
+        c.push(&vec![b'h'; 1000]);
+        assert_eq!((c.head.len(), c.tail.len(), c.seen, c.omitted()), (1000, 0, 1000, 0), "a stream that fits in the head never reaches the tail");
+        assert_eq!(c.text().len(), 1000, "a short stream must not be duplicated by head+tail");
+        let mut c = Capture::default();
+        c.push(&vec![b'a'; CAPTURE_HEAD_BYTES]);
+        c.push(&vec![b'b'; CAPTURE_TAIL_BYTES]);
+        assert_eq!(c.omitted(), 0, "exactly head+tail fits with nothing dropped");
+        assert_eq!(c.text().len(), CAPTURE_HEAD_BYTES + CAPTURE_TAIL_BYTES);
+        c.push(b"tail");
+        assert_eq!(c.omitted(), 4, "one byte past the bound is named, not silently dropped");
+        assert!(c.text().contains("4 bytes omitted from the middle"), "{:?}", c.text().len());
+    }
+
+    #[test]
+    fn a_small_command_is_untouched_by_the_capture_bound() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = ctx_for_tests(d.path());
+        let r = Registry::with_builtin();
+        let o = r.execute(&ctx, "Bash", json!({"command":"echo hello"}));
+        assert!(!o.is_error, "{}", o.text);
+        assert_eq!(o.meta["stdoutBytes"], json!(6), "the true total, not the kept total");
+        assert_eq!(o.meta["stdoutTruncated"], json!(false));
+        assert!(!o.text.contains("bytes omitted"), "{}", o.text);
+        assert_eq!(o.text.trim_end(), "hello");
+    }
+
+    #[test]
+    fn a_huge_command_keeps_a_head_and_a_tail_and_says_what_it_dropped() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = ctx_for_tests(d.path());
+        let r = Registry::with_builtin();
+        // ~2.6 MB through the pipe: past head+tail, far short of the old 10 MB capture cap, so the
+        // old code kept every byte and said nothing; the new one keeps a head and a tail and counts the rest.
+        let o = r.execute(&ctx, "Bash", json!({"command":"echo START; seq 1 400000; echo END"}));
+        assert!(!o.is_error, "{}", o.text);
+        let kept = o.meta["stdout"].as_str().expect("stdout meta").to_string();
+        let produced = o.meta["stdoutBytes"].as_u64().expect("stdoutBytes") as usize;
+        assert!(produced > 2_000_000, "the true total is reported: {produced}");
+        assert!(kept.len() <= CAPTURE_HEAD_BYTES + CAPTURE_TAIL_BYTES + 256, "kept bytes stay inside head+tail: {}", kept.len());
+        assert!(kept.contains("START"), "the head survives");
+        assert!(kept.contains("END"), "the tail survives");
+        assert!(kept.contains("bytes omitted from the middle"), "the gap names itself where it is: {} bytes kept", kept.len());
+        assert_eq!(o.meta["stdoutTruncated"], json!(true), "the model is not seeing all of it: {}", o.meta);
+        assert!(o.text.contains(&format!("[output capture: {produced} bytes produced")), "the model is told at the end, where its own budget keeps it: {:?}", &o.text[o.text.len().saturating_sub(300)..]);
     }
 }

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
+import 'package:reev_l10n/reev_l10n.dart';
 
 /// One importable skill, as the host lists it
 /// (host/skill-sync/listLocalUserSkillCandidates).
@@ -216,7 +217,7 @@ class _SkillImportDialogState extends State<SkillImportDialog> {
     if (_error.isNotEmpty) {
       return Padding(
         padding: const EdgeInsets.all(16),
-        child: Text(_error, style: t.sm.copyWith(color: c.danger)),
+        child: Text(_error, style: t.sm.copyWith(color: c.destructive)),
       );
     }
     if (results != null) {
@@ -320,7 +321,7 @@ class _SkillImportDialogState extends State<SkillImportDialog> {
         ? c.success
         : r._skipped
             ? c.foregroundSubtle
-            : c.danger;
+            : c.destructive;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Column(

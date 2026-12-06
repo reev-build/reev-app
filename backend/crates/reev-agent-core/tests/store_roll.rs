@@ -44,7 +44,10 @@ fn a_compaction_bounds_the_event_log_and_the_wire_spill_and_keeps_the_messages()
     let wire = d.path().join("s1").join("wire-spill.jsonl");
     let before = (size(&events), size(&wire));
     assert!(before.0 > EVENTS_MAX_BYTES, "the fixture must be over the bound: {} bytes", before.0);
-    assert!(before.1 > WIRE_SPILL_MAX_BYTES, "the fixture must be over the bound: {} bytes", before.1);
+    // The wire spill is bounded where it is written now (append_wire rolls it), so it is already under the cap
+    // before any compaction runs. What this test still proves is that the compaction bounds events.jsonl, which
+    // has no write-path cap, and that the wire stays under its cap either way.
+    assert!(before.1 <= WIRE_SPILL_MAX_BYTES, "the wire spill is bounded at the write path: {} bytes", before.1);
 
     // The production compaction path: the engine spills or edits history and rewrites the message log.
     store.replace_messages_from("s1", 4, &[message("m8")]).unwrap();

@@ -123,6 +123,10 @@ impl SessionStore for MemStore {
 pub struct FileStore {
     root: PathBuf,
     lock: Mutex<()>,
+    /// Bytes appended to each session's wire spill since the last roll, seeded from the file's size on first use.
+    /// The spill's cap has to be enforced where the allocation happens; the compaction-time roll is a sweep for
+    /// what is already on disk, and a session that never compacts would grow past it forever.
+    wire_bytes: Mutex<std::collections::HashMap<String, u64>>,
 }
 
 fn safe_id(id: &str) -> bool {
@@ -207,7 +211,7 @@ impl FileStore {
     pub fn new(root: impl Into<PathBuf>) -> std::io::Result<Self> {
         let root = root.into();
         fs::create_dir_all(&root)?;
-        Ok(Self { root, lock: Mutex::new(()) })
+        Ok(Self { root, lock: Mutex::new(()), wire_bytes: Mutex::new(std::collections::HashMap::new()) })
     }
     fn dir(&self, id: &str) -> std::io::Result<PathBuf> {
         if !safe_id(id) {
@@ -252,13 +256,24 @@ impl SessionStore for FileStore {
         let path = self.dir(id)?.join("wire-spill.jsonl");
         let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         fs::create_dir_all(path.parent().unwrap())?;
-        let mut f = fs::OpenOptions::new().create(true).append(true).open(path)?;
+        let mut f = fs::OpenOptions::new().create(true).append(true).open(&path)?;
         let mut buf = vec![];
         for e in evs {
             buf.extend(serde_json::to_vec(e).map_err(std::io::Error::other)?);
             buf.push(b'\n');
         }
-        f.write_all(&buf)
+        f.write_all(&buf)?;
+        drop(f);
+        // Enforce the cap here, on the write path, keeping half of it: rolling to the full cap would re-roll on
+        // the next frame, so the file rolls rarely and the newest frames are always the ones that survive.
+        let mut wb = self.wire_bytes.lock().unwrap_or_else(|e| e.into_inner());
+        let used = wb.entry(id.to_string()).or_insert_with(|| fs::metadata(&path).map(|m| m.len()).unwrap_or(0));
+        *used += buf.len() as u64;
+        if *used > WIRE_SPILL_MAX_BYTES {
+            roll_jsonl(&path, WIRE_SPILL_MAX_BYTES / 2)?;
+            *used = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        }
+        Ok(())
     }
     fn read_wire(&self, id: &str, after: u64, limit: usize) -> Option<Vec<serde_json::Value>> {
         let d = self.dir(id).ok()?;

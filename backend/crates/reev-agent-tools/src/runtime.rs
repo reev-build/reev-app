@@ -232,6 +232,16 @@ impl AgentTools {
         crate::write_recover(&self.registry).register(Arc::new(tool));
         self
     }
+    /// Register ResumeWorkflowRun: the model's way back into a stopped run. The replay itself is the
+    /// run host's (`RunHost::resume`); the port is the engine's handle on it.
+    pub fn with_resume_workflow_run(
+        self,
+        port: Arc<dyn crate::ports::ResumeWorkflowPort>,
+    ) -> Self {
+        crate::write_recover(&self.registry)
+            .register(Arc::new(crate::workflow_resume::ResumeWorkflowRun { port }));
+        self
+    }
     /// Register CreateWorkflow (analyzer, saved-workflow files, run-submit port, model catalog and
     /// skill probe are wired on the tool before it is handed in).
     pub fn with_create_workflow(self, tool: crate::workflow_create::CreateWorkflow) -> Self {

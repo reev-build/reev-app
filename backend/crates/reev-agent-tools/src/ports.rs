@@ -77,6 +77,14 @@ pub trait DynamicWorkflowRunPort: Send + Sync {
     fn resolve_question(&self, question_id: &str, answer: &str) -> Result<ResolveQuestionResult, String>;
 }
 
+/// Replay a stopped workflow run from its journal (`RunHost::resume`): the same script runs again,
+/// journaled sites settle from the journal and only unfinished work reruns. Errors are the run
+/// host's own reason (already live, already settled, no journal, changed script hash) and travel to
+/// the model verbatim, because it has to be able to act on them.
+pub trait ResumeWorkflowPort: Send + Sync {
+    fn resume(&self, run_id: &str) -> Result<String, String>;
+}
+
 /// TS `AutomationPort` (workspace-persistent scheduled automations backing CronCreate/List/Update/Delete).
 pub trait AutomationPort: Send + Sync {
     /// `input` is the validated CronCreate input; `session_id`/`model` come from the runtime,

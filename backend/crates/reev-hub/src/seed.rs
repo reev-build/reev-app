@@ -222,8 +222,14 @@ mod tests {
                     "info": {"role": "user", "time": {"created": 1}, "semantics": {"origin": "real_user"}},
                     "parts": [{"type": "text", "text": "hi"}]
                 }])),
+                // The item's `delivery` is an object on the wire - `{requested, admitted, fallbackReasonCode?}`
+                // (zcode-protocol-v4/input-intent.ts:35-41), which is what a client reads `delivery.admitted`
+                // out of. The bare string this stub used to carry was one producer's current output, not the
+                // contract: a fixture in that shape stays green through the producer change and certifies a
+                // wire nothing sends.
                 "queueList" => Ok(json!({
-                    "items": [{"queueItemId": "q1", "text": "steer me", "delivery": "guide"}],
+                    "items": [{"queueItemId": "q1", "text": "steer me",
+                               "delivery": {"requested": "auto", "admitted": "guide"}}],
                     "running": true, "followupMode": "guide", "autoDrain": false
                 })),
                 _ => Ok(Value::Null),
@@ -242,7 +248,11 @@ mod tests {
         let seed = SessionProvider::load(&provider, "s1").expect("a seed");
         assert_eq!(seed.state["queue"]["items"][0]["queueItemId"], json!("q1"));
         assert_eq!(seed.state["queue"]["items"][0]["text"], json!("steer me"));
-        assert_eq!(seed.state["queue"]["items"][0]["delivery"], json!("guide"));
+        // the object rides through whole, so `admitted` is still readable at the client's key path
+        assert_eq!(
+            seed.state["queue"]["items"][0]["delivery"],
+            json!({"requested": "auto", "admitted": "guide"})
+        );
         assert_eq!(seed.state["queue"]["length"], json!(1));
         // the seed reports the engine's own value, so a held queue reads as held from the snapshot too
         assert_eq!(seed.state["queue"]["autoDrain"], json!(false));

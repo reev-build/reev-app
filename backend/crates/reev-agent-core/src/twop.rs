@@ -3,7 +3,12 @@
 //! Faithful port of the reference `buildTwopDatabaseSection`
 //! (apps/zcode-cli/packages/core/src/context/dynamic-sections.ts) plus the validation the reference
 //! applies to its input (`dbQueryContextEnv.ts`, zod schema). The text is tuned for the model: it is
-//! copied verbatim, including the reference's duplicated "3." rule number. Do not reword it.
+//! copied verbatim, including the reference's duplicated "3." rule number. Do not reword it -
+//! with ONE deliberate exception, marked in STATIC_BODY: the reference promises that "writes are
+//! rejected by the server", and this build cannot make that promise (MSSQL has no server-side
+//! read-only mode; the enforcement is a keyword guard plus a transaction that is always rolled
+//! back). A model that believes a write is refused is a model that tries one, so that one line
+//! states what this app actually enforces. Do not restore the reference wording.
 
 /// Reference limit on the user's custom instructions: `z.string().max(20_000)`. zod counts UTF-16
 /// code units, so this module does too.
@@ -51,7 +56,16 @@ pub fn build_section(c: &TwopContext) -> Option<String> {
 }
 
 const STATIC_BODY: &[&str] = &[
-    "- All queries run in a READ-ONLY transaction. Writes are rejected by the server.",
+    // NOT the reference's line. The reference says "All queries run in a READ-ONLY transaction.
+    // Writes are rejected by the server"; on MSSQL there is no server-side read-only mode, and this
+    // build's enforcement is `assert_read_only` (a keyword guard) plus `readonly_wrapper` (a
+    // transaction that is always rolled back, db_profile.rs:1131-1140). A write that gets past the
+    // guard therefore still EXECUTES before it is undone. Saying otherwise invites the model to try.
+    "- Read-only is enforced by this app, not by the server: a keyword guard refuses recognizable",
+    "  write and DDL statements before they run, and anything that gets past it runs inside a",
+    "  transaction that is always rolled back. A write is therefore undone, not prevented - it can",
+    "  still execute, take locks and fire triggers. A read-only login is the only guarantee the",
+    "  server itself enforces: ask the user for one when the work matters.",
     "",
     "## Available tools",
     "- DbSchema: explore the schema (Arabic labels included when the database has a",

@@ -101,7 +101,13 @@ impl FtsIndex {
             Ok(rep) => {
                 self.set_meta("feed_last_at", &now_secs().to_string())?;
                 self.set_meta("feed_last_error", "")?;
-                self.set_meta("feed_behind", if rep.behind() { "1" } else { "0" })?;
+                // A session cut by the per-session bound is not re-read on the next pass (its
+                // fingerprint did not change), so that pass reports nothing truncated. Deriving
+                // "complete" from this pass alone therefore cleared the flag while messages were still
+                // missing, and the hub runs a pass before every search method: the index claimed to be
+                // complete on the user's next query. Coverage is persisted instead.
+                let behind = rep.behind() || !self.cut_sessions()?.is_empty();
+                self.set_meta("feed_behind", if behind { "1" } else { "0" })?;
                 Ok(rep)
             }
             Err(e) => {
@@ -126,6 +132,28 @@ impl FtsIndex {
         })
     }
 
+    /// Sessions known to be larger than the per-session bound, so the index holds only part of them.
+    /// Kept until a later pass reads one whole: the index must not call itself complete while it is
+    /// missing messages it has already seen.
+    fn cut_sessions(&self) -> Result<HashSet<String>> {
+        let raw: Option<String> = self
+            .db
+            .query_row("SELECT value FROM meta WHERE key='feed_cut_sessions'", [], |r| r.get(0))
+            .optional()?;
+        Ok(raw
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| !l.is_empty())
+            .map(str::to_string)
+            .collect())
+    }
+
+    fn set_cut_sessions(&self, set: &HashSet<String>) -> Result<()> {
+        let mut ids: Vec<&str> = set.iter().map(String::as_str).collect();
+        ids.sort_unstable();
+        self.set_meta("feed_cut_sessions", &ids.join("\n"))
+    }
+
     fn set_meta(&self, key: &str, value: &str) -> Result<()> {
         self.db.execute("INSERT INTO meta(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![key, value])?;
         Ok(())
@@ -133,6 +161,7 @@ impl FtsIndex {
 
     fn feed_pass(&mut self, root: &Path, opts: &FeedOptions, prune: bool) -> Result<FeedReport> {
         let mut rep = FeedReport::default();
+        let mut cut_set = self.cut_sessions()?;
         let mut dirs: Vec<(String, std::path::PathBuf, u128)> = Vec::new();
         match std::fs::read_dir(root) {
             Ok(rd) => {
@@ -215,6 +244,10 @@ impl FtsIndex {
             rep.messages_truncated += truncated_msgs;
             if cut {
                 rep.sessions_truncated += 1;
+                cut_set.insert(id.clone());
+            } else {
+                // Read whole this time, so it is no longer a session the index is missing part of.
+                cut_set.remove(&id);
             }
         }
         if prune {
@@ -227,10 +260,12 @@ impl FtsIndex {
                 if !live.contains(&sid) {
                     self.delete_session(&sid)?;
                     self.db.execute("delete from sync_state where session_id=?1", [&sid])?;
+                    cut_set.remove(&sid);
                     rep.sessions_pruned += 1;
                 }
             }
         }
+        self.set_cut_sessions(&cut_set)?;
         Ok(rep)
     }
 }

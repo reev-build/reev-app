@@ -26,7 +26,12 @@ class UserInputRow extends ConversationRow {
 }
 
 /// Assistant text lifecycle (original v4 row.state).
-enum AssistantTextState { streaming, complete, interrupted }
+///
+/// [failed] is the turn's answer that never came: the engine reports the
+/// failure and deletes the assistant row, so the host synthesizes this one from
+/// the failure itself. The reference keeps the failed assistant row and puts
+/// Retry in its own action row (ConversationRowView.tsx:1722).
+enum AssistantTextState { streaming, complete, interrupted, failed }
 
 class AssistantTextRow extends ConversationRow {
   const AssistantTextRow(super.id,
@@ -38,6 +43,7 @@ class AssistantTextRow extends ConversationRow {
   final AssistantTextState state;
   bool get streaming => state == AssistantTextState.streaming;
   bool get interrupted => state == AssistantTextState.interrupted;
+  bool get failed => state == AssistantTextState.failed;
 
   /// Set on the final answer of a turn: shows the copy / fork / anchor action
   /// row with this time label under the text.

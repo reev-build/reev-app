@@ -375,7 +375,12 @@ class RowView extends StatelessWidget {
               ..._assistantContent(context, r, rc),
               if (r.streaming) const _Caret(),
               if (r.interrupted) _InterruptedNote(s.t('interrupted')),
-              if (r.timeLabel != null && !r.streaming)
+              if (r.failed)
+                _FailedActions(
+                    onRetry: rc.host.onRetryMessage == null
+                        ? null
+                        : () => rc.host.onRetryMessage!(r.id)),
+              if (r.timeLabel != null && !r.streaming && !r.failed)
                 _assistantActions(context, r, rc),
             ],
           ),
@@ -1031,6 +1036,45 @@ class _CaretState extends State<_Caret> with SingleTickerProviderStateMixin {
               width: 8, height: 8, decoration: BoxDecoration(shape: BoxShape.circle, color: context.colors.foregroundSubtle)),
         ),
       ));
+}
+
+/// A turn that failed: the row keeps its place above the user's message, says
+/// what happened in its own text, and carries the retry. The bridge deletes the
+/// engine's failed assistant row, so without this the only trace of the failure
+/// was a flag on the user's own message, with nothing above it.
+///
+/// No extra label: the row's text IS the failure line the engine reported, and
+/// the pane has no "failed turn" string in either locale (its 'failed' key is
+/// the send-failure line, "Failed to send", which would say the wrong thing).
+class _FailedActions extends StatelessWidget {
+  const _FailedActions({this.onRetry});
+  final VoidCallback? onRetry;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Padding(
+      key: const Key('failed-note'),
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(Icons.error_outline, size: 14, color: c.destructive),
+        if (onRetry != null) ...[
+          const SizedBox(width: 10),
+          MinHitTarget(
+            child: TextButton(
+              key: const Key('retry-send'),
+              style: TextButton.styleFrom(
+                  minimumSize: const Size(44, 32),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  visualDensity: VisualDensity.compact),
+              onPressed: onRetry,
+              child: Text(PaneStrings.of(context).t('retry'),
+                  style: TextStyle(fontSize: 12, color: c.brand)),
+            ),
+          ),
+        ],
+      ]),
+    );
+  }
 }
 
 class _InterruptedNote extends StatelessWidget {

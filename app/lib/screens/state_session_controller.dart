@@ -334,11 +334,21 @@ class StateSessionController implements pane.SessionPaneController {
   /// previous user message").
   String? _failedUserRowId;
 
+  /// The failed turn's id and the line the user should see for it. The bridge
+  /// deletes the failed assistant row, so the host rebuilds it from these: the
+  /// reference keeps that row and puts Retry in its own action row, and a user
+  /// row flagged "Failed" with nothing above it reads as if the answer was
+  /// eaten rather than refused.
+  String? _failedTurnId;
+  String? _failedTurnText;
+
   /// Mark the failed turn's user row, or clear the mark when the session has
   /// no live failure. Runs after the raw rows are in place, because the mark
   /// is resolved against them.
   void _markFailedTurnRow(Object? control) {
     _failedUserRowId = null;
+    _failedTurnId = null;
+    _failedTurnText = null;
     if (control is! Map || '${control['phase'] ?? ''}' != 'error') return;
     final last = control['lastError'];
     if (last is! Map) return;
@@ -347,6 +357,14 @@ class StateSessionController implements pane.SessionPaneController {
     final turnId = '${last['turnId'] ?? ''}';
     _failedUserRowId =
         turnId.isEmpty ? _userRowId() : _userRowId(turnId: turnId);
+    // The row the user sees. Same message/detail fallback the error banner
+    // uses, so the row and the banner never tell two different stories.
+    final message = '${last['message'] ?? ''}'.trim();
+    final detail = '${last['detail'] ?? ''}'.trim();
+    final text = message.isNotEmpty ? message : detail;
+    if (text.isEmpty) return;
+    _failedTurnId = turnId.isEmpty ? null : turnId;
+    _failedTurnText = text;
   }
 
   /// The newest realUser row, or the newest one belonging to [turnId].
@@ -967,7 +985,7 @@ class StateSessionController implements pane.SessionPaneController {
       // buildPlanModel keeps `plan.items` as-is).
       tasks: _planTasks(snap),
       rows: _applyReasoningVisibility(_lastTimelineRows = [
-        ..._groupedRows(expanded, live: canStop),
+        ..._withFailedAssistantRow(_groupedRows(expanded, live: canStop)),
         // Live child sessions from the v4 subagent projection. The row id IS
         // the engine's childSessionId, so the tap opens the session the
         // engine mounted (never a host-side run id).
@@ -1612,6 +1630,33 @@ class StateSessionController implements pane.SessionPaneController {
       i = j;
     }
     return out;
+  }
+
+  /// Puts the failed turn's assistant row back where it belongs: after the
+  /// turn's work group when there is one, otherwise right under the user
+  /// message that started the turn. Nothing else in the transcript moves.
+  List<pane.ConversationRow> _withFailedAssistantRow(
+      List<pane.ConversationRow> rows) {
+    final text = _failedTurnText;
+    if (text == null) return rows;
+    final turn = _failedTurnId;
+    final row = pane.AssistantTextRow('failed:${turn ?? 'last'}',
+        markdown: text, state: pane.AssistantTextState.failed);
+    var at = -1;
+    if (turn != null) {
+      for (var i = rows.length - 1; i >= 0; i--) {
+        final id = rows[i].id;
+        if (id == 'worked:$turn' || id.startsWith('worked:$turn#')) {
+          at = i + 1;
+          break;
+        }
+      }
+    }
+    if (at < 0) {
+      final ui = rows.indexWhere((r) => r.id == _failedUserRowId);
+      at = ui >= 0 ? ui + 1 : rows.length;
+    }
+    return [...rows.sublist(0, at), row, ...rows.sublist(at)];
   }
 
   /// Wire rows with engine `<system-reminder>` blocks removed from their text,

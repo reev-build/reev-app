@@ -189,6 +189,7 @@ class SessionPaneHost {
     this.onAnchorMessage,
     this.onRetryStronger,
     this.retryStrongerRowId,
+    this.onRetryMessage,
   });
   final VoidCallback? onOpenWorkspace;
   final void Function(String rowId)? onEditUserMessage;
@@ -200,6 +201,11 @@ class SessionPaneHost {
   /// the host sets it to null while streaming or at the top tier).
   final void Function(String rowId)? onRetryStronger;
   final String? retryStrongerRowId;
+
+  /// Retry the failed turn from the failed assistant row's own action row
+  /// (reference ConversationRowView.tsx:1722). The row's id is the synthetic
+  /// one the host built, so the host decides what to resend.
+  final void Function(String rowId)? onRetryMessage;
   final VoidCallback? onToggleSidebar;
 
   /// Opens find inside the conversation. Null hides the header action.

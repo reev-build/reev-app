@@ -1235,6 +1235,10 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               // child session in a side tab (reference
               // SubagentSessionSidePane -> SessionPane(childSessionId)).
               onOpenSubagent: _openChildSession,
+              // The failed turn's row carries its own Retry (the bridge deletes
+              // the engine's failed assistant row, so the host rebuilds it);
+              // the retry command is the same one the user row's button sends.
+              onRetryMessage: (_) => _c.retry(),
               onNewTask: () {
                 chrome.closeOverlays();
                 final base = ref.read(activeComposerBaseProvider);

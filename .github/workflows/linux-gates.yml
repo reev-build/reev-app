@@ -759,6 +759,8 @@ jobs:
         run: |
           echo "cargo test -p <nine crates>: default features for each"
           echo "cargo test -p reev-agent-tools --lib --features quickjs"
+          echo "cargo test -p reev-agent-models --features auth           <- three auth-gated targets, not in the default set"
+          echo "  reev-protocol ws-gated targets: ws is a default feature, so the workspace line runs them"
           echo "cargo test -p reev-android --no-default-features --test host  <- what the APK ships (codemagic.yaml)"
           echo "cargo test -p reev-android --test host                     <- default features, node on"
       - name: known red, classified by name after the suite
@@ -865,6 +867,22 @@ jobs:
         # true when that assertion was cfg-gated (simple.rs:1070).
         working-directory: backend
         run: cargo test --locked --no-fail-fast -p reev-agent-tools --lib
+      - name: cargo test reev-agent-models with auth
+        if: always()
+        # Three test targets in this crate are gated `#![cfg(feature = "auth")]` -
+        # chatgpt_signin, auth_bridge, account_row_config - and auth is NOT in the
+        # crate's default set (default = ["net", "tools"]). Without this step a plain
+        # workspace `cargo test` compiles those three to empty and reports "0 passed",
+        # which reads as a green target rather than an unrun one. Found 2026-12-06 when
+        # a fix was verified by running the file with the feature by hand and the same
+        # file looked dead without it.
+        #
+        # reev-protocol's nine `#![cfg(feature = "ws")]` test files do not need their
+        # own step: ws IS in that crate's default set (default = ["ws"]), so the
+        # workspace line above already runs them. That is stated here rather than left
+        # to be re-derived, because "gated" and "unrun" look identical in a summary.
+        working-directory: backend
+        run: cargo test --locked --no-fail-fast -p reev-agent-models --features auth
       - name: cargo test data and safety crates
         if: always()
         # Ordered by what a failure costs. reev-data first: migrations, backup

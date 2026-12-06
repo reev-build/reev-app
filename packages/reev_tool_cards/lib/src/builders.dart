@@ -914,15 +914,20 @@ ToolCardSpec buildMemoryWrite(ToolCallRow r, ToolContext c) {
 /// Safety net: every unrecognised tool. The row still has to say what the tool
 /// is and what it answered, so a name we have not mapped yet degrades to this
 /// generic card (name + one-line result) instead of the raw call payload.
-ToolCardSpec buildFallback(ToolCallRow r, ToolContext c) => _base(r, c,
-    kind: c.l10n.t('tool'),
-    icon: Icons.build_outlined,
-    primary: r.toolName,
-    secondary: r.status == ToolRowStatus.error
-        ? null
-        : statusLabel(cardStatusOf(r.status), c.l10n),
-    body: BodyKind.keyValue,
-    data: effectiveInput(r).entries.map((e) => [e.key, _s(e.value)]).toList());
+ToolCardSpec buildFallback(ToolCallRow r, ToolContext c) {
+  final out = (r.outputText ?? '').trim();
+  return _base(r, c,
+      kind: c.l10n.t('tool'),
+      icon: Icons.build_outlined,
+      primary: r.toolName,
+      secondary: r.status == ToolRowStatus.error
+          ? null
+          : out.isEmpty
+              ? statusLabel(cardStatusOf(r.status), c.l10n)
+              : _oneLine(out, 120),
+      body: BodyKind.keyValue,
+      data: effectiveInput(r).entries.map((e) => [e.key, _s(e.value)]).toList());
+}
 
 SpecBuilder builderFor(ToolFamily f) => switch (f) {
       ToolFamily.fileRead => buildRead,

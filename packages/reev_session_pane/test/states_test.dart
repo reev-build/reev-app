@@ -220,7 +220,7 @@ void main() {
         await _golden(t, 'composer_mention_hash_$tag', sz);
       });
 
-      testWidgets('composer: skills panel \$tag \${sz.width.toInt()}',
+      testWidgets('composer: skills panel $tag ${sz.width.toInt()}',
           (t) async {
         _size(t, sz);
         await t.pumpWidget(_app(FixtureController(_base(ar)), ar,

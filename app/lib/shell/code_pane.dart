@@ -1,3 +1,4 @@
+import 'package:reev_git/reev_git.dart' show GitStrings;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_code/reev_code.dart';
@@ -18,7 +19,13 @@ import 'side_pane_drawer.dart';
 /// what the tree's viewer cannot do: read a large file windowed, find inside
 /// it, and cross to the same file's diff.
 class CodePane extends ConsumerStatefulWidget {
-  const CodePane({super.key, required this.path, this.onViewDiff, this.rpc});
+  const CodePane({
+    super.key,
+    required this.path,
+    this.onViewDiff,
+    this.onOpenBlame,
+    this.rpc,
+  });
 
   /// Absolute path of the file.
   final String path;
@@ -26,6 +33,10 @@ class CodePane extends ConsumerStatefulWidget {
   /// Opens the same file's diff tab. Null hides the action rather than
   /// showing a button that does nothing.
   final VoidCallback? onViewDiff;
+
+  /// Opens the same file's blame. Null hides the action rather than showing a
+  /// button that does nothing.
+  final VoidCallback? onOpenBlame;
 
   /// Test seam: a host with no transport passes a stub. Null falls back to
   /// the live host RPC.
@@ -218,6 +229,13 @@ class _CodePaneState extends ConsumerState<CodePane> {
                   }
                 }),
               ),
+              if (widget.onOpenBlame != null)
+                PaneRoundButton(
+                  k: 'codeBlame',
+                  icon: Icons.person_outline,
+                  label: GitStrings.of(context).t('git.blame.title'),
+                  onTap: widget.onOpenBlame!,
+                ),
               if (widget.onViewDiff != null)
                 PaneRoundButton(
                   k: 'codeViewDiff',

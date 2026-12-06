@@ -91,6 +91,44 @@ abstract interface class GitBlameService {
   });
 }
 
+/// [GitBlameService] over the hub `git` channel: `blame {workspacePath, path,
+/// rev?}` returning one entry per line, 1-based, from `git blame --porcelain`
+/// (backend `services/git_blame_worktree.rs`). Uncommitted lines keep git's
+/// all-zero hash and the view renders "Not committed yet".
+class GitBlameChannelService implements GitBlameService {
+  GitBlameChannelService(this.call);
+
+  /// `(method, params) -> decoded JSON result`. The channel name is the host's
+  /// business: the app passes `host/git/<method>`.
+  final Future<Object?> Function(String method, Map<String, Object?> params)
+  call;
+
+  @override
+  Future<List<GitBlameLine>> blame(
+    String workspacePath,
+    String path, {
+    String? rev,
+  }) async {
+    final r = await call('blame', {
+      'workspacePath': workspacePath,
+      'path': path,
+      'rev': ?rev,
+    });
+    return [
+      for (final m in (r as List? ?? const []).cast<Map<String, Object?>>())
+        GitBlameLine(
+          line: (m['line'] as num?)?.toInt() ?? 0,
+          hash: m['hash'] as String? ?? '',
+          author: m['author'] as String? ?? '',
+          text: m['text'] as String? ?? '',
+          authoredAtMs: (m['authoredAtMs'] as num?)?.toInt(),
+          summary: m['summary'] as String? ?? '',
+          boundary: m['boundary'] == true,
+        ),
+    ];
+  }
+}
+
 class GitBlameController extends ChangeNotifier {
   GitBlameController({
     required this.service,

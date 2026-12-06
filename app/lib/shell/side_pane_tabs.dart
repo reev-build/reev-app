@@ -39,6 +39,7 @@ import 'code_pane.dart';
 import 'history_pane.dart';
 import 'graph_pane.dart';
 import 'conflict_pane.dart';
+import 'blame_pane.dart';
 import 'slots.dart';
 
 /// Kinds of tab the app can host in the side pane today. The original also
@@ -46,7 +47,7 @@ import 'slots.dart';
 /// trajectory, plugin market, developer tools, web view, browser-use,
 /// bash output, subagent, selection chat, plan detail, plugin UI and
 /// workflow tabs: those open a labelled placeholder until their tracks land.
-enum PaneTabKind { files, review, terminal, diff, code, history, graph, conflict, browser, plan, selectionChat, subagent, subagentDirectory, plugin, other }
+enum PaneTabKind { files, review, terminal, diff, code, history, graph, conflict, blame, browser, plan, selectionChat, subagent, subagentDirectory, plugin, other }
 
 class PaneTab {
   const PaneTab(this.id, this.kind, this.title,
@@ -92,6 +93,14 @@ class PaneTab {
         path: path,
       );
 
+  /// The blame tab a file opens. One tab per file.
+  factory PaneTab.blame(String path) => PaneTab(
+        'blame:$path',
+        PaneTabKind.blame,
+        _fileName(path),
+        path: path,
+      );
+
   static String _fileName(String path) {
     final p = path.replaceAll('\\', '/');
     final i = p.lastIndexOf('/');
@@ -127,6 +136,7 @@ class PaneTab {
           PaneTabKind.history => SidePaneTabType.git,
           PaneTabKind.graph => SidePaneTabType.git,
           PaneTabKind.conflict => SidePaneTabType.git,
+          PaneTabKind.blame => SidePaneTabType.git,
           // The untitled "other" tab is the new-tab picker: strip label and
           // icon come from the new-tab fallback, never the code-viewer one.
           PaneTabKind.other => title.isEmpty
@@ -403,6 +413,9 @@ class _Body extends ConsumerWidget {
           }
           return CodePane(
             path: path,
+            onOpenBlame: () => ref
+                .read(paneTabsProvider.notifier)
+                .open(PaneTab.blame(path)),
             onViewDiff: () => ref
                 .read(paneTabsProvider.notifier)
                 .open(PaneTab.diffFor(path, tab.changeSource)),
@@ -425,6 +438,19 @@ class _Body extends ConsumerWidget {
           workspacePath: ws,
           service: ref.watch(gitServiceProvider) ??
               const UnimplementedGitService(),
+        );
+      case PaneTabKind.blame:
+        final blamePath = tab.path;
+        if (ws == null || blamePath == null) {
+          return _Stub(ScreensL10n.of(context).sidePaneNoWorkspace);
+        }
+        final blameRpc = ref.watch(hostRpcProvider);
+        return BlamePane(
+          workspacePath: ws,
+          path: blamePath,
+          service: blameRpc == null
+              ? const UnimplementedBlameService()
+              : blameService(blameRpc),
         );
       case PaneTabKind.conflict:
         final path = tab.path;

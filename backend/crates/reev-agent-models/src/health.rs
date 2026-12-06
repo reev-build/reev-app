@@ -119,6 +119,7 @@ fn outcome_of(res: &Result<StopReason, ModelError>, cancelled: bool, ttfb_ms: u6
 pub struct ScoredClient { inner: Arc<dyn ModelClient>, pub board: Arc<HealthBoard> }
 impl ScoredClient { pub fn new(inner: Arc<dyn ModelClient>, board: Arc<HealthBoard>) -> Self { Self { inner, board } } }
 impl ModelClient for ScoredClient {
+    fn stream_timeout_ms(&self) -> Option<u64> { self.inner.stream_timeout_ms() }
     fn last_call_timings(&self) -> Option<(u64, u64)> { self.inner.last_call_timings() }
     fn stream(&self, req: &ModelRequest, cancel: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         let key = crate::breaker::provider_key(req);
@@ -161,6 +162,7 @@ impl FailoverClient {
     }
 }
 impl ModelClient for FailoverClient {
+    fn stream_timeout_ms(&self) -> Option<u64> { self.inner.stream_timeout_ms() }
     fn last_call_timings(&self) -> Option<(u64, u64)> { self.inner.last_call_timings() }
     fn stream(&self, req: &ModelRequest, cancel: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         if self.candidates.is_empty() { return self.inner.stream(req, cancel, emit); }

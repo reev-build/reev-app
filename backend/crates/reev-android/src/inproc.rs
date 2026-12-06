@@ -89,6 +89,7 @@ impl HubAgent for InProcAgent {
 /// Model used until a real provider client is injected: every step fails with a clear, non-retryable error.
 pub struct NoModel;
 impl reev_agent_core::ModelClient for NoModel {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(
         &self,
         _req: &reev_agent_core::ModelRequest,

@@ -12,6 +12,7 @@ use std::time::Duration;
 
 struct FailModel(&'static str);
 impl ModelClient for FailModel {
+        fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, _r: &ModelRequest, _c: &Cancel, _e: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         Err(ModelError { kind: self.0.into(), message: "Provider returned status 429\n{\"error\":{\"code\":429,\"message\":\"quota\"}}".into(), retryable: false })
     }

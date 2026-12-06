@@ -76,6 +76,7 @@ impl RoutingModelClient {
     }
 }
 impl ModelClient for RoutingModelClient {
+    fn stream_timeout_ms(&self) -> Option<u64> { self.inner.stream_timeout_ms() }
     fn last_call_timings(&self) -> Option<(u64, u64)> { self.inner.last_call_timings() }
     // NOTE: resolves the requested model's window; a cheap-route rewrite can make the actual window smaller.
     fn context_window(&self, model: Option<&str>, selection: Option<&serde_json::Value>) -> Option<u64> { self.inner.context_window(model, selection) }

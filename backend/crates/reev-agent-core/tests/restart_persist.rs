@@ -6,6 +6,7 @@ use std::time::Duration;
 
 struct Ok1;
 impl ModelClient for Ok1 {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, _r: &ModelRequest, _c: &Cancel, e: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         e(ModelEvent::Text("reply".into()));
         Ok(StopReason::EndTurn)

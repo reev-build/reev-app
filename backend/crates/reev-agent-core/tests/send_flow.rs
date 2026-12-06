@@ -6,12 +6,14 @@ use std::time::Duration;
 
 struct Panics;
 impl ModelClient for Panics {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, _r: &ModelRequest, _c: &Cancel, _e: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         panic!("model blew up");
     }
 }
 struct Ok1;
 impl ModelClient for Ok1 {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, _r: &ModelRequest, _c: &Cancel, e: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         e(ModelEvent::Text("ok".into()));
         Ok(StopReason::EndTurn)
@@ -83,6 +85,7 @@ fn wait_entered(g: &Gated, n: usize) {
     panic!("the model call never started");
 }
 impl ModelClient for Gated {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, _r: &ModelRequest, _c: &Cancel, e: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         self.entered.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let (l, cv) = &*self.gate;

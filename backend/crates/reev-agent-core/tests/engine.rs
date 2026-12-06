@@ -1588,6 +1588,7 @@ fn perf_log_records_ttfb_from_the_first_streamed_event() {
 
 struct TimedModel(ScriptedModel);
 impl ModelClient for TimedModel {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, r: &ModelRequest, c: &reev_agent_core::types::Cancel, e: &mut dyn FnMut(ModelEvent)) -> Result<reev_agent_core::traits::StopReason, reev_agent_core::traits::ModelError> { self.0.stream(r, c, e) }
     fn last_call_timings(&self) -> Option<(u64, u64)> { Some((321, 77)) }
 }

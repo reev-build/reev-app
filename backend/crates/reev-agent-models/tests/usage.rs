@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 
 struct Fake { usage: Mutex<Vec<Option<Usage>>>, fail: bool }
 impl ModelClient for Fake {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, _r: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         if self.fail { return Err(ModelError { kind: "unavailable".into(), message: "x".into(), retryable: true }); }
         emit(ModelEvent::Text("مرحبا".into()));
@@ -148,6 +149,7 @@ fn alerts_low_cache_and_slow_responses_and_hit_rate_edge_cases() {
 fn quota_banner_set_on_plan_limit_error_and_cleared_on_success() {
     struct Lim(Mutex<bool>);
     impl ModelClient for Lim {
+        fn stream_timeout_ms(&self) -> Option<u64> { None }
         fn stream(&self, _r: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
             if *self.0.lock().unwrap() { return Err(ModelError { kind: "rate_limited".into(), message: "Usage limit reached for 5 hour. Your limit will reset at 2999-01-01 00:00:00".into(), retryable: false }); }
             emit(ModelEvent::Text("ok".into()));

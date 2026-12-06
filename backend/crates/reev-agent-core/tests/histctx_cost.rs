@@ -10,6 +10,7 @@ struct Rec {
     reqs: Mutex<Vec<Vec<(String, Option<String>, String)>>>,
 }
 impl ModelClient for Rec {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, req: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         let v: Vec<_> = req.messages.iter().map(|m| (format!("{:?}", m.role), m.kind.clone(), m.text())).collect();
         let last = v.last().map(|x| x.2.clone()).unwrap_or_default();

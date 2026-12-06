@@ -26,6 +26,7 @@ pub struct Echo {
     pub max_msgs: Mutex<usize>,
 }
 impl ModelClient for Echo {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, req: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         let last = req.messages.last().map(|m| m.text()).unwrap_or_default();
         if last.starts_with("Summarize the conversation") {

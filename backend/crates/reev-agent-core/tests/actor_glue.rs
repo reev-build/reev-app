@@ -73,6 +73,7 @@ fn system_override_replaces_the_base_before_instructions_then_suffix() {
 
 struct FailModel(&'static str, bool);
 impl ModelClient for FailModel {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, _r: &ModelRequest, _c: &Cancel, _e: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         Err(ModelError { kind: self.0.into(), message: "provider said no".into(), retryable: self.1 })
     }

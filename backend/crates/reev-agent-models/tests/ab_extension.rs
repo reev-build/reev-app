@@ -43,6 +43,7 @@ const NEEDLE: &str = "K-7731";
 #[derive(Default)]
 struct Recall { reqs: Mutex<Vec<Vec<Row>>>, seen: Arc<Mutex<Vec<String>>>, asked_after_compaction: Mutex<u32>, found: Mutex<u32>, summaries: Mutex<u32>, summary_tokens: Mutex<f64> }
 impl ModelClient for Recall {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, req: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         let last = req.messages.last().map(|m| m.text()).unwrap_or_default();
         if is_summary_prompt(&last) {
@@ -134,6 +135,7 @@ impl ToolRuntime for Late {
 #[derive(Default)]
 struct Wants { reqs: Mutex<Vec<Vec<Row>>>, want_turn: Mutex<bool>, got: Mutex<bool>, failed_calls: Mutex<u32> }
 impl ModelClient for Wants {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, req: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         let last = req.messages.last().map(|m| m.text()).unwrap_or_default();
         if is_summary_prompt(&last) { emit(ModelEvent::Text("ملخص".into())); return Ok(StopReason::EndTurn); }
@@ -202,6 +204,7 @@ fn c_full_view_rebuild_cost_per_request() {
 #[derive(Default)]
 struct Cache { reqs: Mutex<Vec<(Option<String>, Vec<Row>)>>, summaries: Mutex<u32> }
 impl ModelClient for Cache {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, req: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         let last = req.messages.last().map(|m| m.text()).unwrap_or_default();
         for m in req.messages.iter() {

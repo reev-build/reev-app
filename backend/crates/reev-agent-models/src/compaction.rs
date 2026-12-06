@@ -222,6 +222,7 @@ mod tests {
     }
     struct Cap(Mutex<Vec<ModelRequest>>);
     impl ModelClient for Cap {
+        fn stream_timeout_ms(&self) -> Option<u64> { None }
         fn stream(&self, req: &ModelRequest, _: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<reev_agent_core::traits::StopReason, reev_agent_core::traits::ModelError> {
             self.0.lock().unwrap().push(req.clone());
             emit(ModelEvent::Text("ملخص".into()));

@@ -15,6 +15,10 @@ pub enum TransportError {
 pub trait HttpTransport: Send + Sync {
     /// POST and stream the response body in chunks to `on_chunk`; it returns false to abort (cancel).
     fn post_stream(&self, req: &HttpRequest, on_chunk: &mut dyn FnMut(&[u8]) -> bool) -> Result<(), TransportError>;
+    /// The read timeout this transport will actually apply to `url` (max silence between body chunks),
+    /// after any per-host adaptive adjustment. `None` = this transport cannot state one; never a
+    /// configured default standing in for an unknown.
+    fn read_timeout_ms(&self, url: &str) -> Option<u64>;
 }
 
 #[cfg(feature = "net")]
@@ -29,11 +33,16 @@ mod net {
     /// platform verifier, so it cross-compiles with `cargo ndk` and works on Android without system certs.
     pub struct UreqTransport {
         agent: ureq::Agent,
+        /// The read timeout the agent was built with: ureq fixes its timeouts at build time, so this is
+        /// the only place the effective value survives.
+        read: Duration,
     }
     impl UreqTransport {
         pub fn new() -> Self {
             Self::with_timeouts(Duration::from_secs(20), Duration::from_secs(300))
         }
+        /// The read timeout the agent was built with; ureq has no getter, so it is kept beside it.
+        pub fn read_timeout(&self) -> Duration { self.read }
         /// `read` is the max silence between body chunks (reasoning models can think for minutes; SSE pings reset it).
         pub fn with_timeouts(connect: Duration, read: Duration) -> Self {
             let agent = ureq::AgentBuilder::new()
@@ -44,7 +53,7 @@ mod net {
                 .max_idle_connections_per_host(4)
                 .no_delay(true)
                 .build();
-            Self { agent }
+            Self { agent, read }
         }
 
         /// SSRF-guarded variant: DNS answers are verified against the services net_guard block list
@@ -62,7 +71,7 @@ mod net {
                 .max_idle_connections_per_host(4)
                 .no_delay(true)
                 .build();
-            Self { agent }
+            Self { agent, read: Duration::from_secs(300) }
         }
 
         /// Establish DNS + TCP + TLS to the provider host before the user's first
@@ -81,6 +90,11 @@ mod net {
     impl Default for UreqTransport { fn default() -> Self { Self::new() } }
 
     impl HttpTransport for UreqTransport {
+        fn read_timeout_ms(&self, _url: &str) -> Option<u64> {
+            // ureq fixes timeouts at agent build time and offers no getter, so the value kept beside the
+            // agent is the only truthful source; adaptive advice happens a layer above this transport.
+            Some(self.read_timeout().as_millis() as u64)
+        }
         fn post_stream(&self, req: &HttpRequest, on_chunk: &mut dyn FnMut(&[u8]) -> bool) -> Result<(), TransportError> {
             let mut r = self.agent.post(req.url);
             for (k, v) in req.headers { r = r.set(k, v); }

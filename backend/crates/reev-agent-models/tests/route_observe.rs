@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 
 struct Fake { seen: Mutex<Vec<Option<String>>>, bad_args: bool }
 impl ModelClient for Fake {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, req: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         self.seen.lock().unwrap().push(req.model.clone());
         if self.bad_args { emit(ModelEvent::ToolCall(ToolCall { id: "c".into(), name: "read".into(), input: json!({"_arguments_error": "cut"}) })); }

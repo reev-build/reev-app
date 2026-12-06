@@ -131,6 +131,7 @@ mod tests {
 
     struct Fake(String);
     impl ModelClient for Fake {
+        fn stream_timeout_ms(&self) -> Option<u64> { None }
         fn stream(&self, _r: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
             emit(ModelEvent::Text(self.0.clone()));
             Ok(StopReason::EndTurn)

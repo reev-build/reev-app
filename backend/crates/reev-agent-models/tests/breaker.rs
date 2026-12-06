@@ -16,6 +16,7 @@ impl Fake {
     fn calls(&self) -> usize { self.calls.load(Ordering::SeqCst) }
 }
 impl ModelClient for Fake {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, _r: &ModelRequest, _c: &Cancel, _e: &mut dyn FnMut(ModelEvent)) -> Step {
         self.calls.fetch_add(1, Ordering::SeqCst);
         if let Some(h) = self.hook.lock().unwrap().as_ref() { h(); }

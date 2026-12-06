@@ -90,6 +90,7 @@ struct Rec {
     systems: Mutex<Vec<Option<String>>>,
 }
 impl ModelClient for Rec {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, req: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         self.last_user.lock().unwrap().push(req.messages.iter().rev().find(|m| m.role == Role::User).map(|m| m.text()).unwrap_or_default());
         self.systems.lock().unwrap().push(req.system.clone());

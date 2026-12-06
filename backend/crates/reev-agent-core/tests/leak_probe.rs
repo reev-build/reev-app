@@ -15,6 +15,7 @@ struct LoopModel {
     bytes: usize,
 }
 impl ModelClient for LoopModel {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, _r: &ModelRequest, c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         if c.load(Ordering::SeqCst) {
             return Ok(StopReason::Cancelled);

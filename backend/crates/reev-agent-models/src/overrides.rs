@@ -27,6 +27,7 @@ impl OverrideClient {
     pub fn get(&self, thread: &str) -> Option<ThreadOverride> { self.map.lock().unwrap_or_else(|e| e.into_inner()).get(thread).cloned() }
 }
 impl ModelClient for OverrideClient {
+    fn stream_timeout_ms(&self) -> Option<u64> { self.inner.stream_timeout_ms() }
     fn last_call_timings(&self) -> Option<(u64, u64)> { self.inner.last_call_timings() }
     fn context_window(&self, model: Option<&str>, selection: Option<&Value>) -> Option<u64> { self.inner.context_window(model, selection) }
     fn stream(&self, req: &ModelRequest, cancel: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {

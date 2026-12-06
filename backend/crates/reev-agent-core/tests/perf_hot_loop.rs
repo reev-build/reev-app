@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 struct Looper;
 impl ModelClient for Looper {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, req: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         let step = req.messages.iter().filter(|m| m.role == Role::Assistant).count();
         if step >= 200 {

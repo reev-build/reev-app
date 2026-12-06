@@ -29,6 +29,7 @@ fn blob(i: usize) -> String {
     format!("{}{}", ar.repeat(14), en.repeat(14))
 }
 impl ModelClient for SimModel {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, req: &ModelRequest, cancel: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         if cancel.load(Ordering::SeqCst) { return Ok(StopReason::Cancelled); }
         let last_user_text = req.messages.iter().rposition(|m| m.role == Role::User && m.parts.iter().any(|p| matches!(p, Part::Text { .. })));

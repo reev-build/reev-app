@@ -109,6 +109,7 @@ fn ordinary_errors_keep_their_old_handling() {
 // ---- health layer: a gate takes the provider out of rotation at once so the next provider is used ----
 struct Fake { calls: AtomicUsize, script: Mutex<Vec<Result<StopReason, CoreErr>>> }
 impl ModelClient for Fake {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, _r: &ModelRequest, _c: &Cancel, _e: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, CoreErr> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         let mut s = self.script.lock().unwrap();

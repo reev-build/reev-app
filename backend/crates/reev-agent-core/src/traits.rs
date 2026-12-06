@@ -103,6 +103,12 @@ pub trait ModelClient: Send + Sync {
     /// live so a mid-session switch reports the new model's window. None = unknown; the engine falls
     /// back to `EngineConfig.context_window`. Wrappers must delegate so the window survives the stack.
     fn context_window(&self, model: Option<&str>, selection: Option<&Value>) -> Option<u64> { let _ = (model, selection); None }
+    /// Effective read timeout (max silence between body chunks) in force for the request currently
+    /// streaming, after any per-host adaptive adjustment the transport made. `None` = this client cannot
+    /// state one for the transport it will use. No default: a wrapper that forgets to delegate must fail
+    /// to compile, because a default here would swallow the number mid-stack and the engine would report
+    /// absent over a client that knows it.
+    fn stream_timeout_ms(&self) -> Option<u64>;
 }
 
 #[derive(Debug, Clone, PartialEq)]

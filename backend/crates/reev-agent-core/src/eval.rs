@@ -114,6 +114,7 @@ fn last_user_text(req: &ModelRequest) -> String {
 }
 
 impl ModelClient for RoutedModel {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, req: &ModelRequest, cancel: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         let last = req.messages.last();
         let prev = last.filter(|m| m.role == Role::Tool).and_then(|m| {

@@ -15,6 +15,7 @@ struct Windowed {
     win: u64,
 }
 impl ModelClient for Windowed {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, req: &ModelRequest, cancel: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         self.inner.stream(req, cancel, emit)
     }

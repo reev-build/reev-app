@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 struct CacheSim { seen: Mutex<Vec<Vec<String>>>, models: Mutex<Vec<Option<String>>>, fail_model: Option<String> }
 impl CacheSim { fn new() -> Self { Self { seen: Default::default(), models: Default::default(), fail_model: None } } }
 impl ModelClient for CacheSim {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, req: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         self.models.lock().unwrap().push(req.model.clone());
         if self.fail_model.is_some() && req.model == self.fail_model {
@@ -129,6 +130,7 @@ mod zgap {
 
     struct Rec(Mutex<Vec<ModelRequest>>);
     impl ModelClient for Rec {
+        fn stream_timeout_ms(&self) -> Option<u64> { None }
         fn stream(&self, r: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
             self.0.lock().unwrap().push(r.clone());
             emit(ModelEvent::Usage(Usage { input_tokens: 10, output_tokens: 1, cache_read_tokens: 90, ..Default::default() }));

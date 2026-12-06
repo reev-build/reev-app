@@ -42,10 +42,16 @@ pub struct CoreModelClient {
     /// Gemini Live: sockets parked between the steps of one reply, so a reply holds one WebSocket instead of one per
     /// tool call. Shared by every client this adapter builds, keyed per engine session.
     pub live_sessions: Arc<crate::live_ws::LiveSessions>,
+    /// Effective read timeout (ms) recorded when the current request resolved its endpoint; 0 = the
+    /// transport cannot state one. Read back by `stream_timeout_ms` so the engine can report the number
+    /// that was in force rather than a configured default.
+    /// Private on purpose: the stored zero means "the transport cannot state one", and the only reader
+    /// allowed to see that encoding is `stream_timeout_ms`, which turns it into `None`.
+    stream_timeout_ms_at: std::sync::atomic::AtomicU64,
 }
 impl CoreModelClient {
     pub fn new(directory: Arc<ProviderDirectory>, oauth: Option<Arc<dyn TokenSource>>, transport: Arc<dyn HttpTransport>) -> Self {
-        Self { directory, oauth, transport, retry: RetryPolicy::default(), default_max_output: 32_000, cache_policy: std::sync::Mutex::new(crate::cache_policy::CachePolicy::standard()), gzip_min: Default::default(), mock_root: std::sync::Mutex::new(std::env::var("REEV_DEMO_ROOT").unwrap_or_else(|_| "/data/local/tmp/reev-demo".into())), connect_probe: Default::default(), last_timings: Default::default(), schema_stats: Default::default(), max_tokens: Default::default(), probe_enabled: Default::default(), media_resolver: Default::default(), unauthorized_hook: Default::default(), live_sessions: Default::default() }
+        Self { directory, oauth, transport, retry: RetryPolicy::default(), default_max_output: 32_000, cache_policy: std::sync::Mutex::new(crate::cache_policy::CachePolicy::standard()), gzip_min: Default::default(), mock_root: std::sync::Mutex::new(std::env::var("REEV_DEMO_ROOT").unwrap_or_else(|_| "/data/local/tmp/reev-demo".into())), connect_probe: Default::default(), last_timings: Default::default(), schema_stats: Default::default(), max_tokens: Default::default(), probe_enabled: Default::default(), media_resolver: Default::default(), unauthorized_hook: Default::default(), live_sessions: Default::default(), stream_timeout_ms_at: Default::default() }
     }
     #[cfg(feature = "net")]
     pub fn with_defaults(directory: Arc<ProviderDirectory>, oauth: Option<Arc<dyn TokenSource>>) -> Self {
@@ -191,6 +197,9 @@ impl c::ModelClient for CoreModelClient {
     fn stream(&self, req: &c::ModelRequest, cancel: &Cancel, emit: &mut dyn FnMut(c::ModelEvent)) -> Result<c::StopReason, c::ModelError> {
         self.stream_limited(req, cancel, emit, None)
     }
+    fn stream_timeout_ms(&self) -> Option<u64> {
+        match self.stream_timeout_ms_at.load(Ordering::Relaxed) { 0 => None, n => Some(n) }
+    }
 }
 /// The prompt-cache key: the session, not the prefix.
 ///
@@ -245,6 +254,9 @@ impl CoreModelClient {
         }
         // d47: remember the URL + authorization header used, so a 401 can be routed to the oauth logout check.
         let hook_url = endpoint.base_url.clone();
+        // The effective read timeout for this request, recorded at the only moment it is knowable: the
+        // endpoint is resolved and the transport can answer for its host (adaptive advice included).
+        self.stream_timeout_ms_at.store(self.transport.read_timeout_ms(&endpoint.base_url).unwrap_or(0), Ordering::Relaxed);
         let hook_auth = auth.headers(endpoint.api_type).ok()
             .and_then(|h| h.into_iter().find(|(k, _)| k.eq_ignore_ascii_case("authorization")).map(|(_, v)| v));
         let connect_ms = if self.probe_enabled.load(Ordering::SeqCst) { self.connect_probe.probe_connect(&endpoint.base_url) } else { 0 };
@@ -383,6 +395,7 @@ mod tests {
     use serde_json::json;
     struct Noop;
     impl crate::transport::HttpTransport for Noop {
+        fn read_timeout_ms(&self, _url: &str) -> Option<u64> { None }
         fn post_stream(&self, _req: &crate::transport::HttpRequest, _on_chunk: &mut dyn FnMut(&[u8]) -> bool) -> Result<(), crate::transport::TransportError> {
             unreachable!("gate test must not hit the network")
         }

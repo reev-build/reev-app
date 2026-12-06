@@ -87,6 +87,11 @@ impl AdaptiveTransport {
     }
 }
 impl HttpTransport for AdaptiveTransport {
+    fn read_timeout_ms(&self, url: &str) -> Option<u64> {
+        // The same advice `pick` uses, so the number reported is the number in force for this host.
+        let (_connect, read) = self.advisor.advise(&host_of(url));
+        Some(bucket(read).as_millis() as u64)
+    }
     fn post_stream(&self, req: &HttpRequest, on_chunk: &mut dyn FnMut(&[u8]) -> bool) -> Result<(), TransportError> {
         let host = host_of(req.url);
         let t = self.pick(&host);

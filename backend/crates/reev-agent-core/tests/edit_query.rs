@@ -11,6 +11,7 @@ struct Picky {
     seen: Mutex<Vec<Option<Value>>>,
 }
 impl ModelClient for Picky {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, req: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         self.seen.lock().unwrap().push(req.model_selection.clone());
         if req.model_selection.as_ref().map_or(false, |s| s["providerId"] == self.bad) {
@@ -191,6 +192,7 @@ struct Spawner {
     seen: Mutex<Vec<(String, Option<Value>)>>,
 }
 impl ModelClient for Spawner {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, req: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         let last_user = req.messages.iter().rev().find(|m| m.role == Role::User).map(|m| m.text()).unwrap_or_default();
         self.seen.lock().unwrap().push((last_user.clone(), req.model_selection.clone()));

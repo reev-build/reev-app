@@ -16,6 +16,7 @@ impl ScriptedModel {
     }
 }
 impl ModelClient for ScriptedModel {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, req: &ModelRequest, cancel: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         self.requests.lock().unwrap().push(req.clone());
         let step = self.steps.lock().unwrap().pop_front().ok_or(ModelError { kind: "script".into(), message: "script exhausted".into(), retryable: false })?;

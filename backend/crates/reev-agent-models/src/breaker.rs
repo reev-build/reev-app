@@ -236,6 +236,7 @@ impl BreakerClient {
 }
 
 impl ModelClient for BreakerClient {
+    fn stream_timeout_ms(&self) -> Option<u64> { self.inner.stream_timeout_ms() }
     fn stream(&self, req: &ModelRequest, cancel: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         let key = provider_key(req);
         if crate::mock::is_mock(&key) { return self.inner.stream(req, cancel, emit); }

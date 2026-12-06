@@ -46,6 +46,7 @@ fn rank_prefers_healthy_providers_but_keeps_user_order_on_ties() {
 struct Fake { fail: Mutex<HashMap<String, ModelError>>, calls: Mutex<Vec<String>>, partial: Mutex<Option<String>> }
 impl Fake { fn new() -> Arc<Self> { Arc::new(Self { fail: Default::default(), calls: Default::default(), partial: Default::default() }) } }
 impl ModelClient for Fake {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, req: &ModelRequest, _c: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         let m = req.model.clone().unwrap();
         self.calls.lock().unwrap().push(m.clone());

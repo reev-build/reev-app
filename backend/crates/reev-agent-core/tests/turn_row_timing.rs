@@ -32,6 +32,7 @@ fn find(seen: &Seen, ty: &str) -> Value {
 
 struct FailModel;
 impl ModelClient for FailModel {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, _r: &ModelRequest, _c: &Cancel, _e: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         Err(ModelError { kind: "provider".into(), message: "boom".into(), retryable: true })
     }

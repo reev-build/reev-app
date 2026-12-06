@@ -242,6 +242,7 @@ struct Stat { rows: AtomicU64, notifs: AtomicU64, errors: AtomicU64 }
 
 struct LoopModel { n: AtomicU64, tools_per_turn: u64, tool_bytes: usize }
 impl reev_agent_core::ModelClient for LoopModel {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, _req: &reev_agent_core::ModelRequest, cancel: &reev_agent_core::Cancel, emit: &mut dyn FnMut(reev_agent_core::ModelEvent)) -> Result<reev_agent_core::StopReason, reev_agent_core::ModelError> {
         use reev_agent_core::{ModelEvent, StopReason, ToolCall};
         if cancel.load(Ordering::SeqCst) { return Ok(StopReason::Cancelled); }

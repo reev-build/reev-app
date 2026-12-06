@@ -7,6 +7,7 @@ use std::time::Duration;
 /// Streams one chunk, then reports the stop reason the provider gave.
 struct Capped(StopReason);
 impl ModelClient for Capped {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, _r: &ModelRequest, _c: &Cancel, e: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         e(ModelEvent::Text("partial".into()));
         Ok(self.0)

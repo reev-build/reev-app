@@ -33,6 +33,7 @@ fn buckets_are_powers_of_two_seconds() {
 
 struct Fake { label: String, log: Arc<Mutex<Vec<String>>>, fail: bool }
 impl HttpTransport for Fake {
+    fn read_timeout_ms(&self, _url: &str) -> Option<u64> { None }
     fn post_stream(&self, _r: &HttpRequest, on: &mut dyn FnMut(&[u8]) -> bool) -> Result<(), TransportError> {
         self.log.lock().unwrap().push(self.label.clone());
         if self.fail { return Err(TransportError::Io("x".into())); }

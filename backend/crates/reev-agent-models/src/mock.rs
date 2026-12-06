@@ -81,6 +81,7 @@ impl MockModelClient {
 }
 
 impl ModelClient for MockModelClient {
+        fn stream_timeout_ms(&self) -> Option<u64> { None }
     fn stream(&self, req: &ModelRequest, cancel: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
         if cancel.load(Ordering::SeqCst) { return Ok(StopReason::Cancelled); }
         let model = req.model_selection.as_ref().and_then(|s| s["modelId"].as_str()).map(String::from).or_else(|| req.model.clone()).unwrap_or_default();

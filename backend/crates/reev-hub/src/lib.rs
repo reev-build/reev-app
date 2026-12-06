@@ -25,6 +25,7 @@ pub mod vault_glue;
 pub mod ports_glue;
 mod mcp_apps_svc;
 pub mod jobs;
+pub mod offpeak_host;
 pub mod maintenance;
 pub mod rewind;
 pub mod search;
@@ -141,21 +142,31 @@ pub fn build_registry(b: Bootstrap) -> ServiceRegistry {
 /// None = open a private instance under `b.data_dir`.
 pub fn build_registry_shared(b: Bootstrap, services: Option<Arc<reev_services::rpc::Services>>) -> ServiceRegistry {
     let shared = services.clone();
-    // Keep the credential store for channels that resolve auth from it (highspeed-card).
-    let (mut r, credentials) = match services {
+    // Keep the credential store for channels that resolve auth from it (highspeed-card), and the
+    // `Services` handle itself for the idle-time host, which resolves plan credentials through it.
+    let (mut r, credentials, settings_svc) = match services {
         Some(s) => {
             let mut r = ServiceRegistry::with_defaults();
             r.register_settings(s.clone());
-            (r, s.credentials.clone())
+            (r, s.credentials.clone(), s)
         }
         None => {
             // Same as `ServiceRegistry::with_settings`, keeping the Services handle.
             let s = Arc::new(reev_services::rpc::Services::open(&b.data_dir, b.cipher, b.oauth_adapters));
             let mut r = ServiceRegistry::with_defaults();
             r.register_settings(s.clone());
-            (r, s.credentials.clone())
+            (r, s.credentials.clone(), s)
         }
     };
+    // Idle-time (off-peak) tasks: build the service once and arm its sync loop. Arming is idempotent
+    // and never fatal - a host that cannot open the repo leaves the idle-time tools answering with
+    // their configuration error instead of taking the whole registry down with it.
+    let _ = offpeak_host::OffPeakHost::arm(
+        settings_svc,
+        &b.data_dir,
+        Arc::new(reev_services::http_ureq::UreqClient::default()),
+        std::env::vars().collect(),
+    );
     reev_protocol::services_settings::register_project(&mut r, &b.data_dir).expect("project service");
     reev_protocol::services_remote::register_remote_projects(&mut r, &b.data_dir);
     reev_protocol::services_remote::register_highspeed(&mut r, credentials.clone(), std::env::vars().collect());

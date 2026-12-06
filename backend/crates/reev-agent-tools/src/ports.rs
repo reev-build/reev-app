@@ -109,6 +109,24 @@ pub trait OffPeakPort: Send + Sync {
     fn list(&self) -> Result<Vec<Value>, String>;
 }
 
+/// The port every tool runtime starts with.
+///
+/// `OffPeakCreate`/`OffPeakList` are registered unconditionally (the reference keeps the handlers in
+/// the table and gates the *port*), so a host with no idle-time service leaves this port in place and
+/// every call fails with a named configuration error. Registering the tools only from
+/// `AgentTools::with_offpeak` made the whole subsystem invisible instead: absent from `specs()`,
+/// unknown to the model, and indistinguishable from a feature that does not exist.
+pub struct UnconfiguredOffPeak;
+
+impl OffPeakPort for UnconfiguredOffPeak {
+    fn create(&self, _input: Value, _session_id: &str) -> Result<OffPeakCreateOutcome, String> {
+        Err("OffPeakPort is not configured for OffPeakCreate: this host has no idle-time task service, so an idle-time task cannot be created. Tell the user idle-time tasks are unavailable in this build; do not retry with different parameters.".into())
+    }
+    fn list(&self) -> Result<Vec<Value>, String> {
+        Err("OffPeakPort is not configured for OffPeakList: this host has no idle-time task service, so there are no idle-time tasks to list. Tell the user idle-time tasks are unavailable in this build.".into())
+    }
+}
+
 /// One row of the host's live model catalog (TS `ModelCatalogEntry`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ModelCatalogEntry {

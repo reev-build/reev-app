@@ -1120,7 +1120,12 @@ done
         assert_eq!(ok.len(), 0, "nothing reaches the surface before approval");
         assert_eq!(withheld.len(), 2, "{withheld:?}");
         assert!(withheld.iter().all(|(_, _, w)| *w == "new"), "{withheld:?}");
-        assert!(tools.specs().is_empty(), "an unapproved tool must not be advertised");
+        // Not `specs().is_empty()`: every runtime now carries tools of its own (the idle-time pair
+        // among them), and the assertion is about the MCP server's tools, not about the surface.
+        assert!(
+            tools.specs().iter().all(|s| !s.name.starts_with("mcp__")),
+            "an unapproved tool must not be advertised"
+        );
 
         let infos = mgr.tool_infos().into_iter().find(|(s, _)| s == "gate").expect("connected").1;
         assert_eq!(pins.approve("gate", &infos, None).unwrap(), 2);

@@ -95,7 +95,10 @@ mod tests {
     #[test]
     fn the_builder_registers_it_under_its_contract_name_and_a_call_reaches_the_port() {
         let port = Arc::new(FakeResume::default());
-        let rt = AgentTools::builtin(ToolsConfig::default()).with_resume_workflow_run(port.clone());
+        // Deferral off: the question here is whether the builder registered the tool under its
+        // contract name, not which tools the deferred catalog chose to hide behind ToolSearch.
+        let cfg = ToolsConfig { tool_search: crate::tool_search_host::ToolSearchConfig::off(), ..Default::default() };
+        let rt = AgentTools::builtin(cfg).with_resume_workflow_run(port.clone());
         let names: Vec<String> = rt.specs().into_iter().map(|s| s.name).collect();
         assert!(names.iter().any(|n| n == "ResumeWorkflowRun"), "{names:?}");
         let cancel: Cancel = Arc::new(AtomicBool::new(false));

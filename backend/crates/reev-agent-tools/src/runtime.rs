@@ -76,6 +76,14 @@ impl AgentTools {
         if let Some(s) = cfg.simple_schemas {
             registry.simple_surface = s;
         }
+        // Idle-time tools are part of every runtime, configured or not. A tool that is missing from
+        // the registry is invisible to the model AND to every test, so an unassembled subsystem looks
+        // exactly like a subsystem that does not exist; a registered tool with no port behind it
+        // fails with a named configuration error, which someone can read. `with_offpeak` replaces
+        // this port when the host has a service (see `offpeak_host` in reev-hub).
+        let offpeak: Arc<dyn crate::ports::OffPeakPort> = Arc::new(crate::ports::UnconfiguredOffPeak);
+        registry.register(Arc::new(crate::automation::OffPeakCreateTool { port: offpeak.clone() }));
+        registry.register(Arc::new(crate::automation::OffPeakListTool { port: offpeak }));
         // The deferral decision is made here, once, from the registry as the host built it. It is
         // never re-decided from a tool call, so a discovery cannot move the tool block (see
         // tool_search_host's module docs).

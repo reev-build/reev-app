@@ -155,6 +155,14 @@ jobs:
       - name: test
         if: always()
         run: |
+          # GitHub runs a run: block as `bash -e`, so ONE failing package used to
+          # abort this script at the `timeout flutter test` line - before trc was
+          # read, before the per-package line printed, and before the totals. On
+          # 0a612a1 that is exactly what happened at reev_composer: the job died
+          # with exit 1, no counts for that package, and the 17 packages after it
+          # never ran. -e is off here on purpose; every failure is captured in trc
+          # and counted, and the exit code is decided at the bottom.
+          set +e
           rc=0
           passed_total=0
           failed_total=0
@@ -372,6 +380,14 @@ jobs:
       - name: test
         if: always()
         run: |
+          # GitHub runs a run: block as `bash -e`, so ONE failing package used to
+          # abort this script at the `timeout flutter test` line - before trc was
+          # read, before the per-package line printed, and before the totals. On
+          # 0a612a1 that is exactly what happened at reev_composer: the job died
+          # with exit 1, no counts for that package, and the 17 packages after it
+          # never ran. -e is off here on purpose; every failure is captured in trc
+          # and counted, and the exit code is decided at the bottom.
+          set +e
           rc=0
           passed_total=0
           failed_total=0
@@ -488,16 +504,19 @@ jobs:
       # The 14 GB runner disk cannot hold a full debug-profile build of this
       # workspace plus rust-cache. Drop debug info and incremental to fit.
       CARGO_PROFILE_DEV_DEBUG: "0"
+      # Declared reds: tests that are red at the tip for a reason we know, one
+      # `test::name|owner` per line. Empty it by deleting the lines - that is the
+      # single edit. Nothing here is skipped: the suite runs every one of them.
+      # A name that is red prints as KNOWN RED (not a new break), a name that
+      # passes prints as NOW GREEN (delete it), and a name that neither passes nor
+      # fails prints as NOT OBSERVED (stale entry, renamed or deleted test).
+      KNOWN_RED: |
+        services::tests::a_model_catalog_reaches_the_snapshot_with_its_reasoning_levels|models lane
+        services::tests::without_a_catalog_the_snapshot_carries_no_levels|models lane
       CARGO_INCREMENTAL: "0"
       CARGO_TERM_COLOR: "never"
     steps:
       - uses: actions/checkout@v4
-      - name: free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
-          sudo apt-get clean
-          df -h /
-      - uses: dtolnay/rust-toolchain@1.90.0
       - name: who runs these tests
         # A test that proves a directory is unwritable proves nothing on a runner
         # that is root, so every log states its own user instead of leaving it a
@@ -506,6 +525,12 @@ jobs:
         run: |
           echo "running as: user=$(id -un) uid=$(id -u) home=$HOME"
           test "$(id -u)" -ne 0 || echo "::warning::tests are running as root - any permission-based test is vacuous here"
+      - name: free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo apt-get clean
+          df -h /
+      - uses: dtolnay/rust-toolchain@1.90.0
       - uses: Swatinem/rust-cache@v2
         with: { workspaces: "backend -> target" }
       - name: git identity for review tests
@@ -569,40 +594,63 @@ jobs:
           echo "cargo test -p reev-agent-tools --lib --features quickjs"
           echo "cargo test -p reev-android --no-default-features --test host  <- what the APK ships (codemagic.yaml)"
           echo "cargo test -p reev-android --test host                     <- default features, node on"
-      - name: known red, run by name before the suite
-        # Three of this gate's surfaces cannot be green whatever lands: this job's
-        # reev-agent-tools test target, the app job's line 45, and two reev-protocol
-        # catalog tests that went red with the models lane's catalog change. A known
-        # red presented as new is worse than a red, because it teaches everyone to
-        # skim. So the two are excluded from the suite line below BY NAME and run
-        # here on their own, and this step prints one of two things per name: STILL
-        # RED (pre-existing, not a new break) or NOW GREEN (a fix landed, and this is
-        # the run that proves it). Nothing is skipped silently: the count is printed
-        # here and the suite line names them again.
-        continue-on-error: true
-        working-directory: backend
+      - name: known red, classified by name after the suite
+        # One line per declared name, and it is a fact rather than a summary:
+        #   KNOWN RED    failed and on the list, so not a new break
+        #   NOW GREEN    passed, so a fix landed and the entry should go
+        #   NOT OBSERVED neither passed nor failed by that name - renamed or
+        #                deleted, and a stale entry is how a gate quietly stops
+        #                gating, so this line is deliberately loud
+        # The list lives in this job's env as KNOWN_RED; emptying it is one edit.
+        if: always()
         run: |
-          KNOWN_RED=(
-            "services::tests::a_model_catalog_reaches_the_snapshot_with_its_reasoning_levels"
-            "services::tests::without_a_catalog_the_snapshot_carries_no_levels"
-          )
-          echo "### known red: ${#KNOWN_RED[@]} test(s), excluded from the suite below by name"
-          for t in "${KNOWN_RED[@]}"; do
-            if cargo test -q -p reev-protocol --lib -- --exact "$t" > "$RUNNER_TEMP/kr.log" 2>&1; then
-              echo "  NOW GREEN  $t   <- a fix landed; this is the run that proves it"
+          set +e
+          log="$RUNNER_TEMP/suite.log"
+          if [ ! -f "$log" ]; then
+            echo "### known red: the suite did not run, so nothing is classified (see the step above)"
+            exit 0
+          fi
+          clean=$(sed 's/\x1b\[[0-9;]*m//g' "$log")
+          failed=$(printf '%s\n' "$clean" | sed -n 's/^test \(.*\) \.\.\. FAILED$/\1/p' | sort -u)
+          passed=$(printf '%s\n' "$clean" | sed -n 's/^test \(.*\) \.\.\. ok$/\1/p' | sort -u)
+          n=$(printf '%s\n' "$KNOWN_RED" | sed '/^$/d' | wc -l)
+          echo "### declared red: $n"
+          printf '%s\n' "$KNOWN_RED" | sed '/^$/d' | while IFS='|' read -r name owner; do
+            if printf '%s\n' "$failed" | grep -qxF "$name"; then
+              echo "  KNOWN RED     $name   (owner: $owner) - red again, not a new break"
+            elif printf '%s\n' "$passed" | grep -qxF "$name"; then
+              echo "  NOW GREEN     $name   (owner: $owner) - a fix landed; delete this line from KNOWN_RED"
             else
-              echo "  STILL RED  $t   <- pre-existing, owner: models lane, NOT a new break"
-              grep -E 'panicked at|assertion|left:|right:|^test .*FAILED' "$RUNNER_TEMP/kr.log" | head -6 | sed 's/^/      /'
+              echo "  NOT OBSERVED  $name   (owner: $owner) - neither passed nor failed under this name: renamed or deleted, so this entry is stale"
             fi
           done
-          echo "### a red on any OTHER test is a new break; a red on these two is not"
+          echo "### every failure that is not on that list is a new break and fails the job"
       - name: cargo test
         working-directory: backend
         run: |
-          echo "HARNESS: suite excludes 2 known-red tests by name - see the known red step above"
-          cargo test --no-fail-fast -p reev-protocol -p reev-hub -p reev-extensions -p reev-agent-models -p reev-services -p reev-supervisor -p reev-agent-core -p reev-android -p reev-fts \
-            -- --skip services::tests::a_model_catalog_reaches_the_snapshot_with_its_reasoning_levels \
-               --skip services::tests::without_a_catalog_the_snapshot_carries_no_levels
+          # The declared reds are RUN here, not skipped, and the log is kept so the
+          # next step can classify them by name. The job fails for any failure that
+          # is not declared, and for a suite that failed without naming a test at
+          # all - that second case is a build or harness failure, never a red.
+          set +eo pipefail
+          cargo test --no-fail-fast -p reev-protocol -p reev-hub -p reev-extensions -p reev-agent-models -p reev-services -p reev-supervisor -p reev-agent-core -p reev-android -p reev-fts 2>&1 | tee "$RUNNER_TEMP/suite.log"
+          rc=${PIPESTATUS[0]}
+          printf '%s\n' "$KNOWN_RED" | sed '/^$/d' | cut -d'|' -f1 > "$RUNNER_TEMP/known_red.txt"
+          failed=$(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/suite.log" | sed -n 's/^test \(.*\) \.\.\. FAILED$/\1/p' | sort -u)
+          if [ "$rc" -ne 0 ] && [ -z "$failed" ]; then
+            echo "HARNESS: the suite failed and named no failing test - that is a build or harness failure, so no test verdict exists"
+            exit 1
+          fi
+          unknown=$(printf '%s\n' "$failed" | grep -vxF -f "$RUNNER_TEMP/known_red.txt" | grep -v '^$' || true)
+          if [ -n "$unknown" ]; then
+            echo "### NEW BREAK: failing and not on the declared red list"
+            printf '  %s\n' $unknown
+            exit 1
+          fi
+          if [ "$rc" -ne 0 ]; then
+            echo "### suite red only on declared reds - see the known red step; not a new break"
+          fi
+          exit 0
       - name: cargo test reev-agent-tools
         # The tool surface is where the sweep's fixes land, and it was the one
         # crate the gate never ran tests for: it compiled only as a dependency

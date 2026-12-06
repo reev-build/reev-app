@@ -34,6 +34,7 @@ void main() {
         degraded: false,
         partial: false,
         behind: false,
+        behindFailed: false,
       );
 
       expect(view.sessions.map((r) => r.sessionId), ['s1', 's2']);
@@ -53,6 +54,7 @@ void main() {
         degraded: false,
         partial: true,
         behind: false,
+        behindFailed: false,
       );
 
       expect(view.messages, isEmpty);
@@ -69,9 +71,11 @@ void main() {
         degraded: false,
         partial: false,
         behind: true,
+        behindFailed: true,
       );
 
       expect(view.behind, isTrue, reason: 'the sheet has to be able to say so');
+      expect(view.behindFailed, isTrue, reason: 'a failed pass is not the same sentence as catching up');
       expect(view.isEmpty, isTrue);
     });
   });

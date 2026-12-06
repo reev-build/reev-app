@@ -153,6 +153,7 @@ class _TaskSearchSheetState extends State<_TaskSearchSheet> {
       degraded: _search.degraded,
       partial: _search.partial,
       behind: _search.indexBehind,
+      behindFailed: _search.feedFailed,
     );
     final unavailable = _search.phase == SearchPhase.unavailable;
     final loading = _search.phase == SearchPhase.loading;
@@ -183,7 +184,10 @@ class _TaskSearchSheetState extends State<_TaskSearchSheet> {
             Expanded(
               child: rows.isEmpty
                   ? _emptyBody(context, s, r,
-                      query: query, loading: loading, behind: view.behind)
+                      query: query,
+                      loading: loading,
+                      behind: view.behind,
+                      behindFailed: view.behindFailed)
                   : ListView.builder(
                       padding: const EdgeInsetsDirectional.fromSTEB(8, 0, 8, 8),
                       itemCount: rows.length,
@@ -226,7 +230,9 @@ class _TaskSearchSheetState extends State<_TaskSearchSheet> {
       }
       return rows;
     }
-    if (view.behind && !view.isEmpty) rows.add(_NoteRow(s.behindNote));
+    if (view.behind && !view.isEmpty) {
+      rows.add(_NoteRow(view.behindFailed ? s.behindFailedNote : s.behindNote));
+    }
     if (view.partial && !view.isEmpty) rows.add(_NoteRow(s.partialNote));
     if (view.degraded && !view.isEmpty) rows.add(_NoteRow(s.degradedNote));
     if (view.sessions.isNotEmpty) {
@@ -478,6 +484,7 @@ class _TaskSearchSheetState extends State<_TaskSearchSheet> {
     required String query,
     required bool loading,
     required bool behind,
+    required bool behindFailed,
   }) {
     final colors = context.colors;
     if (loading) {
@@ -504,7 +511,9 @@ class _TaskSearchSheetState extends State<_TaskSearchSheet> {
             if (query.isNotEmpty) ...[
               const SizedBox(height: 6),
               Text(
-                behind ? s.behindEmptyHint : s.noResultsHint,
+                behind
+                    ? (behindFailed ? s.behindFailedHint : s.behindEmptyHint)
+                    : s.noResultsHint,
                 textAlign: TextAlign.center,
                 style: context.typography.sm
                     .copyWith(color: colors.foregroundSubtle),

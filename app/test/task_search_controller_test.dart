@@ -260,6 +260,27 @@ void main() {
     expect(c.indexBehind, isTrue);
     expect(c.indexEmpty, isFalse, reason: 'a behind index has rows; it is not empty');
     expect(c.phase, isNot(SearchPhase.unavailable), reason: 'the search still runs');
+    expect(c.feedFailed, isFalse, reason: 'behind is not the same as failed');
+  });
+
+  test('a failed feed pass is its own flag, not just "behind"', () async {
+    final timers = _Timers();
+    final backend = _FakeBackend(
+      statusValue: const SearchIndexStatus(
+          sessions: 32,
+          messages: 1,
+          cliStoreConfigured: false,
+          feedBehind: true,
+          feedLastError: 'io: permission denied'),
+    );
+    final c = TaskSearchController(backend: () => backend, timerFactory: timers.factory);
+
+    c.updateQuery('login');
+    timers.fireNewest();
+    await pumpEventQueue();
+
+    expect(c.indexBehind, isTrue);
+    expect(c.feedFailed, isTrue);
   });
 
   test('one failed side keeps the other side and says results are partial', () async {

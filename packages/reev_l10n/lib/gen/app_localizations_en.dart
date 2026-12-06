@@ -1119,33 +1119,35 @@ class ReevL10nEn extends ReevL10n {
       'Password not saved yet — 2P Mode stays hidden until a test succeeds and the password is saved.';
 
   @override
-
-  @override
   String get settingsExecutionStatus => 'Bridge status';
 
   @override
   String get settingsExecutionModeAuto => 'Auto (Termux on this device)';
 
   @override
-  String get settingsExecutionModeAutoHint => 'Not in this build - needs an SSH client the app does not have yet.';
+  String get settingsExecutionModeAutoHint =>
+      'Not in this build - needs an SSH client the app does not have yet.';
 
   @override
   String get settingsExecutionModeCustom => 'Custom SSH target';
 
   @override
-  String get settingsExecutionModeCustomHint => 'Not in this build - needs an SSH client the app does not have yet.';
+  String get settingsExecutionModeCustomHint =>
+      'Not in this build - needs an SSH client the app does not have yet.';
 
   @override
   String get settingsExecutionModeLocal => 'Local (on-device, no SSH)';
 
   @override
-  String get settingsExecutionModeLocalHint => 'Runs directly on the phone with the built-in shell. Always available, no download, works offline. No apt, no gcc, no root.';
+  String get settingsExecutionModeLocalHint =>
+      'Runs directly on the phone with the built-in shell. Always available, no download, works offline. No apt, no gcc, no root.';
 
   @override
   String get settingsExecutionModeLocalDebian => 'Local Debian (on-device)';
 
   @override
-  String get settingsExecutionModeLocalDebianHint => 'Debian 13 with real apt, gcc and Python, running in a container inside the app. The container is root inside itself only - the app itself has no root and cannot reach other apps\' data. Slower than Local.';
+  String get settingsExecutionModeLocalDebianHint =>
+      'Debian 13 with real apt, gcc and Python, running in a container inside the app. The container is root inside itself only - the app itself has no root and cannot reach other apps\' data. Slower than Local.';
 
   @override
   String get settingsExecutionHost => 'Host';
@@ -1222,8 +1224,6 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String get settingsExecutionSave => 'Save';
-
-  @override
 
   @override
   String get settingsExecutionSaveFailed => 'Save failed';
@@ -9808,7 +9808,7 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String get settingsToolSearchDescription =>
-      'Auto selects native or local search for the model. Local loads tools on demand. Off sends the full tool catalog. Applies to new sessions and sessions restored after an app restart; active sessions keep their settings.';
+      'Auto and Local both load tools on demand. Off sends the full tool catalog. Applies to new sessions and sessions restored after an app restart; active sessions keep their settings.';
 
   @override
   String get settingsToolSearchExperimentalNotice =>

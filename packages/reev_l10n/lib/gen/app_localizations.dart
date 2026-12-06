@@ -77,8 +77,7 @@ abstract class ReevL10n {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -86,9 +85,7 @@ abstract class ReevL10n {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
         delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
       ];
 
   /// A list of this localizations delegate's supported locales.
@@ -2107,11 +2104,6 @@ abstract class ReevL10n {
   /// **'Password not saved yet — 2P Mode stays hidden until a test succeeds and the password is saved.'**
   String get settingsDbPasswordMissing;
 
-  /// Source key: settings.execution.subtitle
-  ///
-  /// In en, this message translates to:
-  /// **'Where agent commands run on this device. Auto mode uses Termux directly; saved changes restart the engine automatically.'**
-
   /// Source key: settings.execution.status
   ///
   /// In en, this message translates to:
@@ -2127,7 +2119,7 @@ abstract class ReevL10n {
   /// Source key: settings.execution.mode.autoHint
   ///
   /// In en, this message translates to:
-  /// **'Username is derived automatically from the Termux app — nothing to type'**
+  /// **'Not in this build - needs an SSH client the app does not have yet.'**
   String get settingsExecutionModeAutoHint;
 
   /// Source key: settings.execution.mode.custom
@@ -2139,7 +2131,7 @@ abstract class ReevL10n {
   /// Source key: settings.execution.mode.customHint
   ///
   /// In en, this message translates to:
-  /// **'Another device or server — you provide host, port and user'**
+  /// **'Not in this build - needs an SSH client the app does not have yet.'**
   String get settingsExecutionModeCustomHint;
 
   /// Source key: settings.execution.mode.local
@@ -2151,7 +2143,7 @@ abstract class ReevL10n {
   /// Source key: settings.execution.mode.localHint
   ///
   /// In en, this message translates to:
-  /// **'Runs directly on the phone with the built-in bash/git — fastest, works even without Termux'**
+  /// **'Runs directly on the phone with the built-in shell. Always available, no download, works offline. No apt, no gcc, no root.'**
   String get settingsExecutionModeLocalHint;
 
   /// Source key: settings.execution.mode.localDebian
@@ -2163,7 +2155,7 @@ abstract class ReevL10n {
   /// Source key: settings.execution.mode.localDebianHint
   ///
   /// In en, this message translates to:
-  /// **'Debian 13 with glibc, apt and Python — downloads on first use and runs slower through proot'**
+  /// **'Debian 13 with real apt, gcc and Python, running in a container inside the app. The container is root inside itself only - the app itself has no root and cannot reach other apps\'\' data. Slower than Local.'**
   String get settingsExecutionModeLocalDebianHint;
 
   /// Source key: settings.execution.host
@@ -2289,11 +2281,6 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Save'**
   String get settingsExecutionSave;
-
-  /// Source key: settings.execution.saved
-  ///
-  /// In en, this message translates to:
-  /// **'Saved — the engine restarts automatically with the new settings'**
 
   /// Source key: settings.execution.saveFailed
   ///
@@ -17113,7 +17100,7 @@ abstract class ReevL10n {
   /// Source key: settings.toolSearchDescription
   ///
   /// In en, this message translates to:
-  /// **'Auto selects native or local search for the model. Local loads tools on demand. Off sends the full tool catalog. Applies to new sessions and sessions restored after an app restart; active sessions keep their settings.'**
+  /// **'Auto and Local both load tools on demand. Off sends the full tool catalog. Applies to new sessions and sessions restored after an app restart; active sessions keep their settings.'**
   String get settingsToolSearchDescription;
 
   /// Source key: settings.toolSearchExperimentalNotice

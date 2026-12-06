@@ -1119,33 +1119,35 @@ class ReevL10nAr extends ReevL10n {
       'لم تُحفظ كلمة المرور بعد؛ يبقى وضع 2P مخفيًا حتى ينجح الاختبار وتُحفظ كلمة المرور.';
 
   @override
-
-  @override
   String get settingsExecutionStatus => 'حالة الجسر';
 
   @override
   String get settingsExecutionModeAuto => 'تلقائي (Termux على هذا الجهاز)';
 
   @override
-  String get settingsExecutionModeAutoHint => 'غير متاح في هذا الإصدار - يحتاج عميل SSH لا يملكه التطبيق بعد.';
+  String get settingsExecutionModeAutoHint =>
+      'غير متاح في هذا الإصدار - يحتاج عميل SSH لا يملكه التطبيق بعد.';
 
   @override
   String get settingsExecutionModeCustom => 'هدف SSH مخصص';
 
   @override
-  String get settingsExecutionModeCustomHint => 'غير متاح في هذا الإصدار - يحتاج عميل SSH لا يملكه التطبيق بعد.';
+  String get settingsExecutionModeCustomHint =>
+      'غير متاح في هذا الإصدار - يحتاج عميل SSH لا يملكه التطبيق بعد.';
 
   @override
-  String get settingsExecutionModeLocal => 'محلي (على الجهاز، بدون SSH)';
+  String get settingsExecutionModeLocal => 'محلي (على الجهاز، دون SSH)';
 
   @override
-  String get settingsExecutionModeLocalHint => 'يعمل مباشرة على الهاتف بالصدفة المدمجة. متاح دائمًا، بدون تنزيل، ويعمل دون إنترنت. لا apt ولا gcc ولا root.';
+  String get settingsExecutionModeLocalHint =>
+      'يعمل مباشرة على الهاتف بالصدفة المدمجة. متاح دائمًا، بدون تنزيل، ويعمل دون إنترنت. لا apt ولا gcc ولا root.';
 
   @override
   String get settingsExecutionModeLocalDebian => 'Debian محلي (على الجهاز)';
 
   @override
-  String get settingsExecutionModeLocalDebianHint => 'Debian 13 مع apt وgcc وPython حقيقية، يعمل داخل حاوية داخل التطبيق. الحاوية root داخل نفسها فقط - والتطبيق نفسه بلا root ولا يصل إلى بيانات التطبيقات الأخرى. أبطأ من المحلي.';
+  String get settingsExecutionModeLocalDebianHint =>
+      'Debian 13 مع apt وgcc وPython حقيقية، يعمل داخل حاوية داخل التطبيق. الحاوية root داخل نفسها فقط - والتطبيق نفسه بلا root ولا يصل إلى بيانات التطبيقات الأخرى. أبطأ من المحلي.';
 
   @override
   String get settingsExecutionHost => 'المضيف';
@@ -1223,8 +1225,6 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsExecutionSave => 'حفظ';
-
-  @override
 
   @override
   String get settingsExecutionSaveFailed => 'فشل الحفظ';

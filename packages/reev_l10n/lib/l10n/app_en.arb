@@ -12893,7 +12893,7 @@
   "@settingsToolSearch": {
     "description": "Source key: settings.toolSearch"
   },
-  "settingsToolSearchDescription": "Auto selects native or local search for the model. Local loads tools on demand. Off sends the full tool catalog. Applies to new sessions and sessions restored after an app restart; active sessions keep their settings.",
+  "settingsToolSearchDescription": "Auto and Local both load tools on demand. Off sends the full tool catalog. Applies to new sessions and sessions restored after an app restart; active sessions keep their settings.",
   "@settingsToolSearchDescription": {
     "description": "Source key: settings.toolSearchDescription"
   },

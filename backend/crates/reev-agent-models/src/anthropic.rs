@@ -53,6 +53,26 @@ pub fn build_body(model: &str, req: &TurnRequest) -> Value {
     body
 }
 
+/// Drop signed thinking blocks from a body that does not declare thinking.
+///
+/// The level decides whether a signed block may travel, and the level is written by the option maps - which run after
+/// this module's body builder, so the check cannot live in `build_body` (it would always see no `thinking` and strip
+/// every block). Called from the client once the maps have run.
+///
+/// History is not touched: the signature stays on the part and goes back out unchanged the moment thinking returns.
+pub fn strip_thinking_unless_declared(body: &mut Value) {
+    let declared = body.get("thinking").is_some_and(|t| t["type"].as_str() != Some("disabled"));
+    if declared { return; }
+    if let Some(msgs) = body["messages"].as_array_mut() {
+        for m in msgs.iter_mut() {
+            if let Some(blocks) = m["content"].as_array_mut() {
+                blocks.retain(|b| !matches!(b["type"].as_str(), Some("thinking" | "redacted_thinking")));
+            }
+        }
+        msgs.retain(|m| !m["content"].as_array().is_some_and(|a| a.is_empty()));
+    }
+}
+
 pub struct AnthropicDecoder {
     a: Assembler,
     /// Anthropic block index -> assembler block index.
@@ -245,5 +265,52 @@ mod tool_choice_tests {
         assert!(crate::openai::build_responses_body("m", &req(ToolChoice::Auto)).get("tool_choice").is_none());
         assert_eq!(ToolChoice::from_value(&json!("none")), Some(ToolChoice::None));
         assert_eq!(ToolChoice::from_value(&json!({"tool":"x"})), Some(ToolChoice::Tool("x".into())));
+    }
+}
+
+#[cfg(test)]
+mod signature_replay_tests {
+    use super::*;
+
+    fn body_with(thinking: Option<Value>) -> Value {
+        let mut b = json!({"messages":[
+            {"role":"user","content":[{"type":"text","text":"فكر"}]},
+            {"role":"assistant","content":[
+                {"type":"thinking","thinking":"أفكر","signature":"sig1"},
+                {"type":"text","text":"مرحبا"}]},
+            {"role":"user","content":[{"type":"text","text":"كمل"}]}]});
+        if let Some(t) = thinking { b["thinking"] = t; }
+        b
+    }
+
+    #[test]
+    fn a_body_that_declares_thinking_keeps_the_block_byte_for_byte() {
+        let mut b = body_with(Some(json!({"type":"enabled","budget_tokens":2048})));
+        strip_thinking_unless_declared(&mut b);
+        assert_eq!(b["messages"][1]["content"][0], json!({"type":"thinking","thinking":"أفكر","signature":"sig1"}), "{b}");
+    }
+
+    #[test]
+    fn a_body_with_no_thinking_drops_the_block_and_its_signature() {
+        let mut b = body_with(None);
+        strip_thinking_unless_declared(&mut b);
+        let text = b["messages"].to_string();
+        assert!(!text.contains("thinking"), "{b}");
+        assert!(!text.contains("sig1"), "{b}");
+        assert!(text.contains("مرحبا"), "the visible text stayed: {b}");
+    }
+
+    #[test]
+    fn an_explicitly_disabled_thinking_also_drops_the_block() {
+        let mut b = body_with(Some(json!({"type":"disabled"})));
+        strip_thinking_unless_declared(&mut b);
+        assert!(!b["messages"].to_string().contains("sig1"), "{b}");
+    }
+
+    #[test]
+    fn redacted_thinking_follows_the_same_rule() {
+        let mut b = json!({"messages":[{"role":"assistant","content":[{"type":"redacted_thinking","data":"opaque"},{"type":"text","text":"x"}]}]});
+        strip_thinking_unless_declared(&mut b);
+        assert!(!b["messages"].to_string().contains("redacted_thinking"), "{b}");
     }
 }

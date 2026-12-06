@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use reev_hub::maintenance::{
-    Maintenance, MaintenanceLoop, MaintenancePaths, MaintenanceReport, MAINTENANCE_INTERVAL,
+    Maintenance, MaintenanceLoop, MaintenancePaths, MaintenanceReport, MaintenanceStatus,
+    MAINTENANCE_INTERVAL, MAINTENANCE_STATUS_FILE,
 };
 
 /// A loop with no stores wired is the trigger on its own: every pass is a no-op, so a run can only be seen
@@ -127,4 +128,41 @@ fn the_boot_pass_folds_a_real_fts_wal() {
     // The fold must not have cost the index: the same rows are still there afterwards.
     assert_eq!(ix.message_count().expect("count after the pass"), 200, "the pass folded the WAL, not the rows");
     drop(ix);
+}
+
+/// The page that shows storage has no way to ask the pass a question, so the pass writes its own answer where the
+/// page can read it. Absence of that file is the "never ran" fact, which is why this test also checks the first
+/// tick creates it.
+#[test]
+fn the_loop_publishes_what_it_did_where_the_page_can_read_it() {
+    let dir = std::env::temp_dir().join(format!("reev-maint-status-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let status_path = dir.join(MAINTENANCE_STATUS_FILE);
+    assert!(!status_path.exists(), "nothing has run yet, so nothing has been published");
+
+    let lp = MaintenanceLoop::new(Maintenance::new(MaintenancePaths {
+        status_file: Some(status_path.clone()),
+        ..Default::default()
+    }));
+    let t0 = Instant::now();
+    lp.tick(t0).expect("first tick runs");
+    let first: MaintenanceStatus =
+        serde_json::from_slice(&std::fs::read(&status_path).expect("the tick published a status")).expect("json");
+    assert_eq!(first.runs, 1);
+    assert!(first.started_ms > 0 && first.tick_ms >= first.started_ms);
+    assert!(first.last_run_ms.is_some(), "a pass ran, so it has a finish time");
+    assert_eq!(first.interval_s, MAINTENANCE_INTERVAL.as_secs());
+    assert!(first.errors.is_empty());
+
+    // A tick inside the interval runs nothing, and the heartbeat still moves: a heartbeat that only moved when a
+    // pass ran could not tell a stopped loop from a quiet one.
+    std::thread::sleep(Duration::from_millis(5));
+    assert!(lp.tick(t0 + Duration::from_secs(1)).is_none());
+    let second: MaintenanceStatus =
+        serde_json::from_slice(&std::fs::read(&status_path).expect("read back")).expect("json");
+    assert_eq!(second.runs, 1, "no pass ran");
+    assert_eq!(second.last_run_ms, first.last_run_ms, "the last run did not change");
+    assert!(second.tick_ms > first.tick_ms, "the heartbeat moved");
+    assert_eq!(second, lp.status(), "the file and the loop agree");
 }

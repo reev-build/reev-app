@@ -25,6 +25,10 @@ use reev_snapshots::SnapshotStore;
 /// How often a periodic caller should run a pass. A ticker asks [`Maintenance::due`] rather than knowing this.
 pub const MAINTENANCE_INTERVAL: Duration = Duration::from_secs(600);
 
+/// Where the loop publishes what it last did, so a surface can show the pass's own word instead of guessing it
+/// from timestamps. Absent means the loop has not run on this device, which is a fact worth showing too.
+pub const MAINTENANCE_STATUS_FILE: &str = "maintenance.json";
+
 /// The paths one pass needs. Every one is optional: a host that has no snapshot store simply has no snapshot
 /// half, and the pass reports that rather than failing.
 #[derive(Debug, Clone, Default)]
@@ -37,6 +41,8 @@ pub struct MaintenancePaths {
     pub attachments_dir: Option<PathBuf>,
     /// Root of the session store, scanned for the attachment refs a transcript still mentions.
     pub sessions_root: Option<PathBuf>,
+    /// Where the loop publishes [`MaintenanceStatus`]. `None`: the loop runs but nothing can read what it did.
+    pub status_file: Option<PathBuf>,
     /// The snapshot store's own limits. The pass must open the store with the same caps the writer uses, or it
     /// would enforce a different cap than the one the app configured and report a clean run while doing nothing.
     pub snapshot_config: reev_snapshots::Config,
@@ -67,6 +73,7 @@ impl MaintenancePaths {
             snapshots_dir: Some(files_root.join("snapshots")),
             attachments_dir: Some(files_root.join("attachments")),
             sessions_root: Some(files_root.join("agent").join("sessions")),
+            status_file: Some(files_root.join(MAINTENANCE_STATUS_FILE)),
             snapshot_config: reev_snapshots::Config::default(),
         }
     }
@@ -91,6 +98,11 @@ pub struct Maintenance {
 impl Maintenance {
     pub fn new(paths: MaintenancePaths) -> Self {
         Self { paths, last: Mutex::new(None) }
+    }
+
+    /// Where this pass publishes its status, if it publishes one.
+    pub fn status_path(&self) -> Option<&Path> {
+        self.paths.status_file.as_deref()
     }
 
     /// Whether a pass is due, and marks it taken. The caller asks this on its own tick; the interval lives here
@@ -160,6 +172,30 @@ impl Maintenance {
     }
 }
 
+/// What the loop last did, in the pass's own terms. Written by the loop itself, so a reader that finds no file
+/// is looking at a device where the loop never ran rather than at a stale or defaulted value.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct MaintenanceStatus {
+    /// When the loop started (epoch ms).
+    pub started_ms: u64,
+    /// The last time the loop looked, whether or not a pass was due (epoch ms). The heartbeat.
+    pub tick_ms: u64,
+    /// The interval the loop ticks at, in seconds.
+    pub interval_s: u64,
+    /// Passes this loop has run since it started.
+    pub runs: u64,
+    /// When the last pass finished (epoch ms), if one has.
+    pub last_run_ms: Option<u64>,
+    /// What that pass did.
+    pub fts_maintained: bool,
+    pub snapshots_removed: u64,
+    pub snapshot_bytes_freed: u64,
+    pub attachments_removed: u64,
+    pub attachments_bytes: u64,
+    /// What could not be done, in the stores' own words.
+    pub errors: Vec<String>,
+}
+
 /// The caller the pass never had. Every store in here had a bound and nothing that ran it on a device, so the
 /// fix is a trigger rather than another bound: one thread that asks [`Maintenance::due`] on its own tick and
 /// runs the pass when it says yes. Kept separate from the pass so the trigger is testable without touching a
@@ -167,11 +203,24 @@ impl Maintenance {
 pub struct MaintenanceLoop {
     pass: Arc<Maintenance>,
     runs: Arc<AtomicU64>,
+    interval_s: AtomicU64,
+    status: Mutex<MaintenanceStatus>,
 }
 
 impl MaintenanceLoop {
     pub fn new(pass: Maintenance) -> Self {
-        Self { pass: Arc::new(pass), runs: Arc::new(AtomicU64::new(0)) }
+        let interval_s = MAINTENANCE_INTERVAL.as_secs();
+        Self {
+            pass: Arc::new(pass),
+            runs: Arc::new(AtomicU64::new(0)),
+            interval_s: AtomicU64::new(interval_s),
+            status: Mutex::new(MaintenanceStatus { started_ms: now_ms(), interval_s, ..Default::default() }),
+        }
+    }
+
+    /// The last published status. Same object the file carries, so a caller and a reader cannot disagree.
+    pub fn status(&self) -> MaintenanceStatus {
+        crate::lock_recover(&self.status).clone()
     }
 
     /// How many passes this loop has run. The trigger's observable effect.
@@ -179,14 +228,50 @@ impl MaintenanceLoop {
         self.runs.load(Ordering::SeqCst)
     }
 
-    /// One tick. The pass runs only when it is due, so a ticker may wake more often than the interval.
+    /// One tick. The pass runs only when it is due, so a ticker may wake more often than the interval. Either
+    /// way the tick is published: a heartbeat that only moved when a pass ran could not tell a stopped loop from
+    /// a quiet one.
     pub fn tick(&self, now: Instant) -> Option<MaintenanceReport> {
-        if !self.pass.due(now) {
-            return None;
+        let report = if self.pass.due(now) {
+            let r = self.pass.run_once();
+            self.runs.fetch_add(1, Ordering::SeqCst);
+            Some(r)
+        } else {
+            None
+        };
+        self.publish(report.as_ref());
+        report
+    }
+
+    /// Record the tick, and the pass's own report when there was one, where a surface can read it.
+    fn publish(&self, report: Option<&MaintenanceReport>) {
+        let path = match self.pass.status_path() {
+            Some(p) => p.to_path_buf(),
+            None => return,
+        };
+        let mut st = crate::lock_recover(&self.status);
+        st.tick_ms = now_ms();
+        st.interval_s = self.interval_s.load(Ordering::SeqCst);
+        st.runs = self.runs.load(Ordering::SeqCst);
+        if let Some(r) = report {
+            st.last_run_ms = Some(st.tick_ms);
+            st.fts_maintained = r.fts_maintained;
+            st.snapshots_removed = r.snapshots_removed;
+            st.snapshot_bytes_freed = r.snapshot_bytes_freed;
+            st.attachments_removed = r.attachments.removed;
+            st.attachments_bytes = r.attachments.bytes;
+            st.errors = r.errors.clone();
         }
-        let report = self.pass.run_once();
-        self.runs.fetch_add(1, Ordering::SeqCst);
-        Some(report)
+        // A status that cannot be encoded is a bug in this file, not a store failure: skip the write and keep the
+        // loop alive, because a loop that dies to report its own problem is worse than a missing line.
+        let Ok(bytes) = serde_json::to_vec_pretty(&*st) else { return };
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let tmp = path.with_extension("json.tmp");
+        if std::fs::write(&tmp, &bytes).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        }
     }
 
     /// The production caller: one pass at boot (the one moment the app is certainly alive), then one per
@@ -196,6 +281,7 @@ impl MaintenanceLoop {
         interval: Duration,
         on_run: Option<Arc<dyn Fn(&MaintenanceReport) + Send + Sync>>,
     ) -> std::io::Result<std::thread::JoinHandle<()>> {
+        self.interval_s.store(interval.as_secs(), Ordering::SeqCst);
         let me = self.clone();
         std::thread::Builder::new().name("reev-maintenance".into()).spawn(move || loop {
             if let Some(report) = me.tick(Instant::now()) {

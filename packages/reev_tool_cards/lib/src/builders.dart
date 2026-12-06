@@ -788,9 +788,31 @@ ToolCardSpec buildOffPeak(ToolCallRow r, ToolContext c) {
       isRunning: r.status == ToolRowStatus.running,
     );
   }
-  final title = _text(task['name']) ?? _text(task['title']) ?? '';
+  // The card must be able to locate the task it draws: without an id the
+  // reference treats the output as invalid and leaves the ordinary row in place
+  // (offpeak-create.tsx: the id is required), so an id-less payload takes the
+  // neutral row above rather than a card that cannot open anything.
+  final taskId = _text(task['offPeakTaskId']) ?? _text(task['off_peak_task_id']) ?? '';
+  if (taskId.isEmpty) {
+    return ToolCardSpec(
+      icon: Icons.bedtime_outlined,
+      kindLabel: l.t('offpeakTitle'),
+      primaryText: _oneLine(_text(r.outputText) ?? ''),
+      status: cardStatusOf(r.status),
+      statusLabel: '',
+      copyErrorLabel: c.l10n.generated.chatToolCallCopyError,
+      copyErrorCopiedLabel: c.l10n.generated.chatToolCallCopyErrorCopied,
+      bodyKind: BodyKind.none,
+      isRunning: r.status == ToolRowStatus.running,
+    );
+  }
+  // `title` first, as the reference reads it; `name` is the field older payloads
+  // carried and stays as the fallback so those rows still get their title.
+  final title = _text(task['title']) ?? _text(task['name']) ?? '';
   final pos = task['queuePosition'];
-  final status = pos is num
+  // A position of zero or less is not a place in a queue: the reference only
+  // counts a positive number and otherwise says the task is queued.
+  final status = pos is num && pos > 0
       ? l.t('offpeakPosition').replaceAll('{position}', '${pos.toInt()}')
       : l.t('offpeakQueued');
   return ToolCardSpec(

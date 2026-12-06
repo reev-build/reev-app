@@ -49,13 +49,45 @@ void main() {
   });
 
   test('arabic', () {
+    // Deliberate departure (2026-12-06): the card needs the task id it draws, so
+    // this fixture carries one. A payload with no id is not a card at all - see
+    // the no-id case below - which is the reference's own rule.
     final s = reg.build(
-        row(ToolRowStatus.success, output: '{"task":{"name":"تقرير"}}'),
+        row(ToolRowStatus.success,
+            output: '{"task":{"offPeakTaskId":"op_ar","name":"تقرير"}}'),
         const ToolContext(l10n: ToolStrings('ar')));
     expect((s.bodyData[2] as String), 'الانتقال إلى مهام وقت الخمول');
   });
 
   test('family is not unknown', () {
     expect(familyOf('OffPeakCreate'), ToolFamily.offPeak);
+  });
+
+  test('a payload with no task id is a row, not a card', () {
+    final s = reg.build(
+        row(ToolRowStatus.success,
+            output: '{"task":{"name":"nightly digest","queuePosition":3}}'),
+        en);
+    expect(s.rowless, false,
+        reason: 'a card that cannot open its task is worse than the row');
+    expect(s.bodyKind, BodyKind.none);
+  });
+
+  test('a queue position of zero is not a place in the queue', () {
+    final s = reg.build(
+        row(ToolRowStatus.success,
+            output: '{"task":{"offPeakTaskId":"op_3","queuePosition":0}}'),
+        en);
+    expect((s.bodyData[1] as String),
+        'Queued for idle-time compute · Runs in this session');
+  });
+
+  test('the title wins over the older name field', () {
+    final s = reg.build(
+        row(ToolRowStatus.success,
+            output:
+                '{"task":{"offPeakTaskId":"op_4","title":"from title","name":"from name"}}'),
+        en);
+    expect((s.bodyData[0] as String), 'from title');
   });
 }

@@ -4,7 +4,7 @@ import 'package:reev_app/shell/markdown_context.dart';
 import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_screens/reev_screens.dart';
 
-/// "Download CSV" used to toast "Saved <name>" no matter what happened. The
+/// "Download CSV" used to toast `Saved <name>` no matter what happened. The
 /// file goes to the app cache and leaves through the system chooser, so the
 /// sentence now follows the saver's answer. The decision lives in
 /// [tableSaveToast] rather than inside the toast call so it can be read here:

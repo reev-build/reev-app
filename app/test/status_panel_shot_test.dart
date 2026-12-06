@@ -14,7 +14,6 @@ import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
 import 'package:reev_state/reev_state.dart';
-import 'package:reev_timeline_rows/reev_timeline_rows.dart';
 import 'support/test_sessions_index.dart';
 
 class _Transport implements ConversationTransport {

@@ -11,6 +11,10 @@
 #
 # Needs GTOK for the private source remote. Any token that appears in git's own
 # output is scrubbed before this prints it.
+#
+# Before either push it runs check_workflows.py against HEAD and refuses to push
+# a workflow file GitHub would reject. Exit 3 means the workflow check refused;
+# exit 2 means GTOK was missing; exit 1 means a push failed.
 set -u
 branch=${1:-batch-rb2}
 if [ -z "${GTOK:-}" ]; then
@@ -19,6 +23,18 @@ if [ -z "${GTOK:-}" ]; then
 fi
 
 scrub() { sed -E 's#(x-access-token:)[^@]*@#\1***@#g'; }
+
+# A workflow file GitHub rejects does not fail: it produces a run with zero jobs,
+# conclusion failure, and the run named after the file path instead of the
+# workflow name, with no error line anywhere. The gate is dead and every summary
+# reads it as "the gate failed". On 2026-12-06 fb5c0a19 put `if: always()` on one
+# step twice and two pushes went out like that. Refuse here, before either push,
+# and fail closed: a check that cannot run must not wave the push through.
+if ! wf_out=$(python3 "$(dirname "$0")/check_workflows.py" HEAD 2>&1); then
+  printf '%s\n' "$wf_out" >&2
+  echo "push_both: REFUSING to push; a workflow file in this commit would be rejected by GitHub" >&2
+  exit 3
+fi
 
 for remote in origin gate; do
   if [ "$remote" = origin ]; then

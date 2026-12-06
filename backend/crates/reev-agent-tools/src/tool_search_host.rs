@@ -185,6 +185,14 @@ impl ToolSearchCatalog for RegistryCatalog {
 /// `Off`, this tree has no adapter for the resolved mode, or nothing in this registry defers - and
 /// the tool block is then exactly what it was before.
 pub fn enable(registry: &mut Registry, cfg: &ToolSearchConfig) -> Option<Arc<RegistryCatalog>> {
+    // `DeferredToolCall` is registered unconditionally, the way the reference's `builtInTools` array
+    // carries `deferredToolCallEntry` outside any search setting. It is the boundary a deferred call
+    // goes through; with search off there is simply nothing deferred to resolve, and a call answers
+    // with the reference's own "not available for this request" rejection. Registering it only when
+    // the setting is on made the block the model was sent omit a tool the reference offers, which is
+    // the difference between a tool that answers and a tool that does not exist. `ToolSearch` is the
+    // discovery control and stays behind the setting, as it is in the reference.
+    registry.register(Arc::new(deferred::DeferredToolCall));
     if cfg.mode == ToolSearchMode::Off {
         return None;
     }
@@ -203,7 +211,6 @@ pub fn enable(registry: &mut Registry, cfg: &ToolSearchConfig) -> Option<Arc<Reg
         log::info!("deferred tools: not enabled ({:?})", res.reason);
         return None;
     }
-    registry.register(Arc::new(deferred::DeferredToolCall));
     let catalog = Arc::new(RegistryCatalog::new(cfg.caps));
     let _ = catalog.refresh(registry);
     registry.register(Arc::new(crate::catalog::ToolSearch::new(catalog.clone())));

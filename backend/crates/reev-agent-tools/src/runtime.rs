@@ -859,6 +859,34 @@ mod tests {
         let _ = (ctx, c);
     }
 
+    /// The reference keeps `deferredToolCallEntry` in its `builtInTools` array unconditionally, not
+    /// behind the search setting. With `toolSearchMode` off this tree dropped the entry entirely, so
+    /// the block the model was sent omitted a tool the reference offers; it is advertised now, and a
+    /// call to it answers with the reference's own rejection instead of the name being unknown.
+    #[test]
+    fn deferred_tool_call_is_advertised_with_search_off() {
+        use reev_agent_core::traits::ToolRuntime as _;
+        let rt = AgentTools::builtin(ToolsConfig {
+            tool_search: crate::tool_search_host::ToolSearchConfig::off(),
+            ..Default::default()
+        });
+        let advertised: Vec<String> = rt.specs().into_iter().map(|s| s.name).collect();
+        assert!(
+            !advertised.contains(&"ToolSearch".to_string()),
+            "ToolSearch is the discovery control and stays behind the setting; got {advertised:?}"
+        );
+        assert!(
+            advertised.contains(&"DeferredToolCall".to_string()),
+            "with search off the model is still sent DeferredToolCall - the reference's builtInTools \
+             array carries it unconditionally; got {advertised:?}"
+        );
+        let ctx = tctx("s-off", "/tmp");
+        let cancel = Cancel::new(AtomicBool::new(false));
+        let out = rt.execute(&call("DeferredToolCall", json!({"name": "Read", "input": {"file_path": "/tmp/x"}})), &ctx, &cancel);
+        assert!(out.is_error, "with no catalog wired the boundary answers instead of resolving");
+        assert_eq!(out.content, "DeferredToolCall is not available for this request.");
+    }
+
     #[cfg(feature = "quickjs")]
     #[test]
     fn js_images_are_stashed_for_output_media_and_taken_once() {

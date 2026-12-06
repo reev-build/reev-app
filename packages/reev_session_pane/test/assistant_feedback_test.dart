@@ -169,4 +169,29 @@ void main() {
     expect(find.byTooltip('تم الإعجاب'), findsOneWidget);
     expect(sink.calls, [('a1', AssistantFeedback.like)]);
   });
+
+  test('an unrated row carries no feedback key at all', () {
+    // The engine omits the key rather than writing an explicit null, so
+    // absence has to read as unrated.
+    final wire = <String, Object?>{'kind': 'assistantText', 'text': 'answer'};
+    expect(wire.containsKey('feedback'), isFalse);
+    expect(wire['feedback'], isNull);
+    expect(AssistantFeedback.parse(wire['feedback']), isNull);
+  });
+
+  test('only like and dislike survive the parse', () {
+    expect(AssistantFeedback.parse('like'), AssistantFeedback.like);
+    expect(AssistantFeedback.parse('dislike'), AssistantFeedback.dislike);
+    expect(AssistantFeedback.parse('meh'), isNull);
+    expect(AssistantFeedback.parse(null), isNull);
+    expect(AssistantFeedback.like.wire, 'like');
+  });
+
+  test('a rating change makes the row unequal, so it repaints', () {
+    const plain = AssistantTextRow('a1', markdown: 'm', timeLabel: 't');
+    const rated = AssistantTextRow('a1',
+        markdown: 'm', timeLabel: 't', feedback: AssistantFeedback.like);
+    expect(plain == rated, isFalse);
+  });
+
 }

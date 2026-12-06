@@ -2084,10 +2084,6 @@ class StateSessionController implements pane.SessionPaneController {
               if (r['outputPreview'] != null) 'preview': '${r['outputPreview']}',
               // o125 (optional): server sub-label, startedAt/endedAt.
               if (r['subLabel'] is String) 'subLabel': r['subLabel'],
-              // The tool's own result meta (v4_bridge.rs:447-449), live only: it is
-              // absent after a reload, so a card may add a detail from it and may not
-              // depend on it. Carried as the wire sent it; nothing here reads into it.
-              if (r['meta'] is Map) 'meta': r['meta'],
               if (r['startedAt'] is num) 'startedAt': r['startedAt'],
               if (r['endedAt'] is num) 'endedAt': r['endedAt'],
             });

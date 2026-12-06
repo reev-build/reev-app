@@ -273,13 +273,19 @@ class _BodyState extends State<_Body> {
                         rows: sanitizeRows(st.rows),
                         hasOlder: st.hasOlder,
                         onLoadOlder: c.loadOlder,
+                        // Clears the floating header, then leaves the same 8
+                        // below whatever sits under it that the task-chip
+                        // branch uses. The old +37 was the chip's own height
+                        // reserved on sessions that draw no chip: measured at
+                        // 412x915 it put the first row 93px down the screen,
+                        // and it is 64 now. A session with a chip is untouched.
                         padding: EdgeInsets.only(
                             top: widget.embedded
                                 ? 8
                                 : ((notice != null || statusPanel != null)
                                     ? 8
                                     : ((st.tasks.isEmpty || !widget.showTaskList)
-                                        ? headerH + 37
+                                        ? headerH + 8
                                         : 8)),
                             bottom: 8),
                       ),

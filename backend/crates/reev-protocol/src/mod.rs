@@ -57,6 +57,14 @@ impl ServiceRegistry {
     /// Registry with the built-in services this crate implements.
     pub fn with_defaults() -> Self {
         let mut r = Self::new();
+        // This is the crate-root registry, and no production host builds it: the hub
+        // (`build_registry_shared`) and the Android host both take
+        // `services::ServiceRegistry`, which registers its own `ZCodeSessionService` and is
+        // where the hub swaps in an agent-backed one. So this instance serves
+        // `with_defaults()` callers here, which today means this module's tests. It is not a
+        // duplicate to delete. Both implementations read the catalog through the same
+        // `ModelCatalogSource`, so neither can drift from the other on what the composer is
+        // offered.
         r.register(Arc::new(ZCodeSessionService::default()));
         r.register(Arc::new(files::FileService::new()));
         r.register(Arc::new(git::GitService::new()));

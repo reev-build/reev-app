@@ -1,4 +1,5 @@
-// SKELETON, not compiled (Flutter plugin glue, app lane may replace). MethodChannel `reev/runtime`:
+// Live code: the `reev/runtime` Flutter plugin glue, registered in MainActivity.kt:19 and called from
+// lib/shell/runtime_channel.dart:62.
 //   start() -> starts the foreground service (call from a user action while the app is visible)
 //   stop()  -> stops it
 //   endpoint() -> {port, token} from process memory, or null before RUNTIME_READY / after stop

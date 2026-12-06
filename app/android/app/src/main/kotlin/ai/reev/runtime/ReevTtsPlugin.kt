@@ -1,4 +1,5 @@
-// SKELETON, not compiled. MethodChannel `reev/tts`: offline Android TextToSpeech bridge.
+// Live code: the `reev/tts` MethodChannel (offline Android TextToSpeech bridge), registered in MainActivity.kt:21 and
+// called from packages/reev_composer/lib/src/speech_output.dart:27 (ChannelSpeechOutputGateway).
 // Voice decision (2026-12-03, BE final): on-device TTS - no keys, no per-character cost,
 // works offline, private; the reference app has no TTS so there is no parity constraint.
 // A backend TTS endpoint is routed through the Dart-side SpeechOutputGateway later; this

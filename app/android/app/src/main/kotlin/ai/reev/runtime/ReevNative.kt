@@ -1,4 +1,5 @@
-// SKELETON, not compiled. Matches reev-android/src/jni_glue.rs.
+// Live code: the JNI surface of backend/crates/reev-android/src/jni_glue.rs, called from ReevRuntimeService.kt
+// (start, stop, state, browserAttach, browserReply, setNotifier).
 package ai.reev.runtime
 
 object ReevNative {

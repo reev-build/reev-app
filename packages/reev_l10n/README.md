@@ -95,3 +95,31 @@ Sweep: grep `Directionality.of(context)` in `app/lib` and `packages/*/lib`, and
 for each hit look for an enclosing pin. The "RTL checklist" cited by
 `packages/reev_design/lib/src/tokens/reev_bidi.dart` is not in this repo; this
 section is the rule that is.
+
+## A shared widget is photographed by more than one package
+
+`ReevSidebar` and the other widgets in `reev_design` are cut into golden masters
+by `packages/reev_design/test` and by `app/test`. A change to the widget moves
+every master that renders it, in every package, so re-cutting only the master in
+the package you were working in leaves the other one stale and red on the branch.
+The suite you ran cannot see it, because that test lives in the other package.
+
+Find them before you cut:
+
+```sh
+grep -rl "ReevSidebar" --include=*_test.dart app/test packages/*/test \
+  | xargs grep -n "matchesGoldenFile"
+```
+
+That prints every test that renders the widget and the master each one cuts.
+Re-cut all of them for the locale or direction you changed, and run the ones you
+expect not to move: an English master that moves under a direction change means
+the change was not direction-only, so read it instead of re-cutting it.
+
+Worked example (2893ba89, the sidebar host tag): the change was in
+`packages/reev_design/lib/src/widgets/reev_sidebar.dart`, and it moved
+`packages/reev_design/test/goldens/sidebar_grouped_rtl.png` (806px, 0.08%) and
+`app/test/goldens/sidebar_grouped_ar.png` (206px, 0.06%). Both diffs sat in the
+same box, 45x8 logical pixels inside the tag, and both were the ellipsis moving
+from the leading edge ("...work-") to the trailing one ("work-..."). The English
+masters did not move.

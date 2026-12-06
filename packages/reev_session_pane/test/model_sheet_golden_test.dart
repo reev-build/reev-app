@@ -34,7 +34,7 @@ const fixtureProviders = [
       id: 'tokenrouter', label: 'tokenrouter', chip: 'API'),
 ];
 
-Widget scene({bool providersPage = false}) {
+Widget scene({bool providersPage = false, Locale locale = const Locale('en')}) {
   const sz = Size(360, 800);
   final panel = providersPage
       ? const ModelSheet(
@@ -61,7 +61,7 @@ Widget scene({bool providersPage = false}) {
     key: const Key('shot'),
     child: MaterialApp(
       debugShowCheckedModeBanner: false,
-      locale: const Locale('en'),
+      locale: locale,
       supportedLocales: const [Locale('en'), Locale('ar')],
       localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
       theme: ReevTheme.zaiDark(),
@@ -168,12 +168,12 @@ void main() {
   });
 
   Future<void> shot(WidgetTester t, String name,
-      {bool flipToProviders = false}) async {
+      {bool flipToProviders = false, Locale locale = const Locale('en')}) async {
     const sz = Size(360, 800);
     t.view.physicalSize = Size(sz.width * 1.0625, sz.height * 1.0625);
     t.view.devicePixelRatio = 1.0625;
     addTearDown(t.view.reset);
-    await t.pumpWidget(scene(providersPage: flipToProviders));
+    await t.pumpWidget(scene(providersPage: flipToProviders, locale: locale));
     if (flipToProviders) {
       await t.tap(find.byKey(const Key('model-provider-header')));
     }
@@ -184,6 +184,12 @@ void main() {
   }
 
   testWidgets('model panel', (t) => shot(t, 'model_sheet_dark'));
+
+  // Arabic: the effort slider reads along the reading direction (Min at the
+  // right edge, Max at the left), and the sheet's own rows mirror. New
+  // master, not a re-cut of the en shot.
+  testWidgets('model panel ar',
+      (t) => shot(t, 'model_sheet_ar', locale: const Locale('ar')));
 
   testWidgets('model panel providers sub-list',
       (t) => shot(t, 'model_sheet_providers_dark', flipToProviders: true));

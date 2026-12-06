@@ -261,7 +261,7 @@ class _ModelSheetState extends State<ModelSheet> {
                     const Spacer(),
                     if (m.id == w.selectedModelId)
                       const Padding(
-                        padding: EdgeInsets.only(right: 13.2),
+                        padding: EdgeInsetsDirectional.only(end: 13.2),
                         child: Icon(Icons.check,
                             size: 15, color: ModelSheet._checkColor),
                       ),
@@ -289,7 +289,7 @@ class _ModelSheetState extends State<ModelSheet> {
             const Spacer(),
             if (w.effortShortcut != null)
               Padding(
-                padding: const EdgeInsets.only(right: 13.2),
+                padding: const EdgeInsetsDirectional.only(end: 13.2),
                 child: _chip(w.effortShortcut!),
               ),
           ]),
@@ -354,7 +354,7 @@ class _ModelSheetState extends State<ModelSheet> {
                     const Spacer(),
                     if (p.id == w.activeProviderId)
                       const Padding(
-                        padding: EdgeInsets.only(right: 13.2),
+                        padding: EdgeInsetsDirectional.only(end: 13.2),
                         child: Icon(Icons.check,
                             size: 15, color: ModelSheet._checkColor),
                       ),
@@ -431,14 +431,20 @@ class _EffortSlider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The track reads along the reading direction: Min at the leading edge.
+    // In RTL that is the right edge, so taps, the gradient, the ticks and the
+    // thumb all mirror; the value at a given index does not change.
+    final rtl = Directionality.of(context) == TextDirection.rtl;
     return LayoutBuilder(builder: (context, c) {
       void jump(Offset local) {
         if (onChanged == null || levels < 2) return;
-        final t = (local.dx / c.maxWidth).clamp(0.0, 1.0);
+        var t = (local.dx / c.maxWidth).clamp(0.0, 1.0);
+        if (rtl) t = 1 - t;
         onChanged!((t * (levels - 1)).round());
       }
 
       return GestureDetector(
+        key: const Key('effort-slider'),
         onTapDown: (d) => jump(d.localPosition),
         onHorizontalDragUpdate: (d) => jump(d.localPosition),
         child: SizedBox(
@@ -446,7 +452,9 @@ class _EffortSlider extends StatelessWidget {
           width: c.maxWidth,
           child: CustomPaint(
             painter: _EffortSliderPainter(
-                levels: levels, t: levels < 2 ? 0 : index / (levels - 1)),
+                levels: levels,
+                t: levels < 2 ? 0 : index / (levels - 1),
+                rtl: rtl),
           ),
         ),
       );
@@ -455,9 +463,11 @@ class _EffortSlider extends StatelessWidget {
 }
 
 class _EffortSliderPainter extends CustomPainter {
-  _EffortSliderPainter({required this.levels, required this.t});
+  _EffortSliderPainter(
+      {required this.levels, required this.t, this.rtl = false});
   final int levels;
   final double t;
+  final bool rtl;
 
   static const _stops = [
     Color(0xFF40BD71),
@@ -475,22 +485,23 @@ class _EffortSliderPainter extends CustomPainter {
     canvas.drawRRect(
         track,
         Paint()
-          ..shader = const LinearGradient(colors: _stops)
+          ..shader = LinearGradient(
+                  colors: rtl ? _stops.reversed.toList() : _stops)
               .createShader(track.outerRect));
     // Tick dots, evenly spaced, brighter than the track beneath.
     final dot = Paint()..color = const Color(0x66FFFFFF);
     for (var i = 1; i < levels; i++) {
-      final x = size.width * i / levels;
+      final x = size.width * (rtl ? 1 - i / levels : i / levels);
       canvas.drawCircle(Offset(x, size.height / 2), 1.6, dot);
     }
     // White thumb, diameter slightly over track height.
     final thumbR = size.height / 2 + 1;
-    final cx = (size.width - thumbR * 2) * t + thumbR;
+    final cx = (size.width - thumbR * 2) * (rtl ? 1 - t : t) + thumbR;
     canvas.drawCircle(Offset(cx, size.height / 2), thumbR,
         Paint()..color = const Color(0xFFFFFFFF));
   }
 
   @override
   bool shouldRepaint(_EffortSliderPainter old) =>
-      old.t != t || old.levels != levels;
+      old.t != t || old.levels != levels || old.rtl != rtl;
 }

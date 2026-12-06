@@ -54,8 +54,10 @@ impl CoreModelClient {
     }
 }
 
-/// Core history -> Anthropic-shaped messages. Reasoning parts are dropped (unsigned thinking is rejected by
-/// Anthropic-compatible APIs); consecutive tool-result messages are merged into one user turn.
+/// Core history -> Anthropic-shaped messages. Reasoning is replayed only in the provider's own form, and the
+/// signature is what makes it the provider's own: a signed block goes back byte for byte, and a provider that
+/// signs nothing has given us nothing to replay, so an unsigned block is dropped rather than replayed as text.
+/// Consecutive tool-result messages are merged into one user turn.
 pub fn to_wire_messages(msgs: &[Message]) -> Vec<Value> {
     let mut out: Vec<Value> = vec![];
     for m in msgs {
@@ -63,9 +65,12 @@ pub fn to_wire_messages(msgs: &[Message]) -> Vec<Value> {
         for p in &m.parts {
             match p {
                 Part::Text { text } => if !text.is_empty() { blocks.push(json!({"type":"text","text":text})) },
-                // Signed thinking goes back exactly as it came: Anthropic rejects a thinking block carrying a
-                // signature it did not issue, and it rejects an unsigned one too - so an unsigned block stays dropped
-                // (there is nothing to replay), and a signed one is reproduced verbatim.
+                // Reasoning is replayed only in the provider's own form, and the signature is what makes it the
+                // provider's own: a signed block goes back byte for byte, and a provider that signs nothing has given
+                // us nothing to replay, so an unsigned block stays dropped rather than being replayed as assistant
+                // text - which the model would read as something it said out loud, and the user would see as thinking
+                // that was never shown to them. Anthropic's rejection of an unsigned thinking block is one example of
+                // that rule, not the rule itself.
                 Part::Reasoning { text, signature: Some(sig) } if !text.is_empty() => blocks.push(json!({"type":"thinking","thinking":text,"signature":sig})),
                 Part::Reasoning { .. } => {}
                 // tool images: the matching tool_result becomes [image blocks..., text] (images first, like formatModelContent);

@@ -42,7 +42,8 @@ impl Engine {
         if guide_now(s) {
             let mut q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
             for text in &b {
-                q.items.push_back(QItem { id: new_id("q"), text: text.clone(), forced: false, intent: None, exec: None, delivery: None, command: None, continue_turn: false });
+                let admission_seq = q.admit();
+                q.items.push_back(QItem { id: new_id("q"), text: text.clone(), forced: false, intent: None, exec: None, delivery: None, requested: None, admission_seq, command: None, continue_turn: false });
             }
             drop(q);
             self.emit(s, "mailbox.delivered", json!({"turnId": turn_id, "count": b.len(), "as": "input"}));

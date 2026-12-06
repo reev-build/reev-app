@@ -160,6 +160,15 @@ pub(crate) struct QItem {
     /// item so a client can tell a guide from a queued follow-up. None for inputs the engine made itself
     /// (goal continuation, mailbox delivery) - no client admitted them, so none is invented.
     pub delivery: Option<String>,
+    /// What the client asked for, before any demotion. `delivery` above is what we admitted; this is the
+    /// value the command carried on arrival. The two differ exactly when a guide fell back to the queue
+    /// (attachments, or a turn already being stopped), and the pair is the fact the reference's
+    /// `conversationInputDeliverySchema` exists to carry: "asked for X, got Y".
+    pub requested: Option<String>,
+    /// Admission sequence: assigned once, when the item enters the queue, from the session's monotonic
+    /// counter. Promotion moves an item and must not renumber it, and an index is not a substitute - a
+    /// drop renumbers everything behind it, so a client sorting on an index sees a stable list jump.
+    pub admission_seq: u64,
     /// The v4 `commandId` the input was admitted with, echoed back on the item as `sourceCommandId` so the
     /// client can settle its optimistic row from the queue instead of waiting on its accepted-input watchdog.
     /// None for inputs no client admitted.
@@ -173,9 +182,22 @@ pub(crate) struct QItem {
 /// Queue item as the client sees it: id, text, and the admitted delivery and command id when there were any.
 /// The keys are absent, never null, when nothing was admitted.
 pub(crate) fn queue_item_json(i: &QItem) -> Value {
-    let mut v = json!({"queueItemId": i.id, "text": i.text});
-    if let Some(d) = &i.delivery {
-        v["delivery"] = json!(d);
+    // `delivery` is the reference's own object, not a bare string: `conversationInputDeliverySchema`
+    // (packages/shared/src/zcode-protocol-v4/input-intent.ts:35-41) is `.strict()` with `requested` and
+    // `admitted` required, and the client splits its queue on `delivery.admitted === "guide"`. Both keys
+    // go out together or neither does: a client send always carries a requested value, and an item
+    // nothing admitted has no delivery key at all rather than a half object a strict reader would reject.
+    // `fallbackReasonCode` is optional in that schema and stays absent - there is no fallback to name
+    // beyond the demotion, which the pair itself already reports.
+    let mut v = json!({"queueItemId": i.id, "text": i.text, "order": {"admissionSeq": i.admission_seq}});
+    if let Some(a) = &i.delivery {
+        // "auto" is a legal request and never a legal admission - it means the engine chooses, and the
+        // choice is made where the item is pushed. This is the assertion that keeps it that way.
+        debug_assert!(matches!(a.as_str(), "startNow" | "queue" | "guide"), "admitted is never auto: {a}");
+        // An item that recorded no request (an older caller) reports the identity rather than a phase we
+        // never had: asked for what it got.
+        let req = i.requested.clone().unwrap_or_else(|| a.clone());
+        v["delivery"] = json!({"requested": req, "admitted": a});
     }
     if let Some(c) = &i.command {
         v["sourceCommandId"] = json!(c);
@@ -249,7 +271,7 @@ mod steer_front_tests {
     use std::collections::VecDeque;
 
     fn item(id: &str, delivery: Option<&str>) -> QItem {
-        QItem { id: id.into(), text: id.into(), forced: false, intent: None, exec: None, delivery: delivery.map(str::to_string), command: None, continue_turn: false }
+        QItem { id: id.into(), text: id.into(), forced: false, intent: None, exec: None, delivery: delivery.map(str::to_string), requested: delivery.map(str::to_string), admission_seq: 0, command: None, continue_turn: false }
     }
 
     fn cmd_item(id: &str, text: &str, command: Option<&str>) -> QItem {
@@ -315,14 +337,68 @@ mod steer_front_tests {
 
     // The shell settles an accepted send from the queue too, so a queued item reports the client's own id.
     #[test]
+    fn admission_seq_is_monotonic_and_survives_promotion() {
+        let mut q = Queue::default();
+        for (id, d) in [("a", "queue"), ("b", "guide"), ("c", "queue")] {
+            let seq = q.admit();
+            let mut i = item(id, Some(d));
+            i.admission_seq = seq;
+            q.items.push_back(i);
+        }
+        assert_eq!(q.items.iter().map(|i| i.admission_seq).collect::<Vec<_>>(), vec![0, 1, 2]);
+        // Promotion moves the item and must not renumber it - the case an index-derived value gets wrong.
+        let kept = q.items.back().unwrap().admission_seq;
+        assert!(q.promote("c"), "the promotion path finds the item");
+        assert_eq!(q.items.front().unwrap().admission_seq, kept, "the promoted item keeps its number");
+        assert_eq!(q.items.iter().map(|i| i.admission_seq).collect::<Vec<_>>(), vec![2, 0, 1],
+            "it leads the queue and nothing behind it renumbers");
+        assert_eq!(q.admit(), 3, "the next admission takes the next number, never a reused one");
+        // and the wire carries both the number and the object-shaped delivery
+        let v = queue_item_json(q.items.front().unwrap());
+        assert_eq!(v["order"]["admissionSeq"], json!(2));
+        assert_eq!(v["delivery"], json!({"requested": "queue", "admitted": "queue"}));
+    }
+
+    #[test]
     fn queue_item_json_reports_the_admitted_command() {
         let mut i = item("q1", Some("queue"));
         i.command = Some("cmd-9".into());
         let v = queue_item_json(&i);
         assert_eq!(v["sourceCommandId"], json!("cmd-9"));
-        assert_eq!(v["delivery"], json!("queue"));
+        assert_eq!(v["delivery"], json!({"requested": "queue", "admitted": "queue"}));
         // nothing admitted: the key stays absent rather than null
         assert!(queue_item_json(&item("q2", None)).get("sourceCommandId").is_none());
+    }
+
+    #[test]
+    fn a_demoted_guide_reports_what_was_asked_and_what_was_admitted() {
+        // The pair is the fact: the client asked for a steer, the engine admitted a queued follow-up.
+        // Both keys or neither - a half object is what a strict reader rejects.
+        let mut i = item("q1", Some("queue"));
+        i.requested = Some("guide".into());
+        let v = queue_item_json(&i);
+        assert_eq!(v["delivery"], json!({"requested": "guide", "admitted": "queue"}));
+        // nothing admitted: no delivery key at all, not a half object and not null
+        assert!(queue_item_json(&item("q2", None)).get("delivery").is_none());
+    }
+
+    #[test]
+    fn auto_is_a_legal_request_and_never_a_legal_admission() {
+        // "auto" means the engine chooses; the choice is made where the item is pushed, so a request for
+        // it travels as requested:"auto" beside a real admission.
+        let mut i = item("q1", Some("queue"));
+        i.requested = Some("auto".into());
+        let v = queue_item_json(&i);
+        assert_eq!(v["delivery"], json!({"requested": "auto", "admitted": "queue"}));
+    }
+
+    #[test]
+    #[should_panic(expected = "admitted is never auto")]
+    fn an_admitted_value_of_auto_is_refused() {
+        // The direction, not the word: "auto" is fine as a request and refused as an admission, because
+        // the reference's schema allows it in one enum and not the other.
+        let v = queue_item_json(&item("q1", Some("auto")));
+        let _ = v;
     }
 
     #[test]
@@ -359,6 +435,34 @@ struct Queue {
     running: bool,
     /// start the next queued item right after this turn, even if it was interrupted (sendQueuedNow)
     chain: bool,
+    /// The next admission sequence. Incremented once per admitted item, under the lock that already
+    /// guards the push, so two admissions cannot share a number and none can be skipped by a drop.
+    next_admission_seq: u64,
+}
+
+impl Queue {
+    /// The sequence an item is admitted with. Called at every push, before the item exists, so the
+    /// number belongs to the admission rather than to the position the item happens to land in.
+    fn admit(&mut self) -> u64 {
+        let n = self.next_admission_seq;
+        self.next_admission_seq += 1;
+        n
+    }
+
+    /// Move an item to the front without renumbering it. Promotion is a position change: the admission
+    /// sequence belongs to the admission, so the item keeps it and nothing behind it moves. Returns
+    /// false when the id is not queued. This is the only promotion path - the test calls it too, so
+    /// the property is exercised where production runs it rather than reproduced beside it.
+    fn promote(&mut self, id: &str) -> bool {
+        match self.items.iter().position(|i| i.id == id) {
+            Some(at) => {
+                let it = self.items.remove(at).expect("index from position()");
+                self.items.push_front(QItem { forced: true, ..it });
+                true
+            }
+            None => false,
+        }
+    }
 }
 
 /// The few meta fields the per-step hot path reads; cloning the whole `SessionMeta` (maps of intents,
@@ -1250,19 +1354,28 @@ impl Engine {
         // Reference rule: a guide that carries attachments is never a guide - a steer cannot carry files, so it
         // is admitted as a plain queued follow-up instead of silently becoming a fast one.
         let has_att = intent.as_ref().map_or(false, |i| i["attachments"].as_array().map_or(false, |a| !a.is_empty()));
+        // What the client asked for, captured before any demotion - `delivery` becomes what we admit.
+        let requested = delivery.clone();
         let mut delivery = delivery;
         if delivery.as_deref() == Some("guide") && has_att {
             log::info!("REEV_GUIDE fallback reason=guide.attachments"); // logcat marker
             delivery = Some("queue".to_string());
         }
-        let mut item = QItem { id: new_id("q"), text: text.to_string(), forced: false, intent, exec, delivery, command, continue_turn: false };
+        let mut item = QItem { id: new_id("q"), text: text.to_string(), forced: false, intent, exec, delivery, requested, command, admission_seq: 0, continue_turn: false };
         let mut q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
+        // The sequence belongs to the admission, not to the position: taken under the queue lock that
+        // will also do the push, so two admissions cannot share a number.
+        item.admission_seq = q.admit();
         if q.running {
             // A turn already being stopped cannot take a steer: the guide falls back to the queue.
             if item.delivery.as_deref() == Some("guide")
                 && s.cancel.lock().unwrap_or_else(|e| e.into_inner()).load(Ordering::SeqCst)
             {
                 log::info!("REEV_GUIDE fallback reason=guide.turnInterrupted"); // logcat marker
+                item.delivery = Some("queue".to_string());
+            }
+            // "auto" asked the engine to choose; with a turn already running the choice is the queue.
+            if item.delivery.as_deref() == Some("auto") {
                 item.delivery = Some("queue".to_string());
             }
             q.items.push_back(item.clone());
@@ -1272,6 +1385,10 @@ impl Engine {
             return Ok(json!({"queued": true, "queueLength": n, "queueItemId": item.id}));
         }
         q.running = true;
+        // "auto" with no turn running: the choice is to start now, never the word itself.
+        if item.delivery.as_deref() == Some("auto") {
+            item.delivery = Some("startNow".to_string());
+        }
         q.items.push_back(item);
         drop(q);
         let turn_id = self.spawn_turn(&s)?;

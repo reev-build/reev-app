@@ -163,9 +163,9 @@ impl Engine {
         let guide = guide_now(&s);
         let running = {
             let mut q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
-            let from = q.items.iter().position(|i| i.id == item).ok_or_else(|| not_found("Queue item", item))?;
-            let it = q.items.remove(from).unwrap();
-            q.items.push_front(QItem { forced: true, ..it });
+            if !q.promote(item) {
+                return Err(not_found("Queue item", item));
+            }
             if q.running && !guide {
                 q.chain = true;
             }
@@ -220,7 +220,8 @@ impl Engine {
             return Err(RpcError::new(RpcError::BUSY, "a turn is already running"));
         }
         q.running = true;
-        q.items.push_back(QItem { id: new_id("q"), text: String::new(), forced: false, intent: None, exec: None, delivery: None, command: None, continue_turn: true });
+        let admission_seq = q.admit();
+        q.items.push_back(QItem { id: new_id("q"), text: String::new(), forced: false, intent: None, exec: None, delivery: None, requested: None, admission_seq, command: None, continue_turn: true });
         drop(q);
         s.continue_next.store(true, Ordering::SeqCst);
         let turn_id = self.spawn_turn(&s)?;
@@ -528,13 +529,16 @@ impl Engine {
         } else {
             let mut q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
             if q.items.is_empty() {
+                let admission_seq = q.admit();
                 q.items.push_back(QItem {
                     id: new_id("q"),
+                    admission_seq,
                     text: format!("Continue working toward the goal: {objective}. When it is fully achieved, reply with {GOAL_DONE_MARKER} on its own line followed by a short summary."),
                     forced: true,
                     intent: None,
                     exec: None,
                     delivery: None,
+                    requested: None,
                     command: None,
                     continue_turn: false,
                 });

@@ -210,8 +210,15 @@ pub fn build_registry_shared(b: Bootstrap, services: Option<Arc<reev_services::r
     r.register(Arc::new(reev_protocol::services_backend::FnChannel::new("provider.routeStats", &["get"], Box::new(|_, a, _| route_call("provider.routeStats", a)))));
     r.register(Arc::new(reev_protocol::services_backend::FnChannel::new("provider.routeOutcome", &["list", "mark"], Box::new(|c, a, _| route_call(&format!("provider.routeOutcome.{c}"), a)))));
     r.register(Arc::new(reev_protocol::services_backend::FnChannel::new("provider.routeObserve", &["enable"], Box::new(|c, a, _| route_call(&format!("provider.routeObserve.{c}"), a)))));
-    // Workflow runs (run host, reev-android workflow_host): channel `workflow` (runs, status, cancel). Handler installed by the in-process agent build.
-    r.register(Arc::new(reev_protocol::services_backend::FnChannel::new("workflow", &["runs", "status", "cancel"], Box::new(|c, a, _| workflow_call(c, a)))));
+    // Workflow runs (run host, reev-android workflow_host): channel `workflow`. Handler installed by the
+    // in-process agent build. Every command the handler answers is declared here: `dispatch` refuses a
+    // command that is not in this list with fault.service.unknownCommand before the handler is reached,
+    // so a method missing here is a method the app can never call.
+    r.register(Arc::new(reev_protocol::services_backend::FnChannel::new(
+        "workflow",
+        &["runs", "status", "cancel", "questions", "saved", "start"],
+        Box::new(|c, a, _| workflow_call(c, a)),
+    )));
     let vault = vault_glue::install(credentials.clone());
     r.register(Arc::new(mcp_apps_svc::McpAppsSvc(b.home.clone(), vault, Default::default())));
     reev_extensions::rpc::register_all(&mut r, b.home);

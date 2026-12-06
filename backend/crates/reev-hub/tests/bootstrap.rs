@@ -162,3 +162,24 @@ fn every_dispatched_service_channel_is_registered_with_its_methods() {
         }
     }
 }
+
+/// `dispatch` refuses any command the channel does not declare, before the handler runs, so a
+/// method the host implements but the channel does not list is unreachable from the app. This is
+/// the check that would have caught `questions`, `saved` and `start` sitting in the handler with no
+/// way in.
+#[test]
+fn workflow_channel_declares_every_command_the_handler_answers() {
+    let t = tempfile::tempdir().unwrap();
+    let r = boot(&t, false);
+    let methods = r.methods();
+    for m in [
+        "host/workflow/runs",
+        "host/workflow/status",
+        "host/workflow/cancel",
+        "host/workflow/questions",
+        "host/workflow/saved",
+        "host/workflow/start",
+    ] {
+        assert!(methods.iter().any(|x| x == m), "missing {m}: {methods:?}");
+    }
+}

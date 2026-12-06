@@ -50,7 +50,8 @@ class ToolStrings {
     'wfFeedback': 'Compiler feedback',
     'wfCount': '{count} notes',
     'wfCountOne': '1 note',
-    'wfLede': 'Typecheck did not pass, so nothing ran. The feedback went back to the model to revise and resubmit.',
+    'wfLede':
+        'Typecheck did not pass, so nothing ran. The feedback went back to the model to revise and resubmit.',
     'wfRule': 'rule {code}',
     'wfToFix': '{count} to fix',
     'wfToFixOne': '1 to fix',
@@ -275,7 +276,8 @@ class ToolStrings {
     'wfFeedback': 'ملاحظات المترجم',
     'wfCount': '{count} ملاحظة',
     'wfCountOne': 'ملاحظة واحدة',
-    'wfLede': 'لم يجتز فحص الأنواع، لذا لم يُشغَّل شيء. أُعيدت الملاحظات إلى النموذج لينقّح ويعيد التسليم.',
+    'wfLede':
+        'لم يجتز فحص الأنواع، لذا لم يُشغَّل شيء. أُعيدت الملاحظات إلى النموذج لينقّح ويعيد التسليم.',
     'wfRule': 'القاعدة ⁨{code}⁩',
     'wfToFix': '{count} للإصلاح',
     'wfToFixOne': 'واحد للإصلاح',
@@ -465,6 +467,7 @@ class ToolStrings {
     'offset': 'إزاحة',
     'allChecks': 'كل الفحوص',
   };
+
   /// Generated ARB catalog, including ICU plural selection. Reuse this for
   /// count-bearing messages instead of adding plural rules to the flat maps.
   /// Match t()'s supported-locale fallback: ar, otherwise en.
@@ -553,6 +556,12 @@ class ToolCardSpec {
   final String? diffCount; // e.g. "+3 -1"
   final CardStatus status;
   final String statusLabel;
+
+  /// The failure word's copy action, from the reference's own keys
+  /// (ToolLayout.tsx:279-284, chat.toolCall.copyError / .copyError.copied).
+  /// The error text lives in the tooltip, never in the word itself (:241-290).
+  final String copyErrorLabel;
+  final String copyErrorCopiedLabel;
   final BodyKind bodyKind;
   final String? bodyText;
   final String? errorText;
@@ -579,11 +588,19 @@ class ToolCardSpec {
   /// The primary is an identifier (a run id), not prose: draw it in the mono
   /// face the way the reference's `<code>` and `font-mono` do.
   final bool primaryMono;
+
+  /// ToolLayout.tsx:97,119: the layout draws a status word when the renderer
+  /// asks for one (`showStatusLabel`) or the row failed (`showFailureStatus`),
+  /// and only when there is a label to draw. Five renderers pass the first
+  /// (send-message, respond-to-coordinator, task-stop, task-output,
+  /// resume-workflow-run) and execute passes the second.
+  final bool showStatusLabel;
+  final IconData? statusIndicator;
   final bool
-  showFailureStatus; // 'Failed' word with error tooltip, only when failed
+      showFailureStatus; // 'Failed' word with error tooltip, only when failed
   final bool isRunning;
   final bool
-  separator; // '·' between kind label and summary (Explore/Agent/MCP)
+      separator; // '·' between kind label and summary (Explore/Agent/MCP)
   final bool fileChip; // Read: language/file icon before the file name
 
   /// Automation tail card data (CronCreate/CronUpdate). ToolCard draws the
@@ -611,6 +628,8 @@ class ToolCardSpec {
     this.diffCount,
     required this.status,
     required this.statusLabel,
+    this.copyErrorLabel = '',
+    this.copyErrorCopiedLabel = '',
     this.bodyKind = BodyKind.none,
     this.bodyText,
     this.errorText,
@@ -625,6 +644,8 @@ class ToolCardSpec {
     this.hideSecondaryWhenOpen = false,
     this.secondaryMono = false,
     this.primaryMono = false,
+    this.showStatusLabel = false,
+    this.statusIndicator,
     this.showFailureStatus = false,
     this.isRunning = false,
     this.expandedPrimaryText,

@@ -74,10 +74,13 @@ void main() {
     await t.pumpWidget(
         host(ToolCard(id: 'a', spec: reg.build(rows['unknown']!, ctx))));
     await t.pumpAndSettle();
-    // original: not force-opened; 'Failed' word with error in tooltip
+    // original: not force-opened. The 'Failed' word carries the error behind
+    // it (ToolLayout.tsx:241-290): the error is not on the card face.
     expect(find.text('Failed'), findsOneWidget);
-    final tip = t.widget<Tooltip>(find.byType(Tooltip));
-    expect(tip.message, 'it broke');
+    expect(find.text('it broke'), findsNothing);
+    await t.tap(find.text('Failed'));
+    await t.pumpAndSettle();
+    expect(find.text('it broke'), findsOneWidget);
   });
 
   testWidgets('edit card shows diff lines and +/- count', (t) async {

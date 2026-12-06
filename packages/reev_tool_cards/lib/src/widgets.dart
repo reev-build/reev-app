@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'dart:convert';
 
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 
 import 'builders.dart';
@@ -124,29 +126,42 @@ class _ToolCardState extends State<ToolCard> {
   }
 
   Color _statusColor(ToolCardColors c) => switch (widget.spec.status) {
-    CardStatus.pending => c.warning,
-    CardStatus.running => c.progress,
-    CardStatus.done => c.success,
-    CardStatus.failed => c.destructive,
-    CardStatus.stopped => c.subtle,
-  };
+        CardStatus.pending => c.warning,
+        CardStatus.running => c.progress,
+        CardStatus.done => c.success,
+        CardStatus.failed => c.destructive,
+        CardStatus.stopped => c.subtle,
+      };
 
   @override
   Widget build(BuildContext context) {
     final c = ToolCardTheme.of(context);
     final s = widget.spec;
     final ltr = s.forceLtr;
+    final showWord =
+        s.statusLabel.isNotEmpty && (s.showStatusLabel || s.showFailureStatus);
+    Widget statusWord() => Row(mainAxisSize: MainAxisSize.min, children: [
+          if (s.statusIndicator != null) ...[
+            Icon(s.statusIndicator, size: 6, color: c.progress),
+            const SizedBox(width: 6),
+          ],
+          _FailureStatusWord(
+              label: s.statusLabel,
+              error: s.errorText,
+              copyLabel: s.copyErrorLabel,
+              copiedLabel: s.copyErrorCopiedLabel,
+              color: _statusColor(c)),
+        ]);
     TextStyle mono(Color col, double sz) => TextStyle(
-      color: col,
-      fontSize: sz,
-      fontFamily: ReevTypography.monoFamily,
-      package: 'reev_design',
-      fontFamilyFallback: ReevTypography.monoFallback,
-    );
+          color: col,
+          fontSize: sz,
+          fontFamily: ReevTypography.monoFamily,
+          package: 'reev_design',
+          fontFamilyFallback: ReevTypography.monoFallback,
+        );
     final sub = widget.subLabel?.trim() ?? '';
     final hasSub = sub.isNotEmpty;
-    final showSecondary =
-        !hasSub &&
+    final showSecondary = !hasSub &&
         s.secondaryText != null &&
         !(s.hideSecondaryWhenOpen && _open);
     final primaryRaw = _open && s.expandedPrimaryText != null
@@ -259,10 +274,10 @@ class _ToolCardState extends State<ToolCard> {
       ],
     ];
     Widget seg(List<Widget> kids) => ShimmerMask(
-      running: run,
-      strong: c.foreground,
-      child: Row(mainAxisSize: MainAxisSize.min, children: kids),
-    );
+          running: run,
+          strong: c.foreground,
+          child: Row(mainAxisSize: MainAxisSize.min, children: kids),
+        );
     final row = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -303,15 +318,9 @@ class _ToolCardState extends State<ToolCard> {
             style: mono(c.success, 12.5),
           ),
         ],
-        if (s.showFailureStatus &&
-            s.status == CardStatus.failed &&
-            !headerShowsName) ...[
+        if (showWord && !headerShowsName) ...[
           const SizedBox(width: 8),
-          _FailedWord(
-            label: s.statusLabel,
-            error: s.errorText,
-            color: _statusColor(c),
-          ),
+          statusWord(),
         ],
         if (s.hasBody &&
             !(s.status == CardStatus.running ||
@@ -325,8 +334,8 @@ class _ToolCardState extends State<ToolCard> {
             // a clockwise turn would point it up.
             turns: _open
                 ? (Directionality.of(context) == TextDirection.rtl
-                      ? -0.25
-                      : 0.25)
+                    ? -0.25
+                    : 0.25)
                 : 0,
             duration: context.motion.effective(
               const Duration(milliseconds: 200),
@@ -336,36 +345,36 @@ class _ToolCardState extends State<ToolCard> {
         ],
       ],
     );
+    // The status word is a separate word only when it differs from the kind
+    // label: while running they are the same string (execute.tsx:351-360), and
+    // the screen reader should not hear "Running Running".
+    final spokenStatus =
+        !showWord || s.statusLabel == s.kindLabel ? '' : ' ${s.statusLabel}';
     final header = Semantics(
       // One focus stop per tool call (pane a11y contract): own node, never
       // merged into the turn-group header above it.
       container: true,
       button: s.hasBody,
-      label: '${s.kindLabel} ${s.primaryText} ${s.statusLabel}',
+      label: '${s.kindLabel} ${s.primaryText}$spokenStatus',
       child: InkWell(
         onTap: s.hasBody
             ? _toggle
             : (s.summaryActionId != null && widget.onSummaryAction != null
-                  ? () => widget.onSummaryAction!(s.summaryActionId!)
-                  : null),
+                ? () => widget.onSummaryAction!(s.summaryActionId!)
+                : null),
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: widget.rowHeight),
           child: Align(alignment: AlignmentDirectional.centerStart, child: row),
         ),
       ),
     );
-    // Reference ToolHeader (packages/ui/src/components/ai-elements/tool.tsx:76-100):
-    // wrench + tool name + status badge on the left, chevron on the right.
-    // Drawn only for the running and failed states; every other state keeps the
-    // single summary row it had before.
-    final showHeader =
-        s.status == CardStatus.running || s.status == CardStatus.failed;
+    final showHeader = headerShowsName;
     final headerRow = !showHeader
         ? const SizedBox(width: double.infinity)
         : Semantics(
             container: true,
             button: s.hasBody,
-            label: '${s.kindLabel} ${s.statusLabel}',
+            label: '${s.kindLabel}$spokenStatus',
             child: InkWell(
               onTap: s.hasBody ? _toggle : null,
               child: ConstrainedBox(
@@ -386,23 +395,10 @@ class _ToolCardState extends State<ToolCard> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    // Fill and label both take the status colour, as the reference
-                    // capture shows (pale blue Running, pale red Error). The
-                    // archive's own tool.tsx gives every state variant secondary,
-                    // so the class and the shipped rendering disagree; this
-                    // follows the capture and resolves through our status tokens.
-                    _StatusBadge(
-                      label: s.statusLabel,
-                      error: s.errorText,
-                      background: _statusColor(c).withValues(alpha: 0.12),
-                      foreground: _statusColor(c),
-                      icon: s.status == CardStatus.failed
-                          ? Icons.cancel
-                          : Icons.schedule,
-                      iconColor: _statusColor(c),
-                      pulse: s.status == CardStatus.running,
-                    ),
+                    if (showWord) ...[
+                      const SizedBox(width: 8),
+                      statusWord(),
+                    ],
                     const Spacer(),
                     if (s.hasBody)
                       AnimatedRotation(
@@ -483,133 +479,224 @@ class _ToolCardState extends State<ToolCard> {
 /// horizontal padding, 6px gap, font-medium, icon forced to 10px by the
 /// badge's own `[&>svg]:size-2.5!` rule. The fill is the `secondary` variant
 /// for every state, so it is not status-tinted; only the icon carries colour.
-class _StatusBadge extends StatefulWidget {
+/// Renderer-selected status word and optional error tooltip.
+///
+/// Reference ToolLayout.tsx:119 `shouldShowStatusLabel = (showStatusLabel ||
+/// showFailureStatus) && statusLabel != null`, with `showStatusLabel`
+/// defaulting to false (:97). Each renderer decides: execute.tsx:374 passes
+/// only `showFailureStatus={status === "failed"}`, so a live Bash card draws no
+/// status word - its kind label already says "Running" (execute.tsx:351-360) -
+/// while send-message, respond-to-coordinator, task-stop, task-output and
+/// resume-workflow-run pass `showStatusLabel` and keep their word in every
+/// state.
+///
+/// On failure the word is not a pill. ToolLayout.tsx:241-290 draws `statusLabel`
+/// with `underline decoration-dotted underline-offset-2 cursor-help` and hangs
+/// the error off a tooltip: the error text at max-w-96, line-clamp-3,
+/// whitespace-pre-wrap, beside a ghost icon button that copies it and swaps
+/// CopyIcon for CheckIcon for 1500ms (:226-238, chat.toolCall.copyError /
+/// .copyError.copied). The error belongs to the tooltip, never to the word.
+class _FailureStatusWord extends StatefulWidget {
   final String label;
-  final Color background;
-  final Color foreground;
-  final IconData icon;
-  final Color iconColor;
-  final bool pulse;
   final String? error;
-  const _StatusBadge({
+  final String copyLabel;
+  final String copiedLabel;
+  final Color color;
+  const _FailureStatusWord({
     required this.label,
     this.error,
-    required this.background,
-    required this.foreground,
-    required this.icon,
-    required this.iconColor,
-    this.pulse = false,
+    required this.copyLabel,
+    required this.copiedLabel,
+    required this.color,
   });
   @override
-  State<_StatusBadge> createState() => _StatusBadgeState();
+  State<_FailureStatusWord> createState() => _FailureStatusWordState();
 }
 
-class _StatusBadgeState extends State<_StatusBadge>
-    with SingleTickerProviderStateMixin {
-  AnimationController? _c;
-  @override
-  void initState() {
-    super.initState();
-    if (widget.pulse) _start();
-  }
-
-  @override
-  void didUpdateWidget(_StatusBadge old) {
-    super.didUpdateWidget(old);
-    if (widget.pulse && _c == null) _start();
-    if (!widget.pulse && _c != null) {
-      _c!.dispose();
-      _c = null;
-    }
-  }
-
-  void _start() {
-    // Reference uses stock Tailwind animate-pulse: 2s, opacity only.
-    _c = AnimationController(vsync: this, duration: const Duration(seconds: 2))
-      ..repeat(reverse: true);
-  }
+class _FailureStatusWordState extends State<_FailureStatusWord> {
+  final _portal = OverlayPortalController();
+  final _wordKey = GlobalKey();
+  Timer? _hide;
+  Timer? _reset;
+  bool _copied = false;
 
   @override
   void dispose() {
-    _c?.dispose();
+    _reset?.cancel();
+    _hide?.cancel();
     super.dispose();
+  }
+
+  Future<void> _copy() async {
+    final err = widget.error;
+    if (err == null || err.trim().isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: err));
+    if (!mounted) return;
+    setState(() => _copied = true);
+    _reset?.cancel();
+    // The reference holds the check for 1500ms (ToolLayout.tsx:226-238).
+    _reset = Timer(const Duration(milliseconds: 1500), () {
+      if (mounted) setState(() => _copied = false);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final icon = Icon(widget.icon, size: 10, color: widget.iconColor);
-    Widget pill = Container(
-      height: 20,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: widget.background,
-        border: Border.all(color: const Color(0x00000000)),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (_c == null)
-            icon
-          else
-            FadeTransition(
-              opacity: Tween<double>(begin: 1, end: 0.5).animate(_c!),
-              child: icon,
-            ),
-          const SizedBox(width: 6),
-          Text(
-            widget.label,
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w500,
-              color: widget.foreground,
-            ),
-          ),
-        ],
+    final err = widget.error ?? '';
+    final word = Text(
+      widget.label,
+      maxLines: 1,
+      style: TextStyle(
+        color: widget.color,
+        fontSize: 14,
+        decoration: err.isEmpty ? null : TextDecoration.underline,
+        decorationStyle: TextDecorationStyle.dotted,
+        decorationColor: widget.color,
       ),
     );
-    final err = widget.error;
-    if (err == null || err.isEmpty) return pill;
-    // The failure word used to carry the error; the badge carries it now.
-    return Tooltip(
-      message: err.length > 600 ? '${err.substring(0, 600)}…' : err,
-      triggerMode: TooltipTriggerMode.tap,
-      showDuration: const Duration(seconds: 6),
-      child: GestureDetector(
-        onLongPress: () => Clipboard.setData(ClipboardData(text: err)),
-        child: pill,
+    // Nothing to reveal: the reference draws a plain word, no tooltip (:287-289).
+    if (err.isEmpty) return word;
+    final c = ToolCardTheme.of(context);
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    void hideLater() {
+      _hide?.cancel();
+      _hide = Timer(const Duration(milliseconds: 180), _portal.hide);
+    }
+
+    void show() {
+      _hide?.cancel();
+      _portal.show();
+    }
+
+    return OverlayPortal(
+      controller: _portal,
+      overlayChildBuilder: (ctx) {
+        final box = _wordKey.currentContext!.findRenderObject()! as RenderBox;
+        final overlay =
+            Overlay.of(context).context.findRenderObject()! as RenderBox;
+        final origin = box.localToGlobal(Offset.zero, ancestor: overlay);
+        return CustomSingleChildLayout(
+          delegate: _StatusPopupPosition(origin & box.size, rtl),
+          child: MouseRegion(
+            onEnter: (_) => _hide?.cancel(),
+            onExit: (_) => hideLater(),
+            child: TapRegion(
+              onTapOutside: (_) => _portal.hide(),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 384),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: c.panel,
+                    border: Border.all(color: c.border),
+                    borderRadius: BorderRadius.circular(8),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x22000000),
+                        blurRadius: 12,
+                        offset: Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            err,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: c.foreground,
+                              fontSize: 12,
+                              height: 1.35,
+                            ),
+                          ),
+                        ),
+                        if (widget.copyLabel.isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          Tooltip(
+                            message:
+                                _copied ? widget.copiedLabel : widget.copyLabel,
+                            child: IconButton(
+                              onPressed: _copy,
+                              tooltip: _copied
+                                  ? widget.copiedLabel
+                                  : widget.copyLabel,
+                              constraints: const BoxConstraints(
+                                  minWidth: 32, minHeight: 32),
+                              padding: EdgeInsets.zero,
+                              icon: Padding(
+                                padding: const EdgeInsets.all(4),
+                                child: Icon(
+                                  _copied ? Icons.check : Icons.copy,
+                                  size: 12,
+                                  color: _copied ? c.success : c.subtle,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+      child: MouseRegion(
+        key: _wordKey,
+        cursor: SystemMouseCursors.help,
+        onEnter: (_) => show(),
+        onExit: (_) => hideLater(),
+        child: FocusableActionDetector(
+          onShowFocusHighlight: (focused) => focused ? show() : hideLater(),
+          shortcuts: const {
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent()
+          },
+          actions: {
+            ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
+              _portal.isShowing ? _portal.hide() : show();
+              return null;
+            })
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _portal.isShowing ? _portal.hide() : show(),
+            child: word,
+          ),
+        ),
       ),
     );
   }
 }
 
-class _FailedWord extends StatelessWidget {
-  final String label;
-  final String? error;
-  final Color color;
-  const _FailedWord({required this.label, this.error, required this.color});
+class _StatusPopupPosition extends SingleChildLayoutDelegate {
+  final Rect target;
+  final bool rtl;
+  _StatusPopupPosition(this.target, this.rtl);
   @override
-  Widget build(BuildContext context) {
-    final w = Text(
-      label,
-      style: TextStyle(
-        color: color,
-        decoration: TextDecoration.underline,
-        decorationStyle: TextDecorationStyle.dotted,
-        decorationColor: color,
-      ),
-    );
-    if (error == null || error!.isEmpty) return w;
-    return Tooltip(
-      message: error!.length > 600 ? '${error!.substring(0, 600)}…' : error!,
-      triggerMode: TooltipTriggerMode.tap,
-      showDuration: const Duration(seconds: 6),
-      child: GestureDetector(
-        onLongPress: () => Clipboard.setData(ClipboardData(text: error!)),
-        child: w,
-      ),
-    );
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints(maxWidth: (constraints.maxWidth - 16).clamp(0, 384));
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final left = (rtl ? target.right - childSize.width : target.left).clamp(
+        8.0, (size.width - childSize.width - 8).clamp(8.0, double.infinity));
+    final above = target.top - childSize.height - 6;
+    final top = above >= 8 ? above : target.bottom + 6;
+    return Offset(
+        left,
+        top.clamp(8.0,
+            (size.height - childSize.height - 8).clamp(8.0, double.infinity)));
   }
+
+  @override
+  bool shouldRelayout(_StatusPopupPosition old) =>
+      old.target != target || old.rtl != rtl;
 }
 
 class ToolCardBody extends StatelessWidget {
@@ -623,20 +710,20 @@ class ToolCardBody extends StatelessWidget {
       Directionality.of(context) == TextDirection.rtl ? 'ar' : 'en',
     );
     TextStyle mono(Color col) => TextStyle(
-      color: col,
-      fontSize: 13,
-      height: 20 / 13,
-      fontFamily: ReevTypography.monoFamily,
-      package: 'reev_design',
-      fontFamilyFallback: ReevTypography.monoFallback,
-    );
+          color: col,
+          fontSize: 13,
+          height: 20 / 13,
+          fontFamily: ReevTypography.monoFamily,
+          package: 'reev_design',
+          fontFamilyFallback: ReevTypography.monoFallback,
+        );
     final kids = <Widget>[];
     switch (spec.bodyKind) {
       case BodyKind.sections:
         if (spec.bodyData.cast<List<String>>().any(
-          (s) =>
-              const {'kv', 'result', 'list', 'image', 'plain'}.contains(s[2]),
-        )) {
+              (s) => const {'kv', 'result', 'list', 'image', 'plain'}
+                  .contains(s[2]),
+            )) {
           return _CuaSections(sections: spec.bodyData.cast<List<String>>());
         }
         return _TreeIndent(
@@ -788,13 +875,13 @@ class _ExecutePanelState extends State<_ExecutePanel> {
     final s = widget.spec;
     final cmd = s.bodyData.isNotEmpty ? s.bodyData.first as String : '';
     TextStyle mono(Color col) => TextStyle(
-      color: col,
-      fontSize: 14,
-      height: 20 / 14,
-      fontFamily: ReevTypography.monoFamily,
-      package: 'reev_design',
-      fontFamilyFallback: ReevTypography.monoFallback,
-    );
+          color: col,
+          fontSize: 14,
+          height: 20 / 14,
+          fontFamily: ReevTypography.monoFamily,
+          package: 'reev_design',
+          fontFamilyFallback: ReevTypography.monoFallback,
+        );
     var out = s.bodyText ?? '';
     if (out.length > kPreviewChars)
       out = out.substring(out.length - kPreviewChars);
@@ -1145,8 +1232,8 @@ class TodoList extends StatelessWidget {
                   t['status'] == 'completed'
                       ? Icons.check_circle_outline
                       : t['status'] == 'in_progress'
-                      ? Icons.arrow_forward
-                      : Icons.circle_outlined,
+                          ? Icons.arrow_forward
+                          : Icons.circle_outlined,
                   size: 14,
                   color: t['status'] == 'completed' ? c.success : c.subtlest,
                 ),
@@ -1159,8 +1246,8 @@ class TodoList extends StatelessWidget {
                       color: t['status'] == 'completed'
                           ? c.subtlest
                           : t['status'] == 'in_progress'
-                          ? c.foreground
-                          : c.subtle,
+                              ? c.foreground
+                              : c.subtle,
                       decoration: t['status'] == 'completed'
                           ? TextDecoration.lineThrough
                           : null,
@@ -1361,8 +1448,7 @@ ExploreBucket exploreBucketOf(ToolCallRow r) {
   final cmd = '${i['command'] ?? ''}'.toLowerCase();
   final fp = r.toolName.toLowerCase();
   if (RegExp(r'(^|\s)(rg|grep|ripgrep|git\s+grep)(\s|$)').hasMatch(cmd) ||
-      RegExp(r'(grep|search|fetch)').hasMatch(fp))
-    return ExploreBucket.search;
+      RegExp(r'(grep|search|fetch)').hasMatch(fp)) return ExploreBucket.search;
   if (RegExp(r'(^|\s)(ls|find|tree|dir)(\s|$)').hasMatch(cmd) ||
       RegExp(r'(glob|find|list|tree|dir|ls)').hasMatch(fp))
     return ExploreBucket.list;
@@ -1401,7 +1487,7 @@ class ToolGroupCard extends StatelessWidget {
   /// the app's cards, its actions and its readOnly gate instead of a second,
   /// simpler card built from the package registry.
   final Widget Function(BuildContext context, List<ToolCallRow> rows)?
-  childBuilder;
+      childBuilder;
   const ToolGroupCard({
     super.key,
     required this.group,
@@ -1477,8 +1563,7 @@ class ToolGroupCard extends StatelessWidget {
       spec: spec,
       store: store,
       childrenBody: _TreeIndent(
-        child:
-            childBuilder?.call(context, group.rows) ??
+        child: childBuilder?.call(context, group.rows) ??
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -1539,23 +1624,23 @@ class ToolRowList extends StatelessWidget {
         for (final it in items)
           switch (it) {
             SingleRow(:final row) => ToolCard(
-              key: ValueKey(row.toolCallId),
-              id: row.toolCallId,
-              spec: registry.build(row, ctx),
-              nameOnly: nameOnly,
-              subLabel: row.subLabel,
-              rowHeight: nameOnly ? 28 : 44,
-              store: store,
-              onSummaryAction: onSummaryAction,
-            ),
+                key: ValueKey(row.toolCallId),
+                id: row.toolCallId,
+                spec: registry.build(row, ctx),
+                nameOnly: nameOnly,
+                subLabel: row.subLabel,
+                rowHeight: nameOnly ? 28 : 44,
+                store: store,
+                onSummaryAction: onSummaryAction,
+              ),
             RowGroup() => ToolGroupCard(
-              key: ValueKey(it.key),
-              group: it,
-              registry: registry,
-              ctx: ctx,
-              store: store,
-              onSummaryAction: onSummaryAction,
-            ),
+                key: ValueKey(it.key),
+                group: it,
+                registry: registry,
+                ctx: ctx,
+                store: store,
+                onSummaryAction: onSummaryAction,
+              ),
           },
       ],
     );
@@ -1588,8 +1673,8 @@ class FileExtIcon extends StatelessWidget {
   const FileExtIcon({super.key, required this.name, this.isDirectory = false});
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
-    child: ReevFileIcon(path: name, isDirectory: isDirectory, size: 16),
-  );
+        child: ReevFileIcon(path: name, isDirectory: isDirectory, size: 16),
+      );
 }
 
 bool _looksLikeJson(String v) {
@@ -1636,22 +1721,23 @@ class _McpBodyState extends State<McpBody> {
     final err = spec.errorText;
     final hasDetails = (desc != null && desc.isNotEmpty) || params != null;
     TextStyle mono(Color col) => TextStyle(
-      color: col,
-      fontSize: 12,
-      height: 18 / 12,
-      fontFamily: ReevTypography.monoFamily,
-      package: 'reev_design',
-      fontFamilyFallback: ReevTypography.monoFallback,
-    );
+          color: col,
+          fontSize: 12,
+          height: 18 / 12,
+          fontFamily: ReevTypography.monoFamily,
+          package: 'reev_design',
+          fontFamilyFallback: ReevTypography.monoFallback,
+        );
     Widget panel(Widget child) => ReevFakeGlass(
-      borderRadius: BorderRadius.circular(20),
-      padding: EdgeInsets.zero,
-      child: child,
-    );
+          borderRadius: BorderRadius.circular(20),
+          padding: EdgeInsets.zero,
+          child: child,
+        );
     Widget heading(String t, Color col) => Text(
-      t,
-      style: TextStyle(color: col, fontWeight: FontWeight.w500, fontSize: 12),
-    );
+          t,
+          style:
+              TextStyle(color: col, fontWeight: FontWeight.w500, fontSize: 12),
+        );
 
     final kids = <Widget>[];
     if (err != null && err.isNotEmpty) {
@@ -1859,21 +1945,21 @@ class _IconHit extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: label,
-    child: InkResponse(
-      onTap: onTap,
-      radius: 22,
-      child: Tooltip(
-        message: label,
-        child: SizedBox(
-          width: 44,
-          height: 44,
-          child: Icon(icon, size: 14, color: color),
+        button: true,
+        label: label,
+        child: InkResponse(
+          onTap: onTap,
+          radius: 22,
+          child: Tooltip(
+            message: label,
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: Icon(icon, size: 14, color: color),
+            ),
+          ),
         ),
-      ),
-    ),
-  );
+      );
 }
 
 /// Exposed for tests: the css keyframe position curve.
@@ -1924,9 +2010,9 @@ class _CuaSectionsState extends State<_CuaSections> {
     final mq = MediaQuery.maybeOf(context);
     if (mq == null) return 1080;
     return (mq.size.width * mq.devicePixelRatio).round().clamp(
-      1,
-      CuaImageCache.maxCacheWidth,
-    );
+          1,
+          CuaImageCache.maxCacheWidth,
+        );
   }
 
   ImageProvider _provider(int index, String payload) {
@@ -1948,12 +2034,12 @@ class _CuaSectionsState extends State<_CuaSections> {
     final c = ToolCardTheme.of(context);
     final sections = widget.sections;
     TextStyle mono(Color col, double sz) => TextStyle(
-      color: col,
-      fontSize: sz,
-      fontFamily: ReevTypography.monoFamily,
-      package: 'reev_design',
-      fontFamilyFallback: ReevTypography.monoFallback,
-    );
+          color: col,
+          fontSize: sz,
+          fontFamily: ReevTypography.monoFamily,
+          package: 'reev_design',
+          fontFamilyFallback: ReevTypography.monoFallback,
+        );
     Widget body(List<String> s, int index) {
       final lines = s[1].split('\n');
       switch (s[2]) {

@@ -84,6 +84,9 @@ ToolCardSpec _base(
   bool hideSecondaryWhenOpen = false,
   bool secondaryMono = false,
   bool primaryMono = false,
+  String? outcomeLabel,
+  bool showStatusLabel = false,
+  bool? failureStatus,
   bool separator = false,
   bool fileChip = false,
   AutomationSummary? automation,
@@ -99,7 +102,10 @@ ToolCardSpec _base(
     secondaryText: secondary,
     diffCount: diffCount,
     status: st,
-    statusLabel: statusLabel(st, c.l10n),
+    statusLabel: outcomeLabel ?? statusLabel(st, c.l10n),
+    showStatusLabel: showStatusLabel,
+    copyErrorLabel: c.l10n.generated.chatToolCallCopyError,
+    copyErrorCopiedLabel: c.l10n.generated.chatToolCallCopyErrorCopied,
     bodyKind: body,
     bodyText: text,
     bodyData: data,
@@ -122,7 +128,7 @@ ToolCardSpec _base(
     automationRuleUnit: automation?.ruleUnit,
     automationRuleInterval: automation?.ruleInterval,
     automationRecurring: automation?.recurring,
-    showFailureStatus: r.status == ToolRowStatus.error,
+    showFailureStatus: failureStatus ?? r.status == ToolRowStatus.error,
     isRunning: r.status == ToolRowStatus.running,
   );
 }
@@ -174,16 +180,20 @@ ToolCardSpec buildExecute(ToolCallRow r, ToolContext c) {
     hideSecondaryWhenOpen: true,
     status: st,
     statusLabel: statusLabel(st, c.l10n),
+    copyErrorLabel: c.l10n.generated.chatToolCallCopyError,
+    copyErrorCopiedLabel: c.l10n.generated.chatToolCallCopyErrorCopied,
     bodyKind: BodyKind.execute,
     bodyText: out,
     bodyData: [cmd],
     errorText: failedText,
     showFailureStatus: st == CardStatus.failed,
     isRunning: running,
-    truncated: (d?.truncated ?? false) || r.outputTruncated || hostSaysTruncated,
-    truncatedBytes: hostSaysTruncated && producedBytes is int && producedBytes > 0
-        ? producedBytes
-        : null,
+    truncated:
+        (d?.truncated ?? false) || r.outputTruncated || hostSaysTruncated,
+    truncatedBytes:
+        hostSaysTruncated && producedBytes is int && producedBytes > 0
+            ? producedBytes
+            : null,
     forceLtr: true,
   );
 }
@@ -477,13 +487,77 @@ ToolCardSpec buildSkill(ToolCallRow r, ToolContext c) {
   );
 }
 
+/// Status selection from the five opt-in reference renderers. The V4 wire
+/// exposes cancelled, but no denied state; do not treat pending approval as denied.
+({String? label, bool failed}) _optInStatus(ToolCallRow r, ToolContext c) {
+  final l = c.l10n.generated;
+  final d = r.display;
+  final raw = d is OtherDisplay ? d.raw : const <String, Object?>{};
+  final name = r.toolName.toLowerCase();
+  final cancelled = r.status == ToolRowStatus.cancelled;
+  final executionFailed = r.status == ToolRowStatus.error;
+  if (name == 'taskoutput') {
+    final td = d is TaskOutputDisplay ? d : null;
+    final task = td?.taskStatus.trim().toLowerCase();
+    final taskFailed = task == 'failed' || task == 'lost';
+    final failed = !cancelled && (executionFailed || taskFailed);
+    final label = executionFailed
+        ? l.chatToolCallStatusFailed
+        : cancelled
+            ? l.chatToolCallStatusStopped
+            : td?.retrievalStatus == 'not_ready'
+                ? l.chatToolCallTaskOutputRunning
+                : td?.retrievalStatus == 'timeout'
+                    ? l.chatToolCallTaskOutputTimeout
+                    : taskFailed
+                        ? l.chatToolCallTaskOutputTaskFailed
+                        : const ['cancelled', 'killed', 'stopped']
+                                .contains(task)
+                            ? l.chatToolCallTaskOutputTaskStopped
+                            : task == 'pending' || task == 'running'
+                                ? l.chatToolCallTaskOutputRunning
+                                : task != null &&
+                                        task.isNotEmpty &&
+                                        task != 'completed'
+                                    ? td!.taskStatus
+                                    : td?.retrievalStatus == 'success'
+                                        ? l.chatToolCallTaskOutputRetrieved
+                                        : null;
+    return (label: label, failed: failed);
+  }
+  Map<String, Object?>? output;
+  try {
+    final v = jsonDecode(r.outputText ?? '');
+    if (v is Map) output = v.cast<String, Object?>();
+  } catch (_) {/* A plain text result has no structured outcome. */}
+  final failed = !cancelled &&
+      (executionFailed ||
+          ((name == 'sendmessage' || name == 'respondtocoordinator') &&
+              (raw['status'] == 'failed' ||
+                  (name == 'sendmessage' && output?['status'] == 'failed'))));
+  return (
+    label: failed
+        ? l.chatToolCallStatusFailed
+        : cancelled
+            ? l.chatToolCallStatusStopped
+            : name == 'respondtocoordinator' && raw['status'] == 'success'
+                ? l.chatToolCallRespondToCoordinatorQueued
+                : null,
+    failed: failed
+  );
+}
+
 ToolCardSpec buildMessage(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
+  final outcome = _optInStatus(r, c);
   final sending = r.status == ToolRowStatus.running ||
       r.status == ToolRowStatus.inputStreaming;
   return _base(
     r,
     c,
+    outcomeLabel: outcome.label,
+    showStatusLabel: outcome.label != null,
+    failureStatus: outcome.failed,
     kind: sending ? c.l10n.t('sending') : c.l10n.t('message'),
     icon: Icons.send_outlined,
     primary: _s(i['to']),
@@ -494,12 +568,16 @@ ToolCardSpec buildMessage(ToolCallRow r, ToolContext c) {
 
 ToolCardSpec buildTaskControl(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
+  final outcome = _optInStatus(r, c);
   final d = r.display;
   final stopD = d is TaskStopDisplay ? d : null;
   final stop = stopD != null || r.toolName.toLowerCase().contains('stop');
   return _base(
     r,
     c,
+    outcomeLabel: outcome.label,
+    showStatusLabel: outcome.label != null,
+    failureStatus: outcome.failed,
     kind: stop ? c.l10n.t('taskStop') : c.l10n.t('task'),
     icon: Icons.assignment_outlined,
     primary: _s(i['task_id']),
@@ -580,6 +658,8 @@ ToolCardSpec _sectionCard(
     secondaryText: secondary,
     status: st,
     statusLabel: failed ? statusLabel(CardStatus.failed, c.l10n) : '',
+    copyErrorLabel: c.l10n.generated.chatToolCallCopyError,
+    copyErrorCopiedLabel: c.l10n.generated.chatToolCallCopyErrorCopied,
     errorText: failed ? failTooltip : null,
     showFailureStatus: failed,
     bodyKind: BodyKind.sections,
@@ -699,6 +779,8 @@ ToolCardSpec buildOffPeak(ToolCallRow r, ToolContext c) {
       primaryText: _oneLine(_text(r.outputText) ?? ''),
       status: cardStatusOf(r.status),
       statusLabel: failed ? statusLabel(CardStatus.failed, c.l10n) : '',
+      copyErrorLabel: c.l10n.generated.chatToolCallCopyError,
+      copyErrorCopiedLabel: c.l10n.generated.chatToolCallCopyErrorCopied,
       errorText: failed ? (r.errorMessage ?? _text(r.outputText)) : null,
       showFailureStatus: failed,
       bodyKind: failed ? BodyKind.code : BodyKind.none,
@@ -753,9 +835,8 @@ ToolCardSpec buildWorkflowRun(ToolCallRow r, ToolContext c) {
       : null;
   final label = _text(raw?['label']) ?? '';
   final summary = _text(raw?['summary']) ?? '';
-  final name = label.isNotEmpty
-      ? label
-      : (raw == null ? '' : l.t('wfFallbackName'));
+  final name =
+      label.isNotEmpty ? label : (raw == null ? '' : l.t('wfFallbackName'));
   // `· name · summary`, the way the reference draws it. With no summary the
   // reference falls back to a done/total step count; that is an ICU plural and
   // ToolStrings has no plural machinery, so the tail is absent rather than
@@ -781,6 +862,8 @@ ToolCardSpec buildWorkflowRun(ToolCallRow r, ToolContext c) {
     primaryText: primary,
     status: cardStatusOf(r.status),
     statusLabel: failed ? statusLabel(CardStatus.failed, c.l10n) : '',
+    copyErrorLabel: c.l10n.generated.chatToolCallCopyError,
+    copyErrorCopiedLabel: c.l10n.generated.chatToolCallCopyErrorCopied,
     // A failed run's reason is its output, and the card draws it once, in the body, under a red
     // Failed badge. The error block would draw the same string a second time underneath it.
     errorText: null,
@@ -817,6 +900,12 @@ ToolCardSpec buildWorkflowResume(ToolCallRow r, ToolContext c) {
     statusLabel: hasDisplay
         ? l.t('wfResumeInBackground')
         : (failed ? statusLabel(CardStatus.failed, c.l10n) : ''),
+    // The batch's own label ("in background") is a status word, so the card
+    // has to ask for it: without this the shared gate would only ever draw the
+    // failure word, and the resume card would lose the state it was added for.
+    showStatusLabel: hasDisplay,
+    copyErrorLabel: c.l10n.generated.chatToolCallCopyError,
+    copyErrorCopiedLabel: c.l10n.generated.chatToolCallCopyErrorCopied,
     errorText: null,
     showFailureStatus: failed,
     bodyKind: hasDisplay
@@ -847,6 +936,8 @@ ToolCardSpec buildWorkflowRuns(ToolCallRow r, ToolContext c) {
       kindLabel: l.t(listing ? 'runsListing' : 'runsTitle'),
       status: cardStatusOf(r.status),
       statusLabel: failed ? statusLabel(CardStatus.failed, c.l10n) : '',
+      copyErrorLabel: c.l10n.generated.chatToolCallCopyError,
+      copyErrorCopiedLabel: c.l10n.generated.chatToolCallCopyErrorCopied,
       errorText: failed ? (r.errorMessage ?? _text(r.outputText)) : null,
       showFailureStatus: failed,
       bodyKind: BodyKind.code,
@@ -909,6 +1000,8 @@ ToolCardSpec buildWorkflowRuns(ToolCallRow r, ToolContext c) {
             : l.t('runsN').replaceAll('{count}', '$n'),
     status: cardStatusOf(r.status),
     statusLabel: failed ? statusLabel(CardStatus.failed, c.l10n) : '',
+    copyErrorLabel: c.l10n.generated.chatToolCallCopyError,
+    copyErrorCopiedLabel: c.l10n.generated.chatToolCallCopyErrorCopied,
     errorText: failed ? (r.errorMessage ?? _text(r.outputText)) : null,
     showFailureStatus: failed,
     bodyKind: n == 0 ? BodyKind.none : BodyKind.runs,

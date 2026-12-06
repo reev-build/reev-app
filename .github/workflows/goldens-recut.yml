@@ -148,14 +148,44 @@ jobs:
             esac
             pkg=$(printf '%s' "$f" | sed 's#/test/goldens/.*##')
             hit=$(grep -rl -- "$base" "$pkg/test" --include=*.dart 2>/dev/null | head -1 || true)
+            how="by name"
             if [ -z "$hit" ]; then
-              echo "  $base: no test file names this master, so what renders it is unknown" >> "$RUNNER_TEMP/notes.txt"
+              # A harness that builds the path - 'goldens/sidebar_grouped_$l.png' - never
+              # contains the filename, so matching the full name alone reports a master that
+              # IS asserted as "no test file names this", and that wrong conclusion goes into
+              # the commit body where the next reader takes it as fact. sidebar_grouped_ar
+              # was reported that way on 8f5bb23a while sidebar_test.dart:180 asserted it.
+              # Fall back to the stem with trailing direction, locale and size tokens
+              # stripped, and record which stem matched so the reader can check it.
+              stem="$base"
+              while :; do
+                case "$stem" in
+                  *_l|*_r|*_en|*_ar|*_rtl|*_ltr|*_[0-9]*x[0-9]*) stem="${stem%_*}" ;;
+                  *) break ;;
+                esac
+              done
+              # A short or separator-free stem ('settings', 'composer') is not evidence: it
+              # would match any test that mentions the word, which turns this note into a
+              # false positive instead of a false negative. Both errors write a wrong fact
+              # into the commit, so the fallback only fires on a stem that still looks like
+              # a master name.
+              case "$stem" in
+                *_*) [ ${#stem} -ge 10 ] || stem="" ;;
+                *) stem="" ;;
+              esac
+              if [ -n "$stem" ]; then
+                hit=$(grep -rl -- "$stem" "$pkg/test" --include=*.dart 2>/dev/null | head -1 || true)
+                [ -n "$hit" ] && how="by a constructed path, stem '$stem'"
+              fi
+            fi
+            if [ -z "$hit" ]; then
+              echo "  $base: no test file names this master by name or by stem, so what renders it is unknown" >> "$RUNNER_TEMP/notes.txt"
               continue
             fi
             if grep -q "localizationsDelegates" "$hit" && grep -qE "Locale\(|locale:" "$hit"; then
-              echo "  $base: catalog-resolved - $(basename "$hit") passes localizationsDelegates and a locale" >> "$RUNNER_TEMP/notes.txt"
+              echo "  $base: catalog-resolved, $how - $(basename "$hit") passes localizationsDelegates and a locale" >> "$RUNNER_TEMP/notes.txt"
             else
-              echo "  $base: direction master, strings not catalog-resolved - $(basename "$hit") passes no localizationsDelegates or no locale, so this master proves mirroring and layout only" >> "$RUNNER_TEMP/notes.txt"
+              echo "  $base: direction master, strings not catalog-resolved, $how - $(basename "$hit") passes no localizationsDelegates or no locale, so this master proves mirroring and layout only" >> "$RUNNER_TEMP/notes.txt"
               echo "::warning file=$f::$base is named for Arabic or RTL but $(basename "$hit") passes no localizationsDelegates or no locale, so the strings in that frame are not from the catalog. The frame is legitimate; the name overstates what it covers."
             fi
           done < "$RUNNER_TEMP/changed.txt"

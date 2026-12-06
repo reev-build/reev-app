@@ -22,6 +22,7 @@ import 'screens/active_composer_base.dart';
 import 'shell/no_model_banner.dart';
 import 'shell/model_registry_hub.dart';
 import 'shell/host_services.dart' show hostRpcProvider;
+import 'shell/saved_workflows_hub.dart';
 import 'shell/all_files_access.dart';
 import 'screens/home_screen.dart';
 import 'shell/access_mode.dart';
@@ -217,6 +218,10 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
       key: ValueKey('${_conn!.uri}|${_conn!.token}'),
       overrides: [
         ...env.overrides,
+        // Saved workflows: `savedWorkflowsProvider` is built on `savedWorkflowsRepositoryProvider`,
+        // which was declared `_unset`, so reading it threw UnimplementedError. The hub's `workflow`
+        // channel answers `saved` (reev-hub/src/lib.rs:214, reev-android/src/workflow_host.rs:230).
+        savedWorkflowsHubOverride,
         runtimeRestartProvider.overrideWith((ref) =>
             _embedded && widget.embeddedStarter != null
                 ? _restartEmbedded

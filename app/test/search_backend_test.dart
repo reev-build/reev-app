@@ -189,6 +189,7 @@ void main() {
     expect(status.cliStoreConfigured, isFalse);
     expect(status.isEmpty, isTrue);
     expect(status.feedBehind, isFalse, reason: 'a status that does not say is not "behind"');
+    expect(status.feedLastError, isNull);
   });
 
   test('status carries the feeder being behind', () async {
@@ -199,6 +200,7 @@ void main() {
             'cliStoreConfigured': false,
             'feedBehind': true,
             'feedLastAt': 1765000000,
+            'feedLastError': 'io: permission denied',
           };
     final backend = HubSearchBackend(() => rec.rpc);
 
@@ -206,6 +208,7 @@ void main() {
 
     expect(status.feedBehind, isTrue);
     expect(status.feedLastAt, 1765000000);
+    expect(status.feedLastError, 'io: permission denied');
     expect(status.isEmpty, isFalse, reason: 'an index that is behind is not an empty index');
   });
 

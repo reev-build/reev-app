@@ -62,14 +62,33 @@ fn ten_thousand_turns_stay_bounded_and_reload_identically() {
     assert!(e.resident_rows(&id) < 1000, "resident rows capped");
     // RSS moves in allocator-arena steps of 2-3 MB (plateaus between them); a real per-turn leak is >2 KB/turn
     assert!(per_turn_kb < 1.5, "resident growth {per_turn_kb:.2} KB/turn: {marks:?}");
-    // 3. wire rows: resident window is capped, the rest is read back from the spill without gaps
-    let all = e.handle_wire("session/events", json!({"sessionId": id, "afterSeq": 0, "limit": 1_000_000})).unwrap()["events"].as_array().unwrap().clone();
-    assert!(all.len() > 10_000, "spilled rows are served: {}", all.len());
+    // 3. wire rows: the replay is the spill's bounded tail plus the resident window, served without gaps.
+    // The spill is bounded on purpose (WIRE_SPILL_MAX_BYTES): a long session cannot replay from seq 1, so
+    // the response says where its window starts (firstSeq) instead of letting the client guess. What must
+    // hold is that every frame the engine still has is served, in order, with no holes and no corrupt line.
+    let resp = e.handle_wire("session/events", json!({"sessionId": id, "afterSeq": 0, "limit": 1_000_000})).unwrap();
+    let all = resp["events"].as_array().unwrap().clone();
+    let first_seq = resp["firstSeq"].as_u64().expect("the replay states its floor");
+    let event_seq = resp["eventSeq"].as_u64().expect("the replay states the newest seq");
+    assert_eq!(resp["unparsed"].as_u64().unwrap_or(0), 0, "no line of the spill is corrupt: unparsed={}", resp["unparsed"]);
+    assert!(!all.is_empty(), "the replay is not empty");
+    assert_eq!(all.first().unwrap()["seq"].as_u64().unwrap(), first_seq, "the window starts at firstSeq");
+    assert_eq!(all.last().unwrap()["seq"].as_u64().unwrap(), event_seq, "the window ends at eventSeq");
+    assert!(first_seq > 1, "at 10k turns the spill has rolled; firstSeq marks the floor, got {first_seq}");
     for (i, w) in all.iter().enumerate() {
-        assert_eq!(w["seq"].as_u64().unwrap(), i as u64 + 1, "contiguous wire seq at {i}");
+        assert_eq!(w["seq"].as_u64().unwrap(), first_seq + i as u64, "contiguous wire seq at {i}");
     }
     let snap = e.handle_wire("session/read", json!({"sessionId": id})).unwrap();
-    assert_eq!(snap["runtime"]["eventSeq"].as_u64().unwrap(), all.len() as u64);
+    assert_eq!(snap["runtime"]["eventSeq"].as_u64().unwrap(), event_seq);
+    // the transcript is the record, and it is complete: every turn is still there, first one included
+    let hist = e.handle("session/messages", json!({"sessionId": id, "limit": 1_000_000})).unwrap();
+    let total = hist["total"].as_u64().unwrap_or(0);
+    assert!(total >= 2 * n as u64, "the transcript keeps every turn: {total}");
+    let first_text = hist["messages"].as_array().unwrap().iter()
+        .filter(|m| m["role"] == "user")
+        .filter_map(|m| m["parts"][0]["text"].as_str())
+        .any(|t| t.starts_with("رسالة رقم 0 "));
+    assert!(first_text, "the first turn is still in the transcript");
     // 4. persistence round trip: a fresh engine on the same files sees the same history, compaction summary included
     let before = e.handle("session/messages", json!({"sessionId": id})).unwrap();
     let e2 = Engine::new(EngineConfig::new(Arc::new(FileStore::new(&d).unwrap()), Arc::new(Echo { max_msgs: Mutex::new(0) }), Arc::new(FakeTools)));

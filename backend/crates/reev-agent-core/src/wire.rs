@@ -775,15 +775,25 @@ impl Engine {
                     let resident = events(&s);
                     let first = resident.first().and_then(|e| e["seq"].as_u64()).unwrap_or(0);
                     let mut v: Vec<Value> = vec![];
+                    let mut unparsed = 0usize;
                     if first > after + 1 {
                         // the window starts later than asked for: read the evicted rows back from the store
                         let sid = s.meta.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone();
-                        v = self.0.cfg.store.read_wire(&sid, after, limit).unwrap_or_default();
+                        if let Some((rows, bad)) = self.0.cfg.store.read_wire_counted(&sid, after, limit) {
+                            v = rows;
+                            unparsed = bad;
+                        }
                     }
                     let want = limit.saturating_sub(v.len());
                     let last = v.last().and_then(|e| e["seq"].as_u64()).unwrap_or(after);
                     v.extend(resident.into_iter().filter(|e| e["seq"].as_u64().unwrap_or(0) > last).take(want));
-                    Ok(json!({"events": v}))
+                    // A replay that starts above `afterSeq` is short because the spill is bounded, and a
+                    // replay with `unparsed > 0` is short because lines were damaged. Both are stated here
+                    // so a client can tell a truncated window from a complete one instead of inferring it
+                    // from the first seq it happens to receive.
+                    let first_seq = v.first().and_then(|e| e["seq"].as_u64());
+                    let event_seq = s.wire.lock().unwrap_or_else(|e| e.into_inner()).total();
+                    Ok(json!({"events": v, "firstSeq": first_seq, "eventSeq": event_seq, "unparsed": unparsed}))
                 }
                 "session/usage" => {
                     let s = self.get(s_of(&p)?)?;

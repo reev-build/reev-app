@@ -54,6 +54,13 @@ pub trait SessionStore: Send + Sync {
         let _ = (id, after, limit);
         None
     }
+
+    /// `read_wire`, plus how many lines of the spill could not be parsed. A reader that skips a corrupt
+    /// line silently cannot tell a client its replay is short; the count is that signal. Stores that keep
+    /// no spill, or keep it in memory, have nothing to corrupt.
+    fn read_wire_counted(&self, id: &str, after: u64, limit: usize) -> Option<(Vec<serde_json::Value>, usize)> {
+        self.read_wire(id, after, limit).map(|v| (v, 0))
+    }
     /// Path of the content-free performance log for a session (FileStore: inside the session dir).
     /// Default None: no recorder file.
     fn recorder_path(&self, id: &str) -> Option<std::path::PathBuf> {
@@ -196,6 +203,9 @@ fn roll_jsonl(path: &std::path::Path, max_bytes: u64) -> std::io::Result<bool> {
         return Ok(false);
     }
     let mut lines: Vec<(u64, u64)> = Vec::new();
+    // Whether the file's LAST line ends with its newline byte. `lines` stores lengths without the
+    // terminator, so the copy below has to add it back or the rolled file ends unterminated.
+    let mut ends_with_nl = false;
     {
         use std::io::{BufRead, BufReader};
         let f = fs::File::open(path)?;
@@ -208,9 +218,11 @@ fn roll_jsonl(path: &std::path::Path, max_bytes: u64) -> std::io::Result<bool> {
             if n == 0 {
                 break;
             }
-            let l = if buf.last() == Some(&b'\n') { n as u64 - 1 } else { n as u64 };
+            let nl = buf.last() == Some(&b'\n');
+            let l = if nl { n as u64 - 1 } else { n as u64 };
             if l > 0 {
                 lines.push((pos, l));
+                ends_with_nl = nl;
             }
             pos += n as u64;
         }
@@ -232,7 +244,11 @@ fn roll_jsonl(path: &std::path::Path, max_bytes: u64) -> std::io::Result<bool> {
     }
     let start = lines[first].0;
     let last = lines[lines.len() - 1];
-    let span = (last.0 + last.1 - start) as usize;
+    // The budget loop above adds the terminator byte back (`lines[i].1 + 1`); this copy must agree with
+    // it. Leaving it out wrote a rolled file whose last line had no newline, so the next append merged
+    // the rolled file's last frame with the first frame of the new batch: two frames lost, every roll,
+    // silently, to any line-based reader (wire spill and events.jsonl alike).
+    let span = (last.0 + last.1 + u64::from(ends_with_nl) - start) as usize;
     let bytes = {
         use std::io::{Read, Seek, SeekFrom};
         let mut f = fs::File::open(path)?;
@@ -316,21 +332,27 @@ impl SessionStore for FileStore {
         Ok(())
     }
     fn read_wire(&self, id: &str, after: u64, limit: usize) -> Option<Vec<serde_json::Value>> {
+        self.read_wire_counted(id, after, limit).map(|(v, _)| v)
+    }
+    fn read_wire_counted(&self, id: &str, after: u64, limit: usize) -> Option<(Vec<serde_json::Value>, usize)> {
         let d = self.dir(id).ok()?;
         // Streamed, not loaded: this used to read the whole spill into memory to return `limit` frames, so an
         // unbounded file was also an unbounded allocation. Reading stops at `limit` now.
         let f = match fs::File::open(d.join("wire-spill.jsonl")) {
             Ok(f) => f,
-            Err(_) => return Some(vec![]),
+            Err(_) => return Some((vec![], 0)),
         };
         use std::io::BufRead;
         let mut out = Vec::new();
+        // Counted, not skipped: a line this reader cannot parse is a frame the client will never see, and
+        // a reader that drops it quietly makes a truncated replay indistinguishable from a complete one.
+        let mut unparsed = 0usize;
         for line in std::io::BufReader::new(f).lines() {
             let Ok(line) = line else { break };
             if line.trim().is_empty() {
                 continue;
             }
-            let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { unparsed += 1; continue };
             if v["seq"].as_u64().unwrap_or(0) > after {
                 out.push(v);
                 if out.len() >= limit {
@@ -338,7 +360,7 @@ impl SessionStore for FileStore {
                 }
             }
         }
-        Some(out)
+        Some((out, unparsed))
     }
     fn replace_messages_from(&self, id: &str, start: usize, msgs: &[Message]) -> std::io::Result<()> {
         let d = self.dir(id)?;
@@ -445,5 +467,42 @@ impl FileStore {
     /// The session's persisted change summary (`<id>/changes.json`), or `None` when it recorded none.
     pub fn change_summary(&self, id: &str) -> Option<crate::filechanges::SessionChanges> {
         crate::filechanges::SessionChanges::read(&self.dir(id).ok()?)
+    }
+}
+
+#[cfg(test)]
+mod roll_tests {
+    use super::*;
+    use std::io::Write as _;
+
+    /// A rolled file must keep the terminator of its last kept line. Without it the next append lands on
+    /// the same line and both frames are lost to every line-based reader (wire spill, events.jsonl).
+    #[test]
+    fn a_rolled_file_keeps_the_terminator_of_its_last_line() {
+        let d = std::env::temp_dir().join(format!("roll-nl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("log.jsonl");
+        let mut s = String::new();
+        for i in 1..=40u32 {
+            s.push_str(&format!("{{\"seq\":{i},\"pad\":\"{}\"}}\n", "x".repeat(20)));
+        }
+        std::fs::write(&p, &s).unwrap();
+        assert!(roll_jsonl(&p, 400).unwrap(), "the file is over the bound, so it rolls");
+        let raw = std::fs::read_to_string(&p).unwrap();
+        assert!(raw.ends_with('\n'), "a rolled file keeps its last line's terminator: {raw:?}");
+        for l in raw.lines() {
+            serde_json::from_str::<serde_json::Value>(l).expect("every rolled line is whole");
+        }
+        // the next append must not merge with the last kept line
+        let mut f = fs::OpenOptions::new().append(true).open(&p).unwrap();
+        f.write_all(b"{\"seq\":41}\n").unwrap();
+        drop(f);
+        let raw = std::fs::read_to_string(&p).unwrap();
+        for l in raw.lines() {
+            serde_json::from_str::<serde_json::Value>(l).expect("an append after a roll stays a separate line");
+        }
+        assert!(raw.contains("{\"seq\":41}"), "the appended frame is there: {raw:?}");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

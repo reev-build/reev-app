@@ -1,4 +1,4 @@
-import 'package:flutter/widgets.dart' show Key, Size;
+import 'package:flutter/widgets.dart' show Key, Size, Widget;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' show TextField;
 import 'package:reev_settings/reev_settings.dart';

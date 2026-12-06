@@ -358,7 +358,132 @@ fn validate_into(schema: &Value, value: &Value, path: &str, out: &mut Vec<Violat
 }
 
 #[cfg(test)]
+/// Disagreements between the contract file and the registered schema, found by this guard on its
+/// first run and not yet fixed. Each line names the tool and the path; fixing one deletes its line.
+const KNOWN_DRIFT: &[&str] = &[
+    "Read: /properties/limit/exclusiveMinimum: contract 0, registered absent",
+    "Read: /properties/limit/maximum: contract 9007199254740991, registered absent",
+    "Read: /properties/limit/minimum: contract absent, registered 1",
+    "Read: /properties/offset/maximum: contract 9007199254740991, registered absent",
+    "TodoWrite: /properties/todos/items/additionalProperties: contract false, registered absent",
+    "ExitPlanMode: /properties/allowedPrompts/items/additionalProperties: contract false, registered absent",
+    "TaskOutput: /properties/timeout/maximum: contract 600000, registered absent",
+    "TaskOutput: /properties/timeout/minimum: contract 0, registered absent",
+    "TaskStop: /properties/shell_id/type: contract \"string\", registered absent",
+    "TaskStop: /required/0: contract absent, registered \"task_id\"",
+];
+
+/// Contract tools `Registry::with_builtin` does not register, so this guard cannot compare them.
+/// Named, not filtered: the list is the size of the blind spot, and a new entry is a decision.
+const EXPECTED_SKIPS: &[&str] = &[
+    "ToolSearch",
+    "DeferredToolCall",
+    "WebFetch",
+    "WebSearch",
+    "CronCreate",
+    "CronList",
+    "CronUpdate",
+    "CronDelete",
+    "OffPeakCreate",
+    "OffPeakList",
+    "AskUserQuestion",
+    "DbQuery",
+    "DbSchema",
+    "DbSearch",
+    "DbProfile",
+    "DbRules",
+    "DbLookup",
+    "DbRelation",
+    "DbStatus",
+    "SendMessage",
+    "RespondToCoordinator",
+    "submit_result",
+    "escalate",
+    "ReadSessionContext",
+    "ReplyToChannel",
+    "Agent",
+    "Task",
+    "Skill",
+    "CreateWorkflow",
+    "AmendWorkflow",
+    "SaveWorkflow",
+    "EvalWorkflowSnippet",
+    "ListWorkflowRuns",
+    "GetWorkflowRun",
+    "ResumeWorkflowRun",
+    "ResolveWorkflowQuestion",
+    "FillWorkflowHole",
+    "ListSavedWorkflows",
+    "ListModels",
+];
+
 mod tests {
+    /// The contract file and the registered schema are two descriptions of one tool, and nothing
+    /// compared them until ExitPlanMode was found with `additionalProperties: {}` in the file and
+    /// nothing at all in the registered schema. This compares every tool this crate registers
+    /// against its contract entry, and names the tool and the differing path.
+    #[test]
+    fn every_registered_tool_matches_its_contract_schema() {
+        use std::collections::BTreeMap;
+        fn flatten(v: &Value, prefix: &str, out: &mut BTreeMap<String, String>) {
+            match v {
+                Value::Object(m) if !m.is_empty() => {
+                    for (k, x) in m {
+                        flatten(x, &format!("{prefix}/{k}"), out);
+                    }
+                }
+                Value::Array(a) if !a.is_empty() => {
+                    for (i, x) in a.iter().enumerate() {
+                        flatten(x, &format!("{prefix}/{i}"), out);
+                    }
+                }
+                other => {
+                    out.insert(if prefix.is_empty() { "<root>".to_string() } else { prefix.to_string() }, other.to_string());
+                }
+            }
+        }
+        let r = crate::Registry::with_builtin();
+        let mut drift: Vec<String> = vec![];
+        let mut skipped: Vec<String> = vec![];
+        let mut compared = 0usize;
+        for c in all() {
+            let Some(tool) = r.get(&c.name) else {
+                skipped.push(c.name.clone());
+                continue;
+            };
+            compared += 1;
+            let mut want = BTreeMap::new();
+            flatten(&c.input_schema, "", &mut want);
+            let mut got = BTreeMap::new();
+            flatten(&tool.input_schema(), "", &mut got);
+            let mut keys: Vec<&String> = want.keys().chain(got.keys()).collect();
+            keys.sort();
+            keys.dedup();
+            for k in keys {
+                // Descriptions are prose the handler writes for the model, and the reference text and
+                // the port's wording differ on most tools by design; `$schema` is the contract file's
+                // own header. Everything else is structure, and structure is what this guards.
+                if k.ends_with("/description") || k.ends_with("$schema") {
+                    continue;
+                }
+                let (a, b) = (want.get(k), got.get(k));
+                if a != b {
+                    let show = |x: Option<&String>| x.cloned().unwrap_or_else(|| "absent".to_string());
+                    drift.push(format!("{}: {}: contract {}, registered {}", c.name, k, show(a), show(b)));
+                }
+            }
+        }
+        // Known, not accepted: every line here is a disagreement this guard found on its first run
+        // and that is not fixed yet. Fixing one deletes its line; a new one fails the test. The list
+        // is the work, and it is here rather than in a comment so it cannot go stale.
+        assert_eq!(drift, KNOWN_DRIFT.to_vec(), "the registered schema and the contract entry disagree");
+        // Skips are named, never filtered silently: a contract tool this registry does not register
+        // is a tool this guard cannot check, and the list is the size of that blind spot.
+        assert_eq!(skipped, EXPECTED_SKIPS.to_vec(), "the set of contract tools this crate does not register changed");
+        assert!(compared + skipped.len() == all().len(), "every contract tool is either compared or named as a skip");
+    }
+
+
     use super::*;
     use serde_json::json;
 

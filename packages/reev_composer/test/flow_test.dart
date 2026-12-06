@@ -267,6 +267,25 @@ void main() {
         reason: 'the composer takes the next message');
   });
 
+  test('a flow disposed mid-send leaves no bound behind', () async {
+    // The app suite caught this first: home_shot_test's 360x800 sending shot
+    // failed with "A Timer is still pending even after the widget tree was
+    // disposed", because the send's last-resort bound outlived the composer.
+    // Owning the timer means dispose cancels it; this counts what is armed.
+    final e = Env();
+    await e.live();
+    expect(ComposerFlow.liveBounds, 0);
+    e.draftN.setText('mid flight');
+    e.port.gate = Completer<SendResult>(); // this send never settles
+    unawaited(e.flow.submit());
+    await pump();
+    expect(ComposerFlow.liveBounds, 1,
+        reason: 'the bound is armed while the send is out');
+    e.c.dispose(); // the composer goes away with the send unanswered
+    expect(ComposerFlow.liveBounds, 0,
+        reason: 'disposing the flow must cancel the bound');
+  });
+
   group('send failure classes', () {
     const notConnected = TransportError(
         TransportErrorKind.runtimeRecycled, 'fault.websocket.connectionClosed: not connected');

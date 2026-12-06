@@ -112,6 +112,40 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
   final Set<String> _inflight = {};
   Timer? _retry;
 
+  /// The send's last-resort bound, owned here rather than by Future.timeout.
+  ///
+  /// A timeout on a future that never completes keeps its timer alive after the
+  /// flow is gone, and the app suite catches exactly that: "A Timer is still
+  /// pending even after the widget tree was disposed" (home_shot_test 360x800
+  /// sending). Owning the timer means the settle path and the dispose path both
+  /// cancel it.
+  Timer? _sendBound;
+
+  /// Bounds armed right now, across every composer. Test-only, so a test can
+  /// assert that a flow disposed mid-send left none behind - the app suite's
+  /// pending-timer check catches the symptom, this names the cause.
+  @visibleForTesting
+  static int liveBounds = 0;
+
+  void _armBound(Completer<void> bound) {
+    _cancelBound();
+    liveBounds++;
+    _sendBound = Timer(ackTimeout, () {
+      // Fired: the timer is spent, so it is no longer one of the armed bounds.
+      _sendBound = null;
+      liveBounds--;
+      if (!bound.isCompleted) bound.complete();
+    });
+  }
+
+  void _cancelBound() {
+    final b = _sendBound;
+    if (b == null) return;
+    b.cancel();
+    _sendBound = null;
+    liveBounds--;
+  }
+
   /// Waits before each automatic re-send after a "not connected" failure
   /// (nothing left the app). After the last one the generic line shows.
   @visibleForTesting
@@ -137,6 +171,7 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
     ref.onDispose(() {
       _disposed = true;
       _retry?.cancel();
+      _cancelBound();
     });
     // Attachments picked before the session existed (original: `waitingSession`)
     // or orphaned by a previous instance start as soon as a session id exists.
@@ -270,6 +305,11 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
     final sub = arg.sessionId == null
         ? null
         : ref.listen(conversationProvider(arg.sessionId!), (_, _) => settle());
+    // The bound this send runs under, as a timer this flow owns: it fires only
+    // when neither the ACK nor the row arrives, and it is cancelled the moment
+    // the send settles or the composer goes away.
+    final bound = Completer<void>();
+    _armBound(bound);
     try {
       final ack = port.sendText(SendTextRequest(
         commandId: commandId,
@@ -291,7 +331,9 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
       final result = await Future.any<SendResult>([
         ack,
         accepted.future.then((_) => const SendResult(SendOutcome.accepted)),
-      ]).timeout(ackTimeout);
+        bound.future.then<SendResult>(
+            (_) => throw TimeoutException('send not answered', ackTimeout)),
+      ]);
       switch (result.outcome) {
         case SendOutcome.accepted:
           conv?.expectAcceptedInput(commandId);
@@ -373,6 +415,7 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
       }
       return SubmitResult.failed;
     } finally {
+      _cancelBound();
       sub?.close();
       // Whatever branch ran, the composer gets its button back: submitting
       // gates canSend, and a send that returned none of the outcomes above

@@ -228,6 +228,58 @@ void main() {
     expect(overlays, 0);
   });
 
+  test('model capabilities are declared in the patch and read back', () async {
+    Map<String, dynamic>? sent;
+    Future<Object?> rpc(String m, Map<String, dynamic> p) async {
+      if (m == 'host/provider-settings/setPersonalModelConfig') sent = p;
+      return {
+        'revision': 4,
+        'providers': [
+          {
+            'providerId': 'nv',
+            'providerName': 'NVIDIA',
+            'config': {
+              'api': {'type': 'openai-chat-completions', 'baseUrl': 'https://x'},
+              'access': {'type': 'api-key', 'apiKeySet': true},
+            },
+            'models': [
+              {
+                'modelId': 'nemotron',
+                'config': {
+                  'displayName': 'Nemotron 3',
+                  'properties': {
+                    'supportsJsonSchemaOutput': true,
+                    'supportsNativeWebSearch': false,
+                    'supportsMidConversationSystem': true,
+                  },
+                },
+              },
+            ],
+          },
+        ],
+      };
+    }
+
+    const meta = ProviderModelMeta(
+      supportsJsonSchemaOutput: true,
+      supportsMidConversationSystem: true,
+    );
+    final (err, view) = await setModelConfig(rpc, 'nv', 'nemotron', meta);
+    expect(err, isNull);
+    final patch = (sent!['args'] as List)[2] as Map;
+    // Declared, not assumed: all three go out, and false is a value.
+    expect(patch['supportsJsonSchemaOutput'], isTrue);
+    expect(patch['supportsNativeWebSearch'], isFalse);
+    expect(patch['supportsMidConversationSystem'], isTrue);
+
+    // The same three come back off the view the hub returns.
+    final item = providersFromView(view!).single;
+    final read = item.modelMeta['nemotron']!;
+    expect(read.supportsJsonSchemaOutput, isTrue);
+    expect(read.supportsNativeWebSearch, isFalse);
+    expect(read.supportsMidConversationSystem, isTrue);
+  });
+
   test('every other mutation path uses its own RPC and never the overlay',
       () async {
     final calls = <String>[];

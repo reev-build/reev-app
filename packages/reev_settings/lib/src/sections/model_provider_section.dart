@@ -1932,6 +1932,73 @@ class _FormatChip extends StatelessWidget {
   }
 }
 
+/// One declared capability (reference ProviderModelMetadataFields.tsx
+/// BooleanModelOption): a checkbox and a label, one control per property, so
+/// the answer is visible without opening anything else.
+class _CapabilityToggle extends StatelessWidget {
+  const _CapabilityToggle({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.typography;
+    return Semantics(
+      checked: selected,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 32),
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: 12,
+            vertical: 6,
+          ),
+          decoration: BoxDecoration(
+            color: selected ? c.selected : c.surface,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: selected
+                  ? c.foregroundSubtle.withValues(alpha: 0.5)
+                  : c.border,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 14,
+                height: 14,
+                decoration: BoxDecoration(
+                  color: selected ? c.primary : c.surface,
+                  borderRadius: BorderRadius.circular(3),
+                  border: Border.all(color: selected ? c.primary : c.border),
+                ),
+                child: selected
+                    ? Icon(Icons.check, size: 10, color: c.primaryForeground)
+                    : null,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: t.sm.copyWith(
+                  color: selected ? c.foreground : c.foregroundSubtle,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _ModelDraft {
   const _ModelDraft({required this.id, required this.label, required this.meta});
   final String id;
@@ -1975,6 +2042,12 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
   /// createProviderModelDraftValues defaults supportsText to true and the text
   /// option is drawn selected and disabled).
   late final Set<String> _inputs = {...widget.initialMeta.inputModalities, 'text'};
+  // Declared capabilities (reference: the capabilities group in
+  // ProviderModelMetadataDialog, three BooleanModelOption switches).
+  late bool _jsonSchemaOutput = widget.initialMeta.supportsJsonSchemaOutput;
+  late bool _nativeWebSearch = widget.initialMeta.supportsNativeWebSearch;
+  late bool _midConversationSystem =
+      widget.initialMeta.supportsMidConversationSystem;
   late final List<String> _levels = [...widget.initialMeta.reasoningLevels];
 
   /// Reference (ProviderModelReasoningLevelEditor): a level edits in place.
@@ -2212,6 +2285,9 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
           inputModalities: _inputs,
           reasoningLevels: _levels,
           reasoningMapping: _mapping.text.trim(),
+          supportsJsonSchemaOutput: _jsonSchemaOutput,
+          supportsNativeWebSearch: _nativeWebSearch,
+          supportsMidConversationSystem: _midConversationSystem,
         ),
       ),
     );
@@ -2352,6 +2428,36 @@ class _ModelEditorSheetState extends State<_ModelEditorSheet> {
               ),
             ),
             if (_advanced) ...[
+              Text(
+                l.settingsModelProviderCapabilities,
+                style: t.base.copyWith(color: c.foregroundSubtle),
+              ),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _CapabilityToggle(
+                    label: l.settingsModelProviderSupportsJsonSchemaOutput,
+                    selected: _jsonSchemaOutput,
+                    onTap: () =>
+                        setState(() => _jsonSchemaOutput = !_jsonSchemaOutput),
+                  ),
+                  _CapabilityToggle(
+                    label: l.settingsModelProviderSupportsNativeWebSearch,
+                    selected: _nativeWebSearch,
+                    onTap: () =>
+                        setState(() => _nativeWebSearch = !_nativeWebSearch),
+                  ),
+                  _CapabilityToggle(
+                    label: l.settingsModelProviderSupportsMidConversationSystem,
+                    selected: _midConversationSystem,
+                    onTap: () => setState(
+                        () => _midConversationSystem = !_midConversationSystem),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,

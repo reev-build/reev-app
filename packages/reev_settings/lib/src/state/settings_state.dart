@@ -710,6 +710,9 @@ class ProviderModelMeta {
     this.inputModalities = const {'text'},
     this.reasoningLevels = const [],
     this.reasoningMapping = '',
+    this.supportsJsonSchemaOutput = false,
+    this.supportsNativeWebSearch = false,
+    this.supportsMidConversationSystem = false,
   });
 
   /// Context capacity in tokens (settingsModelProviderContextWindow).
@@ -726,6 +729,20 @@ class ProviderModelMeta {
   /// CEL-style mapping expression (reference: reasoning level mapping).
   final String reasoningMapping;
 
+  /// What the model can do beyond text in and text out, declared rather than
+  /// assumed (reference ProviderModelMetadataFields.tsx capability options,
+  /// stored as config.properties.*; the hub accepts all three in
+  /// MODEL_CONFIG_KEYS and writes them into properties).
+  ///
+  /// Structured output: the provider honours a JSON schema on the response.
+  final bool supportsJsonSchemaOutput;
+
+  /// The provider runs its own web search inside the turn.
+  final bool supportsNativeWebSearch;
+
+  /// A system message may arrive after the conversation has started.
+  final bool supportsMidConversationSystem;
+
   ProviderModelMeta copyWith({
     int? contextWindow,
     int? maxOutputTokens,
@@ -733,6 +750,9 @@ class ProviderModelMeta {
     Set<String>? inputModalities,
     List<String>? reasoningLevels,
     String? reasoningMapping,
+    bool? supportsJsonSchemaOutput,
+    bool? supportsNativeWebSearch,
+    bool? supportsMidConversationSystem,
   }) => ProviderModelMeta(
     contextWindow: contextWindow ?? this.contextWindow,
     maxOutputTokens: maxOutputTokens ?? this.maxOutputTokens,
@@ -740,6 +760,12 @@ class ProviderModelMeta {
     inputModalities: inputModalities ?? this.inputModalities,
     reasoningLevels: reasoningLevels ?? this.reasoningLevels,
     reasoningMapping: reasoningMapping ?? this.reasoningMapping,
+    supportsJsonSchemaOutput:
+        supportsJsonSchemaOutput ?? this.supportsJsonSchemaOutput,
+    supportsNativeWebSearch:
+        supportsNativeWebSearch ?? this.supportsNativeWebSearch,
+    supportsMidConversationSystem:
+        supportsMidConversationSystem ?? this.supportsMidConversationSystem,
   );
 }
 

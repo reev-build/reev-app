@@ -58,6 +58,9 @@ ProviderModelMeta _metaOf(Map m) {
       if (rl['values'] is List) for (final v in rl['values'] as List) '$v',
     ],
     reasoningMapping: rl['map'] is String ? rl['map'] as String : '',
+    supportsJsonSchemaOutput: props['supportsJsonSchemaOutput'] == true,
+    supportsNativeWebSearch: props['supportsNativeWebSearch'] == true,
+    supportsMidConversationSystem: props['supportsMidConversationSystem'] == true,
   );
 }
 
@@ -568,6 +571,12 @@ Future<ProviderWrite> setModelConfig(
           'reasoningLevels': m.reasoningLevels.isEmpty ? null : m.reasoningLevels,
           'reasoningMapping':
               m.reasoningMapping.trim().isEmpty ? null : m.reasoningMapping,
+          // All three are in the hub's MODEL_CONFIG_KEYS and land in
+          // config.properties; false is a value, not an absence, because the
+          // user is declaring what this model does.
+          'supportsJsonSchemaOutput': m.supportsJsonSchemaOutput,
+          'supportsNativeWebSearch': m.supportsNativeWebSearch,
+          'supportsMidConversationSystem': m.supportsMidConversationSystem,
         },
       ],
     }));

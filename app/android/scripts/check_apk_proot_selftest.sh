@@ -34,8 +34,14 @@ def elf(machine=0xB7, size=1000, extra=b""):
     data = bytes(h) + extra
     return data + b"\0" * max(0, size - len(data))
 
-good_needed = b"libtalloc.so\0libandroidshmem.so\0"
+good_needed = b"libtalloc.so\0libandroidshmem.so\0$ORIGIN\0"
 bad_needed = b"libtalloc.so.2\0libandroid-shmem.so\0"
+termux_runpath = b"libtalloc.so\0libandroidshmem.so\0/data/data/com.termux/files/usr/lib\0"
+# The same prefix, but inside paths that are not search paths: upstream's default
+# PROOT_LOADER and tmp dir. A staged proot carries these and is still correct.
+loader_paths = (b"libtalloc.so\0libandroidshmem.so\0$ORIGIN\0"
+                b"/data/data/com.termux/files/usr/libexec/proot/loader\0"
+                b"/data/data/com.termux/files/usr/tmp/\0")
 
 libs = {
     "libproot.so": elf(size=300_000, extra=good_needed),
@@ -45,6 +51,10 @@ libs = {
 }
 if mode == "unpatched":
     libs["libproot.so"] = elf(size=300_000, extra=bad_needed)
+elif mode == "termux_runpath":
+    libs["libproot.so"] = elf(size=300_000, extra=termux_runpath)
+elif mode == "loader_paths_only":
+    libs["libproot.so"] = elf(size=300_000, extra=loader_paths)
 elif mode == "wrongarch":
     libs["libproot.so"] = elf(machine=0x3E, size=300_000, extra=good_needed)
 elif mode == "truncated":
@@ -87,6 +97,19 @@ mk "$tmp/wrongarch.apk" wrongarch
 expect "an x86_64 proot in the arm64 dir is refused" fail "$tmp/wrongarch.apk"
 mk "$tmp/truncated.apk" truncated
 expect "a placeholder libproot.so is refused" fail "$tmp/truncated.apk"
+
+# The 2026-12-06 device failure: names rewritten, RUNPATH left at Termux's prefix.
+# Every other check passes; the linker cannot find a library that is packaged next
+# to the executable.
+mk "$tmp/termux-runpath.apk" termux_runpath
+expect "a Termux RUNPATH is refused" fail "$tmp/termux-runpath.apk"
+
+# And the other half of that rule: the Termux prefix appears in paths that are not
+# search paths - upstream's default loader and tmp dir - so a bare substring scan
+# refuses a correctly staged proot. Measured on the real binary, this is the first
+# thing the check did wrong.
+mk "$tmp/loader-paths.apk" loader_paths_only
+expect "a Termux loader path with an \$ORIGIN RUNPATH passes" ok "$tmp/loader-paths.apk"
 
 # A file that is not a file at all.
 : > "$tmp/notzip.apk"

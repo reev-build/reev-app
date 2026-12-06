@@ -112,10 +112,11 @@ android {
             isShrinkResources = false
             packaging {
                 jniLibs {
-                    // Compress .so inside the APK (extractNativeLibs=false): the sideloaded
-                    // release APK is ~90 MB of stored-uncompressed native libs otherwise;
-                    // legacy packaging deflates them (~-50%) at the cost of install-time
-                    // extraction. Debug stays uncompressed for fast deploys.
+                    // extractNativeLibs=true: .so are deflated in the APK and extracted to the
+                    // app lib dir at install, which is what lets the app exec libproot.so out of
+                    // that directory. The sideloaded release APK would be ~90 MB of stored-
+                    // uncompressed native libs otherwise. Debug keeps the AGP default
+                    // (extractNativeLibs=false) for fast deploys; release needs the extraction.
                     useLegacyPackaging = true
                 }
             }

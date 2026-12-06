@@ -8,6 +8,15 @@
 # extracts files named `lib*.so` from the APK, so those names have to be shortened in-place before
 # packaging. Shorter names only - an ELF string cannot grow without rebuilding the file.
 #
+# RUNPATH is rewritten in the same pass, and it is the half that a phone actually died on: upstream
+# Termux proot is built with RUNPATH /data/data/com.termux/files/usr/lib, which does not exist on a
+# phone running this app. The linker resolves DT_NEEDED from DT_RUNPATH, LD_LIBRARY_PATH and the
+# system paths; it never searches the executable's own directory, and an Android app process carries
+# no LD_LIBRARY_PATH. So the libs were packaged right next to the executable and still could not be
+# found: "CANNOT LINK EXECUTABLE ... library libtalloc.so not found". $ORIGIN makes the binary find
+# its siblings wherever it is installed, with no environment to get wrong. check_apk_proot.sh reads
+# these bytes back and refuses the Termux prefix or a missing $ORIGIN.
+#
 # Sources are the official Termux aarch64 packages, pinned by sha256. Verified on 2026-12-05:
 #   proot 5.1.107.104      116360 B  deecd14c8f2e05f2235d9edddc211ba288033091e10dbc06c0619a5af6f064db
 #   libtalloc 2.5.0         34036 B  556591f43bb773ad8777e1a29522640866a55f95dab71914418b94a8c58ad5a7
@@ -80,7 +89,12 @@ import sys, pathlib
 out = pathlib.Path(sys.argv[1])
 # (file, old, new): new must be no longer than old (NUL padding keeps the ELF valid).
 REWRITES = {
-    "libproot.so": [("libtalloc.so.2", "libtalloc.so"), ("libandroid-shmem.so", "libandroidshmem.so")],
+    "libproot.so": [
+        ("libtalloc.so.2", "libtalloc.so"),
+        ("libandroid-shmem.so", "libandroidshmem.so"),
+        # The search path, not the names. Same pass, same rule: shorter or equal, NUL padded.
+        ("/data/data/com.termux/files/usr/lib", "$ORIGIN"),
+    ],
 }
 for name, pairs in REWRITES.items():
     p = out / name

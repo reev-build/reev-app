@@ -30,7 +30,18 @@ class FakeRpc {
     if (method.endsWith('getCapabilities')) {
       return {'publish': true, 'import': false, 'accessModes': ['private', 'linkViewer']};
     }
-    if (method.endsWith('preflight')) return {'suggestedTitle': 'T'};
+    if (method.endsWith('preflight')) {
+      return {
+        'revision': 1,
+        'logEpoch': 1,
+        'capabilitiesFingerprint': 'fp-1',
+        'blockingIssues': [],
+        'skippableWarnings': [],
+        'deferredIssues': [],
+        'supportedArtifactTypes': ['markdown'],
+        'turnResults': <Map<String, dynamic>>[],
+      };
+    }
     if (method.endsWith('publish')) return {'url': 'https://share/x', 'shareCode': 'ABC'};
     return null;
   }
@@ -103,6 +114,33 @@ void main() {
     expect(rpc.publishes, hasLength(1));
     final published = rpc.params[rpc.calls.indexOf(rpc.publishes.single)];
     expect(published['disclosureAcceptedAt'], isNotNull);
+  });
+
+  testWidgets('the title is the user\'s, not seeded from a preflight key',
+      (t) async {
+    final rpc = FakeRpc();
+    await mount(t, rpc);
+
+    // ConversationSharePreflightResult carries no title, so an untouched field
+    // is empty and the hub receives an empty title rather than a pre-filled
+    // one nobody typed.
+    final field = find.byType(ReevTextField);
+    expect(field, findsOneWidget);
+    expect(t.widget<ReevTextField>(field).controller!.text, isEmpty);
+
+    await t.enterText(field, 'Q3 numbers');
+    await t.pump();
+    await t.ensureVisible(find.byType(ReevCheckbox));
+    await t.pump();
+    await t.tap(find.byType(ReevCheckbox));
+    await t.pump();
+    await t.ensureVisible(find.widgetWithText(ReevButton, 'Share'));
+    await t.pump();
+    await t.tap(find.widgetWithText(ReevButton, 'Share'));
+    await t.pump();
+    expect(rpc.publishes, hasLength(1));
+    final published = rpc.params[rpc.calls.indexOf(rpc.publishes.single)];
+    expect(published['title'], 'Q3 numbers');
   });
 
   testWidgets('a failed share shows a sentence, not the raw hub text', (t) async {

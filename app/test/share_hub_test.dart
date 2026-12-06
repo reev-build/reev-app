@@ -5,6 +5,29 @@ import 'package:reev_app/shell/share_hub.dart';
 import 'package:reev_state/reev_state.dart';
 
 const ws = WorkspaceKey('/w');
+
+/// The hub's real ConversationSharePreflightResult, minus nothing the sheet
+/// reads. A stub with invented keys (`suggestedTitle`, `warnings`) is how the
+/// sheet's invented read stayed green while it always produced an empty title.
+Map<String, dynamic> preflightResult() => {
+      'revision': 1,
+      'logEpoch': 1,
+      'capabilitiesFingerprint': 'fp-1',
+      'blockingIssues': [],
+      'skippableWarnings': [],
+      'deferredIssues': [],
+      'supportedArtifactTypes': ['markdown'],
+      'turnResults': [
+        {
+          'productTurnId': 'pt-1',
+          'turnFingerprint': 'tf-1',
+          'rowBudget': {'count': 3, 'limit': 100},
+          'blockingIssues': [],
+          'skippableWarnings': [],
+          'deferredIssues': [],
+        },
+      ],
+    };
 const arg = (ws, 's1');
 
 class FakeRpc {
@@ -40,7 +63,7 @@ void main() {
     final rpc = FakeRpc();
     final c = mk(rpc);
     final ctl = c.read(shareProvider(arg).notifier);
-    rpc.responder = (m) => m.endsWith('preflight') ? {'warnings': [], 'suggestedTitle': 'T'} : null;
+    rpc.responder = (m) => m.endsWith('preflight') ? preflightResult() : null;
     expect(await ctl.preflight(), isTrue);
     final a1 = c.read(shareProvider(arg)).attempt!;
     expect(a1.clientRequestId, startsWith('share-'));

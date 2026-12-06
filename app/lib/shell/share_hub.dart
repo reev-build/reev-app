@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_state/reev_state.dart';
 
@@ -54,7 +55,10 @@ class ShareState {
   final SharePhase phase;
   final ShareCapabilities? capabilities;
 
-  /// Raw preflight payload (warnings, suggested title, etc).
+  /// Raw preflight payload, ConversationSharePreflightResult: revision,
+  /// logEpoch, capabilitiesFingerprint, blockingIssues, skippableWarnings,
+  /// deferredIssues, supportedArtifactTypes, turnResults[] (each with its own
+  /// issue lists, productTurnId, turnFingerprint and rowBudget).
   final Map<String, dynamic>? preflight;
   final ShareAttempt? attempt;
 
@@ -215,6 +219,9 @@ class ShareController extends FamilyNotifier<ShareState, (WorkspaceKey, String)>
       );
       return true;
     } catch (e) {
+      // Once per failure, so a support report can name what the hub said even
+      // when the sheet shows the generic line.
+      debugPrint('[reev.share] publish failed: $e');
       if (_retiresAttempt(e)) {
         // Server confirmed the record is unusable: drop the idempotency key;
         // the UI re-preflights, which mints a fresh attempt.

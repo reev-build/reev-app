@@ -744,6 +744,7 @@ pub fn build_production_agent(
     let auth_mgr = Arc::new(reev_agent_auth::manager::AuthManager::new(Arc::new(
         reev_agent_auth::token::FileTokenStore::new(auth_dir.join("tokens")).map_err(io)?,
     )));
+    publish_chatgpt_credential_changes(&auth_mgr, &tokens);
     let catalog = Arc::new(
         reev_agent_auth::catalog::CatalogStore::open(reev_agent_auth::catalog::MODELS_DEV_URL, auth_dir.join("catalog"), 24 * 3600).map_err(io)?,
     );
@@ -1266,6 +1267,29 @@ fn tool_search_mode(files_dir: &std::path::Path) -> String {
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
         .and_then(|v| v.get("toolSearchMode").and_then(|m| m.as_str()).map(str::to_string))
         .unwrap_or_else(|| "off".into())
+}
+
+/// Tell the settings view when the ChatGPT account's credential set changes. A sign-in that finishes in the
+/// browser writes its token inside the auth engine, not through an RPC, so the provider-settings fan-out in
+/// `Services::call` never sees it and the account row stays as it was until the app restarts. The view is built on
+/// a thread of its own: a token write never waits on the provider service, and the provider service never reads
+/// tokens while a save holds its lock.
+fn publish_chatgpt_credential_changes(
+    auth: &Arc<reev_agent_auth::manager::AuthManager>,
+    services: &Arc<reev_services::rpc::Services>,
+) {
+    let svc = services.clone();
+    auth.on_change(Arc::new(move |key: &str| {
+        if key != reev_agent_auth::chatgpt::PROVIDER_KEY {
+            return;
+        }
+        let svc = svc.clone();
+        std::thread::spawn(move || {
+            if let Ok(view) = svc.call("provider-settings", "getView", &[]) {
+                svc.emit_event("provider-settings", "onDidChange", view);
+            }
+        });
+    }));
 }
 
 #[cfg(test)]
@@ -1794,5 +1818,73 @@ mod app_tool_surface_tests {
 
         let _ = &handles;
         let _ = std::fs::remove_dir_all(d.path());
+    }
+}
+
+#[cfg(test)]
+mod credential_change_tests {
+    //! A ChatGPT sign-in finishes in the browser and writes its token inside the auth engine, never through an
+    //! RPC. Nothing in Services::call's fan-out sees that write, so the settings view keeps the account row it read
+    //! at startup until the app restarts. This is the sequence, at the layer that decides it.
+    use super::*;
+    use reev_agent_auth::token::{AccountInfo, MemoryTokenStore, TokenSet};
+
+    fn token_set() -> TokenSet {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        TokenSet {
+            provider: "chatgpt".into(),
+            client_id: Some("client-1".into()),
+            access_token: "at-secret".into(),
+            refresh_token: Some("rt-secret".into()),
+            id_token: None,
+            expires_at: now + 3600,
+            scopes: ["openid", "email"].iter().map(|s| s.to_string()).collect(),
+            account: AccountInfo { email: Some("a@b.c".into()), subject: None, account_id: Some("acct-1".into()) },
+            extra: Default::default(),
+        }
+    }
+
+    fn services(dir: &std::path::Path) -> Arc<reev_services::rpc::Services> {
+        Arc::new(reev_services::rpc::Services::open(
+            dir,
+            reev_services::cipher::Cipher::from_secret("s"),
+            vec![],
+        ))
+    }
+
+    #[test]
+    fn a_token_write_outside_any_rpc_publishes_the_provider_view() {
+        let d = std::env::temp_dir().join(format!("cred-change-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let svc = services(&d);
+        let seen: Arc<std::sync::Mutex<Vec<(String, String)>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let s2 = seen.clone();
+        svc.set_event_sink(Arc::new(move |c, e, _| {
+            s2.lock().unwrap().push((c.to_string(), e.to_string()));
+        }));
+
+        let auth = Arc::new(reev_agent_auth::manager::AuthManager::new(Arc::new(MemoryTokenStore::default())));
+        publish_chatgpt_credential_changes(&auth, &svc);
+        // The sign-in, as the engine does it: a token write and no RPC anywhere.
+        auth.save(reev_agent_auth::chatgpt::PROVIDER_KEY, &token_set()).unwrap();
+
+        let mut hit = false;
+        for _ in 0..40 {
+            if seen.lock().unwrap().iter().any(|(c, e)| c == "provider-settings" && e == "onDidChange") {
+                hit = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(
+            hit,
+            "a ChatGPT credential written outside any RPC published no provider-settings onDidChange, so the settings view keeps the row it read at startup until the app restarts; events seen: {:?}",
+            seen.lock().unwrap()
+        );
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

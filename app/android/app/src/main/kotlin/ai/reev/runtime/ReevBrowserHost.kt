@@ -22,6 +22,10 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.webkit.*
+import ai.reev.runtime.cdp.AbstractUnixTransport
+import ai.reev.runtime.cdp.CdpSession
+import ai.reev.runtime.cdp.CdpWebSocket
+import ai.reev.runtime.cdp.WebViewDevtools
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -51,6 +55,22 @@ class ReevBrowserHost(
         viewportSet = { k, w, h -> viewport = w to h; onUi { layout(tab(k).web) } },
         checkUrl = { u -> checkUrl(u) },
     )
+    /** The workspace the engine last drove. The pane shows that WebView instead of assuming one. */
+    @Volatile private var lastKey: String? = null
+    /** CDP sessions, one per workspace key: the capture path that survives the WebView being visible. */
+    private val cdpSessions = HashMap<String, CdpSession>()
+    /** The activity the pane's surface is hosted in. Null until Flutter attaches one. */
+    @Volatile private var activity: android.app.Activity? = null
+
+    init {
+        // The pane attaches this WebView now, and an attached, hardware-accelerated WebView draws
+        // through the renderer's surface, so `draw(Canvas)` captures nothing. The capture that
+        // survives that is Page.captureScreenshot over the WebView's own DevTools socket, which
+        // only exists when debugging is enabled. Set here, before the first tab: tabs are lazy
+        // (see tab()), so this still runs before any WebView is constructed.
+        WebView.setWebContentsDebuggingEnabled(true)
+        current = this
+    }
 
     /** Called from JNI (engine thread). Wiring: `ReevNative.browserAttach(ReevBrowserHost(ctx, reply = { ReevNative.browserReply(it) }))`.
      *  `reply` is passed by name on purpose: a trailing lambda binds to the LAST parameter, and `privateAddressAllowlist`
@@ -194,6 +214,11 @@ class ReevBrowserHost(
                     return true
                 }
                 override fun onCreateWindow(v: WebView, d: Boolean, u: Boolean, r: android.os.Message): Boolean = false
+                // JS dialogs need a window, which is why they never worked while the view was
+                // offscreen. Wired to the activity the pane is hosted in.
+                override fun onJsAlert(v: WebView, u: String?, m: String?, r: JsResult): Boolean = jsDialog(m, null, { r.confirm() }, { r.cancel() })
+                override fun onJsConfirm(v: WebView, u: String?, m: String?, r: JsResult): Boolean = jsDialog(m, null, { r.confirm() }, { r.cancel() })
+                override fun onJsPrompt(v: WebView, u: String?, m: String?, d: String?, r: JsPromptResult): Boolean = jsDialog(m, d ?: "", { text -> r.confirm(text ?: "") }, { r.cancel() })
             }
             layout(web)
             w = web
@@ -223,16 +248,51 @@ class ReevBrowserHost(
     }
 
     private fun layout(w: WebView) {
+        // While the pane shows this view its parent owns measurement. Measuring it here would fight
+        // the real layout and resize the page under the user, so the offscreen sizing applies only
+        // before the view is attached.
+        if (w.parent != null) return
         w.measure(android.view.View.MeasureSpec.makeMeasureSpec(viewport.first, android.view.View.MeasureSpec.EXACTLY),
             android.view.View.MeasureSpec.makeMeasureSpec(viewport.second, android.view.View.MeasureSpec.EXACTLY))
         w.layout(0, 0, viewport.first, viewport.second)
     }
 
-    private fun tab(key: String): Tab = synchronized(tabs) { tabs.getOrPut(key) { Tab(hardened(key), key) } }
+    private fun tab(key: String): Tab = synchronized(tabs) {
+        lastKey = key
+        tabs.getOrPut(key) { Tab(hardened(key), key) }
+    }
+
+    /** The key the pane should ask for: the workspace the engine last drove, or the UI's own. */
+    fun surfaceKey(): String = lastKey ?: UI_KEY
+
+    /** The WebView the pane shows for [key]. The host creates it; the pane only attaches it. */
+    fun surface(key: String): WebView = tab(key).web
+
+    /** The activity the pane's surface lives in. JS dialogs need it; null means "not attached". */
+    fun attachActivity(a: android.app.Activity?) { activity = a }
+
+    /** The address bar. Non-blocking on purpose: the pane polls stateOf() for the result. */
+    fun navigateFromUi(key: String, url: String): String {
+        val u = checkUrl(url)
+        onUi { tab(key).web.loadUrl(u) }
+        return u
+    }
+
+    fun reloadFromUi(key: String) { existing(key)?.let { t -> onUi { t.web.reload() } } }
+
+    /** Non-creating on purpose: the pane polls this, and polling must not resurrect a closed tab. */
+    fun stateOf(key: String): JSONObject = existing(key)?.let { state(it) } ?: JSONObject().put("url", "").put("title", "")
+
+    private fun existing(key: String): Tab? = synchronized(tabs) { tabs[key] }
     private fun closeTab(key: String) {
         ext.drop(key)
         val t = synchronized(tabs) { tabs.remove(key) } ?: return
-        onUi { t.web.stopLoading(); t.web.clearCache(true); t.web.clearHistory(); WebStorage.getInstance().deleteAllData(); CookieManager.getInstance().removeAllCookies(null); t.web.destroy() }
+        onUi {
+            t.web.stopLoading(); t.web.clearCache(true); t.web.clearHistory(); WebStorage.getInstance().deleteAllData(); CookieManager.getInstance().removeAllCookies(null)
+            // Detach before destroy: a destroyed WebView that is still in a view hierarchy is a crash.
+            (t.web.parent as? android.view.ViewGroup)?.removeView(t.web)
+            t.web.destroy()
+        }
     }
 
     private fun <T> onUi(f: () -> T): T {
@@ -371,10 +431,106 @@ class ReevBrowserHost(
         return ok()
     }
 
-    private fun screenshot(key: String): JSONObject {
-        val bmp = onUi { val w = tab(key).web; val b = Bitmap.createBitmap(viewport.first, viewport.second, Bitmap.Config.ARGB_8888); w.draw(android.graphics.Canvas(b)); b }
+    /**
+     * The agent's screenshot. Two paths on the same WebView, and the answer says which one ran:
+     *
+     *  * `via: cdp` - Page.captureScreenshot over the WebView's own DevTools socket. This is the
+     *    path that keeps working once the pane attaches the view, because an attached,
+     *    hardware-accelerated WebView draws through the renderer's surface and `draw(Canvas)`
+     *    captures nothing.
+     *  * `via: software-draw` - the old offscreen capture, forced into software for one frame.
+     *    Kept so the tool never returns a silently blank image, and deleted once a real run
+     *    reports `via: cdp`.
+     */
+    private fun screenshot(key: String): JSONObject = cdpScreenshot(key) ?: softwareDrawScreenshot(key)
+
+    private fun cdpScreenshot(key: String): JSONObject? {
+        val session = cdpSession(key) ?: return null
+        return try {
+            val res = JSONObject(session.call("Page.captureScreenshot", "{\"format\":\"png\"}"))
+            val data = res.optString("data")
+            if (data.isEmpty()) { dropCdp(key); null }
+            else JSONObject().put("base64", data).put("mimeType", "image/png").put("via", "cdp")
+        } catch (e: Exception) {
+            Log.w(TAG, "cdp screenshot failed, falling back to software draw: ${e.message}")
+            dropCdp(key)
+            null
+        }
+    }
+
+    private fun cdpSession(key: String): CdpSession? {
+        synchronized(cdpSessions) { cdpSessions[key]?.let { return it } }
+        val name = WebViewDevtools.socketName() ?: return null
+        val target = try {
+            val probe = AbstractUnixTransport(name, 4_000)
+            probe.connect()
+            try { WebViewDevtools.targetFor(probe, onUi { tab(key).web.url ?: "" }) } finally { probe.close() }
+        } catch (e: Exception) {
+            Log.w(TAG, "devtools target lookup failed: ${e.message}")
+            null
+        }
+        if (target == null) return null
+        val transport = AbstractUnixTransport(name, 15_000)
+        return try {
+            transport.connect()
+            val ws = CdpWebSocket(transport, "/devtools/page/${target.id}")
+            ws.handshake()
+            CdpSession(ws).also {
+                it.start()
+                synchronized(cdpSessions) { cdpSessions[key] = it }
+            }
+        } catch (e: Exception) {
+            runCatching { transport.close() }
+            Log.w(TAG, "devtools session failed: ${e.message}")
+            null
+        }
+    }
+
+    private fun dropCdp(key: String) {
+        synchronized(cdpSessions) { cdpSessions.remove(key) }?.let { runCatching { it.close() } }
+    }
+
+    private fun softwareDrawScreenshot(key: String): JSONObject {
+        val bmp = onUi {
+            val w = tab(key).web
+            val previous = w.layerType
+            // Forced for the capture and restored in a finally: a throw here must not leave the page
+            // in software for the rest of the session, where every later screenshot inherits it.
+            w.setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null)
+            try {
+                val b = Bitmap.createBitmap(viewport.first, viewport.second, Bitmap.Config.ARGB_8888)
+                w.draw(android.graphics.Canvas(b))
+                b
+            } finally {
+                w.setLayerType(previous, null)
+            }
+        }
         val bo = ByteArrayOutputStream(); bmp.compress(Bitmap.CompressFormat.PNG, 100, bo)
-        return JSONObject().put("base64", android.util.Base64.encodeToString(bo.toByteArray(), android.util.Base64.NO_WRAP)).put("mimeType", "image/png")
+        return JSONObject().put("base64", android.util.Base64.encodeToString(bo.toByteArray(), android.util.Base64.NO_WRAP))
+            .put("mimeType", "image/png").put("via", "software-draw")
+    }
+
+    /**
+     * A JS dialog needs a window, so it goes to the activity the pane attached. With no activity the
+     * dialog is cancelled rather than swallowed, so the page sees an answer either way.
+     *
+     * File chooser (`onShowFileChooser`) and permission prompts (`onPermissionRequest`) are NOT
+     * wired here: both need request plumbing this patch does not add, so WebView's own defaults
+     * still apply to them.
+     */
+    private fun jsDialog(message: String?, defaultValue: String?, onOk: (String?) -> Unit, onCancel: () -> Unit): Boolean {
+        val a = activity ?: run { onCancel(); return true }
+        val input = if (defaultValue == null) null else android.widget.EditText(a).apply { setText(defaultValue) }
+        a.runOnUiThread {
+            android.app.AlertDialog.Builder(a)
+                .setMessage(message ?: "")
+                .setView(input)
+                .setPositiveButton(android.R.string.ok) { _, _ -> onOk(input?.text?.toString()) }
+                .setNegativeButton(android.R.string.cancel) { _, _ -> onCancel() }
+                .setOnCancelListener { onCancel() }
+                .show()
+        }
+        return true
     }
 
     private fun waitFor(key: String, cmd: JSONObject): JSONObject {
@@ -393,6 +549,12 @@ class ReevBrowserHost(
 
     companion object {
         private const val TAG = "ReevBrowserHost"
+
+        /** The surface key the pane uses before the engine has driven any workspace. */
+        const val UI_KEY = "ui"
+
+        /** The host the Flutter platform-view factory and the browser channel talk to. One per process. */
+        @Volatile var current: ReevBrowserHost? = null
 
         /** Shared ref lookup: `__REF__` is a JS string literal, and `return` exits the action snippet. */
         private const val REF_LOOKUP = "var m=window.__reevRefs;var el=m&&m.get(__REF__);if(!el||!el.isConnected)return JSON.stringify({error:'ref_not_found'});"

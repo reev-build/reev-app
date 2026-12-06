@@ -1,4 +1,5 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show AndroidView;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_app/l10n/app_localization.dart';
@@ -6,19 +7,62 @@ import 'package:reev_app/shell/browser_pane.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
 
-final _hub = (base: Uri.parse('http://127.0.0.1:8787'), token: 'tok');
+const _channel = MethodChannel('reev/browser');
 
-Widget _wrap(Widget child, {String lang = 'en'}) => ProviderScope(
-      overrides: [hubHttpProvider.overrideWithValue(_hub)],
-      child: MaterialApp(
-        theme: ReevTheme.zaiDark(),
-        locale: Locale(lang),
-        supportedLocales: AppL10n.supportedLocales,
-        localizationsDelegates: AppL10n.delegates,
-        debugShowCheckedModeBanner: false,
-        home: Scaffold(body: child),
-      ),
+Widget _wrap(Widget child, {String lang = 'en'}) => MaterialApp(
+      theme: ReevTheme.zaiDark(),
+      locale: Locale(lang),
+      supportedLocales: AppL10n.supportedLocales,
+      localizationsDelegates: AppL10n.delegates,
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(body: child),
     );
+
+/// Stands in for the host: remembers where it was sent, and answers `state`
+/// with the URL it now holds. [error] makes `navigate` refuse.
+class _FakeHost {
+  _FakeHost({this.supported = true, this.url, this.error, this.message});
+
+  final bool supported;
+  String? url;
+  final String? error;
+  final String? message;
+  final List<String> navigations = [];
+
+  Future<Object?> handle(MethodCall call) async {
+    if (!supported) return <String, Object?>{'supported': false};
+    switch (call.method) {
+      case 'surface':
+        return <String, Object?>{
+          'supported': true,
+          'workspaceKey': 'ws-1',
+          'url': url ?? '',
+          'title': '',
+        };
+      case 'state':
+        return <String, Object?>{'supported': true, 'url': url ?? '', 'title': ''};
+      case 'navigate':
+        final args = (call.arguments as Map).cast<String, Object?>();
+        final target = args['url'] as String;
+        if (error != null) {
+          return <String, Object?>{
+            'supported': true,
+            'error': error,
+            'message': message,
+          };
+        }
+        navigations.add(target);
+        url = target;
+        return <String, Object?>{'supported': true, 'url': target};
+      case 'reload':
+        return <String, Object?>{'supported': true};
+    }
+    return null;
+  }
+}
+
+Widget _surface(String key) =>
+    Text('surface:$key', textDirection: TextDirection.ltr);
 
 void main() {
   setUpAll(loadReevTestFonts);
@@ -34,181 +78,111 @@ void main() {
     expect(normalizeAddressInput('localhost:3000'), isNull);
   });
 
-  group('resolveFrameUrl (merged-19 contract)', () {
-    test('hub-relative path resolves on the hub with a Bearer header', () {
-      final r = resolveFrameUrl('/api/v1/workspace-html?path=/x.html', _hub)!;
-      expect(r.uri.toString(),
-          'http://127.0.0.1:8787/api/v1/workspace-html?path=/x.html');
-      expect(r.headers, {'Authorization': 'Bearer tok'});
-    });
-
-    test('hub-relative path without a hub cannot load', () {
-      expect(resolveFrameUrl('/api/v1/workspace-html?path=/x', null), isNull);
-    });
-
-    test('external site goes through the webview proxy, token in header only',
-        () {
-      final r = resolveFrameUrl('https://example.com/a?b=c', _hub)!;
-      expect(r.uri.toString(),
-          'http://127.0.0.1:8787/api/v1/webview-proxy?u=https%3A%2F%2Fexample.com%2Fa%3Fb%3Dc');
-      expect(r.headers, {'Authorization': 'Bearer tok'});
-      expect(r.uri.query, isNot(contains('tok')));
-    });
-
-    test('external site without a hub loads directly', () {
-      final r = resolveFrameUrl('https://example.com', null)!;
-      expect(r.uri.toString(), 'https://example.com');
-      expect(r.headers, isNull);
-    });
-
-    test('loopback URL on the hub port loads directly with auth', () {
-      final r = resolveFrameUrl('http://127.0.0.1:8787/api/v1/x', _hub)!;
-      expect(r.uri.toString(), 'http://127.0.0.1:8787/api/v1/x');
-      expect(r.headers, {'Authorization': 'Bearer tok'});
-    });
-
-    test('loopback URL on another port loads directly without auth', () {
-      final r = resolveFrameUrl('http://localhost:3000/', _hub)!;
-      expect(r.uri.toString(), 'http://localhost:3000/');
-      expect(r.headers, isNull);
-    });
-
-    test('non-http schemes are rejected', () {
-      expect(resolveFrameUrl('ftp://x', _hub), isNull);
-    });
-  });
-
-  testWidgets('empty state until a URL exists', (t) async {
+  testWidgets('empty state until the browser has a page', (t) async {
+    final host = _FakeHost();
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, host.handle);
     await t.pumpWidget(_wrap(const BrowserPane()));
     await t.pump(const Duration(milliseconds: 100));
     expect(find.byKey(const Key('webViewPaneEmpty')), findsOneWidget);
     expect(find.textContaining('No interactive preview yet'), findsOneWidget);
     expect(find.byKey(const Key('webViewAddress')), findsNothing);
+    await t.pumpWidget(const SizedBox());
   });
 
-  testWidgets('bar renders, navigate and reload drive the web view',
+  testWidgets('no host means no surface and no bar, even with a URL',
       (t) async {
+    final host = _FakeHost(supported: false);
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, host.handle);
     await t.pumpWidget(_wrap(BrowserPane(
-      initialUrl: '/api/v1/workspace-html?path=/demo.html',
-      webViewBuilder: (target, reloadKey) {
-        final auth = target.headers?['Authorization'] ?? '-';
-        return Text('wv:${target.uri}#$reloadKey#$auth',
-            textDirection: TextDirection.ltr);
-      },
+      initialUrl: 'https://example.com',
+      surfaceBuilder: _surface,
+    )));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const Key('webViewPaneEmpty')), findsOneWidget);
+    expect(find.byType(AndroidView), findsNothing);
+    expect(host.navigations, isEmpty);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the bar drives the host, and a bare domain is normalized',
+      (t) async {
+    final host = _FakeHost();
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, host.handle);
+    await t.pumpWidget(_wrap(BrowserPane(
+      initialUrl: 'example.com',
+      surfaceBuilder: _surface,
     )));
     await t.pump(const Duration(milliseconds: 100));
     expect(find.byKey(const Key('webViewAddress')), findsOneWidget);
-    expect(
-        find.text(
-            'wv:http://127.0.0.1:8787/api/v1/workspace-html?path=/demo.html#0#Bearer tok'),
-        findsOneWidget);
+    expect(host.navigations, ['https://example.com']);
+    expect(find.text('surface:ws-1'), findsOneWidget);
 
-    // Navigate to a bare domain: normalized, then proxied through the hub.
-    await t.enterText(find.byKey(const Key('webViewAddress')), 'example.com');
+    // Typing navigates the host, not a controller of our own.
+    await t.enterText(find.byKey(const Key('webViewAddress')), 'reev.dev/docs');
     await t.testTextInput.receiveAction(TextInputAction.go);
-    await t.pump();
-    expect(
-        find.text(
-            'wv:http://127.0.0.1:8787/api/v1/webview-proxy?u=https%3A%2F%2Fexample.com#1#Bearer tok'),
-        findsOneWidget);
+    await t.pump(const Duration(milliseconds: 100));
+    expect(host.navigations, ['https://example.com', 'https://reev.dev/docs']);
 
-    // Reload bumps the reload key, keeping the target.
+    // Reload asks the host to reload the same surface, so the view is kept.
     await t.tap(find.byKey(const Key('webViewReload')));
-    await t.pump();
-    expect(
-        find.text(
-            'wv:http://127.0.0.1:8787/api/v1/webview-proxy?u=https%3A%2F%2Fexample.com#2#Bearer tok'),
-        findsOneWidget);
+    await t.pump(const Duration(milliseconds: 100));
+    expect(find.text('surface:ws-1'), findsOneWidget);
 
     // Garbage input is rejected (original: navigate returns void).
     await t.enterText(find.byKey(const Key('webViewAddress')), 'not a url');
     await t.testTextInput.receiveAction(TextInputAction.go);
-    await t.pump();
-    expect(
-        find.text(
-            'wv:http://127.0.0.1:8787/api/v1/webview-proxy?u=https%3A%2F%2Fexample.com#2#Bearer tok'),
-        findsOneWidget);
+    await t.pump(const Duration(milliseconds: 100));
+    expect(host.navigations.length, 2);
+    await t.pumpWidget(const SizedBox());
   });
 
   testWidgets('a tab that changes its URL follows it, instead of keeping the old page',
       (t) async {
-    // The side pane keeps one BrowserPane while a tab's path changes (a tool
-    // opening another page in the same tab). initState alone left the pane on
-    // the first URL - a stale address bar over a stale page.
+    final host = _FakeHost();
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, host.handle);
     Widget build(String url) => _wrap(BrowserPane(
           initialUrl: url,
-          webViewBuilder: (target, reloadKey) => Text('wv:${target.uri}',
-              textDirection: TextDirection.ltr),
+          surfaceBuilder: _surface,
         ));
     await t.pumpWidget(build('https://example.com'));
     await t.pump(const Duration(milliseconds: 100));
-    expect(find.text('wv:http://127.0.0.1:8787/api/v1/webview-proxy?u=https%3A%2F%2Fexample.com'),
-        findsOneWidget);
+    expect(host.navigations, ['https://example.com']);
 
     await t.pumpWidget(build('https://reev.dev/docs'));
     await t.pump(const Duration(milliseconds: 100));
-    expect(find.text('wv:http://127.0.0.1:8787/api/v1/webview-proxy?u=https%3A%2F%2Freev.dev%2Fdocs'),
-        findsOneWidget);
-    expect(find.text('wv:http://127.0.0.1:8787/api/v1/webview-proxy?u=https%3A%2F%2Fexample.com'),
-        findsNothing);
+    expect(host.navigations, ['https://example.com', 'https://reev.dev/docs']);
     expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a refused URL says why instead of failing silently', (t) async {
+    final host = _FakeHost(
+      error: 'navigation_blocked',
+      message: 'private or loopback host refused: 127.0.0.1',
+    );
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, host.handle);
+    await t.pumpWidget(_wrap(BrowserPane(
+      initialUrl: 'http://127.0.0.1:9999/x',
+      surfaceBuilder: _surface,
+    )));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const Key('webViewError')), findsOneWidget);
+    expect(find.textContaining('loopback host refused'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
   });
 
   testWidgets('Arabic labels from reev_l10n', (t) async {
+    final host = _FakeHost();
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, host.handle);
     await t.pumpWidget(_wrap(
         BrowserPane(
-            initialUrl: 'https://reev.dev',
-            webViewBuilder: (u, k) => const SizedBox()),
+          initialUrl: 'https://reev.dev',
+          surfaceBuilder: _surface,
+        ),
         lang: 'ar'));
     await t.pump(const Duration(milliseconds: 100));
     expect(find.byTooltip('إعادة تحميل المعاينة'), findsOneWidget);
     expect(find.byTooltip('فتح في متصفح النظام'), findsOneWidget);
-  });
-
-  group('the web view follows http(s) and nothing else', () {
-    test('http and https are allowed, every other scheme is cancelled', () {
-      expect(allowWebViewNavigation(Uri.parse('http://example.com/a')), isTrue);
-      expect(allowWebViewNavigation(Uri.parse('https://example.com/a')), isTrue);
-      for (final url in [
-        'javascript:alert(1)',
-        'intent://scan/#Intent;scheme=zxing;end',
-        'file:///data/data/dev.reev/files/x.html',
-        'content://media/external/images/1',
-        'mailto:a@b.c',
-        'tel:+201145141968',
-      ]) {
-        expect(allowWebViewNavigation(Uri.parse(url)), isFalse, reason: url);
-      }
-    });
-  });
-
-  group('the bearer token goes only to the hub\'s exact origin', () {
-    test('a same-origin request carries the header', () {
-      final r = resolveFrameUrl('/api/v1/workspace-html?path=/x.html', _hub)!;
-      expect(r.headers, {'Authorization': 'Bearer tok'});
-    });
-
-    test('the same host and port on another scheme gets nothing', () {
-      // The hub is http://127.0.0.1:8787. This is the case the host+port
-      // comparison used to bless.
-      final r = resolveFrameUrl('https://127.0.0.1:8787/x', _hub)!;
-      expect(r.headers, isNull);
-    });
-
-    test('another loopback port gets nothing', () {
-      final r = resolveFrameUrl('http://127.0.0.1:9999/x', _hub)!;
-      expect(r.headers, isNull);
-    });
-
-    test('an external site goes through the hub proxy, token in the header', () {
-      // External browsing is proxied by the hub, so the request really is to
-      // the hub's origin and does carry the token - in the header, never in
-      // the URL.
-      final r = resolveFrameUrl('https://example.com/x', _hub)!;
-      expect(isHubOrigin(r.uri, _hub.base), isTrue);
-      expect(r.uri.toString(), contains('/api/v1/webview-proxy'));
-      expect(r.headers, {'Authorization': 'Bearer tok'});
-      expect(r.uri.toString(), isNot(contains('tok')));
-    });
+    await t.pumpWidget(const SizedBox());
   });
 }

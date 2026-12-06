@@ -43,6 +43,8 @@ import io.flutter.plugin.common.MethodChannel
 
 class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler {
     private lateinit var ch: MethodChannel
+    /** The pane's half of the agent browser: which surface to show, where to go, where it is. */
+    private lateinit var bch: MethodChannel
     private var activity: Activity? = null
     private var ctx: android.content.Context? = null
     private var binding: ActivityPluginBinding? = null
@@ -106,13 +108,18 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
     override fun onAttachedToEngine(b: FlutterPlugin.FlutterPluginBinding) {
         ctx = b.applicationContext
         ch = MethodChannel(b.binaryMessenger, "reev/runtime"); ch.setMethodCallHandler(this)
+        // The side pane shows the agent's OWN WebView through a platform view over the one the host
+        // already owns - never a second browser. The host is the singleton the runtime service
+        // attached at start (ReevRuntimeService), so the surface outlives any screen.
+        b.platformViewRegistry.registerViewFactory("reev/browser_surface", ReevBrowserSurfaceFactory { ReevBrowserHost.current })
+        bch = MethodChannel(b.binaryMessenger, "reev/browser"); bch.setMethodCallHandler(BrowserControl())
         current = this
     }
-    override fun onDetachedFromEngine(b: FlutterPlugin.FlutterPluginBinding) { ch.setMethodCallHandler(null); if (current === this) current = null }
-    override fun onAttachedToActivity(b: ActivityPluginBinding) { activity = b.activity; binding = b; b.addRequestPermissionsResultListener(permListener); b.addRequestPermissionsResultListener(storageListener); b.addActivityResultListener(resultListener) }
-    override fun onDetachedFromActivity() { failMic(); binding?.removeRequestPermissionsResultListener(permListener); binding?.removeRequestPermissionsResultListener(storageListener); binding?.removeActivityResultListener(resultListener); binding = null; activity = null }
-    override fun onReattachedToActivityForConfigChanges(b: ActivityPluginBinding) { activity = b.activity; binding = b; b.addRequestPermissionsResultListener(permListener); b.addRequestPermissionsResultListener(storageListener); b.addActivityResultListener(resultListener) }
-    override fun onDetachedFromActivityForConfigChanges() { failMic(); binding?.removeRequestPermissionsResultListener(permListener); binding?.removeRequestPermissionsResultListener(storageListener); binding?.removeActivityResultListener(resultListener); binding = null; activity = null }
+    override fun onDetachedFromEngine(b: FlutterPlugin.FlutterPluginBinding) { ch.setMethodCallHandler(null); bch.setMethodCallHandler(null); if (current === this) current = null }
+    override fun onAttachedToActivity(b: ActivityPluginBinding) { activity = b.activity; binding = b; b.addRequestPermissionsResultListener(permListener); b.addRequestPermissionsResultListener(storageListener); b.addActivityResultListener(resultListener); ReevBrowserHost.current?.attachActivity(b.activity) }
+    override fun onDetachedFromActivity() { failMic(); binding?.removeRequestPermissionsResultListener(permListener); binding?.removeRequestPermissionsResultListener(storageListener); binding?.removeActivityResultListener(resultListener); binding = null; activity = null; ReevBrowserHost.current?.attachActivity(null) }
+    override fun onReattachedToActivityForConfigChanges(b: ActivityPluginBinding) { activity = b.activity; binding = b; b.addRequestPermissionsResultListener(permListener); b.addRequestPermissionsResultListener(storageListener); b.addActivityResultListener(resultListener); ReevBrowserHost.current?.attachActivity(b.activity) }
+    override fun onDetachedFromActivityForConfigChanges() { failMic(); binding?.removeRequestPermissionsResultListener(permListener); binding?.removeRequestPermissionsResultListener(storageListener); binding?.removeActivityResultListener(resultListener); binding = null; activity = null; ReevBrowserHost.current?.attachActivity(null) }
 
     private fun failMic() { val cb = pendingMic; pendingMic = null; cb?.invoke("no_activity") }
     private fun micGranted(): Boolean = (ctx ?: activity)!!.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -269,6 +276,48 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
             else -> r.notImplemented()
         }
     }
+    /**
+     * `reev/browser` - the side pane's view of the agent's browser. Every answer carries
+     * `supported`, so a build with no host attached (unit tests, no engine yet) renders instead of
+     * throwing. The pane never creates a browser of its own: it asks which surface to show.
+     *
+     *   surface()                    -> {supported, workspaceKey, url, title}
+     *   state({workspaceKey})        -> {supported, url, title}
+     *   navigate({workspaceKey, url})-> {supported, url} or {supported, error, message}
+     *   reload({workspaceKey})       -> {supported}
+     */
+    private inner class BrowserControl : MethodChannel.MethodCallHandler {
+        override fun onMethodCall(call: MethodCall, r: MethodChannel.Result) {
+            val host = ReevBrowserHost.current
+            if (host == null) { r.success(mapOf("supported" to false)); return }
+            val key = call.argument<String>("workspaceKey") ?: host.surfaceKey()
+            try {
+                when (call.method) {
+                    "surface" -> {
+                        val s = host.stateOf(key)
+                        r.success(mapOf("supported" to true, "workspaceKey" to key,
+                            "url" to s.optString("url"), "title" to s.optString("title")))
+                    }
+                    "state" -> {
+                        val s = host.stateOf(key)
+                        r.success(mapOf("supported" to true, "url" to s.optString("url"), "title" to s.optString("title")))
+                    }
+                    "navigate" -> {
+                        val url = call.argument<String>("url") ?: throw IllegalArgumentException("url is required")
+                        r.success(mapOf("supported" to true, "url" to host.navigateFromUi(key, url)))
+                    }
+                    "reload" -> { host.reloadFromUi(key); r.success(mapOf("supported" to true)) }
+                    else -> r.notImplemented()
+                }
+            } catch (e: ReevBrowserHost.Blocked) {
+                // A refused URL is an answer, not a channel error: the pane shows why.
+                r.success(mapOf("supported" to true, "error" to "navigation_blocked", "message" to (e.message ?: "blocked")))
+            } catch (t: Throwable) {
+                r.success(mapOf("supported" to true, "error" to "execution_error", "message" to (t.message ?: t.javaClass.simpleName)))
+            }
+        }
+    }
+
     companion object { private const val PERM_REQ = 7301; private const val PERM_STORAGE = 7302; private const val PICK_REQ = 7303; private const val PERM_MIC = 7304
         /** Mirrors reev_supervisor's BootPaths::rootfs_candidate: <cacheDir>/debian-rootfs.candidate. */
         private const val ROOTFS_CANDIDATE = "debian-rootfs.candidate"

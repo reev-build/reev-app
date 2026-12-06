@@ -1,91 +1,13 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'dart:async';
+
+import 'package:flutter/services.dart' show StandardMessageCodec;
+import 'package:flutter/widgets.dart' show AndroidView;
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
-import 'package:reev_state/reev_state.dart' as rs;
 import 'package:url_launcher/url_launcher.dart';
-import 'package:webview_flutter/webview_flutter.dart';
 
 import '../l10n/app_localization.dart';
-
-/// Hub HTTP base + bearer token for the `/api/v1/*` GET endpoints
-/// (workspace-html, webview-proxy). Derived from the live WS transport; null
-/// until connected. The token travels ONLY in the Authorization header,
-/// never in a URL.
-final hubHttpProvider = Provider<({Uri base, String token})?>((ref) {
-  final t = ref.watch(rs.conversationTransportProvider);
-  if (t is! rs.ReevWsConversationTransport) return null;
-  final cfg = t.client.config;
-  final scheme = cfg.uri.scheme == 'wss' ? 'https' : 'http';
-  return (
-    base: cfg.uri.replace(scheme: scheme, path: '', query: '', fragment: ''),
-    token: cfg.token,
-  );
-});
-
-/// What the web view actually loads for a displayed URL.
-typedef FrameTarget = ({Uri uri, Map<String, String>? headers});
-
-/// The hub's exact origin: scheme, host AND port all three.
-///
-/// The bearer token is a credential, so it is attached to a request only when
-/// the request is going to the origin it was minted for. Matching on host and
-/// port alone let an `https://` request to a plain-`http` hub's address carry
-/// the token, and let any other scheme do the same. A loopback literal is not
-/// special here: it is the hub's origin or it gets nothing.
-bool isHubOrigin(Uri uri, Uri hubBase) =>
-    uri.scheme == hubBase.scheme &&
-    uri.host == hubBase.host &&
-    uri.port == hubBase.port;
-
-/// The schemes the embedded web view will follow.
-///
-/// The reference does not restrict which SITE you visit - external browsing is
-/// the feature - but it does run its frames under a sandbox, and a sandboxed
-/// frame cannot navigate the top level to a scheme of its choosing. A native
-/// web view has no sandbox attribute, so the same rule has to be a navigation
-/// policy: http(s) anywhere, every other scheme cancelled. `javascript:`,
-/// `intent:`, `file:` and `content:` are how a page reaches something that is
-/// not a web page, and none of them is a web page.
-bool allowWebViewNavigation(Uri uri) =>
-    uri.scheme == 'http' || uri.scheme == 'https';
-
-bool _isLoopback(String host) {
-  final h = host.replaceAll(RegExp(r'^\[|\]\$'), '').toLowerCase();
-  return h == 'localhost' || h == '::1' || h.startsWith('127.');
-}
-
-/// Port of the original WebViewPane.resolveFrameUrl, adapted for a native
-/// WebView: hub-relative paths and external sites resolve against the hub
-/// (external via `/api/v1/webview-proxy?u=`, which drops X-Frame-Options/CSP
-/// upstream); loopback URLs load directly. Hub URLs are loaded with a Bearer
-/// header (merged-19 requires it); no token in any URL.
-FrameTarget? resolveFrameUrl(String url, ({Uri base, String token})? hub) {
-  Map<String, String>? authFor(Uri u) {
-    if (hub == null) return null;
-    if (isHubOrigin(u, hub.base)) {
-      return {'Authorization': 'Bearer ${hub.token}'};
-    }
-    return null;
-  }
-
-  if (url.startsWith('/')) {
-    if (hub == null) return null;
-    final u = hub.base.resolve(url);
-    return (uri: u, headers: authFor(u));
-  }
-  final parsed = Uri.tryParse(url);
-  if (parsed == null ||
-      (parsed.scheme != 'http' && parsed.scheme != 'https')) {
-    return null;
-  }
-  if (_isLoopback(parsed.host)) {
-    return (uri: parsed, headers: authFor(parsed));
-  }
-  if (hub == null) return (uri: parsed, headers: null);
-  final proxied = hub.base
-      .resolve('/api/v1/webview-proxy?u=${Uri.encodeComponent('$parsed')}');
-  return (uri: proxied, headers: authFor(proxied));
-}
+import 'browser_channel.dart';
 
 /// Original WebViewPane.normalizeAddressInput: full http(s) URL passes
 /// through, a bare domain gets https://, anything else is rejected.
@@ -100,101 +22,141 @@ String? normalizeAddressInput(String raw) {
   return null;
 }
 
-/// Builds the native web view for [url]. Injectable: widget tests substitute a
-/// fake because WebViewWidget needs a platform. [reloadKey] bumps force a full
-/// reload (the original remounts the iframe).
-typedef ReevWebViewBuilder = Widget Function(
-    FrameTarget target, int reloadKey);
+/// The agent browser's surface. Injectable because a platform view needs a
+/// device: widget tests pass a fake.
+typedef BrowserSurfaceBuilder = Widget Function(String workspaceKey);
 
-Widget _nativeWebView(FrameTarget target, int reloadKey) {
-  final controller = WebViewController()
-    // Scripts stay on, as in the reference: its sandbox is
-    // "allow-scripts allow-forms allow-popups allow-modals", which runs script
-    // while withholding same-origin. Set explicitly so this pane stops being
-    // the only web view in the app that leaves the mode to the platform.
-    ..setJavaScriptMode(JavaScriptMode.unrestricted)
-    ..setNavigationDelegate(NavigationDelegate(
-      onNavigationRequest: (request) {
-        final uri = Uri.tryParse(request.url);
-        if (uri == null || !allowWebViewNavigation(uri)) {
-          return NavigationDecision.prevent;
-        }
-        return NavigationDecision.navigate;
-      },
-    ))
-    ..loadRequest(target.uri, headers: target.headers ?? const {});
-  return WebViewWidget(
-      key: ValueKey('webview.$reloadKey.${target.uri}'),
-      controller: controller);
-}
+/// The host's own WebView, attached through a platform view.
+///
+/// Not a second browser: the host creates one WebView per workspace and this
+/// shows that one. Keyed by workspace only: a reload is the host's own command
+/// on the same WebView, so it must not remount the surface.
+Widget _platformSurface(String workspaceKey) => AndroidView(
+      key: ValueKey('browserSurface.$workspaceKey'),
+      viewType: 'reev/browser_surface',
+      creationParams: {'workspaceKey': workspaceKey},
+      creationParamsCodec: const StandardMessageCodec(),
+    );
+
+String? _nonEmpty(String? s) => s == null || s.isEmpty ? null : s;
 
 /// Side-pane browser / interactive preview tab (original
 /// app-shell/WebViewPane.tsx): pill URL bar with globe icon, reload and
-/// open-external buttons over the web content; centred empty state until a
-/// URL exists.
-class BrowserPane extends ConsumerStatefulWidget {
-  const BrowserPane({super.key, this.initialUrl, this.webViewBuilder});
+/// open-external buttons over the web content; centred empty state until the
+/// browser has a page.
+///
+/// What changed from the WebView-of-its-own version: the page is the agent's
+/// page. The bar reads the host's current URL and writes to the host's
+/// navigate, so the bar and the page cannot disagree, and there is exactly one
+/// browser in the app.
+class BrowserPane extends StatefulWidget {
+  const BrowserPane({super.key, this.initialUrl, this.surfaceBuilder});
 
   final String? initialUrl;
 
-  /// Null in production code paths that tests cannot reach is fine; tests
-  /// always pass a fake.
-  final ReevWebViewBuilder? webViewBuilder;
+  /// Null in production: tests substitute a fake, because a platform view
+  /// cannot be created without a device.
+  final BrowserSurfaceBuilder? surfaceBuilder;
 
   @override
-  ConsumerState<BrowserPane> createState() => _BrowserPaneState();
+  State<BrowserPane> createState() => _BrowserPaneState();
 }
 
-class _BrowserPaneState extends ConsumerState<BrowserPane> {
-  String? _url;
-  int _reloadKey = 0;
+class _BrowserPaneState extends State<BrowserPane> {
+  static const _pollInterval = Duration(milliseconds: 800);
+
+  final BrowserChannel _browser = const BrowserChannel();
   final _draft = TextEditingController();
+  Timer? _poll;
+  String? _workspaceKey;
+  String? _url;
+  String? _error;
+  String? _errorMessage;
+  bool _supported = false;
   bool _editing = false;
 
   @override
   void initState() {
     super.initState();
-    _url = widget.initialUrl == null || widget.initialUrl!.isEmpty
-        ? null
-        : widget.initialUrl;
+    _draft.text = widget.initialUrl ?? '';
+    _boot();
   }
 
   /// A browser tab keeps its widget while its URL changes: the same tab is
   /// reused when a tool opens a new page (side_pane_tabs passes `tab.path` as
   /// initialUrl). initState alone left the pane showing the first URL forever,
-  /// so the address bar and the web view both lied about where the tab was.
+  /// so the address bar and the page both lied about where the tab was.
   @override
   void didUpdateWidget(BrowserPane old) {
     super.didUpdateWidget(old);
-    String? target(String? raw) =>
-        raw == null || raw.isEmpty ? null : raw;
-    final next = target(widget.initialUrl);
-    if (next == target(old.initialUrl)) return;
-    setState(() {
-      _url = next;
-      _editing = false;
-      // A new target is a new page: reload the view even when the string is
-      // the one it already had.
-      _reloadKey++;
-      _draft.text = next ?? '';
-    });
+    final next = _nonEmpty(widget.initialUrl);
+    if (next == _nonEmpty(old.initialUrl)) return;
+    if (next != null) _navigate(next);
   }
 
   @override
   void dispose() {
+    _poll?.cancel();
     _draft.dispose();
     super.dispose();
   }
 
-  void _navigate(String raw) {
+  Future<void> _boot() async {
+    final s = await _browser.surface();
+    if (!mounted) return;
+    setState(() {
+      _supported = s?.supported ?? false;
+      _workspaceKey = s?.workspaceKey;
+      _url = _nonEmpty(s?.url);
+    });
+    if (!_supported) return;
+    // The agent can drive the page while the pane is open, so the bar follows
+    // the host rather than the other way round. Only runs with a live host.
+    _poll?.cancel();
+    _poll = Timer.periodic(_pollInterval, (_) => _refresh());
+    final wanted = normalizeAddressInput(widget.initialUrl ?? '');
+    if (wanted != null && wanted != _url) await _navigate(wanted);
+  }
+
+  Future<void> _refresh() async {
+    final key = _workspaceKey;
+    if (!_supported || key == null) return;
+    final s = await _browser.state(key);
+    if (!mounted || s == null || !s.supported) return;
+    final url = _nonEmpty(s.url);
+    if (url != _url) setState(() => _url = url);
+  }
+
+  Future<void> _navigate(String raw) async {
     final normalized = normalizeAddressInput(raw);
     if (normalized == null) return;
     setState(() {
       _url = normalized;
       _editing = false;
-      _reloadKey++;
+      _error = null;
+      _errorMessage = null;
     });
     _draft.text = normalized;
+    final key = _workspaceKey;
+    if (!_supported || key == null) return;
+    final s = await _browser.navigate(key, normalized);
+    if (!mounted) return;
+    setState(() {
+      _error = s?.error;
+      _errorMessage = s?.message;
+      final landed = _nonEmpty(s?.url);
+      if (landed != null) _url = landed;
+    });
+  }
+
+  Future<void> _reload() async {
+    setState(() {
+      _error = null;
+      _errorMessage = null;
+    });
+    final key = _workspaceKey;
+    if (!_supported || key == null) return;
+    await _browser.reload(key);
   }
 
   @override
@@ -229,6 +191,7 @@ class _BrowserPaneState extends ConsumerState<BrowserPane> {
       );
     }
     if (!_editing && _draft.text != url) _draft.text = url;
+    final key = _workspaceKey;
     return Column(children: [
       // Pill URL bar (original: rounded-full, border, muted bg, blur card).
       Container(
@@ -282,7 +245,7 @@ class _BrowserPaneState extends ConsumerState<BrowserPane> {
             k: 'webViewReload',
             icon: Icons.refresh,
             label: r.sidePaneWebViewReload,
-            onTap: () => setState(() => _reloadKey++),
+            onTap: _reload,
           ),
           _BarButton(
             k: 'webViewOpenExternal',
@@ -296,21 +259,29 @@ class _BrowserPaneState extends ConsumerState<BrowserPane> {
       Expanded(
         child: ColoredBox(
           color: colors.background,
-          child: Builder(builder: (context) {
-            final target = resolveFrameUrl(url, ref.watch(hubHttpProvider));
-            if (target == null) {
-              return Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(r.sidePaneWebViewEmpty,
+          child: _error != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      _errorMessage ?? r.sidePaneWebViewEmpty,
+                      key: const Key('webViewError'),
                       textAlign: TextAlign.center,
-                      style: t.sm.copyWith(color: colors.foregroundSubtle)),
-                ),
-              );
-            }
-            return (widget.webViewBuilder ?? _nativeWebView)(
-                target, _reloadKey);
-          }),
+                      style: t.sm.copyWith(color: colors.foregroundSubtle),
+                    ),
+                  ),
+                )
+              : key == null
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(r.sidePaneWebViewEmpty,
+                            textAlign: TextAlign.center,
+                            style:
+                                t.sm.copyWith(color: colors.foregroundSubtle)),
+                      ),
+                    )
+                  : (widget.surfaceBuilder ?? _platformSurface)(key),
         ),
       ),
     ]);

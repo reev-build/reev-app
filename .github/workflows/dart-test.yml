@@ -49,6 +49,11 @@ jobs:
           echo "### analyze info total across the tree: $info_total (non-fatal by the flags above)"
           exit $rc
       - name: test
+        # Runs even when analyze failed. An analyze error used to stop the run
+        # before a single test executed, so a red run reported the analyze error
+        # and nothing else; both gates fail on the same analyze errors, so this
+        # creates no green, it only decides what the red is made of.
+        if: always()
         run: |
           # Same shape as the gate's test step, for the same reason: one failing
           # package must not abort the loop, and a package with no summary line

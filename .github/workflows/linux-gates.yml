@@ -171,6 +171,7 @@ jobs:
           seen=0
           executed=0
           nosummary=0
+          : > "$RUNNER_TEMP/failures.txt"
           ceiling=900
           # expected was never assigned here, so `[ "$seen" -ne "$expected" ]`
           # died with "[: : integer expected" on every run and the short-loop
@@ -251,6 +252,14 @@ jobs:
             passed_total=$((passed_total + ${passed:-0}))
             seen=$((seen + 1))
             executed=$((executed + ${passed:-0} + ${failed:-0}))
+            # The failing names, the same instrument dart-test uses. Built from
+            # *_masterImage.png alone this set could only ever hold golden-master
+            # failures: an assertion failure, a PathAccessException or a binding
+            # failure writes no image, enters no set, and cannot be reported as
+            # new. On 258f3adf, same tree and same ten app reds, dart-test's set
+            # held 38 names and this one held 0.
+            grep -oE '❌ [^ ]+\.dart: .*\(failed\)' "$RUNNER_TEMP/test.log" \
+              | sed -E 's#^❌ .*/([^/]+\.dart): #\1: #' >> "$RUNNER_TEMP/failures.txt"
           done
           # A run that executed zero tests is its own outcome: not green, not
           # "test failed", not "0 failures". Same for a loop that printed fewer
@@ -266,6 +275,7 @@ jobs:
             echo "packages=$expected"
             echo "failed=$failed_total"
             echo "unverified=$unverified"
+            sort -u "$RUNNER_TEMP/failures.txt" 2>/dev/null
             find packages -path '*/test/failures/*_masterImage.png' 2>/dev/null \
               | sed 's#.*/##; s#_masterImage.png##' | sort -u
           } > "$RUNNER_TEMP/failure-set.txt"
@@ -461,6 +471,7 @@ jobs:
           seen=0
           executed=0
           nosummary=0
+          : > "$RUNNER_TEMP/failures.txt"
           ceiling=1800
           # expected was never assigned here, so `[ "$seen" -ne "$expected" ]`
           # died with "[: : integer expected" on every run and the short-loop
@@ -529,6 +540,14 @@ jobs:
             passed_total=$((passed_total + ${passed:-0}))
             seen=$((seen + 1))
             executed=$((executed + ${passed:-0} + ${failed:-0}))
+            # The failing names, the same instrument dart-test uses. Built from
+            # *_masterImage.png alone this set could only ever hold golden-master
+            # failures: an assertion failure, a PathAccessException or a binding
+            # failure writes no image, enters no set, and cannot be reported as
+            # new. On 258f3adf, same tree and same ten app reds, dart-test's set
+            # held 38 names and this one held 0.
+            grep -oE '❌ [^ ]+\.dart: .*\(failed\)' "$RUNNER_TEMP/test.log" \
+              | sed -E 's#^❌ .*/([^/]+\.dart): #\1: #' >> "$RUNNER_TEMP/failures.txt"
           done
           # A run that executed zero tests is its own outcome: not green, not
           # "test failed", not "0 failures". Same for a loop that printed fewer
@@ -544,6 +563,7 @@ jobs:
             echo "packages=$expected"
             echo "failed=$failed_total"
             echo "unverified=$unverified"
+            sort -u "$RUNNER_TEMP/failures.txt" 2>/dev/null
             find app -path '*/test/failures/*_masterImage.png' 2>/dev/null \
               | sed 's#.*/##; s#_masterImage.png##' | sort -u
           } > "$RUNNER_TEMP/failure-set.txt"

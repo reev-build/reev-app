@@ -21,7 +21,6 @@ mod tests {
     /// Compared for equality both ways: a new unknown entry fails the test, and building or deleting
     /// one of these fails it too until the entry comes off the list.
     const KNOWN_UNKNOWN: &[(&str, &str)] = &[
-        ("GetWorkflowRun", "being built next, to the spec the workflow messages already write"),
         ("ResumeWorkflowRun", "not ported: workflow_fill.rs tells the model so in its own words"),
         ("ReplyToChannel", "reference Feishu/Lark tool, no device equivalent; schema removed in d302"),
     ];

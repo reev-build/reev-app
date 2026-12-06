@@ -151,6 +151,66 @@ pub struct WorkflowRuntime {
     files: Arc<dyn SavedWorkflowFiles>,
 }
 
+/// `ListWorkflowRuns` / `GetWorkflowRun` over the app's own reduced run state (`StateSink`) and the
+/// live runs (`LiveRuns`). The two sources are deliberately different: the list is the app's tracked
+/// runs - the same rows the run panel shows, capped by the reducer - and the detail is the run itself,
+/// so state, waiting holes and pending questions come from one backend.
+pub struct RunsReadPort {
+    sink: Arc<StateSink>,
+    live: LiveRuns,
+}
+
+impl RunsReadPort {
+    pub fn new(sink: Arc<StateSink>, live: LiveRuns) -> Self {
+        Self { sink, live }
+    }
+}
+
+impl reev_agent_tools::workflow_runs::WorkflowRunsPort for RunsReadPort {
+    fn list(&self) -> Vec<serde_json::Value> {
+        let g = self.sink.runs();
+        let mut rows = g["runs"].as_array().cloned().unwrap_or_default();
+        // The reducer appends a run the first time it sees it and evicts from the front, so the
+        // newest run is last; the tool's model-facing contract says newest first.
+        rows.reverse();
+        rows
+    }
+
+    fn detail(&self, run_id: &str) -> Option<reev_agent_tools::workflow_runs::WorkflowRunDetail> {
+        use reev_agent_tools::workflow_fill::FillHolePort;
+        use reev_workflow::run_host::HoleRunBackend;
+        // One backend gives state, holes and the parked set: get_task projects the snapshot,
+        // ask_specs is the run's registered ask table (the questions it is waiting on).
+        let snap = reev_agent_tools::fill_host::FillHost::new(self.live.run_host()).get_task(run_id)?;
+        let mut asks: Vec<(String, bool, Option<serde_json::Value>)> = self
+            .live
+            .ask_specs(run_id)
+            .into_iter()
+            .map(|(id, spec)| (id, spec.typed, spec.schema))
+            .collect();
+        // A HashMap has no asking order; sort by id so two calls answer the same list.
+        asks.sort_by(|a, b| a.0.cmp(&b.0));
+        Some(reev_agent_tools::workflow_runs::WorkflowRunDetail {
+            run_id: run_id.to_string(),
+            name: snap.name,
+            status: snap.run_status,
+            stop_reason: snap.stop_reason,
+            script_path: snap.script_path,
+            parent_session_id: snap.parent_session_id,
+            holes: snap
+                .holes
+                .unwrap_or_default()
+                .into_iter()
+                .map(|h| json!({"site_id": h.site_id, "name": h.name, "type": h.type_text, "state": h.state, "line": h.line}))
+                .collect(),
+            pending_questions: asks
+                .into_iter()
+                .map(|(id, typed, schema)| json!({"id": id, "typed": typed, "schema": schema}))
+                .collect(),
+        })
+    }
+}
+
 impl WorkflowRuntime {
     /// `drafts_dir`: where draft scripts live (files_dir/workflows). `publish(event, data)`: host events on channel `workflow`.
     pub fn new(drafts_dir: &Path, publish: EventSink, driver_factory: DriverFactoryFn, files: Arc<dyn SavedWorkflowFiles>) -> Arc<Self> {
@@ -315,6 +375,13 @@ impl WorkflowRuntime {
         reg.register(Arc::new(eval));
         reg.register(Arc::new(save));
         reg.register(Arc::new(list));
+        // The read pair. Both are named by other tools' descriptions and by three workflow messages,
+        // and until now neither existed: ListWorkflowRuns for the ids, GetWorkflowRun for the state,
+        // the holes a run is waiting at and the questions it is waiting on.
+        let runs: Arc<dyn reev_agent_tools::workflow_runs::WorkflowRunsPort> =
+            Arc::new(RunsReadPort::new(self.sink.clone(), self.live.clone()));
+        reg.register(Arc::new(reev_agent_tools::workflow_runs::ListWorkflowRuns { port: runs.clone() }));
+        reg.register(Arc::new(reev_agent_tools::workflow_runs::GetWorkflowRun { port: runs }));
     }
 
     /// Install the hub channel backend.
@@ -503,5 +570,64 @@ mod tests {
             .call("start", &json!({"name": "nope", "cwd": dir.to_string_lossy()}))
             .unwrap_err();
         assert!(err.contains("No saved workflow named 'nope'"), "{err}");
+    }
+
+    /// ListWorkflowRuns serves the app's reduced state, newest first. The reducer appends a run and
+    /// evicts from the front, so the port has to reverse to match the description's "newest first".
+    #[test]
+    fn runs_read_port_lists_the_sinks_runs_newest_first() {
+        use reev_agent_tools::workflow_runs::WorkflowRunsPort;
+        let (rt, _ev, dir) = rt();
+        let first = submit(&rt, "return 1;");
+        assert!(rt.host.join(&first, Duration::from_secs(10)));
+        let second = submit(&rt, "return 2;");
+        assert!(rt.host.join(&second, Duration::from_secs(10)));
+        let port = RunsReadPort::new(rt.sink.clone(), rt.live.clone());
+        let rows = port.list();
+        let ids: Vec<&str> = rows.iter().filter_map(|r| r["runId"].as_str()).collect();
+        assert_eq!(ids, vec![second.as_str(), first.as_str()], "both runs, newest first: {rows:?}");
+        assert!(port.detail("run_does_not_exist").is_none(), "an untracked id is None, not an empty detail");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The detail is the live run, not a cached row: a run parked at a hole reports that hole waiting.
+    /// That is the state the FillWorkflowHole messages tell the model to read from here.
+    #[test]
+    fn runs_read_port_detail_shows_a_waiting_hole() {
+        use reev_agent_tools::workflow_runs::WorkflowRunsPort;
+        let (rt, ev, dir) = rt();
+        let id = submit(&rt, "const v = await hole<number>(\"how many\", \"pick\");\nreturn v;");
+        let t = Instant::now();
+        while !lock(&ev).iter().any(|(n, _)| n == "holeReached") {
+            assert!(t.elapsed() < Duration::from_secs(10), "no holeReached event");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let port = RunsReadPort::new(rt.sink.clone(), rt.live.clone());
+        let d = port.detail(&id).expect("the live run is known");
+        assert!(matches!(d.status.as_deref(), Some("running") | Some("pending")), "a parked run is not settled: {d:?}");
+        assert_eq!(d.holes.len(), 1, "one hole: {d:?}");
+        assert_eq!((d.holes[0]["name"].clone(), d.holes[0]["type"].clone(), d.holes[0]["state"].clone()), (json!("how many"), json!("number"), json!("waiting")), "{:?}", d.holes[0]);
+        assert!(d.pending_questions.is_empty(), "a hole is not a question: {:?}", d.pending_questions);
+        assert_eq!(rt.call("cancel", &json!({"runId": id})).unwrap()["cancelled"], true);
+        assert!(rt.host.join(&id, Duration::from_secs(10)));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The list's description and the list's real bound are the same number. The reducer is the source
+    /// of truth (`WORKFLOW_RUNS_LIMITS.max_runs`): widen or narrow it and this fails here, rather than
+    /// the model-facing description quietly promising an archive the app does not keep.
+    #[test]
+    fn the_run_list_cap_matches_the_reducer_and_the_description() {
+        let reducer_cap = reev_services::v4_workflow::limits::WORKFLOW_RUNS_LIMITS.max_runs;
+        assert_eq!(
+            reev_agent_tools::workflow_runs::RUN_LIST_CAP, reducer_cap,
+            "RUN_LIST_CAP has to be the reducer's max_runs, or the tool promises runs the sink has already dropped"
+        );
+        let st = reev_agent_tools::simple::find("ListWorkflowRuns").expect("the list tool has a model-facing entry");
+        assert!(
+            st.description.contains(&reducer_cap.to_string()),
+            "the description has to name the {reducer_cap}-run bound: {}",
+            st.description
+        );
     }
 }

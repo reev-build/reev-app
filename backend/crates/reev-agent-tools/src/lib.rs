@@ -53,6 +53,7 @@ pub mod actor_turns;
 pub mod world_reader;
 pub mod workflow_amend_host;
 pub mod workflow_fill;
+pub mod workflow_runs;
 pub mod workflow_ctl;
 pub mod workflow_resume;
 pub mod workflow_eval_snippet;

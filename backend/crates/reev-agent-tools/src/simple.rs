@@ -506,7 +506,7 @@ fn schema_amend_wf() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "run_id": {"type": "string", "description": "ID of the run to amend (from a CreateWorkflow result, or a hole notification)."},
+            "run_id": {"type": "string", "description": "ID of the run to amend (from a CreateWorkflow result, from ListWorkflowRuns, or from a hole notification)."},
             "script": {"type": "string", "description": "The whole revised script, inline. This OR path, never both; omit both to keep the script."},
             "path": {"type": "string", "description": "The revised script's file. This OR script, never both."},
             "name": {"type": "string", "description": "Display label for the new run; defaults to the predecessor's."},
@@ -848,10 +848,10 @@ pub static SIMPLE_TOOLS: &[SimpleTool] = &[
     },
     SimpleTool {
         name: "ListWorkflowRuns",
-        description: "List this project's dynamic-workflow runs, most recently updated first. Runs you start settle on their own; never poll while waiting for one.",
+        description: "List the 8 most recent dynamic-workflow runs this app is tracking, newest first. Runs you start settle on their own; never poll while waiting for one.",
         usage: "ListWorkflowRuns({limit?, status?})",
         example: r#"{"status": "running"}"#,
-        guidance: "status is completed | errored | pending | running | stopped, or \"all\" (default). limit is 1-50 (default 20). Includes runs started by other sessions of this project.",
+        guidance: "status is completed | errored | pending | running | stopped, or \"all\" (default). limit is 1-50 (default 20). Includes runs started by other sessions of this project. The app keeps at most 8 runs: older ones drop off, so a run you cannot see here is not a run that never existed.",
         schema: schema_list_runs,
         adapt: adapt_list_runs,
     },

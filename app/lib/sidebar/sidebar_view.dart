@@ -32,14 +32,37 @@ Future<void> showSidebarViewSheet({
   required SidebarView current,
   required ValueChanged<SidebarView> onPick,
 }) {
-  final r = context.r;
   final colors = context.colors;
   return showModalBottomSheet<void>(
     context: context,
     backgroundColor: colors.menu,
     shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: context.shape.xlRadius.topLeft)),
-    builder: (sheetCtx) => SafeArea(
+    builder: (sheetCtx) => SidebarViewSheetBody(
+      current: current,
+      onPick: (v) {
+        Navigator.of(sheetCtx).pop();
+        onPick(v);
+      },
+    ),
+  );
+}
+
+/// The switcher's rows, on their own: one row per view, a check on the current
+/// one. Split out of the modal route so a test can render and capture it as a
+/// plain frame (a sheet lives in the Navigator overlay, outside any
+/// RepaintBoundary wrapping the page body).
+class SidebarViewSheetBody extends StatelessWidget {
+  const SidebarViewSheetBody(
+      {super.key, required this.current, required this.onPick});
+  final SidebarView current;
+  final ValueChanged<SidebarView> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = context.r;
+    final colors = context.colors;
+    return SafeArea(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         for (final (view, icon, label) in [
           (SidebarView.projects, Icons.folder_outlined, r.projectViewByProject),
@@ -47,10 +70,7 @@ Future<void> showSidebarViewSheet({
         ])
           InkWell(
             key: ValueKey('sb.view.${view.name}'),
-            onTap: () {
-              Navigator.of(sheetCtx).pop();
-              onPick(view);
-            },
+            onTap: () => onPick(view),
             child: Container(
               constraints: const BoxConstraints(minHeight: 48),
               padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
@@ -61,13 +81,16 @@ Future<void> showSidebarViewSheet({
                     child: Text(label,
                         style: context.typography.base.copyWith(
                             color: colors.foreground,
-                            fontWeight: view == current ? FontWeight.w600 : FontWeight.w400))),
-                if (view == current) Icon(Icons.check, size: 18, color: colors.iconBlue),
+                            fontWeight: view == current
+                                ? FontWeight.w600
+                                : FontWeight.w400))),
+                if (view == current)
+                  Icon(Icons.check, size: 18, color: colors.iconBlue),
               ]),
             ),
           ),
         const SizedBox(height: 6),
       ]),
-    ),
-  );
+    );
+  }
 }

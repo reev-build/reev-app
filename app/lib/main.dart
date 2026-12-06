@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:ui' show AppLifecycleState;
 
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
@@ -46,14 +47,26 @@ Future<HubConnection?> startEmbeddedHub(String clientId,
     return null;
   }
   if (kReevFfiHub) return _startFfiHub(clientId);
-  final r = await (runtime ?? ReevRuntimeChannel())
-      .startAndWaitResult(onProgress: onProgress);
+  final r = await (runtime ?? ReevRuntimeChannel()).startAndWaitResult(
+      onProgress: onProgress, isForeground: _appIsForeground);
   final e = r.endpoint;
   embeddedStartError.value = e == null ? (r.error ?? 'hub start failed') : null;
   embeddedStartFailure.value = e == null ? r.failure : null;
   return e == null
       ? null
       : HubConnection(uri: e.wsUri, token: e.token, clientId: clientId);
+}
+
+/// True while the app is in the foreground. The boot wait counts only this time,
+/// so a start the user backgrounds does not spend its budget on a screen nobody
+/// is looking at. No binding (host tests, desktop) means nothing to pause for.
+bool _appIsForeground() {
+  try {
+    final s = WidgetsBinding.instance.lifecycleState;
+    return s == null || s == AppLifecycleState.resumed;
+  } catch (_) {
+    return true;
+  }
 }
 
 Future<HubConnection?> _startFfiHub(String clientId) async {
@@ -162,6 +175,12 @@ Future<LaunchReady> bootReevApp(
   onPhase(LaunchPhase.startingServices);
   final embedded = await startEmbeddedHub(repo.clientId(), onProgress: (phase) {
     if (phase == 'service-started') onPhase(LaunchPhase.waiting);
+    // A start that follows a process death mid-unpack: the boot is redoing work
+    // the last one never finished, and the launch log should say so.
+    if (phase == 'interrupted-previous') {
+      debugPrint(
+          'REEV launch: the previous start was interrupted while unpacking the sandbox');
+    }
   });
   return LaunchReady(repo: repo, connection: embedded);
 }

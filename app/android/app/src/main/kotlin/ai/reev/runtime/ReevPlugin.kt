@@ -11,7 +11,8 @@
 //   pickFolder() -> opens the system folder picker and returns {"path": "/storage/emulated/0/..."} or null if cancelled.
 //       Errors: UNSUPPORTED_FOLDER (provider folder with no filesystem path), NO_ACTIVITY, BUSY.
 //   openExternal(path) -> true when the chooser started (ACTION_VIEW via FileProvider content:// URI), false when no app/activity or path unreadable
-//   startState() -> {state: starting|ready|failed|crashed, error?, detail?, stoppedByUser: bool}: why the hub did not start (service records it) or that it died.
+//   startState() -> {state: starting|ready|failed|crashed|interrupted, error?, detail?, stoppedByUser: bool}: why the hub did not start (service records it) or that it died.
+//     "interrupted": the process died mid-boot and left a half-built sandbox behind; the next start redoes that work.
 //     stoppedByUser is true after the notification's Stop until the next start (app start, Retry, share); a crash leaves it false. While it is true
 //     state still reads "starting" (no endpoint, no error), so callers must check stoppedByUser first.
 //   resetLocalState() -> stops the hub and deletes engine/agent state, chats and sessions; keeps reev_prefs.json, filesDir/workspace and filesDir/attachments
@@ -61,6 +62,14 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
     }
     private var pendingStorage: MethodChannel.Result? = null
     private var pendingPick: MethodChannel.Result? = null
+    /**
+     * The previous start died while unpacking the rootfs. Read from the candidate directory at
+     * `start`, because that is the only moment the evidence exists: the Rust boot deletes the
+     * directory at the beginning of every attempt, and a finished one is renamed into place.
+     * Kept for this process so `startState` can say what happened instead of reporting a plain
+     * "starting", which made a killed boot byte-identical to a slow one.
+     */
+    private var interruptedBoot = false
     private val storageListener = io.flutter.plugin.common.PluginRegistry.RequestPermissionsResultListener { code, _, res ->
         if (code != PERM_STORAGE) return@RequestPermissionsResultListener false
         pendingStorage?.success(res.isNotEmpty() && res.all { it == PackageManager.PERMISSION_GRANTED }); pendingStorage = null
@@ -122,12 +131,15 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
         when (call.method) {
             "start" -> {
                 // Was unconditional success. Not-allowed / security failures now reach Dart as START_FAILED.
+                interruptedBoot = java.io.File(ctx!!.cacheDir, ROOTFS_CANDIDATE).exists()
+                if (interruptedBoot) android.util.Log.w("REEV", "REEV_BOOT_INTERRUPTED previous start died while unpacking the sandbox")
                 try { ctx!!.startForegroundService(Intent(ctx, ReevRuntimeService::class.java)); r.success(null) }
                 catch (t: Throwable) { r.error("START_FAILED", "${t.javaClass.simpleName}: ${t.message}", null) }
             }
             "startState" -> {
-                // {state: starting|ready|failed|crashed, error?: text, detail?: native phase text}.
+                // {state: starting|ready|failed|crashed|interrupted, error?: text, detail?: native phase text}.
                 // "failed": the service recorded why the hub did not start. "crashed": the engine reports it died after start.
+                // "interrupted": the previous process died mid-boot (see interruptedBoot); the boot now running is redoing it.
                 val e = ReevRuntimeService.endpoint.get()
                 val err = ReevRuntimeService.startError.get()
                 var native: String? = null; var detail: String? = null
@@ -139,8 +151,10 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
                     err != null -> "failed"
                     e != null && native == "crashed" -> "crashed"
                     e != null -> "ready"
+                    interruptedBoot -> "interrupted"
                     else -> "starting"
                 }
+                if (state == "interrupted" && detail == null) detail = "the previous start was interrupted while unpacking the sandbox"
                 r.success(mapOf("state" to state, "error" to (err ?: if (state == "crashed") detail else null), "detail" to detail,
                     "stoppedByUser" to ReevRuntimeService.stoppedByUser.get()))
             }
@@ -255,6 +269,8 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
         }
     }
     companion object { private const val PERM_REQ = 7301; private const val PERM_STORAGE = 7302; private const val PICK_REQ = 7303; private const val PERM_MIC = 7304
+        /** Mirrors reev_supervisor's BootPaths::rootfs_candidate: <cacheDir>/debian-rootfs.candidate. */
+        private const val ROOTFS_CANDIDATE = "debian-rootfs.candidate"
         @Volatile private var current: ReevPlugin? = null
         /** Used by ReevSpeechPlugin so RECORD_AUDIO goes through this plugin's one permission listener. Main thread only. */
         fun requestRecordAudio(cb: (String) -> Unit) { val p = current; if (p == null) cb("no_activity") else p.requestMic(cb) }

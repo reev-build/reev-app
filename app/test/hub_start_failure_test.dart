@@ -70,6 +70,36 @@ void main() {
     expect(r.error, contains('did not become ready'));
   });
 
+  // Backgrounded mid-boot. The two directions are the point: time spent away
+  // must not count against the boot, and time spent waiting in front of the user
+  // must still end in a real timeout.
+  test('a boot the user backgrounds does not spend its budget while away',
+      () async {
+    native(endpointAfter: const Duration(milliseconds: 300));
+    final r = await ReevRuntimeChannel(mc).startAndWaitResult(
+      // 100 ms of budget, 300 ms of wall clock, all of it backgrounded.
+      timeout: const Duration(milliseconds: 100),
+      poll: const Duration(milliseconds: 10),
+      isForeground: () => false,
+    );
+    expect(r.endpoint, isNotNull,
+        reason: 'backgrounded time is not the boot spending its budget');
+    expect(r.failure, isNull);
+  });
+
+  test('a hub that never comes up in the foreground still times out',
+      () async {
+    native();
+    final r = await ReevRuntimeChannel(mc).startAndWaitResult(
+      timeout: const Duration(milliseconds: 100),
+      poll: const Duration(milliseconds: 10),
+      isForeground: () => true,
+    );
+    expect(r.endpoint, isNull);
+    expect(r.failure, HubStartFailure.timedOut);
+    expect(r.error, contains('did not become ready'));
+  });
+
   test('native failure before the first poll: failed, with the native reason',
       () async {
     native(failAfter: Duration.zero, failure: 'no space');

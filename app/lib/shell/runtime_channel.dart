@@ -96,19 +96,30 @@ class ReevRuntimeChannel {
   /// Starts the service and waits for RUNTIME_READY (endpoint non-null).
   /// The result carries either the endpoint or WHY there is none: the native
   /// failure the service recorded, a START_FAILED platform error, or a timeout.
+  ///
+  /// [isForeground] makes the wait count foreground time only. A first boot the
+  /// user backgrounds must not spend its budget on a screen nobody is looking
+  /// at: a wall-clock deadline turns "I switched away for twenty seconds" into
+  /// "the hub did not start", which is a lie whenever the hub came up while the
+  /// app was away. Null keeps the wall-clock behaviour (tests, desktop).
   Future<RuntimeStartResult> startAndWaitResult({
     Duration timeout = const Duration(seconds: 20),
     Duration poll = const Duration(milliseconds: 150),
     void Function(String phase)? onProgress,
+    bool Function()? isForeground,
   }) async {
     try {
       await start();
       // 'service-started' the moment the foreground service is up, before the
       // engine answers: the launch splash reports the step it is actually on.
       onProgress?.call('service-started');
-      final end = DateTime.now().add(timeout);
+      final foreground = isForeground ?? () => true;
+      var spent = Duration.zero;
+      var last = DateTime.now();
+      var wasForeground = foreground();
       var tick = 0;
-      while (DateTime.now().isBefore(end)) {
+      var reportedInterrupted = false;
+      while (true) {
         final e = await endpoint();
         if (e != null) return RuntimeStartResult(e, null);
         // Fail fast on a recorded native failure (about every 0.5 s of polling).
@@ -118,8 +129,27 @@ class ReevRuntimeChannel {
             return RuntimeStartResult(null, st.error ?? 'hub start failed',
                 failure: HubStartFailure.failed);
           }
+          // The previous process died while unpacking the sandbox: the plugin
+          // can tell, because the half-built tree is still on disk. Say it once,
+          // so the launch log names what happened instead of showing a slow start.
+          if (st.state == 'interrupted' && !reportedInterrupted) {
+            reportedInterrupted = true;
+            onProgress?.call('interrupted-previous');
+          }
         }
+        if (spent >= timeout) break;
         await Future<void>.delayed(poll);
+        final now = DateTime.now();
+        final fg = foreground();
+        final step = now.difference(last);
+        // Charge a step only when the app was in the foreground on both sides of
+        // it and the step is short: a long step means the process was frozen or
+        // suspended, which is not time the wait spent in front of the user.
+        if (wasForeground && fg && step <= const Duration(seconds: 1)) {
+          spent += step;
+        }
+        wasForeground = fg;
+        last = now;
       }
       final st = await startState();
       final failed = st.state == 'failed';

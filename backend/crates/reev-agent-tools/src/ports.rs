@@ -496,6 +496,10 @@ pub enum DbPortState {
     NotConfigured,
     /// Profile saved, password missing: the secret never reached the host, or was cleared.
     NoSecret,
+    /// Profile saved, but the saved password could not be read from the encrypted credential store: the app
+    /// key changed, or the store was damaged. Distinct from `NoSecret` because the fix is the same but the
+    /// reason is not, and a user told "missing" would not know why it went missing.
+    SecretUnreadable(String),
     /// Profile and secret present, but the connection the app opened at startup is not up.
     PoolDown(String),
     /// The startup connection is open and usable.
@@ -507,6 +511,7 @@ impl std::fmt::Debug for DbPortState {
         match self {
             DbPortState::NotConfigured => write!(f, "NotConfigured"),
             DbPortState::NoSecret => write!(f, "NoSecret"),
+            DbPortState::SecretUnreadable(w) => write!(f, "SecretUnreadable({w})"),
             DbPortState::PoolDown(w) => write!(f, "PoolDown({w})"),
             DbPortState::Ready => write!(f, "Ready"),
         }

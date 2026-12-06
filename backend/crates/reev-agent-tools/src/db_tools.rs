@@ -26,6 +26,10 @@ fn refusal(port: &Arc<dyn DbQueryPort>, tool: &str) -> String {
             "{tool} cannot reach the 2P database: the profile is saved but its password is missing. \
              Ask the user to re-enter the password in Settings -> Remote Database (2P Mode)."
         ),
+        DbPortState::SecretUnreadable(why) => format!(
+            "{tool} cannot reach the 2P database: the saved password could not be read ({why}). \
+             Ask the user to re-enter the password in Settings -> Remote Database (2P Mode)."
+        ),
         DbPortState::PoolDown(why) => format!(
             "{tool} cannot reach the 2P database: the connection the app opened at startup is down \
              ({why}). Ask the user to open Settings -> Remote Database (2P Mode) and run Test, which \

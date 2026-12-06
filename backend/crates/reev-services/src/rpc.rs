@@ -92,7 +92,7 @@ impl Services {
             sink,
             settings: SettingService::new(paths::settings_file(base)),
             providers: ProviderConfigService::new(paths::personal_provider_file(base)),
-            db_profile: crate::db_profile::DbProfileService::new(paths::app_config_dir(base)),
+            db_profile: crate::db_profile::DbProfileService::new(paths::app_config_dir(base), credentials.clone()),
             oauth,
             credentials,
             gen_ui: None,

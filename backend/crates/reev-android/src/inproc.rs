@@ -572,6 +572,12 @@ pub fn register_app_tools(reg: &mut reev_agent_tools::Registry, deps: &AppToolDe
                         PoolHealth::Down(why) => DbPortState::PoolDown(why),
                         PoolHealth::Up | PoolHealth::Untried => DbPortState::Ready,
                     }
+                } else if a["secretFault"] == "credential_unreadable" {
+                    // Saved, but unreadable: the app key changed or the store was damaged. Saying "missing" here
+                    // would send the user looking for a password they never deleted.
+                    DbPortState::SecretUnreadable(
+                        a["secretDetail"].as_str().unwrap_or("the credential store is unreadable").to_string(),
+                    )
                 } else if a["profileFile"] == true {
                     DbPortState::NoSecret
                 } else {

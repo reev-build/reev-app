@@ -24,6 +24,7 @@ use std::sync::mpsc::{Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::credential::CredentialService;
 use crate::error::{ServiceError, ServiceResult};
 use crate::fsutil::atomic_write;
 
@@ -283,8 +284,16 @@ async fn test_connection(cfg: ConnCfg) -> TestOutcome {
     }
 }
 
+/// The credential-store key the 2P database password lives under. One key, one secret: the store is the only
+/// place a password is written, and the plaintext `db-secret` file is only ever read during the migration.
+pub const SECRET_CRED_KEY: &str = "db-profile.secret";
+
 pub struct DbProfileService {
     root: PathBuf,
+    /// The app's encrypted credential store. The 2P password lives here, encrypted at rest with the app key,
+    /// never in a plaintext file. It is the same store the provider credentials use, so there is one writer
+    /// and one lock over the file.
+    credentials: Arc<CredentialService>,
     worker: Mutex<Option<std::sync::mpsc::Sender<DbReq>>>,
     /// The idle window source (settings), shared with the worker: the worker asks it at every check, so a
     /// value written after the worker started is the one in force.
@@ -298,15 +307,20 @@ pub struct DbProfileService {
 }
 
 impl DbProfileService {
-    pub fn new(root: PathBuf) -> Self {
-        DbProfileService {
+    pub fn new(root: PathBuf, credentials: Arc<CredentialService>) -> Self {
+        let svc = DbProfileService {
             root,
+            credentials,
             worker: Mutex::new(None),
             pool_idle: Arc::new(Mutex::new(default_idle())),
             pool_health: Arc::new(Mutex::new(PoolHealth::default())),
             domain_cache: Mutex::new(None),
             meta_cache: Mutex::new(None),
-        }
+        };
+        // One-time: move a plaintext db-secret into the encrypted store. Idempotent, cheap when there is nothing
+        // to do, and it never deletes the plaintext until the store has been read back and compared.
+        svc.migrate_secret();
+        svc
     }
 
     /// Point the pool at the settings file's live value. Safe to call before the worker exists (the worker
@@ -384,20 +398,79 @@ impl DbProfileService {
         Some(v)
     }
 
+    /// One-time migration of the plaintext `db-secret` into the encrypted credential store.
+    ///
+    /// The order is the whole safety argument: write, read back, compare, and only then delete the plaintext. A
+    /// crash after the write leaves both copies and the next start repeats the same sequence; a failed read-back
+    /// keeps both and says so, because guessing which copy is current is how a password is lost.
+    fn migrate_secret(&self) {
+        let path = secret_file(&self.root);
+        let Ok(raw) = std::fs::read_to_string(&path) else { return };
+        if raw.is_empty() {
+            let _ = std::fs::remove_file(&path);
+            return;
+        }
+        match self.credentials.load(SECRET_CRED_KEY) {
+            Ok(Some(existing)) => {
+                // The store is authoritative. Drop the plaintext only when it holds the same password; a copy
+                // that differs is left alone and reported, never deleted on a guess.
+                if existing == raw {
+                    let _ = std::fs::remove_file(&path);
+                } else {
+                    log::warn!("REEV_DB secret migration: db-secret differs from the credential store; keeping both");
+                }
+                return;
+            }
+            Ok(None) => {}
+            Err(e) => {
+                log::warn!("REEV_DB secret migration: the credential store is unreadable ({e}); keeping db-secret");
+                return;
+            }
+        }
+        if let Err(e) = self.credentials.save(SECRET_CRED_KEY, &raw) {
+            log::warn!("REEV_DB secret migration: could not write the credential store ({e}); keeping db-secret");
+            return;
+        }
+        match self.credentials.load(SECRET_CRED_KEY) {
+            Ok(Some(back)) if back == raw => {
+                let _ = std::fs::remove_file(&path);
+            }
+            _ => log::warn!("REEV_DB secret migration: the store did not read back what was written; keeping db-secret"),
+        }
+    }
+
+    /// The stored password, in the order the design fixed: the credential store first, the plaintext file only
+    /// when the store has no entry at all (the migration window). An unreadable store is an error, never "no
+    /// secret", so a refusal can say the password could not be read instead of asking the user to retype it with
+    /// no stated reason.
+    fn stored_secret(&self) -> Result<Option<String>, ServiceError> {
+        match self.credentials.load(SECRET_CRED_KEY)? {
+            Some(v) => Ok(Some(v)),
+            None => Ok(std::fs::read_to_string(secret_file(&self.root)).ok().filter(|s| !s.is_empty())),
+        }
+    }
+
     fn secret_ready(&self) -> bool {
-        std::fs::metadata(secret_file(&self.root)).map(|m| m.len() > 0).unwrap_or(false)
+        matches!(self.stored_secret(), Ok(Some(s)) if !s.is_empty())
     }
 
     fn availability(&self, profile: Option<&Value>) -> Value {
         let profile_file = profile.is_some();
-        let secret_ready = self.secret_ready();
-        json!({
+        let secret = self.stored_secret();
+        let secret_ready = matches!(secret, Ok(Some(ref s)) if !s.is_empty());
+        let mut out = json!({
             "profileFile": profile_file,
             "secretReady": secret_ready,
             "available": profile_file && secret_ready,
             // Reference: the section is visible only inside the APK (local server on Android).
             "visible": cfg!(target_os = "android"),
-        })
+        });
+        // The cause, when there is one, so the tools can say "could not be read" instead of "missing".
+        if let Err(e) = secret {
+            out["secretFault"] = json!("credential_unreadable");
+            out["secretDetail"] = json!(e.to_string());
+        }
+        out
     }
 
     fn read_status(&self) -> Value {
@@ -481,9 +554,12 @@ impl DbProfileService {
             "updatedAt": iso_now(),
         });
         atomic_write(&profile_file(&self.root), serde_json::to_string_pretty(&profile).unwrap_or_default().as_bytes(), true)?;
-        // The password is written (private) only when entered; absence keeps the current secret.
+        // The password goes to the encrypted credential store, never to a plaintext file. Absence keeps the
+        // current secret, exactly as before. A legacy plaintext copy is removed after a successful write, so a
+        // stale file cannot survive a password change.
         if !password.is_empty() {
-            atomic_write(&secret_file(&self.root), password.as_bytes(), true)?;
+            self.credentials.save(SECRET_CRED_KEY, password)?;
+            let _ = std::fs::remove_file(secret_file(&self.root));
         }
         if let Some(p) = system_prompt {
             atomic_write(&system_prompt_file(&self.root), p.as_bytes(), true)?;
@@ -505,6 +581,9 @@ impl DbProfileService {
                 Err(e) => return Err(ServiceError::Io(e)),
             }
         }
+        // The password lives in the encrypted store now: clear it there too, or re-configuring would silently
+        // inherit the password of the profile the user just deleted.
+        let _ = self.credentials.delete(SECRET_CRED_KEY);
         self.invalidate_domain_cache();
         // The profile is gone: nothing warm can belong to it.
         self.drop_pools();
@@ -522,13 +601,10 @@ impl DbProfileService {
             .unwrap_or_else(|| profile["port"].as_u64().unwrap_or(1433)) as u16;
         let encrypt = ov.and_then(|m| m.get("encrypt")).and_then(|v| v.as_bool())
             .unwrap_or_else(|| profile["encrypt"].as_bool().unwrap_or(false));
-        let password = ov
-            .and_then(|m| m.get("password"))
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.is_empty())
-            .map(String::from)
-            .or_else(|| std::fs::read_to_string(secret_file(&self.root)).ok())
-            .unwrap_or_default();
+        let password = match ov.and_then(|m| m.get("password")).and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+            Some(p) => p.to_string(),
+            None => self.stored_secret()?.unwrap_or_default(),
+        };
         // A resolved-empty password is not a connection to attempt. `secret_ready()` above is a metadata length
         // check and the read happens here, so a secret deleted or emptied in between used to fall through to
         // `unwrap_or_default()` and attempt a login with an empty password. Against a real SQL Server that counts
@@ -1117,6 +1193,12 @@ async fn run_schema(client: &mut PooledClient) -> (Result<Value, (String, String
     (Ok(json!({"schema": out, "truncated": truncated, "tableCount": table_count, "elapsedMs": t0.elapsed().as_millis() as u64})), poisoned)
 }
 
+/// A credential store in a scratch directory with a fixed key: the same shape the host builds at boot.
+#[cfg(test)]
+fn test_creds(dir: &Path) -> Arc<CredentialService> {
+    Arc::new(CredentialService::new(dir.join("credentials.json"), crate::cipher::Cipher::from_secret("test-key")))
+}
+
 #[cfg(test)]
 mod read_only_tests {
     use super::assert_read_only;
@@ -1457,7 +1539,7 @@ mod prompt_context_tests {
     #[test]
     fn saved_custom_instructions_reach_the_prompt_context_without_the_secret() {
         let d = tempfile::tempdir().unwrap();
-        let s = DbProfileService::new(d.path().to_path_buf());
+        let s = DbProfileService::new(d.path().to_path_buf(), test_creds(d.path()));
         assert_eq!(s.prompt_context(), None, "no profile, no context");
         s.save(&input(Some("Answer in Arabic."), "pw")).unwrap();
         let c = s.prompt_context().unwrap();
@@ -1474,7 +1556,7 @@ mod prompt_context_tests {
     #[test]
     fn profile_without_a_secret_is_not_a_usable_mode() {
         let d = tempfile::tempdir().unwrap();
-        let s = DbProfileService::new(d.path().to_path_buf());
+        let s = DbProfileService::new(d.path().to_path_buf(), test_creds(d.path()));
         s.save(&input(Some("x"), "")).unwrap();
         assert_eq!(s.prompt_context(), None);
     }
@@ -1482,7 +1564,7 @@ mod prompt_context_tests {
     #[test]
     fn save_rejects_instructions_over_the_reference_limit_in_utf16_units() {
         let d = tempfile::tempdir().unwrap();
-        let s = DbProfileService::new(d.path().to_path_buf());
+        let s = DbProfileService::new(d.path().to_path_buf(), test_creds(d.path()));
         assert!(s.save(&input(Some(&"x".repeat(20_000)), "pw")).is_ok());
         assert!(s.save(&input(Some(&"x".repeat(20_001)), "pw")).is_err());
         assert!(s.save(&input(Some(&"😀".repeat(10_000)), "pw")).is_ok());
@@ -1613,7 +1695,7 @@ mod pool_tests {
         )
         .unwrap();
         std::fs::write(dir.join("db-secret"), b"pw").unwrap();
-        let svc = DbProfileService::new(dir.clone());
+        let svc = DbProfileService::new(dir.clone(), test_creds(&dir));
         assert_eq!(svc.pool_health(), PoolHealth::Untried, "nothing has been attempted yet");
         let out = svc.warm().expect("a profile and a secret are present, so there is something to warm");
         assert!(out.is_err(), "nothing listens on port 1, so the connect has to fail: {out:?}");
@@ -1639,7 +1721,7 @@ mod pool_tests {
             .to_string(),
         )
         .unwrap();
-        let svc = DbProfileService::new(dir.clone());
+        let svc = DbProfileService::new(dir.clone(), test_creds(&dir));
         let err = match svc.resolve_conn(None) {
             Ok(_) => panic!("an empty password must be refused before any connect"),
             Err(e) => e,
@@ -1648,6 +1730,70 @@ mod pool_tests {
             ServiceError::NotFound(m) => assert!(m.starts_with("db_secret_missing"), "the refusal has to name the missing password: {m}"),
             _ => panic!("expected the missing-password refusal"),
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// The password's move off the plaintext file. These are the two properties the design rests on: the plaintext
+/// only disappears once the store reads the same value back, and an unreadable store is reported as unreadable
+/// rather than as a password the user never saved.
+#[cfg(test)]
+mod secret_tests {
+    use super::*;
+
+    fn profile_json() -> String {
+        json!({"version": 1, "engine": "mssql", "host": "127.0.0.1", "port": 1, "username": "u", "database": "d",
+               "encrypt": false, "applicationName": "Reev 2P Mode", "updatedAt": "2026-12-06T00:00:00Z"})
+        .to_string()
+    }
+
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("reev-dbsecret-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("db-profile.json"), profile_json()).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_plaintext_secret_is_migrated_into_the_store_and_the_file_is_removed() {
+        let dir = scratch("migrate");
+        std::fs::write(dir.join("db-secret"), b"pw").unwrap();
+        let svc = DbProfileService::new(dir.clone(), test_creds(&dir));
+        assert!(!dir.join("db-secret").exists(), "the plaintext goes only after the store reads the same value back");
+        assert_eq!(svc.credentials.load(SECRET_CRED_KEY).unwrap().as_deref(), Some("pw"));
+        assert!(svc.secret_ready(), "the migrated password is the one the pool uses");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_second_start_over_a_migrated_profile_is_idempotent() {
+        let dir = scratch("idempotent");
+        std::fs::write(dir.join("db-secret"), b"pw").unwrap();
+        let _first = DbProfileService::new(dir.clone(), test_creds(&dir));
+        let second = DbProfileService::new(dir.clone(), test_creds(&dir));
+        assert_eq!(second.credentials.load(SECRET_CRED_KEY).unwrap().as_deref(), Some("pw"));
+        assert!(second.secret_ready());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_unreadable_store_is_reported_as_unreadable_not_as_missing() {
+        let dir = scratch("unreadable");
+        std::fs::write(dir.join("db-secret"), b"pw").unwrap();
+        // Migrate under one key, then open the same files with a different key: every value stops decrypting,
+        // which is what a changed app key looks like from here.
+        let _migrated = DbProfileService::new(dir.clone(), test_creds(&dir));
+        let other = Arc::new(CredentialService::new(
+            dir.join("credentials.json"),
+            crate::cipher::Cipher::from_secret("a-different-key"),
+        ));
+        let svc = DbProfileService::new(dir.clone(), other);
+        assert!(svc.stored_secret().is_err(), "an unreadable store must be an error, never None");
+        assert!(!svc.secret_ready());
+        let a = svc.availability(svc.read_profile().as_ref());
+        assert_eq!(a["available"], json!(false));
+        assert_eq!(a["secretFault"], json!("credential_unreadable"), "the cause has to survive to the refusal text");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

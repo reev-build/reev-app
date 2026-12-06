@@ -424,6 +424,53 @@ else
   bad "counted a comment as a reference"
 fi
 
+# 11b. a superclass change with live call sites is not a changed signature: the
+# caller cannot see it, and firing here is what taught lanes to pass --allow-* by
+# habit. Compare the parameter list, not the whole declaration line.
+printf 'class _Card extends StatefulWidget {\n  const _Card();\n}\nvoid use() { print(_Card); }\n' > app/widgets.dart
+git add -A && git commit -qm widgets
+{
+  echo "Declared-Files:"; echo "app/widgets.dart"; echo "Base-Commit: $(git rev-parse HEAD)"; echo
+  cat <<'PATCH'
+diff --git a/app/widgets.dart b/app/widgets.dart
+--- a/app/widgets.dart
++++ b/app/widgets.dart
+@@ -1,3 +1,3 @@
+-class _Card extends StatefulWidget {
++class _Card extends ConsumerStatefulWidget {
+   const _Card();
+ }
+PATCH
+} > "$work/superclass.patch"
+if python3 "$guard" "$work/superclass.patch" >/dev/null 2>&1; then
+  ok "a superclass change with live call sites passes"
+else
+  bad "rejected a superclass change as a changed signature"
+fi
+
+# 11c. ...and a removed name is still a failure without the allow flag.
+printf 'class _Gadget {\n  const _Gadget();\n}\nvoid keep() {}\n' > app/gadget.dart
+printf 'void b() { print(_Gadget); }\n' > app/uses_gadget.dart
+git add -A && git commit -qm gadget
+{
+  echo "Declared-Files:"; echo "app/gadget.dart"; echo "Base-Commit: $(git rev-parse HEAD)"; echo
+  cat <<'PATCH'
+diff --git a/app/gadget.dart b/app/gadget.dart
+--- a/app/gadget.dart
++++ b/app/gadget.dart
+@@ -1,4 +1,1 @@
+-class _Gadget {
+-  const _Gadget();
+-}
+ void keep() {}
+PATCH
+} > "$work/removed-name.patch"
+if python3 "$guard" "$work/removed-name.patch" >/dev/null 2>&1; then
+  bad "a removed name with a surviving reference was accepted"
+else
+  ok "a removed name still fails with a surviving reference"
+fi
+
 # --- the built commit message, not the patch it came from --------------------
 # 976cfd22 landed with its whole Declared-Files block inside its subject line: the
 # preamble was inserted before the blank line that ends the Subject block, and the

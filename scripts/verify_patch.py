@@ -726,6 +726,30 @@ def strip_noise(line):
     return "".join(out)
 
 
+def param_list(line):
+    """A declaration's parameter list, whitespace-normalised, or None.
+
+    Comparing this rather than the whole line is what separates a change a caller
+    can see from one it cannot. A rename, a removal and a parameter change all
+    still fire; a superclass swap, a modifier and a reformat do not, because the
+    caller sees none of them. Reading the whole line made the flag fire on every
+    StatefulWidget -> ConsumerStatefulWidget conversion with live call sites, and
+    a check that fires on correct input teaches lanes to pass --allow-* by habit.
+    """
+    i = line.find("(")
+    if i < 0:
+        return None
+    depth = 0
+    for j in range(i, len(line)):
+        if line[j] == "(":
+            depth += 1
+        elif line[j] == ")":
+            depth -= 1
+            if depth == 0:
+                return " ".join(line[i:j + 1].split())
+    return None
+
+
 def gone_declarations(lines):
     """Names a patch removes outright, and names whose declaration line it changes."""
     removed, added = {}, {}
@@ -747,7 +771,18 @@ def gone_declarations(lines):
             if name:
                 added.setdefault(name, line[1:])
     gone = [n for n in removed if n not in added]
-    changed = [n for n in removed if n in added and removed[n].strip() != added[n].strip()]
+    changed = []
+    for n in removed:
+        if n not in added:
+            continue
+        old_params, new_params = param_list(removed[n]), param_list(added[n])
+        # Two declarations with no parameter list (a class header, a field) are
+        # not compared at all: the only thing that can differ there is the shape
+        # this check is deliberately not about.
+        if old_params is None and new_params is None:
+            continue
+        if old_params != new_params:
+            changed.append(n)
     return gone, changed
 
 

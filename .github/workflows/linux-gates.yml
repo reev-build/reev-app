@@ -275,6 +275,12 @@ jobs:
           # them as a count nobody chases is the mechanism that let a
           # non-compiling test file sit unread for hours tonight. Its own line
           # and its own annotation, the same shape NEW RED gets.
+          #
+          # The printed sentence says "no verdict" rather than "unverified", and
+          # that is deliberate: over one night "unverified" stopped being read as
+          # an absence and started being read as a status - a state a package can
+          # be in, like skipped. It is not a state. Those assertions were never
+          # evaluated, so there is nothing to be in a state about.
           if [ "$notbuilt" -gt 0 ]; then
             echo "### UNVERIFIED: $unverified assertion failure(s) in $notbuilt package(s) that did not build - those assertions have NO verdict, neither passed nor failed"
             echo "::warning title=UNVERIFIED - $notbuilt package(s) did not build::$unverified assertion failure(s) have no verdict. A file that does not build deletes its own assertions."
@@ -547,6 +553,12 @@ jobs:
           # them as a count nobody chases is the mechanism that let a
           # non-compiling test file sit unread for hours tonight. Its own line
           # and its own annotation, the same shape NEW RED gets.
+          #
+          # The printed sentence says "no verdict" rather than "unverified", and
+          # that is deliberate: over one night "unverified" stopped being read as
+          # an absence and started being read as a status - a state a package can
+          # be in, like skipped. It is not a state. Those assertions were never
+          # evaluated, so there is nothing to be in a state about.
           if [ "$notbuilt" -gt 0 ]; then
             echo "### UNVERIFIED: $unverified assertion failure(s) in $notbuilt package(s) that did not build - those assertions have NO verdict, neither passed nor failed"
             echo "::warning title=UNVERIFIED - $notbuilt package(s) did not build::$unverified assertion failure(s) have no verdict. A file that does not build deletes its own assertions."

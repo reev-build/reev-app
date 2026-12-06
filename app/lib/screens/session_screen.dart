@@ -1607,6 +1607,27 @@ class _RenderComposerFit extends RenderBox
         Size(constraints.maxWidth, top + h + (overlay ? 0 : pad.bottom)));
   }
 
+  /// Hit testing follows the child, not the box.
+  ///
+  /// RenderBox's own hitTestChildren answers false, and this box lays the child
+  /// out at an offset of its own, so without this the composer is painted and
+  /// untappable: the field cannot be focused, and the send circle, attach and
+  /// the model pickers are all dead while they look alive. The overlay branch
+  /// paints the child above the box too, so the strip of card above the box
+  /// stays unreachable; at the squeezes this pane reaches (the card sits 1 to
+  /// 31 above its box) that strip is top padding and border, no control.
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    final child = this.child;
+    if (child == null) return false;
+    final data = child.parentData as BoxParentData;
+    return result.addWithPaintOffset(
+        offset: data.offset,
+        position: position,
+        hitTest: (result, transformed) =>
+            child.hitTest(result, position: transformed));
+  }
+
   @override
   void paint(PaintingContext context, Offset offset) {
     final child = this.child;

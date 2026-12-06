@@ -853,17 +853,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         labels: composerLabels(context.r, hint: ComposerHintKind.followUp),
         onAttach: () => pickComposerAttachment(context, ref,
             ComposerKey(base.workspace, base.scope, widget.sessionId)),
-        onClientAction: (a) {
-          // A host-handled slash command's answer belongs in this session's
-          // transcript, not in a toast that vanishes. Anything else, including
-          // an unknown type, goes where it always went.
-          if (a['type'] == 'commandResponse') {
-            final text = a['text'];
-            if (text is String) _c.addNotice(text);
-            return;
-          }
-          handleClientAction(a);
-        },
+        onClientAction: (a) => handleClientAction(a),
         onManageModels: () => openModelSetup(context),
         // The ring's popup gets its breakdown lazily: the loader fires when
         // the popup opens, so an uninspected session never makes the RPC.

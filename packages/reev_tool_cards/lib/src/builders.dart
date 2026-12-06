@@ -798,6 +798,29 @@ ToolCardSpec buildWorkflow(ToolCallRow r, ToolContext c) {
       tn == 'draftworkflowrow') {
     return buildWorkflowDraftRow(r, c);
   }
+  // ListSavedWorkflows (saved_workflow_tools.rs:263-296): the answer is the list itself, one
+  // line per saved workflow ("- name (scope): description. When to use: ... Args: ..."), or the
+  // empty-state sentence when there are none. This row used to fall through to the shared
+  // `detail: r.toolName` below, so the chip under the kind read "ListSavedWorkflows" - an
+  // English wire identifier printed on a card in either language. Nothing else in the row says
+  // more than the body does: the input is `{}` and the display carries nothing, so the body is
+  // the card.
+  //
+  // No count, deliberately. The same body can hold a second list - "These saved files could not
+  // be read:" followed by "- path: reason" lines - so counting "- " lines would need to know
+  // where the first list ends, and a description that wrapped onto a line beginning with "- "
+  // would inflate it. A count that is silently wrong is worse than no count at all.
+  //
+  // Code body, not prose: the answer is English tool output, and in an Arabic card a prose body
+  // inherits the RTL paragraph direction and moves each line's leading "- " to the other end
+  // ("deploy (project): ... required) -"). The same body the workflow run lines use keeps the
+  // lines as the tool wrote them.
+  if (tn == 'listsavedworkflows') {
+    return _base(r, c,
+        kind: c.l10n.t('workflow'),
+        icon: Icons.account_tree_outlined,
+        body: BodyKind.code);
+  }
   return _base(r, c,
       kind: r.status == ToolRowStatus.running
           ? c.l10n.t('wfValidating')

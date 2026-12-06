@@ -403,5 +403,32 @@
     "output": {
       "text": "{\"elapsedMs\":12,\"ok\":true,\"state\":{\"canGoBack\":true,\"canGoForward\":false,\"title\":\"Reev - Sign in\",\"url\":\"https://app.reev.ai/login\"}}"
     }
+  },
+  "saved_workflows": {
+    "toolCallId": "t_sw_list",
+    "toolName": "ListSavedWorkflows",
+    "status": "success",
+    "input": {},
+    "output": {
+      "text": "- deploy (project): Ships the service and tags the release. When to use: at release time. Args: env (string, required).\n- review (global): Reviews a diff before a merge. When to use: before merging anything into main."
+    }
+  },
+  "saved_workflows_empty": {
+    "toolCallId": "t_sw_empty",
+    "toolName": "ListSavedWorkflows",
+    "status": "success",
+    "input": {},
+    "output": {
+      "text": "There are no saved workflows yet, in this project or globally. Save one with SaveWorkflow, or pass a script inline to CreateWorkflow."
+    }
+  },
+  "saved_workflows_unreadable": {
+    "toolCallId": "t_sw_bad",
+    "toolName": "ListSavedWorkflows",
+    "status": "success",
+    "input": {},
+    "output": {
+      "text": "- deploy (project): Ships the service and tags the release.\nThese saved files could not be read:\n- /ws/.reev/workflows/broken.md: line 3: expected a mapping"
+    }
   }
 }

@@ -206,6 +206,44 @@ void main() {
     });
   });
 
+  group('saved workflows', () {
+    // ListSavedWorkflows answers with the list itself (saved_workflow_tools.rs:263-296), so the
+    // card is a kind and a body. There is no primary to invent and no count to derive: the same
+    // body can carry a second "- path: reason" list for files that would not read, so a count
+    // would have to know where the first list ends.
+    test('the wire name does not reach the row', () {
+      final s = reg.build(rows['saved_workflows']!, ctx);
+      expect(s.kindLabel, 'Workflow');
+      expect(s.kindDetail, isNull);
+      expect(s.primaryText, '');
+    });
+    test('the body is the list', () {
+      final s = reg.build(rows['saved_workflows']!, ctx);
+      expect(s.bodyKind, BodyKind.code);
+      expect(s.bodyText, contains('- deploy (project): Ships the service'));
+      expect(s.bodyText, contains('When to use: at release time.'));
+      expect(s.bodyText, contains('Args: env (string, required).'));
+      expect(s.bodyText, contains('- review (global): Reviews a diff'));
+    });
+    test('the empty state is a sentence in the body, not a list of zero', () {
+      final s = reg.build(rows['saved_workflows_empty']!, ctx);
+      expect(s.kindDetail, isNull);
+      expect(s.primaryText, '');
+      expect(s.bodyText, startsWith('There are no saved workflows yet'));
+    });
+    test('unreadable files keep their own section', () {
+      final s = reg.build(rows['saved_workflows_unreadable']!, ctx);
+      expect(s.bodyText, contains('These saved files could not be read:'));
+      expect(s.bodyText, contains('/ws/.reev/workflows/broken.md'));
+    });
+    test('arabic kind, no wire name', () {
+      final ar = reg.build(rows['saved_workflows']!,
+          ToolContext(workspacePath: '/ws', l10n: ToolStrings('ar')));
+      expect(ar.kindLabel, 'سير عمل');
+      expect(ar.kindDetail, isNull);
+    });
+  });
+
   group('grouper', () {
     ToolCallRow r(String id, String name, [Map<String, Object?>? inp]) =>
         ToolCallRow(

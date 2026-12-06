@@ -5,8 +5,8 @@
 // green. The fixture list is the package's rendering evidence, so a family
 // with no fixture has none.
 //
-// Nine of the thirty-six families have no fixture today, and they are not
-// one kind of debt. Four are reachable and owe a fixture; five have no tool
+// Eight of the thirty-six families have no fixture today, and they are not
+// one kind of debt. Three are reachable and owe a fixture; five have no tool
 // in the runtime registry at all, so no row can ever arrive and a fixture
 // would be a rendering test for a shape nothing produces. Both lists only
 // shrink, and the tests fail if a listed family becomes covered without the
@@ -20,7 +20,6 @@ import 'package:reev_tool_cards/reev_tool_cards.dart';
 /// Reachable families with no fixture yet: the tool exists and the host
 /// registers it, so a row can arrive and nothing renders it.
 const _knownUncovered = <ToolFamily>{
-  ToolFamily.workflow,
   ToolFamily.submitResult,
   ToolFamily.workflowQuestion,
   ToolFamily.escalate,

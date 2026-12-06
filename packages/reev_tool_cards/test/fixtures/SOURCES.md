@@ -68,3 +68,10 @@ source is a row someone invented.
   not produce. The same reasoning is why `fixture_coverage_test.dart` keeps a
   separate `_noRegisteredTool` list: a fixture for a tool that cannot be called
   is not coverage of anything.
+
+- `saved_workflows`, `saved_workflows_empty`, `saved_workflows_unreadable`: `ListSavedWorkflows`
+  (`saved_workflow_tools.rs:263-296`). The body is the tool's own text: `- name (scope):
+  description`, with ` When to use: ...` and ` Args: ...` appended when the saved file declares
+  them; the empty-state sentence when there are none; and a second `- path: reason` list for files
+  that would not read. The card renders no count, and the fixture is why: that second list means a
+  count would have to know where the first one ends.

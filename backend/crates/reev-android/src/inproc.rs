@@ -985,6 +985,15 @@ pub fn build_production_agent(
     // existed and the contract knew it, and workflow_support told the model to "call ListModels" for
     // a tool no session had: reachable now, and read fresh per call so a mid-session sign-in shows up.
     .with_model_catalog(crate::model_catalog::live_catalog(&dir))
+    // ReadSessionContext over the engine's own session store: the same <files>/agent/sessions the
+    // engine writes and SessionSearch indexes. The tool was declared and implemented with no host
+    // wiring, and the store it needs was already here.
+    .with_session_context(
+        Arc::new(crate::session_context_port::FileStoreSessions::new(files_dir.join("agent").join("sessions"))?),
+        None,
+        None,
+        None,
+    )
     // CodeSearch: lexical always, vector when an embedder is configured (none on device yet)
     .with_code_search(Some(data_dir.join("code-index")), None)
     // The change recorder is the FileHistoryPort's first listener. Before this, `with_file_history` had no

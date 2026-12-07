@@ -51,7 +51,12 @@ impl Tool for TodoWrite {
             if !["pending", "in_progress", "completed"].contains(&status.as_str()) {
                 return Err(ToolError::InvalidInput(format!("todo #{}: invalid status `{status}`", i + 1)));
             }
-            let priority = t.get("priority").and_then(Value::as_str).unwrap_or("medium").to_string();
+            // No default here: `simple::adapt_input` already fills a missing `priority` with
+            // "medium" on every execute path (simple.rs:222, tested at :1006), so this fallback was
+            // dead code that read like a second, competing policy. One place decides it, and that
+            // place is the adapter - itself a deliberate divergence from the contract, recorded in
+            // `contract::KNOWN_BEHAVIOUR_DIVERGENCES`.
+            let priority = str_arg(t, "priority")?.to_string();
             if !["high", "medium", "low"].contains(&priority.as_str()) {
                 return Err(ToolError::InvalidInput(format!("todo #{}: invalid priority `{priority}`", i + 1)));
             }

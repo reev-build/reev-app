@@ -268,6 +268,12 @@ pub const CLI_METHODS: &[(&str, &str)] = &[
     ("setAssistantFeedback", "session/setAssistantFeedback"),
     ("setHighspeedMetrics", "session/setHighspeedMetrics"),
     ("applyFileRewind", "session/applyFileRewind"),
+    // memory approval (engine memwrite.rs): the proposal flow has no CLI counterpart
+    ("proposeMemory", "memory/propose"),
+    ("approveMemory", "memory/approve"),
+    ("rejectMemory", "memory/reject"),
+    ("undoMemory", "memory/undo"),
+    ("pendingMemory", "memory/pending"),
 ];
 
 pub fn cli_method_for(cmd: &str) -> Option<&'static str> {
@@ -282,6 +288,7 @@ fn unwrap_cli_result(cmd: &str, v: Value) -> Value {
         "listSessions" => take("sessions", &v),
         "readSessionMessages" => take("messages", &v),
         "readSessionEvents" => take("events", &v),
+        "pendingMemory" => take("proposals", &v),
         "closeSession" | "deleteSession" => Value::Null,
         _ => v,
     }
@@ -601,6 +608,11 @@ impl Service for ZCodeSessionService {
             "discardSharedContext",
             "setAssistantFeedback",
             "setHighspeedMetrics",
+            "proposeMemory",
+            "approveMemory",
+            "rejectMemory",
+            "undoMemory",
+            "pendingMemory",
             "applyFileRewind",
         ]
     }
@@ -949,7 +961,9 @@ mod tests {
         // bad1e76e "git-checkpoint: listCheckpoints, so a timeline has ids to draw". A method registered
         // together with its client is exactly what this census is here to notice, so the number moves and
         // the method is named below rather than only counted.
-        assert_eq!(methods.len(), 180);
+        // 185 is 180 plus the five memory approval commands (memory/propose, approve, reject,
+        // undo, pending) added with the approval dock; the client half lands in the same change.
+        assert_eq!(methods.len(), 185);
         for m in [
             "host/file/readdir",
             "host/git/getRepositorySummary",

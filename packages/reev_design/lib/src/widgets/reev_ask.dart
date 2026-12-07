@@ -689,7 +689,6 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
     other: _otherOn[k] ? _other[k].text : '',
   );
 
-  bool get _canContinue => !_answer(_i).isEmpty;
   bool get _last => _i == widget.questions.length - 1;
 
   void _toggle(ReevQuestionOption o) {
@@ -893,20 +892,26 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
                       onPressed: widget.onSkip,
                     ),
                   const Spacer(),
+                  // AskUserQuestion is optional clarification, not a required
+                  // form: the reference submits whatever the user actually
+                  // provided, partial or empty, and lets the agent continue
+                  // with its best judgement (ElicitationDialog.tsx:276-286,
+                  // submitWithDrafts :453). The button therefore never
+                  // disables on a missing selection - a disabled primary on a
+                  // question the user wants to skip is a dead end, and the
+                  // only other exit used to be walking Back to question 1.
                   ReevButton(
                     label: _last ? l.submit : l.next,
                     variant: ReevButtonVariant.primary,
-                    onPressed: !_canContinue
-                        ? null
-                        : () {
-                            if (_last) {
-                              widget.onSubmit([
-                                for (var k = 0; k < total; k++) _answer(k),
-                              ]);
-                            } else {
-                              setState(() => _i++);
-                            }
-                          },
+                    onPressed: () {
+                      if (_last) {
+                        widget.onSubmit([
+                          for (var k = 0; k < total; k++) _answer(k),
+                        ]);
+                      } else {
+                        setState(() => _i++);
+                      }
+                    },
                   ),
                 ],
               ),

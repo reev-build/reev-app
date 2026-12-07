@@ -201,6 +201,26 @@ class QuestionAnswer {
   final String? otherText;
 }
 
+/// The `answers` map for an AskUserQuestion accept response: one entry per
+/// question the user actually answered, keyed by the question text (the wire
+/// format has no question ids). A blank question is omitted rather than sent
+/// as an empty string, so the agent receives a partial answer set instead of a
+/// fabricated one - the reference submits only what the user provided and lets
+/// the agent continue on its best judgement (ElicitationDialog.tsx:276-286).
+Map<String, dynamic> questionAnswersContent(
+    List<String> questionTexts, List<QuestionAnswer> answers) {
+  final out = <String, dynamic>{};
+  for (var n = 0; n < answers.length; n++) {
+    final a = answers[n];
+    final text = (a.otherText != null && a.otherText!.isNotEmpty)
+        ? a.otherText!
+        : a.selected.join(', ');
+    if (text.trim().isEmpty) continue;
+    out[n < questionTexts.length ? questionTexts[n] : a.itemId] = text;
+  }
+  return out;
+}
+
 
 /// Link to the relay. Offline/reconnecting drive the connection bar.
 enum ConnectionStatus { online, reconnecting, offline }

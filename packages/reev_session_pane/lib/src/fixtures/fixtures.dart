@@ -12,7 +12,13 @@ class FixtureController implements SessionPaneController {
   @override
   void openModelPicker() => pickerOpened++;
   @override
-  Future<void> answerQuestion(String promptId, List<QuestionAnswer> answers) async {
+  Future<void> answerQuestion(String promptId, List<QuestionAnswer> answers,
+      {bool decline = false}) async {
+    if (decline) {
+      questionAnswers.add('$promptId:DECLINE');
+      _s.value = _rebuild(clearQuestion: true);
+      return;
+    }
     questionAnswers.add('$promptId:${answers.map((a) => '${a.itemId}=${a.selected.join('+')}${a.otherText ?? ''}').join(',')}');
     _s.value = _rebuild(clearQuestion: true);
   }

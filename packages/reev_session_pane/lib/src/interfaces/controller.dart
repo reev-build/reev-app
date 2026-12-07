@@ -66,8 +66,15 @@ abstract class SessionPaneController {
       {String? text}) async {}
 
   /// Answer (or skip, with an empty list) a docked question prompt.
+  ///
+  /// A submitted answer list is always an accept, even when it is empty:
+  /// AskUserQuestion is optional clarification, and the agent continues with
+  /// whatever it was given. [decline] is the dismiss path (the reference's
+  /// chat.elicitation.dismiss, which responds "decline"), never an empty
+  /// submit.
   Future<void> answerQuestion(
-      String promptId, List<QuestionAnswer> answers) async {}
+      String promptId, List<QuestionAnswer> answers,
+      {bool decline = false}) async {}
 }
 
 /// Mount point for tool cards (built by the tool-renderer track). Return null

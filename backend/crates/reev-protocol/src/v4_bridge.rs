@@ -1988,7 +1988,6 @@ mod state_key_producers {
     /// Declared, and the app reads it, and nothing in this tree writes it: a surface the client
     /// draws from a key that never leaves its seed. Each line names what breaks.
     const UNPRODUCED: &[(&str, &str)] = &[
-        ("goal", "SessionMeta.goal is written and read through the goal tools, but no state patch carries it; the app reads snapshot.state.goal (state_session_controller.dart:1253, :1288, :1296)"),
         ("pendingCommands", "seeded []; no writer. The app decides whether a sent message is still pending from this list (session_screen.dart:506, pendingCommandsLedgerProvider), so that reconciliation always sees an empty one"),
         ("workflowRuns", "reev-hub/src/rows_bridge.rs answers unsupported(\"workflowRuns\"), and the app draws a Workflows section from it (session_screen.dart:1310, :1344)"),
         ("workspaceHookAdmission", "seeded null; no writer. The app needs pendingCount/bundleDigest/workspaceIdentity before it draws the workspace-hooks banner , so the banner cannot appear (state_session_controller.dart:781)"),

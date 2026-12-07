@@ -50,6 +50,12 @@ class _FakeSocket implements WsChannel {
   final _ctl = StreamController<String>();
   var _sub = 0;
 
+  /// When set, `v4/command` answers with a refusal carrying [rejectMessage], which is
+  /// what the hub sends when it will not do the thing (and the sentence the row has
+  /// to show).
+  var rejectCommands = false;
+  String rejectMessage = '';
+
   @override
   Stream<String> get messages => _ctl.stream;
 
@@ -89,8 +95,10 @@ class _FakeSocket implements WsChannel {
         final env = params as Map;
         _ok(id, {
           'commandId': env['commandId'],
-          'status': 'accepted',
+          'status': rejectCommands ? 'rejected' : 'accepted',
           'revisionAtDecision': 1,
+          if (rejectCommands) 'reasonCode': 'fault.workflow.runGone',
+          if (rejectCommands) 'message': rejectMessage,
         });
       default:
         if (method.startsWith('host/') && _argsOf(params) == null) {
@@ -320,5 +328,38 @@ void main() {
         reason: 'the same digest, so the absence below is about the transport');
     expect(find.byKey(const Key('workflow-digest-cancel')), findsNothing,
         reason: 'the gate is the transport capability, not the run status');
+  });
+
+  testWidgets('a refused stop says so, and the control is live again', (t) async {
+    phoneWindow(t);
+    final (client, socket) = await _connected();
+    socket
+      ..rejectCommands = true
+      ..rejectMessage = 'That run already finished.';
+    await _mount(t, ReevWsConversationTransport(client));
+
+    socket.pushSnapshot(_snapshot());
+    for (var i = 0; i < 5; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+    }
+
+    await t.tap(find.byKey(const Key('workflow-digest-cancel')));
+    await t.pump();
+    await t.pump();
+
+    // The host's own sentence, on the card, next to the run it applies to.
+    expect(find.byKey(const Key('workflow-digest-cancel-refusal')), findsOneWidget);
+    expect(find.text('That run already finished.'), findsOneWidget);
+
+    // And the control is pressable again: a second press reaches the wire. Before
+    // this fix the button stayed disabled for the rest of the run's life.
+    await t.tap(find.byKey(const Key('workflow-digest-cancel')));
+    await t.pump();
+    await t.pump();
+    expect(socket.frames.where((m) => m['method'] == 'v4/command').length, 2);
+
+    await t.pump(const Duration(milliseconds: 500));
+    await t.pumpWidget(const SizedBox());
+    client.dispose();
   });
 }

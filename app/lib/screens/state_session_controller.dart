@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' show log;
 import '../shell/context_breakdown_hub.dart';
 // Re-exported so session_screen.dart gains the popup's helper without a second
 // import line in a file that is only cleared for a one-line change.
@@ -626,20 +627,25 @@ class StateSessionController implements pane.SessionPaneController {
       modeCommandFn;
 
   /// v4 `cancelBackgroundWork {workId}`. Null when the transport is not WS.
-  final Future<void> Function(String workId)? cancelWorkFn;
+  /// Returns the host's sentence when it refused, null when it accepted.
+  final Future<String?> Function(String workId)? cancelWorkFn;
 
   /// Not on [pane.SessionPaneController]: the status panel gets this as its
   /// onCancelWork callback directly (session_screen.dart), so there is nothing
   /// to override and the annotation that used to sit here was stale.
-  Future<void> cancelBackgroundWork(String workId) async {
+  Future<String?> cancelBackgroundWork(String workId) async {
     final f = cancelWorkFn;
-    if (f == null) return;
+    if (f == null) return null;
     try {
-      await f(workId);
+      return await f(workId);
     } catch (e) {
-      // The server's ack is the truth; a rejected cancel changes nothing on
-      // screen and the next snapshot restores the row's real state.
-      debugPrint('[reev.session] cancelBackgroundWork $workId failed: $e');
+      // The server's ack is the truth, so a refused cancel changes nothing on
+      // screen - which is exactly why it has to be said out loud. debugPrint
+      // compiles out in release, so the record is the log below (which does not)
+      // and the sentence the row shows.
+      final sentence = e is rs.TransportError ? e.message : '$e';
+      log('cancelBackgroundWork $workId refused: $sentence', name: 'reev.session');
+      return sentence;
     }
   }
 

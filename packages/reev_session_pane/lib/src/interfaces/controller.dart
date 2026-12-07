@@ -238,5 +238,9 @@ class SessionPaneHost {
   final void Function(String runId)? onResumeWorkflow;
 
   /// Stop a running run. Shares the digest's header slot with resume.
-  final void Function(String runId)? onCancelWorkflow;
+  ///
+  /// Returns the host's own sentence when the cancel was refused, null when it was
+  /// accepted. The sentence is the row's to show: a stop control that answers a tap
+  /// by going dead - disabled, no message, run still going - is worse than no control.
+  final Future<String?> Function(String runId)? onCancelWorkflow;
 }

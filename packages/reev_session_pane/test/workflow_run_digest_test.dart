@@ -216,7 +216,10 @@ void main() {
         graph: linear(),
         summary:
             WorkflowRunDigestSummary(runId: 'run-1', run: runningRun()),
-        onCancel: () => cancels++,
+        onCancel: () async {
+          cancels++;
+          return null;
+        },
       )));
       await t.pump();
       await t.pump(const Duration(milliseconds: 400));
@@ -273,7 +276,7 @@ void main() {
         runId: 'run-1',
         summary: const WorkflowRunDigestSummary(runId: 'run-1', run: run),
         onResume: () => resumes++,
-        onCancel: () {},
+        onCancel: () async => null,
       )));
       await t.pump();
       expect(find.byKey(const Key('workflow-digest-resume')), findsOneWidget);

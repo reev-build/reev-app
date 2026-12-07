@@ -482,11 +482,11 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                 commandId: rs.newCommandId(),
               );
               if (!ack.isAdmitted && ack.status != 'noop') {
-                throw rs.TransportError(
-                  rs.TransportErrorKind.other,
-                  'cancelBackgroundWork ${ack.status} ${ack.reasonCode ?? ''}',
-                );
+                // The host's own sentence when it wrote one, so the digest shows
+                // what the host said instead of a status code.
+                return ack.message ?? '${ack.reasonCode ?? ack.status}';
               }
+              return null;
             }
           : null,
       modeCommandFn:

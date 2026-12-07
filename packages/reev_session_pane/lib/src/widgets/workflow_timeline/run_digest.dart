@@ -103,7 +103,10 @@ class WorkflowRunDigest extends StatefulWidget {
 
   /// Stop the run; rendered only when running and given. Shares the header
   /// slot with Resume — the two states are mutually exclusive.
-  final VoidCallback? onCancel;
+  ///
+  /// Returns the host's own sentence when the cancel was refused, null when it was
+  /// accepted: the button un-presses and the card carries the sentence.
+  final Future<String?> Function()? onCancel;
 
   final void Function(TimelinePill)? onOpenPill;
   final void Function(TimelinePill)? onOpenWorkspace;
@@ -134,6 +137,9 @@ String _paneKey(String dotted) {
 
 class _WorkflowRunDigestState extends State<WorkflowRunDigest> {
   bool _expanded = true;
+
+  /// The host's sentence after a refused stop, cleared on the next attempt.
+  String? _cancelRefusal;
   GroupOpenStore? _memo;
   String get _memoKey => 'digest:${widget.runId}';
 
@@ -285,6 +291,10 @@ class _WorkflowRunDigestState extends State<WorkflowRunDigest> {
       cancel = _CancelRunButton(
         key: ValueKey(run!.status),
         onCancel: widget.onCancel!,
+        onRefused: (sentence) {
+          if (!mounted) return;
+          setState(() => _cancelRefusal = sentence);
+        },
       );
     }
 
@@ -316,6 +326,14 @@ class _WorkflowRunDigestState extends State<WorkflowRunDigest> {
             // No chevron (the original removed the arrow) but still
             // collapsible: the blank card area toggles.
           ),
+          // A refused stop says so, here, next to the run it applies to: the
+          // control alone cannot tell the user whether the tap landed.
+          if (_cancelRefusal != null)
+            Padding(
+              key: const Key('workflow-digest-cancel-refusal'),
+              padding: const EdgeInsetsDirectional.only(top: 6),
+              child: Text(_cancelRefusal!, style: t.xs.copyWith(color: c.destructive)),
+            ),
           if (shown != null && hasRail) ...[
             SizedBox(
               key: const Key('workflow-digest-plot'),
@@ -399,9 +417,13 @@ class _WorkflowRunDigestState extends State<WorkflowRunDigest> {
 /// state; the host keys it by run status so a status change remounts and
 /// resets it (no post-commit effect setState).
 class _CancelRunButton extends StatefulWidget {
-  const _CancelRunButton({super.key, required this.onCancel});
+  const _CancelRunButton({super.key, required this.onCancel, this.onRefused});
 
-  final VoidCallback onCancel;
+  /// Returns the host's sentence when refused, null when accepted.
+  final Future<String?> Function() onCancel;
+
+  /// Called with that sentence, so the card can show it.
+  final void Function(String sentence)? onRefused;
 
   @override
   State<_CancelRunButton> createState() => _CancelRunButtonState();
@@ -427,9 +449,14 @@ class _CancelRunButtonState extends State<_CancelRunButton> {
       tooltip: tip,
       onTap: _cancelling
           ? null
-          : () {
+          : () async {
               setState(() => _cancelling = true);
-              widget.onCancel();
+              final refusal = await widget.onCancel();
+              // Accepted: stay "Stopping…" until the next snapshot replaces the row.
+              if (refusal == null || !mounted) return;
+              // Refused: the control is live again and the card says why.
+              setState(() => _cancelling = false);
+              widget.onRefused?.call(refusal);
             },
       child: LucideIcon(LucideGlyph.square, size: 14, color: c.foregroundSubtle),
     );

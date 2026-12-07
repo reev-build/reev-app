@@ -95,6 +95,12 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Find flaky tests and fix the cause.'), findsOneWidget);
 
+    // A template carries no offset, so the hub fills in the machine's
+    // (marketplace_hub.dart:297, `DateTime.now().timeZoneOffset.inMinutes`). The
+    // expectation is computed the same way rather than written down: a literal 120
+    // here was the author's +02:00 and failed on every UTC runner. It stays an exact
+    // assertion - only where the number comes from changed.
+    final expectedOffset = DateTime.now().timeZoneOffset.inMinutes;
     await t.tap(find.byKey(const Key('auto-save')));
     await t.pumpAndSettle();
 
@@ -102,7 +108,8 @@ void main() {
     final automation = sent['automation'] as Map<String, Object?>;
     expect(automation['permissionProfile'], 'acceptEdits');
     expect((automation['budget'] as Map)['maxUsd'], 2.0);
-    expect(automation['schedule'], {'cron': '0 3 * * 1-5', 'tzOffsetMin': 120});
+    expect(automation['schedule'],
+        {'cron': '0 3 * * 1-5', 'tzOffsetMin': expectedOffset});
   });
 
   test('an edit keeps the stored profile instead of dropping it', () async {

@@ -576,4 +576,58 @@ void main() {
     expect(plain.rawRow('1')?['copyText'], isNull);
     plain.dispose();
   });
+
+  test('a text segment with work after it is not the tail, so it shows no '
+      'action bar', () async {
+    // The 2:49 build: the engine settles the open text row to complete when
+    // the next tool call starts, so a turn's intro text was complete and
+    // unannotated while Explore and Terminal of the same turn ran below it.
+    final c = StateSessionController(
+      sessionId: 's1',
+      loadOlderFn: () async {},
+      stopFn: () async {},
+    );
+    c.update(ConversationState(
+      status: ConversationStatus.live,
+      snapshot: ConversationSnapshot(
+          seq: 1,
+          rows: RowsWindow(window: const [
+            {'rowId': 1, 'kind': 'turnHeader', 'turnId': 't1', 'state': 'open'},
+            {'rowId': 2, 'kind': 'userInput', 'text': 'q', 'turnId': 't1'},
+            {'rowId': 3, 'kind': 'assistantText', 'text': 'intro', 'turnId': 't1', 'state': 'complete'},
+            {'rowId': 4, 'kind': 'toolCall', 'toolName': 'Bash', 'status': 'running', 'turnId': 't1'},
+            {'rowId': 5, 'kind': 'assistantText', 'text': 'done', 'turnId': 't1', 'state': 'complete'},
+          ], totalCount: 5, firstRowId: 1)),
+    ));
+    expect(c.rawRow('3')?['hideActions'], isTrue,
+        reason: 'the turn keeps working after this text');
+    expect(c.rawRow('5')?['hideActions'], isNull,
+        reason: 'the answer is the tail, so it keeps the bar');
+    expect(c.rawRow('5')?['copyText'], 'intro\n\ndone');
+    c.dispose();
+  });
+
+  test('a turn that stops at a tool call has no tail segment, so it shows no '
+      'action bar', () async {
+    final c = StateSessionController(
+      sessionId: 's1',
+      loadOlderFn: () async {},
+      stopFn: () async {},
+    );
+    c.update(ConversationState(
+      status: ConversationStatus.live,
+      snapshot: ConversationSnapshot(
+          seq: 1,
+          rows: RowsWindow(window: const [
+            {'rowId': 1, 'kind': 'turnHeader', 'turnId': 't1', 'state': 'completedSuccess'},
+            {'rowId': 2, 'kind': 'userInput', 'text': 'q', 'turnId': 't1'},
+            {'rowId': 3, 'kind': 'assistantText', 'text': 'intro', 'turnId': 't1', 'state': 'complete'},
+            {'rowId': 4, 'kind': 'toolCall', 'toolName': 'Bash', 'status': 'success', 'turnId': 't1'},
+          ], totalCount: 4, firstRowId: 1)),
+    ));
+    expect(c.rawRow('3')?['hideActions'], isTrue,
+        reason: 'no answer row means no place for the bar');
+    expect(c.rawRow('3')?['copyText'], isNull);
+    c.dispose();
+  });
 }

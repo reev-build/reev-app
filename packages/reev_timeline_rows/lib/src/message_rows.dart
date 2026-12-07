@@ -377,6 +377,11 @@ class ReevAssistantTextRow extends StatelessWidget {
           ),
         // Reference: the action bar shows only on complete assistant text
         // (never streaming, interrupted or failed), always visible on touch.
+        // And only on the segment the host marks as the turn's tail: the host
+        // sets hideActions on every other segment of a turn, because a turn
+        // that keeps working after a text segment (tools, another thought) has
+        // not ended its reply there. Without that, the bar drew the end of a
+        // message in the middle of one turn.
         if (view.state == 'complete' && !view.hideActions)
           ReevMessageActions(
               copyText: view.copyText ?? view.text,

@@ -1603,9 +1603,19 @@ class StateSessionController implements pane.SessionPaneController {
   /// every assistantText segment joined, plus the plan body of a plan tool call
   /// in that turn (reference `resolveAssistantCopyText`, ConversationTurnRow.tsx
   /// - the plan markdown is appended when the same text is not already one of
-  /// the segments). Every non-tail segment carries hideActions: true, the tail
-  /// carries the merged copyText. A turn with one segment and no plan is left
-  /// untouched.
+  /// the segments). Only the turn's tail segment carries the action bar and the
+  /// merged copyText; every other segment carries hideActions: true.
+  ///
+  /// The tail is the turn's last segment with no work after it. A segment that
+  /// a tool call or a thought follows is not the end of the reply: the engine
+  /// settles the open text row to `complete` the moment the next tool call
+  /// starts (v4_bridge `close_open` on tool_input_start), so `complete` alone
+  /// cannot mean the reply ended, and an action bar there draws the end of a
+  /// message in the middle of one turn - the 2:49 build, where the intro text
+  /// carried copy/anchor/timestamp and then Explore and Terminal of the same
+  /// turn continued below it. The group scan in [_groupedRows] leaves only the
+  /// turn's answer outside the work group; that answer is the one row that may
+  /// carry the bar, so the two rules agree by construction.
   static List<rs.Row> _annotateTurnTails(List<rs.Row> rows) {
     final byTurn = <String, List<int>>{};
     final plans = <String, List<String>>{};
@@ -1623,10 +1633,15 @@ class StateSessionController implements pane.SessionPaneController {
       final md = _planMarkdown(rows[i]);
       if (md != null) plans.putIfAbsent(turn, () => []).add(md);
     }
-    if (byTurn.values.every((l) => l.length < 2) && plans.isEmpty) return rows;
+    if (byTurn.isEmpty) return rows;
     final out = List<rs.Row>.of(rows);
     for (final entry in byTurn.entries) {
       final idxs = entry.value;
+      final tail = idxs.last;
+      // The reply ends at its last segment only when the turn has nothing after
+      // it. A turn that stops at a tool call has no answer row, so it shows no
+      // action bar at all: the group header is its boundary.
+      final endsReply = !_hasWorkLater(rows, tail);
       final segments = [
         for (final i in idxs)
           if ('${rows[i]['text'] ?? ''}'.isNotEmpty) '${rows[i]['text']}'
@@ -1635,18 +1650,32 @@ class StateSessionController implements pane.SessionPaneController {
         for (final p in plans[entry.key] ?? const <String>[])
           if (!segments.contains(p)) p
       ];
-      if (idxs.length > 1 || extra.isNotEmpty) {
+      if (endsReply && (idxs.length > 1 || extra.isNotEmpty)) {
         final merged = [...segments, ...extra].join('\n\n');
         if (merged.isNotEmpty) {
-          final tail = idxs.last;
           out[tail] = {...rows[tail], 'copyText': merged};
         }
       }
-      for (var k = 0; k < idxs.length - 1; k++) {
-        out[idxs[k]] = {...rows[idxs[k]], 'hideActions': true};
+      for (final i in idxs) {
+        if (i == tail && endsReply) continue;
+        out[i] = {...rows[i], 'hideActions': true};
       }
     }
     return out;
+  }
+
+  /// True when the row at [i] has work after it inside its own turn: a tool
+  /// call or a thought. Both are things the turn does after that text, so the
+  /// text is not where the reply ended.
+  static bool _hasWorkLater(List<rs.Row> rows, int i) {
+    final turn = '${rows[i]['turnId']}';
+    for (var j = i + 1; j < rows.length; j++) {
+      if ('${rows[j]['turnId']}' != turn) return false;
+      final k = rows[j]['kind'];
+      if (k == 'toolCall' || k == 'reasoning') return true;
+      if (k == 'userInput' || k == 'turnHeader') return false;
+    }
+    return false;
   }
 
   /// The plan body a plan tool call carries, if any. Reference

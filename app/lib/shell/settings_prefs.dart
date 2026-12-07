@@ -86,7 +86,6 @@ Map<String, Object?> settingsToPrefs(SettingsController c) => {
       'powerTurnNotifications': c.powerTurnNotifications,
       'nativeSearchEnhancements': c.nativeSearchEnhancements,
       'askAutoResolve': c.askAutoResolve,
-      'modelIoFullRetention': c.modelIoFullRetention,
       'showReasoning': c.showReasoning,
       'showTodos': c.showTodos,
       'groupExplore': c.groupExplore,
@@ -153,7 +152,6 @@ void applySettingsPrefs(SettingsController c, String? raw) {
   c.nativeSearchEnhancements =
       b('nativeSearchEnhancements') ?? c.nativeSearchEnhancements;
   c.askAutoResolve = b('askAutoResolve') ?? c.askAutoResolve;
-  c.modelIoFullRetention = b('modelIoFullRetention') ?? c.modelIoFullRetention;
   c.showReasoning = b('showReasoning') ?? c.showReasoning;
   c.showTodos = b('showTodos') ?? c.showTodos;
   c.groupExplore = b('groupExplore') ?? c.groupExplore;

@@ -76,14 +76,13 @@ impl AgentTools {
         if let Some(s) = cfg.simple_schemas {
             registry.simple_surface = s;
         }
-        // Idle-time tools are part of every runtime, configured or not. A tool that is missing from
-        // the registry is invisible to the model AND to every test, so an unassembled subsystem looks
-        // exactly like a subsystem that does not exist; a registered tool with no port behind it
-        // fails with a named configuration error, which someone can read. `with_offpeak` replaces
-        // this port when the host has a service (see `offpeak_host` in reev-hub).
-        let offpeak: Arc<dyn crate::ports::OffPeakPort> = Arc::new(crate::ports::UnconfiguredOffPeak);
-        registry.register(Arc::new(crate::automation::OffPeakCreateTool { port: offpeak.clone() }));
-        registry.register(Arc::new(crate::automation::OffPeakListTool { port: offpeak }));
+        // Idle-time tools are advertised only when a real service stands behind them. They used to be
+        // registered unconditionally so an unassembled subsystem could not look like a missing one -
+        // but the model then sees two tools it can only be refused by, and on 2026-12-06 that refusal
+        // reached a phone as "OffPeakPort is not configured for OffPeakList". Absent is the honest
+        // state; `with_offpeak` turns both on by handing in a configured port, which is the one-line
+        // change a host makes when the service lands.
+        Self::register_offpeak(&mut registry, Arc::new(crate::ports::UnconfiguredOffPeak));
         // The deferral decision is made here, once, from the registry as the host built it. It is
         // never re-decided from a tool call, so a discovery cannot move the tool block (see
         // tool_search_host's module docs).
@@ -319,10 +318,22 @@ impl AgentTools {
     /// Register OffPeakCreate/OffPeakList on the idle-time task port.
     pub fn with_offpeak(self, port: Arc<dyn crate::ports::OffPeakPort>) -> Self {
         let mut reg = crate::write_recover(&self.registry);
-        reg.register(Arc::new(crate::automation::OffPeakCreateTool { port: port.clone() }));
-        reg.register(Arc::new(crate::automation::OffPeakListTool { port }));
+        Self::register_offpeak(&mut reg, port);
         drop(reg);
         self
+    }
+
+    /// Register the idle-time tools when the port behind them is configured, and report the gate that
+    /// decided as `(tool name, advertised)`. This is the only place the advertising rule lives, so the
+    /// boot path (no service yet) and a host that has one cannot drift, and the test that keeps an
+    /// unbacked tool off the wire walks this table instead of naming tools.
+    pub fn register_offpeak(reg: &mut Registry, port: Arc<dyn crate::ports::OffPeakPort>) -> [(&'static str, bool); 2] {
+        let on = port.configured();
+        if on {
+            reg.register(Arc::new(crate::automation::OffPeakCreateTool { port: port.clone() }));
+            reg.register(Arc::new(crate::automation::OffPeakListTool { port }));
+        }
+        [("OffPeakCreate", on), ("OffPeakList", on)]
     }
     /// Register ReadSessionContext: the session store is required; the lite model (transcript
     /// extraction) and the topic-attachment ports (archived resource download) are optional.

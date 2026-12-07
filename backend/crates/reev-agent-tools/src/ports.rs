@@ -107,15 +107,24 @@ pub enum OffPeakCreateOutcome {
 pub trait OffPeakPort: Send + Sync {
     fn create(&self, input: Value, session_id: &str) -> Result<OffPeakCreateOutcome, String>;
     fn list(&self) -> Result<Vec<Value>, String>;
+    /// Whether a real idle-time service stands behind this port. The runtime advertises the two tools
+    /// only when one does: a tool the model can see and cannot use teaches it to try, fail and try
+    /// again, and a user reads the refusal as the app being broken. On 2026-12-06 a phone answered
+    /// "OffPeakPort is not configured for OffPeakList" because the tools were advertised with this
+    /// placeholder behind them.
+    fn configured(&self) -> bool {
+        true
+    }
 }
 
-/// The port every tool runtime starts with.
+/// The port every tool runtime starts with: no service, and it says so through `configured()`, which
+/// is what keeps `OffPeakCreate`/`OffPeakList` off the wire until a host hands in a real one.
 ///
-/// `OffPeakCreate`/`OffPeakList` are registered unconditionally (the reference keeps the handlers in
-/// the table and gates the *port*), so a host with no idle-time service leaves this port in place and
-/// every call fails with a named configuration error. Registering the tools only from
-/// `AgentTools::with_offpeak` made the whole subsystem invisible instead: absent from `specs()`,
-/// unknown to the model, and indistinguishable from a feature that does not exist.
+/// The reference keeps the handlers in the table and gates the port, and this runtime did the same
+/// until 2026-12-06: the tools were advertised with this placeholder behind them, so the model could
+/// see them, call them and be refused, and the refusal reached a user's phone as "OffPeakPort is not
+/// configured for OffPeakList". Advertising a tool nobody can use is the worse half of that trade:
+/// absent is honest, and `configured()` is the one line that turns them back on.
 pub struct UnconfiguredOffPeak;
 
 impl OffPeakPort for UnconfiguredOffPeak {
@@ -124,6 +133,9 @@ impl OffPeakPort for UnconfiguredOffPeak {
     }
     fn list(&self) -> Result<Vec<Value>, String> {
         Err("Idle-time tasks are unavailable in this build: this host has no idle-time task service, so there is nothing to list.".into())
+    }
+    fn configured(&self) -> bool {
+        false
     }
 }
 

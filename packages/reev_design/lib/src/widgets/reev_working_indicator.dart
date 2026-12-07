@@ -6,21 +6,55 @@ import '../theme/reev_theme.dart';
 import '../tokens/reev_colors.dart';
 import '../tokens/reev_spacing.dart';
 
-/// Live work duration in the reference's compact form: tenths of a second
-/// under a minute, then minutes, then hours (`12.3s`, `2m 35.7s`, `1h 4m 3s`).
-/// Ported verbatim from the reference `formatWorkingDurationLabel`.
-String formatWorkingDurationLabel(int milliseconds) {
-  final totalSeconds = (milliseconds < 0 ? 0 : milliseconds) / 1000;
-  if (totalSeconds < 60) return '${totalSeconds.toStringAsFixed(1)}s';
-  final minutes = totalSeconds ~/ 60;
-  final seconds = totalSeconds - minutes * 60;
-  if (minutes < 60) return '${minutes}m ${seconds.toStringAsFixed(1)}s';
-  final hours = minutes ~/ 60;
-  return '${hours}h ${minutes - hours * 60}m ${seconds.floor()}s';
+/// Locales whose duration units stand apart from the number
+/// (workDuration.ts:66-72 @82a618d4). Every other locale hugs them, which is
+/// what the reference does for `en`, `ar`, `ja` and `ko`.
+const Set<String> kSpacedDurationUnitLocales = {
+  'zh-CN',
+  'ru-RU',
+  'es-ES',
+  'pt-BR',
+  'id-ID',
+  'hi-IN',
+  'tr-TR',
+};
+
+/// The separator the reference puts between a duration's number and its unit
+/// for [locale] (workDuration.ts:74-76 @82a618d4).
+String durationUnitSeparator(String locale) =>
+    kSpacedDurationUnitLocales.contains(locale) ? ' ' : '';
+
+/// Live work duration in the reference's running form
+/// (`formatRunningWorkDuration`, workDuration.ts:82-93 @82a618d4): whole
+/// seconds, never tenths, and the unit words the caller's locale supplies.
+/// Zero hours and minutes are dropped, the seconds are always printed, and
+/// the parts are joined by a space: `3s`, `1m 5s`, `1h 4m 3s`.
+///
+/// The doc here used to claim a verbatim port of a reference
+/// `formatWorkingDurationLabel`; no such function exists in the reference
+/// tree, and the one that formats a running turn's duration floors to whole
+/// seconds and localizes its units instead of printing tenths with Latin
+/// letters.
+String formatWorkingDurationLabel(
+  int milliseconds, {
+  String hourUnit = 'h',
+  String minuteUnit = 'm',
+  String secondUnit = 's',
+  String separator = '',
+}) {
+  final totalSeconds = milliseconds < 0 ? 0 : milliseconds ~/ 1000;
+  final hours = totalSeconds ~/ 3600;
+  final minutes = (totalSeconds % 3600) ~/ 60;
+  final seconds = totalSeconds % 60;
+  return [
+    if (hours > 0) '$hours$separator$hourUnit',
+    if (hours > 0 || minutes > 0) '$minutes$separator$minuteUnit',
+    '$seconds$separator$secondUnit',
+  ].join(' ');
 }
 
 /// The reference's live "Working" indicator (§41.23): a 3x3 grid of breathing
-/// dots, a shimmering label, and the running duration ticking in tenths.
+/// dots, a shimmering label, and the running duration in whole seconds.
 ///
 /// Motion is opacity and gradient position only, on the compositor; with
 /// reduced motion everything holds still and the label is plain text.
@@ -33,10 +67,26 @@ class ReevWorkingIndicator extends StatefulWidget {
     this.since,
     this.durationMs,
     this.clock,
+    this.hourUnit = 'h',
+    this.minuteUnit = 'm',
+    this.secondUnit = 's',
+    this.durationUnitSeparatorOverride,
   });
 
   /// Localized "Working".
   final String label;
+
+  /// Localized unit words for the live duration (reference
+  /// `chat.history.duration.hour|minute|second`). The reference localizes
+  /// them through the message catalog; this package takes text as parameters,
+  /// so the host passes its own words and an Arabic UI reads `3ث`, not `3s`.
+  final String hourUnit;
+  final String minuteUnit;
+  final String secondUnit;
+
+  /// Overrides the separator between a number and its unit. Null derives it
+  /// from the ambient locale, the way the reference does.
+  final String? durationUnitSeparatorOverride;
 
   /// Anchor for the live duration. Null with [durationMs] null shows the label
   /// with no duration, like the reference without `workStatus.durationMs`.
@@ -139,7 +189,17 @@ class _ReevWorkingIndicatorState extends State<ReevWorkingIndicator>
               if (ms != null) ...[
                 const SizedBox(width: ReevSpacing.s2),
                 Text(
-                  formatWorkingDurationLabel(ms),
+                  formatWorkingDurationLabel(
+                    ms,
+                    hourUnit: widget.hourUnit,
+                    minuteUnit: widget.minuteUnit,
+                    secondUnit: widget.secondUnit,
+                    separator: widget.durationUnitSeparatorOverride ??
+                        durationUnitSeparator(
+                          Localizations.maybeLocaleOf(context)?.toLanguageTag() ??
+                              '',
+                        ),
+                  ),
                   maxLines: 1,
                   style: TextStyle(
                     fontSize: 12.5,

@@ -7,6 +7,7 @@ import 'package:reev_app/shell/host_services.dart';
 import 'package:reev_app/shell/marketplace_hub.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
+import 'support/strict_host.dart';
 
 final _overview = {
   'marketplaces': [
@@ -45,7 +46,7 @@ void main() {
       final calls = <String>[];
       await t.pumpWidget(ProviderScope(
         overrides: [
-          hostRpcProvider.overrideWithValue((m, p) async {
+          ...strictHostOverrides((m, p) async {
             calls.add('$m $p');
             return m.endsWith('getOverview') ? _overview : {};
           }),
@@ -84,7 +85,7 @@ void main() {
     final calls = <String>[];
     await t.pumpWidget(ProviderScope(
       overrides: [
-        hostRpcProvider.overrideWithValue((m, p) async {
+        ...strictHostOverrides((m, p) async {
           calls.add('$m $p');
           return m.endsWith('getOverview') ? _overview : {};
         }),

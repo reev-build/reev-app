@@ -2,11 +2,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_app/shell/host_services.dart';
 import 'package:reev_app/shell/session_restore.dart';
+import 'support/strict_host.dart';
 
 void main() {
   Future<SessionRestoreState> run(Object? Function() answer) async {
     final c = ProviderContainer(overrides: [
-      hostRpcProvider.overrideWith((_) => (String m, Map<String, dynamic> p) async {
+      ...strictHostOverrides((String m, Map<String, dynamic> p) async {
             if (m != 'host/oauth/restoreCachedSessionState') {
               throw StateError('unexpected $m');
             }

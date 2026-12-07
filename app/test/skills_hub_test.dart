@@ -6,6 +6,7 @@ import 'package:reev_app/shell/host_services.dart';
 import 'package:reev_app/shell/skills_hub.dart';
 import 'package:reev_settings/reev_settings.dart';
 import 'package:reev_state/reev_state.dart';
+import 'support/strict_host.dart';
 
 void main() {
   test('skillsListProvider maps host/skill-registry/listSkills rows',
@@ -15,7 +16,7 @@ void main() {
             workspace: const WorkspaceKey('/w'),
             scope: const ComposerScope('ns', 'host', null),
           )),
-      hostRpcProvider.overrideWithValue((method, params) async {
+      ...strictHostOverrides((method, params) async {
         expect(method, 'host/skill-registry/listSkills');
         expect(params['workspacePath'], '/w');
         return {
@@ -50,7 +51,7 @@ void main() {
       () async {
     final c = ProviderContainer(overrides: [
       activeComposerBaseProvider.overrideWith((ref) => null),
-      hostRpcProvider.overrideWithValue((method, params) async {
+      ...strictHostOverrides((method, params) async {
         expect(method, 'host/skill-registry/listSkills');
         expect(params.containsKey('workspacePath'), isFalse);
         return {
@@ -105,7 +106,7 @@ void main() {
       () async {
     final c = ProviderContainer(overrides: [
       activeComposerBaseProvider.overrideWith((ref) => null),
-      hostRpcProvider.overrideWithValue((m, p) async => throw Exception('boom')),
+      ...strictHostOverrides((m, p) async => throw Exception('boom')),
     ]);
     addTearDown(c.dispose);
     await expectLater(c.read(skillsListProvider.future), throwsException);

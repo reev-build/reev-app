@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_app/shell/host_services.dart';
 import 'package:reev_app/shell/review_hub.dart';
+import 'support/strict_host.dart';
 
 void main() {
   test('turnSummary maps files per the pinned shape', () async {
@@ -31,7 +32,7 @@ void main() {
     }
 
     final c = ProviderContainer(
-        overrides: [hostRpcProvider.overrideWith((_) => rpc)]);
+        overrides: [...strictHostOverrides(rpc)]);
     addTearDown(c.dispose);
     c.read(reviewProvider(('t1', 's1')));
     for (var i = 0; i < 4; i++) {
@@ -66,7 +67,7 @@ void main() {
     }
 
     final c = ProviderContainer(
-        overrides: [hostRpcProvider.overrideWith((_) => rpc)]);
+        overrides: [...strictHostOverrides(rpc)]);
     addTearDown(c.dispose);
     c.read(reviewProvider(('t1', 's1')));
     for (var i = 0; i < 4; i++) {
@@ -88,7 +89,7 @@ void main() {
     }
 
     final c = ProviderContainer(
-        overrides: [hostRpcProvider.overrideWith((_) => rpc)]);
+        overrides: [...strictHostOverrides(rpc)]);
     addTearDown(c.dispose);
     c.read(reviewProvider(('gone', null)));
     for (var i = 0; i < 4; i++) {
@@ -108,7 +109,7 @@ void main() {
     }
 
     final c = ProviderContainer(
-        overrides: [hostRpcProvider.overrideWith((_) => rpc)]);
+        overrides: [...strictHostOverrides(rpc)]);
     addTearDown(c.dispose);
     final prov = reviewProvider(('t1', null));
     c.read(prov);
@@ -134,7 +135,7 @@ void main() {
     }
 
     final c = ProviderContainer(
-        overrides: [hostRpcProvider.overrideWith((_) => rpc)]);
+        overrides: [...strictHostOverrides(rpc)]);
     addTearDown(c.dispose);
     final prov = reviewProvider(('t1', null));
     c.read(prov);

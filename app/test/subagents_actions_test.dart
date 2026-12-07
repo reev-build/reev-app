@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_app/shell/host_services.dart';
 import 'package:reev_app/shell/subagents_hub.dart';
 import 'package:reev_design/reev_design.dart';
+import 'support/strict_host.dart';
 
 void main() {
   test('stop, handoff and policy edits hit the hub and refresh', () async {
@@ -22,7 +23,7 @@ void main() {
     }
 
     final c = ProviderContainer(
-        overrides: [hostRpcProvider.overrideWith((_) => rpc)]);
+        overrides: [...strictHostOverrides(rpc)]);
     addTearDown(c.dispose);
     c.read(subagentRunsProvider);
     await Future<void>.delayed(Duration.zero);

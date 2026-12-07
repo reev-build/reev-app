@@ -12,6 +12,7 @@ import 'package:reev_design/testing.dart';
 import 'package:reev_state/reev_state.dart';
 import 'package:reev_timeline_rows/reev_timeline_rows.dart';
 import 'support/test_sessions_index.dart';
+import 'support/strict_host.dart';
 
 class _Transport implements ConversationTransport {
   void Function(String, ConversationFrame)? onFrame;
@@ -107,7 +108,7 @@ Future<void> pump(WidgetTester t, ConversationFrame frame,
       localeProvider.overrideWith((_) => const Locale('en')),
       conversationTransportProvider.overrideWithValue(tr),
       composerPortProvider.overrideWithValue(_Port()),
-      if (rpc != null) hostRpcProvider.overrideWith((_) => rpc),
+      if (rpc != null) ...strictHostOverrides(rpc),
       themeModeProvider.overrideWith((_) => ReevThemeMode.zaiDark),
       activeComposerBaseProvider.overrideWith((_) => (
             workspace: const WorkspaceKey('/w'),

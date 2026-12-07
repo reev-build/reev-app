@@ -2,11 +2,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_app/shell/host_services.dart';
 import 'package:reev_app/shell/subagent_defs_hub.dart';
+import 'support/strict_host.dart';
 
 void main() {
   test('model choices read reasoning levels from config.optionSpecs', () async {
     final c = ProviderContainer(overrides: [
-      hostRpcProvider.overrideWithValue((method, params) async {
+      ...strictHostOverrides((method, params) async {
         expect(method, 'host/model-selection/getView');
         return {
           'providers': [

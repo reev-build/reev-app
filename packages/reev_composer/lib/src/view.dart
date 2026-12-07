@@ -1594,6 +1594,13 @@ class _State extends ConsumerState<ReevComposerView> {
     final composer = ReevComposer(
       controller: _c,
       focusNode: _focus,
+      // Sent prompts, oldest first, for Up/Down recall. Read from the persisted
+      // store the reference keeps per session (promptHistoryStorage.ts
+      // @82a618d4) so recall survives a restart, not only the composer's life;
+      // the field remembers its own sends on top of this.
+      promptHistory: ref
+          .read(promptHistoryProvider)
+          .read(promptHistoryScope(widget.composerKey)),
       hint: (flow.session.canStop && l.queueHint != null) ? l.queueHint! : l.hint,
       sendLabel: l.send,
       stopLabel: l.stop,

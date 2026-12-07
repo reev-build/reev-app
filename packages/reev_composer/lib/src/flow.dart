@@ -28,6 +28,15 @@ class ComposerKey {
   int get hashCode => Object.hash(workspace, scope, sessionId);
 }
 
+/// The scope a session's prompt history is kept under. The reference keys it to
+/// the session (promptHistoryStorage.ts @82a618d4); a draft has no session id
+/// yet, so its workspace and composer scope stand in until the hub promotes it.
+String promptHistoryScope(ComposerKey key) {
+  final s = key.sessionId;
+  if (s != null) return s;
+  return 'draft:${key.workspace.path}:${key.scope.key}';
+}
+
 class HeldConfirmation {
   const HeldConfirmation(this.queueItemIds, this.delivery);
   final List<String> queueItemIds;
@@ -352,6 +361,14 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
     final submittedUploadIds = [for (final a in uploads) a.id];
     final commandId = ref.read(composerPortProvider).newCommandId();
     final port = ref.read(composerPortProvider);
+    // The reference keeps the last prompts per session in prefs
+    // (promptHistoryStorage.ts @82a618d4), so Up still recalls them after a
+    // restart; the field's own memory alone dies with the composer. A
+    // compression command is not a prompt the user typed (row 30), so it is
+    // not recorded here.
+    if (commandText == null && wireText.isNotEmpty) {
+      ref.read(promptHistoryProvider).push(promptHistoryScope(arg), wireText);
+    }
 
     state = state.copyWith(submitting: true, held: null, error: null, errorDetail: null);
     // Old app (video): the typed text stays visible while the send is in

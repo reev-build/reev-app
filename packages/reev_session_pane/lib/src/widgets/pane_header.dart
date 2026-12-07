@@ -73,6 +73,25 @@ class PaneHeader extends StatelessWidget {
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
                 color: c.foreground));
+    // The title names the task and is the rename affordance; it must not
+    // navigate. The workspace facts keep their own entry point (the folder
+    // button), which is where the reference puts them
+    // (WorkspaceHeaderSections.tsx:468-560 @82a618d4).
+    final titleWidget = host.onRenameTask == null
+        ? titleText
+        : Tooltip(
+            message: s.t('rename'),
+            child: InkResponse(
+              key: const Key('hdr-title'),
+              onTap: host.onRenameTask,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Flexible(child: titleText),
+                ]),
+              ),
+            ),
+          );
     return SafeArea(
       bottom: false,
       child: SizedBox(
@@ -92,41 +111,22 @@ class PaneHeader extends StatelessWidget {
               _Round(const Key('hdr-new'), PaneGlyph.newChat, s.t('newTask'),
                   host.onNewTask!, circle, pitch,
                   gs: gs, gc: gc, flat: flat),
-            if (host.onOpenWorkspace != null && !grouped)
+            if (host.onOpenWorkspace != null)
               _Round(const Key('hdr-workspace'), PaneGlyph.folder,
                   s.t('workspace'), host.onOpenWorkspace!, circle, pitch,
-                  glass: false),
-            if (grouped)
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Center(
-                    child: InkResponse(
-                      key: const Key('hdr-workspace'),
-                      onTap: host.onOpenWorkspace,
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        CustomPaint(
-                            size: const Size(18.1, 18.1),
-                            painter: PaneGlyphPainter(
-                                PaneGlyph.folder, gc ?? c.foregroundSubtle)),
-                        const SizedBox(width: 8),
-                        Flexible(child: titleText),
-                      ]),
-                    ),
-                  ),
-                ),
-              )
-            else
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Padding(
-                    padding:
-                        const EdgeInsetsDirectional.only(start: 4, end: 12),
-                    child: titleText,
-                  ),
-                ),
+                  glass: false, gs: gs, gc: gc, flat: flat),
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: grouped
+                    ? Center(child: titleWidget)
+                    : Padding(
+                        padding:
+                            const EdgeInsetsDirectional.only(start: 4, end: 12),
+                        child: titleWidget,
+                      ),
               ),
+            ),
             if (busy)
               const Padding(
                 padding: EdgeInsetsDirectional.only(end: 8),
@@ -142,6 +142,10 @@ class PaneHeader extends StatelessWidget {
             if (host.onToggleSidePane != null)
               _Round(const Key('hdr-sidepane'), PaneGlyph.panel,
                   s.t('sidePane'), host.onToggleSidePane!, circle, pitch,
+                  gs: gs, gc: gc, flat: flat),
+            if (host.onTaskActions != null)
+              _Round(const Key('hdr-more'), PaneGlyph.more, s.t('more'),
+                  host.onTaskActions!, circle, pitch,
                   gs: gs, gc: gc, flat: flat),
           ]),
         ),
@@ -205,7 +209,17 @@ class _Round extends StatelessWidget {
   }
 }
 
-enum PaneGlyph { sidebar, newChat, folder, terminal, panel, plus, hand, search }
+enum PaneGlyph {
+  sidebar,
+  newChat,
+  folder,
+  terminal,
+  panel,
+  plus,
+  hand,
+  search,
+  more
+}
 
 /// Thin (1.5px) outline glyphs on a 24 grid, same shapes as the original.
 class PaneGlyphPainter extends CustomPainter {
@@ -280,6 +294,14 @@ class PaneGlyphPainter extends CustomPainter {
         path.lineTo(19, 12);
         path.moveTo(12, 5);
         path.lineTo(12, 19);
+      case PaneGlyph.more:
+        // Three dots, filled: stroked circles at this size read as rings.
+        final dot = Paint()
+          ..color = color
+          ..style = PaintingStyle.fill;
+        for (final x in const [5.0, 12.0, 19.0]) {
+          canvas.drawCircle(Offset(x, 12), 1.7, dot);
+        }
       case PaneGlyph.search:
         path.addOval(
             Rect.fromCircle(center: const Offset(10.5, 10.5), radius: 6.5));

@@ -22,7 +22,7 @@ Future<void> showTaskActionsSheet({
   required String taskId,
   required String title,
   required Future<void> Function(String newTitle) onRename,
-  required Future<void> Function() onDelete,
+  Future<void> Function()? onDelete,
   bool pinned = false,
   Future<void> Function(bool pinned)? onPin,
   Future<void> Function()? onArchive,

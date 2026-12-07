@@ -461,12 +461,33 @@ SidebarTask taskOf(Map<String, dynamic> s, BuildContext context,
   // was blocked on the user looked stopped.
   final status = s['status'];
   final running = status == 'running';
-  final waiting = status == 'waiting_permission';
+  // The hub reports a blocked prompt twice: the status string covers a tool
+  // Allow/Deny, and the index summary carries the interaction head for both
+  // kinds (backend/crates/reev-index/src/types.rs:87-94: interactionId, kind,
+  // toolName, autoResolution). Read both, or a session blocked on a model
+  // question stays unmarked because the engine has no status for it.
+  final pending = s['pendingInteraction'];
+  final pendingMap = pending is Map ? pending : null;
+  final pendingKind = '${pendingMap?['kind'] ?? ''}';
+  final auto = pendingMap?['autoResolution'];
+  final autoMap = auto is Map ? auto : null;
+  // snoozed means the countdown is stopped on purpose: no ring, but still a
+  // prompt waiting on the user (reference TaskInteractionBadge.tsx:56-58).
+  final countdown = autoMap != null && '${autoMap['state']}' != 'snoozed';
+  final waiting = status == 'waiting_permission' || pendingMap != null;
+  final interactionKind = pendingKind == 'userInput'
+      ? ReevInteractionKind.userInput
+      : ReevInteractionKind.permission;
   return SidebarTask(
     id: '${s['sessionId']}',
     title: sanitizeSessionTitle('${s['title'] ?? ''}'),
     running: running,
     waiting: waiting,
+    interactionKind: interactionKind,
+    countdownVisibleAtMs:
+        countdown ? (autoMap['visibleAt'] as num?)?.toInt() : null,
+    countdownDeadlineAtMs:
+        countdown ? (autoMap['deadlineAt'] as num?)?.toInt() : null,
     pinned: s['pinned'] == true,
     // A deleted session is hidden the same way an archived one is; the list
     // is the only reader of this flag.

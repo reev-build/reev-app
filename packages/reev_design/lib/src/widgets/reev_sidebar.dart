@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
@@ -61,6 +62,9 @@ class ReevSidebarTaskRow extends StatelessWidget {
     this.unread = false,
     this.waiting = false,
     this.waitingLabel,
+    this.interactionKind = ReevInteractionKind.permission,
+    this.countdownVisibleAtMs,
+    this.countdownDeadlineAtMs,
     this.selected = false,
     this.onTap,
     this.onLongPress,
@@ -93,6 +97,11 @@ class ReevSidebarTaskRow extends StatelessWidget {
   /// The catalog's words for [waiting], appended to the row's semantics label.
   /// The design package carries no strings, so the app passes its own.
   final String? waitingLabel;
+
+  /// Which prompt this row is blocked on, and its auto-resolution window when
+  /// the prompt will answer itself (reference TaskInteractionBadge.tsx:48-58).
+  final ReevInteractionKind interactionKind;
+  final int? countdownVisibleAtMs, countdownDeadlineAtMs;
   final bool selected;
   final VoidCallback? onTap;
 
@@ -174,7 +183,13 @@ class ReevSidebarTaskRow extends StatelessWidget {
                       SizedBox(
                         width: 16,
                         child: waiting
-                            ? const Center(child: ReevTaskAttentionGlyph())
+                            ? Center(
+                                child: ReevTaskInteractionGlyph(
+                                  kind: interactionKind,
+                                  visibleAtMs: countdownVisibleAtMs,
+                                  deadlineAtMs: countdownDeadlineAtMs,
+                                ),
+                              )
                             : leading == null
                                 ? null
                                 : Center(
@@ -279,24 +294,131 @@ class ReevSidebarTaskRow extends StatelessWidget {
   }
 }
 
-/// The sidebar's attention glyph: this session is waiting for the user's answer
-/// to an Allow/Deny prompt (the engine's `waiting_permission`). Amber, and
-/// deliberately none of the other slot states: not the running spinner, not the
-/// blue unread dot, not the destructive error dot. It is drawn only while the
-/// engine reports that status and disappears when the answer flips it back, so
-/// it needs no timer and no local latch. The 14px mark sits inside the row's
-/// fixed 16px leading slot, so the title's left edge does not move.
-class ReevTaskAttentionGlyph extends StatelessWidget {
-  const ReevTaskAttentionGlyph({super.key, this.size = 14});
-  final double size;
+/// Which prompt a session is blocked on (reference TaskInteractionBadge.tsx:16
+/// at 82a618d4: `kind: "permission" | "userInput"`). Permission is a tool
+/// Allow/Deny; userInput is a question the model asked and cannot continue
+/// without.
+enum ReevInteractionKind { permission, userInput }
+
+/// Countdown progress for an auto-resolving prompt, 0..1, or null when there is
+/// nothing to draw yet. Port of the reference's presentation
+/// (TaskInteractionBadge.tsx:58-69): before `visibleAt` the badge shows no fill,
+/// after it `progress = (deadlineAt - now) / max(1, deadlineAt - visibleAt)`,
+/// clamped to 0..1.
+double? reevInteractionCountdownProgress(
+    int? visibleAtMs, int? deadlineAtMs, int nowMs) {
+  if (visibleAtMs == null || deadlineAtMs == null) return null;
+  if (nowMs < visibleAtMs) return null;
+  final duration = deadlineAtMs - visibleAtMs;
+  final progress = (deadlineAtMs - nowMs) / (duration < 1 ? 1 : duration);
+  return progress < 0 ? 0 : (progress > 1 ? 1 : progress);
+}
+
+/// The sidebar's attention glyph: this session is blocked on the user. Amber,
+/// and deliberately none of the other slot states: not the running spinner, not
+/// the blue unread dot, not the destructive error dot.
+///
+/// Two marks, because the reference tells them apart: a warning triangle for a
+/// tool Allow/Deny, a question mark for a model question. When the prompt
+/// auto-resolves, the same slot draws the remaining time as a ring around the
+/// mark (reference TaskInteractionBadge.tsx:144 countdown fill), ticking once a
+/// second while the window is open. It is drawn only while the hub reports the
+/// interaction, so answering it removes the glyph on the next frame: no latch.
+class ReevTaskInteractionGlyph extends StatefulWidget {
+  const ReevTaskInteractionGlyph({
+    super.key,
+    this.kind = ReevInteractionKind.permission,
+    this.visibleAtMs,
+    this.deadlineAtMs,
+    this.clock,
+  });
+
+  final ReevInteractionKind kind;
+
+  /// Auto-resolution window, epoch millis. Both null = no countdown.
+  final int? visibleAtMs, deadlineAtMs;
+
+  /// Injected clock for tests; production reads the wall clock.
+  final DateTime Function()? clock;
 
   @override
-  Widget build(BuildContext context) => Icon(
-        Icons.warning_amber_rounded,
-        key: const ValueKey('sb.task.needsYou'),
-        size: size,
-        color: context.colors.warning,
-      );
+  State<ReevTaskInteractionGlyph> createState() =>
+      _ReevTaskInteractionGlyphState();
+}
+
+class _ReevTaskInteractionGlyphState extends State<ReevTaskInteractionGlyph> {
+  Timer? _ticker;
+  late int _nowMs = _read();
+
+  int _read() =>
+      (widget.clock?.call() ?? DateTime.now()).millisecondsSinceEpoch;
+
+  @override
+  void initState() {
+    super.initState();
+    _startTicker();
+  }
+
+  @override
+  void didUpdateWidget(ReevTaskInteractionGlyph old) {
+    super.didUpdateWidget(old);
+    if (old.visibleAtMs != widget.visibleAtMs ||
+        old.deadlineAtMs != widget.deadlineAtMs) {
+      _ticker?.cancel();
+      _nowMs = _read();
+      _startTicker();
+    }
+  }
+
+  void _startTicker() {
+    if (widget.visibleAtMs == null || widget.deadlineAtMs == null) return;
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() => _nowMs = _read());
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final progress = reevInteractionCountdownProgress(
+        widget.visibleAtMs, widget.deadlineAtMs, _nowMs);
+    final isQuestion = widget.kind == ReevInteractionKind.userInput;
+    return SizedBox(
+      width: 16,
+      height: 16,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          if (progress != null)
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(
+                key: const ValueKey('sb.task.countdown'),
+                value: progress,
+                strokeWidth: 1.5,
+                color: c.warning,
+                backgroundColor: c.warning.withValues(alpha: 0.25),
+              ),
+            ),
+          Icon(
+            isQuestion ? Icons.help_outline : Icons.warning_amber_rounded,
+            key: ValueKey(
+                isQuestion ? 'sb.task.needsInput' : 'sb.task.needsYou'),
+            size: progress != null ? 10 : 14,
+            color: c.warning,
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Project header in the grouped list (original project row: 36 high on
@@ -788,6 +910,9 @@ class ReevSidebarTaskData {
     this.unread = false,
     this.waiting = false,
     this.waitingLabel,
+    this.interactionKind = ReevInteractionKind.permission,
+    this.countdownVisibleAtMs,
+    this.countdownDeadlineAtMs,
     this.projectName,
   });
   final String id;
@@ -797,9 +922,11 @@ class ReevSidebarTaskData {
   final bool pinned;
   final bool unread;
 
-  /// Session blocked on an Allow/Deny answer; see [ReevSidebarTaskRow.waiting].
+  /// Session blocked on a prompt; see [ReevSidebarTaskRow.waiting].
   final bool waiting;
   final String? waitingLabel;
+  final ReevInteractionKind interactionKind;
+  final int? countdownVisibleAtMs, countdownDeadlineAtMs;
 
   /// Set for rows listed outside their project (search, recents).
   final String? projectName;
@@ -893,6 +1020,9 @@ class _ReevSidebarGroupedListState extends State<ReevSidebarGroupedList> {
         unread: t.unread,
         waiting: t.waiting,
         waitingLabel: t.waitingLabel,
+        interactionKind: t.interactionKind,
+        countdownVisibleAtMs: t.countdownVisibleAtMs,
+        countdownDeadlineAtMs: t.countdownDeadlineAtMs,
         projectName: t.projectName,
         selected: t.id == widget.selectedTaskId,
         dragHandle: dragHandle,

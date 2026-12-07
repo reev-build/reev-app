@@ -33,6 +33,9 @@ class SidebarTask {
       this.unread = false,
       this.error = false,
       this.waiting = false,
+      this.interactionKind = ReevInteractionKind.permission,
+      this.countdownVisibleAtMs,
+      this.countdownDeadlineAtMs,
       this.time,
       this.statusColor,
       this.pinned = false,
@@ -64,6 +67,16 @@ class SidebarTask {
   /// wire status and nothing else. No client-side timeout, no latch: an
   /// approval that is answered stops showing it on the next state.updated.
   final bool waiting;
+
+  /// Which prompt the session is blocked on (reference TaskInteractionBadge
+  /// .tsx:16: permission | userInput). A model question reaches the row through
+  /// the hub's pendingInteraction head, not through the status string, so it
+  /// carries its own kind here.
+  final ReevInteractionKind interactionKind;
+
+  /// The prompt's auto-resolution window, epoch millis, when it will answer
+  /// itself. Both null = no countdown.
+  final int? countdownVisibleAtMs, countdownDeadlineAtMs;
 
   /// Preformatted relative-time label (original formatTaskRelativeTime).
   final String? time;
@@ -103,6 +116,9 @@ ReevSidebarTaskData _groupTask(SidebarTask t, String waitingLabel) => ReevSideba
       unread: t.unread,
       waiting: t.waiting,
       waitingLabel: waitingLabel,
+      interactionKind: t.interactionKind,
+      countdownVisibleAtMs: t.countdownVisibleAtMs,
+      countdownDeadlineAtMs: t.countdownDeadlineAtMs,
     );
 
 /// Original MobileProjectSidebar composition, top to bottom:
@@ -265,6 +281,19 @@ class ReevSidebar extends StatelessWidget {
               ]),
             ),
           ),
+          // Reference project-sidebar/index.tsx:419-423 renders a failed index
+          // as a role="alert" line in the list area and keeps the rows that
+          // already loaded. Ours used to swap the whole list area for that
+          // text, so a refresh failure either hid the sessions or said nothing
+          // at all when there were rows. The line lives here, under the header
+          // band, so it is visible without scrolling; the reference puts the
+          // same line after the rows.
+          if (indexError)
+            _IndexErrorNotice(
+              message: r.taskListRemoteConnectionUnknown,
+              retry: r.commonRetry,
+              onRetry: onRetry,
+            ),
           Expanded(
             child: loading
                 ? ListView(
@@ -277,13 +306,7 @@ class ReevSidebar extends StatelessWidget {
                       ),
                     ],
                   )
-                : indexError && tasks.isEmpty && projects.isEmpty
-                    ? _SidebarError(
-                        message: r.taskListRemoteConnectionUnknown,
-                        retry: r.commonRetry,
-                        onRetry: onRetry,
-                      )
-                    : projects.isNotEmpty
+                : projects.isNotEmpty
                     ? ReevSidebarGroupedList(
                         scrollable: true,
                         padding:
@@ -510,7 +533,11 @@ class _TaskCard extends StatelessWidget {
       // the row must not hide. The engine clears the status itself when the
       // answer lands, so this glyph needs no timer of its own.
       if (task.waiting) {
-        return const ReevTaskAttentionGlyph();
+        return ReevTaskInteractionGlyph(
+          kind: task.interactionKind,
+          visibleAtMs: task.countdownVisibleAtMs,
+          deadlineAtMs: task.countdownDeadlineAtMs,
+        );
       }
       if (task.error) {
         return Container(
@@ -538,7 +565,8 @@ class _TaskCard extends StatelessWidget {
       // waiting words ride on the row's own label: a screen reader hears the
       // title and then why the row wants attention.
       label: task.waiting
-          ? '${stripBidiControls(title)}, ${stripBidiControls(context.r.taskListWaitingForApproval)}'
+          ? '${stripBidiControls(title)}, '
+              '${stripBidiControls(task.interactionKind == ReevInteractionKind.userInput ? context.r.taskListUserInputTag : context.r.taskListWaitingForApproval)}'
           : title,
       onTap: onTap,
       onLongPress: onLongPress,
@@ -712,11 +740,13 @@ class _IconTap extends StatelessWidget {
 }
 
 
-/// The list area when the sessions index is in error: one line saying the
-/// connection is unavailable, and Retry when the caller can reconnect. Shown
-/// only when there is nothing else to show, so it never covers real rows.
-class _SidebarError extends StatelessWidget {
-  const _SidebarError({required this.message, required this.retry, this.onRetry});
+/// The sessions index is in error: one destructive line with Retry, drawn
+/// under the header band. The rows that already loaded keep their place
+/// (reference project-sidebar/index.tsx:419-423 keeps the list and adds the
+/// alert line), so a failed refresh reads as "this list may be stale" rather
+/// than as an empty sidebar.
+class _IndexErrorNotice extends StatelessWidget {
+  const _IndexErrorNotice({required this.message, required this.retry, this.onRetry});
   final String message;
   final String retry;
   final VoidCallback? onRetry;
@@ -727,27 +757,23 @@ class _SidebarError extends StatelessWidget {
     return Semantics(
       liveRegion: true,
       child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(16, 24, 16, 16),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.start,
-          children: [
-            Text(
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 8, 0),
+        child: Row(children: [
+          Expanded(
+            child: Text(
               message,
               key: const ValueKey('sb.indexError'),
-              textAlign: TextAlign.center,
               style: context.typography.sm.copyWith(color: colors.destructive),
             ),
-            if (onRetry != null) ...[
-              const SizedBox(height: 8),
-              TextButton(
-                key: const ValueKey('sb.indexRetry'),
-                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-                onPressed: onRetry,
-                child: Text(retry),
-              ),
-            ],
-          ],
-        ),
+          ),
+          if (onRetry != null)
+            TextButton(
+              key: const ValueKey('sb.indexRetry'),
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: onRetry,
+              child: Text(retry),
+            ),
+        ]),
       ),
     );
   }

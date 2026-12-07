@@ -1273,26 +1273,12 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     final ms = ref.watch(modelSwitchProvider(widget.sessionId));
     final pane = _pane(context, chrome);
     final find = _find;
-    final paneBody = find == null
+    final body = find == null
         ? pane
         : Column(children: [
             ConversationFindBar(controller: find, onClose: _closeFind),
             Expanded(child: pane),
           ]);
-    // Esc stops the running turn from anywhere in the pane, not only from the
-    // composer's own field: the reference installs a window-level listener
-    // authorized by pane ownership (v4/SessionPane.tsx:5612-5631), so a stop
-    // stays reachable after focus moves to a row action or the permission
-    // dock's field (report row 33). The composer's binding is still the nearer
-    // one while the field has focus, so a stop fires once either way.
-    final composerBase = ref.read(activeComposerBaseProvider);
-    final body = composerBase == null
-        ? paneBody
-        : ReevEscapeStopScope(
-            composerKey: ComposerKey(
-                composerBase.workspace, composerBase.scope, widget.sessionId),
-            child: paneBody,
-          );
     if (ms.pending == null) return body;
     return Column(children: [
       ReevBanner(
@@ -1538,7 +1524,27 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   Widget _pane(BuildContext context, ChromeNotifier chrome) {
     return ValueListenableBuilder<SessionPaneState>(
       valueListenable: _c.state,
-      builder: (context, st, _) => _paneBody(context, chrome, st),
+      builder: (context, st, _) {
+        final body = _paneBody(context, chrome, st);
+        // Esc stops the running turn from anywhere in the pane, not only from
+        // the composer's own field: the reference installs a window-level
+        // listener authorized by pane ownership (v4/SessionPane.tsx:5612-5631),
+        // so a stop stays reachable after focus moves to a row action or the
+        // permission dock's field (report row 33). The composer's binding is
+        // still the nearer one while the field has focus, so a stop fires once
+        // either way.
+        final base = ref.read(activeComposerBaseProvider);
+        if (base == null) return body;
+        return ReevEscapeStopScope(
+          composerKey:
+              ComposerKey(base.workspace, base.scope, widget.sessionId),
+          // An unanswered permission prompt owns Escape: stopping the turn
+          // under it is not a stop the user asked for, and the reference's
+          // dialog takes the key first (v4/composer/escapeStop.ts:2-23).
+          enabled: st.permission == null,
+          child: body,
+        );
+      },
     );
   }
 

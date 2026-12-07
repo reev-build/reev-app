@@ -27,13 +27,22 @@ class ReevEscapeStopScope extends ConsumerWidget {
     super.key,
     required this.composerKey,
     required this.child,
+    this.enabled = true,
   });
 
   final ComposerKey composerKey;
   final Widget child;
 
+  /// False while a surface in the pane owns Escape: an unanswered permission
+  /// prompt. The reference's permission surface is a dialog, and
+  /// v4/composer/escapeStop.ts:2-23 hands dialogs Escape first, so Escape
+  /// there dismisses the prompt instead of stopping the turn underneath it.
+  /// Ours is a dock, so the pane has to say so.
+  final bool enabled;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (!enabled) return child;
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): () {

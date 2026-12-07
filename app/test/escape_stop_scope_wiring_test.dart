@@ -41,6 +41,44 @@ void main() {
         reason: 'a scope on another key stops a turn nobody is watching');
   });
 
+  testWidgets('an unanswered permission prompt switches the pane stop off',
+      (t) async {
+    final h = await _mount(t);
+    expect(
+        t.widget<ReevEscapeStopScope>(find.byType(ReevEscapeStopScope)).enabled,
+        isTrue);
+
+    h.transport.push(ConversationFrame.snapshot(
+      ConversationSnapshot(seq: 1, rest: {
+        'revision': 1,
+        'pendingInteractions': [
+          {
+            'interactionId': 'i1',
+            'kind': 'permission',
+            'createdAt': 1,
+            'payload': {
+              'kind': 'permission',
+              'toolName': 'Bash',
+              'reason': 'Run command: echo hi',
+              'options': [
+                {'optionId': 'a1', 'label': 'Allow once', 'kind': 'allowOnce'},
+                {'optionId': 'd', 'label': 'Deny', 'kind': 'deny'},
+              ],
+            },
+          }
+        ],
+      }),
+      toSeq: 1,
+    ));
+    await t.pump();
+    await t.pump();
+
+    expect(
+        t.widget<ReevEscapeStopScope>(find.byType(ReevEscapeStopScope)).enabled,
+        isFalse,
+        reason: 'the prompt owns Escape while it is unanswered');
+  });
+
   testWidgets('the scope is an ancestor of the composer, not a sibling',
       (t) async {
     await _mount(t);

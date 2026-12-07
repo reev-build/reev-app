@@ -115,4 +115,24 @@ void main() {
     expect(h.port.stops, isEmpty,
         reason: 'a dialog owns Escape; the pane must not stop the turn under it');
   });
+
+  testWidgets('an unanswered permission prompt switches the pane stop off',
+      (tester) async {
+    final h = EscapeHarness();
+    await h.mount(
+        tester,
+        wrap: (composer) => ReevEscapeStopScope(
+              composerKey: h.key,
+              enabled: false,
+              child: _withSibling(composer),
+            ));
+    await tester.tap(find.byKey(const Key('pane-sibling')));
+    await tester.pump();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+
+    expect(h.port.stops, isEmpty,
+        reason: 'the prompt owns Escape; the turn under it keeps running');
+  });
 }

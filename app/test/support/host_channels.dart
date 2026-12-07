@@ -95,5 +95,5 @@ const hostChannels = <String, HostChannel>{
   'usage': HostChannel(HostParamsShape.args, 'backend/crates/reev-hub/src/lib.rs:236 (FnChannel; decoder services_backend.rs:10-21, applied at :61)'),
   'usage-stats': HostChannel(HostParamsShape.args, 'backend/crates/reev-protocol/src/services_settings.rs:146 (routes through the args() decoder (services_settings.rs:19-28))'),
   'workflow': HostChannel(HostParamsShape.args, 'backend/crates/reev-hub/src/lib.rs:269 (FnChannel; decoder services_backend.rs:10-21, applied at :61)'),
-  'zcode-session': HostChannel(HostParamsShape.object, 'backend/crates/reev-protocol/src/services/mod.rs:559 (reads the object (p.get / as_object))'),
+  'zcode-session': HostChannel(HostParamsShape.object, 'backend/crates/reev-protocol/src/services/mod.rs:560 (reads the object (p.get / as_object))'),
 };

@@ -8,6 +8,12 @@ and writes it down with the file and line it came from, so the test layer never 
 table that can certify a wrong call site.
 
 Usage: python3 app/tool/gen_host_channels.py <repo-root> <out.dart>
+
+The citations carry line numbers, so the table goes stale whenever a cited file gains or loses
+a line above them. Any change to backend/crates/reev-protocol/src/services/mod.rs moves the
+zcode-session citation, and adding a channel to CLI_METHODS moves it by exactly one. Regenerate
+app/test/support/host_channels.dart in the same commit as the Rust change; the drift test in
+app/test/host_channel_table_test.dart fails until you do.
 """
 import os
 import re

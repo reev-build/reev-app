@@ -651,6 +651,172 @@ mod tests {
         );
     }
 
+    // ------------------------------------------------------------------ the reference snapshot
+    //
+    // Everything else in this file compares two things we wrote: the contract to the handler, the
+    // model's input to the contract. A contract wrong the same way on both sides passed all of it.
+    // This compares our contract to the REFERENCE's own provider-facing JSON Schema, from a
+    // committed snapshot so the check runs on every `cargo test` with no node, no tsx and no
+    // reference checkout.
+    //
+    // The snapshot is a COPY and can lag. The lag is visible: `provenance.generated_at` in the file,
+    // and the regeneration command recorded beside it. Regenerate when the reference moves:
+    //   tsx scripts/ref-schemas.ts <ref>/apps/zcode-cli/packages/contracts/src/tools \
+    //       <ref>/apps/zcode-cli/packages/core/src/tool/handlers > /tmp/ref.json
+    //   node scripts/ref-snapshot.mjs /tmp/ref.json \
+    //       backend/crates/reev-agent-tools/src/contract/tools.json \
+    //       backend/crates/reev-agent-tools/src/contract/reference-schemas.json
+    //
+    // The comparison is three-way, because the two lists do not line up and pretending they do is
+    // how a guard turns into a red list: tools in both are compared property by property, tools only
+    // we have and tools only the reference has are named with a reason each, and all three tables are
+    // checked in both directions. An entry that no longer describes anything is a failure, so the
+    // lists cannot rot into permits.
+    //
+    // A declared-and-ignored field is invisible to this check by construction: both sides can declare
+    // it identically, and only a handler that reads the argument can tell you it does nothing, so a
+    // green run here does NOT mean every contract is correct. DbQuery's `includeDeparted` is exactly
+    // that case today - the reference declares it, we declare it, and db_tools.rs never reads it.
+    // Three of the four defects from 2026-12-07 are in reach; the fourth needs a check that reads the
+    // handler, and this test says so rather than implying otherwise.
+    const REFERENCE_DEVIATIONS: &[(&str, &str, &str)] = &[
+        ("DbLookup", "/properties/limit", "we bound limit to 1-50, the range the description states; the reference leaves it unbounded (db_tools.rs)"),
+        ("DbLookup", "/required", "entityType is required here: every lookup path in db_tools.rs reads it first. The reference does not require it, so ours is stricter on purpose"),
+        ("DbQuery", "/properties/sql", "the statement is capped at 100,000 characters; the reference has no bound"),
+        ("DbSearch", "/properties/limit", "bounded to 1-50, matching the description; the reference has no bound"),
+        ("DbSearch", "/properties/query", "capped at 300 characters; the reference has no bound"),
+        ("ExitPlanMode", "/additionalProperties", "deliberate and documented: the handler reads plan and allowedPrompts only, so the schema it advertises must not tell the model that anything goes - todo.rs asserts this strictness (exit_plan_mode_declares_that_it_accepts_only_what_it_reads). Stricter than the reference on purpose"),
+        ("ReadSessionContext", "/anyOf", "the attachment branch: a call may name an attachment instead of a query (session_context.rs, the attachment branch)"),
+        ("ReadSessionContext", "/required", "no top-level required field: either query or attachment satisfies the call, which is what the anyOf above says"),
+        ("SendMessage", "/properties/act", "local extension: the speech act that decides whether a reply is routed back (messaging.rs)"),
+        ("SendMessage", "/properties/conversation", "local extension: the conversation key a reply is routed by (messaging.rs:76)"),
+        ("SendMessage", "/properties/inReplyTo", "local extension: the message this one answers (messaging.rs:77)"),
+        ("WebFetch", "/required", "prompt is optional here: this tree does not answer it, and the description says so (web.rs:361-365). The reference requires it"),
+    ];
+
+    /// Tools we ship that the snapshot has no schema for. Each reason says which kind of gap it is:
+    /// a reference tool the snapshot could not cover, or a tool the reference does not have.
+    const REFERENCE_SNAPSHOT_GAPS: &[(&str, &str)] = &[
+        ("Read", "snapshot gap, not a deviation: the reference defines Read (packages/contracts/src/tools/read.ts:384) but its module imports @zcode/shared, which is absent from the reference checkout, so the generator could not import it"),
+        ("Task", "the reference has no separate Task entry in the snapshot; our Task composes Agent's description and schema (agent.rs:147-152)"),
+        ("submit_result", "snapshot gap: the reference's SubmitResult handler schema is not zod v3, so the generator skipped it (its skip list records that)"),
+    ];
+
+    /// Tools the reference has that we do not serve.
+    const REFERENCE_ONLY: &[(&str, &str)] = &[(
+        "RespondToCoordinator",
+        "removed on purpose: no host in this tree provides a CoordinatorResponsePort, so the entry promised a tool the model could not reach. Its row is parked in messaging::parked_contract",
+    )];
+
+    fn flatten_schema(v: &Value, prefix: &str, out: &mut std::collections::BTreeMap<String, String>) {
+        // $schema and $id are provenance, and an empty additionalProperties object says nothing.
+        const SKIP: [&str; 5] = ["$schema", "$id", "$ref", "$defs", "definitions"];
+        match v {
+            Value::Object(m) => {
+                let kept: Vec<(&String, &Value)> = m
+                    .iter()
+                    .filter(|(k, x)| !SKIP.contains(&k.as_str()) && !(k.as_str() == "additionalProperties" && x.as_object().map(|o| o.is_empty()).unwrap_or(false)))
+                    .collect();
+                if kept.is_empty() {
+                    out.insert(if prefix.is_empty() { "<root>".to_string() } else { prefix.to_string() }, "{}".to_string());
+                    return;
+                }
+                for (k, x) in kept {
+                    flatten_schema(x, &format!("{prefix}/{k}"), out);
+                }
+            }
+            Value::Array(a) if !a.is_empty() => {
+                for (i, x) in a.iter().enumerate() {
+                    flatten_schema(x, &format!("{prefix}/{i}"), out);
+                }
+            }
+            other => {
+                out.insert(if prefix.is_empty() { "<root>".to_string() } else { prefix.to_string() }, other.to_string());
+            }
+        }
+    }
+
+    #[test]
+    fn our_contract_matches_the_reference_snapshot() {
+        use std::collections::BTreeSet;
+        let raw: Value = serde_json::from_str(include_str!("contract/reference-schemas.json")).expect("the reference snapshot is valid JSON");
+        let reference = raw["tools"].as_object().expect("the snapshot has a tools object");
+
+        let mut ours: Vec<&str> = all().iter().map(|c| c.name.as_str()).collect();
+        ours.sort_unstable();
+        let mut ref_names: Vec<&str> = reference.keys().map(String::as_str).collect();
+        ref_names.sort_unstable();
+
+        // three-way, first direction: the names, checked against the declared tables exactly
+        let ours_only: Vec<&str> = ours.iter().copied().filter(|n| !reference.contains_key(*n)).collect();
+        let declared_gaps: Vec<&str> = REFERENCE_SNAPSHOT_GAPS.iter().map(|(t, _)| *t).collect();
+        assert_eq!(
+            ours_only, declared_gaps,
+            "the set of tools with no reference schema changed. Ours with no snapshot entry: {ours_only:?}; declared in REFERENCE_SNAPSHOT_GAPS: {declared_gaps:?}. A new name here is a tool the reference does not have (say why) or a snapshot that needs regenerating"
+        );
+        let ref_only: Vec<&str> = ref_names.iter().copied().filter(|n| !ours.contains(n)).collect();
+        let declared_ref_only: Vec<&str> = REFERENCE_ONLY.iter().map(|(t, _)| *t).collect();
+        assert_eq!(
+            ref_only, declared_ref_only,
+            "the set of reference tools we do not serve changed. Reference-only: {ref_only:?}; declared in REFERENCE_ONLY: {declared_ref_only:?}"
+        );
+
+        // property by property, for the tools in both
+        let mut diffs: Vec<(String, String, String, String)> = vec![];
+        let mut compared = 0usize;
+        for c in all() {
+            let Some(entry) = reference.get(&c.name) else { continue };
+            compared += 1;
+            let mut want = std::collections::BTreeMap::new();
+            flatten_schema(&entry["schema"], "", &mut want);
+            let mut got = std::collections::BTreeMap::new();
+            flatten_schema(&c.input_schema, "", &mut got);
+            let mut keys: Vec<&String> = want.keys().chain(got.keys()).collect();
+            keys.sort();
+            keys.dedup();
+            for k in keys {
+                if want.get(k) == got.get(k) {
+                    continue;
+                }
+                let show = |x: Option<&String>| x.cloned().unwrap_or_else(|| "absent".to_string());
+                diffs.push((c.name.clone(), k.clone(), show(got.get(k)), show(want.get(k))));
+            }
+        }
+
+        // every difference is declared, and every declaration still describes a difference
+        let mut uncovered: Vec<String> = vec![];
+        let mut covered: BTreeSet<usize> = BTreeSet::new();
+        for (tool, path, got, want) in &diffs {
+            let hit = REFERENCE_DEVIATIONS.iter().position(|(t, p, _)| t == tool && path.starts_with(p));
+            match hit {
+                Some(i) => {
+                    covered.insert(i);
+                }
+                None => uncovered.push(format!("  {tool} {path}: ours {got}, reference {want}")),
+            }
+        }
+        let stale: Vec<String> = REFERENCE_DEVIATIONS
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !covered.contains(i))
+            .map(|(_, (t, p, _))| format!("{t} {p}"))
+            .collect();
+        assert!(
+            uncovered.is_empty(),
+            "{} difference(s) from the reference are neither fixed nor declared:\n{}",
+            uncovered.len(),
+            uncovered.join("\n")
+        );
+        assert!(
+            stale.is_empty(),
+            "REFERENCE_DEVIATIONS lists deviations that no longer deviate: {stale:?}. Delete each one, or the list has stopped being a gate"
+        );
+
+        // a comparison that silently stopped comparing would pass every assertion above
+        assert!(compared >= 45, "only {compared} tools were compared; the snapshot covers 48 and we serve 50, so this should be 47 - regenerate the snapshot if the contract grew");
+        assert!(diffs.len() >= 20, "the comparison found only {} differing paths, which is fewer than the declared deviations; it is not reading the snapshot", diffs.len());
+    }
+
     #[test]
     fn contracts_loaded_verbatim() {
         let c = get("SendMessage").expect("SendMessage contract");

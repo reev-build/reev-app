@@ -25,7 +25,6 @@ library;
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show ValueNotifier, debugPrint;
-import 'package:reev_l10n/reev_l10n.dart';
 
 /// The cap. 256 MB: the cache holds derived bytes only, and every writer into it
 /// can regenerate what it lost.
@@ -201,30 +200,6 @@ Future<CachePruneResult> pruneCache({
     failedDeletes: failed,
     capBytes: capBytes,
   );
-}
-
-/// The line the storage page shows. Says the cap, the before and after of one
-/// measurement, and - when the exclusions kept it over the cap - says that
-/// plainly instead of leaving a number the user cannot explain.
-String cachePruneSummary(CachePruneResult r, ReevL10n l) {
-  final head = l.storageCachePruneHead(
-    formatCacheBytes(r.beforeBytes),
-    formatCacheBytes(r.afterBytes),
-    formatCacheBytes(r.capBytes),
-    formatCacheBytes(r.freedBytes),
-    r.deletedFiles,
-  );
-  final kept = <String>[
-    if (r.keptReferenced > 0) l.storageCachePruneKeptReferenced(r.keptReferenced),
-    if (r.keptRecent > 0) l.storageCachePruneKeptRecent(r.keptRecent),
-  ];
-  final parts = <String>[head];
-  if (kept.isNotEmpty) parts.add(l.storageCachePruneKept(kept.join(l.commonListAnd)));
-  if (r.failedDeletes > 0) {
-    parts.add(l.storageCachePruneFailedDeletes(r.failedDeletes));
-  }
-  if (!r.underCap) parts.add(l.storageCachePruneStillOverCap);
-  return parts.join(' ');
 }
 
 /// Compact bytes for the page's own sentence (storage_usage.dart has the exact

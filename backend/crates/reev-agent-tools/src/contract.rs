@@ -372,6 +372,53 @@ fn validate_into(schema: &Value, value: &Value, path: &str, out: &mut Vec<Violat
     }
 }
 
+/// Behaviour divergences from the reference that this build made on purpose.
+///
+/// `KNOWN_DRIFT` below is about the schema. This list is about what a handler does with a field the
+/// contract declares: the dump and the registered schema can agree with the reference letter for
+/// letter and the behaviour still differ, and a divergence that lives only in a comment inside one
+/// handler gets rediscovered as an oversight by the next reader.
+///
+/// Each line: `<Tool>: <field or behaviour> - <why this build does not follow the reference>`.
+pub const KNOWN_BEHAVIOUR_DIVERGENCES: &[&str] = &[
+    "Bash: dangerouslyDisableSandbox - declared in the contract and accepted, and nothing reads it. A \
+     sandbox-disable is not a feature this build will add on the strength of a schema field: the \
+     command still runs sandboxed, which is why the schema this runtime registers says the field is \
+     ignored (bash.rs:619) rather than pretending otherwise.",
+    "TodoWrite: priority - the reference requires it (apps/zcode-cli/packages/contracts/src/tools/todo.ts \
+     at 82a618d4: a strict zod object of content/status/priority with no default, and the handler parses \
+     with that schema), and the contract here requires it too, but the model-facing adapter fills a \
+     missing priority with \"medium\" (simple.rs:371, adapt_todo) before the schema check runs \
+     (lib.rs:822), so a call that omits it is accepted as medium instead of refused.",
+    "TodoWrite: status - the reference requires it too (the same strict object at 82a618d4) and the \
+     contract requires it, but the adapter fills a missing status with \"pending\" (simple.rs:367) \
+     before the same check, so the call that gets a defaulted priority also gets a defaulted status.",
+    "CreateWorkflow: flat saved_* spellings - the contract declares `saved: {name, args?, scope?}` and \
+     closes the object, while the model-facing schema declares saved_name, saved_args and saved_scope \
+     and the adapter builds that object from them (simple.rs:437-482, adapt_create_wf). Kept on \
+     purpose: the leniency costs a model nothing and removing it would break one that learned the \
+     flat form.",
+    "SaveWorkflow: args as a string list - the contract declares args as an object of {type, \
+     description?, required?, default?} per name, while the model-facing schema declares a list of \
+     \"name:type[?][=default]\" strings and the adapter expands it (simple.rs:554-578), and it accepts \
+     snake when_to_use for whenToUse (simple.rs:533). The shown description states the string form \
+     (shown_description in saved_workflow_tools.rs); the declared type stays unenforceable.",
+    "CronCreate: max_runs - the contract declares maxRuns; the model-facing schema declares the snake \
+     max_runs and the adapter maps it, with 0 meaning unlimited and therefore omitted \
+     (simple.rs:719-723).",
+    "CronUpdate: max_runs - the same leniency as CronCreate, except that 0 clears the limit instead of \
+     omitting it (simple.rs:755-759).",
+    "ReadSessionContext: snake field spellings - the contract declares sessionId, maxTokens and \
+     attachment{messageId, inputId?, index?}; the adapter also accepts session_id, max_tokens, \
+     attachment_message_id, attachment_input_id and attachment_index and builds the nested object \
+     from them (simple.rs:792-820).",
+    "ListWorkflowRuns: status - the contract declares statuses and limit only; the adapter also \
+     accepts a single `status` and folds it into statuses, with \"all\" meaning no filter \
+     (simple.rs:402-420, adapt_list_runs).",
+    "DeferredToolCall: input as a JSON string - the contract requires an object; the adapter parses a \
+     string that holds one (simple.rs:846-851, adapt_deferred).",
+];
+
 #[cfg(test)]
 /// Disagreements between the contract file and the registered schema, found by this guard on its
 /// first run and not yet fixed. Each entry is the pattern the guard reports, plus one line saying
@@ -382,6 +429,18 @@ const KNOWN_DRIFT: &[(&str, &str)] = &[
 ];
 
 mod tests {
+    /// A line in the behaviour ledger is a claim about a tool this tree really has. One that names a
+    /// tool nobody declares is a note about nothing, and it would send the next reader looking for a
+    /// handler that does not exist.
+    #[test]
+    fn every_behaviour_divergence_names_a_declared_tool() {
+        for line in super::KNOWN_BEHAVIOUR_DIVERGENCES {
+            let tool = line.split(':').next().unwrap_or("").trim();
+            assert!(!tool.is_empty(), "a ledger line must start with the tool name: {line}");
+            assert!(super::get(tool).is_some(), "no contract entry for `{tool}` in: {line}");
+        }
+    }
+
     /// The contract file and the registered schema are two descriptions of one tool, and nothing
     /// compared them until ExitPlanMode was found with `additionalProperties: {}` in the file and
     /// nothing at all in the registered schema. This compares every tool this crate registers

@@ -66,5 +66,10 @@ void main() {
     expect(find.byKey(const ValueKey('taskctx.archive')), findsOneWidget);
     expect(find.byKey(const ValueKey('taskctx.markUnread')), findsOneWidget);
     expect(find.byKey(const ValueKey('taskctx.copySessionId')), findsOneWidget);
+    // Row 105's two entries that have a destination in this app: the workspace
+    // in the Files tab and the provider configuration. They ride the same sheet,
+    // so the header gains them with the sidebar row.
+    expect(find.byKey(const ValueKey('taskctx.fileManager')), findsOneWidget);
+    expect(find.byKey(const ValueKey('taskctx.providerConfig')), findsOneWidget);
   });
 }

@@ -1562,8 +1562,25 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       onArchive: () => setSessionFlag(
           ref, widget.sessionId, 'setSessionArchived', 'archived', true),
       onMarkUnread: () => markSessionUnread(ref, widget.sessionId),
+      // Row 105's two live entries: the workspace in the Files tab and the
+      // provider configuration. The other four reference entries have no
+      // implementation in the app yet (see showTaskActionsSheet's note).
+      onOpenInFileManager: _showWorkspaceInFiles,
+      onGoToConfig: () => context.push(Routes.settingsModels),
       workspacePath: wsPath.isEmpty ? null : wsPath,
     );
+  }
+
+  /// The workspace in the app's file manager: the Files tab, whose root is the
+  /// workspace. Nothing opens without one - that tab could only show its empty
+  /// state.
+  void _showWorkspaceInFiles() {
+    final ws = ref.read(activeComposerBaseProvider)?.workspace.path;
+    if (ws == null || ws.isEmpty) return;
+    ref
+        .read(paneTabsProvider.notifier)
+        .open(const PaneTab('files', PaneTabKind.files, ''));
+    ref.read(chromeProvider.notifier).openSidePane();
   }
 
   Widget _pane(BuildContext context, ChromeNotifier chrome) {

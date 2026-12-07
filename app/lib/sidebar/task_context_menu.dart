@@ -14,9 +14,13 @@ import '../shell/markdown_context.dart' show notifyToast;
 /// sets the sidebar's local unread flag (markSessionUnread) and the dot is
 /// gone on a cold start where the reference still shows it.
 ///
-/// The reference menu also has: open task path in file manager, copy task
-/// path, copy log path, open provider config and report issue. None of those
-/// can work here yet - see the note on the copy-path entry below.
+/// The reference menu also has: copy task path, copy log path, view model
+/// trajectory and report issue. Those four cannot work here yet - the two paths
+/// read taskSessionFile.path / taskNativeSessionLogFile.path, which no index
+/// field and no RPC returns (see the note on the copy-path entry below);
+/// ModelTrajectorySheet exists but nothing in the app produces its records; and
+/// there is no feedback surface while the hub's feedback channel refuses the
+/// server-coupled commands. Absent, not inert.
 Future<void> showTaskActionsSheet({
   required BuildContext context,
   required String taskId,
@@ -27,6 +31,17 @@ Future<void> showTaskActionsSheet({
   Future<void> Function(bool pinned)? onPin,
   Future<void> Function()? onArchive,
   void Function()? onMarkUnread,
+
+  /// Row 105's two entries that have a real destination in this app: the
+  /// workspace in the Files tab, and the provider configuration. Each is drawn
+  /// only when given, so a host that cannot answer never shows a dead row.
+  ///
+  /// "Open in File Manager" lands in our own file manager rather than the
+  /// system one: the app has no channel to an OS file manager and Android has
+  /// no reliable way to hand a directory to another app, so the Files tab
+  /// (whose root is the workspace) is the honest destination.
+  void Function()? onOpenInFileManager,
+  void Function()? onGoToConfig,
   String? workspacePath,
 }) {
   final r = context.r;
@@ -38,95 +53,120 @@ Future<void> showTaskActionsSheet({
     shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: context.shape.xlRadius.topLeft)),
     builder: (sheetCtx) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 16, 6),
-            child: Text(
-              title.isEmpty ? r.taskListUntitled : title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: typography.sm.copyWith(color: colors.foregroundSubtle),
+        child: SingleChildScrollView(
+          // Eight rows plus the title do not fit a short screen
+          // (landscape, or the keyboard up): scroll, do not overflow.
+          child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 16, 6),
+              child: Text(
+                title.isEmpty ? r.taskListUntitled : title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: typography.sm.copyWith(color: colors.foregroundSubtle),
+              ),
             ),
-          ),
-          _ActionRow(
-            key: const ValueKey('taskctx.rename'),
-            icon: Icons.edit_outlined,
-            label: r.taskListRename,
-            onTap: () {
-              Navigator.of(sheetCtx).pop();
-              showTaskRenameDialog(
-                  context: context, initial: title, onConfirm: onRename);
-            },
-          ),
-          if (onPin != null)
             _ActionRow(
-              key: const ValueKey('taskctx.pin'),
-              icon: pinned ? Icons.push_pin : Icons.push_pin_outlined,
-              label: pinned ? r.taskListUnpin : r.taskListPin,
+              key: const ValueKey('taskctx.rename'),
+              icon: Icons.edit_outlined,
+              label: r.taskListRename,
               onTap: () {
                 Navigator.of(sheetCtx).pop();
-                onPin(!pinned).catchError((_) => notifyToast(r.cmdNotSupportedYet));
+                showTaskRenameDialog(
+                    context: context, initial: title, onConfirm: onRename);
               },
             ),
-          if (onArchive != null)
+            if (onPin != null)
+              _ActionRow(
+                key: const ValueKey('taskctx.pin'),
+                icon: pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                label: pinned ? r.taskListUnpin : r.taskListPin,
+                onTap: () {
+                  Navigator.of(sheetCtx).pop();
+                  onPin(!pinned).catchError((_) => notifyToast(r.cmdNotSupportedYet));
+                },
+              ),
+            if (onArchive != null)
+              _ActionRow(
+                key: const ValueKey('taskctx.archive'),
+                icon: Icons.archive_outlined,
+                label: r.taskListArchive,
+                onTap: () {
+                  Navigator.of(sheetCtx).pop();
+                  onArchive().catchError((_) => notifyToast(r.cmdNotSupportedYet));
+                },
+              ),
+            if (onMarkUnread != null)
+              _ActionRow(
+                key: const ValueKey('taskctx.markUnread'),
+                icon: Icons.mark_email_unread_outlined,
+                label: r.taskListMarkAsUnread,
+                onTap: () {
+                  Navigator.of(sheetCtx).pop();
+                  onMarkUnread();
+                },
+              ),
+            // Reference `appHeader.copyPath` (copyPath item, task.workspacePath).
+            // The other two path items - copy task path, copy log path - read
+            // taskSessionFile.path / taskNativeSessionLogFile.path, which the
+            // host resolves on its own filesystem. Our index has no such field
+            // (SessionSummary, backend/crates/reev-index/src/types.rs:104-138)
+            // and no RPC returns one, so those two are absent rather than
+            // showing a path this app invented.
+            if (workspacePath != null && workspacePath.isNotEmpty)
+              _ActionRow(
+                key: const ValueKey('taskctx.copyWorkspacePath'),
+                icon: Icons.folder_outlined,
+                label: r.appHeaderCopyPath,
+                onTap: () {
+                  Navigator.of(sheetCtx).pop();
+                  Clipboard.setData(ClipboardData(text: workspacePath));
+                  notifyToast(r.startupGlobalCopied);
+                },
+              ),
+            if (onOpenInFileManager != null)
+              _ActionRow(
+                key: const ValueKey('taskctx.fileManager'),
+                icon: Icons.folder_open,
+                label: r.appHeaderOpenInFileManager,
+                onTap: () {
+                  Navigator.of(sheetCtx).pop();
+                  onOpenInFileManager();
+                },
+              ),
+            if (onGoToConfig != null)
+              _ActionRow(
+                key: const ValueKey('taskctx.providerConfig'),
+                icon: Icons.settings_outlined,
+                label: r.appHeaderGoToProviderConfig,
+                onTap: () {
+                  Navigator.of(sheetCtx).pop();
+                  onGoToConfig();
+                },
+              ),
             _ActionRow(
-              key: const ValueKey('taskctx.archive'),
-              icon: Icons.archive_outlined,
-              label: r.taskListArchive,
+              key: const ValueKey('taskctx.copySessionId'),
+              icon: Icons.copy_outlined,
+              label: r.appHeaderCopySessionId,
               onTap: () {
                 Navigator.of(sheetCtx).pop();
-                onArchive().catchError((_) => notifyToast(r.cmdNotSupportedYet));
-              },
-            ),
-          if (onMarkUnread != null)
-            _ActionRow(
-              key: const ValueKey('taskctx.markUnread'),
-              icon: Icons.mark_email_unread_outlined,
-              label: r.taskListMarkAsUnread,
-              onTap: () {
-                Navigator.of(sheetCtx).pop();
-                onMarkUnread();
-              },
-            ),
-          // Reference `appHeader.copyPath` (copyPath item, task.workspacePath).
-          // The other two path items - copy task path, copy log path - read
-          // taskSessionFile.path / taskNativeSessionLogFile.path, which the
-          // host resolves on its own filesystem. Our index has no such field
-          // (SessionSummary, backend/crates/reev-index/src/types.rs:104-138)
-          // and no RPC returns one, so those two are absent rather than
-          // showing a path this app invented.
-          if (workspacePath != null && workspacePath.isNotEmpty)
-            _ActionRow(
-              key: const ValueKey('taskctx.copyWorkspacePath'),
-              icon: Icons.folder_outlined,
-              label: r.appHeaderCopyPath,
-              onTap: () {
-                Navigator.of(sheetCtx).pop();
-                Clipboard.setData(ClipboardData(text: workspacePath));
+                Clipboard.setData(ClipboardData(text: taskId));
                 notifyToast(r.startupGlobalCopied);
               },
             ),
-          _ActionRow(
-            key: const ValueKey('taskctx.copySessionId'),
-            icon: Icons.copy_outlined,
-            label: r.appHeaderCopySessionId,
-            onTap: () {
-              Navigator.of(sheetCtx).pop();
-              Clipboard.setData(ClipboardData(text: taskId));
-              notifyToast(r.startupGlobalCopied);
-            },
-          ),
-          // No delete here. The reference's row menu archives and nothing
-          // else (TaskActionMenuContent.tsx:109-121); permanent delete lives
-          // only behind Archives' own confirm (ArchiveGroupCard.tsx:138),
-          // because a purge cannot be undone - archive is the reversible
-          // answer to "I do not want this in my list". [onDelete] stays on the
-          // signature for a surface that asks for it deliberately.
-          const SizedBox(height: 6),
-        ],
+            // No delete here. The reference's row menu archives and nothing
+            // else (TaskActionMenuContent.tsx:109-121); permanent delete lives
+            // only behind Archives' own confirm (ArchiveGroupCard.tsx:138),
+            // because a purge cannot be undone - archive is the reversible
+            // answer to "I do not want this in my list". [onDelete] stays on the
+            // signature for a surface that asks for it deliberately.
+            const SizedBox(height: 6),
+          ],
       ),
+        ),
+
     ),
   );
 }

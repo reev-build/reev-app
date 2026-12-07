@@ -10,6 +10,8 @@ import '../router.dart';
 import '../screens/active_composer_base.dart';
 import '../shell/app_state.dart';
 import '../shell/host_services.dart' show hostRpcProvider;
+import '../shell/side_pane_tabs.dart'
+    show PaneTab, PaneTabKind, paneTabsProvider;
 import '../shell/services.dart';
 import 'sidebar.dart';
 import 'sidebar_sort.dart';
@@ -237,6 +239,17 @@ class ConnectedSidebar extends ConsumerWidget {
           onPin: (v) => setSessionFlag(ref, id, 'setSessionPinned', 'pinned', v),
           onArchive: () => setSessionFlag(ref, id, 'setSessionArchived', 'archived', true),
           onMarkUnread: () => markSessionUnread(ref, id),
+          // Row 105's two live entries. The header's ellipsis opens this same
+          // sheet, so both entry points gain them together.
+          onOpenInFileManager: taskWorkspacePath[id] == null
+              ? null
+              : () {
+                  ref
+                      .read(paneTabsProvider.notifier)
+                      .open(const PaneTab('files', PaneTabKind.files, ''));
+                  ref.read(chromeProvider.notifier).openSidePane();
+                },
+          onGoToConfig: () => go(Routes.settingsModels),
           workspacePath: taskWorkspacePath[id],
         );
       },

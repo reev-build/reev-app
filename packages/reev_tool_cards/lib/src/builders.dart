@@ -134,6 +134,7 @@ ToolCardSpec _base(
     automationRecurring: automation?.recurring,
     showFailureStatus: failureStatus ?? r.status == ToolRowStatus.error,
     isRunning: r.status == ToolRowStatus.running,
+    startedAt: r.startedAt,
   );
 }
 
@@ -183,7 +184,13 @@ ToolCardSpec buildExecute(ToolCallRow r, ToolContext c) {
     secondaryMono: false, // original renders it as <code class=font-sans>
     hideSecondaryWhenOpen: true,
     status: st,
-    statusLabel: statusLabel(st, c.l10n),
+    // A command waiting on the approval dock has not run: without a word here
+    // the row read "Terminal" over "No output.", which is the same picture a
+    // command that ran and printed nothing draws.
+    statusLabel: r.status == ToolRowStatus.pendingApproval
+        ? c.l10n.t('awaitingApproval')
+        : statusLabel(st, c.l10n),
+    showStatusLabel: r.status == ToolRowStatus.pendingApproval,
     copyErrorLabel: c.l10n.generated.chatToolCallCopyError,
     copyErrorCopiedLabel: c.l10n.generated.chatToolCallCopyErrorCopied,
     bodyKind: BodyKind.execute,
@@ -192,6 +199,7 @@ ToolCardSpec buildExecute(ToolCallRow r, ToolContext c) {
     errorText: failedText,
     showFailureStatus: st == CardStatus.failed,
     isRunning: running,
+    startedAt: r.startedAt,
     truncated:
         (d?.truncated ?? false) || r.outputTruncated || hostSaysTruncated,
     truncatedBytes:
@@ -381,6 +389,13 @@ ToolCardSpec buildAgent(ToolCallRow r, ToolContext c) {
   // yet and says nothing rather than claiming "general-purpose" and then
   // jumping to the real type on the next frame.
   final type = _agentKindLabel(i, out, complete);
+  // The tool answers the model in prose, not JSON (agent.rs:95-138
+  // `format_agent_output_for_model`): the child's own report followed by an
+  // `agentId:` line and a `<usage>` block, or the async-launch paragraph. The
+  // card drew no body at all, so a child that finished, a child whose report
+  // says it failed, and a child that was only launched all read as one line.
+  final report = agentReport(r.outputText);
+  final launched = agentAsyncLaunched(r.outputText);
   // original agent.tsx: label "SubAgent", agent name as kindDetail, canToggle=false,
   // whole row opens the child session (side pane / drawer on phones).
   return _base(
@@ -392,12 +407,37 @@ ToolCardSpec buildAgent(ToolCallRow r, ToolContext c) {
     // The agent's name is its identity: same name, same colour, everywhere.
     detailTint: type.isEmpty ? null : resolveSubagentColorName(type),
     primary: _clip(_agentPrimaryText(i, out, c), 120),
-    body: BodyKind.none,
-    canToggle: false,
+    // A background launch has said nothing yet: the row says the child is still
+    // working instead of reading like a call that came back.
+    outcomeLabel: launched ? c.l10n.t('running') : null,
+    showStatusLabel: launched,
+    body: report == null ? BodyKind.none : BodyKind.text,
+    bodyText: report,
+    canToggle: report != null,
     forceLtr: false,
     action: r.toolCallId,
   );
 }
+
+/// The child's own words, out of the text the Agent tool writes for the model
+/// (agent.rs:95-138 `format_agent_output_for_model`): `<report>\nagentId: ...
+/// (use SendMessage ...)\n<usage>...</usage>`. The report is prose, never JSON,
+/// so `_agentOutputRecord` above finds nothing in production.
+String? agentReport(String? outputText) {
+  final t = (outputText ?? '').trim();
+  if (t.isEmpty || agentAsyncLaunched(t)) return null;
+  final cut = t.indexOf('\nagentId: ');
+  var head = cut < 0 ? t : t.substring(0, cut);
+  final usage = head.indexOf('<usage>');
+  if (usage >= 0) head = head.substring(0, usage);
+  final body = head.trim();
+  return body.isEmpty ? null : body;
+}
+
+/// The launch paragraph, which is the tool saying the child is still working.
+bool agentAsyncLaunched(String? outputText) => (outputText ?? '')
+    .trimLeft()
+    .startsWith('Async agent launched successfully.');
 
 /// The result as a record, when the output text is a JSON object. The
 /// reference reads the same thing through `readRecordFromUnknown`
@@ -1598,7 +1638,12 @@ ToolCardSpec buildWorkflowDraftRow(ToolCallRow r, ToolContext c) {
     icon: base.icon,
     kindLabel: base.kindLabel,
     primaryText: base.primaryText,
-    status: CardStatus.done,
+    // A script that did not compile did not run. The row stays neutral about
+    // blame (the fix is the model's, not a tool failure) but it must not wear
+    // the finished state, and the label built below was never drawn because
+    // neither showStatusLabel nor showFailureStatus was set.
+    status: CardStatus.pending,
+    showStatusLabel: true,
     statusLabel: '${l.t(errCount == 1 ? 'wfToFixOne' : 'wfToFix', {
           'count': '$errCount'
         })} · ${l.t('wfNotRun')}',

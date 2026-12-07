@@ -55,6 +55,8 @@ class ReevApprovalDock extends StatelessWidget {
     this.onAlways,
     this.extraOptions = const [],
     this.numberedOptions,
+    this.confirmLabel,
+    this.onConfirm,
     this.freeTextHint,
     this.freeTextSendLabel,
     this.onFreeText,
@@ -82,7 +84,15 @@ class ReevApprovalDock extends StatelessWidget {
   /// numbered, full-width row - "1. Allow / 2. Always allow / 3. Deny" - with
   /// its description inline. When this is given it replaces the
   /// Allow/Deny/Always button row and [extraOptions] entirely.
+  ///
+  /// A row's [ReevApprovalOption.selected] is drawn as the picked row, and
+  /// [confirmLabel] + [onConfirm] add the reference's Confirm button under
+  /// them: the reference answers on a second tap of the picked row or on
+  /// Confirm, never on the first tap (PermissionDialog.tsx:1047-1051,
+  /// :1272-1285).
   final List<ReevApprovalOption>? numberedOptions;
+  final String? confirmLabel;
+  final VoidCallback? onConfirm;
 
   /// Free-text slot ("tell the model what to do instead"). Shown when
   /// [onFreeText] and [freeTextHint] are set.
@@ -201,11 +211,27 @@ class ReevApprovalDock extends StatelessWidget {
                       ),
                     ],
                     const SizedBox(height: ReevSpacing.s3),
-                    if (numberedOptions != null)
+                    if (numberedOptions != null) ...[
                       for (var i = 0; i < numberedOptions!.length; i++)
                         _NumberedOption(
-                            index: i + 1, option: numberedOptions![i])
-                    else ...[
+                            index: i + 1, option: numberedOptions![i]),
+                      if (onConfirm != null && confirmLabel != null)
+                        Padding(
+                          padding:
+                              const EdgeInsetsDirectional.only(top: ReevSpacing.s2),
+                          child: ReevButton(
+                            key: const Key('approval-confirm'),
+                            label: confirmLabel!,
+                            variant: ReevButtonVariant.primary,
+                            size: ReevButtonSize.compact,
+                            expand: true,
+                            onPressed: () {
+                              ReevHaptics.fire(ReevHapticKind.medium);
+                              onConfirm!();
+                            },
+                          ),
+                        ),
+                    ] else ...[
                     _Actions(
                       allowLabel: allowLabel,
                       denyLabel: denyLabel,
@@ -378,6 +404,7 @@ class _NumberedOption extends StatelessWidget {
       child: Semantics(
         button: true,
         enabled: enabled,
+        selected: option.selected,
         child: InkWell(
           key: ValueKey('approval-option-$index'),
           onTap: option.onTap == null
@@ -387,7 +414,16 @@ class _NumberedOption extends StatelessWidget {
                   option.onTap!();
                 },
           borderRadius: context.shape.lgRadius,
-          child: Padding(
+          child: DecoratedBox(
+            decoration: option.selected
+                ? BoxDecoration(
+                    color: c.foreground.withValues(alpha: 0.07),
+                    borderRadius: context.shape.lgRadius,
+                    border: Border.all(
+                        color: c.foreground.withValues(alpha: 0.18)),
+                  )
+                : const BoxDecoration(),
+            child: Padding(
             padding: const EdgeInsetsDirectional.symmetric(
                 horizontal: ReevSpacing.s2, vertical: ReevSpacing.s2),
             child: Row(
@@ -442,6 +478,7 @@ class _NumberedOption extends StatelessWidget {
                 ),
               ],
             ),
+          ),
           ),
         ),
       ),
@@ -1070,7 +1107,12 @@ class ReevApprovalOption {
     this.kind = ReevApprovalOptionKind.normal,
     this.onTap,
     this.reject = false,
+    this.selected = false,
   });
+
+  /// The row the user picked but has not answered yet: drawn with a wash and
+  /// a hairline, and answered on a second tap or on Confirm.
+  final bool selected;
 
   /// A rejection option (wire kind rejectOnce / rejectAlways): same list row,
   /// reject styling, and it is the one the reference labels Deny.

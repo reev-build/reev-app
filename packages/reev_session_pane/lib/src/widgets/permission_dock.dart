@@ -13,11 +13,11 @@ import '../model/state.dart';
 /// `rejectAlways` are the Deny options.
 bool _isReject(PermissionOption e) =>
     e.destructive ||
-    (e.kind != null &&
-        (e.kind!.startsWith('reject') || e.kind == 'deny'));
+    (e.kind != null && (e.kind!.startsWith('reject') || e.kind == 'deny'));
 
 class PermissionDock extends StatefulWidget {
-  const PermissionDock({super.key, required this.prompt, required this.onAnswer});
+  const PermissionDock(
+      {super.key, required this.prompt, required this.onAnswer});
   final PermissionPrompt prompt;
   final Future<void> Function(String optionId, String? text) onAnswer;
   @override
@@ -90,45 +90,63 @@ class _PermissionDockState extends State<PermissionDock> {
     });
     return Padding(
       key: const Key('permission-dock'),
-      padding: EdgeInsets.fromLTRB(10, 4, 10, MediaQuery.paddingOf(context).bottom + 12),
+      padding: EdgeInsets.fromLTRB(
+          10, 4, 10, MediaQuery.paddingOf(context).bottom + 12),
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.62),
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (prompt.header != null)
-                Padding(
-                    key: const Key('permission-dock-header'),
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: prompt.header),
-              ReevApprovalDock(
-            title: prompt.subject,
-            riskLabel: riskLabel,
-            risk: risk,
-            // Reference: the card's subtitle is the awaiting line; each
-            // option carries its own description in its row.
-            description: s.t('awaiting'),
-            command: prompt.command,
-            // Backend may send the engine detail or raw tool input here
-            // (v4_bridge): collapse any newlines so the chip stays one
-            // line; the kit chip ellipsizes overflow.
-            meta: [if (prompt.detail != null) ReevApprovalMeta(prompt.detail!.trim().replaceAll(RegExp(r'\s*\n+\s*'), ' '), icon: Icons.folder_outlined)],
-            // Unused while numberedOptions is set; kept for the ctor.
-            allowLabel: s.t('confirm'),
-            denyLabel: deny?.label ?? s.t('cancel'),
-            numberedOptions: numbered,
-            // The reference's Confirm (common.confirm): answers the picked
-            // row. Disabled-looking until something is picked, because it has
-            // nothing to confirm yet.
-            confirmLabel: s.t('confirm'),
-            onConfirm: picked == null ? null : () => onAnswer(picked, null),
-            freeTextHint: free == null ? null : s.t('permFree'),
-            freeTextSendLabel: free == null ? null : s.t('send'),
-            onFreeText: free == null ? null : (text) => onAnswer(free.id, text.trim()),
-          ),
-            ],
-          ),
+        constraints:
+            BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.62),
+        // The reference keeps the option rows and Confirm pinned and scrolls
+        // only the content above them (PermissionDialog.tsx:898 max-h with
+        // overflow-hidden, options pinned at :965). Wrapping the whole dock in
+        // one scroll view put Allow and Deny below the fold on a long command,
+        // so the dock pins them and scrolls the block above them instead.
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (prompt.header != null)
+              Padding(
+                  key: const Key('permission-dock-header'),
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: prompt.header),
+            Flexible(
+              child: ReevApprovalDock(
+                pinActions: true,
+                title: prompt.subject,
+                riskLabel: riskLabel,
+                risk: risk,
+                // Reference: the card's subtitle is the awaiting line; each
+                // option carries its own description in its row.
+                description: s.t('awaiting'),
+                command: prompt.command,
+                // Backend may send the engine detail or raw tool input here
+                // (v4_bridge): collapse any newlines so the chip stays one
+                // line; the kit chip ellipsizes overflow.
+                meta: [
+                  if (prompt.detail != null)
+                    ReevApprovalMeta(
+                        prompt.detail!
+                            .trim()
+                            .replaceAll(RegExp(r'\s*\n+\s*'), ' '),
+                        icon: Icons.folder_outlined)
+                ],
+                // Unused while numberedOptions is set; kept for the ctor.
+                allowLabel: s.t('confirm'),
+                denyLabel: deny?.label ?? s.t('cancel'),
+                numberedOptions: numbered,
+                // The reference's Confirm (common.confirm): answers the picked
+                // row. Disabled-looking until something is picked, because it has
+                // nothing to confirm yet.
+                confirmLabel: s.t('confirm'),
+                onConfirm: picked == null ? null : () => onAnswer(picked, null),
+                freeTextHint: free == null ? null : s.t('permFree'),
+                freeTextSendLabel: free == null ? null : s.t('send'),
+                onFreeText: free == null
+                    ? null
+                    : (text) => onAnswer(free.id, text.trim()),
+              ),
+            ),
+          ],
         ),
       ),
     );

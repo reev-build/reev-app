@@ -76,6 +76,43 @@ class _BodyMemo extends InheritedWidget {
 
 const int kPreviewChars = 4000;
 
+/// The elapsed time on a running row. "Running" is the same word for a call
+/// that is working and one whose result will never arrive, and the duration is
+/// the only thing on the row that can tell them apart.
+class _Elapsed extends StatefulWidget {
+  const _Elapsed({required this.since, required this.color});
+  final int since;
+  final Color color;
+  @override
+  State<_Elapsed> createState() => _ElapsedState();
+}
+
+class _ElapsedState extends State<_Elapsed> {
+  Timer? _t;
+
+  @override
+  void initState() {
+    super.initState();
+    _t = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ms = DateTime.now().millisecondsSinceEpoch - widget.since;
+    final secs = ms < 0 ? 0 : ms ~/ 1000;
+    final label = secs < 60 ? '${secs}s' : '${secs ~/ 60}m ${secs % 60}s';
+    return Text(label, style: TextStyle(color: widget.color, fontSize: 12));
+  }
+}
+
 class ToolCard extends StatefulWidget {
   final ToolCardSpec spec;
   final String id;
@@ -223,7 +260,12 @@ class _ToolCardState extends State<ToolCard> {
               error: s.errorText,
               copyLabel: s.copyErrorLabel,
               copiedLabel: s.copyErrorCopiedLabel,
-              color: _statusColor(c)),
+              // The word's colour comes from the row's own status, so a card
+              // that reports someone else's failure (a child task that failed
+              // while the call itself succeeded) painted "Task failed" in the
+              // success green. The failure flag decides the colour, not the
+              // status of the call that carried it.
+              color: s.showFailureStatus ? c.destructive : _statusColor(c)),
         ]);
     TextStyle mono(Color col, double sz) => TextStyle(
           color: col,
@@ -398,6 +440,10 @@ class _ToolCardState extends State<ToolCard> {
         if (showWord) ...[
           const SizedBox(width: 8),
           statusWord(),
+        ],
+        if (s.isRunning && s.startedAt != null) ...[
+          const SizedBox(width: 6),
+          _Elapsed(since: s.startedAt!, color: c.progress),
         ],
         // One row per call now carries the chevron itself, so a running or
         // failed card is still expandable from the same line as its name.
@@ -1014,11 +1060,15 @@ class _ExecutePanelState extends State<_ExecutePanel> {
                 ).createShader(r),
                 child: _ExecuteOutput(
                   // The reference draws "No output." only once the row has
-                  // stopped (execute.tsx:318-326); a running command with
-                  // nothing yet says nothing rather than claiming it produced
-                  // none.
+                  // stopped (execute.tsx:318-326). A row waiting for approval
+                  // or still receiving its arguments has not run either, and
+                  // it was claiming to have produced nothing.
                   text: out.isEmpty
-                      ? (s.isRunning ? '' : widget.l.t('noOutput'))
+                      ? (s.status == CardStatus.done ||
+                              s.status == CardStatus.failed ||
+                              s.status == CardStatus.stopped
+                          ? widget.l.t('noOutput')
+                          : '')
                       : out,
                   running: s.isRunning,
                   style: mono(c.subtle).copyWith(fontSize: 14),

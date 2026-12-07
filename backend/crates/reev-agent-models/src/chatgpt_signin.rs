@@ -1,4 +1,4 @@
-//! "Sign in with ChatGPT" for the provider runtime: RPCs `provider.auth.chatgpt.{begin,complete,status,signOut}` and an
+//! "Sign in with ChatGPT" for the provider runtime: RPCs `provider.auth.chatgpt.{begin,complete,cancel,status,signOut}` and an
 //! `AccountSource` that marks the built-in `account:chatgpt-plan` provider entitled only while `AuthManager` holds a
 //! valid ChatGPT token set with the plan-usage scope (`chatgpt.tokens.use.direct`).
 //!
@@ -520,6 +520,16 @@ fn coded(e: &reev_agent_auth::error::AuthError) -> String {
 
 impl Parts {
     fn refresh_runtime(&self, why: &str) { if let Some(r) = &self.runtime { r.refresh(why); } }
+    /// End a pending attempt the caller has given up on: dropping it from the map is what makes its loopback thread's
+    /// `alive` check fail, so the thread exits and releases the port, and the terminal result stops a poller spinning to
+    /// the TTL. False when the state was not pending - already completed, expired or retired - and then nothing recorded
+    /// is touched.
+    fn retire(&self, state: &str, code: &str, message: &str) -> bool {
+        let was_pending = lock(&self.pending).remove(state).is_some();
+        if !was_pending { return false; }
+        lock(&self.results).insert(state.to_string(), json!({"status": "error", "error": message, "code": code}));
+        true
+    }
     fn complete(&self, state: &str, callback: &str) -> Result<Value, String> {
         let (p, at) = lock(&self.pending).remove(state).ok_or("chatgpt.invalidState: unknown or already used sign-in state")?;
         if at.elapsed() >= self.ttl {
@@ -636,6 +646,23 @@ fn serve_callback(l: &std::net::TcpListener, deadline: Instant, alive: &dyn Fn()
     None
 }
 
+/// How long a fresh Codex sign-in waits for the previous attempt's listener to unwind: that thread checks for its
+/// cancellation every 100ms, so this covers a just-retired attempt with room to spare.
+const BIND_WAIT: Duration = Duration::from_millis(1_000);
+
+/// Bind the Codex client's registered loopback port, waiting briefly while a just-retired attempt releases it. `None`
+/// means something else on the device holds 1455 and the caller has to fall back to a free port.
+fn bind_codex_port(wait: Duration) -> Option<std::net::TcpListener> {
+    let deadline = Instant::now() + wait;
+    loop {
+        match std::net::TcpListener::bind(("127.0.0.1", CODEX_PORT)) {
+            Ok(l) => return Some(l),
+            Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(25)),
+            Err(_) => return None,
+        }
+    }
+}
+
 impl ChatGptSignIn {
     /// Official siwc dynamic-client flow. Registers `chatgpt` as the refresher for the `chatgpt` key.
     pub fn new(auth: Arc<AuthManager>, chatgpt: Arc<ChatGpt>, runtime: Option<Arc<ProviderRuntime>>) -> Self {
@@ -676,14 +703,25 @@ impl ChatGptSignIn {
         // first, so a `localhost` redirect lands on a port nobody serves ("site can't be reached").
         // The Codex client registers both loopback aliases (codex_legacy.rs), so 127.0.0.1 is accepted.
         let codex = matches!(self.p.engine, Engine::Codex { .. });
+    // One loopback port per attempt: a fresh begin closes whatever this instance still has pending. The Codex client is
+    // only redirected back to its registered 1455, so an abandoned attempt that kept its listener sent the next sign-in
+    // to a random port the browser cannot reach - and at MAX_PENDING it refused the next one outright. Retiring first is
+    // also what makes the freed port the one the next bind gets. Explicit-redirect callers own their listener, so they
+    // are left alone.
+    if codex && explicit.is_none() {
+        let stale: Vec<String> = lock(&self.p.pending).keys().cloned().collect();
+        for st in stale {
+            self.p.retire(&st, "chatgpt.superseded", "chatgpt.superseded: a newer sign-in was started, use that one");
+        }
+    }
         let (listener, redirect) = match (&explicit, codex) {
             (Some(r), _) => {
                 let port = port_of(r);
                 (port.and_then(|p| std::net::TcpListener::bind(("127.0.0.1", p)).ok()), r.clone())
             }
-            (None, true) => match std::net::TcpListener::bind(("127.0.0.1", CODEX_PORT)) {
-                Ok(l) => (Some(l), format!("http://127.0.0.1:{CODEX_PORT}/auth/callback")),
-                Err(_) => {
+            (None, true) => match bind_codex_port(BIND_WAIT) {
+                Some(l) => (Some(l), format!("http://127.0.0.1:{CODEX_PORT}/auth/callback")),
+                None => {
                     let l = std::net::TcpListener::bind(("127.0.0.1", 0)).ok();
                     let r = match &l {
                         Some(l) => format!("http://127.0.0.1:{}/auth/callback", l.local_addr().map_err(|e| format!("chatgpt.listenerUnavailable: {e}"))?.port()),
@@ -806,10 +844,21 @@ impl ChatGptSignIn {
         self.p.refresh_runtime("chatgpt-signout");
         Ok(json!({"signedIn": false, "remoteRevoked": remote}))
     }
+    /// `{state}` -> `{cancelled}`. Ends a pending sign-in the caller has given up on: its loopback listener is released
+    /// and a later `poll` reads a terminal `chatgpt.cancelled` instead of waiting out the TTL. Idempotent - a state that
+    /// is no longer pending answers `{cancelled:false}` and changes nothing.
+    pub fn cancel(&self, args: &Value) -> Result<Value, String> {
+        let state = args["state"].as_str().filter(|s| !s.is_empty()).ok_or("chatgpt.invalidState: state is required")?;
+        let cancelled = self.p.retire(state, "chatgpt.cancelled", "chatgpt.cancelled: sign-in cancelled");
+        log::info!(target: "REEV", "REEV_AUTH cancel state={:.8} cancelled={cancelled}", state);
+        Ok(json!({"cancelled": cancelled, "state": state}))
+    }
+
     pub fn call(&self, method: &str, args: &Value) -> Result<Value, String> {
         match method {
             "provider.auth.chatgpt.begin" => self.begin(args),
             "provider.auth.chatgpt.complete" => self.complete(args),
+            "provider.auth.chatgpt.cancel" => self.cancel(args),
             "provider.auth.chatgpt.poll" => self.poll(args),
             "provider.auth.chatgpt.status" => Ok(self.status()),
             "provider.auth.chatgpt.signOut" => self.sign_out(),

@@ -277,6 +277,62 @@ fn poll_reports_expired_instead_of_pending_forever() {
 }
 
 #[test]
+fn an_abandoned_sign_in_cannot_block_the_next_one() {
+    // Abandoning a sign-in (the user closes the tab) left its pending attempt holding the Codex client's registered
+    // loopback port for the full 600s TTL, and begin never cleared an older pending one: the next begin went to a
+    // random port the browser is not allowed to redirect to, and at MAX_PENDING it was refused outright.
+    let r = rig_codex();
+    let mut redirects = vec![];
+    let mut states = vec![];
+    for i in 0..8 {
+        let b = r.si.call("provider.auth.chatgpt.begin", &json!({})).unwrap_or_else(|e| panic!("begin {i} refused: {e}"));
+        redirects.push(b["redirectUri"].as_str().unwrap().to_string());
+        states.push(b["state"].as_str().unwrap().to_string());
+    }
+    // MAX_PENDING is 8: a ninth begin is where the old behaviour answered "too many sign-ins in progress".
+    let ninth = r.si.call("provider.auth.chatgpt.begin", &json!({})).expect("a ninth begin is refused while eight abandoned attempts are pending");
+    assert_eq!(ninth["loopback"], true);
+    // Each superseded attempt is terminal rather than "pending" until its TTL: nothing polls it, but it must not sit
+    // in the map holding a port either.
+    for (i, st) in states.iter().enumerate() {
+        let v = r.si.poll(&json!({"state": st})).unwrap();
+        assert_eq!((v["status"].as_str(), v["code"].as_str()), (Some("error"), Some("chatgpt.superseded")), "attempt {i}: {v}");
+    }
+    // When the first attempt got the Codex port, every later one must get that same port: it is the only one the
+    // OAuth client redirects to. (Skipped when something else on the machine already holds 1455, in which case every
+    // attempt falls back to a free port.)
+    if redirects[0].ends_with(":1455/auth/callback") {
+        for (i, u) in redirects.iter().enumerate() {
+            assert_eq!(u, &redirects[0], "attempt {i} was sent to a port the client will not redirect to");
+        }
+    }
+}
+
+#[test]
+fn a_cancelled_sign_in_frees_its_slot_at_once() {
+    // There was no way to give up on a pending sign-in: eight abandoned attempts (MAX_PENDING) locked sign-in out
+    // with "too many sign-ins in progress" until the app was restarted.
+    let r = rig_codex();
+    let begin = || json!({"redirectUri": "http://127.0.0.1:0/auth/callback"});
+    let mut states = vec![];
+    for i in 0..8 {
+        let b = r.si.call("provider.auth.chatgpt.begin", &begin()).unwrap_or_else(|e| panic!("begin {i} refused: {e}"));
+        states.push(b["state"].as_str().unwrap().to_string());
+    }
+    assert!(r.si.call("provider.auth.chatgpt.begin", &begin()).is_err(), "eight pending attempts fill MAX_PENDING");
+    let c = r.si.call("provider.auth.chatgpt.cancel", &json!({"state": states[0]})).unwrap();
+    assert_eq!(c["cancelled"], true);
+    // A poller reading the cancelled state stops instead of spinning to the TTL.
+    let v = r.si.poll(&json!({"state": states[0]})).unwrap();
+    assert_eq!((v["status"].as_str(), v["code"].as_str()), (Some("error"), Some("chatgpt.cancelled")), "{v}");
+    // And the slot it freed takes a new attempt immediately.
+    let b = r.si.call("provider.auth.chatgpt.begin", &begin()).expect("the slot a cancel freed is available");
+    assert!(b["state"].as_str().is_some());
+    // Cancelling the same state again changes nothing and is not an error.
+    assert_eq!(r.si.call("provider.auth.chatgpt.cancel", &json!({"state": states[0]})).unwrap()["cancelled"], false);
+}
+
+#[test]
 fn exchange_watchdog_turns_hangs_and_panics_into_terminal_errors() {
     use std::time::Duration;
     let hang: Result<i32, String> = run_with_timeout(Duration::from_millis(100), || {

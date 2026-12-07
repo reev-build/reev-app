@@ -426,6 +426,24 @@ impl Tool for EvalWorkflowSnippet {
             return Ok(output(false, &[], &[], UNAVAILABLE_NOTE.to_string(), 0));
         };
 
+        // The tool runs TypeScript, as its description says, and QuickJS is a JavaScript engine: a
+        // type annotation used to reach the sandbox as a SyntaxError the user did not write. Strip
+        // through the same front end CreateWorkflow uses, and report its diagnostics here rather
+        // than letting the sandbox misname the mistake.
+        let (compiled, strip_diagnostics, _hash) = reev_workflow::script::TsFrontEnd::compile(&code);
+        if !strip_diagnostics.is_empty() || compiled.is_none() {
+            let diagnostics: Vec<WorkflowDiagnostic> = strip_diagnostics
+                .iter()
+                .map(|d| WorkflowDiagnostic { code: None, line: d.line, column: d.column, message: d.message.clone() })
+                .collect();
+            let mut lines = vec!["The snippet has errors:".to_string()];
+            lines.extend(format_workflow_diagnostic_lines(&diagnostics, location.as_ref()));
+            lines.push(String::new());
+            lines.push(NOT_EXECUTED_NOTE.to_string());
+            return Ok(output(false, &diagnostics, &[], lines.join("\n"), started.elapsed().as_millis() as u64));
+        }
+        let code = compiled.unwrap_or(code);
+
         let info = call_info(ctx);
         let result = port
             .eval_snippet(SnippetRequest {
@@ -499,6 +517,42 @@ mod tests {
     }
     fn msg(r: Result<(), HandlerFailure>) -> String {
         r.unwrap_err().message
+    }
+
+    /// The tool runs TypeScript (its description says so) and QuickJS is a JavaScript engine, so a
+    /// type annotation has to be stripped before the request or the sandbox reports a SyntaxError
+    /// the user did not write. The strip preserves line structure, which is what lets the
+    /// diagnostics point at the model's own line rather than at a rewritten one.
+    #[test]
+    fn a_typescript_snippet_reaches_the_port_as_javascript_on_the_same_lines() {
+        let ctx = ctx_for_tests(Path::new("/tmp"));
+        let port = FakePort::new(Ok(completed(Some(json!(2)), &[], false)));
+        let src = "const n: number = 4;\nconst label: string = 'x';\nreturn n;";
+        let o = EvalWorkflowSnippet::new().with_port(port.clone())
+            .call(&ctx, json!({"code": src}))
+            .unwrap();
+        let reqs = port.reqs.lock().unwrap();
+        let sent = &reqs[0].code;
+        assert!(!sent.contains(": number") && !sent.contains(": string"), "a type annotation reached the sandbox: {sent}");
+        assert_eq!(sent.lines().count(), src.lines().count(), "the strip changed the line structure: {sent}");
+        assert_eq!(o.meta["ok"], json!(true));
+    }
+
+    /// A snippet the front end rejects is reported as diagnostics and never reaches the sandbox, so
+    /// the model sees its own line and column instead of a runtime error from a mangled script.
+    #[test]
+    fn a_snippet_the_strip_rejects_reports_diagnostics_and_runs_nothing() {
+        let ctx = ctx_for_tests(Path::new("/tmp"));
+        let port = FakePort::new(Ok(completed(None, &[], false)));
+        let src = "interface A { x: number }\ninterface A { y: string }\nreturn 1;";
+        let o = EvalWorkflowSnippet::new().with_port(port.clone())
+            .call(&ctx, json!({"code": src}))
+            .unwrap();
+        assert!(port.reqs.lock().unwrap().is_empty(), "a rejected snippet still reached the sandbox");
+        assert_eq!(o.meta["ok"], json!(false));
+        let diags = o.meta["diagnostics"].as_array().cloned().unwrap_or_default();
+        assert!(!diags.is_empty(), "no diagnostic came back: {}", o.text);
+        assert_eq!(diags[0]["line"], json!(2), "the diagnostic does not point at the duplicate's line: {:?}", diags[0]);
     }
 
     /// Two fields describe one run: `is_error` on the output and `ok` in the meta. A failed run must

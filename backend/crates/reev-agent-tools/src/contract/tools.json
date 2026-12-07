@@ -7890,13 +7890,6 @@
     },
     "overwrite": {
      "type": "boolean"
-    },
-    "shadowing": {
-     "type": "string",
-     "enum": [
-      "hides_global",
-      "hidden_by_project"
-     ]
     }
    },
    "required": [

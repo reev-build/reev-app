@@ -499,4 +499,37 @@ mod tests {
         assert!(out.text.contains("no saved workflows yet"), "{}", out.text);
         assert_eq!(out.meta["workflows"], json!([]));
     }
+
+    #[test]
+    fn save_workflow_does_not_offer_a_shadowing_input() {
+        // `shadowing` is what the save result *reports* (hides_global / hidden_by_project, read off
+        // the other archive after the write). Nothing reads it as an input: the draft is built from
+        // name, description, whenToUse, args, script/script_path and scope, and the file that gets
+        // written holds no shadowing field. Offering it told the model it could pick which scope
+        // wins, and the save then ignored the pick.
+        let r = {
+            let mut r = crate::Registry::new();
+            r.register(Arc::new(SaveWorkflow::new(Arc::new(FakeFiles::default()))));
+            r
+        };
+        let canonical = r.get("SaveWorkflow").expect("registered").input_schema();
+        assert!(canonical["properties"].get("shadowing").is_none(), "the canonical schema still offers it: {canonical}");
+        // the model is shown the simple layer, so that schema has to drop it too
+        let simple = (crate::simple::find("SaveWorkflow").expect("model-facing entry").schema)();
+        assert!(simple["properties"].get("shadowing").is_none(), "the model-facing schema still offers it: {simple}");
+        // a call that passes it anyway is refused by name, not accepted and dropped
+        let d = tempfile::tempdir().unwrap();
+        let ctx = crate::ctx_for_tests(d.path());
+        let e = r
+            .prepare_input(
+                &ctx,
+                "SaveWorkflow",
+                &json!({"name": "n", "description": "d", "scope": "project", "script": "x", "shadowing": "hides_global"}),
+            )
+            .expect_err("an input nothing reads must not be accepted");
+        assert!(e.text.contains("shadowing"), "the refusal names the key: {}", e.text);
+        // and the same call without it still passes the schema check
+        let ok = r.prepare_input(&ctx, "SaveWorkflow", &json!({"name": "n", "description": "d", "scope": "project", "script": "x"}));
+        assert!(ok.is_ok(), "the declared call must still pass the schema check: {:?}", ok.err().map(|e| e.text));
+    }
 }

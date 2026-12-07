@@ -710,6 +710,7 @@ mod tests {
         ("SendMessage", "/properties/conversation", "local extension: the conversation key a reply is routed by (messaging.rs:76)"),
         ("SendMessage", "/properties/inReplyTo", "local extension: the message this one answers (messaging.rs:77)"),
         ("WebFetch", "/required", "prompt is optional here: this tree does not answer it, and the description says so (web.rs:361-365). The reference requires it"),
+        ("SaveWorkflow", "/properties/shadowing", "removed here, not ported as an input: the reference declares it, but nothing in this tree reads it off a call. Shadowing is an outcome the save result reports - the store works it out from the other archive after the write (saved_workflow_store.rs:447-456) and SaveWorkflow's text explains it (saved_workflow_tools.rs:164-170); SavedWorkflowDraft has no field for it, so a caller's value was accepted and then dropped. simple.rs's model-facing schema drops it too, so the model is not shown a knob that does nothing"),
     ];
 
     /// Tools we ship that the snapshot has no schema for. Each reason says which kind of gap it is:

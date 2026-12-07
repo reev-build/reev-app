@@ -374,10 +374,19 @@ fn validate_into(schema: &Value, value: &Value, path: &str, out: &mut Vec<Violat
 
 #[cfg(test)]
 /// Disagreements between the contract file and the registered schema, found by this guard on its
-/// first run and not yet fixed. Each line names the tool and the path; fixing one deletes its line.
-const KNOWN_DRIFT: &[&str] = &[
-    "DbQuery: /properties/includeDeparted/type: contract \"boolean\", registered absent",
-    "DbStatus: /properties/entityIds/maxItems: contract 100, registered absent",
+/// first run and not yet fixed. Each entry is the pattern the guard reports, plus one line saying
+/// what the drift is and why it is tolerated. The reason is not decoration: an entry that cannot
+/// say why it is tolerated is a decision nobody has taken, and a list without reasons is where such
+/// a decision hides. Fixing one deletes its entry.
+const KNOWN_DRIFT: &[(&str, &str)] = &[
+    (
+        "DbQuery: /properties/includeDeparted/type: contract \"boolean\", registered absent",
+        "nothing carries the flag to the query - DbQueryPort::query takes only sql (ports.rs:570) - so the registered schema does not offer it while the contract and the 2P prompt still promise it; tolerating it is waiting on a decision to remove the field, not on a fix",
+    ),
+    (
+        "DbStatus: /properties/entityIds/maxItems: contract 100, registered absent",
+        "the 100 cap is enforced in the handler (db_tools.rs:601) and stated in the property description, so what is missing is only the bound in the registered schema; tolerated because nothing reads it, closed by adding maxItems: 100",
+    ),
 ];
 
 mod tests {
@@ -470,7 +479,11 @@ mod tests {
         // Known, not accepted: every line here is a disagreement this guard found on its first run
         // and that is not fixed yet. Fixing one deletes its line; a new one fails the test. The list
         // is the work, and it is here rather than in a comment so it cannot go stale.
-        assert_eq!(drift, KNOWN_DRIFT.to_vec(), "the registered schema and the contract entry disagree");
+        assert_eq!(
+            drift,
+            KNOWN_DRIFT.iter().map(|(p, _)| p.to_string()).collect::<Vec<_>>(),
+            "the registered schema and the contract entry disagree"
+        );
         // Three categories, each checked rather than declared:
         //   reachable       - served by the testkit registry; that is what `compared` counts.
         //   feature-gated   - registered only under a cargo feature (`js`), gated on the same cfg as
@@ -912,5 +925,15 @@ mod tests {
         let bad_nested_extra = json!({"todos": [{"content": "x", "status": "pending", "priority": "high", "zzz": 1}]});
         let err = validate(&c.input_schema, &bad_nested_extra).unwrap_err();
         assert!(err.iter().any(|v| v.path == "todos.0.zzz"));
+    }
+
+    /// The reason field is the point of the list: an entry that cannot say why its drift is
+    /// tolerated is a decision nobody has taken, and the list would be the place it hides.
+    #[test]
+    fn every_known_drift_entry_says_why_it_is_tolerated() {
+        assert!(!KNOWN_DRIFT.is_empty(), "an empty list is not a claim that there is no drift");
+        for (pattern, reason) in KNOWN_DRIFT {
+            assert!(!reason.trim().is_empty(), "{pattern} is tolerated for no stated reason");
+        }
     }
 }

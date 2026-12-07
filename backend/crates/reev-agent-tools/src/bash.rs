@@ -874,7 +874,7 @@ impl Tool for TaskStop {
         "TaskStop"
     }
     fn description(&self) -> String {
-        "Stops a running background Bash task.".into()
+        r#"Stop a background task by its id. Takes task_id - the id the launching call returned (Bash with run_in_background, Agent, Task). Use it to end work you no longer need; if you want the partial result, read it with TaskOutput first, because stopping discards what the task had not yet written. It cannot stop a foreground call that is already running, and it cannot restart the task."#.to_string()
     }
     fn input_schema(&self) -> Value {
         // The contract's shape, not a narrower one: both names, neither required. `shell_id` is the

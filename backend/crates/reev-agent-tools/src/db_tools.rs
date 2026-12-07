@@ -71,10 +71,7 @@ impl Tool for DbQueryTool {
         "DbQuery"
     }
     fn description(&self) -> String {
-        "Execute a read-only SELECT query against the remote database configured in Settings (2P Mode). \
-         The connection is read-only — write statements (INSERT/UPDATE/DELETE/DDL) are rejected. \
-         Results are capped at 200 rows; prefer explicit column lists, WHERE filters, TOP and aggregation."
-            .into()
+        r#"Execute one read-only SELECT against the remote database configured in Settings (2P Mode) and return capped rows. The connection is read-only, so INSERT/UPDATE/DELETE/DDL are rejected rather than run. Use DbSearch or DbProfile for one person's record and DbStatus for many entities at once; reach for this for everything else, once DbSchema or DbRules has told you the columns."#.to_string()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{"sql":{"type":"string","maxLength":100000,"description":"A single read-only SELECT statement (max 100,000 characters, the reference's cap)"}},"required":["sql"],"additionalProperties":false})
@@ -103,9 +100,7 @@ impl Tool for DbSchemaTool {
         "DbSchema"
     }
     fn description(&self) -> String {
-        "Explore the remote database schema: tables with columns, data types, primary keys and nullability. \
-         Call this before writing your first query — never guess column names."
-            .into()
+        r#"Explore the remote database schema: tables with their columns, data types, primary keys and nullability. Defaults to scope=business. Call it before writing your first query so you never guess a column name. It reads structure only: no rows (DbQuery), no business rules or golden queries (DbRules)."#.to_string()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{"scope":{"type":"string","enum":["business","all"],"description":"Optional: the scope is passed to the host, which decides what it supports and refuses the rest."}},"additionalProperties":false})
@@ -419,12 +414,7 @@ impl Tool for DbRulesTool {
         "DbRules"
     }
     fn description(&self) -> String {
-        "Read the business rules, data gotchas, golden queries (ready SQL for common questions) \
-         and the readme of the remote database. Call this ONCE at the start of any database \
-         conversation: it teaches you the schema conventions (e.g. active state = open history \
-         row, departed recruits need IS NULL filters) and provides ready-made SQL for frequent \
-         questions so you do not write fragile joins from scratch."
-            .into()
+        r#"Read the remote database's business rules, data gotchas, golden queries (ready SQL for common questions) and readme in one call. Call it once at the start of any database conversation: it teaches the schema conventions (active state = open history row, departed recruits need IS NULL filters) and hands you ready SQL for frequent questions. It takes no arguments, and it returns a fixed 60KB excerpt: no rows (DbQuery) and no table structure (DbSchema)."#.to_string()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{},"additionalProperties":false})
@@ -442,7 +432,9 @@ impl Tool for DbRulesTool {
         };
         let count = result["ruleCount"].as_i64().unwrap_or(0);
         let elapsed = result["elapsedMs"].as_u64().unwrap_or(0);
-        let suffix = if result["truncated"] == true { " — truncated at 60KB; ask for a specific category if missing" } else { "" };
+        // DbRules takes no arguments (`reject_unknown` below allows none), so it cannot be asked for
+        // one category: the old text invited a call the schema refuses. Say what happened instead.
+        let suffix = if result["truncated"] == true { " — truncated at 60KB; the remainder is not reachable through this tool" } else { "" };
         let rules = result["rules"].as_str().unwrap_or("");
         Ok(ToolOutput::ok(format!("Business rules ({count}, {elapsed}ms){suffix}:\n\n{rules}")).with_meta(result))
     }
@@ -542,11 +534,7 @@ impl Tool for DbRelationTool {
         "DbRelation"
     }
     fn description(&self) -> String {
-        "Return a ready-to-run JOIN between two tables of the remote database, computed from \
-         the actual foreign-key graph (direct FK or via a shared junction table). Use it when \
-         you need to combine data from two tables (e.g. recruits with their governorates, or \
-         recruits with their state histories) and want the exact join columns without guessing."
-            .into()
+        r#"Return a ready-to-run JOIN between two of the remote database's tables, computed from the actual foreign-key graph (a direct FK or a shared junction table). Use it when a question spans two tables and you would otherwise guess the key columns. It returns the join text, not rows - run it with DbQuery."#.to_string()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{
@@ -852,6 +840,9 @@ mod tests {
         let tool = DbRulesTool { port: truncated };
         let out = tool.call(&ctx(EngineMode::Twop), serde_json::json!({})).expect("truncated rules render");
         assert!(out.text.clone().contains("truncated at 60KB"), "the cap is declared, not silent: {}", out.text.clone());
+        // It takes no arguments (`dbrules_rejects_arguments_and_is_twop_only` proves a category is
+        // refused), so the truncation note must not tell the model to ask for one.
+        assert!(!out.text.contains("ask for a specific category"), "the note invites an argument the schema refuses: {}", out.text);
     }
 
     #[test]

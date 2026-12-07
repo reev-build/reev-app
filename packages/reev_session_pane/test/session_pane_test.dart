@@ -436,13 +436,21 @@ void main() {
     expect(find.byKey(const Key('question-dock')), findsNothing);
   });
 
-  testWidgets('question dock skip answers with nothing', (t) async {
+  testWidgets('question dock dismisses the request from a later question', (t) async {
     tester(t);
     final c = FixtureController(SessionPaneState(question: fixtureQuestionEn));
     await t.pumpWidget(host(c));
-    await t.tap(find.text('Skip'));
+    // The reference has no Skip: Dismiss is the way out, and it is on every
+    // question (ElicitationDialog.tsx:1148-1151), so declining at question 2
+    // no longer means walking back to question 1.
+    expect(find.text('Skip'), findsNothing);
+    await t.tap(find.text('Next'));
     await t.pump();
-    expect(c.questionAnswers, ['q1:']);
+    expect(find.text('2 of 2'), findsWidgets);
+    await t.tap(find.text('Dismiss'));
+    await t.pump();
+    expect(c.questionAnswers, ['q1:DECLINE'],
+        reason: 'dismiss declines the request; it does not answer it empty');
   });
 
   testWidgets('simple permission uses the system approval dock and answers', (t) async {

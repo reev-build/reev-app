@@ -811,6 +811,43 @@ mod tests {
         assert!(repo.get(&id).unwrap().unwrap().settled_at.is_some());
     }
 
+    /// The dispatch half of the join, which cannot run in `--test host`: a task created through the
+    /// registered tool is claimed, started and marked by the host's own pass. It needs the fake ticket
+    /// API, because a real one takes a ticket (and a signed-in plan) before a row exists.
+    #[test]
+    fn a_task_created_through_the_registered_port_is_dispatched_by_the_host() {
+        let dir = tempfile::tempdir().unwrap();
+        let api = Arc::new(FakeApi::default());
+        let (host, repo) = host_over(dir.path(), api, false);
+        let port = host.port("/ws".into(), Arc::new(|| true), Arc::new(|| vec!["GLM-5.3".to_string()]));
+
+        assert!(Arc::ptr_eq(&port.service, &host.service()), "the tools' port wraps the host's service");
+        let (other, _) = host_over(dir.path(), Arc::new(FakeApi::default()), false);
+        assert!(!Arc::ptr_eq(&port.service, &other.service()), "two hosts are two services");
+
+        let mut reg = reev_agent_tools::Registry::new();
+        let gate = reev_agent_tools::runtime::AgentTools::register_offpeak(&mut reg, port);
+        assert_eq!(gate, [("OffPeakCreate", true), ("OffPeakList", true)], "a configured port advertises both tools");
+
+        let ctx = reev_agent_tools::ToolCtx::new(
+            "/ws",
+            reev_agent_tools::perm::Permissions::new(reev_agent_tools::perm::Mode::Build, vec![]),
+            Arc::new(reev_agent_tools::perm::DenyAsker),
+        );
+        ctx.call.lock().unwrap().session_id = "sess-order".into();
+        ctx.allow_for_session("OffPeakCreate", None);
+        let out = reg.execute(&ctx, "OffPeakCreate", json!({"title": "nightly", "prompt": "tidy the repo", "model": "GLM-5.3"}));
+        assert!(!out.is_error, "{}", out.text);
+        let id = out.meta["task"]["offPeakTaskId"].as_str().expect("a created task id").to_string();
+        assert!(repo.get(&id).unwrap().is_some(), "the task is in the host's own table, not a copy of it");
+
+        repo.update_scheduling_snapshot(&id, SnapshotPatch { schedulable: Some(true), ..Default::default() }).unwrap();
+        host.set_runner(Arc::new(AcceptingRunner));
+        let r = host.dispatch_once(now_ms());
+        assert_eq!((r.due, r.started), (1, 1), "the host dispatches the task the tool created: {r:?}");
+        assert_eq!(repo.get(&id).unwrap().unwrap().status, "running");
+    }
+
     /// P3. The boot proof for the loop, in the shape of `maintenance_loop::production_boot_starts_the_loop`:
     /// a host assembled the way production assembles it claims a due task with nothing calling
     /// `dispatch_once` from the test. `dispatch_loop_started()` is the positive control - remove the spawn

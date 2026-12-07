@@ -733,3 +733,34 @@ fn pidfile_is_written_while_running_and_cleared_when_child_exits() {
     assert!(wait_for(|| !pf.exists(), 5), "pidfile still names the dead child");
     sup.stop();
 }
+
+#[test]
+fn the_cli_gets_its_own_temp_directory_under_the_cache() {
+    let cfg = SupervisorConfig::new(paths(Path::new("/d")), PowerMode::Balanced);
+    assert_eq!(cfg.tmp_dir(), Path::new("/d/cache/cli-tmp"));
+    assert_eq!(
+        cfg.build_env()["TMPDIR"],
+        "/d/cache/cli-tmp",
+        "the CLI temp must not be the cache root: the rootfs extraction scratch and the app's media previews live there"
+    );
+}
+
+#[test]
+fn trimming_the_cli_temp_clears_it_and_leaves_its_neighbours_alone() {
+    let t = tempfile::tempdir().unwrap();
+    let cache = t.path().join("cache");
+    let cli = cache.join("cli-tmp");
+    std::fs::create_dir_all(cli.join("npm-cache/_cacache")).unwrap();
+    std::fs::write(cli.join("a.tmp"), vec![0u8; 1000]).unwrap();
+    std::fs::write(cli.join("npm-cache/_cacache/b.bin"), vec![0u8; 2000]).unwrap();
+    std::fs::write(cache.join("debian-rootfs.candidate"), b"keep").unwrap();
+    std::fs::create_dir_all(cache.join("reev_media")).unwrap();
+    std::fs::write(cache.join("reev_media/frame.png"), b"keep").unwrap();
+
+    let (entries, bytes) = reev_supervisor::config::trim_cli_tmp(&cli);
+    assert_eq!(entries, 2, "the file and the directory it found");
+    assert_eq!(bytes, 3000);
+    assert!(std::fs::read_dir(&cli).unwrap().next().is_none(), "the CLI temp is empty");
+    assert!(cache.join("debian-rootfs.candidate").exists(), "the rootfs scratch is not ours to delete");
+    assert!(cache.join("reev_media/frame.png").exists(), "the app's previews are not ours to delete");
+}

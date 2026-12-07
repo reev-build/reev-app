@@ -10,6 +10,8 @@ import 'package:reev_app/shell/services.dart';
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
+import 'package:reev_session_pane/reev_session_pane.dart'
+    show TimelineScrollMemory;
 import 'package:reev_state/reev_state.dart';
 
 import 'support.dart';
@@ -111,6 +113,10 @@ Map<String, dynamic> _ask() => {
 
 void main() {
   setUpAll(loadReevTestFonts);
+  // TimelineView keeps each session's reading position in a process-wide store,
+  // so without this these scenes inherit the offset the previous one left and
+  // the masters would be pictures of an inherited frame.
+  setUp(TimelineScrollMemory.shared.clear);
 
 Future<FakeTransport> mountTr(WidgetTester t, {List<Row>? rowsIn, String lang = 'en', double w = 390, double h = 844, double scale = 1, List<Map<String, dynamic>> pending = const [], List<Map<String, dynamic>> queue = const [], Map<String, dynamic> rest = const {}, bool hookGate = false}) async {
     t.view.physicalSize = Size(w * 2, h * 2);
@@ -165,45 +171,39 @@ Future<FakeTransport> mountTr(WidgetTester t, {List<Row>? rowsIn, String lang = 
   // the real SessionScreen and its own rowBuilder. The pane's own goldens mount
   // SessionPane with no rowBuilder and therefore render row_view.dart, which the
   // app never draws - see packages/reev_session_pane/test/goldens/README.md.
-  testWidgets('shipped transcript: markdown answer', (t) async {
-    await mountTr(t);
-    await expectLater(find.byType(ReevApp),
-        matchesGoldenFile('goldens/session_transcript_en_390x844.png'));
-  });
+  // One place that says which sizes we cover. 390x844 is an iPhone; 412x915 and
+  // 430x932 are the Android widths closest to the device this ships to.
+  const sizes = <(double, double)>[(390, 844), (412, 915), (430, 932)];
+  final scenes = <String, ({List<Row>? rows, bool pending, String lang})>{
+    'markdown': (rows: null, pending: false, lang: 'en'),
+    'markdown_rtl': (rows: null, pending: false, lang: 'ar'),
+    'tools': (rows: null, pending: false, lang: 'en'),
+    'tools_rtl': (rows: null, pending: false, lang: 'ar'),
+    'permission': (rows: null, pending: true, lang: 'en'),
+    'permission_rtl': (rows: null, pending: true, lang: 'ar'),
+    'body_ar': (rows: null, pending: false, lang: 'ar'),
+  };
 
-  testWidgets('shipped transcript: markdown answer, RTL', (t) async {
-    await mountTr(t, lang: 'ar');
-    await expectLater(find.byType(ReevApp),
-        matchesGoldenFile('goldens/session_transcript_ar_390x844.png'));
-  });
+  List<Row>? rowsFor(String name) {
+    if (name.startsWith('tools')) return _rowsTools();
+    if (name == 'body_ar') return _rowsAr();
+    return null;
+  }
 
-  testWidgets('shipped transcript: tool call group', (t) async {
-    await mountTr(t, rowsIn: _rowsTools());
-    await expectLater(find.byType(ReevApp),
-        matchesGoldenFile('goldens/session_transcript_tools_en_390x844.png'));
-  });
-
-  testWidgets('shipped transcript: tool call group, RTL', (t) async {
-    await mountTr(t, rowsIn: _rowsTools(), lang: 'ar');
-    await expectLater(find.byType(ReevApp),
-        matchesGoldenFile('goldens/session_transcript_tools_ar_390x844.png'));
-  });
-
-  testWidgets('shipped transcript: permission dock', (t) async {
-    await mountTr(t, pending: [_ask()]);
-    await expectLater(find.byType(ReevApp),
-        matchesGoldenFile('goldens/session_transcript_permission_en_390x844.png'));
-  });
-
-  testWidgets('shipped transcript: permission dock, RTL', (t) async {
-    await mountTr(t, pending: [_ask()], lang: 'ar');
-    await expectLater(find.byType(ReevApp),
-        matchesGoldenFile('goldens/session_transcript_permission_ar_390x844.png'));
-  });
-
-  testWidgets('shipped transcript: Arabic body text', (t) async {
-    await mountTr(t, rowsIn: _rowsAr(), lang: 'ar');
-    await expectLater(find.byType(ReevApp),
-        matchesGoldenFile('goldens/session_transcript_body_ar_390x844.png'));
-  });
+  for (final (w, h) in sizes) {
+    for (final name in scenes.keys) {
+      final sc = scenes[name]!;
+      final label = '${w.toInt()}x${h.toInt()}';
+      testWidgets('shipped transcript: $name $label', (t) async {
+        await mountTr(t,
+            w: w,
+            h: h,
+            rowsIn: rowsFor(name),
+            lang: sc.lang,
+            pending: sc.pending ? [_ask()] : const []);
+        await expectLater(find.byType(ReevApp),
+            matchesGoldenFile('goldens/session_transcript_${name}_$label.png'));
+      });
+    }
+  }
 }

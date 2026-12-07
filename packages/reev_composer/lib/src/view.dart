@@ -116,6 +116,7 @@ class ComposerLabels {
     required this.heldClear,
     required this.heldKeep,
     required this.heldCancel,
+    this.heldDescription,
     required this.sendFailed,
     required this.blocked,
     required this.connectionLost,
@@ -152,6 +153,13 @@ class ComposerLabels {
   /// Whole strings per file name: "Remove {name}" and "{name}, failed".
   final String Function(String name) remove, failed;
   final String heldTitle, heldClear, heldKeep, heldCancel, sendFailed, blocked;
+
+  /// Row 15: the reference's confirmation states how many queued messages the
+  /// send would drop, with the count interpolated
+  /// (ConversationComposer.tsx:3247-3255 @82a618d4,
+  /// `chat.queue.sendConfirm.description`). Null falls back to the English
+  /// stand-in below; the l10n lane owns the real key.
+  final String Function(int count)? heldDescription;
 
   /// Send-failure lines: socket/runtime down (the flow retries when it can
   /// prove nothing was sent) and a draft with no workspace folder.
@@ -258,6 +266,7 @@ class _State extends ConsumerState<ReevComposerView> {
   late ComposerSuggestionSource _src;
   StreamSubscription<ComposerInsert>? _bus;
   bool _syncing = false;
+  bool _heldDialogOpen = false;
   late ComposerDraftNotifier _draftN;
   FocusNode? _ownedFocus;
 
@@ -931,6 +940,28 @@ class _State extends ConsumerState<ReevComposerView> {
     final uploads = ref.watch(attachmentUploadsProvider(_k.scope));
     final flowState = ref.watch(composerFlowProvider(_k));
     final flow = ref.read(composerFlowProvider(_k).notifier);
+    // Row 15: the held-queue confirmation is a modal that states the count,
+    // not a strip above the card with a bare title
+    // (ConversationComposer.tsx:3227-3295 @82a618d4). Shown after this frame
+    // because a dialog cannot open during build.
+    final held = flowState.held;
+    if (held != null && !_heldDialogOpen) {
+      _heldDialogOpen = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) {
+          _heldDialogOpen = false;
+          return;
+        }
+        await showHeldQueueConfirmation(
+          context: context,
+          held: held,
+          flow: flow,
+          l: widget.labels,
+          markdown: () => serializeComposerMarkdown(_c),
+        );
+        if (mounted) _heldDialogOpen = false;
+      });
+    }
     // Delta-39: surface hub-intercepted slash-command actions to the app.
     ref.listen(composerFlowProvider(_k), (prev, next) {
       final a = next.clientAction;
@@ -1543,12 +1574,6 @@ class _State extends ConsumerState<ReevComposerView> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (flowState.held != null)
-            _Held(
-              l: l,
-              flow: flow,
-              markdown: () => serializeComposerMarkdown(_c),
-            ),
           // A failed send is a banner block above the card, not a red line:
           // the reference renders ChatErrorBanner there, so the reason gets a
           // surface, an icon and its own retry instead of one string
@@ -1608,65 +1633,63 @@ class _State extends ConsumerState<ReevComposerView> {
   }
 }
 
-class _Held extends StatelessWidget {
-  const _Held({required this.l, required this.flow, required this.markdown});
-  final ComposerLabels l;
-  final String Function() markdown;
-  final ComposerFlow flow;
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      key: const ValueKey('composer-held'),
-      padding: const EdgeInsetsDirectional.only(bottom: ReevSpacing.s2),
-      child: ReevFakeGlass(
-        borderRadius: context.shape.xlRadius,
-        padding: const EdgeInsetsDirectional.all(ReevSpacing.s3),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              l.heldTitle,
-              style: context.typography.sm.copyWith(
-                color: context.colors.foreground,
-              ),
-            ),
-            const SizedBox(height: ReevSpacing.s2),
-            Wrap(
-              spacing: ReevSpacing.s2,
-              runSpacing: ReevSpacing.s2,
-              children: [
-                ReevButton(
-                  label: l.heldClear,
-                  variant: ReevButtonVariant.destructive,
-                  onPressed: () => unawaited(
-                    flow.confirmHeld(
-                      HeldDisposition.clearQueueAndSend,
-                      text: markdown(),
-                    ),
-                  ),
-                ),
-                ReevButton(
-                  label: l.heldKeep,
-                  variant: ReevButtonVariant.secondary,
-                  onPressed: () => unawaited(
-                    flow.confirmHeld(
-                      HeldDisposition.keepQueueAndSend,
-                      text: markdown(),
-                    ),
-                  ),
-                ),
-                ReevButton(
-                  label: l.heldCancel,
-                  variant: ReevButtonVariant.ghost,
-                  onPressed: flow.dismissHeld,
-                ),
-              ],
-            ),
-          ],
-        ),
+/// The count sentence the confirmation shows, English until the l10n lane
+/// lands `chat.queue.sendConfirm.description` (an ICU plural on `count`).
+String heldDescriptionText(ComposerLabels l, int count) {
+  final custom = l.heldDescription;
+  if (custom != null) return custom(count);
+  final messages = count == 1 ? 'message' : 'messages';
+  return "You're about to send a message. Clear the $count previously queued "
+      '$messages?';
+}
+
+/// Row 15: asks the held-queue question the way the reference does - a modal
+/// whose description carries the count, with the destructive clear and the
+/// keep action (ConversationComposer.tsx:3227-3295 @82a618d4). The third
+/// action is the close affordance: the reference uses an X in the corner, and
+/// this dialog surface has no icon button, so Cancel carries the same job.
+Future<void> showHeldQueueConfirmation({
+  required BuildContext context,
+  required HeldConfirmation held,
+  required ComposerFlow flow,
+  required ComposerLabels l,
+  required String Function() markdown,
+}) async {
+  final choice = await showReevDialog<HeldDisposition>(
+    context: context,
+    builder: (ctx) => ReevDialog(
+      semanticLabel: l.heldTitle,
+      title: Text(l.heldTitle),
+      content: Text(
+        heldDescriptionText(l, held.queueItemIds.length),
+        key: const ValueKey('composer-held'),
       ),
-    );
+      actions: [
+        ReevButton(
+          label: l.heldClear,
+          variant: ReevButtonVariant.destructive,
+          onPressed: () =>
+              Navigator.of(ctx).pop(HeldDisposition.clearQueueAndSend),
+        ),
+        ReevButton(
+          label: l.heldKeep,
+          variant: ReevButtonVariant.secondary,
+          onPressed: () =>
+              Navigator.of(ctx).pop(HeldDisposition.keepQueueAndSend),
+        ),
+        ReevButton(
+          label: l.heldCancel,
+          variant: ReevButtonVariant.ghost,
+          onPressed: () => Navigator.of(ctx).pop(),
+        ),
+      ],
+    ),
+  );
+  if (choice == null) {
+    flow.dismissHeld();
+    return;
   }
+  await flow.confirmHeld(choice, text: markdown());
 }
 
 /// Whether the row has room for the effort control's word. The row measures

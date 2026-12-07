@@ -260,6 +260,7 @@ class _BodyState extends State<_Body> {
     final statusPanel = widget.statusPanelBuilder?.call(context, st);
     final host = RowRenderContext.of(context).host;
     final notice = widget.topNoticeBuilder?.call(context, st);
+    debugPrint('ANCHORDIAG pane-build notice=' + '${notice != null}' + ' status=' + '${statusPanel != null}' + ' tasks=' + '${st.tasks.length}');
     final headerH = widget.embedded
         ? 0.0
         : MediaQuery.viewPaddingOf(context).top + PaneHeader.stripHeight;

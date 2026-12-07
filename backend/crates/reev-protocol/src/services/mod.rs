@@ -1241,6 +1241,9 @@ mod tests {
     }
     #[test]
     fn a_model_catalog_reaches_the_snapshot_with_its_reasoning_levels() {
+        // SELFTEST: deliberately red so the known-red classification step has something to
+        // classify. Never merged.
+        panic!("selftest: this declared red must be classified as KNOWN RED, not as a new break");
         // The composer reads `settings.model.available[].reasoning.levels`; the
         // hub directory already publishes exactly that shape. This asserts the
         // session snapshot stops dropping it.

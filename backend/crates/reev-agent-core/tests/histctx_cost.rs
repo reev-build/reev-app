@@ -71,6 +71,10 @@ fn bill(reqs: &[Vec<(String, Option<String>, String)>]) -> (f64, f64, f64, usize
     (cost, cached / total, total / reqs.len() as f64, reqs.len())
 }
 
+/// Manual cost measurement, not a CI test. Ignored because it only prints numbers (it asserts nothing)
+/// and runs tens of seconds of turns: run it with
+/// `cargo test -p reev-agent-core --test histctx_cost -- --ignored --nocapture`. `TURNS`, `BLOCK` and
+/// `WIN` set the turn count, the history-context block size and the context window.
 #[test]
 #[ignore]
 fn history_hook_cost_on_vs_off() {

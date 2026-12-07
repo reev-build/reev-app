@@ -4670,8 +4670,15 @@ mod subagent_lifecycle_tests {
     #[test]
     fn no_handler_installed_is_not_a_crash() {
         let e = Engine::new(EngineConfig::new(Arc::new(MemStore::new()), Arc::new(ScriptedModel::new(vec![])), Arc::new(FakeTools)));
-        let p = e.get(&parent_id(&e)).unwrap();
-        e.emit_subagent(&p, "subagent.started", json!({"childSessionId": "c", "agentType": "Explore", "description": "d"}));
+        let pid = parent_id(&e);
+        let p = e.get(&pid).unwrap();
+        e.emit_subagent(&p, "subagent.started", json!({"childSessionId": "ses_nohandler", "agentType": "Explore", "description": "d"}));
+        // The consequence that makes "not a crash" mean something: with no host listening, the global
+        // lifecycle callback has nobody to reach, and the parent's own event log still carries the fact.
+        // A missing handler drops the notification, not the record.
+        let ev = e.events_after(&pid, 0, 200).unwrap().to_string();
+        assert!(ev.contains("subagent.started"), "the parent event log carries the event with no handler installed: {ev}");
+        assert!(ev.contains("ses_nohandler"), "and the child it names: {ev}");
     }
 
     #[test]

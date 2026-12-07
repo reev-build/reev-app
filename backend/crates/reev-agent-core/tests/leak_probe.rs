@@ -33,6 +33,11 @@ impl ModelClient for LoopModel {
     }
 }
 
+/// Manual leak probe, not part of the CI sweep. Ignored because it drives thousands of turns through a
+/// real `FileStore` and takes minutes: run it with
+/// `LEAK_TURNS=3000 cargo test --release -p reev-agent-core --test leak_probe -- --ignored --nocapture`.
+/// `TOOL_BYTES` sets the tool-result size, `WIN` overrides the context window, `MEM` swaps in the
+/// in-memory store.
 #[test]
 #[ignore]
 fn leak_probe() {

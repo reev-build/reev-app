@@ -15,6 +15,11 @@ pub mod egress_approval;
 pub mod http_api;
 pub mod history_recovery;
 mod inproc;
+/// The app's tool registry build, exposed for `tests/host.rs`: the off-peak join (tools registered from
+/// the armed host) only exists inside `register_app_tools`, so the ordering test has to call the
+/// production function rather than rebuild the same lines beside it.
+#[doc(hidden)]
+pub use inproc::{register_app_tools, AppToolDeps};
 pub mod subagent_port;
 pub mod subagent_runs_port;
 pub mod mention_reader;

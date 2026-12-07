@@ -509,7 +509,7 @@ mod tests {
     fn the_converted_handlers_read_their_description_from_the_contract() {
         let r = reev_agent_tools_testkit::registry();
         let names = ["TodoRead", "EnterPlanMode", "Glob", "TaskStop", "DbSchema", "DbQuery",
-            "DbRelation", "DbRules", "DbStatus", "DbLookup", "DbProfile"];
+            "DbRelation", "DbRules", "DbStatus", "DbLookup", "DbProfile", "TaskOutput"];
         let mut checked = 0;
         for name in names {
             let Some(tool) = r.get(name) else { continue };

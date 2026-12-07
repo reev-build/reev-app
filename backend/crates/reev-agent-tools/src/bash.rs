@@ -809,7 +809,10 @@ impl Tool for TaskOutput {
         "TaskOutput"
     }
     fn description(&self) -> String {
-        "Returns new output (since the last call) and status of a background Bash task. Set block=true to wait (up to timeout ms) for it to finish.".into()
+        // One source: the contract carries the text, and it used to carry a stale "DEPRECATED"
+        // banner while this handler was serving the tool and recommending it (Bash's own
+        // description points here for background output). The banner is gone; this reads it.
+        crate::contract::get("TaskOutput").unwrap().provider_description()
     }
     fn input_schema(&self) -> Value {
         // The bounds are the contract's (task-output.ts:29: int nonnegative, max 600000, default

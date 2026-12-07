@@ -431,8 +431,15 @@ impl Tool for WebFetch {
             .http
             .get_with_timeout(url, MAX_FETCH_BYTES, FETCH_TIMEOUT_MS)
             .map_err(|e| {
-                let (code, advice) = transport_failure(&e);
-                ToolError::Io(format!("[{code}] fetch failed: {e} - {advice}{}", upgrade_note(url)))
+                // A guard refusal carries its own code and its own move, and it is not a transport
+                // failure: classifying it as one would append "retrying once is reasonable" to the
+                // one failure a retry can never pass.
+                if e.starts_with("[webfetch_") {
+                    ToolError::Io(format!("{e}{}", upgrade_note(url)))
+                } else {
+                    let (code, advice) = transport_failure(&e);
+                    ToolError::Io(format!("[{code}] fetch failed: {e} - {advice}{}", upgrade_note(url)))
+                }
             })?;
         let fhost = host_of(&resp.final_url);
         if fhost != host && !fhost.is_empty() {
@@ -1200,5 +1207,23 @@ mod tests {
         assert_eq!(transport_failure("dns error: failed to lookup").0, "webfetch_dns_failure");
         assert_eq!(transport_failure("operation timed out").0, "webfetch_timeout");
         assert_eq!(transport_failure("invalid peer certificate").0, "webfetch_tls_failure");
+    }
+
+    /// The guard refuses a host before any request is made. That refusal is a policy answer with its
+    /// own move, so it must survive WebFetch's transport classification instead of being re-filed as
+    /// a fetch that failed and is worth retrying.
+    #[test]
+    fn a_guard_refusal_keeps_its_own_code() {
+        struct Denied;
+        impl HttpClient for Denied {
+            fn get(&self, _: &str, _: usize) -> Result<HttpResponse, String> {
+                Err("[webfetch_host_not_allowed] egress blocked: host 'x.example' is not on the allowlist (default-deny)".into())
+            }
+        }
+        let o = fetch_with(Arc::new(Denied), "https://x.example/a");
+        assert!(o.is_error, "{}", o.text);
+        assert!(o.text.contains("[webfetch_host_not_allowed]"), "the guard's code survives: {}", o.text);
+        assert!(!o.text.contains("[webfetch_fetch_failed]"), "it is not re-filed as a transport failure: {}", o.text);
+        assert!(!o.text.contains("retrying once is reasonable"), "and it does not suggest the retry that would be denied again: {}", o.text);
     }
 }

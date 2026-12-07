@@ -50,6 +50,26 @@ impl fmt::Display for EgressDeny {
         }
     }
 }
+impl EgressDeny {
+    /// The stable code a caller can branch on, and that a model reads first. A refusal is a policy
+    /// answer, not a fetch that failed, and the two must not look alike in a failure string: one of
+    /// them is worth retrying and the other never will be.
+    pub fn code(&self) -> &'static str {
+        match self {
+            EgressDeny::Scheme(_) => "webfetch_unsupported_protocol",
+            EgressDeny::UnknownHost(_) => "webfetch_host_not_allowed",
+            EgressDeny::PrivateHost(_) | EgressDeny::BlockedIp(_) => "webfetch_private_address",
+            EgressDeny::Resolve(_) => "webfetch_dns_failure",
+            EgressDeny::Redirect(_, why) => why.code(),
+            EgressDeny::TooManyRedirects => "webfetch_too_many_redirects",
+        }
+    }
+
+    /// The refusal as the model receives it: its own code, then the guard's words unchanged.
+    pub fn failure(&self) -> String {
+        format!("[{}] {self}", self.code())
+    }
+}
 impl std::error::Error for EgressDeny {}
 
 /// Loopback, private, link-local, CGNAT, multicast, reserved — the post-DNS block list.
@@ -260,9 +280,9 @@ impl EgressGuard {
         let mut current = url.to_string();
         for hop in 0..=MAX_REDIRECTS {
             if hop == MAX_REDIRECTS {
-                return Err(EgressDeny::TooManyRedirects.to_string());
+                return Err(EgressDeny::TooManyRedirects.failure());
             }
-            self.check(&current).map_err(|e| e.to_string())?;
+            self.check(&current).map_err(|e| e.failure())?;
             let remaining = match deadline_ms {
                 Some(ms) => {
                     let spent = started.elapsed().as_millis() as u64;
@@ -283,7 +303,7 @@ impl EgressGuard {
                 let next = resolve_redirect(&current, location);
                 // The next hop is checked at the top of the loop; report denials as redirect denials.
                 if let Err(why) = self.check(&next) {
-                    return Err(EgressDeny::Redirect(next, Box::new(why)).to_string());
+                    return Err(EgressDeny::Redirect(next, Box::new(why)).failure());
                 }
                 current = next;
                 continue;
@@ -292,7 +312,7 @@ impl EgressGuard {
                 // The client followed redirects internally: verify where it landed and never
                 // surface content fetched from a denied host.
                 if let Err(why) = self.check(&resp.final_url) {
-                    return Err(EgressDeny::Redirect(resp.final_url.clone(), Box::new(why)).to_string());
+                    return Err(EgressDeny::Redirect(resp.final_url.clone(), Box::new(why)).failure());
                 }
             }
             return Ok(resp);
@@ -470,7 +490,31 @@ mod tests {
             requested: Mutex::new(vec![]),
         });
         let guard = EgressGuard::wrap(client, policy_with(&["api.example.com"], vec!["93.184.216.34".parse().unwrap()]));
-        assert_eq!(guard.get("https://api.example.com/a", 1024).err().unwrap(), EgressDeny::TooManyRedirects.to_string());
+        assert_eq!(guard.get("https://api.example.com/a", 1024).err().unwrap(), EgressDeny::TooManyRedirects.failure());
+    }
+
+    /// A policy refusal is a different answer from a fetch that failed, and the model must not be
+    /// told to retry the one it can never pass. Each class leads with its own code.
+    #[test]
+    fn a_guard_refusal_leads_with_its_own_code() {
+        let client = Arc::new(FakeClient { responses: Mutex::new(vec![]), requested: Mutex::new(vec![]) });
+        let guard = EgressGuard::wrap(client, policy_with(&["api.example.com"], vec!["93.184.216.34".parse().unwrap()]));
+        let err = guard.get("http://127.0.0.1/x", 1024).err().unwrap();
+        assert!(err.starts_with("[webfetch_private_address]"), "the refusal leads with its code: {err}");
+        assert!(err.contains("loopback/private"), "and keeps the guard's words: {err}");
+        let err = guard.get("https://not-allowed.example/x", 1024).err().unwrap();
+        assert!(err.starts_with("[webfetch_host_not_allowed]"), "{err}");
+
+        // One code per answer the model can act on, and the redirect chain keeps the reason it was
+        // denied rather than flattening every hop into one code.
+        assert_eq!(EgressDeny::Scheme("file".into()).code(), "webfetch_unsupported_protocol");
+        assert_eq!(EgressDeny::UnknownHost("x".into()).code(), "webfetch_host_not_allowed");
+        assert_eq!(EgressDeny::PrivateHost("127.0.0.1".into()).code(), "webfetch_private_address");
+        assert_eq!(EgressDeny::BlockedIp("10.0.0.1".parse().unwrap()).code(), "webfetch_private_address");
+        assert_eq!(EgressDeny::Resolve("no addresses".into()).code(), "webfetch_dns_failure");
+        assert_eq!(EgressDeny::TooManyRedirects.code(), "webfetch_too_many_redirects");
+        assert_eq!(EgressDeny::Redirect("http://169.254.169.254/".into(), Box::new(EgressDeny::PrivateHost("169.254.169.254".into()))).code(), "webfetch_private_address");
+        assert_eq!(EgressDeny::TooManyRedirects.failure(), "[webfetch_too_many_redirects] egress blocked: too many redirects");
     }
 
     #[test]

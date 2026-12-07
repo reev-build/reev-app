@@ -524,10 +524,13 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
 
   /// The newest `realUser` userInput row id in the session, or null.
   ///
-  /// A row the engine stamps carries no command id - the bridge copies neither
-  /// sourceCommandId nor the ACK's inputId - so the send's own text plus "newer
-  /// than anything the session held when it left" is what identifies the row it
-  /// produced.
+  /// This is only the baseline for the text fallback. The primary proof that a
+  /// row is ours is its command id: the bridge stamps the admitted v4
+  /// commandId onto the userInput row as `sourceCommandId`
+  /// (backend/crates/reev-protocol/src/v4_bridge.rs:118-121, written at :469),
+  /// and [_projectionHasOurRow] checks it first. The text-plus-recency rule is
+  /// for a row that carries no id at all - an older engine, or a row the engine
+  /// stamped itself - where the id cannot be there to read.
   int? _lastRealUserRowId(String? sid) {
     if (sid == null) return null;
     final snap = ref.read(conversationProvider(sid)).snapshot;

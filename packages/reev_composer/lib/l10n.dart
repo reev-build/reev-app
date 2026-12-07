@@ -20,7 +20,12 @@ ComposerLabels composerLabelsFrom(
         ComposerHintKind.followUp => l.chatPlaceholderFollowUpAsk,
         ComposerHintKind.newTask => mobile ? l.chatPlaceholderNewTaskMobile : l.chatPlaceholderNewTask,
       },
-      queueHint: hint == ComposerHintKind.followUp ? l.chatPlaceholderFollowUpQueue : null,
+      // A running task wins over the history check, whichever composer this is
+      // (reference chatPlaceholder.ts:17 @82a618d4: isTaskProcessing returns
+      // followUpQueue before it looks at hasHistoryMessages). Keying it to the
+      // followUp kind left the home composer saying "Message REEV" while a turn
+      // was running, so the "keep typing to queue" hint never appeared there.
+      queueHint: l.chatPlaceholderFollowUpQueue,
       send: l.chatSend,
       stop: l.chatStop,
       attach: l.composerAttach,

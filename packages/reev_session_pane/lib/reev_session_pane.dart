@@ -13,6 +13,9 @@ export 'src/interfaces/controller.dart';
 export 'src/l10n/strings.dart';
 export 'src/widgets/session_pane.dart';
 export 'src/widgets/timeline.dart';
+// TimelineView's public constructor takes a TimelineScrollMemory, so the type
+// has to be nameable from outside the package.
+export 'src/widgets/timeline_scroll_memory.dart';
 export 'src/widgets/composer.dart';
 export 'src/widgets/access_mode_menu.dart';
 export 'src/widgets/pane_markdown.dart';

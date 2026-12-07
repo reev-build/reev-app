@@ -408,12 +408,7 @@ class ReevAssistantTextRow extends StatelessWidget {
               compact: true,
               feedback: view.feedback,
               onFeedback: onFeedback,
-              timeText: view.createdAtMs == null
-                  ? null
-                  : MaterialLocalizations.of(context).formatTimeOfDay(
-                      TimeOfDay.fromDateTime(
-                          DateTime.fromMillisecondsSinceEpoch(view.createdAtMs!)),
-                      alwaysUse24HourFormat: false)),
+              timeText: replyTimeLabel(context, view.createdAtMs)),
       ],
     );
   }
@@ -436,6 +431,28 @@ class ReevReasoningRowView extends StatelessWidget {
             : '${t('chat.reasoning.thought')} · ${t('chat.reasoning.durationSeconds', {'seconds': secs})}';
     return ReevReasoningRow(label: label, text: view.text, streaming: view.streaming);
   }
+}
+
+/// The timestamp beside a reply, in the reference's four shapes
+/// (v4/messageTimeLabel.ts:91-113): the time alone for today, "Yesterday
+/// 14:05" for yesterday, month-day-time earlier this year, and
+/// year-month-day-time before that. A 12-hour clock with no date at all made
+/// yesterday's reply look like a fresh one.
+String? replyTimeLabel(BuildContext context, int? createdAtMs, {DateTime? now}) {
+  if (createdAtMs == null) return null;
+  final at = DateTime.fromMillisecondsSinceEpoch(createdAtMs);
+  final n = now ?? DateTime.now();
+  final m = MaterialLocalizations.of(context);
+  final time = m.formatTimeOfDay(TimeOfDay.fromDateTime(at),
+      alwaysUse24HourFormat: false);
+  bool sameDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+  if (sameDay(at, n)) return time;
+  if (sameDay(at, n.subtract(const Duration(days: 1)))) {
+    return ReevRowStrings.of(context)('chat.message.time.yesterday', {'time': time});
+  }
+  if (at.year == n.year) return '${m.formatShortMonthDay(at)}, $time';
+  return '${m.formatFullDate(at)}, $time';
 }
 
 /// The like / dislike pair on a complete reply.

@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_state/reev_state.dart' show attachmentMaxBytes;
 
-import '../l10n/app_localization.dart';
 import 'demo.dart';
 import 'services.dart';
 
@@ -62,38 +61,60 @@ Future<void> ingestPickedAttachment({
   await add(id, name);
 }
 
-/// Composer "+" attach flow (emulator finding: the button was never wired).
-/// Opens a small sheet, then the system file picker; picked bytes register
-/// under the upload id (lazy read at upload start, draft-prewarm safe) and
-/// the flow uploads immediately when a session exists.
+/// One file from a system pick, in the terms the upload needs. The picker's
+/// own PlatformFile is a sealed type, so the flow takes this instead and the
+/// multi-file path stays testable.
+class PickedFileRef {
+  const PickedFileRef({
+    required this.name,
+    required this.extension,
+    required this.sizeBytes,
+    required this.readBytes,
+  });
+  final String name;
+  final String? extension;
+  final int sizeBytes;
+  final Future<Uint8List> Function() readBytes;
+}
+
+/// Every file from one system pick, registered in order. The picker itself is
+/// the multi-file variant: the reference opens a multi-file attachment input
+/// straight from the "+" menu row (useComposerAttachments.ts:836-843 and
+/// prompt-editor/ChatPromptActionMenu.tsx:129-160 @82a618d4), so several files
+/// arrive in one round trip and each becomes its own chip.
+Future<void> ingestPickedAttachments({
+  required List<PickedFileRef> files,
+  required String Function() newId,
+  required void Function(String id, Uint8List bytes, String mime) register,
+  required void Function(String id) reject,
+  required Future<void> Function(String id, String name) add,
+  required bool Function() mounted,
+}) async {
+  for (final f in files) {
+    if (!mounted()) return;
+    final id = newId();
+    await ingestPickedAttachment(
+      id: id,
+      name: f.name,
+      extension: f.extension,
+      sizeBytes: f.sizeBytes,
+      readBytes: f.readBytes,
+      register: (bytes, mime) => register(id, bytes, mime),
+      reject: () => reject(id),
+      add: add,
+      mounted: mounted,
+    );
+    if (!mounted()) return;
+  }
+}
+
+/// Composer "+" attach flow: the menu row opens the system picker directly, so
+/// picking files is one step rather than a sheet and then a dialog (report row
+/// 11; the sheet that used to sit here asked "Attachments" and then "Attach").
+/// Picked bytes register under each upload id (lazy read at upload start,
+/// draft-prewarm safe) and the flow uploads immediately when a session exists.
 Future<void> pickComposerAttachment(
     BuildContext context, WidgetRef ref, ComposerKey key) async {
-  final r = context.r;
-  final go = await showModalBottomSheet<bool>(
-    context: context,
-    showDragHandle: true,
-    builder: (c) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Text(r.chatComposerAttachment,
-                style: Theme.of(c).textTheme.titleSmall),
-          ),
-          ListTile(
-            leading: const Icon(Icons.attach_file),
-            title: Text(r.composerAttach),
-            minTileHeight: 48,
-            onTap: () => Navigator.of(c).pop(true),
-          ),
-        ],
-      ),
-    ),
-  );
-  if (go != true || !context.mounted) return;
-
   if (kReevDemo) {
     // Scripted attachment so the emulator exercises the strip + upload states.
     const id = 'demo-attach-1';
@@ -107,20 +128,26 @@ Future<void> pickComposerAttachment(
     return;
   }
 
-  final result = await FilePicker.pickFiles();
-  final f = result.firstOrNull;
-  if (f == null || !context.mounted) return;
-  final id = 'up-${ref.read(composerPortProvider).newCommandId()}';
-  await ingestPickedAttachment(
-    id: id,
-    name: f.name,
-    extension: f.extension,
-    sizeBytes: await f.length() ?? 0,
-    readBytes: f.readAsBytes,
-    register: (bytes, mime) => ref
+  final files = await FilePicker.pickFiles();
+  if (files.isEmpty || !context.mounted) return;
+  final picked = <PickedFileRef>[];
+  for (final f in files) {
+    picked.add(PickedFileRef(
+      name: f.name,
+      extension: f.extension,
+      sizeBytes: await f.length() ?? 0,
+      readBytes: f.readAsBytes,
+    ));
+  }
+  if (!context.mounted) return;
+  final port = ref.read(composerPortProvider);
+  await ingestPickedAttachments(
+    files: picked,
+    newId: () => 'up-${port.newCommandId()}',
+    register: (id, bytes, mime) => ref
         .read(attachmentRegistryProvider)
         .register(id, bytes, sessionId: () => key.sessionId, mime: mime),
-    reject: () => ref.read(attachmentRegistryProvider).markTooLarge(id),
+    reject: (id) => ref.read(attachmentRegistryProvider).markTooLarge(id),
     add: (id, name) =>
         ref.read(composerFlowProvider(key).notifier).addAttachment(id, name),
     mounted: () => context.mounted,

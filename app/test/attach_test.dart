@@ -92,4 +92,71 @@ void main() {
     r.forget('u1');
     await expectLater(r.resolve('u1'), throwsA(isA<StateError>()));
   });
+
+  test('one pick of several files becomes one chip each, in order', () async {
+    final registered = <String>[];
+    final added = <String>[];
+    var ids = 0;
+    await ingestPickedAttachments(
+      files: [
+        PickedFileRef(
+            name: 'a.png',
+            extension: 'png',
+            sizeBytes: 3,
+            readBytes: () async => Uint8List.fromList([1, 2, 3])),
+        PickedFileRef(
+            name: 'b.pdf',
+            extension: 'pdf',
+            sizeBytes: 3,
+            readBytes: () async => Uint8List.fromList([4, 5, 6])),
+        PickedFileRef(
+            name: 'huge.bin',
+            extension: 'bin',
+            sizeBytes: 20 * 1024 * 1024 + 1,
+            readBytes: () async => fail('oversized picks are never read')),
+      ],
+      newId: () => 'up-${++ids}',
+      register: (id, bytes, mime) => registered.add('$id:$mime'),
+      reject: (id) => registered.add('$id:rejected'),
+      add: (id, name) async => added.add('$id:$name'),
+      mounted: () => true,
+    );
+    expect(added, ['up-1:a.png', 'up-2:b.pdf', 'up-3:huge.bin'],
+        reason: 'the picker hands back a list and every file gets its own chip');
+    expect(registered, [
+      'up-1:image/png',
+      'up-2:application/pdf',
+      'up-3:rejected',
+    ], reason: 'each file is read (or refused for size) on its own');
+  });
+
+  test('a pick that outlives its screen stops adding files', () async {
+    final added = <String>[];
+    var alive = true;
+    var ids = 0;
+    await ingestPickedAttachments(
+      files: [
+        PickedFileRef(
+            name: 'a.txt',
+            extension: 'txt',
+            sizeBytes: 1,
+            readBytes: () async => Uint8List.fromList([1])),
+        PickedFileRef(
+            name: 'b.txt',
+            extension: 'txt',
+            sizeBytes: 1,
+            readBytes: () async => Uint8List.fromList([2])),
+      ],
+      newId: () => 'up-${++ids}',
+      register: (id, bytes, mime) {},
+      reject: (id) {},
+      add: (id, name) async {
+        added.add(name);
+        alive = false; // the screen went away while the pick was in flight
+      },
+      mounted: () => alive,
+    );
+    expect(added, ['a.txt'],
+        reason: 'nothing is added to a composer that is no longer on screen');
+  });
 }

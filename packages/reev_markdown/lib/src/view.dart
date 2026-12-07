@@ -931,6 +931,13 @@ class _BlockBuilder {
           out.add(const TextSpan(text: '\n'));
         case 'code':
           final txt = e.textContent;
+          // Reference (message.tsx:2219-2226 @82a618d4) draws inline code as a
+          // rounded-md chip with mx-0.5 px-1.5 py-0.5. Inline padding and
+          // rounded corners need a WidgetSpan, and a WidgetSpan takes the code
+          // out of the text run: copying a command would yield U+FFFC instead
+          // of the command. In a coding app copy wins, so the code text stays
+          // in the run and the chip is a plain background fill. Rounded corners
+          // and the reference's padding are a known deviation.
           // LRI/PDI sit outside the styled span: no code background on them.
           out.add(TextSpan(text: lri, style: st));
           out.add(

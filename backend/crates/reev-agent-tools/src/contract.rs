@@ -501,6 +501,25 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// One source: these handlers used to write their own prose while the contract held a second,
+    /// unreachable copy - EnterPlanMode's was 3,997 characters the app never showed. Each now
+    /// composes exactly what the contract holds, so the two cannot disagree, and an edit in the
+    /// wrong place shows up here instead of in a device build.
+    #[test]
+    fn the_converted_handlers_read_their_description_from_the_contract() {
+        let r = reev_agent_tools_testkit::registry();
+        let names = ["TodoRead", "EnterPlanMode", "Glob", "TaskStop", "DbSchema", "DbQuery",
+            "DbRelation", "DbRules", "DbStatus", "DbLookup", "DbProfile"];
+        let mut checked = 0;
+        for name in names {
+            let Some(tool) = r.get(name) else { continue };
+            let want = get(name).expect("contract row").provider_description();
+            assert_eq!(tool.description(), want, "{name} writes its own description instead of reading the contract");
+            checked += 1;
+        }
+        assert!(checked >= 8, "only {checked} of the converted tools are reachable through the testkit");
+    }
+
     #[test]
     fn contracts_loaded_verbatim() {
         let c = get("SendMessage").expect("SendMessage contract");

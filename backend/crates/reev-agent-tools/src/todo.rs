@@ -69,7 +69,7 @@ impl Tool for TodoRead {
         "TodoRead"
     }
     fn description(&self) -> String {
-        r#"Read the session todo list you last wrote with TodoWrite: numbered lines with status and priority, and the same items as structured data in meta.todos. Read-only, takes no arguments. Use it to re-orient after a long run of tool calls, or before choosing the next step; write to the list with TodoWrite. It shows this session's list only."#.to_string()
+        crate::contract::get("TodoRead").unwrap().provider_description()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{},"additionalProperties":false})
@@ -97,7 +97,7 @@ impl Tool for EnterPlanMode {
         "EnterPlanMode"
     }
     fn description(&self) -> String {
-        r#"Enter plan mode: from here on the session is read-only - no edits, no mutating commands - until a plan is approved with ExitPlanMode. Takes no arguments. Use it when the work is non-trivial enough that the approach is worth agreeing on before any file changes, not for a one-line fix. It does not write the plan: you investigate, then call ExitPlanMode with the plan."#.to_string()
+        crate::contract::get("EnterPlanMode").unwrap().provider_description()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{},"additionalProperties":false})

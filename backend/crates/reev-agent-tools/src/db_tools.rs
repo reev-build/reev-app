@@ -71,7 +71,7 @@ impl Tool for DbQueryTool {
         "DbQuery"
     }
     fn description(&self) -> String {
-        r#"Execute one read-only SELECT against the remote database configured in Settings (2P Mode) and return capped rows. The connection is read-only, so INSERT/UPDATE/DELETE/DDL are rejected rather than run. Use DbSearch or DbProfile for one person's record and DbStatus for many entities at once; reach for this for everything else, once DbSchema or DbRules has told you the columns."#.to_string()
+        crate::contract::get("DbQuery").unwrap().provider_description()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{"sql":{"type":"string","maxLength":100000,"description":"A single read-only SELECT statement (max 100,000 characters, the reference's cap)"}},"required":["sql"],"additionalProperties":false})
@@ -100,7 +100,7 @@ impl Tool for DbSchemaTool {
         "DbSchema"
     }
     fn description(&self) -> String {
-        r#"Explore the remote database schema: tables with their columns, data types, primary keys and nullability. Defaults to scope=business. Call it before writing your first query so you never guess a column name. It reads structure only: no rows (DbQuery), no business rules or golden queries (DbRules)."#.to_string()
+        crate::contract::get("DbSchema").unwrap().provider_description()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{"scope":{"type":"string","enum":["business","all"],"description":"Optional: the scope is passed to the host, which decides what it supports and refuses the rest."}},"additionalProperties":false})
@@ -287,14 +287,7 @@ impl Tool for DbProfileTool {
         "DbProfile"
     }
     fn description(&self) -> String {
-        "Read the complete record of one person identified by the entityId that DbSearch returned. \
-         This single call returns the main row (with reference labels such as governorate/unit/qualification) \
-         AND every related history table (state changes, custody, medical, detentions, return orders) \
-         in one shot — do NOT hand-write joins for this. \
-         IMPORTANT: current state must be read from the OPEN history row (EndDate is null), because the stored \
-         state column on the main row can be stale; the tool flags which source it used. \
-         Prefer this over DbQuery for 'tell me about person X' questions."
-            .into()
+        crate::contract::get("DbProfile").unwrap().provider_description()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{
@@ -414,7 +407,7 @@ impl Tool for DbRulesTool {
         "DbRules"
     }
     fn description(&self) -> String {
-        r#"Read the remote database's business rules, data gotchas, golden queries (ready SQL for common questions) and readme in one call. Call it once at the start of any database conversation: it teaches the schema conventions (active state = open history row, departed recruits need IS NULL filters) and hands you ready SQL for frequent questions. It takes no arguments, and it returns a fixed 60KB excerpt: no rows (DbQuery) and no table structure (DbSchema)."#.to_string()
+        crate::contract::get("DbRules").unwrap().provider_description()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{},"additionalProperties":false})
@@ -449,13 +442,7 @@ impl Tool for DbLookupTool {
         "DbLookup"
     }
     fn description(&self) -> String {
-        "Translate between entity Ids and human names in the reference tables (governorates, \
-         serving units, battalions, companies, qualifications, intakes, officer states). \
-         Use it when a question mentions a place/unit name and you need its Id for a WHERE clause, \
-         or when a query returned an Id and you need to show its name. Saves you from writing \
-         extra DbQuery calls just to resolve references. Search is Arabic-normalized (hamza/alef \
-         variants, ta marbuta, alef maqsura all match)."
-            .into()
+        crate::contract::get("DbLookup").unwrap().provider_description()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{
@@ -534,7 +521,7 @@ impl Tool for DbRelationTool {
         "DbRelation"
     }
     fn description(&self) -> String {
-        r#"Return a ready-to-run JOIN between two of the remote database's tables, computed from the actual foreign-key graph (a direct FK or a shared junction table). Use it when a question spans two tables and you would otherwise guess the key columns. It returns the join text, not rows - run it with DbQuery."#.to_string()
+        crate::contract::get("DbRelation").unwrap().provider_description()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{
@@ -588,13 +575,7 @@ impl Tool for DbStatusTool {
         "DbStatus"
     }
     fn description(&self) -> String {
-        "Get the current status of many entities in ONE call. Use it for 'what is the status of \
-         these recruits/officers today?' — it applies the correct semantics per entity type \
-         (recruits: open period with end-date-as-return; police/officers: daily point-in-time \
-         records) and returns Arabic labels. Optionally pass entityIds to limit, or entityType \
-         to switch (recruit/centerforce/police/officer/temporary). 'موجود' means no active \
-         history row — never a stored State=1."
-            .into()
+        crate::contract::get("DbStatus").unwrap().provider_description()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{

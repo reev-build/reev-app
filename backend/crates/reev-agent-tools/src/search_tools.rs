@@ -402,7 +402,7 @@ impl Tool for Glob {
         "Glob"
     }
     fn description(&self) -> String {
-        r#"Find files by path pattern (e.g. "**/*.rs", "src/**/*.{ts,tsx}") and return absolute paths, most recently modified first. Use it to discover what exists before reading or grepping. It matches names only and never looks inside a file - use Grep for content - and it skips ignored directories rather than reporting them."#.to_string()
+        crate::contract::get("Glob").unwrap().provider_description()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{

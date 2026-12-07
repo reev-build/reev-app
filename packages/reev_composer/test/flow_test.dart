@@ -295,6 +295,52 @@ void main() {
         reason: 'the composer takes the next message');
   });
 
+  test('a row carrying our command id settles the send, whatever its text',
+      () async {
+    // The bridge stamps the admitted commandId onto the userInput row as
+    // sourceCommandId (backend/crates/reev-protocol/src/v4_bridge.rs:118-121,
+    // :469), so the id is the proof - not the text. An engine that rewrites the
+    // text (trim, strip) must not make the composer call an admitted send lost
+    // and hand the words back.
+    final previous = ComposerFlow.ackTimeout;
+    ComposerFlow.ackTimeout = const Duration(seconds: 5);
+    addTearDown(() => ComposerFlow.ackTimeout = previous);
+    final e = Env();
+    await e.live();
+    e.draftN.setText('settle by id');
+    e.port.gate = Completer<SendResult>(); // the ACK never comes
+    final f = e.flow.submit();
+    await pump();
+    expect(e.c.read(composerFlowProvider(e.key)).submitting, isTrue);
+    e.t.onFrame!(
+        'sub1',
+        ConversationFrame.snapshot(
+            ConversationSnapshot(
+                seq: 2,
+                rows: RowsWindow(window: [
+                  {
+                    'rowId': 9,
+                    'kind': 'userInput',
+                    'origin': 'realUser',
+                    'sourceCommandId': 'cmd-1',
+                    // Deliberately not the text we sent: only the id can match.
+                    'text': 'settle by id (rewritten by the engine)',
+                    'turnId': 't1',
+                  },
+                ], totalCount: 1, firstRowId: 9),
+                rest: {
+                  'revision': 11,
+                  'control': {'canStop': true},
+                  'inputRouting': {'mode': 'startNow'},
+                }),
+            toSeq: 2));
+    e.clock.flushFrames();
+    await pump();
+    expect(await f, SubmitResult.sent,
+        reason: 'the command id proves the row is ours');
+    expect(e.draft.text, '', reason: 'an admitted send is never put back');
+  });
+
   test('a flow disposed mid-send leaves no bound behind', () async {
     // The app suite caught this first: home_shot_test's 360x800 sending shot
     // failed with "A Timer is still pending even after the widget tree was

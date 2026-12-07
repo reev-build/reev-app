@@ -74,6 +74,24 @@ class SessionHarness {
 }
 
 /// Mount [SessionScreen] for [sessionId] with a transport a test can push to.
+///
+/// This deliberately leaves the composer's identity unset
+/// (`activeComposerBaseProvider`), which means the screen draws NO composer at
+/// all - not an empty one, not a disabled one, none. Most callers act on rows
+/// and never notice. A test that asks anything about the composer must set the
+/// identity first, the way composer_hit_test's `_mount` does:
+///
+/// ```dart
+/// h.container.read(activeComposerBaseProvider.notifier).state = (
+///   workspace: const WorkspaceKey('/w'),
+///   scope: const ComposerScope('mobile', 'host', null),
+/// );
+/// ```
+///
+/// Two tests have already been written wrong here by asserting on a composer
+/// that was never mounted, which passes for the wrong reason and keeps passing
+/// after the behaviour under test is deleted. If a composer assertion is
+/// `findsNothing`, set the identity and check it is `findsOneWidget` first.
 Future<SessionHarness> mountSession(
   WidgetTester t, {
   String sessionId = 's1',

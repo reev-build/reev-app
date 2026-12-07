@@ -285,6 +285,7 @@ class MdLabels {
         'Review the table in a larger scrollable view.',
     this.tableCopied = 'Markdown table copied',
     this.tableCopyFailed = 'Failed to copy table',
+    this.tableCopyFailedOf,
     this.tableDownloadFailed = 'Failed to download table',
     this.close = 'Close',
   });
@@ -304,8 +305,13 @@ class MdLabels {
       tablePreviewDescription = 'راجع الجدول في عرض أكبر قابل للتمرير.',
       tableCopied = 'تم نسخ الجدول بصيغة Markdown',
       tableCopyFailed = 'تعذر نسخ الجدول',
+      tableCopyFailedOf = null,
       tableDownloadFailed = 'تعذر تنزيل الجدول',
       close = 'إغلاق';
+  /// Builds the "copy failed" sentence from the failure, for a host whose
+  /// catalog carries the reason as a placeholder. Null falls back to
+  /// [tableCopyFailed], which is what a host with no catalog gets.
+  final String Function(String error)? tableCopyFailedOf;
   final String copy, wrap, image, openImage, diagram, openDiagram, file;
   final String tableCopy,
       tableDownload,

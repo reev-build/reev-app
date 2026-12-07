@@ -357,10 +357,6 @@ class _ReevComposerState extends State<ReevComposer> {
   /// character wins; null = ambient (empty field keeps the hint aligned).
   TextDirection? _dir;
 
-  /// The draft as it stood after the last change we let through. The soft
-  /// keyboard path reads it to recognise the one newline it just committed.
-  String _lastText = '';
-
   /// The reference keeps the last 30 sent prompts (promptHistory.ts:1).
   static const int _maxPromptHistory = 30;
 
@@ -392,7 +388,6 @@ class _ReevComposerState extends State<ReevComposer> {
     super.initState();
     widget.controller.addListener(_onChanged);
     _dir = _dirFor(widget.controller.text);
-    _lastText = widget.controller.text;
   }
 
   @override
@@ -401,7 +396,6 @@ class _ReevComposerState extends State<ReevComposer> {
     if (old.controller != widget.controller) {
       old.controller.removeListener(_onChanged);
       widget.controller.addListener(_onChanged);
-      _lastText = widget.controller.text;
       _histIndex = null;
     }
     // A host that owns the history is the source of truth when it changes it;
@@ -422,52 +416,29 @@ class _ReevComposerState extends State<ReevComposer> {
   static TextDirection? _dirFor(String text) =>
       text.isEmpty ? null : firstStrongDirection(text);
 
-  /// Whether what is in the field can be sent right now.
-  bool get _sendableNow {
-    final empty = widget.controller.text.trim().isEmpty;
-    return (!empty || widget.allowSubmitWhenEmpty) &&
-        widget.onSend != null &&
-        !widget.running;
-  }
-
-  /// A soft keyboard never delivers Return as a key event: the IME commits a
-  /// "\n" through the text channel, so the CallbackShortcuts binding above
-  /// cannot see it and the phone would still have no keyboard way to send -
-  /// the defect this row names. The reference (LexicalChatInput.tsx:850-855)
-  /// makes Return submit, so the single newline the IME just inserted at the
-  /// caret is taken back and sent. A draft that is not sendable keeps its
-  /// newline: that is the reference's `submitDisabled || !enterSubmits`
-  /// branch, which falls through to a newline rather than dropping the key.
-  bool _maybeSendOnNewline(TextEditingValue v) {
-    if (v.composing.isValid) return false;
-    if (_sugg.isNotEmpty) return false;
-    final prev = _lastText;
-    if (v.text.length != prev.length + 1) return false;
-    if (!v.selection.isCollapsed) return false;
-    final at = v.selection.baseOffset;
-    if (at < 1 || at > v.text.length) return false;
-    if (v.text[at - 1] != '\n') return false;
-    if (v.text.substring(0, at - 1) + v.text.substring(at) != prev) return false;
-    if (!_sendableNow) return false;
-    widget.controller.value = TextEditingValue(
-      text: prev,
-      selection: TextSelection.collapsed(offset: at - 1),
-    );
-    _send();
-    return true;
-  }
-
   void _onChanged() {
-    if (_maybeSendOnNewline(widget.controller.value)) return;
+    // Return from a soft keyboard is a newline, and only a newline. An IME
+    // never delivers Return as a key event: it commits a "\n" through the text
+    // channel, where no key binding can see it. This used to take that single
+    // newline back and send it, mirroring the reference
+    // (LexicalChatInput.tsx:850-855) - which left a phone with no keyboard way
+    // to type a multi-line message at all. The newline is kept now: on a phone
+    // the send circle is the only way to send. The hardware path is the
+    // CallbackShortcuts binding in build (Return sends; Shift, Ctrl and Meta
+    // with Return insert a newline), so the rule follows the device actually in
+    // use instead of a viewport guess - the reference infers it from
+    // isWebRemoteControl (ConversationComposer.tsx:817), which gets a phone
+    // with a bluetooth keyboard wrong.
     // Editing a recalled prompt leaves history browsing (the reference's
     // update listener, LexicalChatInput.tsx:1355-1378): the next Up starts
-    // again from the newest entry.
+    // again from the newest entry. This sits next to the Return rule above and
+    // is not part of it.
     final hi = _histIndex;
     if (hi != null &&
         (hi >= _history.length || widget.controller.text != _history[hi])) {
       _histIndex = null;
     }
-    _lastText = widget.controller.text;
+
     _dir = _dirFor(widget.controller.text);
     final tok = widget.controller.activeToken();
     final next = (tok == null || widget.suggestionsFor == null)
@@ -556,9 +527,31 @@ class _ReevComposerState extends State<ReevComposer> {
     setState(() => _sel = i);
   }
 
-  /// Sends, remembering the prompt so Up can recall it
-  /// (appendPromptHistoryEntry, promptHistory.ts:14-29).
+  /// Send from the field: commit an active IME composition, remember the
+  /// prompt, then send.
+  ///
+  /// A soft keyboard keeps the word it is still deciding about in a composing
+  /// region: the text is already in the controller, but the IME has not
+  /// committed it. Sending without committing hands the platform a message
+  /// whose last word is still open, and the IME's own commit then lands on a
+  /// field the send has already cleared. Committing here - same text, empty
+  /// composing range - is what the platform does for Return in most editors,
+  /// and it is why the tap is not swallowed instead: on an Arabic keyboard the
+  /// composing region is open on most words, and a send circle that sometimes
+  /// does nothing reads as broken.
+  ///
+  /// Remembering comes after the commit, so history holds the word the person
+  /// saw rather than an open composition, and the recall cursor resets because
+  /// the field is about to be cleared (appendPromptHistoryEntry,
+  /// promptHistory.ts:14-29).
   void _send() {
+    final v = widget.controller.value;
+    if (v.composing.isValid && !v.composing.isCollapsed) {
+      widget.controller.value = TextEditingValue(
+        text: v.text,
+        selection: v.selection,
+      );
+    }
     _remember(widget.controller.plainText);
     _histIndex = null;
     widget.onSend?.call();

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
@@ -129,10 +131,12 @@ class ConnectedSidebar extends ConsumerWidget {
     final loc = GoRouterState.of(context).uri.path;
     final selected = loc.startsWith('/session/') ? loc.substring(9) : null;
     // Reading a session is what marks it read (reference: selecting a task
-    // hands its unreadAt to the engine, which clears the marker). With no hub
-    // mark-read command the local flag is simply dropped once the session is
-    // the one on screen.
+    // hands its unreadAt to the engine, which clears the marker). The flag
+    // drops locally at once and the clear goes out as setSessionUnread -
+    // `expectedUnreadAt` is what stops it clearing a marker someone else set
+    // after this row was drawn.
     if (selected != null) _clearUnreadOnOpen(ref, selected);
+    _reconcileUnread(ref, indexKeys);
     void go(String l) {
       chrome.closeOverlays();
       context.go(l);
@@ -254,10 +258,37 @@ class ConnectedSidebar extends ConsumerWidget {
                 },
           onGoToConfig: () => go(Routes.settingsModels),
           workspacePath: taskWorkspacePath[id],
+          taskFilePath: t?.sessionFilePath,
+          logFilePath: t?.eventLogPath,
         );
       },
     );
   }
+}
+
+/// Drops a mark-unread override the index has had its chance to confirm.
+///
+/// Runs once per build while any override is pending. The window is
+/// [unreadEvidenceSnapshots]: the hub re-syncs the index after an admitted
+/// command, so the marker can arrive a frame or two after the ack, and a
+/// snapshot in between must not be read as a refusal. Past the window the index
+/// has spoken, so the dot goes rather than staying up on our word alone.
+void _reconcileUnread(WidgetRef ref, List<WorkspaceKey> keys) {
+  if (ref.read(unreadEvidenceProvider).isEmpty) return;
+  Future.microtask(() {
+    final markers = <String, int?>{};
+    for (final k in keys) {
+      for (final s in ref.read(sessionsIndexProvider(k)).ordered) {
+        markers['${s['sessionId']}'] = (s['unreadAt'] as num?)?.toInt();
+      }
+    }
+    final (o, w) = unreadAfterEvidence(
+        ref.read(sessionFlagOverridesProvider),
+        ref.read(unreadEvidenceProvider),
+        markers);
+    ref.read(sessionFlagOverridesProvider.notifier).state = o;
+    ref.read(unreadEvidenceProvider.notifier).state = w;
+  });
 }
 
 /// Flags the hub acknowledged but the index summary has not shown yet
@@ -438,20 +469,104 @@ bool remoteUnavailableOf(String? identity, String? connectionState) =>
     connectionState != 'online';
 
 /// Unread is the hub's marker (`unreadAt` on the summary) or the local
-/// mark-unread override. The override never negates the hub: there is no hub
-/// mark-read, so reading a session removes the local flag instead.
+/// mark-unread override, whichever the index has most recently supported: the
+/// override is dropped the moment the index answers (see
+/// [unreadAfterEvidence]), so a dot can never outlive the evidence for it.
 bool taskUnread(Map<String, dynamic> s) => s['unread'] == true || s['unreadAt'] != null;
 
-/// Marks a session unread in the sidebar. The hub has no mark-unread command
-/// (the protocol's commands end at deleteSession; the store's tasks.unread_at
-/// is written by nothing outside its tests), so the flag lives in the same
-/// override map as pin/archive and the row dot reads it. The reference
-/// persists this server-side, so here it is gone on a cold start.
+/// The payload for the mark-unread command. One command with a bool, mirroring
+/// the reference's single setTaskUnread with two kinds
+/// (useWorkspaceTaskNavigation.ts:158-195): mark-unread sets a marker,
+/// mark-read clears it only if it still equals [expectedUnreadAt], the value
+/// the row rendered. A null expected value clears unconditionally, which is
+/// what a client that never saw a marker has to send.
+Map<String, dynamic> sessionUnreadPayload(String sessionId,
+        {required bool unread, int? expectedUnreadAt}) =>
+    {
+      'sessionId': sessionId,
+      'unread': unread,
+      if (!unread && expectedUnreadAt != null) 'expectedUnreadAt': expectedUnreadAt,
+    };
+
+/// How many index snapshots a mark-unread override may survive before it is
+/// dropped. Two: the hub re-syncs the index after an admitted command
+/// (reev-protocol/src/hub.rs:1306), and that sync can land a frame later than
+/// the ack. Past that window the index has spoken and it did not agree, so the
+/// override goes rather than keeping a dot the server never confirmed.
+const int unreadEvidenceSnapshots = 2;
+
+/// One index snapshot's worth of reconciliation. Returns the override map and
+/// the remaining-window map after this snapshot:
+/// - a session whose summary now carries its own marker has evidence: the
+///   override goes, agree or disagree;
+/// - otherwise the window ticks down, and at zero the override goes anyway.
+(Map<String, Map<String, bool>>, Map<String, int>) unreadAfterEvidence(
+  Map<String, Map<String, bool>> overrides,
+  Map<String, int> window,
+  Map<String, int?> summaryUnreadAt,
+) {
+  if (window.isEmpty) return (overrides, window);
+  var o = overrides;
+  final w = <String, int>{};
+  for (final e in window.entries) {
+    final id = e.key;
+    final marker = summaryUnreadAt[id];
+    final left = e.value - 1;
+    if (marker != null || left <= 0) {
+      o = withUnread(o, id, unread: false);
+    } else {
+      w[id] = left;
+    }
+  }
+  return (o, w);
+}
+
+/// Marks a session unread in the sidebar.
+///
+/// The row's dot appears immediately and the command goes out behind it. The
+/// hub half (`setSessionUnread`) is a pending backend change: until it lands,
+/// an older hub refuses the command and the override is rolled back, so the
+/// row returns to the truth instead of showing a flag nothing persisted.
 void markSessionUnread(WidgetRef ref, String sessionId) {
   final cur = ref.read(sessionFlagOverridesProvider);
   ref.read(sessionFlagOverridesProvider.notifier).state =
       withUnread(cur, sessionId, unread: true);
+  ref.read(unreadEvidenceProvider.notifier).state = {
+    ...ref.read(unreadEvidenceProvider),
+    sessionId: unreadEvidenceSnapshots,
+  };
+  unawaited(sendSessionUnread(ref, sessionId, unread: true).then((ok) {
+    if (!ok) dropUnreadOverride(ref, sessionId);
+  }).catchError((_) => dropUnreadOverride(ref, sessionId)));
 }
+
+/// Sends the command. True when the hub admitted it (or answered noop, which
+/// is the same outcome for a marker that was already where we wanted it).
+Future<bool> sendSessionUnread(WidgetRef ref, String sessionId,
+    {required bool unread, int? expectedUnreadAt}) async {
+  final t = ref.read(conversationTransportProvider);
+  if (t is! ReevWsConversationTransport) return false;
+  final ack = await t.sendCommand(
+    type: 'setSessionUnread',
+    sessionId: sessionId,
+    payload: sessionUnreadPayload(sessionId,
+        unread: unread, expectedUnreadAt: expectedUnreadAt),
+    commandId: newCommandId(),
+  );
+  return ack.isAdmitted || ack.status == 'noop';
+}
+
+void dropUnreadOverride(WidgetRef ref, String sessionId) {
+  ref.read(sessionFlagOverridesProvider.notifier).state =
+      withUnread(ref.read(sessionFlagOverridesProvider), sessionId, unread: false);
+  final w = {...ref.read(unreadEvidenceProvider)}..remove(sessionId);
+  ref.read(unreadEvidenceProvider.notifier).state = w;
+}
+
+/// Sessions whose mark-unread override is still waiting for the index to show
+/// it; the value is the snapshots left before the override is dropped.
+final unreadEvidenceProvider =
+    StateProvider<Map<String, int>>((_) => const <String, int>{});
 
 /// One place for the unread flag's effect on the override map: [unread] true
 /// adds it, false drops it (and the session's entry when nothing else is
@@ -479,10 +594,12 @@ Map<String, Map<String, bool>> withUnread(
 void _clearUnreadOnOpen(WidgetRef ref, String sessionId) {
   final f = ref.read(sessionFlagOverridesProvider)[sessionId];
   if (f == null || f['unread'] != true) return;
-  Future.microtask(() {
-    final cur = ref.read(sessionFlagOverridesProvider);
-    ref.read(sessionFlagOverridesProvider.notifier).state =
-        withUnread(cur, sessionId, unread: false);
+  Future.microtask(() async {
+    // Reading a session is what marks it read, locally and on the wire: the
+    // reference hands the marker the row rendered to the engine, which clears
+    // it only if it still matches (useWorkspaceTaskNavigation.ts:158-195).
+    dropUnreadOverride(ref, sessionId);
+    await sendSessionUnread(ref, sessionId, unread: false).catchError((_) => false);
   });
 }
 
@@ -522,6 +639,8 @@ SidebarTask taskOf(Map<String, dynamic> s, BuildContext context,
         countdown ? (autoMap['visibleAt'] as num?)?.toInt() : null,
     countdownDeadlineAtMs:
         countdown ? (autoMap['deadlineAt'] as num?)?.toInt() : null,
+    sessionFilePath: s['sessionFilePath'] as String?,
+    eventLogPath: s['eventLogPath'] as String?,
     pinned: s['pinned'] == true,
     // A deleted session is hidden the same way an archived one is; the list
     // is the only reader of this flag.

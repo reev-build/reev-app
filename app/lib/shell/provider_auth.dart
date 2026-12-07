@@ -119,7 +119,8 @@ class ChatGptAuthController extends Notifier<ChatGptAuthState> {
     if (rpc == null) return;
     try {
       final m = _asMap(await rpc('host/provider.auth.chatgpt/status', const []));
-      final pending = _asMap(m['pending']);
+      final rawPending = m['pending'];
+      final pending = _asMap(rawPending);
       if (m['signedIn'] == true) {
         state = state.copy(
             step: ReevSignInStep.success,
@@ -137,6 +138,17 @@ class ChatGptAuthController extends Notifier<ChatGptAuthState> {
             redirectUri: pending['redirectUri'] as String?,
             flowState: pending['state'] as String?);
         _startPolling();
+      } else if (rawPending is num && rawPending > 0) {
+        // A hub that answers a count says a flow exists but not which one, so
+        // there is nothing to poll with and nothing to show. Reading it as
+        // "nothing pending" left the user on the start screen with a sign-in
+        // running behind it; refuse out loud instead.
+        state = state.copy(
+            step: ReevSignInStep.error,
+            errorCode: 'chatgpt.pendingUnreadable',
+            errorDetails:
+                'status reported $rawPending sign-in(s) in progress but not the flow to resume: '
+                'this hub cannot hand a pending sign-in back, start again');
       }
     } catch (_) {
       // Method missing / hub unreachable: stay at start.

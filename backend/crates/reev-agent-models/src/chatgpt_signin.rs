@@ -309,6 +309,21 @@ enum PendingKind {
     Official(PendingAuth),
     Codex(CodexPending),
 }
+impl PendingKind {
+    /// The URL the browser was sent to, for the app to show again after a restart.
+    fn authorize_url(&self) -> &str {
+        match self { Self::Official(p) => &p.authorize_url, Self::Codex(p) => &p.authorize_url }
+    }
+}
+
+/// One hosted sign-in attempt: what the engine needs to finish it, when it started, and the loopback redirect the
+/// browser was sent to. The redirect is kept because the app asks for it back - after a restart it has to show the
+/// address and keep polling, and a bare count of attempts gave it nothing to resume.
+struct Pending {
+    kind: PendingKind,
+    at: Instant,
+    redirect: String,
+}
 
 /// Shared state (cloned into the loopback listener thread).
 #[derive(Clone)]
@@ -316,7 +331,7 @@ struct Parts {
     auth: Arc<AuthManager>,
     engine: Engine,
     runtime: Option<Arc<ProviderRuntime>>,
-    pending: Arc<Mutex<HashMap<String, (PendingKind, Instant)>>>,
+    pending: Arc<Mutex<HashMap<String, Pending>>>,
     /// Outcome of loopback sign-ins by state: `{status: "done"|"error", ...}` (absent = still waiting).
     results: Arc<Mutex<HashMap<String, Value>>>,
     /// Pending-sign-in lifetime; also the loopback listener's serve deadline. PENDING_TTL in production.
@@ -531,8 +546,8 @@ impl Parts {
         true
     }
     fn complete(&self, state: &str, callback: &str) -> Result<Value, String> {
-        let (p, at) = lock(&self.pending).remove(state).ok_or("chatgpt.invalidState: unknown or already used sign-in state")?;
-        if at.elapsed() >= self.ttl {
+        let pending = lock(&self.pending).remove(state).ok_or("chatgpt.invalidState: unknown or already used sign-in state")?;
+        if pending.at.elapsed() >= self.ttl {
             let v = json!({"status": "error", "error": "chatgpt.expired: sign-in expired, start again", "code": "chatgpt.expired"});
             lock(&self.results).insert(state.to_string(), v);
             return Err("chatgpt.expired: sign-in expired, start again".into());
@@ -546,6 +561,7 @@ impl Parts {
         let engine = self.engine.clone();
         let auth = self.auth.clone();
         let callback = callback.to_string();
+        let p = pending.kind;
         let r = run_with_timeout(EXCHANGE_TIMEOUT, move || complete_exchange(&engine, &auth, p, &callback));
         let terminal = match &r {
             Ok(v) => {
@@ -760,10 +776,10 @@ impl ChatGptSignIn {
             }
         };
         let mut m = lock(&self.p.pending);
-        m.retain(|_, (_, at)| at.elapsed() < self.p.ttl);
+        m.retain(|_, p| p.at.elapsed() < self.p.ttl);
         if m.len() >= MAX_PENDING { return Err("chatgpt.failed: too many sign-ins in progress, finish or wait for one to expire".into()); }
         let out = json!({"authorizeUrl": authorize_url, "state": state, "redirectUri": redirect, "expiresInSec": self.p.ttl.as_secs(), "loopback": listener.is_some()});
-        m.insert(state.clone(), (pending, Instant::now()));
+        m.insert(state.clone(), Pending { kind: pending, at: Instant::now(), redirect: redirect.clone() });
         drop(m);
         lock(&self.p.results).remove(&state);
         log::info!(target: "REEV", "REEV_AUTH begin engine={} redirect={} loopback={} state={:.8}",
@@ -803,7 +819,7 @@ impl ChatGptSignIn {
         match m.get(state) {
             // An aged-out pending must surface as a terminal error, not "pending" forever: the app's
             // poll loop treats transport errors as transient, so an endless pending is an endless spinner.
-            Some((_, at)) if at.elapsed() >= self.p.ttl => {
+            Some(p) if p.at.elapsed() >= self.p.ttl => {
                 m.remove(state);
                 drop(m);
                 let v = json!({"status": "error", "error": "chatgpt.expired: sign-in expired, start again", "code": "chatgpt.expired"});
@@ -824,7 +840,11 @@ impl ChatGptSignIn {
     }
 
     pub fn status(&self) -> Value {
-        let pending = lock(&self.p.pending).len();
+        // The newest attempt as an object, not a count: the app needs the state to keep polling and the redirect to show,
+        // and after a restart that is the only way it can pick up a flow that is still in flight. `null` when none.
+        let pending = lock(&self.p.pending).iter().max_by(|a, b| a.1.at.cmp(&b.1.at)).map(|(st, p)| json!({
+            "state": st, "authorizeUrl": p.kind.authorize_url(), "redirectUri": p.redirect,
+        }));
         match self.p.auth.token_set(PROVIDER_KEY) {
             Ok(Some(t)) => {
                 // Codex flow: identity scopes only; plan gating is server-side, so a valid token is "granted".

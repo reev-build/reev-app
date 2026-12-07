@@ -73,6 +73,45 @@ void main() {
     expect(s.planUsageGranted, isTrue);
   });
 
+  test('a status that reports the pending flow resumes it', () async {
+    final c = make((m, a) async {
+      if (m.endsWith('status')) {
+        return {
+          'signedIn': false,
+          'pending': {
+            'state': 'st-9',
+            'authorizeUrl': 'https://auth.example/z',
+            'redirectUri': 'http://127.0.0.1:1455/auth/callback',
+          },
+        };
+      }
+      return null;
+    });
+    c.read(chatGptAuthProvider);
+    await Future<void>.delayed(Duration.zero);
+    final s = c.read(chatGptAuthProvider);
+    expect(s.step, ReevSignInStep.waiting);
+    expect(s.flowState, 'st-9');
+    expect(s.authorizeUrl, 'https://auth.example/z');
+    expect(s.redirectUri, 'http://127.0.0.1:1455/auth/callback');
+    c.read(chatGptAuthProvider.notifier).cancelFlow();
+  });
+
+  test('a status that reports a count instead of the flow refuses out loud', () async {
+    final c = make((m, a) async {
+      if (m.endsWith('status')) return {'signedIn': false, 'pending': 1};
+      return null;
+    });
+    c.read(chatGptAuthProvider);
+    await Future<void>.delayed(Duration.zero);
+    final s = c.read(chatGptAuthProvider);
+    // Not "start": a flow is running and cannot be resumed, and saying nothing
+    // leaves the user on a start button that will not work.
+    expect(s.step, ReevSignInStep.error);
+    expect(s.errorCode, 'chatgpt.pendingUnreadable');
+    expect(s.errorDetails, contains('not the flow to resume'));
+  });
+
   test('a resume with a flow pending polls once', () async {
     var polls = 0;
     final c = make((m, a) async {

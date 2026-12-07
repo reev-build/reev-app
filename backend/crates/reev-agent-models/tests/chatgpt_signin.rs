@@ -128,7 +128,12 @@ fn begin_returns_an_authorize_url_and_complete_rejects_bad_callbacks_without_sav
     let state = b["state"].as_str().unwrap().to_string();
     assert!(url.starts_with("https://auth.openai.com/") && url.contains("code_challenge_method=S256") && url.contains(&state), "{url}");
     assert!(!url.contains("code_verifier") && !b.to_string().contains("verifier"), "the PKCE verifier never leaves the hub");
-    assert_eq!(r.si.status()["pending"], 1);
+    let st = r.si.status();
+    // The reference hub hands a pending flow back whole so a restart can resume it; a count is
+    // not enough to resume anything. See oauthService.ts `pendingState: PendingState | null`.
+    assert_eq!(st["pending"]["state"], state, "{st}");
+    assert_eq!(st["pending"]["authorizeUrl"], url, "{st}");
+    assert_eq!(st["pending"]["redirectUri"], "http://127.0.0.1:0/auth/callback", "{st}");
     // explicit redirect on port 0: the engine binds an ephemeral port (a fixed port flakes on a busy runner)
     assert_eq!(b["loopback"], true);
     // unknown state
@@ -274,6 +279,22 @@ fn poll_reports_expired_instead_of_pending_forever() {
     // terminal and stable: a later poll returns the same recorded result
     let v2 = si.poll(&json!({"state": state})).unwrap();
     assert_eq!(v2["code"], "chatgpt.expired", "{v2}");
+}
+
+#[test]
+fn status_publishes_the_pending_flow_so_a_restart_can_resume_it() {
+    // A count said "something is pending" and nothing else, so a flow that was in flight when the app restarted could
+    // not be picked up again: no state to poll with and no address to show the user.
+    let r = rig_codex();
+    let b = r.si.call("provider.auth.chatgpt.begin", &json!({"redirectUri": "http://127.0.0.1:0/auth/callback"})).unwrap();
+    let st = b["state"].as_str().unwrap().to_string();
+    let s: Value = r.si.call("provider.auth.chatgpt.status", &json!({})).unwrap();
+    assert_eq!(s["pending"]["state"], json!(st), "{s}");
+    assert_eq!(s["pending"]["authorizeUrl"], b["authorizeUrl"], "{s}");
+    assert_eq!(s["pending"]["redirectUri"], b["redirectUri"], "{s}");
+    // Ended, it goes back to null rather than a count of zero.
+    r.si.call("provider.auth.chatgpt.cancel", &json!({"state": st})).unwrap();
+    assert_eq!(r.si.call("provider.auth.chatgpt.status", &json!({})).unwrap()["pending"], Value::Null);
 }
 
 #[test]

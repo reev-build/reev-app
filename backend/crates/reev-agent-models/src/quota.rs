@@ -31,13 +31,18 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-/// First `YYYY-MM-DD[ T]HH:MM[:SS]` with optional `Z` / `+hh:mm` in the text. Returns (ms, offset_was_given).
-fn find_datetime(s: &str) -> Option<(i64, bool)> {
-    let b = s.as_bytes();
+/// Words a provider puts in front of the time a limit lifts. A date anywhere else in the message - a request id, a log
+/// line, the day a plan started - is not the reset.
+const RESET_CUES: [&str; 5] = ["reset", "renew", "restored", "available again", "unlock"];
+
+/// First `YYYY-MM-DD[ T]HH:MM[:SS]` with optional `Z` / `+hh:mm` at or after byte `from` of the lowercased text.
+/// Returns (ms, offset_was_given).
+fn datetime_after(l: &str, from: usize) -> Option<(i64, bool)> {
+    let b = l.as_bytes();
     let dig = |i: usize| b.get(i).is_some_and(|c| c.is_ascii_digit());
-    let num = |i: usize, n: usize| s.get(i..i + n).and_then(|x| x.parse::<i64>().ok());
-    for i in 0..b.len().saturating_sub(15) {
-        if !(dig(i) && dig(i + 3) && b[i + 4] == b'-' && b[i + 7] == b'-' && (b[i + 10] == b' ' || b[i + 10] == b'T') && b[i + 13] == b':') { continue; }
+    let num = |i: usize, n: usize| l.get(i..i + n).and_then(|x| x.parse::<i64>().ok());
+    for i in from..b.len().saturating_sub(15) {
+        if !(dig(i) && dig(i + 3) && b[i + 4] == b'-' && b[i + 7] == b'-' && (b[i + 10] == b' ' || b[i + 10] == b't') && b[i + 13] == b':') { continue; }
         let (y, mo, d, h, mi) = (num(i, 4)?, num(i + 5, 2)?, num(i + 8, 2)?, num(i + 11, 2)?, num(i + 14, 2)?);
         if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 { continue; }
         let mut j = i + 16;
@@ -45,7 +50,7 @@ fn find_datetime(s: &str) -> Option<(i64, bool)> {
         if b.get(j) == Some(&b':') && dig(j + 1) { sec = num(j + 1, 2).unwrap_or(0); j += 3; }
         if b.get(j) == Some(&b'.') { j += 1; while dig(j) { j += 1; } }
         let (mut off, mut given) = (0i64, false);
-        if b.get(j) == Some(&b'Z') { given = true; }
+        if b.get(j) == Some(&b'z') { given = true; }
         else if matches!(b.get(j), Some(b'+') | Some(b'-')) && dig(j + 1) && dig(j + 2) {
             let sign = if b[j] == b'-' { -1 } else { 1 };
             let oh = num(j + 1, 2).unwrap_or(0);
@@ -57,6 +62,17 @@ fn find_datetime(s: &str) -> Option<(i64, bool)> {
         return Some((ms, given));
     }
     None
+}
+
+/// The reset time the text names: the first datetime that follows a reset cue. A date with no cue beside it is not a
+/// reset - reading one as the reset put the notice behind the clock as soon as that date passed, and the banner drops a
+/// notice whose reset has passed (usage.rs), so a real limit vanished without a word.
+fn find_datetime(s: &str) -> Option<(i64, bool)> {
+    let l = s.to_lowercase();
+    let mut cues: Vec<usize> = RESET_CUES.iter().flat_map(|c| l.match_indices(c).map(|(at, m)| at + m.len())).collect();
+    cues.sort_unstable();
+    cues.dedup();
+    cues.into_iter().find_map(|from| datetime_after(&l, from))
 }
 
 /// "in 2 hours 30 minutes", "after 45 minutes", "try again in 20s", "1h 5m".

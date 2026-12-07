@@ -28325,4 +28325,51 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get commonUnitMinutes => 'دقيقة';
+
+  @override
+  String get memoryApprovalTitle => 'حفظ في الذاكرة؟';
+
+  @override
+  String get memoryApprovalDescription =>
+      'يريد الوكيل الاحتفاظ بهذا في ذاكرة مساحة العمل. لا يُكتب شيء قبل موافقتك.';
+
+  @override
+  String get memoryApprovalSave => 'حفظ';
+
+  @override
+  String get memoryApprovalDiscard => 'عدم الحفظ';
+
+  @override
+  String memoryApprovalRedacted(int count) {
+    return 'الأسرار المحجوبة: $count';
+  }
+
+  @override
+  String get memoryApprovalSaved => 'تم الحفظ في الذاكرة';
+
+  @override
+  String get memoryApprovalUndo => 'تراجع';
+
+  @override
+  String memoryApprovalUndoFailed(String message) {
+    return 'تعذر التراجع: $message';
+  }
+
+  @override
+  String memoryApprovalFailed(String message) {
+    return 'تعذر تحديث الذاكرة: $message';
+  }
+
+  @override
+  String get memoryApprovalsEntry => 'موافقات الذاكرة';
+
+  @override
+  String memoryApprovalsWaiting(int count) {
+    return 'في الانتظار: $count';
+  }
+
+  @override
+  String memoryApprovalsPlace(String place) {
+    return 'يُكتب في $place';
+  }
 }

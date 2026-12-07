@@ -7616,5 +7616,16 @@
   "settingsDbPoolIdleInvalidNumber": "أدخل عددًا صحيحًا من الدقائق بين {min} و{max}.",
   "settingsDbPoolIdleCannotSave": "لا يمكن الحفظ الآن. لم تتغير مهلة الخمول.",
   "settingsDbPoolIdleIgnored": "القيمة المخزّنة ليست عددًا صحيحًا من الدقائق، لذا يُطبَّق الافتراضي.",
-  "commonUnitMinutes": "دقيقة"
-}
+  "commonUnitMinutes": "دقيقة",
+  "memoryApprovalTitle": "حفظ في الذاكرة؟",
+  "memoryApprovalDescription": "يريد الوكيل الاحتفاظ بهذا في ذاكرة مساحة العمل. لا يُكتب شيء قبل موافقتك.",
+  "memoryApprovalSave": "حفظ",
+  "memoryApprovalDiscard": "عدم الحفظ",
+  "memoryApprovalRedacted": "الأسرار المحجوبة: {count}",
+  "memoryApprovalSaved": "تم الحفظ في الذاكرة",
+  "memoryApprovalUndo": "تراجع",
+  "memoryApprovalUndoFailed": "تعذر التراجع: {message}",
+  "memoryApprovalFailed": "تعذر تحديث الذاكرة: {message}",
+  "memoryApprovalsEntry": "موافقات الذاكرة",
+  "memoryApprovalsWaiting": "في الانتظار: {count}",
+  "memoryApprovalsPlace": "يُكتب في {place}"}

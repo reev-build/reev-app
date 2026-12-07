@@ -35135,5 +35135,28 @@
   "commonUnitMinutes": "minutes",
   "@commonUnitMinutes": {
     "description": "Unit label beside a whole-number field that holds a count of minutes."
-  }
-}
+  },
+  "memoryApprovalTitle": "Save to memory?",
+  "@memoryApprovalTitle": {"description": "Memory proposal dock"},
+  "memoryApprovalDescription": "The agent wants to keep this in workspace memory. Nothing is written until you allow it.",
+  "@memoryApprovalDescription": {"description": "Memory proposal dock"},
+  "memoryApprovalSave": "Save",
+  "@memoryApprovalSave": {"description": "Memory proposal dock"},
+  "memoryApprovalDiscard": "Do not save",
+  "@memoryApprovalDiscard": {"description": "Memory proposal dock"},
+  "memoryApprovalRedacted": "Redacted secrets: {count}",
+  "@memoryApprovalRedacted": {"description": "Memory proposal dock", "placeholders": {"count": {"type": "int"}}},
+  "memoryApprovalSaved": "Saved to memory",
+  "@memoryApprovalSaved": {"description": "Memory proposal dock"},
+  "memoryApprovalUndo": "Undo",
+  "@memoryApprovalUndo": {"description": "Memory proposal dock"},
+  "memoryApprovalUndoFailed": "Undo failed: {message}",
+  "@memoryApprovalUndoFailed": {"description": "Memory proposal dock", "placeholders": {"message": {"type": "String"}}},
+  "memoryApprovalFailed": "The memory update failed: {message}",
+  "@memoryApprovalFailed": {"description": "Memory proposal dock", "placeholders": {"message": {"type": "String"}}},
+  "memoryApprovalsEntry": "Memory approvals",
+  "@memoryApprovalsEntry": {"description": "Memory proposal dock"},
+  "memoryApprovalsWaiting": "Waiting: {count}",
+  "@memoryApprovalsWaiting": {"description": "Memory proposal dock", "placeholders": {"count": {"type": "int"}}},
+  "memoryApprovalsPlace": "Writes to {place}",
+  "@memoryApprovalsPlace": {"description": "Memory proposal dock", "placeholders": {"place": {"type": "String"}}}}

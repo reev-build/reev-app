@@ -27716,4 +27716,51 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String get commonUnitMinutes => 'minutes';
+
+  @override
+  String get memoryApprovalTitle => 'Save to memory?';
+
+  @override
+  String get memoryApprovalDescription =>
+      'The agent wants to keep this in workspace memory. Nothing is written until you allow it.';
+
+  @override
+  String get memoryApprovalSave => 'Save';
+
+  @override
+  String get memoryApprovalDiscard => 'Do not save';
+
+  @override
+  String memoryApprovalRedacted(int count) {
+    return 'Redacted secrets: $count';
+  }
+
+  @override
+  String get memoryApprovalSaved => 'Saved to memory';
+
+  @override
+  String get memoryApprovalUndo => 'Undo';
+
+  @override
+  String memoryApprovalUndoFailed(String message) {
+    return 'Undo failed: $message';
+  }
+
+  @override
+  String memoryApprovalFailed(String message) {
+    return 'The memory update failed: $message';
+  }
+
+  @override
+  String get memoryApprovalsEntry => 'Memory approvals';
+
+  @override
+  String memoryApprovalsWaiting(int count) {
+    return 'Waiting: $count';
+  }
+
+  @override
+  String memoryApprovalsPlace(String place) {
+    return 'Writes to $place';
+  }
 }

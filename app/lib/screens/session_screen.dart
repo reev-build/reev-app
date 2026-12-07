@@ -1,4 +1,5 @@
 import 'package:reev_settings/reev_settings.dart' show BudgetExceeded, budgetExceededText;
+import '../shell/memory_proposal_dock.dart' show MemoryProposalDockMount;
 import '../shell/budget_hub.dart' show budgetProvider;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
@@ -1522,7 +1523,17 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         return tint == null ? view : ColoredBox(color: tint, child: view);
       },
       revealRow: _revealRow,
-      composerBuilder: _composerWithError,
+      // A memory write the engine is holding for a yes or no docks above the composer, in
+      // the same slot as the turn-error banner (backend wire.rs memory.proposed). A refused
+      // answer keeps the dock and shows the host's own words; silence is the defect this
+      // closes.
+      composerBuilder: (ctx, slot) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          MemoryProposalDockMount(sessionId: widget.sessionId),
+          _composerWithError(ctx, slot),
+        ],
+      ),
       // An empty session is a draft: the reference draws its suggested
       // prompts inside it (SessionPane.tsx:6641-6655). They live in the
       // timeline's empty state, not in the composer slot - the composer slot

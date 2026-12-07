@@ -45336,6 +45336,77 @@ abstract class ReevL10n {
   /// **'Discovery failed. Try again.'**
   String get settingsModelProviderAccountDiscoveryFailed;
 
+  /// Memory proposal dock
+  ///
+  /// In en, this message translates to:
+  /// **'Save to memory?'**
+  String get memoryApprovalTitle;
+
+  /// Memory proposal dock
+  ///
+  /// In en, this message translates to:
+  /// **'The agent wants to keep this in workspace memory. Nothing is written until you allow it.'**
+  String get memoryApprovalDescription;
+
+  /// Memory proposal dock
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get memoryApprovalSave;
+
+  /// Memory proposal dock
+  ///
+  /// In en, this message translates to:
+  /// **'Do not save'**
+  String get memoryApprovalDiscard;
+
+  /// Memory proposal dock
+  ///
+  /// In en, this message translates to:
+  /// **'Redacted secrets: {count}'**
+  String memoryApprovalRedacted(int count);
+
+  /// Memory proposal dock
+  ///
+  /// In en, this message translates to:
+  /// **'Saved to memory'**
+  String get memoryApprovalSaved;
+
+  /// Memory proposal dock
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get memoryApprovalUndo;
+
+  /// Memory proposal dock
+  ///
+  /// In en, this message translates to:
+  /// **'Undo failed: {message}'**
+  String memoryApprovalUndoFailed(String message);
+
+  /// Memory proposal dock
+  ///
+  /// In en, this message translates to:
+  /// **'The memory update failed: {message}'**
+  String memoryApprovalFailed(String message);
+
+  /// Memory proposal dock
+  ///
+  /// In en, this message translates to:
+  /// **'Memory approvals'**
+  String get memoryApprovalsEntry;
+
+  /// Memory proposal dock
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting: {count}'**
+  String memoryApprovalsWaiting(int count);
+
+  /// The workspace this proposal writes into, named before the tap.
+  ///
+  /// In en, this message translates to:
+  /// **'Writes to {place}'**
+  String memoryApprovalsPlace(String place);
   /// No description provided for @settingsModelProviderRetry.
   ///
   /// In en, this message translates to:

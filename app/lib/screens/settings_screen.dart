@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:reev_state/reev_state.dart' show KvStore, kvStoreProvider;
 
 import '../l10n/app_localization.dart';
+import '../shell/memory_proposal_dock.dart' show showMemoryApprovalsSheet;
 import '../sidebar/connected_sidebar.dart' show archivedSessionsProvider, ArchivedSessionRow, setSessionFlag;
 import '../router.dart';
 import '../shell/app_state.dart';
@@ -1083,6 +1084,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         title: Text(r.subagentsPageActiveTitle),
         minTileHeight: 48,
         onTap: () => context.push(Routes.subagents),
+      ),
+      // Memory proposals the engine is holding for a yes or no. The reference has no
+      // approval surface at all, so this entry is ours; its place in Settings follows the
+      // reference's Memory section, which is where memory lives in both apps. The sheet
+      // spans every session and names the workspace each row writes into.
+      ListTile(
+        leading: const Icon(Icons.psychology_outlined),
+        title: Text(r.memoryApprovalsEntry),
+        minTileHeight: 48,
+        onTap: () => showMemoryApprovalsSheet(context),
       ),
       // Where the bytes are. Read-only instrument: it measures the
       // directories that can grow and shows the numbers, and it never clears

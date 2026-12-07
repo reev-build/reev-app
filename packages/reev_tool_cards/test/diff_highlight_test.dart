@@ -164,6 +164,72 @@ void main() {
     expect(_span(t, 'const')?.style?.fontWeight, FontWeight.w600);
   });
 
+  testWidgets('a long line wraps instead of running off the card', (t) async {
+    const long =
+        '+    items.add(DiffRowItem(content: lines[i], number: i + 1, kind: kind));';
+    await t.pumpWidget(MaterialApp(
+      theme: ReevTheme.zaiDark(),
+      home: Scaffold(
+        body: Padding(
+          padding: const EdgeInsets.all(12),
+          child: SizedBox(
+            width: 366,
+            child: DiffView(
+              path: '/ws/a.dart',
+              hunks: const [
+                DiffHunk(oldStart: 1, newStart: 1, lines: [long]),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ));
+    await t.pump();
+    final row = find.textContaining('items.add(DiffRowItem');
+    expect(row, findsOneWidget);
+    // Laid out inside the card, not wider than it.
+    expect(t.getSize(row).width, lessThanOrEqualTo(366));
+    // And it took more than one line's height to say it.
+    expect(t.getSize(row).height, greaterThan(11.5 * 1.625 * 1.5));
+  });
+
+  testWidgets('a tall diff stays inside the cap and scrolls vertically',
+      (t) async {
+    const long =
+        '+    items.add(DiffRowItem(content: lines[i], number: i + 1, kind: kind));';
+    await t.pumpWidget(MaterialApp(
+      theme: ReevTheme.zaiDark(),
+      home: Scaffold(
+        body: Padding(
+          padding: const EdgeInsets.all(12),
+          child: SizedBox(
+            width: 366,
+            child: DiffView(
+              path: '/ws/a.dart',
+              hunks: [
+                DiffHunk(oldStart: 1, newStart: 1, lines: [
+                  for (var i = 0; i < 40; i++) '$long $i',
+                ]),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ));
+    await t.pump();
+    expect(t.getSize(find.byType(DiffView)).height,
+        inInclusiveRange(DiffView.maxHeight, DiffView.maxHeight + 4));
+    // The far end of the diff is not on screen at rest...
+    final last = find.textContaining('kind: kind)); 39');
+    expect(last, findsNothing);
+    // ...and the body scrolls inside the cap to reach it.
+    for (var i = 0; i < 12; i++) {
+      await t.drag(find.byType(DiffView), const Offset(0, -120));
+      await t.pump();
+    }
+    expect(last, findsOneWidget);
+  });
+
   for (final arabic in [false, true]) {
     testWidgets('highlighted diff golden ${arabic ? 'ar' : 'en'}', (t) async {
       await t.binding.setSurfaceSize(const Size(390, 320));

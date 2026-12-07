@@ -1296,9 +1296,6 @@ class DiffView extends StatelessWidget {
   /// The body stops growing here and scrolls inside this height.
   static const double maxHeight = 240;
 
-  /// Row height for the preview's font size (ReevDiffStyle: 1.625 leading).
-  static const double rowHeight = 11.5 * 1.625;
-
   @override
   Widget build(BuildContext context) {
     final c = ToolCardTheme.of(context);
@@ -1312,10 +1309,7 @@ class DiffView extends StatelessWidget {
       language: KeywordHighlighter.languageForPath(path),
     );
     // The reference's inline diff is the lightweight preview with spans inside
-    // it, so this composes the same two pieces. A shrink-wrapped preview is not
-    // scrollable, so only a diff that fits the cap is handed one; anything
-    // taller gets the bounded viewport and scrolls.
-    final fits = lines.length * rowHeight <= maxHeight;
+    // it, so this composes the same two pieces.
     return ReevFakeGlass(
       borderRadius: BorderRadius.circular(20),
       child: ConstrainedBox(
@@ -1331,7 +1325,16 @@ class DiffView extends StatelessWidget {
             // it counts is worse than no number. It also costs 48px of a 390px
             // card, which is the end of every long line.
             showLineNumbers: false,
-            shrinkWrap: fits,
+            // A card is read, not scrolled sideways: a clipped line looks like a
+            // rendering bug, and nobody discovers a horizontal scroll inside a
+            // card. Long lines wrap instead, the row grows by the lines it takes,
+            // and the 240 cap above turns into a vertical scroll.
+            wrapLongLines: true,
+            // Content-sized up to the cap. With wrapping on, the preview's
+            // shrink-wrapped list scrolls vertically (the clipped path pins
+            // NeverScrollableScrollPhysics, this one does not), so a tall diff
+            // stays reachable inside the card.
+            shrinkWrap: true,
             // The card's glass is the surface; an opaque preview background
             // would cover it.
             background: Colors.transparent,

@@ -179,35 +179,18 @@ Future<FakeTransport> mountTr(WidgetTester t, {String lang = 'en', double w = 39
 
   testWidgets('scrolled up: a generic height change (the notice banner) holds too',
       (t) async {
-    // KNOWN DEFECT, measured. This test fails, and its name is wrong about
-    // what it covers, so read this before trusting either.
+    // This test passes, and its name still overstates what it covers.
     //
-    // What it does NOT test: the notice banner. pendingRecoveryCount stays 0 in
-    // this harness, ReevPendingCommandRecoveryBanner never mounts (measured: an
-    // empty rect before and after the frame), and the failure reproduces with
-    // the tr.onFrame call deleted entirely - eight pumps and nothing else. The
-    // banner path is therefore UNTESTED. That is a gap, not a green.
+    // What it does not test: the notice banner. pendingRecoveryCount is 0 in
+    // this harness - the pending-command ledger is never seeded - so
+    // ReevPendingCommandRecoveryBanner never mounts (measured: an empty rect
+    // before and after the frame). The scene holds its reading line, but
+    // nothing appears above the list while it does, so the banner path its
+    // name describes is UNTESTED. That is a gap, not a green.
     //
-    // What it does catch: a markdown row's blocks are laid out at fractional
-    // offsets on the first frame and at exact ones after they settle, so the
-    // text slides ~11.6pt under the reader. Measured on MarkdownView's blocks,
-    // tops before: 194.2, 250.1, 305.0, 448.3, 625.2, 657.7, 708.2, 771.2;
-    // after: 191.0, 246.0, 300.0, 441.0, 615.0, 647.0, 696.6, 758.6. Block
-    // heights are identical on every frame (55.0, 54.0, 141.0, 174.0, 32.0,
-    // 49.6, 62.0, 34.0, sum 601.6); after settling the blocks pack exactly
-    // (191+55=246, 246+54=300, ...) while before they leave 0.9, 0.9, 2.3, 2.9,
-    // 0.5, 0.9, 1.0 of slack between them - 9.4pt, plus 3.2pt of the row
-    // moving up the list.
-    //
-    // Ruled out by measurement: the viewport (473.0 on every frame), the scroll
-    // extent (379.615328, unchanged), the offset (pinned at max), the caret and
-    // the assistant action row (never mounted), and a height constraint from
-    // the parent - MarkdownView is laid out with an unbounded height both
-    // before and after, and its own size is 601.62 on both frames. So this is
-    // not a compensation problem and not a constraint problem; the slack is
-    // inside the blocks. Not fixed. Whoever takes it: a scroll anchor cannot
-    // help here, and a scroll adjustment in this state makes the panel test
-    // above fail.
+    // What it does hold: with every test starting from a cleared
+    // TimelineScrollMemory (the setUp above), the line stays inside the 1.0pt
+    // tolerance across the frame.
     //
     // Same fix, different cause: a notice above the conversation shortens the
     // list the same way, so the compensation must not be about the panel.

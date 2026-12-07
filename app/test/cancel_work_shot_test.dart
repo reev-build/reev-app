@@ -49,7 +49,7 @@ void main() {
         t,
         ReevStatusPanel(
           running: true,
-          onCancelWork: (id) {},
+          onCancelWork: (id) async => null,
           works: const [
             ReevBackgroundWorkItem(
                 workId: 'run-7', title: 'Migrate settings to the new schema', kind: 'workflow', settled: 3, total: 5, cancellable: true),
@@ -67,7 +67,7 @@ void main() {
         t,
         ReevStatusPanel(
           running: true,
-          onCancelWork: (id) {},
+          onCancelWork: (id) async => null,
           works: const [
             ReevBackgroundWorkItem(
                 workId: 'run-7', title: 'Migrate settings to the new schema (finished)', kind: 'workflow', settled: 5, total: 5),

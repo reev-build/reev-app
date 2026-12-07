@@ -23,9 +23,13 @@ import 'host_services.dart';
 /// `.status` -> {signedIn, ..., pending};
 /// `.signOut` -> {signedIn:false, remoteRevoked}.
 ///
-/// RPC names ride the app's HostRpc as
-/// `host/provider.auth.chatgpt/<method>` (channel split at the last dot;
-/// flagged to Main for confirmation if the hub splits at `provider.auth`).
+/// RPC names ride the app's HostRpcArgs as `host/provider.auth.chatgpt/<method>`
+/// (channel split at the last dot; flagged to Main for confirmation if the hub
+/// splits at `provider.auth`). The channel is an `FnChannel`
+/// (reev-hub/src/lib.rs:254), so every call sends `params: [opts]` - one options
+/// object as the first argument - and an object payload is refused with
+/// `proto.invalidPayload: params must be an argument array` before the handler.
+/// `.begin`, `.status` and `.signOut` take no options, so they send `[]`.
 
 class ChatGptAuthState {
   const ChatGptAuthState({
@@ -108,13 +112,13 @@ class ChatGptAuthController extends Notifier<ChatGptAuthState> {
     return const ChatGptAuthState();
   }
 
-  HostRpc? get _rpc => ref.read(hostRpcProvider);
+  HostRpcArgs? get _rpc => ref.read(hostRpcArgsProvider);
 
   Future<void> _loadStatus() async {
     final rpc = _rpc;
     if (rpc == null) return;
     try {
-      final m = _asMap(await rpc('host/provider.auth.chatgpt/status', const {}));
+      final m = _asMap(await rpc('host/provider.auth.chatgpt/status', const []));
       final pending = _asMap(m['pending']);
       if (m['signedIn'] == true) {
         state = state.copy(
@@ -147,7 +151,7 @@ class ChatGptAuthController extends Notifier<ChatGptAuthState> {
     if (rpc == null) return null;
     state = state.copy(step: ReevSignInStep.starting);
     try {
-      final m = _asMap(await rpc('host/provider.auth.chatgpt/begin', const {}));
+      final m = _asMap(await rpc('host/provider.auth.chatgpt/begin', const []));
       final url = m['authorizeUrl'] as String?;
       if (url == null) {
         state = state.copy(
@@ -190,7 +194,7 @@ class ChatGptAuthController extends Notifier<ChatGptAuthState> {
 
   /// One poll of the pending flow; the periodic timer calls this every second.
   /// Returns true while the flow is still pending.
-  Future<bool> _pollOnce(HostRpc rpc, String flow) async {
+  Future<bool> _pollOnce(HostRpcArgs rpc, String flow) async {
     final dl = _deadline;
     if (dl != null && DateTime.now().isAfter(dl)) {
       _poll?.cancel();
@@ -202,7 +206,7 @@ class ChatGptAuthController extends Notifier<ChatGptAuthState> {
     }
     try {
       final m = _asMap(
-          await rpc('host/provider.auth.chatgpt/poll', {'state': flow}));
+          await rpc('host/provider.auth.chatgpt/poll', [{'state': flow}]));
       final status = m['status'] as String?;
       if (status == 'done') {
         _poll?.cancel();
@@ -249,7 +253,7 @@ class ChatGptAuthController extends Notifier<ChatGptAuthState> {
     if (rpc != null) {
       try {
         final m =
-            _asMap(await rpc('host/provider.auth.chatgpt/status', const {}));
+            _asMap(await rpc('host/provider.auth.chatgpt/status', const []));
         if (m['signedIn'] == true) {
           state = state.copy(
               step: ReevSignInStep.success,
@@ -272,8 +276,9 @@ class ChatGptAuthController extends Notifier<ChatGptAuthState> {
     if (rpc == null || flow == null) return;
     state = state.copy(step: ReevSignInStep.completing);
     try {
-      final m = _asMap(await rpc(
-          'host/provider.auth.chatgpt/complete', {'state': flow, 'callback': callback}));
+      final m = _asMap(await rpc('host/provider.auth.chatgpt/complete', [
+        {'state': flow, 'callback': callback}
+      ]));
       if (m['signedIn'] == true) {
         _poll?.cancel();
         state = state.copy(
@@ -297,7 +302,7 @@ class ChatGptAuthController extends Notifier<ChatGptAuthState> {
     final rpc = _rpc;
     if (rpc == null) return;
     try {
-      await rpc('host/provider.auth.chatgpt/signOut', const {});
+      await rpc('host/provider.auth.chatgpt/signOut', const []);
     } catch (_) {
       // Best effort; the status refresh below reflects the truth.
     }

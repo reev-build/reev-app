@@ -8,16 +8,18 @@ import 'package:reev_app/shell/provider_auth.dart';
 import 'package:reev_design/reev_design.dart';
 
 void main() {
-  ProviderContainer make(HostRpc rpc) {
-    final c = ProviderContainer(overrides: [hostRpcProvider.overrideWithValue(rpc)]);
+  // The `provider.auth.chatgpt` channel is an FnChannel: every call sends `params: [opts]`
+  // (reev-protocol/src/services_backend.rs:10-21), so the fakes take an argument array.
+  ProviderContainer make(HostRpcArgs rpc) {
+    final c = ProviderContainer(overrides: [hostRpcArgsProvider.overrideWithValue(rpc)]);
     addTearDown(c.dispose);
     return c;
   }
 
   test('begin omits redirectUri and uses the returned one', () async {
-    final calls = <String, Map<String, dynamic>>{};
-    final c = make((m, p) async {
-      calls[m] = p;
+    final calls = <String, List<Object?>>{};
+    final c = make((m, a) async {
+      calls[m] = a;
       if (m.endsWith('begin')) {
         return {
           'authorizeUrl': 'https://auth.example/x',
@@ -39,7 +41,7 @@ void main() {
   });
 
   test('a hub error never reaches the visible message, only the details', () async {
-    final c = make((m, p) async {
+    final c = make((m, a) async {
       if (m.endsWith('begin')) throw Exception('TransportError: connection refused');
       return {'signedIn': false};
     });
@@ -51,9 +53,9 @@ void main() {
   });
 
   test('poll done finishes via status with email and plan', () async {
-    final calls = <String, Map<String, dynamic>>{};
-    final c = make((m, p) async {
-      calls[m] = p;
+    final calls = <String, List<Object?>>{};
+    final c = make((m, a) async {
+      calls[m] = a;
       if (m.endsWith('begin')) {
         return {'authorizeUrl': 'https://auth.example/x', 'state': 's', 'expiresInSec': 600};
       }
@@ -64,7 +66,7 @@ void main() {
     // Poll runs every 1s; give it room to fire and settle.
     await Future<void>.delayed(const Duration(milliseconds: 1500));
     final s = c.read(chatGptAuthProvider);
-    expect(calls['host/provider.auth.chatgpt/poll'], {'state': 's'});
+    expect(calls['host/provider.auth.chatgpt/poll'], [{'state': 's'}]);
     expect(s.step, ReevSignInStep.success);
     expect(s.signedIn, isTrue);
     expect(s.email, 'a@b.c');
@@ -73,7 +75,7 @@ void main() {
 
   test('a resume with a flow pending polls once', () async {
     var polls = 0;
-    final c = make((m, p) async {
+    final c = make((m, a) async {
       if (m.endsWith('begin')) {
         return {'authorizeUrl': 'https://auth.example/x', 'state': 's', 'expiresInSec': 600};
       }
@@ -94,7 +96,7 @@ void main() {
 
   test('a resume with nothing pending sends no poll', () async {
     var polls = 0;
-    final c = make((m, p) async {
+    final c = make((m, a) async {
       if (m.endsWith('poll')) {
         polls++;
         return {'status': 'pending'};
@@ -109,7 +111,7 @@ void main() {
 
   test('a resume that is still pending keeps the flow watched', () async {
     var polls = 0;
-    final c = make((m, p) async {
+    final c = make((m, a) async {
       if (m.endsWith('begin')) {
         return {'authorizeUrl': 'https://auth.example/x', 'state': 's', 'expiresInSec': 600};
       }
@@ -131,7 +133,7 @@ void main() {
   });
 
   test('poll error surfaces the code in details, never the raw title', () async {
-    final c = make((m, p) async {
+    final c = make((m, a) async {
       if (m.endsWith('begin')) {
         return {'authorizeUrl': 'https://auth.example/x', 'state': 's', 'expiresInSec': 600};
       }
@@ -151,7 +153,7 @@ void main() {
 
   testWidgets('coming back to the app polls a pending sign-in once', (t) async {
     var polls = 0;
-    Future<Object?> rpc(String m, Map<String, dynamic> p) async {
+    Future<Object?> rpc(String m, List<Object?> a) async {
       if (m.endsWith('begin')) {
         return <String, dynamic>{
           'authorizeUrl': 'https://auth.example/x',
@@ -167,7 +169,7 @@ void main() {
     }
 
     final container =
-        ProviderContainer(overrides: [hostRpcProvider.overrideWithValue(rpc)]);
+        ProviderContainer(overrides: [hostRpcArgsProvider.overrideWithValue(rpc)]);
     addTearDown(container.dispose);
     await t.pumpWidget(UncontrolledProviderScope(
       container: container,

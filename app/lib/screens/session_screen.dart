@@ -30,6 +30,7 @@ import '../shell/git_summary.dart';
 import '../shell/host_services.dart';
 import '../shell/model_switch.dart';
 import '../shell/retry_stronger.dart';
+import '../shell/workflow_run_rpc.dart' show resumeWorkflowRun;
 import '../shell/services.dart';
 import '../shell/side_pane_tabs.dart';
 import '../shell/speech_output_controller.dart';
@@ -1590,10 +1591,10 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               // the control only when the run's own `resumable` flag is true, and the
               // host answers with its own reason (already live, already settled, no
               // journal, changed script) rather than a bare failure.
-              onResumeWorkflow: ref.read(hostRpcProvider) == null
+              onResumeWorkflow: ref.read(hostRpcArgsProvider) == null
                   ? null
-                  : (runId) => ref.read(hostRpcProvider)!(
-                      'host/workflow/resume', {'runId': runId}),
+                  : (runId) =>
+                      resumeWorkflowRun(ref.read(hostRpcArgsProvider)!, runId),
               retryStrongerRowId: _retryStrongerRowId(st),
             ),
     );

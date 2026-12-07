@@ -224,20 +224,48 @@ mod tests {
     }
 
     /// Killed between spawn and write_pidfile: a live node holds the port and nothing names it.
+    ///
+    /// The child is this test binary re-executed, not an interpreter the runner may not have, and it
+    /// binds and reports its own port instead of the test freeing one and hoping to get it back. That
+    /// is what failed on CI: the port was released, another test took it during the child's fork/exec,
+    /// the child died with EADDRINUSE, and the assertion read the empty line it left on stdout.
     fn live_listener() -> (std::process::Child, u16) {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = l.local_addr().unwrap().port();
-        drop(l);
-        let c = std::process::Command::new("/usr/bin/python3")
-            .args(["-c", "import socket,sys,time\ns=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);s.bind(('127.0.0.1',int(sys.argv[1])));s.listen(1);print('up',flush=True);time.sleep(60)", &port.to_string()])
+        let exe = std::env::current_exe().expect("the test binary's own path");
+        let mut c = std::process::Command::new(exe)
+            .args(["orphan::tests::hold_port_child", "--exact", "--nocapture"])
+            .env("REEV_TEST_HOLD_PORT", "1")
             .stdout(std::process::Stdio::piped())
             .spawn()
-            .unwrap();
-        let mut c = c;
-        let mut line = String::new();
-        std::io::BufRead::read_line(&mut std::io::BufReader::new(c.stdout.take().unwrap()), &mut line).unwrap();
-        assert_eq!(line.trim(), "up");
+            .expect("spawn the port-holding child");
+        let mut out = std::io::BufReader::new(c.stdout.take().expect("the child's stdout"));
+        let port = loop {
+            let mut line = String::new();
+            if std::io::BufRead::read_line(&mut out, &mut line).unwrap() == 0 {
+                let _ = c.kill();
+                panic!("the port-holding child exited without reporting a port");
+            }
+            // The harness writes "test <name> ... " with no newline, so the marker starts its own line.
+            if let Some(rest) = line.trim().strip_prefix("REEV_PORT=") {
+                break rest.parse::<u16>().expect("the child reports a port number");
+            }
+        };
+        // The premise the test rests on: something really is listening on the port the child reported.
+        std::net::TcpStream::connect(("127.0.0.1", port)).expect("the child is listening on the port it reported");
         (c, port)
+    }
+
+    /// The body of that child, runnable by name through the harness. A normal suite run takes the
+    /// early return, so this is a passing test that holds nothing.
+    #[test]
+    fn hold_port_child() {
+        if std::env::var_os("REEV_TEST_HOLD_PORT").is_none() {
+            return;
+        }
+        let l = std::net::TcpListener::bind("127.0.0.1:0").expect("bind an ephemeral port");
+        println!("\nREEV_PORT={}", l.local_addr().unwrap().port());
+        std::io::Write::flush(&mut std::io::stdout()).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(60));
+        drop(l);
     }
 
     #[test]

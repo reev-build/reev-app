@@ -175,7 +175,8 @@ class _DiffPaneState extends ConsumerState<DiffPane> {
         diff: _diff,
         loading: _loading,
         strings: strings,
-        // Appearance > Code: the same switches the code viewer follows.
+        // Appearance > Code: the same settings the code viewer follows.
+        fontSize: ref.watch(codeFontSizeProvider),
         showLineNumbers: ref.watch(codeShowLineNumbersProvider),
         wrapLongLines: ref.watch(codeWrapLongLinesProvider),
       ),

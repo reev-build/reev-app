@@ -188,8 +188,9 @@ class _GitScreenState extends ConsumerState<GitScreen> {
         Expanded(
           child: GitPane(
             controller: _c,
-            // Appearance > Code: the expanded file's diff follows the same two
-            // switches as the diff tab and the code viewer.
+            // Appearance > Code: the expanded file's diff follows the same
+            // settings as the diff tab and the code viewer.
+            fontSize: ref.watch(codeFontSizeProvider),
             showLineNumbers: ref.watch(codeShowLineNumbersProvider),
             wrapLongLines: ref.watch(codeWrapLongLinesProvider),
             // The clipboard factory, not the bare constructor: the bare one

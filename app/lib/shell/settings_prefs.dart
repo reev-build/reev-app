@@ -35,16 +35,22 @@ String? loadSettingsPrefsRaw(KvStore? kv) {
 /// viewer and the diff pane need them before Settings has ever been opened.
 /// Defaults are the widgets' own (numbers on, no wrap), so a missing or
 /// damaged blob leaves rendering exactly as it was.
-({bool showLineNumbers, bool wrapLongLines}) loadCodePreviewPrefs(
-  KvStore? kv,
-) {
-  const fallback = (showLineNumbers: true, wrapLongLines: false);
+({double fontSize, bool showLineNumbers, bool wrapLongLines})
+loadCodePreviewPrefs(KvStore? kv) {
+  const fallback = (
+    fontSize: kCodeFontSizeDefault,
+    showLineNumbers: true,
+    wrapLongLines: false,
+  );
   final raw = loadSettingsPrefsRaw(kv);
   if (raw == null || raw.isEmpty) return fallback;
   try {
     final d = jsonDecode(raw);
     if (d is! Map<String, dynamic>) return fallback;
     return (
+      fontSize: d['codeFontSize'] is num
+          ? (d['codeFontSize'] as num).toDouble()
+          : fallback.fontSize,
       showLineNumbers: d['showLineNumbers'] is bool
           ? d['showLineNumbers'] as bool
           : fallback.showLineNumbers,

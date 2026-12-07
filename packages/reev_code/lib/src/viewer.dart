@@ -3,9 +3,16 @@ import 'package:reev_design/reev_design.dart';
 
 import 'models.dart';
 
-TextStyle codeSpanStyle(BuildContext context, CodeTokenKind k) {
+TextStyle codeSpanStyle(
+  BuildContext context,
+  CodeTokenKind k, {
+  double? fontSize,
+}) {
   final c = context.colors;
-  final base = context.typography.monoBase.copyWith(color: c.foreground);
+  final base = context.typography.monoBase.copyWith(
+    color: c.foreground,
+    fontSize: fontSize,
+  );
   return switch (k) {
     CodeTokenKind.plain ||
     CodeTokenKind.punctuation ||
@@ -30,9 +37,10 @@ TextStyle codeSpanStyle(BuildContext context, CodeTokenKind k) {
 TextSpan buildCodeSpan(
   BuildContext context,
   String line,
-  List<CodeSpan> spans,
-) {
-  final base = codeSpanStyle(context, CodeTokenKind.plain);
+  List<CodeSpan> spans, {
+  double? fontSize,
+}) {
+  final base = codeSpanStyle(context, CodeTokenKind.plain, fontSize: fontSize);
   if (spans.isEmpty) return TextSpan(text: isolateRtlRuns(line), style: base);
   final out = <TextSpan>[];
   var i = 0;
@@ -48,7 +56,7 @@ TextSpan buildCodeSpan(
       out.add(
         TextSpan(
           text: isolateRtlRuns(line.substring(a, b)),
-          style: codeSpanStyle(context, s.kind),
+          style: codeSpanStyle(context, s.kind, fontSize: fontSize),
         ),
       );
     }
@@ -79,6 +87,7 @@ class ReevCodeViewer extends StatefulWidget {
     this.controller,
     this.showLineNumbers = true,
     this.wrapLongLines = false,
+    this.fontSize,
   });
   final CodeLineSource source;
   final String path;
@@ -99,6 +108,10 @@ class ReevCodeViewer extends StatefulWidget {
   /// rendering this viewer had before the switches were wired.
   final bool showLineNumbers;
   final bool wrapLongLines;
+
+  /// Appearance > Code size. Null keeps the typography's mono size, which is
+  /// what every caller rendered before the setting was wired.
+  final double? fontSize;
 
   @override
   State<ReevCodeViewer> createState() => _ReevCodeViewerState();
@@ -159,7 +172,10 @@ class _ReevCodeViewerState extends State<ReevCodeViewer> {
     final n = widget.source.lineCount;
     final digits = n.toString().length.clamp(2, 7);
     final probe = TextPainter(
-      text: TextSpan(text: 'M', style: type.monoBase),
+      text: TextSpan(
+        text: 'M',
+        style: type.monoBase.copyWith(fontSize: widget.fontSize),
+      ),
       textDirection: TextDirection.ltr,
     )..layout();
     final cw = probe.width;
@@ -239,6 +255,7 @@ class _ReevCodeViewerState extends State<ReevCodeViewer> {
                                 '${i + 1}',
                                 style: type.monoBase.copyWith(
                                   color: colors.foregroundSubtlest,
+                                  fontSize: widget.fontSize,
                                 ),
                               ),
                             ),
@@ -250,6 +267,7 @@ class _ReevCodeViewerState extends State<ReevCodeViewer> {
                                       context,
                                       line,
                                       _spans[i] ?? const [],
+                                      fontSize: widget.fontSize,
                                     ),
                                     maxLines: wrap ? null : 1,
                                     softWrap: wrap,

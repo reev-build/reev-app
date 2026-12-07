@@ -290,6 +290,8 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
         // Appearance > Code: seeded from the stored blob so the code viewer and
         // the diff pane honour a saved choice from launch, not only after
         // Settings is opened (SettingsScreen mirrors later changes).
+        codeFontSizeProvider.overrideWith(
+            (_) => loadCodePreviewPrefs(widget.repo.kv).fontSize),
         codeShowLineNumbersProvider.overrideWith(
             (_) => loadCodePreviewPrefs(widget.repo.kv).showLineNumbers),
         codeWrapLongLinesProvider.overrideWith(

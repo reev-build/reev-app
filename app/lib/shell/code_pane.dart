@@ -48,7 +48,16 @@ class CodePane extends ConsumerStatefulWidget {
 }
 
 class _CodePaneState extends ConsumerState<CodePane> {
-  static const _lineHeight = 20.0;
+  /// Appearance > Code size, and the line box it implies. The line box keeps the
+  /// 20 px it has always had: that is the reference's own row pitch too, which
+  /// passes only the font size and leaves the diff library's
+  /// `--diffs-line-height` at its 20 px default. It only grows once the setting
+  /// makes the glyph bigger than 20 px, so a descender never clips and the jump
+  /// target stays exact.
+  double get _lineHeight {
+    final needed = ref.read(codeFontSizeProvider) * 1.45;
+    return needed < 20 ? 20 : needed;
+  }
 
   final _scroll = ScrollController();
   final _query = TextEditingController();
@@ -365,7 +374,8 @@ class _CodePaneState extends ConsumerState<CodePane> {
             lineHeight: _lineHeight,
             highlightedLine: _hitLine,
             controller: _scroll,
-            // Appearance > Code: the same two switches the diff pane follows.
+            // Appearance > Code: the same settings the diff pane follows.
+            fontSize: ref.watch(codeFontSizeProvider),
             showLineNumbers: ref.watch(codeShowLineNumbersProvider),
             wrapLongLines: ref.watch(codeWrapLongLinesProvider),
           ),

@@ -7,12 +7,11 @@ import 'package:reev_app/shell/code_pane.dart';
 import 'package:reev_app/shell/diff_pane.dart';
 import 'package:reev_app/shell/host_services.dart';
 import 'package:reev_app/shell/settings_prefs.dart';
-import 'package:reev_app/shell/side_pane_tabs.dart';
-import 'package:reev_code/reev_code.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
 import 'package:reev_diff_viewer/reev_diff_viewer.dart';
 import 'package:reev_git/reev_git.dart';
+import 'package:reev_settings/reev_settings.dart' show kCodeFontSizeDefault;
 import 'package:reev_state/reev_state.dart';
 
 const _source = 'void main() {\n  print(1);\n}\n';
@@ -82,6 +81,7 @@ void main() {
   group('stored Appearance > Code switches', () {
     test('no stored blob leaves the surfaces on the widgets own defaults', () {
       final p = loadCodePreviewPrefs(MemoryKvStore());
+      expect(p.fontSize, kCodeFontSizeDefault);
       expect(p.showLineNumbers, isTrue);
       expect(p.wrapLongLines, isFalse);
     });
@@ -90,9 +90,10 @@ void main() {
       final kv = MemoryKvStore()
         ..setItem(
           settingsPrefsKey,
-          '{"showLineNumbers":false,"wrapLongLines":true}',
+          '{"codeFontSize":16,"showLineNumbers":false,"wrapLongLines":true}',
         );
       final p = loadCodePreviewPrefs(kv);
+      expect(p.fontSize, 16);
       expect(p.showLineNumbers, isFalse);
       expect(p.wrapLongLines, isTrue);
     });
@@ -100,9 +101,11 @@ void main() {
     test('a damaged blob does not take the surfaces down with it', () {
       final kv = MemoryKvStore()..setItem(settingsPrefsKey, 'not json');
       final p = loadCodePreviewPrefs(kv);
+      expect(p.fontSize, kCodeFontSizeDefault);
       expect(p.showLineNumbers, isTrue);
       expect(p.wrapLongLines, isFalse);
     });
+
   });
 
   testWidgets('the code viewer draws numbers and clips until a switch says '
@@ -117,6 +120,7 @@ void main() {
     final line = t.widget<Text>(find.text('void main() {'));
     expect(line.softWrap, isFalse);
     expect(line.maxLines, 1);
+    expect(line.textSpan?.style?.fontSize, kCodeFontSizeDefault);
   });
 
   testWidgets('the code viewer follows show-line-numbers and wrap-long-lines', (
@@ -127,6 +131,7 @@ void main() {
       _app(
         CodePane(path: '/w/lib/main.dart', rpc: _rpc(() => _file(_source))),
         overrides: [
+          codeFontSizeProvider.overrideWith((_) => 16),
           codeShowLineNumbersProvider.overrideWith((_) => false),
           codeWrapLongLinesProvider.overrideWith((_) => true),
         ],
@@ -138,6 +143,7 @@ void main() {
     final line = t.widget<Text>(find.text('void main() {'));
     expect(line.softWrap, isTrue);
     expect(line.maxLines, isNull);
+    expect(line.textSpan?.style?.fontSize, 16);
   });
 
   testWidgets('the diff body keeps numbers and no wrap by default', (
@@ -159,6 +165,7 @@ void main() {
     final list = t.widget<DiffListView>(find.byType(DiffListView));
     expect(list.showLineNumbers, isTrue);
     expect(list.wrapLongLines, isFalse);
+    expect(list.fontSize, kCodeFontSizeDefault);
   });
 
   testWidgets('the diff body follows show-line-numbers and wrap-long-lines', (
@@ -174,6 +181,7 @@ void main() {
           service: _FakeGit(),
         ),
         overrides: [
+          codeFontSizeProvider.overrideWith((_) => 16),
           codeShowLineNumbersProvider.overrideWith((_) => false),
           codeWrapLongLinesProvider.overrideWith((_) => true),
         ],
@@ -184,5 +192,6 @@ void main() {
     final list = t.widget<DiffListView>(find.byType(DiffListView));
     expect(list.showLineNumbers, isFalse);
     expect(list.wrapLongLines, isTrue);
+    expect(list.fontSize, 16);
   });
 }

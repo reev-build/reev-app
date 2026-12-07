@@ -1516,6 +1516,15 @@ class ProviderDiscovery {
   final String code;
 }
 
+/// Appearance > Code size, in px. This is the one place the number lives: the
+/// controller's default, the app-wide mirror the code viewer and the diff read,
+/// and the slider's range all come from here. The reference keeps its own in
+/// DEFAULT_CODE_PREVIEW_SETTINGS (packages/ui/src/lib/codePreviewSettings.ts:
+/// 18-24) behind a 12-20 clamp (store/index.ts:104-107, :316-319).
+const double kCodeFontSizeDefault = 13;
+const double kCodeFontSizeMin = 11;
+const double kCodeFontSizeMax = 18;
+
 /// Single source of truth for the settings screens. The app wires real
 /// services into the same setters; screens never talk to services directly.
 class SettingsController extends ChangeNotifier {
@@ -1528,7 +1537,7 @@ class SettingsController extends ChangeNotifier {
     this.darkVariant = 'zai-dark',
     this.lightVariant = 'zai-light',
     this.uiFontSize = 14,
-    this.codeFontSize = 13,
+    this.codeFontSize = kCodeFontSizeDefault,
     this.showLineNumbers = true,
     this.wrapLongLines = false,
     this.lightCodeTheme = 'GitHub Light',

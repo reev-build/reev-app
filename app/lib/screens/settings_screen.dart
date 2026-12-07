@@ -856,6 +856,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   /// Appearance > Code: the code viewer and the diff pane read these, so a
   /// toggle reaches them when it moves, not on the next app start.
   void _syncCodePreview() {
+    ref.read(codeFontSizeProvider.notifier).state = _c.codeFontSize;
     ref.read(codeShowLineNumbersProvider.notifier).state = _c.showLineNumbers;
     ref.read(codeWrapLongLinesProvider.notifier).state = _c.wrapLongLines;
   }

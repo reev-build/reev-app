@@ -77,6 +77,7 @@ class GitPane extends StatefulWidget {
     this.reviewNotes,
     this.showLineNumbers = true,
     this.wrapLongLines = false,
+    this.fontSize,
   });
 
   final GitRepositoryController controller;
@@ -90,6 +91,10 @@ class GitPane extends StatefulWidget {
   /// rendered before.
   final bool showLineNumbers;
   final bool wrapLongLines;
+
+  /// Appearance > Code size for the expanded file's diff; null keeps the
+  /// viewer's own.
+  final double? fontSize;
 
   @override
   State<GitPane> createState() => _GitPaneState();
@@ -171,6 +176,7 @@ class _GitPaneState extends State<GitPane> {
                         reviewNotes: widget.reviewNotes,
                         showLineNumbers: widget.showLineNumbers,
                         wrapLongLines: widget.wrapLongLines,
+                        fontSize: widget.fontSize,
                       ),
               ),
             ],
@@ -419,6 +425,7 @@ class _ChangeList extends StatelessWidget {
     this.reviewNotes,
     this.showLineNumbers = true,
     this.wrapLongLines = false,
+    this.fontSize,
   });
   final GitRepositoryController controller;
   final GitStrings strings;
@@ -429,6 +436,7 @@ class _ChangeList extends StatelessWidget {
   final GitReviewNotesController? reviewNotes;
   final bool showLineNumbers;
   final bool wrapLongLines;
+  final double? fontSize;
 
   Widget _row(BuildContext context, GitPaneFileChange ch, bool expanded) {
     final header = GitChangeHeader(
@@ -496,6 +504,7 @@ class _ChangeList extends StatelessWidget {
                     notes: reviewNotes,
                     showLineNumbers: showLineNumbers,
                     wrapLongLines: wrapLongLines,
+                    fontSize: fontSize,
                   ),
                 ),
               ),

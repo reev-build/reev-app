@@ -203,6 +203,27 @@ void main() {
     expect(tester.widget<TextField>(field).controller!.text, '');
   });
 
+  for (final dir in [TextDirection.ltr, TextDirection.rtl]) {
+    testWidgets('order: field above the row, attach on the start side of send (${dir.name})',
+        (tester) async {
+      final h = H();
+      await h.mount(tester, dir: dir);
+      final l = labels(dir == TextDirection.rtl);
+      final field = tester.getRect(find.byType(TextField));
+      final attach = tester.getRect(find.bySemanticsLabel(l.attach));
+      final send = tester.getRect(find.bySemanticsLabel(l.send));
+      expect(field.bottom, lessThanOrEqualTo(attach.top),
+          reason: 'the field is above the control row');
+      if (dir == TextDirection.ltr) {
+        expect(attach.left, lessThan(send.left),
+            reason: 'ltr: attach sits before send');
+      } else {
+        expect(attach.left, greaterThan(send.left),
+            reason: 'rtl: the row mirrors, so attach sits to the right of send');
+      }
+    });
+  }
+
   for (final dark in [true, false]) {
     testWidgets('picks up the Reev ${dark ? 'dark' : 'light'} theme from material_ui (no explicit overrides)',
         (tester) async {

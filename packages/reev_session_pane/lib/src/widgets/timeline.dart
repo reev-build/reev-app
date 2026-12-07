@@ -23,11 +23,18 @@ class TimelineView extends StatefulWidget {
     this.emptyState,
     this.padding = EdgeInsets.zero,
     this.revealRow,
+    this.trailing,
   });
 
   /// Ask the list to scroll a row into view. Find sets this to the active
   /// match's row; the request is read once per change, never polled.
   final ValueListenable<String?>? revealRow;
+
+  /// Drawn at the end of the transcript, in the list flow: the turn's own tail
+  /// slot. The reference puts the retry notice here, in place of the working
+  /// indicator (ConversationTurnGroup.tsx:208-240 @82a618d4), so it scrolls
+  /// with the conversation instead of hovering above the composer.
+  final Widget? trailing;
   final EdgeInsets padding;
   final List<ConversationRow> rows;
   final bool hasOlder;
@@ -390,6 +397,15 @@ class _TimelineViewState extends State<TimelineView> {
                 label,
               ],
             );
+      // A retry can be the only thing there is to show (the turn's rows have
+      // not arrived yet): the tail slot still draws, under the empty state.
+      final withTail = widget.trailing == null
+          ? content
+          : Column(mainAxisSize: MainAxisSize.min, children: [
+              content,
+              const SizedBox(height: 8),
+              widget.trailing!,
+            ]);
       // The pane can hand this slot a viewport shorter than the empty state:
       // with the keyboard up in landscape the transcript gets 0 to 18px while
       // the composer keeps its own line, and a Center around a fixed Column
@@ -402,7 +418,7 @@ class _TimelineViewState extends State<TimelineView> {
           child: ConstrainedBox(
             constraints: BoxConstraints(
                 minHeight: cons.hasBoundedHeight ? cons.maxHeight : 0),
-            child: Center(child: content),
+            child: Center(child: withTail),
           ),
         ),
       );
@@ -412,6 +428,8 @@ class _TimelineViewState extends State<TimelineView> {
     final base = total - n; // rows[base..total) are mounted
     final hidden = base > 0;
     final extra = (hidden || widget.hasOlder) ? 1 : 0;
+    // One more item when the pane hands the list a tail slot.
+    final tail = widget.trailing == null ? 0 : 1;
     final window = MediaQuery.sizeOf(context);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
@@ -459,15 +477,17 @@ class _TimelineViewState extends State<TimelineView> {
             // scroll extent shows an overflow.
             shrinkWrap: _fits && total <= _neverFitsRows,
             padding: listPadding,
-            itemCount: n + extra,
+            itemCount: n + extra + tail,
             findChildIndexCallback: (k) {
               if (k is ValueKey<String>) {
                 final i = _indexById(k.value);
-                return (i == null || i < base) ? null : n - 1 - (i - base);
+                return (i == null || i < base) ? null : tail + n - 1 - (i - base);
               }
               return null;
             },
             itemBuilder: (c, i) {
+              if (tail == 1 && i == 0) return widget.trailing!;
+              i -= tail;
               if (i >= n) {
                 return SelectionContainer.disabled(
                   child: TextButton(

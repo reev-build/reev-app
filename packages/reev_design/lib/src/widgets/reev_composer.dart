@@ -247,6 +247,7 @@ class ReevComposer extends StatefulWidget {
     this.onSendLongPress,
     this.sendLongPressHint,
     this.onStop,
+    this.ownsEscape,
     this.onAttach,
     this.running = false,
     this.suggestionsFor,
@@ -286,6 +287,14 @@ class ReevComposer extends StatefulWidget {
   /// [onSendLongPress] is set.
   final String? sendLongPressHint;
   final VoidCallback? onStop;
+
+  /// Escape owned by a surface this composer opened: the "+" action menu is an
+  /// OverlayEntry, not a route, so it cannot take the key itself. Return true
+  /// when it consumed the press. The reference gives menus and dialogs Escape
+  /// before the stop path (v4/composer/escapeStop.ts:2-23, and SessionPane
+  /// .tsx:5622-5624 keeps its listener in the bubble phase), so an open menu
+  /// swallows the press instead of stopping the turn under it.
+  final bool Function()? ownsEscape;
   final VoidCallback? onAttach;
   final bool running;
 
@@ -650,8 +659,10 @@ class _ReevComposerState extends State<ReevComposer> {
                 _historyNav(1),
         },
         // Esc closes the suggestion popup first, else stops
-        // generation (checklist C2).
+        // generation (checklist C2). A menu the host opened over this field
+        // gets the press before either (report row 34).
         const SingleActivator(LogicalKeyboardKey.escape): () {
+          if (widget.ownsEscape?.call() ?? false) return;
           if (_sugg.isNotEmpty) {
             setState(() => _sugg = const []);
           } else if (widget.running) {

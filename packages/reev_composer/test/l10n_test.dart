@@ -18,6 +18,35 @@ void main() {
     expect(composerLabelsFrom(l).hint, 'Ask for follow-up changes');
   });
 
+  // Row 15: the count sentence must be a real plural, not an English sentence
+  // with a number in it. Arabic needs its dual (2) and its many form (11); a
+  // two-form plural cannot produce both, which is what this pins.
+  test('the held-queue count sentence is a real plural in English and Arabic', () async {
+    final en = await ReevL10n.delegate.load(const Locale('en'));
+    final ar = await ReevL10n.delegate.load(const Locale('ar'));
+    final ce = composerLabelsFrom(en);
+    final ca = composerLabelsFrom(ar);
+
+    expect(ce.heldDescription(1), contains('1 previously queued message?'));
+    expect(ce.heldDescription(3), contains('3 previously queued messages?'));
+
+    final one = ca.heldDescription(1);
+    final two = ca.heldDescription(2);
+    final three = ca.heldDescription(3);
+    final eleven = ca.heldDescription(11);
+    for (final s in [one, two, three, eleven]) {
+      expect(RegExp(r'[\u0600-\u06FF]').hasMatch(s), isTrue, reason: s);
+    }
+    // The dual names two messages instead of counting them.
+    expect(two, isNot(contains('2')));
+    expect(three, contains('3'));
+    expect(eleven, contains('11'));
+    // few (3) and many (11) must differ; one two-form plural would make them equal.
+    expect(three, isNot(eleven));
+    expect(one, isNot(two));
+    expect(one, isNot(three));
+  });
+
   test('labels exist in Arabic and are not the English fallback', () async {
     final l = await ReevL10n.delegate.load(const Locale('ar'));
     final c = composerLabelsFrom(l);

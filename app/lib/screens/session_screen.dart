@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:reev_settings/reev_settings.dart' show BudgetExceeded, budgetExceededText;
 import '../shell/memory_proposal_dock.dart' show MemoryProposalDockMount;
 import '../shell/budget_hub.dart' show budgetProvider;
@@ -1104,6 +1106,10 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           handleClientAction(a);
         },
         onManageModels: () => openModelSetup(context),
+        // Row 16: a connection failure in this session's send offers Reconnect,
+        // which re-opens the socket on demand (state_session_controller
+        // .reconnect, the same action the offline banner uses).
+        onReconnect: () => unawaited(_c.reconnect()),
         // The ring's popup gets its breakdown lazily: the loader fires when
         // the popup opens, so an uninspected session never makes the RPC.
         contextBreakdown: () async {
@@ -1518,7 +1524,27 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   Widget _pane(BuildContext context, ChromeNotifier chrome) {
     return ValueListenableBuilder<SessionPaneState>(
       valueListenable: _c.state,
-      builder: (context, st, _) => _paneBody(context, chrome, st),
+      builder: (context, st, _) {
+        final body = _paneBody(context, chrome, st);
+        // Esc stops the running turn from anywhere in the pane, not only from
+        // the composer's own field: the reference installs a window-level
+        // listener authorized by pane ownership (v4/SessionPane.tsx:5612-5631),
+        // so a stop stays reachable after focus moves to a row action or the
+        // permission dock's field (report row 33). The composer's binding is
+        // still the nearer one while the field has focus, so a stop fires once
+        // either way.
+        final base = ref.read(activeComposerBaseProvider);
+        if (base == null) return body;
+        return ReevEscapeStopScope(
+          composerKey:
+              ComposerKey(base.workspace, base.scope, widget.sessionId),
+          // An unanswered permission prompt owns Escape: stopping the turn
+          // under it is not a stop the user asked for, and the reference's
+          // dialog takes the key first (v4/composer/escapeStop.ts:2-23).
+          enabled: st.permission == null,
+          child: body,
+        );
+      },
     );
   }
 

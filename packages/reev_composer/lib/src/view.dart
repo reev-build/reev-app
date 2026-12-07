@@ -116,7 +116,10 @@ class ComposerLabels {
     required this.heldClear,
     required this.heldKeep,
     required this.heldCancel,
-    this.heldDescription,
+    required this.heldDescription,
+    required this.retry,
+    required this.reconnect,
+    required this.dismissError,
     required this.sendFailed,
     required this.blocked,
     required this.connectionLost,
@@ -154,12 +157,16 @@ class ComposerLabels {
   final String Function(String name) remove, failed;
   final String heldTitle, heldClear, heldKeep, heldCancel, sendFailed, blocked;
 
-  /// Row 15: the reference's confirmation states how many queued messages the
-  /// send would drop, with the count interpolated
-  /// (ConversationComposer.tsx:3247-3255 @82a618d4,
-  /// `chat.queue.sendConfirm.description`). Null falls back to the English
-  /// stand-in below; the l10n lane owns the real key.
-  final String Function(int count)? heldDescription;
+  /// Row 15: the confirmation states how many queued messages the send would
+  /// drop, with the count interpolated (ConversationComposer.tsx:3247-3255
+  /// @82a618d4). The catalog key is `chat.queue.sendConfirm.description`, an
+  /// ICU plural on `count` with all six Arabic categories; the host passes the
+  /// generated accessor, so Arabic gets its dual and its many form.
+  final String Function(int count) heldDescription;
+
+  /// Row 16: the failure banner's own actions, from the catalog
+  /// (chat.error.retry, remote.conversation.reconnect, chat.error.dismiss).
+  final String retry, reconnect, dismissError;
 
   /// Send-failure lines: socket/runtime down (the flow retries when it can
   /// prove nothing was sent) and a draft with no workspace folder.
@@ -203,6 +210,7 @@ class ReevComposerView extends ConsumerStatefulWidget {
     this.onClientAction,
     this.onSent,
     this.onManageModels,
+    this.onReconnect,
     this.onModelMenuOpened,
     this.contextBreakdown,
   });
@@ -256,6 +264,11 @@ class ReevComposerView extends ConsumerStatefulWidget {
   /// id). Owning surfaces use it for post-send navigation (original mobile:
   /// home opens the new task on first send).
   final void Function(String? sessionId)? onSent;
+
+  /// Row 16: the reference's failure banner offers Reconnect for a connection
+  /// failure (ChatErrorBanner.tsx:421-425 @82a618d4,
+  /// remote.conversation.reconnect). Null leaves the banner with Retry only.
+  final VoidCallback? onReconnect;
 
   @override
   ConsumerState<ReevComposerView> createState() => _State();
@@ -351,6 +364,16 @@ class _State extends ConsumerState<ReevComposerView> {
   void _closeActionMenu() {
     _actionMenu?.remove();
     _actionMenu = null;
+  }
+
+  /// Escape belongs to the "+" menu while it is open (report row 34). Closing
+  /// it here, where the overlay is owned, is the only place that can: the
+  /// field's binding asks through [ReevComposer.ownsEscape] and this view's own
+  /// binding asks directly when focus sits on the "+" button instead.
+  bool _menuOwnsEscape() {
+    if (_actionMenu == null) return false;
+    _closeActionMenu();
+    return true;
   }
 
   void _openActionMenu() {
@@ -933,6 +956,32 @@ class _State extends ConsumerState<ReevComposerView> {
     }));
   }
 
+  /// Row 16: one action slot, as the reference's banner has. A connection
+  /// failure gets Reconnect (it cannot be fixed by sending again); anything
+  /// else gets Retry. Both are null when the host offers nothing.
+  Widget? _errorAction({
+    required String? error,
+    required VoidCallback? retry,
+    required ComposerLabels l,
+  }) {
+    final reconnect = widget.onReconnect;
+    if (reconnect != null && (error == 'connection' || error == 'offline')) {
+      return ReevButton(
+        label: l.reconnect,
+        size: ReevButtonSize.compact,
+        variant: ReevButtonVariant.secondary,
+        onPressed: reconnect,
+      );
+    }
+    if (retry == null) return null;
+    return ReevButton(
+      label: l.retry,
+      size: ReevButtonSize.compact,
+      variant: ReevButtonVariant.secondary,
+      onPressed: retry,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = widget.labels;
@@ -1076,8 +1125,8 @@ class _State extends ConsumerState<ReevComposerView> {
               for (final p in catalog.providers) ...catalog.modelsOf(p.id),
             ];
             const manageValue = '__manage_models__';
-            final manageLabel = Localizations.of<ReevL10n>(context, ReevL10n)
-                ?.chatToolbarModelManageModels;
+            final menuL10n = Localizations.of<ReevL10n>(context, ReevL10n);
+            final manageLabel = menuL10n?.chatToolbarModelManageModels;
             // Provider groups, like the reference menu. The thinking level is
             // its own pill beside this one, never a row in this menu.
             final st = widget.cardStyle;
@@ -1113,6 +1162,16 @@ class _State extends ConsumerState<ReevComposerView> {
               // Two levels: providers first, then that provider's models under
               // a back row. "Manage models" stays pinned at the bottom of both.
               drillDown: true,
+              // Row 17: with many models the reference filters by typing
+              // (ComposerModelMenu.tsx:225-290 @82a618d4). Catalog strings, so
+              // Arabic gets its own placeholder and empty line.
+              searchHint: menuL10n?.chatToolbarModelSearchPlaceholder,
+              searchEmptyText: menuL10n?.chatToolbarModelEmpty,
+              // The reference namespaces this chat.toolbar.model.clearSearch;
+              // the sentence is the same sentence, and two keys with identical
+              // English and identical Arabic are two places to translate and
+              // two places to get wrong. Split them if they ever diverge.
+              searchClearLabel: menuL10n?.settingsSearchClear,
               footer: widget.onManageModels != null && manageLabel != null
                   ? ReevOption(value: manageValue, label: manageLabel)
                   : null,
@@ -1532,6 +1591,9 @@ class _State extends ConsumerState<ReevComposerView> {
       onSend: sendAction,
       onSendLongPress: sendInverted,
       onStop: showStop ? () => unawaited(flow.stop()) : null,
+      // The "+" menu lives out here (an OverlayEntry above the whole view), so
+      // the field's own Escape binding cannot see it: it asks (report row 34).
+      ownsEscape: _menuOwnsEscape,
       // "+" opens the ADD action menu (original ChatPromptActionMenu);
       // the menu's Attachments row calls widget.onAttach.
       onAttach: _toggleActionMenu,
@@ -1566,6 +1628,15 @@ class _State extends ConsumerState<ReevComposerView> {
       bindings: {
         // Esc stops generation (not while a dialog/suggestion owns Escape).
         const SingleActivator(LogicalKeyboardKey.escape): () {
+          // The "+" menu is an OverlayEntry, not a route, so it cannot take
+          // Escape itself: without this the press both left the menu open and
+          // stopped the turn underneath it (report row 34). The reference
+          // gives menus and dialogs Escape first (v4/composer/escapeStop.ts:
+          // 2-23, SessionPane.tsx:5622-5624 keeps its listener in the bubble
+          // phase), so a menu that is open consumes the press.
+          if (_menuOwnsEscape()) {
+            return;
+          }
           if (flow.showStop && ModalRoute.of(context)?.isCurrent != false)
             unawaited(flow.stop());
         },
@@ -1585,14 +1656,17 @@ class _State extends ConsumerState<ReevComposerView> {
                 key: const ValueKey('composer-error'),
                 kind: ReevBannerKind.destructive,
                 message: sendErrorText(l, flowState.error, flowState.errorDetail),
-                action: sendAction == null
-                    ? null
-                    : ReevButton(
-                        label: l10n?.commonRetry ?? 'Retry',
-                        size: ReevButtonSize.compact,
-                        variant: ReevButtonVariant.secondary,
-                        onPressed: sendAction,
-                      ),
+                // Row 16: the reference lets the user dismiss the failure
+                // (ChatErrorBanner.tsx:435-444, chat.error.dismiss), and for a
+                // connection failure it offers Reconnect instead of Retry
+                // (ChatErrorBanner.tsx:421-432, remote.conversation.reconnect).
+                onDismiss: flow.dismissError,
+                dismissTooltip: l.dismissError,
+                action: _errorAction(
+                  error: flowState.error,
+                  retry: sendAction,
+                  l: l,
+                ),
               ),
             ),
           // A refused model switch: the pill went back, and this says why, in
@@ -1633,16 +1707,6 @@ class _State extends ConsumerState<ReevComposerView> {
   }
 }
 
-/// The count sentence the confirmation shows, English until the l10n lane
-/// lands `chat.queue.sendConfirm.description` (an ICU plural on `count`).
-String heldDescriptionText(ComposerLabels l, int count) {
-  final custom = l.heldDescription;
-  if (custom != null) return custom(count);
-  final messages = count == 1 ? 'message' : 'messages';
-  return "You're about to send a message. Clear the $count previously queued "
-      '$messages?';
-}
-
 /// Row 15: asks the held-queue question the way the reference does - a modal
 /// whose description carries the count, with the destructive clear and the
 /// keep action (ConversationComposer.tsx:3227-3295 @82a618d4). The third
@@ -1661,7 +1725,7 @@ Future<void> showHeldQueueConfirmation({
       semanticLabel: l.heldTitle,
       title: Text(l.heldTitle),
       content: Text(
-        heldDescriptionText(l, held.queueItemIds.length),
+        l.heldDescription(held.queueItemIds.length),
         key: const ValueKey('composer-held'),
       ),
       actions: [

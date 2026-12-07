@@ -39,6 +39,12 @@ ComposerLabels composerLabelsFrom(
       heldClear: l.chatQueueSendConfirmClear,
       heldKeep: l.chatQueueSendConfirmKeep,
       heldCancel: l.commonCancel,
+      // The count sentence is a catalog ICU plural (six Arabic categories), so
+      // Arabic gets its dual and its many form instead of an English sentence.
+      heldDescription: l.chatQueueSendConfirmDescription,
+      retry: l.chatErrorRetry,
+      reconnect: l.remoteConversationReconnect,
+      dismissError: l.chatErrorDismiss,
       sendFailed: l.composerSendFailed,
       blocked: l.composerBlocked,
       chooseThought: l.composerChooseThought,

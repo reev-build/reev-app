@@ -40,6 +40,13 @@ ComposerLabels labels(bool ar) {
     heldClear: t('Clear queue and send', 'امسح الطابور وأرسل'),
     heldKeep: t('Keep queue and send', 'أبقِ الطابور وأرسل'),
     heldCancel: t('Cancel', 'إلغاء'),
+    retry: t('Retry', 'إعادة المحاولة'),
+    reconnect: t('Reconnect', 'إعادة الاتصال'),
+    dismissError: t('Dismiss error', 'إغلاق الخطأ'),
+    heldDescription: (n) => ar
+        ? 'أنت على وشك إرسال رسالة. هل تريد مسح $n رسالة في الطابور؟'
+        : "You're about to send a message. Clear the $n previously queued "
+            '${n == 1 ? 'message' : 'messages'}?',
     sendFailed: t('Could not send. Your text is restored.', 'تعذّر الإرسال. تمت استعادة نصك.'),
     blocked: t('Not allowed right now.', 'غير مسموح الآن.'),
     chooseThought: t('Choose a thinking level', 'اختر مستوى التفكير'),
@@ -62,7 +69,7 @@ ComposerLabels labels(bool ar) {
 }
 
 class H {
-  H({ConversationSnapshot? snap, this.mentions = const MentionCatalog(), ModelCatalog? models, SpeechInputGateway? speech, this.onManageModels, FakePort? portOverride}) {
+  H({ConversationSnapshot? snap, this.mentions = const MentionCatalog(), ModelCatalog? models, SpeechInputGateway? speech, this.onManageModels, this.onReconnect, bool offline = false, FakePort? portOverride}) {
     port = portOverride ?? FakePort();
     c = ProviderContainer(overrides: [
       conversationTransportProvider.overrideWithValue(t),
@@ -71,11 +78,15 @@ class H {
       modelCatalogProvider.overrideWithValue(models ?? catalog),
       mentionCatalogProvider.overrideWithValue(mentions),
       if (speech != null) speechInputGatewayProvider.overrideWithValue(speech),
+      if (offline)
+        composerNetworkGateProvider
+            .overrideWithValue(const ComposerNetworkGate(offline: true)),
     ]);
     this.snap = snap ?? snapshotWith();
   }
   final MentionCatalog mentions;
   final VoidCallback? onManageModels;
+  final VoidCallback? onReconnect;
   final t = FakeTransport();
   late final FakePort port;
   final clock = FakeClock();
@@ -113,6 +124,7 @@ class H {
                 composerKey: key,
                 labels: labelsOverride ?? labels(dir == TextDirection.rtl),
                 onManageModels: onManageModels,
+                onReconnect: onReconnect,
                 onModelMenuOpened: () => menuOpened++,
                 onClientAction: actions.add,
               ),
@@ -294,6 +306,47 @@ void main() {
     expect(sendErrorText(en, 'transport', 'Bad state: boom'),
         'Could not send. Your text is restored. (\u2066Bad state: boom\u2069)');
     expect(sendErrorText(ar, 'transport', null), 'تعذّر الإرسال. تمت استعادة نصك.');
+  });
+
+  // Row 16: the reference's failure banner dismisses, and for a connection
+  // failure it offers Reconnect instead of Retry (ChatErrorBanner.tsx:421-444).
+  testWidgets('an offline send offers Reconnect, not Retry, and Dismiss closes it', (tester) async {
+    var reconnects = 0;
+    final h = H(offline: true, onReconnect: () => reconnects++);
+    await h.mount(tester);
+    await tester.enterText(find.byType(TextField), 'send me');
+    await tester.pump();
+    await tester.tap(btn('Send'), warnIfMissed: false);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('composer-error')), findsOneWidget);
+    expect(find.text('Reconnect'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+    await tester.tap(find.text('Reconnect'));
+    await tester.pump();
+    expect(reconnects, 1);
+    await tester.tap(find.byTooltip('Dismiss error'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('composer-error')), findsNothing);
+  });
+
+  testWidgets('a failed send keeps Retry and the banner dismisses', (tester) async {
+    final h = H();
+    h.port.sendError = StateError('net');
+    await h.mount(tester);
+    await tester.enterText(find.byType(TextField), 'retry me');
+    await tester.pump();
+    await tester.tap(btn('Send'));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const ValueKey('composer-error')), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('Reconnect'), findsNothing);
+    await tester.tap(find.byTooltip('Dismiss error'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('composer-error')), findsNothing);
+    // Dismissing the line does not eat the draft.
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'retry me');
   });
 
   testWidgets('failed send shows the reason suffix in the composer line', (tester) async {
@@ -544,6 +597,52 @@ void main() {
     // made the node read "Model\nModel" on a fresh install.
     expect(find.bySemanticsLabel('Model'), findsOneWidget);
   });
+  // Row 17: with many models the reference filters by typing
+  // (ComposerModelMenu.tsx:225-290 @82a618d4), with a clear button and an empty
+  // line. The strings are catalog keys, so this also proves the search row only
+  // appears where a locale is installed.
+  testWidgets('the model menu filters as you type, clears, and says when nothing matches', (tester) async {
+    final h = H();
+    await h.mount(tester,
+        delegates: const [
+          ...ReevL10n.localizationsDelegates,
+          ...GlobalMaterialLocalizations.delegates,
+        ]);
+    await tester.tap(find.text('GLM-4.6'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('composer.menu.search')), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('composer.menu.search')), 'gpt');
+    await tester.pump();
+    expect(find.text('GPT-5'), findsOneWidget);
+    // The pill trigger still names the current model; the list is filtered.
+    expect(find.text('GLM-4.6'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('composer.menu.search')), 'zzz');
+    await tester.pump();
+    expect(find.byKey(const ValueKey('composer.menu.search.empty')), findsOneWidget);
+    expect(find.text('No models found'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('composer.menu.search.clear')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('composer.menu.search.empty')), findsNothing);
+    expect(find.text('Z.ai'), findsOneWidget);
+  });
+
+  testWidgets('a model picked from the search results is selected', (tester) async {
+    final h = H();
+    await h.mount(tester,
+        delegates: const [
+          ...ReevL10n.localizationsDelegates,
+          ...GlobalMaterialLocalizations.delegates,
+        ]);
+    await tester.tap(find.text('GLM-4.6'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('composer.menu.search')), 'gpt');
+    await tester.pump();
+    await tester.tap(find.text('GPT-5'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('composer.menu.search')), findsNothing);
+    expect(find.text('GPT-5'), findsOneWidget);
+  });
+
   testWidgets('held queue asks in a modal that states the count; Keep sends with disposition', (tester) async {
     final h = H(snap: snapshotWith(mode: 'choice', queue: ['q1']));
     await h.mount(tester);
@@ -562,6 +661,32 @@ void main() {
     expect(h.port.sent.single.heldDisposition, HeldDisposition.keepQueueAndSend);
     expect(find.byKey(const ValueKey('composer-held')), findsNothing);
     expect(find.byType(Dialog), findsNothing);
+  });
+
+  // The English stand-in that shipped first is gone: the sentence comes from
+  // chat.queue.sendConfirm.description, whose Arabic is a six-category ICU
+  // plural. Eleven is the many form, three the few form, two the dual.
+  testWidgets('the held confirmation speaks the catalog Arabic, plural and all', (tester) async {
+    final ar = await ReevL10n.delegate.load(const Locale('ar'));
+    final h = H(snap: snapshotWith(mode: 'choice', queue: List.generate(11, (i) => 'q$i')));
+    await h.mount(tester,
+        dir: TextDirection.rtl,
+        locale: const Locale('ar'),
+        delegates: const [
+          ...ReevL10n.localizationsDelegates,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        labelsOverride: composerLabelsFrom(ar));
+    await tester.enterText(find.byType(TextField), 'go on');
+    await tester.pump();
+    await tester.tap(btn(ar.chatSend));
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text(ar.chatQueueSendConfirmTitle), findsOneWidget);
+    expect(find.text(ar.chatQueueSendConfirmDescription(11)), findsOneWidget);
+    // Not the few form that 3 would pick, and not the English sentence.
+    expect(find.text(ar.chatQueueSendConfirmDescription(3)), findsNothing);
+    expect(find.textContaining('previously queued'), findsNothing);
   });
 
   testWidgets('the held confirmation counts every queued message it would drop', (tester) async {
@@ -745,12 +870,22 @@ void main() {
   for (final (dn, dir) in [('ltr', TextDirection.ltr), ('rtl', TextDirection.rtl)]) {
     testWidgets('golden model menu pills $dn', (tester) async {
       final h = H();
-      await h.mount(tester, dir: dir);
+      // Mounted with the locale: the model menu's search row draws only when
+      // the catalog is installed (its placeholder and empty line are catalog
+      // strings, never Dart stand-ins), and a golden of a state the app never
+      // has would pass forever.
+      await h.mount(tester, dir: dir,
+          locale: const Locale('en'),
+          delegates: const [
+            ...ReevL10n.localizationsDelegates,
+            ...GlobalMaterialLocalizations.delegates,
+          ]);
       await tester.tap(find.text('GLM-4.6'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       // Rows are plain now, not pills: level 1 lists the providers only.
       expect(find.byType(ReevPillRow), findsNothing);
+      expect(find.byKey(const ValueKey('composer.menu.search')), findsOneWidget);
       expect(find.text('Z.ai'), findsOneWidget);
       expect(find.text('OpenAI'), findsOneWidget);
       expect(find.text('GPT-5'), findsNothing);

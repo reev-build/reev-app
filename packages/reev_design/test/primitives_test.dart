@@ -411,7 +411,7 @@ void main() {
     expect(find.text('Saved'), findsNothing);
   });
 
-  testWidgets('toast replaces previous toast (one at a time)', (tester) async {
+  testWidgets('toasts stack; a second does not wipe the first', (tester) async {
     await tester.pumpWidget(
       _app(
         ReevTheme.zaiLight(),
@@ -433,7 +433,8 @@ void main() {
     );
     await tester.tap(find.text('go'));
     await tester.pump();
-    expect(find.text('One'), findsNothing);
+    // Parity row 104: the reference keeps a list (toast.tsx:136-165 @82a618d4).
+    expect(find.text('One'), findsOneWidget);
     expect(find.text('Two'), findsOneWidget);
     ReevToaster.dismiss();
     await tester.pump();

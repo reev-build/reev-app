@@ -261,6 +261,7 @@ class ReevComposer extends StatefulWidget {
     this.attachments,
     this.onContentInserted,
     this.allowSubmitWhenEmpty = false,
+    this.promptHistory = const [],
     this.allowedMimeTypes = const [
       'image/png',
       'image/jpeg',
@@ -328,6 +329,13 @@ class ReevComposer extends StatefulWidget {
   final ValueChanged<KeyboardInsertedContent>? onContentInserted;
   final List<String> allowedMimeTypes;
 
+  /// Sent prompts, oldest first, for Up/Down recall in the field (the
+  /// reference's `promptHistory` entry list, promptHistory.ts:31-79
+  /// @82a618d4). A host that keeps the session's own history passes it here;
+  /// prompts this composer sends are remembered either way, so recall works
+  /// with no host wiring.
+  final List<String> promptHistory;
+
   @override
   State<ReevComposer> createState() => _ReevComposerState();
 }
@@ -344,6 +352,32 @@ class _ReevComposerState extends State<ReevComposer> {
   /// keyboard path reads it to recognise the one newline it just committed.
   String _lastText = '';
 
+  /// The reference keeps the last 30 sent prompts (promptHistory.ts:1).
+  static const int _maxPromptHistory = 30;
+
+  /// Recall cursor: null while the field holds the user's own draft, else the
+  /// index of the sent prompt it is showing (the reference's
+  /// `historyIndexRef`, LexicalChatInput.tsx:1333-1485).
+  int? _histIndex;
+
+  /// Sent prompts, oldest first: the host's list when it passes one, plus
+  /// every prompt this composer sends.
+  late List<String> _history = _clampHistory(widget.promptHistory);
+  late List<String> _hostHistory = List<String>.of(widget.promptHistory);
+
+  static List<String> _clampHistory(List<String> entries) =>
+      entries.length <= _maxPromptHistory
+          ? List<String>.of(entries)
+          : entries.sublist(entries.length - _maxPromptHistory);
+
+  static bool _sameHistory(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -359,6 +393,14 @@ class _ReevComposerState extends State<ReevComposer> {
       old.controller.removeListener(_onChanged);
       widget.controller.addListener(_onChanged);
       _lastText = widget.controller.text;
+      _histIndex = null;
+    }
+    // A host that owns the history is the source of truth when it changes it;
+    // an unchanged list (the same entries rebuilt) keeps what we remembered.
+    if (!_sameHistory(_hostHistory, widget.promptHistory)) {
+      _hostHistory = List<String>.of(widget.promptHistory);
+      _history = _clampHistory(widget.promptHistory);
+      _histIndex = null;
     }
   }
 
@@ -402,12 +444,20 @@ class _ReevComposerState extends State<ReevComposer> {
       text: prev,
       selection: TextSelection.collapsed(offset: at - 1),
     );
-    widget.onSend!();
+    _send();
     return true;
   }
 
   void _onChanged() {
     if (_maybeSendOnNewline(widget.controller.value)) return;
+    // Editing a recalled prompt leaves history browsing (the reference's
+    // update listener, LexicalChatInput.tsx:1355-1378): the next Up starts
+    // again from the newest entry.
+    final hi = _histIndex;
+    if (hi != null &&
+        (hi >= _history.length || widget.controller.text != _history[hi])) {
+      _histIndex = null;
+    }
     _lastText = widget.controller.text;
     _dir = _dirFor(widget.controller.text);
     final tok = widget.controller.activeToken();
@@ -497,6 +547,68 @@ class _ReevComposerState extends State<ReevComposer> {
     setState(() => _sel = i);
   }
 
+  /// Sends, remembering the prompt so Up can recall it
+  /// (appendPromptHistoryEntry, promptHistory.ts:14-29).
+  void _send() {
+    _remember(widget.controller.plainText);
+    _histIndex = null;
+    widget.onSend?.call();
+  }
+
+  void _remember(String prompt) {
+    final trimmed = prompt.trim();
+    if (trimmed.isEmpty) return;
+    // The same prompt twice in a row is remembered once, so Up does not hit
+    // the same entry twice; A, B, A still keeps both As (promptHistory.ts:21-23).
+    if (_history.isNotEmpty && _history.last.trim() == trimmed) return;
+    _history = [..._history, trimmed];
+    if (_history.length > _maxPromptHistory) {
+      _history = _history.sublist(_history.length - _maxPromptHistory);
+    }
+  }
+
+  /// Up (-1) and Down (1) over the sent prompts
+  /// (navigatePromptHistory, promptHistory.ts:31-79 @82a618d4).
+  ///
+  /// The key is taken only when the field is empty or already showing an
+  /// entry, so a multi-line draft keeps its caret movement
+  /// (LexicalChatInput.tsx:1420-1426). Up walks back from the newest and stops
+  /// at the oldest; Down walks forward, and past the newest it restores the
+  /// empty draft.
+  /// Whether Up/Down may take the prompt history right now. The reference only
+  /// lets them when the field is empty or it is already walking history
+  /// (LexicalChatInput.tsx:1420-1426), so a draft keeps its caret keys.
+  bool get _historyNavEnabled =>
+      _history.isNotEmpty &&
+      (_histIndex != null || widget.controller.text.isEmpty);
+
+  void _historyNav(int direction) {
+    if (_history.isEmpty) return;
+    if (_histIndex == null && widget.controller.text.isNotEmpty) return;
+    final int? next;
+    final String value;
+    if (direction < 0) {
+      next = _histIndex == null
+          ? _history.length - 1
+          : math.max(_histIndex! - 1, 0);
+      value = _history[next];
+    } else if (_histIndex == null) {
+      next = _history.length - 1;
+      value = _history[next];
+    } else if (_histIndex! >= _history.length - 1) {
+      next = null;
+      value = '';
+    } else {
+      next = _histIndex! + 1;
+      value = _history[next];
+    }
+    setState(() => _histIndex = next);
+    widget.controller.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+  }
+
   void _pick(ReevSuggestion s) {
     if (!s.enabled) return;
     final tok = widget.controller.activeToken();
@@ -520,6 +632,22 @@ class _ReevComposerState extends State<ReevComposer> {
               _pick(_sugg[_sel]),
           const SingleActivator(LogicalKeyboardKey.tab): () =>
               _pick(_sugg[_sel]),
+        } else ...{
+          // With the popup closed, Up/Down walk the sent prompts (reference
+          // PromptHistoryPlugin, LexicalChatInput.tsx:1429-1441), but only
+          // when the field is empty or already walking history - the reference
+          // declines the arrow otherwise so a multi-line draft keeps its caret
+          // movement (LexicalChatInput.tsx:1420-1426). Here the binding itself
+          // consumes the key, so the condition has to gate the binding rather
+          // than the callback. Modifiers keep their own meaning:
+          // SingleActivator matches them exactly, which is the reference's
+          // shift/ctrl/meta/alt bail-out.
+          if (_historyNavEnabled)
+            const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+                _historyNav(-1),
+          if (_historyNavEnabled)
+            const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+                _historyNav(1),
         },
         // Esc closes the suggestion popup first, else stops
         // generation (checklist C2).
@@ -538,8 +666,7 @@ class _ReevComposerState extends State<ReevComposer> {
         // runs, or nothing is sendable, no binding exists and Return is a
         // newline, the reference's `submitDisabled || !enterSubmits` branch.
         if (_sugg.isEmpty && canSend && !widget.running)
-          const SingleActivator(LogicalKeyboardKey.enter): () =>
-              widget.onSend?.call(),
+          const SingleActivator(LogicalKeyboardKey.enter): () => _send(),
       },
       child: TextField(
         controller: widget.controller,
@@ -616,7 +743,7 @@ class _ReevComposerState extends State<ReevComposer> {
                   _SendStop(
                     running: widget.running,
                     enabled: widget.running ? widget.onStop != null : canSend,
-                    onPressed: widget.running ? widget.onStop : widget.onSend,
+                    onPressed: widget.running ? widget.onStop : _send,
                     // A running turn turns this button into Stop, so the held
                     // press only exists in the Send state.
                     onLongPress:

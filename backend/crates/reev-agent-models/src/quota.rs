@@ -72,6 +72,11 @@ fn find_duration_ms(s: &str) -> Option<i64> {
         let split = t.find(|c: char| c.is_alphabetic()).unwrap_or(t.len());
         let (n, unit) = if split > 0 && split < t.len() { (t[..split].parse::<f64>().ok(), &t[split..]) } else { (t.parse::<f64>().ok(), toks.get(i + 1).copied().unwrap_or("")) };
         if let Some(n) = n {
+            // A clause at the end of a sentence carries the full stop into the unit ("try again in 20 minutes."), and a
+            // unit that does not match is no duration at all: the notice then keeps no reset, and the banner keeps it
+            // until a later success from the same provider clears it. The period is the only punctuation the split above
+            // leaves inside a token, so trimming it here cannot join two words, and a decimal keeps the dot in the number.
+            let unit = unit.trim_end_matches('.');
             let mult = match unit { "d" | "day" | "days" => 86_400_000.0, "h" | "hr" | "hrs" | "hour" | "hours" => 3_600_000.0,
                 "m" | "min" | "mins" | "minute" | "minutes" => 60_000.0, "s" | "sec" | "secs" | "second" | "seconds" => 1000.0, _ => 0.0 };
             if mult > 0.0 && (i == 0 || toks[..i].iter().rev().take(3).any(|w| ["in", "after", "again", "reset", "resets", "retry", "within"].contains(w)) || found) {

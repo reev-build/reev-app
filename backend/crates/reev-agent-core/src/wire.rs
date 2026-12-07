@@ -441,10 +441,6 @@ const SILENT_KINDS: &[(&str, &str)] = &[
     ("mailbox.delivered", "the delivered message arrives as message.added"),
     ("mcp.sampling", "answered through the host callback, not the event stream"),
     ("memory.extracted", "bookkeeping behind memory.proposed and memory.updated"),
-    ("memory.proposed", "no client surface yet: memory approval is a product decision, not a routing one"),
-    ("memory.rejected", "no client surface yet, as memory.proposed"),
-    ("memory.undone", "no client surface yet, as memory.proposed"),
-    ("memory.updated", "no client surface yet, as memory.proposed"),
     ("mentions.expanded", "the composer expands mentions locally; nothing reads the trace"),
     ("model.selection.fallback", "the resolved model reaches the client in the snapshot"),
     ("sched.batch", "turn.completed carries the same schedule on its dedicated arm"),
@@ -714,6 +710,21 @@ impl WireConv {
                         "executionStartedAt": self.turn_ts, "executionEndedAt": ev.ts, "resultType": result,
                         "cacheStats": {"totalMessages": 0, "cachedMessages": 0, "lastCacheHit": false}}), &mut fresh);
                 }
+            }
+            // Memory writes (engine/memwrite.rs:55 `memory.proposed`, :88 `memory.updated`, :99
+            // `memory.rejected`, :116 `memory.undone`). They keep their own types instead of riding
+            // `session.updated` because a proposal is a question with an answer: the client has to
+            // tell it apart from telemetry to show it and reply. The recorded CLI wire has no memory
+            // events, and the reference (zai-org/ZCode @ 82a618d43999f50b22115cfba5d602ec2c6b9e8b)
+            // writes memory from a memory-agent loop with no proposal or approval flow at all, so
+            // these types and the `proposal` wrapper are ours, not the reference's.
+            "memory.proposed" | "memory.rejected" | "memory.undone" => {
+                let ty = ev.kind.clone();
+                self.push(ev.ts, &ty, json!({"proposal": ev.data}), &mut fresh);
+            }
+            "memory.updated" => {
+                // memwrite.rs emits {proposal, undoable}: the written proposal and whether undo applies.
+                self.push(ev.ts, "memory.updated", json!({"proposal": ev.data["proposal"], "undoable": ev.data["undoable"]}), &mut fresh);
             }
             "todos.updated" | "goal.updated" | "context.cleared" | "history.context" | "compact.started" | "compact.completed" | "compact.failed" | "queue.updated" | "input.steered" | "input.blocked" | "input.dropped" | "hook.result" | "model.error" | "mcp-apps.toolResult" | "session.historyImported" | "instructions.changed" | "skills.live" | "subagent.directive" | "subagent.reportFailed" | "subagent.handoffFailed" | "tool.argsInvalid" | "model.switchQueued" | "model.switchApplied" | "model.switchFailed" | "model.switchCancelled" | "model.switchSuperseded" | "subagent.started" | "subagent.finished" | "turn.notice" => {
                 let kind = ev.kind.replace('.', "_");

@@ -84,3 +84,45 @@ fn only_secrets_is_refused_and_no_store_errors() {
     let id2 = e2.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
     assert!(e2.handle("memory/propose", json!({"sessionId": id2, "text": "x"})).is_err());
 }
+
+/// The client boundary. The hub forwards exactly the envelopes `wire.rs` produces, as
+/// `session.event` pushes (`reev-protocol/src/services/mod.rs`, `AgentBackend::attach`), so a
+/// kind that the wire conversion drops is a question the user can never be asked and can never
+/// answer. Before the family was routed, the four kinds a client has to answer sat in wire.rs's
+/// declared-silent list (`SILENT_KINDS`), which is the dead end the catch-all used to be: the
+/// engine held a pending proposal and no client ever heard about it.
+#[test]
+fn the_whole_family_reaches_the_client_boundary() {
+    let (e, id, _) = setup(true);
+    let p = e.handle("memory/propose", json!({"sessionId": id, "topic": "prefs", "text": "fact one"})).unwrap();
+    let pid = p["proposalId"].as_str().unwrap().to_string();
+    e.handle("memory/approve", json!({"proposalId": pid})).unwrap();
+    e.handle("memory/undo", json!({"proposalId": pid})).unwrap();
+    let p2 = e.handle("memory/propose", json!({"sessionId": id, "text": "fact two"})).unwrap();
+    e.handle("memory/reject", json!({"proposalId": p2["proposalId"]})).unwrap();
+
+    let w = e.handle_wire("session/events", json!({"sessionId": id, "afterSeq": 0, "limit": 500})).unwrap();
+    let evs = w["events"].as_array().unwrap();
+    let of = |ty: &str| evs.iter().find(|x| x["type"] == ty).unwrap_or_else(|| panic!("{ty} never reached the wire: {evs:#?}"));
+    let prop = &of("memory.proposed")["payload"]["proposal"];
+    assert_eq!(prop["proposalId"], p["proposalId"]);
+    assert_eq!(prop["state"], "pending");
+    assert_eq!(prop["topic"], "prefs");
+    assert_eq!(of("memory.updated")["payload"]["proposal"]["state"], "written");
+    assert_eq!(of("memory.updated")["payload"]["undoable"], true);
+    assert_eq!(of("memory.undone")["payload"]["proposal"]["state"], "undone");
+    assert_eq!(of("memory.rejected")["payload"]["proposal"]["proposalId"], p2["proposalId"]);
+}
+
+/// The fifth kind is the extractor's own count summary (`engine/memextract.rs:154`). It keeps its
+/// declared silence, because no client reads it and a reason is written down for it in
+/// `SILENT_KINDS`. Declared silence is not the old catch-all: an undeclared kind panics under
+/// `cfg(test)` in `note_unrouted`, so this test passing is the proof that the silence is recorded
+/// rather than forgotten.
+#[test]
+fn extracted_is_declared_silent_not_dropped() {
+    let mut c = reev_agent_core::wire::WireConv::new("sess_x");
+    let ev = Event { seq: 1, ts: 5, kind: "memory.extracted".into(), data: json!({"proposals": 2, "tokens": 40}) };
+    let out = c.feed_auto(&ev, false);
+    assert!(out.is_empty(), "memory.extracted has no client reader: {out:#?}");
+}

@@ -40,6 +40,12 @@ fun reevAbisFor(targetPlatform: String?): List<String> {
 
 android {
     namespace = "dev.reev.reev_app"
+    // A JVM unit-test source set, so code that only needs the Android framework's shadows can be tested
+    // without an emulator. isIncludeAndroidResources is required by Robolectric to resolve the module's
+    // resources; it affects unit-test resource merging only, not the release variant.
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -330,4 +336,10 @@ tasks.register("checkAbiSelection") {
         }
         println("ok: ABI selection matches the table for ${table.size} target-platform shapes")
     }
+
+// Test-only. Nothing here reaches a release variant: testImplementation lives on the unit-test
+// classpath, so these cannot change what the APK links.
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 }

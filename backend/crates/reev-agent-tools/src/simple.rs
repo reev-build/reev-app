@@ -830,7 +830,7 @@ fn schema_session_ctx() -> Value {
             "session_id": {"type": "string", "description": "\"current\" (default) or an explicit sess_* id."},
             "strategy": {"type": "string", "enum": ["relevant", "handoff", "topic"], "description": "relevant (default) for focused retrieval, handoff for a continuation summary, topic for archived discussion in this session."},
             "cursor": {"type": "integer", "description": "Topic archive page offset from the previous call."},
-            "max_tokens": {"type": "integer", "description": "Approximate maximum tokens to return (max 12000)."},
+            "max_tokens": {"type": "integer", "description": "Approximate maximum tokens to return (max 12000). Anything under about 1000 is raised to 4000 characters, so a very small ask comes back no smaller than that."},
             "attachment_message_id": {"type": "string", "description": "With topic strategy: download this message's archived attachment."},
             "attachment_input_id": {"type": "string", "description": "Snapshot inputId from the topic history file (with attachment_message_id)."},
             "attachment_index": {"type": "integer", "description": "Resource index inside rich text, starting at 0 (with attachment_message_id)."}

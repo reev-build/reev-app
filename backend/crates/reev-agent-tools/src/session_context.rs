@@ -1326,6 +1326,23 @@ mod tests {
     use crate::ports::fakes::*;
     use std::sync::Mutex;
 
+    #[test]
+    fn the_max_tokens_floor_is_in_the_text_the_model_reads() {
+        // `output_char_budget_from_max_tokens` turns the token figure into characters and then clamps
+        // it up to 4,000 (clamp_output_char_budget). So `max_tokens: 200` - a model asking for a small
+        // slice - comes back with about 4,000 characters, roughly 1,000 tokens: ten times the ask, and
+        // nothing in the schema said so. The cap at 12,000 was in the text; the floor was not.
+        assert_eq!(output_char_budget_from_max_tokens(Some(200)), 4_000, "the floor the text has to state");
+        assert_eq!(output_char_budget_from_max_tokens(Some(12_000)), MAX_OUTPUT_CHAR_BUDGET);
+        let simple = (crate::simple::find("ReadSessionContext").expect("model-facing entry").schema)();
+        let d = simple["properties"]["max_tokens"]["description"].as_str().unwrap_or_default();
+        assert!(d.contains("12000"), "the cap stays in the text: {d}");
+        assert!(
+            d.contains("4000") || d.to_lowercase().contains("floor"),
+            "and the floor is stated too, or a small ask is silently raised: {d}"
+        );
+    }
+
     /// The attachment path is a complete call on its own: `read_topic_resource` takes `query`
     /// and never reads it, so a required `query` made the model invent a value with no effect in
     /// order to reach a file. The schema now accepts either a query or an attachment, and still

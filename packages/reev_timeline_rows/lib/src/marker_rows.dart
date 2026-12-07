@@ -182,6 +182,110 @@ class ReevGoalVerifyMarker extends StatelessWidget {
   }
 }
 
+/// worktreeCreated: the "Worktree created" history item, drawn as an
+/// expandable output block and not as a divider (reference
+/// ConversationRowView.tsx:1793-1798, which intercepts this marker before the
+/// divider component, then WorktreeCreatedMarker.tsx and WorktreeOutputBlock.tsx
+/// @82a618d4). Collapsed by default (`defaultExpanded = false`), because the
+/// git output is long and the row is history, not a result to read now.
+class ReevWorktreeCreatedMarker extends StatefulWidget {
+  const ReevWorktreeCreatedMarker({super.key, required this.view});
+  final TimelineMarkerView view;
+  @override
+  State<ReevWorktreeCreatedMarker> createState() => _ReevWorktreeCreatedMarkerState();
+}
+
+class _ReevWorktreeCreatedMarkerState extends State<ReevWorktreeCreatedMarker> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ReevRowStrings.of(context);
+    final colors = context.colors;
+    final typography = context.typography;
+    final output = widget.view.str('output') ?? '';
+    // The reference keys the control on `output.trim().length > 0`: an empty
+    // output is not expandable and shows no chevron.
+    final hasOutput = output.trim().isNotEmpty;
+    final label = t(_open
+        ? 'git.managedWorktree.creation.hideOutput'
+        : 'git.managedWorktree.creation.showOutput');
+    return Padding(
+      key: const Key('worktree-created-marker'),
+      padding: const EdgeInsetsDirectional.symmetric(vertical: ReevSpacing.s1),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Semantics(
+            button: hasOutput,
+            expanded: hasOutput ? _open : null,
+            label: label,
+            child: InkWell(
+              onTap: hasOutput ? () => setState(() => _open = !_open) : null,
+              borderRadius: BorderRadius.circular(ReevSpacing.s2),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: ReevSpacing.s1,
+                  vertical: ReevSpacing.s1,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.account_tree_outlined, size: 16, color: colors.foregroundSubtle),
+                    const SizedBox(width: ReevSpacing.s2),
+                    Flexible(
+                      child: Text(
+                        t('git.managedWorktree.created.title'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: typography.base.copyWith(color: colors.foregroundSubtle),
+                      ),
+                    ),
+                    if (hasOutput) ...[
+                      const SizedBox(width: ReevSpacing.s2),
+                      Icon(
+                        _open ? Icons.expand_less : Icons.expand_more,
+                        size: 14,
+                        color: colors.foregroundSubtle,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (hasOutput && _open)
+            Container(
+              key: const Key('worktree-created-output'),
+              width: double.infinity,
+              margin: const EdgeInsetsDirectional.only(top: ReevSpacing.s2),
+              constraints: const BoxConstraints(maxHeight: 240),
+              decoration: BoxDecoration(
+                color: colors.card,
+                borderRadius: BorderRadius.circular(ReevSpacing.s2),
+                border: Border.all(color: colors.cardBorder),
+              ),
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: ReevSpacing.s3,
+                vertical: ReevSpacing.s2,
+              ),
+              child: SingleChildScrollView(
+                child: Text(
+                  output,
+                  style: typography.monoBase.copyWith(
+                    fontSize: typography.sm.fontSize,
+                    color: colors.foreground,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// goalSet, forkCreated, retryNotice, checkpointRestored: produced by the
 /// projection but intentionally invisible in the original (default branch
 /// returns null). Kept as explicit widgets so the contract is tested.
@@ -208,6 +312,7 @@ class ReevTimelineMarkerRow extends StatelessWidget {
         MarkerType.forkNotice => ReevForkNoticeMarker(view: view, onNavigate: onNavigateToRow),
         MarkerType.modelChange => ReevModelChangeMarker(view: view, modelLabel: modelLabel),
         MarkerType.goalVerify => ReevGoalVerifyMarker(view: view),
+        MarkerType.worktreeCreated => ReevWorktreeCreatedMarker(view: view),
         _ => ReevHiddenMarker(view: view),
       };
 }

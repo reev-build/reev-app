@@ -381,7 +381,7 @@ impl Tool for WebFetch {
         "WebFetch"
     }
     fn description(&self) -> String {
-        "Fetches a URL and returns the page as readable text (HTML is converted to markdown-like text). This tool's cap is 100,000 characters; past it the reply says how many characters were dropped and how to continue, and a very large result may be trimmed again before it reaches you. Link text is kept; if the page has 40 or fewer distinct destinations the first 20 are listed at the end, otherwise the count is stated and no list is given. `prompt` is optional and is NOT answered here - this tool returns the page, and the prompt is passed through as a note for you to apply yourself. Private and loopback addresses are blocked. A redirect to a different host is returned to you rather than followed: call again with the redirect URL. The fetch is bounded at 60 seconds. Failures say what to do next.".into()
+        "Fetches a URL and returns the page as readable text (HTML is converted to markdown-like text). This tool's cap is 100,000 characters; past it the reply says how many characters were dropped and how to continue, and a very large result may be trimmed again before it reaches you. Link text is kept; if the page has 40 or fewer distinct destinations the first 20 are listed at the end, otherwise the count is stated and no list is given. An http:// URL is upgraded to https:// before the fetch; if that fails the failure says so and the URL is not retried in the clear. `prompt` is optional and is NOT answered here - this tool returns the page, and the prompt is passed through as a note for you to apply yourself. Private and loopback addresses are blocked. A redirect to a different host is returned to you rather than followed: call again with the redirect URL. The fetch is bounded at 60 seconds. Failures say what to do next.".into()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{
@@ -397,11 +397,25 @@ impl Tool for WebFetch {
     }
     fn call(&self, _ctx: &ToolCtx, input: Value) -> ToolResult {
         let requested = str_arg(&input, "url")?.trim().to_string();
-        let url = without_tracking(&requested);
-        let url = url.as_str();
-        if !(url.starts_with("http://") || url.starts_with("https://")) {
+        let cleaned = without_tracking(&requested);
+        if !(cleaned.starts_with("http://") || cleaned.starts_with("https://")) {
             return Err(ToolError::InvalidInput("only http(s) URLs are supported".into()));
         }
+        // http is upgraded before the request: a page fetched in the clear can be rewritten in
+        // transit and the model reading it cannot tell. If the upgraded request fails, the failure
+        // says so; nothing is retried in the clear behind the caller's back.
+        let upgraded_from: Option<String> = cleaned.strip_prefix("http://").map(|_| cleaned.clone());
+        let upgraded = match &upgraded_from {
+            Some(_) => format!("https://{}", &cleaned["http://".len()..]),
+            None => cleaned.clone(),
+        };
+        let url = upgraded.as_str();
+        let upgrade_note = |asked: &str| match &upgraded_from {
+            Some(orig) => format!(
+                "\n[this URL was upgraded from {orig} to {asked} before the request, and it was not retried in the clear]"
+            ),
+            None => String::new(),
+        };
         let host = host_of(url);
         if !self.allow_private && is_private_host(&host) {
             return Err(ToolError::PermissionDenied(format!("fetching private or local address `{host}` is blocked")));
@@ -409,7 +423,7 @@ impl Tool for WebFetch {
         let resp = self
             .http
             .get_with_timeout(url, MAX_FETCH_BYTES, FETCH_TIMEOUT_MS)
-            .map_err(|e| ToolError::Io(format!("fetch failed: {e} - {}", transport_advice(&e))))?;
+            .map_err(|e| ToolError::Io(format!("fetch failed: {e} - {}{}", transport_advice(&e), upgrade_note(url))))?;
         let fhost = host_of(&resp.final_url);
         if fhost != host && !fhost.is_empty() {
             let strip = |h: &str| h.trim_start_matches("www.").to_string();
@@ -423,9 +437,10 @@ impl Tool for WebFetch {
         }
         if resp.status >= 400 {
             return Ok(ToolOutput::err(format!(
-                "HTTP {} fetching {url}: {}",
+                "HTTP {} fetching {url}: {}{}",
                 resp.status,
-                status_advice(resp.status)
+                status_advice(resp.status),
+                upgrade_note(url)
             ))
             .with_meta(json!({"reason":"http_error","url":resp.final_url,"status":resp.status})));
         }
@@ -486,6 +501,7 @@ impl Tool for WebFetch {
             "status":resp.status,
             "contentType":resp.content_type,
             "requested":requested,
+            "upgradedFrom":upgraded_from,
             "bytes":resp.body.len(),
             "truncated":truncated,
             "chars":total_chars,
@@ -993,6 +1009,56 @@ mod tests {
         assert!(bad.is_error, "{}", bad.text);
         assert_eq!(bad.meta["reason"], json!("http_error"), "{}", bad.meta);
         assert_eq!(bad.meta["status"], json!(404), "{}", bad.meta);
+    }
+
+    /// An http:// page is fetched in the clear: anything on the path can rewrite it, and the model
+    /// reading the result cannot tell. The reference upgrades before the request (webfetch-url.ts:39)
+    /// and so does this now, and a failed upgrade says what happened instead of quietly retrying.
+    #[test]
+    fn http_is_upgraded_before_the_request() {
+        struct Seen(Mutex<Vec<String>>);
+        impl HttpClient for Seen {
+            fn get(&self, url: &str, _: usize) -> Result<HttpResponse, String> {
+                self.0.lock().unwrap().push(url.to_string());
+                Ok(HttpResponse { status: 200, final_url: url.into(), content_type: "text/plain".into(), body: b"page".to_vec(), redirect_location: None })
+            }
+        }
+        let seen = Arc::new(Seen(Mutex::new(Vec::new())));
+        let tool = WebFetch { http: seen.clone(), allow_private: false };
+        let o = crate::Tool::call(&tool, &ctx_for_tests(std::path::Path::new("/tmp")), json!({"url": "http://example.com/a?utm_source=x"})).expect("the fetch succeeds");
+        assert_eq!(*seen.0.lock().unwrap(), vec!["https://example.com/a".to_string()], "the request went out over https, tracking stripped");
+        assert_eq!(o.meta["upgradedFrom"], json!("http://example.com/a"), "the result names the http URL that was upgraded, tracking already stripped: {}", o.meta);
+        assert_eq!(o.meta["requested"], json!("http://example.com/a?utm_source=x"), "{}", o.meta);
+        assert!(!o.is_error, "{}", o.text);
+    }
+
+    /// A failed upgrade must not be retried in the clear, and the failure has to say the URL was
+    /// upgraded, otherwise the model sees "connection refused" for a URL it never asked for.
+    #[test]
+    fn a_failed_upgrade_says_so_and_does_not_retry_in_the_clear() {
+        struct Down;
+        impl HttpClient for Down {
+            fn get(&self, _: &str, _: usize) -> Result<HttpResponse, String> {
+                Err("connection refused".into())
+            }
+        }
+        let tool = WebFetch { http: Arc::new(Down), allow_private: false };
+        let e = crate::Tool::call(&tool, &ctx_for_tests(std::path::Path::new("/tmp")), json!({"url": "http://example.com/a"})).expect_err("the fetch fails");
+        let text = format!("{e}");
+        assert!(text.contains("https://example.com/a"), "the failure names the URL actually tried: {text}");
+        assert!(text.contains("upgraded from http://example.com/a"), "and says it was upgraded: {text}");
+        assert!(text.contains("not retried in the clear"), "and that nothing was retried in the clear: {text}");
+
+        struct Five;
+        impl HttpClient for Five {
+            fn get(&self, url: &str, _: usize) -> Result<HttpResponse, String> {
+                Ok(HttpResponse { status: 500, final_url: url.into(), content_type: "text/html".into(), body: vec![], redirect_location: None })
+            }
+        }
+        let tool = WebFetch { http: Arc::new(Five), allow_private: false };
+        let o = crate::Tool::call(&tool, &ctx_for_tests(std::path::Path::new("/tmp")), json!({"url": "http://example.com/b"})).expect("the call returns a result");
+        assert!(o.is_error, "{}", o.text);
+        assert!(o.text.contains("upgraded from http://example.com/b"), "the status failure says it too: {}", o.text);
     }
 
     /// `timeoutMs` in the meta used to be checked against the constant that produced it, which is

@@ -275,7 +275,7 @@ void main() {
         name: 'sprint-plan',
         runId: 'run-1',
         summary: const WorkflowRunDigestSummary(runId: 'run-1', run: run),
-        onResume: () => resumes++,
+        onResume: () async => resumes++,
         onCancel: () async => null,
       )));
       await t.pump();

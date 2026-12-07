@@ -85,7 +85,7 @@ void main() {
 
   testWidgets('resume is offered only when the run says it is resumable',
       (t) async {
-    final host = SessionPaneHost(onResumeWorkflow: (_) {});
+    final host = SessionPaneHost(onResumeWorkflow: (_) async {});
     await t.pumpWidget(wrap(RowView(row(resumable: false)), host: host));
     await t.pumpAndSettle();
     expect(find.text('Resume'), findsNothing);
@@ -96,6 +96,29 @@ void main() {
     // the label comes from the pane's own strings, so assert on the widget the
     // digest builds for it rather than on English copy.
     expect(find.byKey(const Key('workflow-digest-resume')), findsOneWidget);
+  });
+
+  testWidgets('a refused resume shows the host sentence, with retry', (t) async {
+    // The host answers a refusal with its own words (workflow_call maps
+    // ServiceError::Project(m) to code == message == m). The row used to drop the
+    // future, so a refused resume looked exactly like a successful one.
+    var attempts = 0;
+    final host = SessionPaneHost(onResumeWorkflow: (_) async {
+      attempts++;
+      if (attempts == 1) throw _Refusal('No journal for run run_1.');
+    });
+    await t.pumpWidget(wrap(RowView(row(resumable: true)), host: host));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('workflow-digest-resume')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('workflow-digest-resume-error')), findsOneWidget);
+    expect(find.text('No journal for run run_1.'), findsOneWidget);
+
+    // Retry is the same control, and a success clears the sentence.
+    await t.tap(find.byKey(const Key('workflow-digest-resume-retry')));
+    await t.pumpAndSettle();
+    expect(attempts, 2);
+    expect(find.byKey(const Key('workflow-digest-resume-error')), findsNothing);
   });
 
   testWidgets('without an opener the artifact strip reads as labels, not buttons',
@@ -166,4 +189,14 @@ void main() {
     expect(meta.subagentModelTo, isNull);
     expect(meta.maxConcurrencyTo, 3);
   });
+}
+
+
+/// The shape of a host refusal as the app receives it: a transport error whose
+/// message is the host's sentence.
+class _Refusal implements Exception {
+  _Refusal(this.message);
+  final String message;
+  @override
+  String toString() => 'TransportError(other, $message)';
 }

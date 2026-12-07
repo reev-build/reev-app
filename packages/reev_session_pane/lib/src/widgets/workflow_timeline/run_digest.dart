@@ -98,8 +98,9 @@ class WorkflowRunDigest extends StatefulWidget {
   /// "n more" row carries one; ⤢ and the question chip open the whole run.
   final void Function({String? phaseId})? onOpenRun;
 
-  /// Resume the run; rendered only when run.resumable and given.
-  final VoidCallback? onResume;
+  /// Resume the run; rendered only when run.resumable and given. The future completes with the
+  /// host's answer: a refusal is shown under the card with the host's own words and a retry.
+  final Future<void> Function()? onResume;
 
   /// Stop the run; rendered only when running and given. Shares the header
   /// slot with Resume — the two states are mutually exclusive.
@@ -151,6 +152,38 @@ class _WorkflowRunDigestState extends State<WorkflowRunDigest> {
     _memo = GroupOpenMemo.maybeOf(context);
     final saved = _memo?.get(_memoKey);
     if (saved != null) _expanded = saved.open;
+  }
+
+  /// The host's own sentence from the last refused resume, or null.
+  String? _resumeError;
+  bool _resuming = false;
+
+  /// The host answers a refusal with its own words (workflow_call maps ServiceError::Project(m)
+  /// to code == message == m), so there is nothing to compose here - only something to stop
+  /// discarding.
+  static String _hostSentence(Object e) {
+    try {
+      final m = (e as dynamic).message;
+      if (m is String && m.isNotEmpty) return m;
+    } catch (_) {}
+    return '$e';
+  }
+
+  Future<void> _resume() async {
+    final resume = widget.onResume;
+    if (resume == null || _resuming) return;
+    setState(() {
+      _resuming = true;
+      _resumeError = null;
+    });
+    try {
+      await resume();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _resumeError = _hostSentence(e));
+    } finally {
+      if (mounted) setState(() => _resuming = false);
+    }
   }
 
   void _toggle() {
@@ -283,7 +316,7 @@ class _WorkflowRunDigestState extends State<WorkflowRunDigest> {
         key: const Key('workflow-digest-resume'),
         icon: LucideGlyph.undo2,
         label: s.t('chatToolCallWorkflowRunResume'),
-        onTap: widget.onResume!,
+        onTap: _resume,
       );
     }
     Widget? cancel;
@@ -333,6 +366,30 @@ class _WorkflowRunDigestState extends State<WorkflowRunDigest> {
               key: const Key('workflow-digest-cancel-refusal'),
               padding: const EdgeInsetsDirectional.only(top: 6),
               child: Text(_cancelRefusal!, style: t.xs.copyWith(color: c.destructive)),
+            ),
+          // A refused resume reads the same way, in the host's own words, with
+          // the control that asked beside them.
+          if (_resumeError != null)
+            Padding(
+              key: const Key('workflow-digest-resume-error'),
+              padding: const EdgeInsetsDirectional.only(top: 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _resumeError!,
+                      key: const Key('workflow-digest-resume-error-text'),
+                      style: t.xs.copyWith(color: c.destructive),
+                    ),
+                  ),
+                  _DigestTextButton(
+                    key: const Key('workflow-digest-resume-retry'),
+                    icon: LucideGlyph.undo2,
+                    label: s.t('chatToolCallWorkflowRunResume'),
+                    onTap: _resume,
+                  ),
+                ],
+              ),
             ),
           if (shown != null && hasRail) ...[
             SizedBox(

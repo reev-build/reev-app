@@ -235,7 +235,11 @@ class SessionPaneHost {
   /// Resume a stopped run. The digest renders the control only when the run's
   /// own `resumable` flag is true and this is given - the flag is the whole
   /// gate, never a heuristic on top of it.
-  final void Function(String runId)? onResumeWorkflow;
+  ///
+  /// The returned future completes when the host answers: a refusal arrives as a
+  /// TransportError whose message is the host's own sentence ("No journal for run
+  /// X."), and the digest shows it next to the row instead of dropping it.
+  final Future<void> Function(String runId)? onResumeWorkflow;
 
   /// Stop a running run. Shares the digest's header slot with resume.
   ///

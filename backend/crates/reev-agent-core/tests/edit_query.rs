@@ -137,12 +137,27 @@ fn context_overflow_never_falls_back() {
     let id = sess(&e);
     e.handle("session/send", json!({"sessionId": id, "text": "first"})).unwrap();
     assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    // Everything from here on belongs to the second turn, so the first one's model cannot hide a fallback.
+    let before = m.seen.lock().unwrap().len();
     let exec = json!({"selectionScope": "execution", "selectionFallback": {"providerId": "fast", "rules": [{"reason": "highspeed_request_failed"}]}});
     edit(&e, &id, json!({"modelSelection": {"providerId": "fast", "modelId": "f1"}, "modelExecution": exec})).unwrap();
     assert!(e.wait_idle(&id, Duration::from_secs(5)));
     let evs = e.handle("session/events", json!({"sessionId": id})).unwrap().to_string();
     assert!(!evs.contains("model.selection.fallback"));
-    assert_eq!(m.seen.lock().unwrap().iter().filter(|s| s.as_ref().map_or(false, |s| s["providerId"] == "fast")).count(), 1);
+    // The property the name promises, asserted as a property: an overflow is not a fallback. The turn starts
+    // on the provider the user selected, the retry after compaction asks that same provider again, and no
+    // other provider is called at any point in the turn - so a future change that routes the retry to a
+    // second provider fails here. A call count of exactly one could not say any of that; it only recorded
+    // that there was no retry yet.
+    let seen = m.seen.lock().unwrap().clone();
+    let asked: Vec<String> = seen[before..]
+        .iter()
+        .filter_map(|s| s.as_ref())
+        .map(|s| s["providerId"].as_str().unwrap_or("?").to_string())
+        .collect();
+    assert_eq!(asked.first().map(String::as_str), Some("fast"), "the turn starts on the selected provider: {asked:?}");
+    assert!(asked.iter().all(|p| p == "fast"), "the retry stays on the same provider, never a fallback: {asked:?}");
+    assert!(asked.len() >= 2, "the overflow is retried rather than ending the turn: {asked:?}");
 }
 
 #[test]

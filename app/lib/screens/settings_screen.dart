@@ -233,6 +233,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     }
     // Mirror the persisted preference app-wide (session timeline filter).
     ref.read(showReasoningProvider.notifier).state = _c.showReasoning;
+    _syncCodePreview();
     _c.addListener(_sync);
     WidgetsBinding.instance.addObserver(this);
     _c.onRequestAllFiles = () => requestAllFilesAccess(ref);
@@ -852,8 +853,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     }
   }
 
+  /// Appearance > Code: the code viewer and the diff pane read these, so a
+  /// toggle reaches them when it moves, not on the next app start.
+  void _syncCodePreview() {
+    ref.read(codeShowLineNumbersProvider.notifier).state = _c.showLineNumbers;
+    ref.read(codeWrapLongLinesProvider.notifier).state = _c.wrapLongLines;
+  }
+
   void _sync() {
     ref.read(showReasoningProvider.notifier).state = _c.showReasoning;
+    _syncCodePreview();
     ref.read(themeModeProvider.notifier).state = switch (_c.themeMode) {
       SettingsThemeMode.dark => ReevThemeMode.zaiDark,
       SettingsThemeMode.zaiLight => ReevThemeMode.zaiLight,

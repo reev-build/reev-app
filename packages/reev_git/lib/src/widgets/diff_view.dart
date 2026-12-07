@@ -145,6 +145,8 @@ class GitDiffBody extends StatefulWidget {
     required this.loading,
     required this.strings,
     this.notes,
+    this.showLineNumbers = true,
+    this.wrapLongLines = false,
   });
   final GitDiffResult? diff;
   final bool loading;
@@ -153,6 +155,12 @@ class GitDiffBody extends StatefulWidget {
   /// Review-note sketch: when set, long-pressing a diff line also offers
   /// "Add note" next to copy, and a notes entry row appears above the diff.
   final GitReviewNotesController? notes;
+
+  /// Appearance > Code switches, passed through to the viewer. The defaults
+  /// are the viewer's own, so a host that does not know the setting renders
+  /// exactly what it rendered before.
+  final bool showLineNumbers;
+  final bool wrapLongLines;
 
   @override
   State<GitDiffBody> createState() => _GitDiffBodyState();
@@ -256,6 +264,8 @@ class _GitDiffBodyState extends State<GitDiffBody> {
         patch: d.patch!,
         labels: gitDiffLabels(strings),
         shrinkWrap: true,
+        showLineNumbers: widget.showLineNumbers,
+        wrapLongLines: widget.wrapLongLines,
         onRowLongPress: (ctx, item, pos) => showGitLineMenu(
           ctx,
           globalPosition: pos,
@@ -287,6 +297,8 @@ class _GitDiffBodyState extends State<GitDiffBody> {
         path: d.path,
         labels: gitDiffLabels(strings),
         shrinkWrap: true,
+        showLineNumbers: widget.showLineNumbers,
+        wrapLongLines: widget.wrapLongLines,
         onRowLongPress: (ctx, item, pos) => showGitLineMenu(
           ctx,
           globalPosition: pos,

@@ -75,6 +75,8 @@ class GitPane extends StatefulWidget {
     required this.controller,
     this.actions = const GitFileActions(),
     this.reviewNotes,
+    this.showLineNumbers = true,
+    this.wrapLongLines = false,
   });
 
   final GitRepositoryController controller;
@@ -82,6 +84,12 @@ class GitPane extends StatefulWidget {
 
   /// Review-note sketch: enables the "Add note" entry on diff lines.
   final GitReviewNotesController? reviewNotes;
+
+  /// Appearance > Code switches for the expanded file's diff. Defaults are the
+  /// viewer's own, so a host that does not know the setting renders what it
+  /// rendered before.
+  final bool showLineNumbers;
+  final bool wrapLongLines;
 
   @override
   State<GitPane> createState() => _GitPaneState();
@@ -161,6 +169,8 @@ class _GitPaneState extends State<GitPane> {
                         actions: widget.actions,
                         onToggle: _toggle,
                         reviewNotes: widget.reviewNotes,
+                        showLineNumbers: widget.showLineNumbers,
+                        wrapLongLines: widget.wrapLongLines,
                       ),
               ),
             ],
@@ -407,6 +417,8 @@ class _ChangeList extends StatelessWidget {
     required this.actions,
     required this.onToggle,
     this.reviewNotes,
+    this.showLineNumbers = true,
+    this.wrapLongLines = false,
   });
   final GitRepositoryController controller;
   final GitStrings strings;
@@ -415,6 +427,8 @@ class _ChangeList extends StatelessWidget {
   final GitFileActions actions;
   final ValueChanged<GitPaneFileChange> onToggle;
   final GitReviewNotesController? reviewNotes;
+  final bool showLineNumbers;
+  final bool wrapLongLines;
 
   Widget _row(BuildContext context, GitPaneFileChange ch, bool expanded) {
     final header = GitChangeHeader(
@@ -480,6 +494,8 @@ class _ChangeList extends StatelessWidget {
                     loading: loading,
                     strings: strings,
                     notes: reviewNotes,
+                    showLineNumbers: showLineNumbers,
+                    wrapLongLines: wrapLongLines,
                   ),
                 ),
               ),

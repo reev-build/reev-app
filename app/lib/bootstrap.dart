@@ -287,6 +287,13 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
             (_) => Locale(widget.repo.kv.getItem(AppearanceKeys.locale) ?? 'en')),
         followupModeProvider.overrideWith(
             (_) => widget.repo.kv.getItem(followupModeKey) ?? 'queue'),
+        // Appearance > Code: seeded from the stored blob so the code viewer and
+        // the diff pane honour a saved choice from launch, not only after
+        // Settings is opened (SettingsScreen mirrors later changes).
+        codeShowLineNumbersProvider.overrideWith(
+            (_) => loadCodePreviewPrefs(widget.repo.kv).showLineNumbers),
+        codeWrapLongLinesProvider.overrideWith(
+            (_) => loadCodePreviewPrefs(widget.repo.kv).wrapLongLines),
         subagentMaxConcurrentProvider.overrideWith((_) =>
             parseSubagentMaxConcurrent(
                 widget.repo.kv.getItem(subagentMaxConcurrentKey))),

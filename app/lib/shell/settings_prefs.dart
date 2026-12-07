@@ -31,6 +31,32 @@ String? loadSettingsPrefsRaw(KvStore? kv) {
   return null;
 }
 
+/// Appearance > Code switches, read straight from the stored blob: the code
+/// viewer and the diff pane need them before Settings has ever been opened.
+/// Defaults are the widgets' own (numbers on, no wrap), so a missing or
+/// damaged blob leaves rendering exactly as it was.
+({bool showLineNumbers, bool wrapLongLines}) loadCodePreviewPrefs(
+  KvStore? kv,
+) {
+  const fallback = (showLineNumbers: true, wrapLongLines: false);
+  final raw = loadSettingsPrefsRaw(kv);
+  if (raw == null || raw.isEmpty) return fallback;
+  try {
+    final d = jsonDecode(raw);
+    if (d is! Map<String, dynamic>) return fallback;
+    return (
+      showLineNumbers: d['showLineNumbers'] is bool
+          ? d['showLineNumbers'] as bool
+          : fallback.showLineNumbers,
+      wrapLongLines: d['wrapLongLines'] is bool
+          ? d['wrapLongLines'] as bool
+          : fallback.wrapLongLines,
+    );
+  } catch (_) {
+    return fallback;
+  }
+}
+
 Map<String, Object?> settingsToPrefs(SettingsController c) => {
       'interfaceMode': c.interfaceMode.name,
       'officeSuggestions': c.officeSuggestions,

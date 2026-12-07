@@ -6,6 +6,7 @@ import 'package:reev_design/reev_design.dart';
 import 'package:reev_screens/reev_screens.dart';
 
 import '../l10n/app_localization.dart';
+import 'app_state.dart';
 import 'files_ops.dart';
 import 'host_services.dart';
 import 'side_pane_drawer.dart';
@@ -364,6 +365,9 @@ class _CodePaneState extends ConsumerState<CodePane> {
             lineHeight: _lineHeight,
             highlightedLine: _hitLine,
             controller: _scroll,
+            // Appearance > Code: the same two switches the diff pane follows.
+            showLineNumbers: ref.watch(codeShowLineNumbersProvider),
+            wrapLongLines: ref.watch(codeWrapLongLinesProvider),
           ),
         ),
       ],

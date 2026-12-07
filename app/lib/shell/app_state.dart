@@ -64,6 +64,16 @@ final chromeProvider =
 /// the persisted SettingsController value.
 final showReasoningProvider = StateProvider<bool>((_) => true);
 
+/// Appearance > Code, mirrored app-wide so the code viewer and the diff pane
+/// honour them (the reference maps the same two switches onto its code viewer
+/// and its diff preview: `code-viewer.tsx` props `showLineNumbers` /
+/// `wrapLongLines`, `lightweight-diff-preview.tsx` `codePreviewSettings`).
+/// SettingsScreen keeps these in sync with the persisted SettingsController;
+/// bootstrap seeds them from the stored blob so a saved choice holds before
+/// Settings is ever opened.
+final codeShowLineNumbersProvider = StateProvider<bool>((_) => true);
+final codeWrapLongLinesProvider = StateProvider<bool>((_) => false);
+
 /// Bumped by the header "new task" button on home: HomeScreen is keyed with
 /// this counter, so the draft composer is recreated from the (cleared) draft.
 final homeDraftResetProvider = StateProvider<int>((_) => 0);

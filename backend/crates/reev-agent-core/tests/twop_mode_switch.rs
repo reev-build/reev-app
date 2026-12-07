@@ -82,7 +82,12 @@ fn switching_between_modes_that_share_the_block_does_not_move_it() {
     e.set_config(&id, None, None, Some(Mode::Guarded)).unwrap();
     turn(&e, &id);
     let reqs = m.requests.lock().unwrap();
-    assert_eq!(names(&reqs[0]), names(&reqs[1]), "a mode change that changes nothing must not churn the block");
+    let first = names(&reqs[0]);
+    // The block has to be there before "it does not move" can mean anything: two empty blocks are
+    // equal, so the equality below survives the tool block being deleted. Name what must be in it.
+    assert!(first.contains(&"echo".to_string()), "the block both modes share must be there: {first:?}");
+    assert!(!first.contains(&"DbQuery".to_string()), "and neither mode advertises the 2P tools: {first:?}");
+    assert_eq!(first, names(&reqs[1]), "a mode change that changes nothing must not churn the block");
 }
 
 #[test]

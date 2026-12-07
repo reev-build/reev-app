@@ -414,10 +414,5 @@ class _OneShotSource implements AutomationsSource {
   @override
   Future<void> delete(String id) async {}
   @override
-  Future<AutomationSettings> loadSettings() async =>
-      const AutomationSettings();
-  @override
-  Future<void> saveSettings(AutomationSettings settings) async {}
-  @override
   Future<void> decide(String inboxId, {required bool approve}) async {}
 }

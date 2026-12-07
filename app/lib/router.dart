@@ -15,7 +15,7 @@ import 'screens/sign_in_screen.dart';
 import 'screens/subagents_screen.dart';
 import 'screens/settings_screen.dart';
 import 'shell/host_services.dart' show hostRpcProvider;
-import 'shell/marketplace_hub.dart' show HubAutomationsSource;
+import 'shell/marketplace_hub.dart' show HubAutomationsSource, runTimeLabel;
 import 'shell/saved_workflows_section.dart';
 import 'shell/notifications_center.dart';
 import 'shell/slots.dart';
@@ -109,6 +109,10 @@ GoRouter buildRouter({String initialLocation = Routes.home}) => GoRouter(
                   source: HubAutomationsSource(
                     () => cont.read(hostRpcProvider),
                     () => cont.read(activeComposerBaseProvider)?.workspace.path,
+                    // The run history's time in the screen's own language: an Arabic row
+                    // with a left-to-right ISO stamp in it is the defect this replaces.
+                    formatRunTime: (at) => runTimeLabel(at,
+                        locale: Localizations.localeOf(c).languageCode),
                   ),
                   workflowsTab:
                       ws == null ? null : SavedWorkflowsSection(workspace: ws),

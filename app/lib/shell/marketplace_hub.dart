@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:reev_l10n/reev_l10n.dart' show formatDate, formatTime12;
 import 'package:reev_session_pane/reev_session_pane.dart';
 
 import 'package:reev_design/reev_design.dart' show ReevRunStatus, ReevAutomationRun;
@@ -168,19 +169,51 @@ Future<String?> pluginAction(HostRpc? rpc, String cmd, Map<String, dynamic> p) a
   }
 }
 
+/// A run's time as the user reads it: the app's own date and digit policy
+/// (reev_l10n digits.dart), which is what keeps an Arabic row Arabic. The previous
+/// label was `DateTime.toString().substring(0, 16)`, a left-to-right ISO stamp in the
+/// middle of a right-to-left row.
+String runTimeLabel(DateTime at, {String locale = 'en'}) {
+  final t = at.toLocal();
+  final clock = formatTime12(t, locale: locale);
+  try {
+    return '${formatDate(t, locale: locale)} $clock';
+  } catch (_) {
+    // intl throws for a locale whose date symbols were never loaded. main() awaits
+    // initDateSymbols() before the first frame, so the app never lands here; a unit
+    // test or a fixture can, and a run list must not go down with it. The fallback
+    // is a plain stamp, visibly unlocalized rather than an exception.
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${t.year}-${two(t.month)}-${two(t.day)} $clock';
+  }
+}
+
 /// Automations over the hub `scheduler` channel (one JSON object per call).
 class HubAutomationsSource implements AutomationsSource {
-  HubAutomationsSource(this._rpc, this._workspace, {int Function()? nowMs})
-      : _now = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
+  HubAutomationsSource(this._rpc, this._workspace,
+      {int Function()? nowMs, String Function(DateTime)? formatRunTime})
+      : _now = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch),
+        _fmt = formatRunTime ?? runTimeLabel;
   final HostRpc? Function() _rpc;
   final String? Function() _workspace;
   final int Function() _now;
+
+  /// How a run's time is written. The app passes one built from the screen's own
+  /// locale; the default is the English shape, so a caller with no locale (a test, a
+  /// fixture) still gets a date a person can read rather than an ISO substring.
+  final String Function(DateTime) _fmt;
 
   /// Raw schedule + permission profile per id, kept so an edit that does not
   /// touch them (cron, runAt, interval, other profiles) is sent back as is.
   final _rawSchedule = <String, Map<String, dynamic>>{};
   final _rawProfile = <String, String>{};
   final _rawWorkspace = <String, String>{};
+
+  /// The host refuses `permissionProfile: bypassPermissions` unless the save also
+  /// carries `allowBypass` (scheduler.rs:75-76). That consent is the user's, given
+  /// once when the automation was stored, so it is read back from the same list
+  /// reply and sent again only while the profile is unchanged.
+  final _rawAllowBypass = <String, bool>{};
 
   Future<Map<String, dynamic>> _call(String cmd, Map<String, dynamic> p) async {
     final rpc = _rpc();
@@ -279,6 +312,7 @@ class HubAutomationsSource implements AutomationsSource {
       final sch = e['schedule'] is Map ? (e['schedule'] as Map).cast<String, dynamic>() : null;
       if (sch != null) _rawSchedule[id] = sch;
       _rawProfile[id] = '${e['permissionProfile'] ?? 'readonly'}';
+      _rawAllowBypass[id] = e['allowBypass'] == true;
       _rawWorkspace[id] = '${e['workspace'] ?? ''}';
       final b = e['budget'] is Map ? e['budget'] as Map : const {};
       final last = e['lastRun'] is Map ? e['lastRun'] as Map : const {};
@@ -289,7 +323,9 @@ class HubAutomationsSource implements AutomationsSource {
         schedule: scheduleFrom(sch),
         enabled: e['enabled'] != false,
         budgetUsd: (b['maxUsd'] as num?)?.toDouble() ?? 1,
-        profile: _rawProfile[id] == 'readonly' ? 'default' : _rawProfile[id]!,
+        // The stored profile, not a relabelled one: `readonly` is the host's own
+        // default (scheduler.rs:73) and the picker offers it under that name.
+        profile: _rawProfile[id]!,
         lastRunAt: _ms(e['lastRunMs']),
         lastStatus: _status(last['status']),
         nextRunAt: _ms(e['nextRunMs']),
@@ -315,14 +351,31 @@ class HubAutomationsSource implements AutomationsSource {
           a,
           ReevAutomationRun(
             status: rs,
-            timeLabel: at.toLocal().toString().substring(0, 16),
+            timeLabel: _fmt(at),
             durationLabel: dur == null ? '' : '${(dur / 1000).round()}s',
             summary: '${r['summary'] ?? ''}',
           ),
         ));
       }
-      // needs_approval stays out of the inbox: the approve/deny command is
-      // not wired yet, so showing it would offer a dead button.
+      // The badge counts what this list holds, not the host's `unread` from the same
+      // reply: the host counts every unread run, including rows outside the last 50
+      // and the `needs_approval` ones drawn below, so its number would badge rows the
+      // tab does not show. Read as a property of the list, it cannot disagree with it.
+      //
+      // A run waiting on approval is shown as blocked, with the host's own words,
+      // and opens nothing: the scheduler has no approve/deny command (rpc.rs:1253-1290
+      // only pushes `needsApproval`), so a sheet with two buttons that cannot act
+      // would be worse than the silence this replaces.
+      if (st == 'needs_approval') {
+        inbox.add(InboxItem(
+          id: '${r['runId']}',
+          automationName: a.name,
+          kind: InboxKind.blocked,
+          at: at,
+          body: '${r['what'] ?? r['summary'] ?? ''}',
+          read: r['read'] == true,
+        ));
+      }
       if (st == 'ok' || st == 'failed') {
         inbox.add(InboxItem(
           id: '${r['runId']}',
@@ -334,7 +387,13 @@ class HubAutomationsSource implements AutomationsSource {
         ));
       }
     }
+    final tpl = await _templates();
     return AutomationsData(
+      // The host's profiles, never a name it does not know: `default` was not in
+      // PROFILES (scheduler.rs:14), so a pick of it could only become `readonly`
+      // on the way out. readonly first, because it is what a new automation gets.
+      profiles: _profilesFor(list, tpl),
+      templates: tpl,
       automations: [
         for (final a in list)
           Automation(
@@ -373,7 +432,14 @@ class HubAutomationsSource implements AutomationsSource {
         : _workspace();
     if (ws == null || ws.isEmpty) throw StateError('no workspace');
     final isNew = a.id.startsWith('new-');
-    final profile = a.profile == 'default' ? null : a.profile;
+    // Sent as it is: dropping it made the host fall back to `readonly`, so an
+    // automation stored as `acceptEdits` came back read-only after any edit.
+    // `default` is the name the editor's single chip used to carry and is not one of
+    // the host's PROFILES (scheduler.rs:14); it means what the host calls
+    // `readonly`, so it is translated here rather than sent and refused.
+    final picked = a.profile.trim();
+    final profile = picked.isEmpty || picked == 'default' ? 'readonly' : picked;
+    final allowBypass = profile == _rawProfile[a.id] && (_rawAllowBypass[a.id] ?? false);
     await _call('save', {
       'automation': {
         if (!isNew) 'id': a.id,
@@ -383,28 +449,61 @@ class HubAutomationsSource implements AutomationsSource {
         'schedule': keepRaw ? raw : scheduleTo(a.schedule),
         // The editor only exposes the USD cap; turns/tokens use fixed caps.
         'budget': {'maxTurns': 50, 'maxTokens': 2000000, 'maxUsd': a.budgetUsd},
-        if (profile != null && profile != 'bypassPermissions')
-          'permissionProfile': profile,
+        'permissionProfile': profile,
+        if (allowBypass) 'allowBypass': true,
         'enabled': a.enabled,
       },
       'source': 'user',
     });
   }
 
-  AutomationSettings _settings = const AutomationSettings();
-
-  /// The scheduler has no read command for settings, so this returns what
-  /// this session last saved (defaults before that).
-  @override
-  Future<AutomationSettings> loadSettings() async => _settings;
-
-  @override
-  Future<void> saveSettings(AutomationSettings s) async {
-    await _call('settings', s.toWire().cast<String, dynamic>());
-    _settings = s;
+  /// The create sheet's starting points, read from the host (`scheduler`
+  /// `templates`, rpc.rs:1285) for the workspace being edited. A template that
+  /// cannot be read leaves the row absent rather than failing the page: the list
+  /// and the runs are what the page is for.
+  Future<List<AutomationTemplate>> _templates() async {
+    final ws = _workspace();
+    if (ws == null || ws.isEmpty) return const [];
+    try {
+      final r = await _call('templates', {'workspace': ws});
+      final rows = r['templates'] is List ? r['templates'] as List : const [];
+      final out = <AutomationTemplate>[];
+      for (final e in rows.whereType<Map>()) {
+        final name = '${e['name'] ?? ''}';
+        if (name.isEmpty) continue;
+        final b = e['budget'] is Map ? e['budget'] as Map : const {};
+        out.add(AutomationTemplate(
+          id: '${out.length}',
+          name: name,
+          // The host's templates carry no description (scheduler.rs:385-395).
+          description: '',
+          prompt: '${e['prompt'] ?? ''}',
+          schedule: scheduleFrom(
+              e['schedule'] is Map ? (e['schedule'] as Map).cast<String, dynamic>() : null),
+          profile: '${e['permissionProfile'] ?? 'readonly'}',
+          budgetUsd: (b['maxUsd'] as num?)?.toDouble(),
+        ));
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
   }
 
-  @override
+  /// readonly, then every profile the store or a template actually uses, in the
+  /// order they were seen. No profile the host would refuse.
+  static List<String> _profilesFor(
+      List<Automation> stored, List<AutomationTemplate> tpl) {
+    final out = <String>['readonly'];
+    for (final p in <String?>[
+      for (final a in stored) a.profile,
+      for (final t in tpl) t.profile,
+    ]) {
+      if (p != null && p.isNotEmpty && !out.contains(p)) out.add(p);
+    }
+    return out;
+  }
+
   @override
   Future<void> delete(String id) async {
     await _call('delete', {'id': id});

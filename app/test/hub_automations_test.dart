@@ -62,7 +62,7 @@ void main() {
     expect(calls['host/scheduler/setEnabled'], {'id': 'a1', 'enabled': false});
   });
 
-  test('delete and settings go to the scheduler', () async {
+  test('delete goes to the scheduler', () async {
     final calls = <String, Map<String, dynamic>>{};
     Future<Object?> rpc(String m, Map<String, dynamic> p) async {
       calls[m] = p;
@@ -72,9 +72,6 @@ void main() {
     final src = HubAutomationsSource(() => rpc, () => '/w');
     await src.delete('a1');
     expect(calls['host/scheduler/delete'], {'id': 'a1'});
-    await src.saveSettings(const AutomationSettings(maxConcurrent: 2, muted: true));
-    expect(calls['host/scheduler/settings'], {'maxConcurrent': 2, 'muted': true});
-    expect((await src.loadSettings()).muted, isTrue);
   });
 
   // The round trip that matters: a monthly automation arrives as its 5-field

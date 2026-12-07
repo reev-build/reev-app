@@ -62,19 +62,4 @@ void main() {
     expect(find.text('حذف الأتمتة'), findsWidgets);
   });
 
-  test('settings clamp and wire payload', () async {
-    final src = MockAutomationsSource();
-    await src.saveSettings(const AutomationSettings(
-        maxConcurrent: 9,
-        muted: true,
-        quietHours: AutomationQuietHours(startHour: 22, endHour: 7)));
-    final s = await src.loadSettings();
-    expect(s.maxConcurrent, 2);
-    expect(s.toWire(), {
-      'maxConcurrent': 2,
-      'muted': true,
-      'quietHours': {'startHour': 22, 'endHour': 7, 'tzOffsetMin': 0},
-    });
-    expect(const AutomationSettings().toWire().containsKey('quietHours'), isFalse);
-  });
 }

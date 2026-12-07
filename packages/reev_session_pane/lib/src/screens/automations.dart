@@ -196,15 +196,24 @@ class AutomationTemplate {
       required this.name,
       required this.description,
       required this.prompt,
-      required this.schedule});
+      required this.schedule,
+      this.profile,
+      this.budgetUsd});
   final String id;
   final String name;
   final String description;
   final String prompt;
   final AutomationSchedule schedule;
+
+  /// What the template asks for beyond its text. The host's templates carry a
+  /// permission profile and a USD cap (scheduler.rs:385-395); a form that opened
+  /// from one and dropped them would run the template under caps it never asked
+  /// for. Null keeps the form's own defaults.
+  final String? profile;
+  final double? budgetUsd;
 }
 
-enum InboxKind { approval, result, failure }
+enum InboxKind { approval, result, failure, blocked }
 
 class InboxItem {
   const InboxItem(
@@ -228,46 +237,6 @@ class InboxItem {
   /// Exact unified diff the run wants to apply (approval items).
   final String? diff;
   final bool read;
-}
-
-/// Scheduler settings (scheduler channel `settings`): maxConcurrent is
-/// clamped 1..2 and quiet hours 0..23 by the hub, mirrored here.
-class AutomationQuietHours {
-  const AutomationQuietHours(
-      {required this.startHour, required this.endHour, this.tzOffsetMin = 0});
-  final int startHour;
-  final int endHour;
-  final int tzOffsetMin;
-}
-
-class AutomationSettings {
-  const AutomationSettings(
-      {this.maxConcurrent = 1, this.muted = false, this.quietHours});
-  final int maxConcurrent;
-  final bool muted;
-  final AutomationQuietHours? quietHours;
-
-  AutomationSettings copyWith(
-          {int? maxConcurrent,
-          bool? muted,
-          AutomationQuietHours? quietHours,
-          bool clearQuietHours = false}) =>
-      AutomationSettings(
-          maxConcurrent: (maxConcurrent ?? this.maxConcurrent).clamp(1, 2),
-          muted: muted ?? this.muted,
-          quietHours: clearQuietHours ? null : quietHours ?? this.quietHours);
-
-  /// Wire payload for scheduler `settings`.
-  Map<String, Object?> toWire() => {
-        'maxConcurrent': maxConcurrent.clamp(1, 2),
-        'muted': muted,
-        if (quietHours != null)
-          'quietHours': {
-            'startHour': quietHours!.startHour,
-            'endHour': quietHours!.endHour,
-            'tzOffsetMin': quietHours!.tzOffsetMin,
-          },
-      };
 }
 
 class AutomationsData {
@@ -295,10 +264,6 @@ abstract class AutomationsSource {
   /// UI confirms first.
   Future<void> delete(String id);
 
-  /// Scheduler settings read / write (`settings{maxConcurrent,muted,quietHours}`).
-  Future<AutomationSettings> loadSettings();
-  Future<void> saveSettings(AutomationSettings settings);
-
   /// Approve or deny a pending item. The exact command/diff shown to the
   /// user is what runs on approve.
   Future<void> decide(String inboxId, {required bool approve});
@@ -318,7 +283,6 @@ class MockAutomationsSource implements AutomationsSource {
   final DateTime now;
   late AutomationsData _data;
   final log = <String>[];
-  AutomationSettings settings = const AutomationSettings();
 
   static const _tpl = [
     AutomationTemplate(
@@ -530,15 +494,6 @@ class MockAutomationsSource implements AutomationsSource {
         ],
         templates: _data.templates,
         profiles: _data.profiles);
-  }
-
-  @override
-  Future<AutomationSettings> loadSettings() async => settings;
-
-  @override
-  Future<void> saveSettings(AutomationSettings s) async {
-    log.add('settings:${s.maxConcurrent}:${s.muted}');
-    settings = s.copyWith(maxConcurrent: s.maxConcurrent);
   }
 
   @override
@@ -872,6 +827,9 @@ class _AutomationsScreenState extends State<AutomationsScreen> {
         InboxKind.approval => 'approvalNeeded',
         InboxKind.result => 'resultReady',
         InboxKind.failure => 'runFailed',
+        // A run the host stopped to ask about. It says why and opens nothing: there is
+        // no approve/deny command on the scheduler to give the sheet a live button.
+        InboxKind.blocked => 'approvalNeeded',
       });
 }
 
@@ -982,7 +940,8 @@ class _AutomationEditorState extends State<AutomationEditor> {
   late final _prompt = TextEditingController(
       text: widget.existing?.prompt ?? widget.template?.prompt ?? '');
   late final _budget = TextEditingController(
-      text: (widget.existing?.budgetUsd ?? 1).toStringAsFixed(2));
+      text: (widget.existing?.budgetUsd ?? widget.template?.budgetUsd ?? 1)
+          .toStringAsFixed(2));
   late final _cron = TextEditingController(
       text: widget.existing?.schedule.cronExpr ??
           widget.template?.schedule.cronExpr ??
@@ -990,7 +949,11 @@ class _AutomationEditorState extends State<AutomationEditor> {
   late AutomationSchedule _sched = widget.existing?.schedule ??
       widget.template?.schedule ??
       const AutomationSchedule(ScheduleFrequency.daily);
-  late String _profile = widget.existing?.profile ?? widget.profiles.first;
+  late String _profile = widget.existing?.profile ??
+      (widget.template?.profile != null &&
+              widget.profiles.contains(widget.template!.profile)
+          ? widget.template!.profile!
+          : (widget.profiles.isEmpty ? 'readonly' : widget.profiles.first));
   bool _submitted = false;
 
   @override

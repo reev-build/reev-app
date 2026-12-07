@@ -208,6 +208,7 @@ class ToolStrings {
     'writing': 'Writing',
     'deleting': 'Deleting',
     'noOutput': 'No output.',
+    'awaitingApproval': 'Waiting for approval',
     'showFullCommand': 'Show full command',
     'collapse': 'Collapse',
     'currentTask': 'Current task',
@@ -429,6 +430,7 @@ class ToolStrings {
     'writing': 'جارٍ الكتابة',
     'deleting': 'جارٍ الحذف',
     'noOutput': 'لا يوجد ناتج.',
+    'awaitingApproval': 'بانتظار الموافقة',
     'showFullCommand': 'عرض الأمر كاملاً',
     'collapse': 'طيّ',
     'currentTask': 'المهمة الحالية',
@@ -616,6 +618,12 @@ class ToolCardSpec {
   final bool
       showFailureStatus; // 'Failed' word with error tooltip, only when failed
   final bool isRunning;
+
+  /// Epoch ms the call started, when the wire carried one (v4_bridge.rs:650-652
+  /// puts `startedAt` on a tool row and falls back to the event time). A
+  /// running card draws the elapsed time from it, because "Running" alone is
+  /// the same word for a call that is working and one that will never answer.
+  final int? startedAt;
   final bool
       separator; // '·' between kind label and summary (Explore/Agent/MCP)
   final bool fileChip; // Read: language/file icon before the file name
@@ -672,6 +680,7 @@ class ToolCardSpec {
     this.statusIndicator,
     this.showFailureStatus = false,
     this.isRunning = false,
+    this.startedAt,
     this.expandedPrimaryText,
     this.primaryTag,
     this.separator = false,

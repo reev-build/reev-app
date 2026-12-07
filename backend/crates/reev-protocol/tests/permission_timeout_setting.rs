@@ -72,6 +72,12 @@ async fn the_route_writes_the_one_key_and_keeps_the_rest() {
     let after: Value = serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
     assert_eq!(after["permissionTimeoutSeconds"], json!(600));
     assert_eq!(after["hooks"], before["hooks"], "the hooks root key survives the write");
+    // The seam this whole route exists for: the engine's own reader, run over the file the row just wrote,
+    // sees the number and says it came from the file rather than from the default. A route that stored a
+    // key the reader does not parse would pass every assertion above and still change nothing on device.
+    let (secs, source) = reev_protocol::settings_file::permission_timeout_secs(&after);
+    assert_eq!(secs, 600, "the engine's reader sees what the row wrote");
+    assert_eq!(source, reev_protocol::settings_file::Source::File, "and calls it a stored value, not the default");
 }
 
 #[tokio::test]

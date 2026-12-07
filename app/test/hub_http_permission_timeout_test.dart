@@ -15,6 +15,8 @@ class _FakeHub {
   Object? body;
   String? auth;
   Map<String, dynamic>? lastPost;
+  String? lastPath;
+  String? lastMethod;
 
   Uri get base => Uri.parse('http://127.0.0.1:${server.port}');
 
@@ -22,6 +24,8 @@ class _FakeHub {
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((req) async {
       auth = req.headers.value(HttpHeaders.authorizationHeader);
+      lastPath = req.uri.path;
+      lastMethod = req.method;
       final text = await utf8.decodeStream(req);
       if (req.method == 'POST' && text.isNotEmpty) {
         lastPost = (jsonDecode(text) as Map).cast<String, dynamic>();
@@ -57,6 +61,8 @@ void main() {
     expect(v.seconds, 120);
     expect(v.isDefault, isTrue);
     expect(hub.auth, 'Bearer tok-123');
+    expect(hub.lastPath, permissionTimeoutPath);
+    expect(hub.lastMethod, 'GET');
   });
 
   test('a write posts the number and returns the file\'s value', () async {
@@ -65,6 +71,10 @@ void main() {
     expect(v.seconds, 300);
     expect(v.isDefault, isFalse);
     expect(hub.lastPost, {'seconds': 300});
+    // The path is the seam, not a detail: the host serves exactly this route, and a client path that
+    // drifts from it fails here instead of answering 404 on a phone.
+    expect(hub.lastPath, permissionTimeoutPath);
+    expect(hub.lastMethod, 'POST');
   });
 
   test('a 400 is a refusal carrying the range, not a transport failure',

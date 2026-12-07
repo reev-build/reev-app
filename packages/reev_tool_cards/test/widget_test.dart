@@ -87,10 +87,11 @@ void main() {
     await t.pumpWidget(
         host(ToolCard(l10n: stringsFor('en'), id: 'a', spec: reg.build(rows['edit']!, ctx))));
     expect(find.text('+2 -1'), findsOneWidget);
-    // The diff is the body, so it is on screen without a tap.
+    // The diff is the body, so it is on screen without a tap. The rows are
+    // spans now, and the +/- marker is the row's kind, not part of the text.
     await t.pumpAndSettle();
-    expect(find.text('+new1'), findsOneWidget);
-    expect(find.text('-old'), findsOneWidget);
+    expect(find.text('new1'), findsOneWidget);
+    expect(find.text('old'), findsOneWidget);
   });
 
   testWidgets('RTL Arabic: label localized, command stays LTR', (t) async {

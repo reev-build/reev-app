@@ -232,10 +232,24 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "7.1.0"
+  reev_code:
+    dependency: "direct main"
+    description:
+      path: "../reev_code"
+      relative: true
+    source: path
+    version: "0.1.0"
   reev_design:
     dependency: "direct main"
     description:
       path: "../reev_design"
+      relative: true
+    source: path
+    version: "0.1.0"
+  reev_diff_viewer:
+    dependency: "direct main"
+    description:
+      path: "../reev_diff_viewer"
       relative: true
     source: path
     version: "0.1.0"

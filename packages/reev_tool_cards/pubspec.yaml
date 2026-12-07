@@ -14,6 +14,16 @@ dependencies:
   reev_file_icons:
     path: ../reev_file_icons
   reev_l10n: {path: ../reev_l10n}
+  # Row 65: the reference's inline diff is HighlightedLightweightDiffPreview
+  # (Shiki spans inside the lightweight preview). This port composes the same
+  # two pieces: the preview widget from reev_diff_viewer and the highlighter
+  # from reev_code. Edge checked for a cycle: reev_code -> {reev_design,
+  # reev_diff_viewer}, reev_diff_viewer -> reev_design, and nothing in that
+  # subtree depends on reev_tool_cards.
+  reev_diff_viewer:
+    path: ../reev_diff_viewer
+  reev_code:
+    path: ../reev_code
 dev_dependencies:
   flutter_test:
     sdk: flutter

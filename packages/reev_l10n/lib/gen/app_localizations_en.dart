@@ -27882,36 +27882,6 @@ class ReevL10nEn extends ReevL10n {
   }
 
   @override
-  String storageCachePruneHead(
-      String before, String after, String cap, String freed, int files) {
-    return 'Cache $before -> $after (cap $cap): freed $freed across $files files.';
-  }
-
-  @override
-  String storageCachePruneKeptReferenced(int count) {
-    return '$count still used by a message';
-  }
-
-  @override
-  String storageCachePruneKeptRecent(int count) {
-    return '$count written in the last 10 minutes';
-  }
-
-  @override
-  String storageCachePruneKept(String list) {
-    return 'Kept $list.';
-  }
-
-  @override
-  String storageCachePruneFailedDeletes(int count) {
-    return '$count could not be deleted.';
-  }
-
-  @override
-  String get storageCachePruneStillOverCap =>
-      'Still over the cap: the files left are all in use or protected, so nothing else was deleted.';
-
-  @override
   String storageMaintenancePrefix(String body) {
     return 'maintenance: $body';
   }
@@ -27919,7 +27889,4 @@ class ReevL10nEn extends ReevL10n {
   @override
   String get storageCacheTrimUnverified =>
       'Could not tell which files a message still uses, so nothing was trimmed.';
-
-  @override
-  String get commonListAnd => ' and ';
 }

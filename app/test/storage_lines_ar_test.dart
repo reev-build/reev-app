@@ -1,22 +1,21 @@
-// The storage page's two sentences in Arabic.
+// The storage page's sentences in Arabic.
 //
-// Both are our own prose - a maintenance report and a cache summary - so both
-// have to come from the catalog. An Arabic build that prints "maintenance: last
-// run 5m ago" is the defect this file guards, and it is asserted on the drawn
-// words rather than on a picture: a golden cut from a run that fell back to
-// English compares equal to itself forever.
+// Both are our own prose - a maintenance report and the line the page shows
+// when the trim could not tell which files a message still uses - so both have
+// to come from the catalog. An Arabic build that prints "maintenance: last run
+// 5m ago" is the defect this file guards, and it is asserted on the drawn words
+// rather than on a picture: a golden cut from a run that fell back to English
+// compares equal to itself forever.
 import 'dart:ui' show Locale;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reev_app/shell/cache_prune.dart';
 import 'package:reev_app/shell/storage_usage.dart';
 import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_test_support/testing.dart';
 
 void main() {
-  testWidgets('the maintenance line and the cache summary are Arabic',
-      (t) async {
+  testWidgets('the maintenance line and the trim line are Arabic', (t) async {
     final l = await ReevL10n.delegate.load(const Locale('ar'));
 
     // A pass that folded the index, removed three snapshots and two attachment
@@ -47,34 +46,16 @@ void main() {
     expect(line, contains('حُذفت نسختا مرفق'));
     expect(line, contains('آخر نظرة للحلقة'));
 
-    final summary = cachePruneSummary(
-      const CachePruneResult(
-        beforeBytes: 3 * 1024 * 1024,
-        afterBytes: 2 * 1024 * 1024,
-        deletedFiles: 4,
-        freedBytes: 2100 * 1024,
-        keptReferenced: 1,
-        keptRecent: 2,
-        failedDeletes: 1,
-        capBytes: 1024 * 1024,
-      ),
-      l,
-    );
+    final trim = l.storageCacheTrimUnverified;
     // ignore: avoid_print
-    print('AR cache: $summary');
-
-    expect(summary, contains('الذاكرة المؤقتة'));
-    expect(summary, contains('أُفرغ'));
-    expect(summary, contains('ملف واحد ما زال مستخدمًا في رسالة'));
-    expect(summary, contains('ملفان كُتبا خلال آخر 10 دقائق'));
-    expect(summary, contains('تعذّر حذف ملف واحد.'));
-    expect(summary, contains('لا يزال فوق الحد'));
+    print('AR trim: $trim');
+    expect(trim, contains('تعذّر تحديد الملفات'));
 
     await t.pumpWidget(Directionality(
       textDirection: TextDirection.rtl,
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         Text(line),
-        Text(summary),
+        Text(trim),
       ]),
     ));
     // Byte units are a unit symbol, not prose; everything else has to be

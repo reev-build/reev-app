@@ -7649,13 +7649,6 @@
   "storageMaintenanceRemovedSnapshots": "{count, plural, zero{لم تُحذف لقطات ({size})} one{حُذفت لقطة واحدة ({size})} two{حُذفت لقطتان ({size})} few{حُذفت {count} لقطات ({size})} many{حُذف {count} لقطة ({size})} other{حُذف {count} لقطة ({size})}}",
   "storageMaintenanceRemovedAttachments": "{count, plural, zero{لم تُحذف نسخ مرفقات ({size})} one{حُذفت نسخة مرفق واحدة ({size})} two{حُذفت نسختا مرفق ({size})} few{حُذفت {count} نسخ مرفقات ({size})} many{حُذف {count} نسخة مرفق ({size})} other{حُذف {count} نسخة مرفق ({size})}}",
   "storageMaintenanceStaleLoop": " (آخر نظرة للحلقة {ago} ولم تَعُد منذ ذلك الحين)",
-  "storageCachePruneHead": "الذاكرة المؤقتة {before} ← {after} (الحد {cap}): أُفرغ {freed} عبر {files, plural, zero{لا ملفات} one{ملف واحد} two{ملفين} few{{files} ملفات} many{{files} ملفًا} other{{files} ملف}}.",
-  "storageCachePruneKeptReferenced": "{count, plural, zero{لا شيء ما زال مستخدمًا في رسالة} one{ملف واحد ما زال مستخدمًا في رسالة} two{ملفان ما زالا مستخدمَين في رسالة} few{{count} ملفات ما زالت مستخدمة في رسالة} many{{count} ملفًا ما زال مستخدمًا في رسالة} other{{count} ملف ما زال مستخدمًا في رسالة}}",
-  "storageCachePruneKeptRecent": "{count, plural, zero{لا شيء كُتب خلال آخر 10 دقائق} one{ملف واحد كُتب خلال آخر 10 دقائق} two{ملفان كُتبا خلال آخر 10 دقائق} few{{count} ملفات كُتبت خلال آخر 10 دقائق} many{{count} ملفًا كُتب خلال آخر 10 دقائق} other{{count} ملف كُتب خلال آخر 10 دقائق}}",
-  "storageCachePruneKept": "أُبقي {list}.",
-  "storageCachePruneFailedDeletes": "{count, plural, zero{لم يتعذّر حذف شيء} one{تعذّر حذف ملف واحد} two{تعذّر حذف ملفين} few{تعذّر حذف {count} ملفات} many{تعذّر حذف {count} ملفًا} other{تعذّر حذف {count} ملف}}.",
-  "storageCachePruneStillOverCap": "لا يزال فوق الحد: الملفات المتبقية كلها قيد الاستخدام أو محمية، لذا لم يُحذف شيء آخر.",
   "storageMaintenancePrefix": "الصيانة: {body}",
-  "storageCacheTrimUnverified": "تعذّر تحديد الملفات التي ما زالت رسالة تستخدمها، لذا لم يُحذف شيء.",
-  "commonListAnd": " و"
+  "storageCacheTrimUnverified": "تعذّر تحديد الملفات التي ما زالت رسالة تستخدمها، لذا لم يُحذف شيء."
 }

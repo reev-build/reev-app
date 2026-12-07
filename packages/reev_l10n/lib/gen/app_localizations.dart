@@ -45825,43 +45825,6 @@ abstract class ReevL10n {
   /// **' (the loop last looked {ago} and has not since)'**
   String storageMaintenanceStaleLoop(String ago);
 
-  /// Storage page: one prune pass, before and after.
-  ///
-  /// In en, this message translates to:
-  /// **'Cache {before} -> {after} (cap {cap}): freed {freed} across {files} files.'**
-  String storageCachePruneHead(
-      String before, String after, String cap, String freed, int files);
-
-  /// Storage page: files the prune kept because a message refers to them.
-  ///
-  /// In en, this message translates to:
-  /// **'{count} still used by a message'**
-  String storageCachePruneKeptReferenced(int count);
-
-  /// Storage page: files the prune kept because they are recent.
-  ///
-  /// In en, this message translates to:
-  /// **'{count} written in the last 10 minutes'**
-  String storageCachePruneKeptRecent(int count);
-
-  /// Storage page: the list of files the prune kept.
-  ///
-  /// In en, this message translates to:
-  /// **'Kept {list}.'**
-  String storageCachePruneKept(String list);
-
-  /// Storage page: files the prune tried and failed to delete.
-  ///
-  /// In en, this message translates to:
-  /// **'{count} could not be deleted.'**
-  String storageCachePruneFailedDeletes(int count);
-
-  /// Storage page: the prune could not get under the cap.
-  ///
-  /// In en, this message translates to:
-  /// **'Still over the cap: the files left are all in use or protected, so nothing else was deleted.'**
-  String get storageCachePruneStillOverCap;
-
   /// Storage page: the line the maintenance pass reports.
   ///
   /// In en, this message translates to:
@@ -45873,12 +45836,6 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Could not tell which files a message still uses, so nothing was trimmed.'**
   String get storageCacheTrimUnverified;
-
-  /// Joins two short lists in one sentence, with the conjunction.
-  ///
-  /// In en, this message translates to:
-  /// **' and '**
-  String get commonListAnd;
 }
 
 class _ReevL10nDelegate extends LocalizationsDelegate<ReevL10n> {

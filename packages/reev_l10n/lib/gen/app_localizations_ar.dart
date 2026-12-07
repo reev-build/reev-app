@@ -28503,76 +28503,6 @@ class ReevL10nAr extends ReevL10n {
   }
 
   @override
-  String storageCachePruneHead(
-      String before, String after, String cap, String freed, int files) {
-    String _temp0 = intl.Intl.pluralLogic(
-      files,
-      locale: localeName,
-      other: '$files ملف',
-      many: '$files ملفًا',
-      few: '$files ملفات',
-      two: 'ملفين',
-      one: 'ملف واحد',
-      zero: 'لا ملفات',
-    );
-    return 'الذاكرة المؤقتة $before ← $after (الحد $cap): أُفرغ $freed عبر $_temp0.';
-  }
-
-  @override
-  String storageCachePruneKeptReferenced(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count ملف ما زال مستخدمًا في رسالة',
-      many: '$count ملفًا ما زال مستخدمًا في رسالة',
-      few: '$count ملفات ما زالت مستخدمة في رسالة',
-      two: 'ملفان ما زالا مستخدمَين في رسالة',
-      one: 'ملف واحد ما زال مستخدمًا في رسالة',
-      zero: 'لا شيء ما زال مستخدمًا في رسالة',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String storageCachePruneKeptRecent(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count ملف كُتب خلال آخر 10 دقائق',
-      many: '$count ملفًا كُتب خلال آخر 10 دقائق',
-      few: '$count ملفات كُتبت خلال آخر 10 دقائق',
-      two: 'ملفان كُتبا خلال آخر 10 دقائق',
-      one: 'ملف واحد كُتب خلال آخر 10 دقائق',
-      zero: 'لا شيء كُتب خلال آخر 10 دقائق',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String storageCachePruneKept(String list) {
-    return 'أُبقي $list.';
-  }
-
-  @override
-  String storageCachePruneFailedDeletes(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: 'تعذّر حذف $count ملف',
-      many: 'تعذّر حذف $count ملفًا',
-      few: 'تعذّر حذف $count ملفات',
-      two: 'تعذّر حذف ملفين',
-      one: 'تعذّر حذف ملف واحد',
-      zero: 'لم يتعذّر حذف شيء',
-    );
-    return '$_temp0.';
-  }
-
-  @override
-  String get storageCachePruneStillOverCap =>
-      'لا يزال فوق الحد: الملفات المتبقية كلها قيد الاستخدام أو محمية، لذا لم يُحذف شيء آخر.';
-
-  @override
   String storageMaintenancePrefix(String body) {
     return 'الصيانة: $body';
   }
@@ -28580,7 +28510,4 @@ class ReevL10nAr extends ReevL10n {
   @override
   String get storageCacheTrimUnverified =>
       'تعذّر تحديد الملفات التي ما زالت رسالة تستخدمها، لذا لم يُحذف شيء.';
-
-  @override
-  String get commonListAnd => ' و';
 }

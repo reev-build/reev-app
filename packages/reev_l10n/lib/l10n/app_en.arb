@@ -35324,67 +35324,6 @@
       }
     }
   },
-  "storageCachePruneHead": "Cache {before} -> {after} (cap {cap}): freed {freed} across {files} files.",
-  "@storageCachePruneHead": {
-    "description": "Storage page: one prune pass, before and after.",
-    "placeholders": {
-      "before": {
-        "type": "String"
-      },
-      "after": {
-        "type": "String"
-      },
-      "cap": {
-        "type": "String"
-      },
-      "freed": {
-        "type": "String"
-      },
-      "files": {
-        "type": "int"
-      }
-    }
-  },
-  "storageCachePruneKeptReferenced": "{count} still used by a message",
-  "@storageCachePruneKeptReferenced": {
-    "description": "Storage page: files the prune kept because a message refers to them.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "storageCachePruneKeptRecent": "{count} written in the last 10 minutes",
-  "@storageCachePruneKeptRecent": {
-    "description": "Storage page: files the prune kept because they are recent.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "storageCachePruneKept": "Kept {list}.",
-  "@storageCachePruneKept": {
-    "description": "Storage page: the list of files the prune kept.",
-    "placeholders": {
-      "list": {
-        "type": "String"
-      }
-    }
-  },
-  "storageCachePruneFailedDeletes": "{count} could not be deleted.",
-  "@storageCachePruneFailedDeletes": {
-    "description": "Storage page: files the prune tried and failed to delete.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "storageCachePruneStillOverCap": "Still over the cap: the files left are all in use or protected, so nothing else was deleted.",
-  "@storageCachePruneStillOverCap": {
-    "description": "Storage page: the prune could not get under the cap."
-  },
   "storageMaintenancePrefix": "maintenance: {body}",
   "@storageMaintenancePrefix": {
     "description": "Storage page: the line the maintenance pass reports.",
@@ -35397,9 +35336,5 @@
   "storageCacheTrimUnverified": "Could not tell which files a message still uses, so nothing was trimmed.",
   "@storageCacheTrimUnverified": {
     "description": "Storage page: the trim could not tell which files a message still uses."
-  },
-  "commonListAnd": " and ",
-  "@commonListAnd": {
-    "description": "Joins two short lists in one sentence, with the conjunction."
   }
 }

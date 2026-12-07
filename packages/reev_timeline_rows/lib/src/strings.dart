@@ -41,6 +41,10 @@ const _en = <String, String>{
   // Reference key (packages/ui/src/i18n/locales/en-US.ts:1166 @82a618d4); the
   // product name is ours, not ZCode's.
   'conversation.row.unreadable': 'This message requires a newer version of REEV',
+  // git.managedWorktree.* (en-US.ts:535-538 @82a618d4).
+  'git.managedWorktree.created.title': 'Worktree created',
+  'git.managedWorktree.creation.showOutput': 'Show output',
+  'git.managedWorktree.creation.hideOutput': 'Hide output',
   'chat.contextCompaction.started': 'Compressing context',
   'chat.contextCompaction.skipped': 'Context is up to date; no compression needed',
   'chat.contextCompaction.completed': 'Context compressed',
@@ -187,6 +191,9 @@ const _en = <String, String>{
 
 const _ar = <String, String>{
   'conversation.row.unreadable': 'هذه الرسالة تحتاج إصدارًا أحدث من REEV',
+  'git.managedWorktree.created.title': 'تم إنشاء شجرة العمل',
+  'git.managedWorktree.creation.showOutput': 'إظهار الناتج',
+  'git.managedWorktree.creation.hideOutput': 'إخفاء الناتج',
   'chat.contextCompaction.started': 'جارٍ ضغط السياق',
   'chat.contextCompaction.skipped': 'السياق محدّث ولا حاجة للضغط',
   'chat.contextCompaction.completed': 'تم ضغط السياق',

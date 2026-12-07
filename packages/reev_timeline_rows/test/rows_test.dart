@@ -25,7 +25,7 @@ Widget app(Widget child, {required bool rtl, bool dark = false, double scale = 1
 RowMap base(String kind, [Map<String, dynamic> extra = const {}]) => {'rowId': 7, 'kind': kind, ...extra};
 RowMap marker(Map<String, dynamic> m, [String? lane]) => base('timelineMarker', {'marker': m, if (lane != null) 'lane': lane});
 
-/// 18 widgets: 10 row kinds (+ timelineMarker split in 8 payloads).
+/// 19 widgets: 10 row kinds (+ timelineMarker split in 9 payloads).
 final Map<String, Widget Function(bool ar)> cases = {
   'turnHeader': (ar) => ReevConversationRowView(row: base('turnHeader', {'origin': 'userInput', 'state': 'running'})),
   'userInput': (ar) => ReevConversationRowView(row: base('userInput', {
@@ -80,6 +80,8 @@ final Map<String, Widget Function(bool ar)> cases = {
       })),
   'marker_compact_running': (ar) => ReevConversationRowView(row: marker({'type': 'compact', 'origin': 'auto', 'status': 'running'}, 'assistantWork')),
   'marker_compact_auto': (ar) => ReevConversationRowView(row: marker({'type': 'compact', 'origin': 'auto', 'status': 'success'})),
+  'marker_worktreeCreated': (ar) => ReevConversationRowView(
+        row: marker({'type': 'worktreeCreated', 'path': '/w/source', 'sha': '9e6d2f72d4', 'ref': 'origin/main', 'output': 'HEAD is now at 9e6d2f7\n'}, 'assistantWork')),
   'marker_forkNotice': (ar) => ReevConversationRowView(
         row: marker({'type': 'forkNotice', 'parentSessionId': 's1', 'parentRowId': 3}, 'turnTailBoundary'),
         onNavigateToRow: (_, __) {},

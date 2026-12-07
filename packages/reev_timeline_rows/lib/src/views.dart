@@ -267,6 +267,7 @@ enum MarkerType {
   compact,
   forkNotice,
   forkCreated,
+  worktreeCreated,
   modelChange,
   goalSet,
   goalVerify,

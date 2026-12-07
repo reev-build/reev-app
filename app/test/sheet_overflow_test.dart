@@ -23,6 +23,8 @@ import 'package:reev_app/sidebar/sidebar_sort.dart';
 import 'package:reev_app/sidebar/sidebar_view.dart';
 import 'package:reev_app/sidebar/task_context_menu.dart';
 import 'package:reev_design/reev_design.dart';
+import 'package:reev_session_pane/reev_session_pane.dart'
+    show MockRewindSource, RewindTurnInfo, showRewindSheet;
 import 'package:reev_design/testing.dart';
 
 /// 640x360 is the landscape case, and the height his keyboard leaves on a 6.4"
@@ -99,6 +101,25 @@ void main() {
         context: ctx,
         showDragHandle: true,
         builder: (_) => const ModelSetupSheet(),
+      ),
+    );
+  });
+
+  // The rewind sheet asks for the whole height (isScrollControlled), so it is
+  // not capped at 9/16 - but four 44pt tiles plus the header still have to fit
+  // inside 360, and the dry-run list lands under them once an action is picked.
+  testWidgets('rewind sheet fits a 360pt-tall screen', (t) async {
+    await _openShort(
+      t,
+      (ctx) => showRewindSheet(
+        ctx,
+        source: MockRewindSource(withConflict: true),
+        turn: RewindTurnInfo(
+          id: 't1',
+          title: 'Polish the error message',
+          time: DateTime(2026, 12, 2, 10, 30),
+          status: ReevTurnStatus.current,
+        ),
       ),
     );
   });

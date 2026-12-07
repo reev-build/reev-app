@@ -897,4 +897,57 @@ mod tests {
         host.kick();
         waiter.join().unwrap();
     }
+
+    /// The creator on the production seam. A due task started by the runner production installs
+    /// (`offpeak_runner::install`) must enter the engine through the same two wire methods a typed message
+    /// does - `session/create` then `session/send` - with no third method and no second entry point. The
+    /// recorder is the only fake here: the runner, the dispatch pass and the task row are the production
+    /// ones, which is what makes this the join and not a copy of it.
+    use reev_agent_core::{AgentClient, AgentError};
+
+    #[derive(Default)]
+    struct RecordingAgent {
+        calls: Mutex<Vec<(String, Value)>>,
+    }
+
+    impl AgentClient for RecordingAgent {
+        fn request(&self, method: &str, params: Value) -> Result<Value, AgentError> {
+            self.calls.lock().unwrap().push((method.to_string(), params.clone()));
+            Ok(match method {
+                "session/create" => json!({ "sessionId": "sess-1" }),
+                _ => json!({ "accepted": true }),
+            })
+        }
+        fn respond(&self, _id: &Value, _result: Value) {}
+        fn respond_error(&self, _id: &Value, _code: i64, _message: &str) {}
+        fn set_notification_handler(&self, _f: reev_agent_core::NotifyFn) {}
+        fn set_request_handler(&self, _f: reev_agent_core::HostRequestFn) {}
+        fn close(&self) {}
+    }
+
+    #[test]
+    fn a_due_task_starts_through_the_same_wire_calls_a_user_turn_takes() {
+        let dir = tempfile::tempdir().unwrap();
+        let api = Arc::new(FakeApi::default());
+        let (host, repo) = host_over(dir.path(), api, false);
+        let id = seed_due(&host, &repo);
+        let agent = Arc::new(RecordingAgent::default());
+        crate::offpeak_runner::install(&host, agent.clone());
+
+        let r = host.dispatch_once(now_ms());
+        assert_eq!((r.claimed, r.started), (1, 1), "{r:?}");
+        let calls = agent.calls.lock().unwrap().clone();
+        let methods: Vec<&str> = calls.iter().map(|c| c.0.as_str()).collect();
+        assert_eq!(methods, vec!["session/create", "session/send"], "the app's two methods, in the app's order: {calls:?}");
+        let row = repo.get(&id).unwrap().unwrap();
+        assert_eq!(row.status, "running");
+        assert_eq!(row.session_id.as_deref(), Some("sess-1"), "the session the wire returned is on the row");
+        assert_eq!(row.conversation_id.as_deref(), Some("sess-1"), "one idle-time run is one conversation");
+
+        assert_eq!(calls[0].1["cwd"], json!("/ws"), "the create carries the task's workspace");
+        assert_eq!(calls[0].1["mode"], json!("default"), "and the task's permission mode, as the picker sends it");
+        assert_eq!(calls[1].1["sessionId"], json!("sess-1"));
+        assert_eq!(calls[1].1["text"], json!("do it"), "the prompt goes in as a normal user turn");
+    }
+
 }

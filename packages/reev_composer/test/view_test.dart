@@ -597,6 +597,30 @@ void main() {
     // made the node read "Model\nModel" on a fresh install.
     expect(find.bySemanticsLabel('Model'), findsOneWidget);
   });
+  // Row 30: the context popup offers the compression command the reference
+  // sends from it (contextUsage.tsx:237 getContextCompressionCommand ->
+  // "/compact"), and sending it must not eat the draft.
+  testWidgets('the context popup sends /compact and keeps the draft', (tester) async {
+    final h = H();
+    await h.mount(tester,
+        usage: true,
+        delegates: const [
+          ...ReevL10n.localizationsDelegates,
+          ...GlobalMaterialLocalizations.delegates,
+        ]);
+    await tester.enterText(find.byType(TextField), 'half written');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('context-usage')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('context-compress')), findsOneWidget);
+    expect(find.text('Compress'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('context-compress')));
+    await tester.pumpAndSettle();
+    expect(h.port.sent.single.text, '/compact');
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'half written');
+  });
+
   // Row 17: with many models the reference filters by typing
   // (ComposerModelMenu.tsx:225-290 @82a618d4), with a clear button and an empty
   // line. The strings are catalog keys, so this also proves the search row only

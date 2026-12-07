@@ -737,7 +737,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         brand: context.colors.brand,
       );
 
-  Widget? _row(BuildContext context, ConversationRow row, Widget def) {
+  Widget? _row(BuildContext context, ConversationRow row, Widget def,
+      {int? retryStrongerRowId}) {
     final raw = _c.rawRow(row.id);
     if (raw == null) return null;
     // Editing replaces the bubble in place (reference ConversationRowView: the
@@ -782,6 +783,14 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           ? null
           : (rowId, fb) =>
               _c.setAssistantFeedback('$rowId', AssistantFeedback.parse(fb)),
+      // Retry with a stronger model, on the answer the host picked as the
+      // target (row 78). Same action the pane host has always carried; the
+      // live transcript is reev_timeline_rows, which had no slot for it.
+      onRetryStrongerAssistant:
+          widget.readOnly || ref.read(hostRpcProvider) == null
+              ? null
+              : (rowId) => _retryStronger(context, '$rowId'),
+      retryStrongerRowId: retryStrongerRowId,
       toolRenderer: (ctx, v) {
         // A permission prompt that timed out comes back as a tool error whose
         // message is the engine's own sentence, "Permission denied: no answer"
@@ -1298,13 +1307,21 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
   /// Last completed assistant answer, only while nothing is streaming and the
   /// engine has not said the session is at its top tier.
+  ///
+  /// Row 78: this used to keep the row only `if (r.timeLabel != null)`, and
+  /// nothing in production ever sets AssistantTextRow.timeLabel (only tests
+  /// do), so the target was always null and the retry entry never drew on any
+  /// reply. The reference offers retry from the reply's own complete-only bar
+  /// (ConversationAssistantTextActions `onRetry`,
+  /// v4/ConversationRowView.tsx:1726 @82a618d4), so the last complete answer is
+  /// the target, which is what the loop's streaming guard already gives us.
   String? _retryStrongerRowId(SessionPaneState st) {
     if (widget.embedded || !st.capabilities.canSend) return null;
     String? last;
     for (final r in st.rows) {
       if (r is AssistantTextRow) {
         if (r.streaming) return null;
-        if (r.timeLabel != null) last = r.id;
+        last = r.id;
       }
     }
     if (last == null) return null;
@@ -1558,6 +1575,9 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     final gitSummary = wsPath.isEmpty
         ? null
         : ref.watch(gitWorktreeSummaryProvider(wsPath)).valueOrNull;
+    // Read once per build: the probe inside has a side effect, and both the
+    // pane host and the row builder need the same answer.
+    final retryTarget = _retryStrongerRowId(st);
     return SessionPane(
       controller: _c,
       // Per-session reading position for the timeline (row 88): the session id
@@ -1569,7 +1589,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           ref.read(activeComposerBaseProvider)?.workspace.path ?? '',
       genUiSessionId: widget.sessionId,
       rowBuilder: (ctx, row, def) {
-        final view = _row(ctx, row, def);
+        final view = _row(ctx, row, def,
+            retryStrongerRowId: int.tryParse(retryTarget ?? ''));
         if (view == null) return null;
         final tint = _markTint(row.id);
         return tint == null ? view : ColoredBox(color: tint, child: view);
@@ -1697,7 +1718,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               // workflow run's workId is its runId (state_session_controller.dart:1303).
               onCancelWorkflow:
                   _c.cancelWorkFn == null ? null : _c.cancelBackgroundWork,
-              retryStrongerRowId: _retryStrongerRowId(st),
+              retryStrongerRowId: retryTarget,
             ),
     );
   }

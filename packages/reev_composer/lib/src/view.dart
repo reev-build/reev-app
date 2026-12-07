@@ -1100,15 +1100,31 @@ class _State extends ConsumerState<ReevComposerView> {
       Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ComposerContextUsage(
-            usage: usage,
-            title: l.contextTitle,
-            description: l.contextDescription,
-            semanticLabel: l.contextUsage,
-            cacheHitRateTitle: l.contextCacheHitRate,
-            contextBreakdown: widget.contextBreakdown,
-            showEmpty: widget.cardStyle?.compactModelGlyph == true,
-          ),
+          Builder(builder: (ctx) {
+            // Row 30: the reference offers the compression command in this
+            // popup (contextUsage.tsx:237 getContextCompressionCommand ->
+            // "/compact", :280-281 onSendCompressionCommand, disabled while a
+            // send is in flight). Ours made the user type it by hand.
+            final popupL10n = Localizations.of<ReevL10n>(ctx, ReevL10n);
+            return ComposerContextUsage(
+              usage: usage,
+              title: l.contextTitle,
+              description: l.contextDescription,
+              semanticLabel: l.contextUsage,
+              cacheHitRateTitle: l.contextCacheHitRate,
+              contextBreakdown: widget.contextBreakdown,
+              showEmpty: widget.cardStyle?.compactModelGlyph == true,
+              compressLabel: popupL10n?.chatContextUsageCompress,
+              compressDescription: popupL10n
+                  ?.chatContextUsageCompressDescription('/compact'),
+              onCompress: flowState.submitting
+                  ? null
+                  : () => unawaited(flow.submit(
+                        commandText: '/compact',
+                        delivery: Delivery.startNow,
+                      )),
+            );
+          }),
           _buildMic(context),
         ],
       ),
@@ -1578,6 +1594,13 @@ class _State extends ConsumerState<ReevComposerView> {
     final composer = ReevComposer(
       controller: _c,
       focusNode: _focus,
+      // Sent prompts, oldest first, for Up/Down recall. Read from the persisted
+      // store the reference keeps per session (promptHistoryStorage.ts
+      // @82a618d4) so recall survives a restart, not only the composer's life;
+      // the field remembers its own sends on top of this.
+      promptHistory: ref
+          .read(promptHistoryProvider)
+          .read(promptHistoryScope(widget.composerKey)),
       hint: (flow.session.canStop && l.queueHint != null) ? l.queueHint! : l.hint,
       sendLabel: l.send,
       stopLabel: l.stop,

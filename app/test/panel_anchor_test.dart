@@ -69,13 +69,24 @@ void main() {
   // test starts at a known position instead.
   setUp(TimelineScrollMemory.shared.clear);
 
-Future<FakeTransport> mountTr(WidgetTester t, {String lang = 'en', double w = 390, double h = 844, double scale = 1, List<Map<String, dynamic>> pending = const [], List<Map<String, dynamic>> queue = const [], Map<String, dynamic> rest = const {}, bool hookGate = false}) async {
+PrefsRepository? lastPrefs;
+
+Future<FakeTransport> mountTr(WidgetTester t, {String lang = 'en', double w = 390, double h = 844, double scale = 1, List<Map<String, dynamic>> pending = const [], List<Map<String, dynamic>> queue = const [], Map<String, dynamic> rest = const {}, bool hookGate = false, bool seedPendingCommand = false}) async {
     t.view.physicalSize = Size(w * 2, h * 2);
     t.view.devicePixelRatio = 2;
     addTearDown(t.view.reset);
     final tr = FakeTransport();
+    // A command the engine never confirmed: the ledger is what
+    // pendingRecoveryCount reconciles against, so seeding it is the app's own
+    // path to the recovery banner rather than a test-only shortcut.
+    final prefs = PrefsRepository(MemoryKvStore());
+    lastPrefs = prefs;
+    if (seedPendingCommand) {
+      PendingCommandsLedger(prefs).add('cmd-lost-1', 's1', 'sendText', 1);
+    }
     await t.pumpWidget(ProviderScope(
       overrides: [
+        prefsRepositoryProvider.overrideWithValue(prefs),
       demoSessionsIndexOverride,
         localeProvider.overrideWith((_) => Locale(lang)),
         themeModeProvider.overrideWith((_) => ReevThemeMode.zaiDark),
@@ -194,22 +205,28 @@ Future<FakeTransport> mountTr(WidgetTester t, {String lang = 'en', double w = 39
     //
     // Same fix, different cause: a notice above the conversation shortens the
     // list the same way, so the compensation must not be about the panel.
+    // The ledger is seeded so the banner this test is named for actually
+    // mounts; without it the scene held its line while nothing appeared.
     final tr = await mountTr(t, h: 600, queue: const []);
     await scrollUp(t);
     final before = t.getRect(find.text('first point'));
+    // The banner has to APPEAR for this test to mean anything, so the ledger
+    // gets its entry now, mid-scene: the next frame makes the controller
+    // reconcile it and pendingRecoveryCount goes from 0 to 1.
+    PendingCommandsLedger(lastPrefs!).add('cmd-lost-1', 's1', 'sendText', 1);
     tr.onFrame!(
         'sub1',
         ConversationFrame.snapshot(
             ConversationSnapshot(
                 seq: 2,
                 rows: RowsWindow(window: _rows(), totalCount: _rows().length, firstRowId: 1),
-                rest: const {'revision': 8, 'pendingCommands': [
-                  {'commandId': 'lost-1'}
-                ]}),
+                rest: const {'revision': 8}),
             toSeq: 2));
     for (var i = 0; i < 8; i++) {
       await t.pump(const Duration(milliseconds: 150));
     }
+    expect(find.textContaining('could not be confirmed'), findsOneWidget,
+        reason: 'the recovery banner is actually up for this scene');
     final after = t.getRect(find.text('first point'));
     expect(after.top, closeTo(before.top, 1.0),
         reason: 'any viewport height change holds the reading position');

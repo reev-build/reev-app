@@ -478,6 +478,19 @@ pub fn register_app_tools(reg: &mut reev_agent_tools::Registry, deps: &AppToolDe
         reg.register(Arc::new(reev_agent_tools::automation::CronUpdateTool { port: port.clone() }));
         reg.register(Arc::new(reev_agent_tools::automation::CronDeleteTool { port }));
     }
+    // Idle-time (off-peak) tools over the host's service, when one is armed. The port wraps the same
+    // `Arc<OffPeakService>` the sync and dispatch loops drive, so a task the model creates here is one the
+    // loop will claim and run. `register_offpeak` is the advertising gate: it registers OffPeakCreate and
+    // OffPeakList only when a configured port stands behind them, and returns the gate it applied.
+    match reev_hub::offpeak_host::OffPeakHost::shared() {
+        Some(host) => {
+            let workspace = deps.workspace.to_string_lossy().into_owned();
+            let port = host.port(workspace, Arc::new(|| true), Arc::new(Vec::new));
+            let gate = reev_agent_tools::runtime::AgentTools::register_offpeak(&mut reg, port);
+            log::info!(target: "REEV", "REEV_OFFPEAK_TOOLS {gate:?}");
+        }
+        None => log::warn!(target: "REEV", "REEV_OFFPEAK_TOOLS absent: no idle-time host is armed on this path"),
+    }
     reg.register(Arc::new(WebFetch {
         http: reev_agent_tools::egress::EgressGuard::wrap(Arc::new(UreqHttpClient::with_policy(egress_policy.clone())), egress_policy.clone()),
         allow_private: false,

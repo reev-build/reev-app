@@ -358,9 +358,19 @@ def already_applied_state(lines):
                     # A deletion's post-image is the absence of what it removes. A
                     # patch that only deletes has no added lines to look for, and
                     # asking for them would call a landed deletion "not applied".
+                    #
+                    # Each contiguous run is asked about SEPARATELY. One -U3 hunk can
+                    # carry two deletions with context between them, and joining them
+                    # into one block makes the block impossible to find in any file -
+                    # so an unapplied patch was reported ALREADY APPLIED, which is the
+                    # one verdict a lane acts on without checking.
                     have = read_lines(target)
-                    here = not any(have[i:i + len(removed)] == removed
-                                   for i in range(len(have) - len(removed) + 1))
+                    runs = removed_runs(lines, line_no) or [removed]
+                    here = all(
+                        not any(have[i:i + len(run)] == run
+                                for i in range(len(have) - len(run) + 1))
+                        for run in runs
+                    )
                 else:
                     here = False
                 if here:
@@ -763,6 +773,32 @@ def post_image_lines(lines, hunk_line_no):
         elif line.startswith(" "):
             out.append(line[1:])
     return out
+
+
+def removed_runs(lines, hunk_line_no):
+    """The removed lines of one hunk, split at every context/added line between them.
+
+    A hunk is not a contiguous deletion: `-a`, three context lines and `-b` in one
+    hunk are two deletions. Each run is what has to be absent from the tree.
+    """
+    runs, current, started = [], [], False
+    for n, line in enumerate(lines, 1):
+        if n == hunk_line_no:
+            started = True
+            continue
+        if not started:
+            continue
+        if line.startswith(("diff --git", "@@")):
+            break
+        if line.startswith("-") and not line.startswith("---"):
+            current.append(line[1:])
+            continue
+        if current:
+            runs.append(current)
+            current = []
+    if current:
+        runs.append(current)
+    return runs
 
 
 def removed_lines(lines, hunk_line_no):

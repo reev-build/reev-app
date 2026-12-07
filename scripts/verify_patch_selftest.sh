@@ -134,6 +134,28 @@ else
 fi
 git reset -q --hard "$pre"
 
+# 2c-3b. one hunk, TWO deletions, both still in the tree: placeable, not already applied
+# A -U3 hunk that deletes two lines with context between them is two deletions, and
+# joining them into one block made the block unfindable in any file - so an unapplied
+# patch was reported ALREADY APPLIED, the one verdict a lane acts on without checking.
+git checkout -q -- .
+printf 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n' > app/two-dels.txt
+git add app/two-dels.txt && git commit -q -m "a file with two lines to delete"
+printf 'one\nthree\nfour\nfive\nseven\neight\n' > app/two-dels.txt
+git diff -U3 | with_decl app/two-dels.txt > "$work/two-dels.patch"
+git checkout -q -- app/two-dels.txt
+if [ "$(grep -c '^@@' "$work/two-dels.patch")" = "1" ]; then
+  ok "the two deletions share one hunk, which is what puts the run-splitting under test"
+else
+  bad "the fixture made more than one hunk, so it does not test separated runs in one hunk"
+fi
+out="$(python3 "$guard" "$work/two-dels.patch" 2>&1)"
+if [ $? -eq 0 ] && ! printf '%s' "$out" | grep -q 'ALREADY APPLIED'; then
+  ok "a hunk whose two separated deletions are both still in the tree is placeable, not ALREADY APPLIED"
+else
+  bad "called an unapplied two-deletion hunk already applied (output: $out)"
+fi
+
 # 2c-4. a half-applied patch is its own loud failure, not an overlap
 git checkout -q -- .
 printf 'a\nb\nc\n' > app/x.txt

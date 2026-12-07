@@ -305,6 +305,9 @@ class _TaskSearchSheetState extends State<_TaskSearchSheet> {
       // too: the row widget draws the same attention glyph the list does.
       waiting: task?.waiting ?? false,
       waitingLabel: r.taskListWaitingForApproval,
+      interactionKind: task?.interactionKind ?? ReevInteractionKind.permission,
+      countdownVisibleAtMs: task?.countdownVisibleAtMs,
+      countdownDeadlineAtMs: task?.countdownDeadlineAtMs,
       projectName: row.project,
       onTap: () => widget.onOpenTask(row.sessionId),
     );

@@ -33,6 +33,9 @@ class SidebarTask {
       this.unread = false,
       this.error = false,
       this.waiting = false,
+      this.interactionKind = ReevInteractionKind.permission,
+      this.countdownVisibleAtMs,
+      this.countdownDeadlineAtMs,
       this.time,
       this.statusColor,
       this.pinned = false,
@@ -64,6 +67,16 @@ class SidebarTask {
   /// wire status and nothing else. No client-side timeout, no latch: an
   /// approval that is answered stops showing it on the next state.updated.
   final bool waiting;
+
+  /// Which prompt the session is blocked on (reference TaskInteractionBadge
+  /// .tsx:16: permission | userInput). A model question reaches the row through
+  /// the hub's pendingInteraction head, not through the status string, so it
+  /// carries its own kind here.
+  final ReevInteractionKind interactionKind;
+
+  /// The prompt's auto-resolution window, epoch millis, when it will answer
+  /// itself. Both null = no countdown.
+  final int? countdownVisibleAtMs, countdownDeadlineAtMs;
 
   /// Preformatted relative-time label (original formatTaskRelativeTime).
   final String? time;
@@ -103,6 +116,9 @@ ReevSidebarTaskData _groupTask(SidebarTask t, String waitingLabel) => ReevSideba
       unread: t.unread,
       waiting: t.waiting,
       waitingLabel: waitingLabel,
+      interactionKind: t.interactionKind,
+      countdownVisibleAtMs: t.countdownVisibleAtMs,
+      countdownDeadlineAtMs: t.countdownDeadlineAtMs,
     );
 
 /// Original MobileProjectSidebar composition, top to bottom:
@@ -517,7 +533,11 @@ class _TaskCard extends StatelessWidget {
       // the row must not hide. The engine clears the status itself when the
       // answer lands, so this glyph needs no timer of its own.
       if (task.waiting) {
-        return const ReevTaskAttentionGlyph();
+        return ReevTaskInteractionGlyph(
+          kind: task.interactionKind,
+          visibleAtMs: task.countdownVisibleAtMs,
+          deadlineAtMs: task.countdownDeadlineAtMs,
+        );
       }
       if (task.error) {
         return Container(
@@ -545,7 +565,8 @@ class _TaskCard extends StatelessWidget {
       // waiting words ride on the row's own label: a screen reader hears the
       // title and then why the row wants attention.
       label: task.waiting
-          ? '${stripBidiControls(title)}, ${stripBidiControls(context.r.taskListWaitingForApproval)}'
+          ? '${stripBidiControls(title)}, '
+              '${stripBidiControls(task.interactionKind == ReevInteractionKind.userInput ? context.r.taskListUserInputTag : context.r.taskListWaitingForApproval)}'
           : title,
       onTap: onTap,
       onLongPress: onLongPress,

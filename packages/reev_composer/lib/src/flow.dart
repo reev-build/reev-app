@@ -549,6 +549,11 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
 
   void dismissHeld() => state = state.copyWith(held: null);
 
+  /// Row 16: the user can close a failure banner
+  /// (ChatErrorBanner.tsx:435-444 @82a618d4, chat.error.dismiss). The draft is
+  /// already restored by the failure path, so this only clears the line.
+  void dismissError() => state = state.copyWith(error: null, errorDetail: null);
+
   /// The app consumed a delta-39 clientAction (navigation done).
   void clearClientAction() => state = state.copyWith(clientAction: null);
 

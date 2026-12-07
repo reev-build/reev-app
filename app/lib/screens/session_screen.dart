@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:reev_settings/reev_settings.dart' show BudgetExceeded, budgetExceededText;
 import '../shell/memory_proposal_dock.dart' show MemoryProposalDockMount;
 import '../shell/budget_hub.dart' show budgetProvider;
@@ -1104,6 +1106,10 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           handleClientAction(a);
         },
         onManageModels: () => openModelSetup(context),
+        // Row 16: a connection failure in this session's send offers Reconnect,
+        // which re-opens the socket on demand (state_session_controller
+        // .reconnect, the same action the offline banner uses).
+        onReconnect: () => unawaited(_c.reconnect()),
         // The ring's popup gets its breakdown lazily: the loader fires when
         // the popup opens, so an uninspected session never makes the RPC.
         contextBreakdown: () async {

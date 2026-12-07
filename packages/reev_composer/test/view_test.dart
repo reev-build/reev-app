@@ -40,6 +40,9 @@ ComposerLabels labels(bool ar) {
     heldClear: t('Clear queue and send', 'امسح الطابور وأرسل'),
     heldKeep: t('Keep queue and send', 'أبقِ الطابور وأرسل'),
     heldCancel: t('Cancel', 'إلغاء'),
+    retry: t('Retry', 'إعادة المحاولة'),
+    reconnect: t('Reconnect', 'إعادة الاتصال'),
+    dismissError: t('Dismiss error', 'إغلاق الخطأ'),
     heldDescription: (n) => ar
         ? 'أنت على وشك إرسال رسالة. هل تريد مسح $n رسالة في الطابور؟'
         : "You're about to send a message. Clear the $n previously queued "
@@ -66,7 +69,7 @@ ComposerLabels labels(bool ar) {
 }
 
 class H {
-  H({ConversationSnapshot? snap, this.mentions = const MentionCatalog(), ModelCatalog? models, SpeechInputGateway? speech, this.onManageModels, FakePort? portOverride}) {
+  H({ConversationSnapshot? snap, this.mentions = const MentionCatalog(), ModelCatalog? models, SpeechInputGateway? speech, this.onManageModels, this.onReconnect, bool offline = false, FakePort? portOverride}) {
     port = portOverride ?? FakePort();
     c = ProviderContainer(overrides: [
       conversationTransportProvider.overrideWithValue(t),
@@ -75,11 +78,15 @@ class H {
       modelCatalogProvider.overrideWithValue(models ?? catalog),
       mentionCatalogProvider.overrideWithValue(mentions),
       if (speech != null) speechInputGatewayProvider.overrideWithValue(speech),
+      if (offline)
+        composerNetworkGateProvider
+            .overrideWithValue(const ComposerNetworkGate(offline: true)),
     ]);
     this.snap = snap ?? snapshotWith();
   }
   final MentionCatalog mentions;
   final VoidCallback? onManageModels;
+  final VoidCallback? onReconnect;
   final t = FakeTransport();
   late final FakePort port;
   final clock = FakeClock();
@@ -117,6 +124,7 @@ class H {
                 composerKey: key,
                 labels: labelsOverride ?? labels(dir == TextDirection.rtl),
                 onManageModels: onManageModels,
+                onReconnect: onReconnect,
                 onModelMenuOpened: () => menuOpened++,
                 onClientAction: actions.add,
               ),
@@ -298,6 +306,47 @@ void main() {
     expect(sendErrorText(en, 'transport', 'Bad state: boom'),
         'Could not send. Your text is restored. (\u2066Bad state: boom\u2069)');
     expect(sendErrorText(ar, 'transport', null), 'تعذّر الإرسال. تمت استعادة نصك.');
+  });
+
+  // Row 16: the reference's failure banner dismisses, and for a connection
+  // failure it offers Reconnect instead of Retry (ChatErrorBanner.tsx:421-444).
+  testWidgets('an offline send offers Reconnect, not Retry, and Dismiss closes it', (tester) async {
+    var reconnects = 0;
+    final h = H(offline: true, onReconnect: () => reconnects++);
+    await h.mount(tester);
+    await tester.enterText(find.byType(TextField), 'send me');
+    await tester.pump();
+    await tester.tap(btn('Send'), warnIfMissed: false);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('composer-error')), findsOneWidget);
+    expect(find.text('Reconnect'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+    await tester.tap(find.text('Reconnect'));
+    await tester.pump();
+    expect(reconnects, 1);
+    await tester.tap(find.byTooltip('Dismiss error'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('composer-error')), findsNothing);
+  });
+
+  testWidgets('a failed send keeps Retry and the banner dismisses', (tester) async {
+    final h = H();
+    h.port.sendError = StateError('net');
+    await h.mount(tester);
+    await tester.enterText(find.byType(TextField), 'retry me');
+    await tester.pump();
+    await tester.tap(btn('Send'));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const ValueKey('composer-error')), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('Reconnect'), findsNothing);
+    await tester.tap(find.byTooltip('Dismiss error'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('composer-error')), findsNothing);
+    // Dismissing the line does not eat the draft.
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'retry me');
   });
 
   testWidgets('failed send shows the reason suffix in the composer line', (tester) async {

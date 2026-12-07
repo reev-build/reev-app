@@ -117,6 +117,9 @@ class ComposerLabels {
     required this.heldKeep,
     required this.heldCancel,
     required this.heldDescription,
+    required this.retry,
+    required this.reconnect,
+    required this.dismissError,
     required this.sendFailed,
     required this.blocked,
     required this.connectionLost,
@@ -161,6 +164,10 @@ class ComposerLabels {
   /// generated accessor, so Arabic gets its dual and its many form.
   final String Function(int count) heldDescription;
 
+  /// Row 16: the failure banner's own actions, from the catalog
+  /// (chat.error.retry, remote.conversation.reconnect, chat.error.dismiss).
+  final String retry, reconnect, dismissError;
+
   /// Send-failure lines: socket/runtime down (the flow retries when it can
   /// prove nothing was sent) and a draft with no workspace folder.
   final String connectionLost, noWorkspace;
@@ -203,6 +210,7 @@ class ReevComposerView extends ConsumerStatefulWidget {
     this.onClientAction,
     this.onSent,
     this.onManageModels,
+    this.onReconnect,
     this.onModelMenuOpened,
     this.contextBreakdown,
   });
@@ -256,6 +264,11 @@ class ReevComposerView extends ConsumerStatefulWidget {
   /// id). Owning surfaces use it for post-send navigation (original mobile:
   /// home opens the new task on first send).
   final void Function(String? sessionId)? onSent;
+
+  /// Row 16: the reference's failure banner offers Reconnect for a connection
+  /// failure (ChatErrorBanner.tsx:421-425 @82a618d4,
+  /// remote.conversation.reconnect). Null leaves the banner with Retry only.
+  final VoidCallback? onReconnect;
 
   @override
   ConsumerState<ReevComposerView> createState() => _State();
@@ -933,6 +946,32 @@ class _State extends ConsumerState<ReevComposerView> {
     }));
   }
 
+  /// Row 16: one action slot, as the reference's banner has. A connection
+  /// failure gets Reconnect (it cannot be fixed by sending again); anything
+  /// else gets Retry. Both are null when the host offers nothing.
+  Widget? _errorAction({
+    required String? error,
+    required VoidCallback? retry,
+    required ComposerLabels l,
+  }) {
+    final reconnect = widget.onReconnect;
+    if (reconnect != null && (error == 'connection' || error == 'offline')) {
+      return ReevButton(
+        label: l.reconnect,
+        size: ReevButtonSize.compact,
+        variant: ReevButtonVariant.secondary,
+        onPressed: reconnect,
+      );
+    }
+    if (retry == null) return null;
+    return ReevButton(
+      label: l.retry,
+      size: ReevButtonSize.compact,
+      variant: ReevButtonVariant.secondary,
+      onPressed: retry,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = widget.labels;
@@ -1585,14 +1624,17 @@ class _State extends ConsumerState<ReevComposerView> {
                 key: const ValueKey('composer-error'),
                 kind: ReevBannerKind.destructive,
                 message: sendErrorText(l, flowState.error, flowState.errorDetail),
-                action: sendAction == null
-                    ? null
-                    : ReevButton(
-                        label: l10n?.commonRetry ?? 'Retry',
-                        size: ReevButtonSize.compact,
-                        variant: ReevButtonVariant.secondary,
-                        onPressed: sendAction,
-                      ),
+                // Row 16: the reference lets the user dismiss the failure
+                // (ChatErrorBanner.tsx:435-444, chat.error.dismiss), and for a
+                // connection failure it offers Reconnect instead of Retry
+                // (ChatErrorBanner.tsx:421-432, remote.conversation.reconnect).
+                onDismiss: flow.dismissError,
+                dismissTooltip: l.dismissError,
+                action: _errorAction(
+                  error: flowState.error,
+                  retry: sendAction,
+                  l: l,
+                ),
               ),
             ),
           // A refused model switch: the pill went back, and this says why, in

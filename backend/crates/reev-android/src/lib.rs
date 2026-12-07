@@ -1019,7 +1019,15 @@ impl HubRuntime {
             let _ = tx.send(());
         }
         if let Some(t) = self.thread.take() {
-            let _ = t.join();
+            // onDestroy runs on the main thread, so this join must not be able to outlive the app's
+            // own shutdown: a change in the hub thread (or in what it waits on) would otherwise turn
+            // into an app that will not close, with nothing in the log to say which thread was stuck.
+            if !join_bounded(t, HUB_JOIN_LIMIT) {
+                log::warn!(
+                    target: "REEV",
+                    "hub thread did not finish within {HUB_JOIN_LIMIT:?} of the shutdown signal; leaving it detached"
+                );
+            }
         }
         remove_endpoint_if_ours(&self.files_dir, &self.info.token);
     }
@@ -1742,5 +1750,53 @@ mod guest_launch_argv_tests {
         assert_eq!(&args[n - 4..], &["/bin/bash", "-c", "-l", "printf reev-guest-ok"]);
         // and it is the same argv the spec itself would build
         assert_eq!(args, spec.argv(&ws, "printf reev-guest-ok").unwrap());
+    }
+}
+
+/// How long `stop()` waits for the hub thread before leaving it detached. The healthy case is
+/// milliseconds; this is long enough not to cut a slow-but-working shutdown short and short enough
+/// that a stuck one does not freeze the UI thread it was called from.
+const HUB_JOIN_LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Wait for `t` to finish, but never past `limit`. Returns `true` when it finished and was joined,
+/// `false` when it is still running: the caller then leaves it detached instead of blocking. A
+/// detached thread is not a failure, and the caller's log line must not call it one.
+fn join_bounded(t: std::thread::JoinHandle<()>, limit: std::time::Duration) -> bool {
+    let deadline = std::time::Instant::now() + limit;
+    while !t.is_finished() {
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let _ = t.join();
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::join_bounded;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn join_bounded_joins_a_thread_that_finishes() {
+        let t = std::thread::spawn(|| std::thread::sleep(Duration::from_millis(30)));
+        assert!(join_bounded(t, Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn join_bounded_gives_up_on_a_thread_that_does_not_finish() {
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let t = std::thread::spawn(move || {
+            let _ = rx.recv();
+        });
+        let started = Instant::now();
+        assert!(!join_bounded(t, Duration::from_millis(100)), "a thread that is still running must not be joined");
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "the deadline decides, not the thread: took {:?}",
+            started.elapsed()
+        );
+        drop(tx); // let the helper thread end instead of leaking it for the rest of the run
     }
 }

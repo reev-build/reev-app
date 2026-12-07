@@ -3,8 +3,10 @@
 //! description), and an adapter here maps that simple input onto the canonical zcode contract
 //! before permission checks and handlers run. Canonical contracts, history, UI and permission
 //! rules are untouched. Leniency lives only in this layer: bool/int strings are coerced,
-//! JSON-string objects are parsed, unknown keys are dropped, and a hard failure returns the
-//! exact usage plus one valid example.
+//! JSON-string objects are parsed, and a hard failure returns the exact usage plus one valid
+//! example. Unknown keys are NOT dropped: a key the simplified schema does not declare is refused
+//! by name, because a dropped key means the call succeeds while the model believes it set
+//! something that never existed.
 //!
 //! Tools without an entry here pass through unchanged (their canonical schema is already flat).
 
@@ -64,9 +66,45 @@ pub fn adapt_input(name: &str, input: &Value) -> Result<Value, String> {
         v => v.clone(),
     };
     match find(name) {
-        Some(st) => (st.adapt)(st, &parsed),
+        Some(st) => {
+            reject_unknown(st, &parsed)?;
+            (st.adapt)(st, &parsed)
+        }
         None => Ok(parsed),
     }
+}
+
+/// The simplified schema is what the model is shown, so it is also what the model may send: a key
+/// outside it is refused by name rather than dropped. Dropping is the worse failure - the call
+/// succeeds, the model believes it set something, and nothing told it otherwise. The canonical
+/// schema counts as accepted too: canonical-shaped input passes through these adapters unchanged
+/// and several canonical keys are spelled differently from their simple aliases.
+fn reject_unknown(st: &SimpleTool, v: &Value) -> Result<(), String> {
+    let Some(obj) = v.as_object() else { return Ok(()) };
+    let simple = (st.schema)();
+    let simple_props = simple["properties"].as_object().cloned().unwrap_or_default();
+    let mut known: Vec<String> = simple_props.keys().cloned().collect();
+    if let Some(c) = crate::contract::get(st.name) {
+        if let Some(m) = c.input_schema["properties"].as_object() {
+            known.extend(m.keys().cloned());
+        }
+    }
+    let mut unknown: Vec<&str> = obj.keys().filter(|k| !known.iter().any(|x| x == *k)).map(String::as_str).collect();
+    if unknown.is_empty() {
+        return Ok(());
+    }
+    unknown.sort_unstable();
+    let mut shown: Vec<&String> = simple_props.keys().collect();
+    shown.sort();
+    Err(err(
+        st,
+        format!(
+            "unknown argument(s) {}: {} accepts {}",
+            unknown.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", "),
+            st.name,
+            shown.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", ")
+        ),
+    ))
 }
 
 /// Catalog rows a host can merge into its ToolSearchCatalog so deferred built-ins stay
@@ -195,6 +233,7 @@ fn schema_ask() -> Value {
 
 fn adapt_exit_plan(st: &'static SimpleTool, v: &Value) -> Result<Value, String> {
     if v.get("allowedPrompts").is_some() {
+        check_prompt_items(st, &v["allowedPrompts"])?;
         return Ok(v.clone());
     }
     let o = obj(st, v)?;
@@ -203,7 +242,56 @@ fn adapt_exit_plan(st: &'static SimpleTool, v: &Value) -> Result<Value, String> 
     if let Some(prompts) = str_vec(o, "allowed_prompts") {
         out["allowedPrompts"] = Value::Array(prompts.into_iter().map(|p| json!({"tool": "Bash", "prompt": p})).collect());
     }
+    check_prompt_items(st, &out["allowedPrompts"])?;
     Ok(out)
+}
+
+/// The item schema the tool already declares for `field`, if it has one. Items are held to it here
+/// rather than downstream because the registry's schema check reads top-level keys only.
+fn item_schema(st: &SimpleTool, field: &str) -> Option<Value> {
+    crate::contract::get(st.name)
+        .and_then(|c| c.input_schema.get("properties"))
+        .and_then(|p| p.get(field))
+        .and_then(|a| a.get("items"))
+        .cloned()
+}
+
+/// The keys an item may carry, read from that schema: the adapter must not hold a narrower opinion
+/// than the schema the model is shown.
+fn item_keys(schema: &Value) -> Vec<String> {
+    schema["properties"].as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default()
+}
+
+/// Each `allowedPrompts` item is what the user approves the plan against, and this array used to
+/// pass through untouched: an item with an unknown key, or with no `prompt` at all, was accepted
+/// with nothing for the user to approve.
+fn check_prompt_items(st: &SimpleTool, prompts: &Value) -> Result<(), String> {
+    let Some(items) = prompts.as_array() else { return Ok(()) };
+    let Some(schema) = item_schema(st, "allowedPrompts") else { return Ok(()) };
+    let keys = item_keys(&schema);
+    let required: Vec<String> = schema["required"].as_array().map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+    let shape = format!("each item is {{{}}}", keys.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", "));
+    for (i, item) in items.iter().enumerate() {
+        let Some(o) = item.as_object() else { return Err(err(st, format!("allowedPrompts[{i}] must be an object: {shape}"))) };
+        let mut extra: Vec<&str> = o.keys().filter(|k| !keys.iter().any(|x| x == *k)).map(String::as_str).collect();
+        if !extra.is_empty() {
+            extra.sort_unstable();
+            return Err(err(
+                st,
+                format!(
+                    "allowedPrompts[{i}] has unknown argument(s) {}: {shape}",
+                    extra.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", ")
+                ),
+            ));
+        }
+        for k in &required {
+            let present = o.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()).is_some();
+            if !present {
+                return Err(err(st, format!("allowedPrompts[{i}] needs `{k}`: {shape}")));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn schema_exit_plan() -> Value {
@@ -231,6 +319,21 @@ fn adapt_todo(st: &'static SimpleTool, v: &Value) -> Result<Value, String> {
     let mut out = Vec::with_capacity(todos.len());
     for item in todos {
         let io = item.as_object().ok_or_else(|| err(st, "each todo must be an object {content, status, priority?}"))?;
+        let keys = item_schema(st, "todos").map(|s| item_keys(&s)).filter(|k| !k.is_empty())
+            .unwrap_or_else(|| ["content", "status", "priority"].iter().map(|s| s.to_string()).collect());
+        let mut extra: Vec<&str> = io.keys().filter(|k| !keys.iter().any(|x| x == *k)).map(String::as_str).collect();
+        if !extra.is_empty() {
+            extra.sort_unstable();
+            return Err(err(
+                st,
+                format!(
+                    "todo #{} has unknown argument(s) {}: each todo accepts {}",
+                    out.len() + 1,
+                    extra.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", "),
+                    keys.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", ")
+                ),
+            ));
+        }
         let content = strv(io, "content").filter(|s| !s.is_empty()).ok_or_else(|| err(st, "each todo needs a non-empty `content`"))?;
         let status = strv(io, "status").unwrap_or_else(|| "pending".into());
         if !TODO_STATUSES.contains(&status.as_str()) {
@@ -975,14 +1078,52 @@ mod tests {
     }
 
     #[test]
-    fn coercion_and_unknown_keys() {
-        let out = adapt_input("Grep", &json!({"pattern": "x", "context": "3", "ignore_case": "true", "bogus": 1})).unwrap();
+    fn coercion_still_applies_and_an_unknown_key_is_refused_by_name() {
+        let out = adapt_input("Grep", &json!({"pattern": "x", "context": "3", "ignore_case": "true"})).unwrap();
         assert_eq!(out["context"], 3);
         assert_eq!(out["-i"], true);
-        assert!(out.get("bogus").is_none());
         canon_ok("Grep", &out);
         let s = adapt_input("Grep", &json!("{\"pattern\":\"a\"}")).unwrap();
         assert_eq!(s["pattern"], "a");
+        // This used to be dropped: the call succeeded and the model believed it had set `bogus`.
+        let e = adapt_input("Grep", &json!({"pattern": "x", "bogus": 1})).unwrap_err();
+        assert!(e.contains("unknown argument(s) `bogus`"), "{e}");
+        assert!(e.contains("Grep accepts"), "{e}");
+        assert!(e.contains("Usage:") && e.contains("Example:"), "the refusal is actionable: {e}");
+    }
+
+    /// A key the simplified schema does not declare is refused by name at the top level, not
+    /// dropped. Before this, {"plan":"p","zzz":1} reached the handler as {"plan":"p"}: the model got
+    /// a success and believed it had set something.
+    #[test]
+    fn an_unknown_top_level_key_is_refused_by_name() {
+        for (tool, input, key) in [
+            ("ExitPlanMode", json!({"plan": "p", "zzz": 1}), "zzz"),
+            ("TodoWrite", json!({"todos": [], "zzz": 1}), "zzz"),
+        ] {
+            let e = adapt_input(tool, &input).unwrap_err();
+            assert!(e.contains(&format!("unknown argument(s) `{key}`")), "{tool}: {e}");
+            assert!(e.contains(&format!("{tool} accepts")), "{tool}: {e}");
+        }
+    }
+
+    /// The two array adapters hold their items to the schema the tool declares. TodoWrite's items
+    /// were rebuilt from known fields, so an unknown key vanished; ExitPlanMode's allowedPrompts
+    /// items passed through untouched, so an item with no `prompt` - the text the user approves the
+    /// plan against - was accepted with nothing to approve.
+    #[test]
+    fn array_items_are_held_to_the_declared_schema() {
+        let e = adapt_input("TodoWrite", &json!({"todos": [{"content": "a", "zzz": 1}]})).unwrap_err();
+        assert!(e.contains("todo #1 has unknown argument(s) `zzz`"), "{e}");
+        let e = adapt_input("ExitPlanMode", &json!({"plan": "p", "allowedPrompts": [{"tool": "Bash"}]})).unwrap_err();
+        assert!(e.contains("allowedPrompts[0]"), "{e}");
+        assert!(e.contains("prompt"), "{e}");
+        let e = adapt_input("ExitPlanMode", &json!({"plan": "p", "allowedPrompts": [{"tool": "Bash", "prompt": "run tests", "zzz": 1}]})).unwrap_err();
+        assert!(e.contains("allowedPrompts[0]"), "{e}");
+        assert!(e.contains("zzz"), "{e}");
+        // The declared shape still works.
+        let ok = adapt_input("ExitPlanMode", &json!({"plan": "p", "allowedPrompts": [{"tool": "Bash", "prompt": "run tests"}]})).unwrap();
+        assert_eq!(ok["allowedPrompts"][0]["prompt"], "run tests");
     }
 
     #[test]

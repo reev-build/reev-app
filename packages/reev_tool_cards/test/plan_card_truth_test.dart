@@ -16,17 +16,26 @@ const longMd = '# Refactor plan\n\nMove the tool cards to Flutter in small steps
     '- Fonts differ on device\n- Long diffs need clipping\n\n## Delivery\n'
     '- Ship the tgz after tests pass\n- Report gaps to the lead\n';
 
-Widget app(Widget w) => MaterialApp(
+Widget app(Widget w, {bool ar = false}) => MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: ReevTheme.zaiDark(),
     home: Directionality(
-        textDirection: TextDirection.ltr,
+        textDirection: ar ? TextDirection.rtl : TextDirection.ltr,
         child: Scaffold(
             body: SingleChildScrollView(
                 child: Padding(
                     padding: const EdgeInsets.all(12),
                     child: Align(
                         alignment: Alignment.topCenter, child: w))))));
+
+/// The decoration the card draws on a line. A struck-through line says
+/// something was completed, so the check is about what is drawn, not about the
+/// state behind it.
+TextDecoration? decorationOf(WidgetTester t, String text) {
+  final w = t.widget<Text>(find.byWidgetPredicate(
+      (x) => x is Text && x.textSpan?.toPlainText() == text));
+  return w.style?.decoration;
+}
 
 void main() {
   setUpAll(loadTestFonts);
@@ -90,4 +99,30 @@ void main() {
     final lineRect = t.getRect(last);
     expect(lineRect.bottom, lessThanOrEqualTo(box.bottom));
   });
+
+  for (final ar in [false, true]) {
+    testWidgets(
+        'a checked item is struck through and the sentence after it is not '
+        '(${ar ? 'ar' : 'en'})', (t) async {
+      await t.binding.setSurfaceSize(const Size(390, 900));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final item = ar ? 'إضافة الاختبارات' : 'Add fixtures';
+      final after = ar ? 'نسلّم بعد أن تتطابق اللقطات.' : 'Ship it once the goldens match.';
+      await t.pumpWidget(app(
+          PlanCard(
+              l10n: stringsFor(ar ? 'ar' : 'en'),
+              markdown: ar
+                  ? '# الخطة\n\n- [x] $item\n\n$after\n'
+                  : '# Plan\n\n- [x] $item\n\n$after\n',
+              planFilePath: '/ws/.plans/refactor.md',
+              onOpenDetail: () {}),
+          ar: ar));
+      // Negative control: the box that IS done draws the strike, so the check can
+      // see one at all.
+      expect(decorationOf(t, item), TextDecoration.lineThrough);
+      // A plain sentence after the list is not a task and is not done.
+      expect(decorationOf(t, after), isNull);
+    });
+  }
 }
+

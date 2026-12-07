@@ -310,4 +310,34 @@ void main() {
     expect(reasons.single, contains('decode('));
     expect(reasons.single, contains('messages.jsonl'));
   });
+
+  test('the trim repeats while the app is up, and still keeps what is in use', () async {
+    final h = _FakeHost();
+    const cache = '/c';
+    final now = DateTime.now().millisecondsSinceEpoch;
+    for (var i = 0; i < 8; i++) {
+      h.file('$cache/old$i.bin', 50 * 1024 * 1024, now - 3600 * 1000);
+    }
+    // Written a moment ago: inside the ten-minute in-use guard, so untouchable.
+    h.file('$cache/fresh.bin', 50 * 1024 * 1024, now);
+
+    var passes = 0;
+    final t = startCacheTrim(
+      rpc: (m, p) {
+        if (m == 'host/file/readdir') passes++;
+        return h.rpc(m, p);
+      },
+      filesDir: '/f',
+      cacheDir: cache,
+      interval: const Duration(milliseconds: 10),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    t.cancel();
+
+    expect(passes, greaterThan(2),
+        reason: 'the boot pass alone did nothing inside a session; this one has to keep running');
+    expect(h.deleted, contains('$cache/old0.bin'));
+    expect(h.deleted, isNot(contains('$cache/fresh.bin')),
+        reason: 'a file written a moment ago is not cache yet');
+  });
 }

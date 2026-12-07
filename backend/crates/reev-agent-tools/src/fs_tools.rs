@@ -294,7 +294,8 @@ pub fn apply_edit(content: &str, old: &str, new: &str, replace_all: bool) -> Res
     // packages/core/src/tool/edit-matchers.ts). First strategy with a single distinct
     // candidate wins; several distinct candidates in one strategy are ambiguous; broad
     // line matchers are skipped under replace_all.
-    for (strategy, candidates) in fallback_candidates(content, &old_c, replace_all) {
+    for strategy in fallback_strategies(content, &old_c, replace_all) {
+        let candidates = fallback_candidates_for(strategy, content, &old_c);
         if candidates.is_empty() {
             continue;
         }
@@ -322,7 +323,7 @@ pub fn apply_edit(content: &str, old: &str, new: &str, replace_all: bool) -> Res
             preserve_quote_style(&old_c, actual, &new_c)
         } else if strategy == "escape-normalized" {
             unescape_visible(&new_c)
-        } else if strategy == "indentation-flexible" || strategy == "line-trimmed" {
+        } else if strategy == "line-trimmed" {
             // The file and old_string disagree about indentation, so the model's new_string carries
             // the model's indent. Written as-is it lands at the wrong depth and breaks Python, YAML
             // and Rust formatting; re-anchor it to the indent the file actually uses.
@@ -338,37 +339,66 @@ pub fn apply_edit(content: &str, old: &str, new: &str, replace_all: bool) -> Res
     Err(ToolError::InvalidInput("String to replace not found in file. It must match exactly, including whitespace and indentation.".into()))
 }
 
-/// (strategy name, candidate actual strings from the file) for each fallback matcher, in
-/// reference order. Empty candidate lists are skipped by the caller.
-fn fallback_candidates(content: &str, search: &str, replace_all: bool) -> Vec<(&'static str, Vec<String>)> {
-    let mut out: Vec<(&'static str, Vec<String>)> = vec![];
-    // quote_normalized: curly quotes in the file match straight quotes in old_string
-    let nc = normalize_quotes(content);
-    let ns = normalize_quotes(search);
-    if ns != search || nc != content {
-        out.push(("quote-normalized", normalized_substrings(content, &nc, &ns)));
+/// The fallback strategies that could apply to this pair, in reference order, decided without
+/// touching the file. Every strategy costs a full scan of the content, and this used to build all of
+/// their candidate lists before the caller looked at the first one: an edit the first fallback
+/// answers paid for all six. The caller now evaluates one strategy at a time and stops at the first
+/// single candidate.
+fn fallback_strategies(content: &str, search: &str, replace_all: bool) -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = vec![];
+    // quote_normalized: curly quotes in the file match straight quotes in old_string.
+    //
+    // Only worth a scan when old_string carries a quote character at all. Normalization maps curly
+    // quotes to straight ones and leaves every other character alone, and it is 1:1 per char, so a
+    // needle with no quote in it matches the normalized content exactly where it matches the raw
+    // content - and exact matching has already failed by the time we get here. Without this guard
+    // every edit in a file holding one smart quote paid for the whole normalization, which builds a
+    // copy of the file.
+    if search.chars().any(is_quote_char) && (normalize_quotes(search) != search || has_curly_quote(content)) {
+        out.push("quote-normalized");
     }
     // line_number_prefix_stripped: old_string pasted from Read output ("12: ..." / "12\t...")
     if let Some(stripped) = strip_line_number_prefixes(search) {
         if stripped != search {
-            out.push(("line-number-stripped", substring_matches(content, &stripped)));
+            out.push("line-number-stripped");
         }
     }
     // escape_normalized: old_string carries literal \n / \t / \" sequences
-    let unescaped = unescape_visible(search);
-    if unescaped != search {
-        out.push(("escape-normalized", substring_matches(content, &unescaped)));
+    if unescape_visible(search) != search {
+        out.push("escape-normalized");
     }
     // unicode_escape_normalized: old_string carries \uXXXX escapes
-    let unescaped_u = unescape_unicode(search);
-    if unescaped_u != search {
-        out.push(("unicode-escape-normalized", substring_matches(content, &unescaped_u)));
+    if unescape_unicode(search) != search {
+        out.push("unicode-escape-normalized");
     }
     if !replace_all {
-        out.push(("line-trimmed", line_window_matches(content, search, |a, b| a.iter().zip(b).all(|(x, y)| x.trim() == y.trim()))));
-        out.push(("indentation-flexible", line_window_matches(content, search, |a, b| remove_common_indent(a) == remove_common_indent(b))));
+        out.push("line-trimmed");
+        // `indentation-flexible` is gone: it ran after `line-trimmed` and could never win. Trimming
+        // each line removes all leading whitespace, so if removing the common indent makes two line
+        // blocks equal then trimming them does too - line-trimmed is strictly more permissive and
+        // always matched first. It cost one more full scan of the file on every miss and its name
+        // could never appear in a result.
     }
     out
+}
+
+/// The candidate actual strings for one strategy. Empty means the strategy does not apply.
+fn fallback_candidates_for(strategy: &str, content: &str, search: &str) -> Vec<String> {
+    match strategy {
+        "quote-normalized" => {
+            let nc = normalize_quotes(content);
+            let ns = normalize_quotes(search);
+            normalized_substrings(content, &nc, &ns)
+        }
+        "line-number-stripped" => match strip_line_number_prefixes(search) {
+            Some(stripped) => substring_matches(content, &stripped),
+            None => vec![],
+        },
+        "escape-normalized" => substring_matches(content, &unescape_visible(search)),
+        "unicode-escape-normalized" => substring_matches(content, &unescape_unicode(search)),
+        "line-trimmed" => line_window_matches(content, search, |a, b| a.iter().zip(b).all(|(x, y)| x.trim() == y.trim())),
+        _ => vec![],
+    }
 }
 
 fn substring_matches(content: &str, needle: &str) -> Vec<String> {
@@ -386,24 +416,49 @@ fn substring_matches(content: &str, needle: &str) -> Vec<String> {
 
 /// Find normalized-needle matches in normalized-content, returning the corresponding
 /// substrings of the ORIGINAL content. Normalization is 1:1 per char, so char indices align.
+///
+/// This used to build a Vec of every char offset in the file first - one usize per char, eight
+/// bytes, so a 16 MB file held 128 MB of offsets before a single match was looked at, on a stage
+/// that ran for any file holding a smart quote. Both cursors here only move forward, so mapping a
+/// match back to the original content costs no allocation beyond the matches themselves.
 fn normalized_substrings(content: &str, norm_content: &str, norm_search: &str) -> Vec<String> {
     if norm_search.is_empty() {
         return vec![];
     }
-    let char_len = norm_search.chars().count();
-    let offsets: Vec<usize> = content.char_indices().map(|(b, _)| b).chain(std::iter::once(content.len())).collect();
+    let want = norm_search.chars().count();
     let mut v = vec![];
-    let mut pos = 0;
+    let mut pos = 0; // byte cursor in norm_content
+    let mut chars_before = 0; // chars in norm_content[..pos]
+    let mut src_chars = 0; // char cursor in content
+    let mut src_bytes = 0; // byte offset of char `src_chars` in content
     while let Some(i) = norm_content[pos..].find(norm_search) {
-        let start_char = norm_content[..pos + i].chars().count();
-        let end_char = start_char + char_len;
-        if end_char <= offsets.len() - 1 || end_char == offsets.len() {
-            let (bs, be) = (offsets[start_char], offsets[end_char.min(offsets.len() - 1)]);
-            v.push(content[bs..be].to_string());
+        let start_char = chars_before + norm_content[pos..pos + i].chars().count();
+        let end_char = start_char + want;
+        while src_chars < start_char {
+            let Some(ch) = content[src_bytes..].chars().next() else { break };
+            src_bytes += ch.len_utf8();
+            src_chars += 1;
         }
-        pos += i + norm_search.len().max(1);
+        let (mut b, mut c) = (src_bytes, src_chars);
+        while c < end_char {
+            let Some(ch) = content[b..].chars().next() else { break };
+            b += ch.len_utf8();
+            c += 1;
+        }
+        v.push(content[src_bytes..b].to_string());
+        let next = pos + i + norm_search.len().max(1);
+        chars_before += norm_content[pos..next].chars().count();
+        pos = next;
     }
     v
+}
+
+fn is_quote_char(c: char) -> bool {
+    matches!(c, '\'' | '"' | '\u{2018}' | '\u{2019}' | '\u{201C}' | '\u{201D}')
+}
+
+fn has_curly_quote(v: &str) -> bool {
+    v.contains(['\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}'])
 }
 
 fn normalize_quotes(v: &str) -> String {
@@ -628,21 +683,6 @@ fn line_window_matches(content: &str, search: &str, eq: impl Fn(&[&str], &[&str]
     v
 }
 
-fn remove_common_indent(lines: &[&str]) -> String {
-    let min = lines
-        .iter()
-        .filter(|l| !l.trim().is_empty())
-        .map(|l| l.len() - l.trim_start_matches([' ', '\t']).len())
-        .min();
-    match min {
-        None => lines.join("\n"),
-        Some(m) => lines
-            .iter()
-            .map(|l| if l.trim().is_empty() { l.to_string() } else { l.get(m..).unwrap_or(l).to_string() })
-            .collect::<Vec<_>>()
-            .join("\n"),
-    }
-}
 
 fn levenshtein(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.chars().collect();
@@ -1412,6 +1452,58 @@ mod matcher_tests {
         assert_eq!(r.content, "say \u{201C}bye\u{201D} loudly");
     }
 
+    /// The fallback chain changed shape: it is evaluated one strategy at a time instead of building
+    /// every strategy's candidates up front, the quote stage is skipped when old_string carries no
+    /// quote character, and `indentation-flexible` is gone because `line-trimmed` subsumes it. None
+    /// of that may change which candidate the matcher chooses or what it writes, so this table pins
+    /// both for every strategy, for the ambiguity cases, and for the two ways the quote stage can be
+    /// skipped. A row that starts failing means the shape change altered a result, not a cost.
+    #[test]
+    fn matcher_equivalence_table() {
+        struct Case {
+            name: &'static str,
+            content: &'static str,
+            old: &'static str,
+            new: &'static str,
+            replace_all: bool,
+            strategy: Option<&'static str>,
+            expected: &'static str,
+        }
+        let cases = [
+            Case { name: "exact", content: "alpha\nbeta\n", old: "beta", new: "B", replace_all: false, strategy: Some("exact"), expected: "alpha\nB\n" },
+            Case { name: "exact ambiguous", content: "a a", old: "a", new: "b", replace_all: false, strategy: None, expected: "Found 2 matches" },
+            Case { name: "exact replace_all", content: "a a", old: "a", new: "b", replace_all: true, strategy: Some("exact"), expected: "b b" },
+            Case { name: "quote-normalized", content: "say \u{201C}hi\u{201D} loudly", old: "say \"hi\" loudly", new: "say \"bye\" loudly", replace_all: false, strategy: Some("quote-normalized"), expected: "say \u{201C}bye\u{201D} loudly" },
+            Case { name: "quote-normalized after multi-byte text", content: "\u{645}\u{631}\u{62D}\u{628}\u{627} \u{201C}hi\u{201D} tail", old: "\"hi\" tail", new: "\"bye\" tail", replace_all: false, strategy: Some("quote-normalized"), expected: "\u{645}\u{631}\u{62D}\u{628}\u{627} \u{201C}bye\u{201D} tail" },
+            Case { name: "line-number-stripped", content: "alpha\nbeta\ngamma\n", old: "2: beta", new: "BETA", replace_all: false, strategy: Some("line-number-stripped"), expected: "alpha\nBETA\ngamma\n" },
+            Case { name: "line-number-stripped tab", content: "alpha\nbeta\n", old: "1\talpha", new: "A", replace_all: false, strategy: Some("line-number-stripped"), expected: "A\nbeta\n" },
+            Case { name: "escape-normalized", content: "one\ntwo\n", old: "one\\ntwo", new: "1\n2", replace_all: false, strategy: Some("escape-normalized"), expected: "1\n2\n" },
+            Case { name: "unicode-escape-normalized", content: "price: 5\u{20AC} total", old: "price: 5\\u20AC total", new: "price: 6\u{20AC} total", replace_all: false, strategy: Some("unicode-escape-normalized"), expected: "price: 6\u{20AC} total" },
+            Case { name: "line-trimmed", content: "  fn a() {\n    body\n  }\n", old: "fn a() {\nbody\n}", new: "fn a() {\n  new_body\n}", replace_all: false, strategy: Some("line-trimmed"), expected: "  fn a() {\n    new_body\n  }\n" },
+            // the needle that used to reach indentation-flexible: line-trimmed matches it first, and
+            // must still match it now that indentation-flexible is gone
+            Case { name: "indentation needle", content: "fn a() {\n    body\n}\n", old: "    fn a() {\n        body\n    }", new: "fn a() {\n    other\n}", replace_all: false, strategy: Some("line-trimmed"), expected: "fn a() {\nother\n}\n" },
+            Case { name: "ambiguous via line-trimmed", content: "a\nx\nb\nx\n", old: " x ", new: "y", replace_all: false, strategy: None, expected: "via line-trimmed matching" },
+            // a needle with no quote character in a file that has one: the quote stage is skipped
+            // entirely now, and exact matching is what answers it
+            Case { name: "quote-free needle, curly file", content: "say \u{2018}hi\u{2019} and 42", old: "42", new: "43", replace_all: false, strategy: Some("exact"), expected: "say \u{2018}hi\u{2019} and 43" },
+            Case { name: "no match", content: "alpha\n", old: "zzz", new: "y", replace_all: false, strategy: None, expected: "String to replace not found" },
+        ];
+        for c in cases {
+            match apply_edit(c.content, c.old, c.new, c.replace_all) {
+                Ok(a) => {
+                    let want = c.strategy.unwrap_or_else(|| panic!("{}: expected an error, got strategy {}", c.name, a.strategy));
+                    assert_eq!(a.strategy, want, "{}: wrong strategy", c.name);
+                    assert_eq!(a.content, c.expected, "{}: wrong content", c.name);
+                }
+                Err(e) => {
+                    assert!(c.strategy.is_none(), "{}: expected strategy {:?}, got error {e}", c.name, c.strategy);
+                    assert!(e.to_string().contains(c.expected), "{}: wrong error {e}", c.name);
+                }
+            }
+        }
+    }
+
     #[test]
     fn line_number_prefixes_stripped() {
         // model pasted Read output back as old_string
@@ -1441,7 +1533,7 @@ mod matcher_tests {
     fn indentation_flexible_multiline() {
         let file = "fn f() {\n        let a = 1;\n        let b = 2;\n}\n";
         let r = apply_edit(file, "let a = 1;\n    let b = 2;", "let a = 9;\n    let b = 9;", false).unwrap();
-        assert!(r.strategy == "line-trimmed" || r.strategy == "indentation-flexible", "{}", r.strategy);
+        assert_eq!(r.strategy, "line-trimmed");
         assert!(r.content.contains("let a = 9;") && r.content.contains("let b = 9;"), "{}", r.content);
     }
 
@@ -1451,7 +1543,7 @@ mod matcher_tests {
         // depth. The file's indent wins, and the relative shape of new_string is kept.
         let file = "def f():\n    if x:\n        return 1\n";
         let r = apply_edit(file, "if x:\nreturn 1", "if x:\n    return 2", false).unwrap();
-        assert!(r.strategy == "indentation-flexible" || r.strategy == "line-trimmed", "{}", r.strategy);
+        assert_eq!(r.strategy, "line-trimmed");
         assert_eq!(r.content, "def f():\n    if x:\n        return 2\n");
     }
 
@@ -1467,7 +1559,7 @@ mod matcher_tests {
         let o = r.execute(&ctx, "Edit", json!({"file_path":ps,"old_string":"let a = 1;\nlet b = 2;","new_string":"let a = 9;\nlet b = 9;"}));
         assert!(!o.is_error, "{}", o.text);
         assert!(o.text.contains("(1 replacement)"), "one replacement happened, so say one: {}", o.text);
-        assert!(o.text.contains("matched via line-trimmed") || o.text.contains("matched via indentation-flexible"), "the model must be told the match was approximate: {}", o.text);
+        assert!(o.text.contains("matched via line-trimmed"), "the model must be told the match was approximate: {}", o.text);
     }
 
     #[test]

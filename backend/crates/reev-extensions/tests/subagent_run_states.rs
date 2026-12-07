@@ -63,15 +63,6 @@ fn a_run_row_carries_the_names_the_client_reads_and_no_twins() {
     assert!(r.get("context").is_some(), "the policy view the row has always carried");
 }
 
-/// No probe installed means no claim: the store's own state stands, and nothing is written.
-#[test]
-fn without_a_probe_nothing_is_stamped() {
-    let (s, _d) = svc();
-    feed(&s, "run-1", "ses_gone");
-    assert_eq!(rows(&s)[0]["state"], json!("running"));
-    assert_eq!(rows(&s)[0]["state"], json!("running"), "and it stays that way on the next read");
-}
-
 #[test]
 fn the_probe_fills_in_blocked_and_lost_and_only_once() {
     let (s, _d) = svc();

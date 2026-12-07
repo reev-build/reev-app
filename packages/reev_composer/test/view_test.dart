@@ -597,6 +597,52 @@ void main() {
     // made the node read "Model\nModel" on a fresh install.
     expect(find.bySemanticsLabel('Model'), findsOneWidget);
   });
+  // Row 17: with many models the reference filters by typing
+  // (ComposerModelMenu.tsx:225-290 @82a618d4), with a clear button and an empty
+  // line. The strings are catalog keys, so this also proves the search row only
+  // appears where a locale is installed.
+  testWidgets('the model menu filters as you type, clears, and says when nothing matches', (tester) async {
+    final h = H();
+    await h.mount(tester,
+        delegates: const [
+          ...ReevL10n.localizationsDelegates,
+          ...GlobalMaterialLocalizations.delegates,
+        ]);
+    await tester.tap(find.text('GLM-4.6'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('composer.menu.search')), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('composer.menu.search')), 'gpt');
+    await tester.pump();
+    expect(find.text('GPT-5'), findsOneWidget);
+    // The pill trigger still names the current model; the list is filtered.
+    expect(find.text('GLM-4.6'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('composer.menu.search')), 'zzz');
+    await tester.pump();
+    expect(find.byKey(const ValueKey('composer.menu.search.empty')), findsOneWidget);
+    expect(find.text('No models found'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('composer.menu.search.clear')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('composer.menu.search.empty')), findsNothing);
+    expect(find.text('Z.ai'), findsOneWidget);
+  });
+
+  testWidgets('a model picked from the search results is selected', (tester) async {
+    final h = H();
+    await h.mount(tester,
+        delegates: const [
+          ...ReevL10n.localizationsDelegates,
+          ...GlobalMaterialLocalizations.delegates,
+        ]);
+    await tester.tap(find.text('GLM-4.6'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('composer.menu.search')), 'gpt');
+    await tester.pump();
+    await tester.tap(find.text('GPT-5'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('composer.menu.search')), findsNothing);
+    expect(find.text('GPT-5'), findsOneWidget);
+  });
+
   testWidgets('held queue asks in a modal that states the count; Keep sends with disposition', (tester) async {
     final h = H(snap: snapshotWith(mode: 'choice', queue: ['q1']));
     await h.mount(tester);

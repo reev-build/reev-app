@@ -29,6 +29,9 @@ class ComposerPillMenu<T> extends StatelessWidget {
     this.onOpened,
     this.drillDown = false,
     this.footer,
+    this.searchHint,
+    this.searchEmptyText,
+    this.searchClearLabel,
   }) : assert(options != null || sections != null);
 
   /// Lets the host open this menu from elsewhere (the model-config banner's
@@ -72,6 +75,12 @@ class ComposerPillMenu<T> extends StatelessWidget {
 
   /// Row pinned to the bottom of the popup at every level ("Manage models").
   final ReevOption<T>? footer;
+
+  /// Row 17: the reference's model menu carries a search field over the list
+  /// with a clear button and an empty state (ComposerModelMenu.tsx:225-290
+  /// @82a618d4, chat.toolbar.model.searchPlaceholder / .empty). Null keeps the
+  /// menu a plain list; the strings come from the catalog, never from Dart.
+  final String? searchHint, searchEmptyText, searchClearLabel;
   final T selected;
   final ValueChanged<T> onSelected;
   final String semanticLabel;
@@ -110,7 +119,9 @@ class ComposerPillMenu<T> extends StatelessWidget {
     );
     final drill = drillDown && blocks.where((s) => s.label != null).length > 1;
     final footerH = (footer == null ? 0.0 : ReevPill.hitHeight + ReevSpacing.s2) + 16;
-    final listCap = (maxHeight - footerH).clamp(ReevPill.hitHeight * 2, double.infinity);
+    final searchH = searchHint == null ? 0.0 : ReevPill.hitHeight;
+    final listCap = (maxHeight - footerH - searchH)
+        .clamp(ReevPill.hitHeight * 2, double.infinity);
     final double listH;
     if (drill) {
       // One height for every level so the menu does not jump when drilling in.
@@ -125,7 +136,7 @@ class ComposerPillMenu<T> extends StatelessWidget {
           (blocks.length - 1) * ReevSpacing.s1;
       listH = estimate.clamp(0.0, listCap);
     }
-    final menuHeight = listH + footerH;
+    final menuHeight = listH + footerH + searchH;
     return PopupMenuButton<T>(
       key: menuKey,
       offset: Offset(0, -(lift + menuHeight + ReevSpacing.s2)),
@@ -148,6 +159,10 @@ class ComposerPillMenu<T> extends StatelessWidget {
           footer: footer,
           listHeight: listH,
           footerHeight: footerH,
+          searchHeight: searchH,
+          searchHint: searchHint,
+          searchEmptyText: searchEmptyText,
+          searchClearLabel: searchClearLabel,
         ),
       ],
       child: Semantics(
@@ -229,14 +244,19 @@ class _PillEntry<T> extends PopupMenuEntry<T> {
     required this.footer,
     required this.listHeight,
     required this.footerHeight,
+    this.searchHeight = 0,
+    this.searchHint,
+    this.searchEmptyText,
+    this.searchClearLabel,
   });
   final List<ReevOptionSection<T>> sections;
   final T selected;
   final bool drill;
   final ReevOption<T>? footer;
-  final double listHeight, footerHeight;
+  final double listHeight, footerHeight, searchHeight;
+  final String? searchHint, searchEmptyText, searchClearLabel;
   @override
-  double get height => listHeight + footerHeight;
+  double get height => listHeight + footerHeight + searchHeight;
   @override
   bool represents(T? value) => false;
   @override
@@ -246,6 +266,23 @@ class _PillEntry<T> extends PopupMenuEntry<T> {
 class _PillEntryState<T> extends State<_PillEntry<T>> {
   /// Index of the open provider, null at the provider list.
   int? _open;
+
+  /// Row 17: the search field's text. A query replaces the drill levels with a
+  /// flat list of matches, which is what the reference's searchbox does.
+  final _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  /// Every option with the group it belongs to, for searching across levels.
+  List<({String? group, ReevOption<T> option})> get _flat => [
+        for (final s in widget.sections)
+          for (final o in s.options) (group: s.label, option: o),
+      ];
 
   bool _holdsSelected(ReevOptionSection<T> s) =>
       s.options.any((o) => o.value == widget.selected);
@@ -379,10 +416,101 @@ class _PillEntryState<T> extends State<_PillEntry<T>> {
     );
   }
 
+  Widget _searchRow() {
+    final colors = context.colors;
+    final style = context.typography.base.copyWith(
+      fontSize: 13,
+      color: colors.foreground,
+    );
+    return SizedBox(
+      height: widget.searchHeight,
+      child: Row(
+        children: [
+          const SizedBox(width: 6),
+          Icon(Icons.search, size: 16, color: colors.foregroundSubtle),
+          const SizedBox(width: 6),
+          Expanded(
+            child: TextField(
+              key: const ValueKey('composer.menu.search'),
+              controller: _search,
+              style: style,
+              decoration: InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+                hintText: widget.searchHint,
+                hintStyle: style.copyWith(color: colors.foregroundSubtle),
+              ),
+              onChanged: (v) => setState(() => _query = v),
+            ),
+          ),
+          if (_query.isNotEmpty)
+            IconButton(
+              key: const ValueKey('composer.menu.search.clear'),
+              tooltip: widget.searchClearLabel,
+              visualDensity: VisualDensity.compact,
+              icon: Icon(Icons.close, size: 16, color: colors.foregroundSubtle),
+              onPressed: () {
+                _search.clear();
+                setState(() => _query = '');
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// The search results: a flat list of matching rows (model name or provider
+  /// name), or the catalog's empty line when nothing matches.
+  Widget _searchResults() {
+    final q = _query.trim().toLowerCase();
+    final multi = widget.sections.where((s) => s.label != null).length > 1;
+    final hits = [
+      for (final e in _flat)
+        if (e.option.label.toLowerCase().contains(q) ||
+            (e.group?.toLowerCase().contains(q) ?? false))
+          e,
+    ];
+    if (hits.isEmpty) {
+      return Padding(
+        key: const ValueKey('composer.menu.search.empty'),
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: ReevSpacing.s2,
+          vertical: 12,
+        ),
+        child: Text(
+          widget.searchEmptyText ?? '',
+          style: context.typography.base.copyWith(
+            fontSize: 13,
+            color: context.colors.foregroundSubtle,
+          ),
+        ),
+      );
+    }
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final e in hits)
+            _plain(
+              title: e.option.label,
+              subtitle: multi ? e.group : null,
+              selected: e.option.value == widget.selected,
+              trailing: e.option.value == widget.selected
+                  ? const Icon(Icons.check)
+                  : null,
+              onTap: () => Navigator.pop<T>(context, e.option.value),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final Widget list;
-    if (!widget.drill) {
+    if (widget.searchHint != null && _query.trim().isNotEmpty) {
+      list = SizedBox(height: widget.listHeight, child: _searchResults());
+    } else if (!widget.drill) {
       list = ConstrainedBox(
         constraints: BoxConstraints(maxHeight: widget.listHeight),
         child: SingleChildScrollView(
@@ -454,6 +582,7 @@ class _PillEntryState<T> extends State<_PillEntry<T>> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (widget.searchHint != null) _searchRow(),
           list,
           if (f != null) ...[
             Divider(height: ReevSpacing.s2, thickness: 1, color: colors.border),

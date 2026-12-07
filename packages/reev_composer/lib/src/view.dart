@@ -1115,8 +1115,8 @@ class _State extends ConsumerState<ReevComposerView> {
               for (final p in catalog.providers) ...catalog.modelsOf(p.id),
             ];
             const manageValue = '__manage_models__';
-            final manageLabel = Localizations.of<ReevL10n>(context, ReevL10n)
-                ?.chatToolbarModelManageModels;
+            final menuL10n = Localizations.of<ReevL10n>(context, ReevL10n);
+            final manageLabel = menuL10n?.chatToolbarModelManageModels;
             // Provider groups, like the reference menu. The thinking level is
             // its own pill beside this one, never a row in this menu.
             final st = widget.cardStyle;
@@ -1152,6 +1152,12 @@ class _State extends ConsumerState<ReevComposerView> {
               // Two levels: providers first, then that provider's models under
               // a back row. "Manage models" stays pinned at the bottom of both.
               drillDown: true,
+              // Row 17: with many models the reference filters by typing
+              // (ComposerModelMenu.tsx:225-290 @82a618d4). Catalog strings, so
+              // Arabic gets its own placeholder and empty line.
+              searchHint: menuL10n?.chatToolbarModelSearchPlaceholder,
+              searchEmptyText: menuL10n?.chatToolbarModelEmpty,
+              searchClearLabel: menuL10n?.settingsSearchClear,
               footer: widget.onManageModels != null && manageLabel != null
                   ? ReevOption(value: manageValue, label: manageLabel)
                   : null,

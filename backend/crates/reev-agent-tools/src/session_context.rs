@@ -1326,6 +1326,19 @@ mod tests {
     use crate::ports::fakes::*;
     use std::sync::Mutex;
 
+    /// The attachment path is a complete call on its own: `read_topic_resource` takes `query`
+    /// and never reads it, so a required `query` made the model invent a value with no effect in
+    /// order to reach a file. The schema now accepts either a query or an attachment, and still
+    /// refuses a call that has neither.
+    #[test]
+    fn a_topic_attachment_call_does_not_have_to_invent_a_query() {
+        let c = crate::contract::get("ReadSessionContext").unwrap();
+        crate::messaging::parse_input(c, &json!({"strategy": "topic", "attachment": {"messageId": "m1"}}))
+            .expect("an attachment call is a complete call");
+        assert!(crate::messaging::parse_input(c, &json!({"strategy": "topic"})).is_err(),
+            "a call with neither a query nor an attachment is still refused");
+    }
+
     fn msg(id: &str, role: &str, created: i64, texts: &[&str]) -> Value {
         let parts: Vec<Value> = texts
             .iter()

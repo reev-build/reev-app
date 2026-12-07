@@ -5787,8 +5787,9 @@
      "description": "Approximate maximum tokens to return to the model."
     }
    },
-   "required": [
-    "query"
+   "anyOf": [
+    {"required": ["query"]},
+    {"required": ["attachment"]}
    ],
    "additionalProperties": false,
    "$schema": "https://json-schema.org/draft/2020-12/schema"

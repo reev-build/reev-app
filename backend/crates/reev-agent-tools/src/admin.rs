@@ -165,7 +165,7 @@ impl HarnessConfig {
                             description: t.get("description").and_then(Value::as_str).unwrap_or("").to_string(),
                             command: t.get("command")?.as_str()?.to_string(),
                             input_schema: t.get("inputSchema").cloned().unwrap_or_else(|| json!({"type":"object","properties":{}})),
-                            timeout_ms: t.get("timeoutMs").and_then(Value::as_u64).unwrap_or(60_000),
+                            timeout_ms: t.get("timeoutMs").and_then(Value::as_u64).unwrap_or(CUSTOM_TOOL_TIMEOUT_DEFAULT_MS),
                         };
                         validate_def(&d).ok().map(|_| d)
                     })
@@ -246,6 +246,12 @@ impl Harness {
     }
 }
 
+/// A custom tool's timeout bounds, in one place: the clamp and the schema text both read these, so
+/// the number the model is told and the number the code enforces cannot drift apart.
+pub const CUSTOM_TOOL_TIMEOUT_DEFAULT_MS: u64 = 60_000;
+pub const CUSTOM_TOOL_TIMEOUT_MIN_MS: u64 = 1_000;
+pub const CUSTOM_TOOL_TIMEOUT_MAX_MS: u64 = 600_000;
+
 pub struct ManageHarness {
     pub harness: Arc<Harness>,
 }
@@ -264,7 +270,7 @@ impl Tool for ManageHarness {
             "rule":{"type":"string","description":"e.g. Bash(git push:*)"},
             "tool":{"type":"object","properties":{
                 "name":{"type":"string"},"description":{"type":"string"},"command":{"type":"string"},
-                "input_schema":{"type":"object"},"timeout_ms":{"type":"number"}},"required":["name","command"]},
+                "input_schema":{"type":"object"},"timeout_ms":{"type":"number","description":format!("Milliseconds before a run of this tool is stopped (default {CUSTOM_TOOL_TIMEOUT_DEFAULT_MS}, min {CUSTOM_TOOL_TIMEOUT_MIN_MS}, max {CUSTOM_TOOL_TIMEOUT_MAX_MS}); a smaller or larger value is clamped into that range rather than refused")}},"required":["name","command"]},
             "name":{"type":"string","description":"Tool name (remove_tool)"}
         },"required":["action"],"additionalProperties":false})
     }
@@ -341,7 +347,7 @@ impl Tool for ManageHarness {
                     description: t.get("description").and_then(Value::as_str).unwrap_or("").to_string(),
                     command: str_arg(t, "command")?.to_string(),
                     input_schema: t.get("input_schema").cloned().unwrap_or_else(|| json!({"type":"object","properties":{}})),
-                    timeout_ms: num_arg(t, "timeout_ms").unwrap_or(60_000).clamp(1000, 600_000) as u64,
+                    timeout_ms: custom_timeout_ms(t),
                 };
                 validate_def(&d).map_err(bad)?;
                 let name = d.name.clone();
@@ -457,8 +463,37 @@ impl Tool for CustomTool {
 #[allow(dead_code)]
 fn _unused(_: Map<String, Value>) {}
 
+/// The timeout a custom tool runs under, clamped into the range the schema states. A value outside it
+/// is clamped rather than refused because the model authors this field while defining the tool: a
+/// refusal would cost it a turn to learn a bound it can be told up front.
+fn custom_timeout_ms(t: &Value) -> u64 {
+    num_arg(t, "timeout_ms")
+        .map(|n| n.clamp(CUSTOM_TOOL_TIMEOUT_MIN_MS as i64, CUSTOM_TOOL_TIMEOUT_MAX_MS as i64) as u64)
+        .unwrap_or(CUSTOM_TOOL_TIMEOUT_DEFAULT_MS)
+}
+
 #[cfg(test)]
 mod tests {
+    /// A custom tool's timeout is the model's to write and the clamp is this code's to apply, so the
+    /// bounds have to be in the schema the model reads. They were not: `timeout_ms` was declared as a
+    /// bare number, and a tool asking for 100 ms was silently given 1000, one asking for an hour was
+    /// silently cut to ten minutes. Same defect as RepoMap's floor, with a value the model authors.
+    #[test]
+    fn the_custom_tool_timeout_bounds_are_in_the_schema() {
+        let schema = crate::Tool::input_schema(&ManageHarness { harness: Harness::load("/nonexistent/harness.json") });
+        let text = schema["properties"]["tool"]["properties"]["timeout_ms"]["description"].as_str().unwrap_or("");
+        assert!(text.contains("default 60000"), "the default the code applies: {text}");
+        assert!(text.contains("min 1000"), "the floor: {text}");
+        assert!(text.contains("max 600000"), "the ceiling: {text}");
+
+        // And the code applies exactly those: absent is the default, a smaller value is raised to the
+        // floor the text names, a larger one is cut to the ceiling it names.
+        assert_eq!(custom_timeout_ms(&json!({})), 60_000);
+        assert_eq!(custom_timeout_ms(&json!({"timeout_ms": 100})), 1_000);
+        assert_eq!(custom_timeout_ms(&json!({"timeout_ms": 3_600_000})), 600_000);
+        assert_eq!(custom_timeout_ms(&json!({"timeout_ms": 30_000})), 30_000);
+    }
+
     #[test]
     fn removing_a_rule_that_is_not_there_is_a_failure() {
         let (d, ctx, r, h) = setup(Mode::Yolo, Answer::Deny);

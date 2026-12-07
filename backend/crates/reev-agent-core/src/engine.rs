@@ -1567,6 +1567,9 @@ impl Engine {
         let mut produced = false;
         let mut outcome = "completed";
         let mut err_msg: Option<String> = None;
+        // One compaction-and-retry per turn: a provider that overflows again after the context was
+        // compacted is not recoverable by trying a third time.
+        let mut overflow_retried = false;
         let mut err_kind: Option<(String, bool)> = None;
         let mut first = true;
         s.tainted.store(false, Ordering::SeqCst); // taint is per user turn (threat model P0-2)
@@ -1995,8 +1998,30 @@ impl Engine {
             let stop = match res {
                 Ok(st) => st,
                 Err(e) => {
+                    // A typed context overflow is a recoverable condition, not the end of the turn: the
+                    // provider is saying the request is bigger than the window it accepts. Compact once
+                    // and retry the step. Without this the error ended the turn with no answer and no
+                    // reason the user could act on - the transcript kept only his own message.
+                    if e.kind == "context_overflow" && !overflow_retried {
+                        overflow_retried = true;
+                        self.emit(s, "compact.started", json!({"turnId": turn_id, "reason": "context_overflow"}));
+                        let recovered = match self.compact_inner(s, &cancel) {
+                            Ok(v) => {
+                                self.emit(s, "compact.completed", v);
+                                true
+                            }
+                            Err(m) => {
+                                // A compaction that could not summarise may still have trimmed the view;
+                                // the retry is the only way to know, and a second overflow ends the turn.
+                                self.emit(s, "compact.failed", json!({"message": m}));
+                                false
+                            }
+                        };
+                        self.emit(s, "turn.notice", json!({"turnId": turn_id, "notice": if recovered { "context overflow: compacted, retrying" } else { "context overflow: compaction failed, retrying once" }}));
+                        continue;
+                    }
                     outcome = "error";
-                    err_msg = Some(e.to_string());
+                    err_msg = Some(if overflow_retried { format!("{e} (compacted and retried once)") } else { e.to_string() });
                     err_kind = Some((e.kind.clone(), e.is_permanent()));
                     self.brk(s, crate::breaker::Ev::ApiError);
                     self.emit(s, "model.error", json!({"turnId": turn_id, "kind": e.kind, "message": e.message, "retryable": e.retryable, "permanent": e.is_permanent()}));

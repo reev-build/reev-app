@@ -5,9 +5,11 @@ import 'package:reev_app/shell/saved_workflows_hub.dart';
 void main() {
   test('lists both archives through host/workflow/saved', () async {
     final calls = <String>[];
-    final repo = SavedWorkflowsHubRepository((method, params) async {
+    final repo = SavedWorkflowsHubRepository((method, args) async {
       calls.add(method);
-      expect(params['cwd'], '/w');
+      // The channel takes an argument array: one options object as params[0].
+      expect(args, hasLength(1));
+      expect((args.single as Map)['cwd'], '/w');
       return {
         'workflows': [
           {
@@ -44,7 +46,7 @@ void main() {
 
   test('the files the hub could not read come back from the same reply', () async {
     var reads = 0;
-    final repo = SavedWorkflowsHubRepository((method, params) async {
+    final repo = SavedWorkflowsHubRepository((method, args) async {
       reads++;
       return {
         'workflows': [
@@ -76,9 +78,10 @@ void main() {
 
   test('start sends the workspace and returns the host run id and message', () async {
     final sent = <Map<String, dynamic>>[];
-    final launch = await startSavedWorkflow((method, params) async {
+    final launch = await startSavedWorkflow((method, args) async {
       expect(method, 'host/workflow/start');
-      sent.add(params);
+      expect(args, hasLength(1));
+      sent.add(args.single as Map<String, dynamic>);
       return {'runId': 'run_1', 'message': 'Started'};
     }, cwd: '/w', name: 'nightly', scope: 'project', args: {'depth': 3});
     expect(launch.runId, 'run_1');
@@ -88,7 +91,7 @@ void main() {
 
   test('start without a run id is an error, not a silent success', () async {
     expect(
-      () => startSavedWorkflow((m, p) async => {'message': 'nope'}, cwd: '/w', name: 'x'),
+      () => startSavedWorkflow((m, a) async => {'message': 'nope'}, cwd: '/w', name: 'x'),
       throwsA(isA<StateError>()),
     );
   });

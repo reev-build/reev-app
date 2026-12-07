@@ -9,9 +9,9 @@ import 'package:reev_state/reev_state.dart' show Json, WorkspaceKey;
 
 class _Hub {
   final starts = <Map<String, dynamic>>[];
-  Future<Object?> call(String method, Map<String, dynamic> params) async {
+  Future<Object?> call(String method, List<Object?> args) async {
     if (method == 'host/workflow/start') {
-      starts.add(params);
+      starts.add(args.single as Map<String, dynamic>);
       return {'runId': 'run_9', 'message': 'Started'};
     }
     throw UnimplementedError('the dialog called $method');
@@ -19,7 +19,7 @@ class _Hub {
 }
 
 Widget _app(_Hub hub, Json workflow) => ProviderScope(
-      overrides: [hostRpcProvider.overrideWithValue(hub.call)],
+      overrides: [hostRpcArgsProvider.overrideWithValue(hub.call)],
       child: MaterialApp(
         theme: ReevTheme.zaiDark(),
         locale: const Locale('en'),

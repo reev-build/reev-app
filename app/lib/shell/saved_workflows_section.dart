@@ -180,7 +180,7 @@ class _RowState extends ConsumerState<_Row> {
       if (message != null) messenger?.showSnackBar(SnackBar(content: Text(message)));
       return;
     }
-    final rpc = ref.read(hostRpcProvider);
+    final rpc = ref.read(hostRpcArgsProvider);
     setState(() => _launching = true);
     try {
       if (rpc == null) throw StateError('host/workflow/start: no transport');

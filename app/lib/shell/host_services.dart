@@ -13,8 +13,8 @@ final hostRpcProvider = Provider<HostRpc?>((ref) {
 });
 
 /// Raw hub call for handlers that take a positional argument array
-/// (`params: [arg0, ...]`), e.g. the `usage` channel. An object payload
-/// there fails with "params must be an argument array".
+/// (`params: [arg0, ...]`), e.g. the `usage` and `workflow` channels. An object
+/// payload there fails with "params must be an argument array".
 typedef HostRpcArgs = Future<Object?> Function(String method, List<Object?> args);
 
 final hostRpcArgsProvider = Provider<HostRpcArgs?>((ref) {

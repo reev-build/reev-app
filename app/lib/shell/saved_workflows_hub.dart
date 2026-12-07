@@ -11,13 +11,23 @@ import 'host_services.dart';
 /// answers (reev-android/src/workflow_host.rs:230). The same channel's `start {name, scope?,
 /// args?, cwd?}` launches one.
 ///
+/// Both commands take an argument ARRAY, one options object as `params: [{...}]`, not the object
+/// itself. The channel is registered through `FnChannel` (reev-hub/src/lib.rs:269-274), whose
+/// decoder (reev-protocol/src/services_backend.rs:10-21) accepts `[]`, `null`, `{"args": [...]}`
+/// or an empty object, and answers anything else with `proto.invalidPayload: params must be an
+/// argument array` before the handler runs. The handler then reads its options from the first
+/// element: `args.get("cwd")` (workflow_host.rs:396 `call`, :462 `cwd_of`). So this repository
+/// takes [HostRpcArgs] (`t.callArgs`), the same binding the `usage` channel uses
+/// (usage_hub.dart:36); the object payload of [HostRpc] belongs to the object services (`file`,
+/// `git`, `terminal`, ...).
+///
 /// The archive belongs to the engine, not the app: a workflow is written by the model's
 /// `SaveWorkflow` tool, so this repository only lists. `create`/`update`/`delete` keep the base
 /// class's `UnsupportedError` instead of pretending the app can write one.
 class SavedWorkflowsHubRepository extends ResourceRepository<Json> {
   SavedWorkflowsHubRepository(this._rpc);
 
-  final HostRpc? _rpc;
+  final HostRpcArgs? _rpc;
 
   /// One list holding both halves of the single `saved` reply: a row per saved file, both
   /// archives, project first (the hub's order), then the files the hub could not read, marked
@@ -36,7 +46,9 @@ class SavedWorkflowsHubRepository extends ResourceRepository<Json> {
     // returns, and `[]` would tell the user "you have no saved workflows" when the truth is that
     // nothing has been asked yet (tests and fixtures have no WS transport: host_services.dart:9).
     if (rpc == null) throw StateError('host/workflow/saved: no transport');
-    final res = await rpc('host/workflow/saved', {'cwd': key.path});
+    final res = await rpc('host/workflow/saved', [
+      {'cwd': key.path}
+    ]);
     if (res is! Map) {
       throw StateError('host/workflow/saved: reply is not an object: $res');
     }
@@ -83,18 +95,20 @@ typedef SavedWorkflowLaunch = ({String runId, String message});
 /// throws the host's own reason (`No saved workflow named 'x'`, a bad argument list,
 /// `session_busy`).
 Future<SavedWorkflowLaunch> startSavedWorkflow(
-  HostRpc rpc, {
+  HostRpcArgs rpc, {
   required String cwd,
   required String name,
   String? scope,
   Map<String, Object?>? args,
 }) async {
-  final res = await rpc('host/workflow/start', {
-    'cwd': cwd,
-    'name': name,
-    if (scope != null && scope.isNotEmpty) 'scope': scope,
-    if (args != null && args.isNotEmpty) 'args': args,
-  });
+  final res = await rpc('host/workflow/start', [
+    {
+      'cwd': cwd,
+      'name': name,
+      if (scope != null && scope.isNotEmpty) 'scope': scope,
+      if (args != null && args.isNotEmpty) 'args': args,
+    }
+  ]);
   final m = res is Map ? res : const {};
   final runId = '${m['runId'] ?? ''}';
   if (runId.isEmpty) throw StateError('the host did not return a run id');
@@ -105,4 +119,4 @@ Future<SavedWorkflowLaunch> startSavedWorkflow(
 /// `savedWorkflowsRepositoryProvider`, which is `_unset` (packages/reev_state/lib/src/resources/
 /// workspace_resource.dart:129), so reading it could only throw `UnimplementedError`.
 final savedWorkflowsHubOverride = savedWorkflowsRepositoryProvider.overrideWith(
-    (ref) => SavedWorkflowsHubRepository(ref.watch(hostRpcProvider)));
+    (ref) => SavedWorkflowsHubRepository(ref.watch(hostRpcArgsProvider)));

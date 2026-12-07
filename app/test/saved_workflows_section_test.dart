@@ -16,14 +16,17 @@ class _Hub {
   final calls = <String>[];
   final starts = <Map<String, dynamic>>[];
 
-  Future<Object?> call(String method, Map<String, dynamic> params) async {
+  /// The `workflow` channel takes an argument array (`params: [opts]`), so the fake takes one
+  /// too: an object here would be the exact defect this surface was showing the user.
+  Future<Object?> call(String method, List<Object?> args) async {
     calls.add(method);
-    expect(params['cwd'], '/w');
+    expect(args, hasLength(1));
+    expect((args.single as Map)['cwd'], '/w');
     switch (method) {
       case 'host/workflow/saved':
         return saved();
       case 'host/workflow/start':
-        starts.add(params);
+        starts.add(args.single as Map<String, dynamic>);
         return {'runId': 'run_7', 'message': 'Started nightly'};
     }
     throw UnimplementedError('the section called $method');
@@ -32,7 +35,7 @@ class _Hub {
 
 Widget _app(_Hub hub, {Locale locale = const Locale('en')}) => ProviderScope(
       overrides: [
-        hostRpcProvider.overrideWithValue(hub.call),
+        hostRpcArgsProvider.overrideWithValue(hub.call),
         savedWorkflowsHubOverride,
       ],
       child: MaterialApp(

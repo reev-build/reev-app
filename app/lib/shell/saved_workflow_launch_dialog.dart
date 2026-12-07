@@ -96,7 +96,7 @@ class _SavedWorkflowLaunchDialogState extends ConsumerState<_SavedWorkflowLaunch
       _focus[first.name]?.requestFocus();
       return;
     }
-    final rpc = ref.read(hostRpcProvider);
+    final rpc = ref.read(hostRpcArgsProvider);
     setState(() {
       _pending = true;
       _launchError = null;

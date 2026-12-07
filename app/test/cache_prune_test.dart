@@ -8,7 +8,11 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'dart:ui' show Locale;
 import 'package:reev_app/shell/cache_prune.dart';
+import 'package:reev_l10n/reev_l10n.dart';
+
+final l = lookupReevL10n(const Locale('en'));
 
 /// A host filesystem in a map: listings per directory, stats per file, deletes
 /// that remove from both. Same method names and same response fields as the real
@@ -138,7 +142,7 @@ void main() {
     expect(r.keptRecent, 1);
     expect(r.afterBytes, 500);
     expect(r.underCap, isFalse);
-    final line = cachePruneSummary(r);
+    final line = cachePruneSummary(r, l);
     expect(line, contains('written in the last 10 minutes'));
     expect(line, contains('Still over the cap'));
   });
@@ -160,7 +164,7 @@ void main() {
     expect(host.deleted, isNot(contains('$_cache/shot.png')));
     expect(r.keptReferenced, 1);
     expect(r.afterBytes, 400);
-    expect(cachePruneSummary(r), contains('still used by a message'));
+    expect(cachePruneSummary(r, l), contains('still used by a message'));
   });
 
   test('anything under files/attachments is never deleted', () async {
@@ -184,7 +188,7 @@ void main() {
     expect(r.keptReferenced, 2);
     expect(r.afterBytes, 800);
     expect(r.underCap, isFalse);
-    expect(cachePruneSummary(r), contains('still used by a message'));
+    expect(cachePruneSummary(r, l), contains('still used by a message'));
   });
 
   test('a delete the host refuses is counted, and the trim keeps going', () async {
@@ -205,7 +209,7 @@ void main() {
     expect(r.failedDeletes, 1);
     expect(r.deletedFiles, 2);
     expect(r.afterBytes, lessThanOrEqualTo(200));
-    expect(cachePruneSummary(r), contains('could not be deleted'));
+    expect(cachePruneSummary(r, l), contains('could not be deleted'));
   });
 
   test('a cache file a session line still points at is protected', () async {

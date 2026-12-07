@@ -25,6 +25,7 @@ library;
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show ValueNotifier, debugPrint;
+import 'package:reev_l10n/reev_l10n.dart';
 
 /// The cap. 256 MB: the cache holds derived bytes only, and every writer into it
 /// can regenerate what it lost.
@@ -205,20 +206,24 @@ Future<CachePruneResult> pruneCache({
 /// The line the storage page shows. Says the cap, the before and after of one
 /// measurement, and - when the exclusions kept it over the cap - says that
 /// plainly instead of leaving a number the user cannot explain.
-String cachePruneSummary(CachePruneResult r) {
-  final head = 'Cache ${formatCacheBytes(r.beforeBytes)} -> ${formatCacheBytes(r.afterBytes)}'
-      ' (cap ${formatCacheBytes(r.capBytes)}): freed ${formatCacheBytes(r.freedBytes)}'
-      ' across ${r.deletedFiles} files.';
-  final kept = <String>[];
-  if (r.keptReferenced > 0) kept.add('${r.keptReferenced} still used by a message');
-  if (r.keptRecent > 0) kept.add('${r.keptRecent} written in the last 10 minutes');
+String cachePruneSummary(CachePruneResult r, ReevL10n l) {
+  final head = l.storageCachePruneHead(
+    formatCacheBytes(r.beforeBytes),
+    formatCacheBytes(r.afterBytes),
+    formatCacheBytes(r.capBytes),
+    formatCacheBytes(r.freedBytes),
+    r.deletedFiles,
+  );
+  final kept = <String>[
+    if (r.keptReferenced > 0) l.storageCachePruneKeptReferenced(r.keptReferenced),
+    if (r.keptRecent > 0) l.storageCachePruneKeptRecent(r.keptRecent),
+  ];
   final parts = <String>[head];
-  if (kept.isNotEmpty) parts.add('Kept ${kept.join(' and ')}.');
-  if (r.failedDeletes > 0) parts.add('${r.failedDeletes} could not be deleted.');
-  if (!r.underCap) {
-    parts.add('Still over the cap: the files left are all in use or protected,'
-        ' so nothing else was deleted.');
+  if (kept.isNotEmpty) parts.add(l.storageCachePruneKept(kept.join(l.commonListAnd)));
+  if (r.failedDeletes > 0) {
+    parts.add(l.storageCachePruneFailedDeletes(r.failedDeletes));
   }
+  if (!r.underCap) parts.add(l.storageCachePruneStillOverCap);
   return parts.join(' ');
 }
 

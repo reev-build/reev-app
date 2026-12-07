@@ -45740,6 +45740,145 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'{count, plural, =0{no files counted} one{1 file counted} other{{count} files counted}}, walk stopped at the entry budget: these are floors, not totals.'**
   String storageFilesCounted(int count);
+
+  /// Bare age token: days, with 'ago'.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}d ago'**
+  String commonDaysAgo(int count);
+
+  /// Conjunction joining two short lists in one sentence.
+  ///
+  /// In en, this message translates to:
+  /// **'and'**
+  String get commonAnd;
+
+  /// The maintenance pass has no recorded run time.
+  ///
+  /// In en, this message translates to:
+  /// **'unknown'**
+  String get storageMaintenanceRunUnknown;
+
+  /// Storage page: the maintenance status file is from a newer build.
+  ///
+  /// In en, this message translates to:
+  /// **'the status was written by a newer build (version {build}); this build reads version {expected}'**
+  String storageMaintenanceNewerBuild(String build, String expected);
+
+  /// Storage page: no maintenance pass has run yet.
+  ///
+  /// In en, this message translates to:
+  /// **'the pass has not run on this device'**
+  String get storageMaintenanceNeverRan;
+
+  /// Storage page: the last pass stopped with an error.
+  ///
+  /// In en, this message translates to:
+  /// **'last run {ago}, could not finish: {error}'**
+  String storageMaintenanceCouldNotFinish(String ago, String error);
+
+  /// Storage page: the loop is running but no pass has completed.
+  ///
+  /// In en, this message translates to:
+  /// **'no pass yet: the loop is looking every {seconds}s'**
+  String storageMaintenanceNoPassYet(int seconds);
+
+  /// Storage page: the last pass found nothing to clean.
+  ///
+  /// In en, this message translates to:
+  /// **'last run {ago}, nothing to do'**
+  String storageMaintenanceNothingToDo(String ago);
+
+  /// Storage page: what the last pass did, as a list.
+  ///
+  /// In en, this message translates to:
+  /// **'last run {ago}, {did}'**
+  String storageMaintenanceDid(String ago, String did);
+
+  /// Storage page: the pass ran and had nothing to change.
+  ///
+  /// In en, this message translates to:
+  /// **'changed nothing'**
+  String get storageMaintenanceChangedNothing;
+
+  /// Storage page: the pass compacted the search index.
+  ///
+  /// In en, this message translates to:
+  /// **'folded the search index'**
+  String get storageMaintenanceFoldedIndex;
+
+  /// Storage page: snapshots the pass deleted.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{removed no snapshots ({size})} one{removed 1 snapshot ({size})} other{removed {count} snapshots ({size})}}'**
+  String storageMaintenanceRemovedSnapshots(int count, String size);
+
+  /// Storage page: attachment copies the pass deleted.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{removed no attachment copies ({size})} one{removed 1 attachment copy ({size})} other{removed {count} attachment copies ({size})}}'**
+  String storageMaintenanceRemovedAttachments(int count, String size);
+
+  /// Storage page: the loop has stopped ticking.
+  ///
+  /// In en, this message translates to:
+  /// **' (the loop last looked {ago} and has not since)'**
+  String storageMaintenanceStaleLoop(String ago);
+
+  /// Storage page: one prune pass, before and after.
+  ///
+  /// In en, this message translates to:
+  /// **'Cache {before} -> {after} (cap {cap}): freed {freed} across {files} files.'**
+  String storageCachePruneHead(
+      String before, String after, String cap, String freed, int files);
+
+  /// Storage page: files the prune kept because a message refers to them.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} still used by a message'**
+  String storageCachePruneKeptReferenced(int count);
+
+  /// Storage page: files the prune kept because they are recent.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} written in the last 10 minutes'**
+  String storageCachePruneKeptRecent(int count);
+
+  /// Storage page: the list of files the prune kept.
+  ///
+  /// In en, this message translates to:
+  /// **'Kept {list}.'**
+  String storageCachePruneKept(String list);
+
+  /// Storage page: files the prune tried and failed to delete.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} could not be deleted.'**
+  String storageCachePruneFailedDeletes(int count);
+
+  /// Storage page: the prune could not get under the cap.
+  ///
+  /// In en, this message translates to:
+  /// **'Still over the cap: the files left are all in use or protected, so nothing else was deleted.'**
+  String get storageCachePruneStillOverCap;
+
+  /// Storage page: the line the maintenance pass reports.
+  ///
+  /// In en, this message translates to:
+  /// **'maintenance: {body}'**
+  String storageMaintenancePrefix(String body);
+
+  /// Storage page: the trim could not tell which files a message still uses.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not tell which files a message still uses, so nothing was trimmed.'**
+  String get storageCacheTrimUnverified;
+
+  /// Joins two short lists in one sentence, with the conjunction.
+  ///
+  /// In en, this message translates to:
+  /// **' and '**
+  String get commonListAnd;
 }
 
 class _ReevL10nDelegate extends LocalizationsDelegate<ReevL10n> {

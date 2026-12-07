@@ -7,6 +7,9 @@ import 'package:reev_app/l10n/app_localization.dart';
 import 'package:reev_app/screens/storage_usage_page.dart';
 import 'package:reev_app/shell/storage_usage.dart';
 import 'package:reev_design/reev_design.dart';
+import 'package:reev_l10n/reev_l10n.dart';
+
+final l = lookupReevL10n(const Locale('en'));
 
 /// A virtual filesystem behind the two host RPCs the walk uses. `dirs` maps a
 /// directory path to its children; `sizes` maps a file path to its byte size.
@@ -231,7 +234,7 @@ void main() {
     final u = await loadStorageUsage(
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
     expect(u.maintenance.neverRan, isTrue);
-    expect(maintenanceLine(u.maintenance, DateTime.now()),
+    expect(maintenanceLine(u.maintenance, DateTime.now(), l),
         'maintenance: the pass has not run on this device');
   });
 
@@ -246,8 +249,8 @@ void main() {
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
     expect(u.maintenance.status, isNotNull);
     expect(u.maintenance.status!.runs, 1);
-    expect(maintenanceLine(u.maintenance, now),
-        'maintenance: last run 5 min ago, folded the search index');
+    expect(maintenanceLine(u.maintenance, now, l),
+        'maintenance: last run 5m ago, folded the search index');
   });
 
   test('a pass that found nothing says so, and does not read as a fold',
@@ -262,8 +265,8 @@ void main() {
     );
     final u = await loadStorageUsage(
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
-    expect(maintenanceLine(u.maintenance, now),
-        'maintenance: last run 1 min ago, nothing to do');
+    expect(maintenanceLine(u.maintenance, now, l),
+        'maintenance: last run 1m ago, nothing to do');
   });
 
   test('a pass that could not finish carries the store\'s own words', () async {
@@ -277,8 +280,8 @@ void main() {
     );
     final u = await loadStorageUsage(
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
-    expect(maintenanceLine(u.maintenance, now),
-        'maintenance: last run 1 min ago, could not finish: fts open: disk I/O error');
+    expect(maintenanceLine(u.maintenance, now, l),
+        'maintenance: last run 1m ago, could not finish: fts open: disk I/O error');
   });
 
   test('a loop that stopped looking is said on top of the last run', () async {
@@ -292,7 +295,7 @@ void main() {
     );
     final u = await loadStorageUsage(
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
-    final line = maintenanceLine(u.maintenance, now);
+    final line = maintenanceLine(u.maintenance, now, l);
     expect(line, contains('folded the search index'));
     expect(line, contains('the loop last looked'));
     expect(line, contains('and has not since'));
@@ -333,7 +336,7 @@ void main() {
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
     expect(u.maintenance.neverRan, isFalse);
     expect(u.maintenance.tooNewVersion, 2);
-    expect(maintenanceLine(u.maintenance, DateTime.now()),
+    expect(maintenanceLine(u.maintenance, DateTime.now(), l),
         'maintenance: the status was written by a newer build (version 2); '
         'this build reads version 1');
   });

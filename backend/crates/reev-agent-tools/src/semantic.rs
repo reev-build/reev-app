@@ -802,7 +802,7 @@ impl Tool for CodeSearch {
             "type":{"type":"string","description":"Only files of this type: rust, ts, js, py, go, java, kotlin, c, cpp, md, json, yaml, toml, html, css, sh, swift, ruby, txt, sql, xml, log, dart, php, lua (long spellings such as typescript, text and python work too). Omit it to search every file."},
             "limit":{"type":"number","description":"Max results (default 8, max 30)"},
             "mode":{"type":"string","enum":["hybrid","keyword","semantic"]},
-            "snippet_lines":{"type":"number","description":"Lines per snippet (default 8, 0 = paths only)"},
+            "snippet_lines":{"type":"number","description":"Lines per snippet (default 8, max 40, 0 = paths only)"},
             "rebuild":{"type":"boolean","description":"Discard and rebuild the index first"}
         },"required":["query"],"additionalProperties":false})
     }
@@ -1017,6 +1017,17 @@ mod tests {
     use super::*;
     use crate::ctx_for_tests;
     use std::fs;
+
+    #[test]
+    fn the_snippet_lines_ceiling_is_in_the_text_the_model_reads() {
+        // `snippet_lines` is clamped to 0..=40 in call(). The description gave the default and the
+        // 0-means-paths-only case but not the ceiling, so a model asking for 200 lines of context per
+        // hit got 40 and was never told its number had been changed.
+        let t = CodeSearch::new();
+        let d = t.input_schema()["properties"]["snippet_lines"]["description"].as_str().unwrap_or_default().to_string();
+        assert!(d.contains("40"), "the ceiling the code applies has to be in the text: {d}");
+        assert!(d.contains("default 8") && d.contains("0 = paths only"), "and the parts that were right stay: {d}");
+    }
 
     fn put(root: &Path, rel: &str, body: &str) {
         let p = root.join(rel);

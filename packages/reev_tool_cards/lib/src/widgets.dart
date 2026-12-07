@@ -84,9 +84,10 @@ const int kPreviewChars = 4000;
 /// that is working and one whose result will never arrive, and the duration is
 /// the only thing on the row that can tell them apart.
 class _Elapsed extends StatefulWidget {
-  const _Elapsed({required this.since, required this.color});
+  const _Elapsed({required this.since, required this.color, required this.l});
   final int since;
   final Color color;
+  final ToolStrings l;
   @override
   State<_Elapsed> createState() => _ElapsedState();
 }
@@ -112,7 +113,11 @@ class _ElapsedState extends State<_Elapsed> {
   Widget build(BuildContext context) {
     final ms = DateTime.now().millisecondsSinceEpoch - widget.since;
     final secs = ms < 0 ? 0 : ms ~/ 1000;
-    final label = secs < 60 ? '${secs}s' : '${secs ~/ 60}m ${secs % 60}s';
+    // The unit is a word, so it comes from the catalog: an Arabic row reads
+    // "١٢ ث" rather than carrying Latin letters into a right-to-left line.
+    final label = secs < 60
+        ? widget.l.t('elapsedSeconds', {'s': '$secs'})
+        : widget.l.t('elapsedMinutes', {'m': '${secs ~/ 60}', 's': '${secs % 60}'});
     return Text(label, style: TextStyle(color: widget.color, fontSize: 12));
   }
 }
@@ -447,7 +452,7 @@ class _ToolCardState extends State<ToolCard> {
         ],
         if (s.isRunning && s.startedAt != null) ...[
           const SizedBox(width: 6),
-          _Elapsed(since: s.startedAt!, color: c.progress),
+          _Elapsed(since: s.startedAt!, color: c.progress, l: widget.l10n),
         ],
         // One row per call now carries the chevron itself, so a running or
         // failed card is still expandable from the same line as its name.
@@ -916,13 +921,13 @@ class ToolCardBody extends StatelessWidget {
       case BodyKind.keyValue:
         kids.add(KeyValueTable(rows: spec.bodyData.cast<List<String>>()));
         if ((spec.bodyText ?? '').isNotEmpty)
-          kids.add(CappedText(text: spec.bodyText!, mono: true));
+          kids.add(CappedText(text: spec.bodyText!, mono: true, l: l));
       case BodyKind.code:
         if ((spec.bodyText ?? '').isNotEmpty)
-          kids.add(CappedText(text: spec.bodyText!, mono: true));
+          kids.add(CappedText(text: spec.bodyText!, mono: true, l: l));
       case BodyKind.text:
         if ((spec.bodyText ?? '').isNotEmpty)
-          kids.add(CappedText(text: spec.bodyText!, mono: false));
+          kids.add(CappedText(text: spec.bodyText!, mono: false, l: l));
       default:
         break;
     }
@@ -1217,7 +1222,18 @@ class _ExecuteOutputState extends State<_ExecuteOutput> {
 class CappedText extends StatefulWidget {
   final String text;
   final bool mono;
-  const CappedText({super.key, required this.text, required this.mono});
+
+  /// The card's own strings. Not defaulted: this body used to hold a private
+  /// `ToolStrings('en')`, so "Show more" and the copy tooltip stayed English
+  /// inside an Arabic card and no test that asserts the strings it was handed
+  /// could see it.
+  final ToolStrings l;
+  const CappedText({
+    super.key,
+    required this.text,
+    required this.mono,
+    required this.l,
+  });
   @override
   State<CappedText> createState() => _CappedTextState();
 }
@@ -1229,7 +1245,7 @@ class _CappedTextState extends State<CappedText> {
     final c = ToolCardTheme.of(context);
     final t = widget.text;
     final shown = t.length > _limit ? t.substring(0, _limit) : t;
-    const l = ToolStrings('en');
+    final l = widget.l;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

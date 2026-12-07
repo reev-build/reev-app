@@ -77,7 +77,8 @@ abstract class ReevL10n {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegates.
+  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
+  /// and GlobalWidgetsLocalizations.delegate.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -85,7 +86,9 @@ abstract class ReevL10n {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
     delegate,
-    ...GlobalMaterialLocalizations.delegates,
+    GlobalMaterialLocalizations.delegate,
+    GlobalCupertinoLocalizations.delegate,
+    GlobalWidgetsLocalizations.delegate,
   ];
 
   /// A list of this localizations delegate's supported locales.
@@ -45701,6 +45704,42 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Writes to {place}'**
   String memoryApprovalsPlace(String place);
+
+  /// Bare duration token: minutes only, no 'ago'. Arabic uses the single-letter unit so an Arabic line never carries a Latin m.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}m'**
+  String commonDurationMinutes(int count);
+
+  /// Bare duration token: hours only, no 'ago'.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}h'**
+  String commonDurationHours(int count);
+
+  /// Bare duration token: days only, no 'ago'.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}d'**
+  String commonDurationDays(int count);
+
+  /// Storage page row for bytes the walk could not attribute to a directory.
+  ///
+  /// In en, this message translates to:
+  /// **'unattributed'**
+  String get storageUnattributed;
+
+  /// Storage page: the file count under one entry.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{no files} one{1 file} other{{count} files}}'**
+  String storageEntryFiles(int count);
+
+  /// Storage page: the walk hit its budget, so the counts are lower bounds.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{no files counted} one{1 file counted} other{{count} files counted}}, walk stopped at the entry budget: these are floors, not totals.'**
+  String storageFilesCounted(int count);
 }
 
 class _ReevL10nDelegate extends LocalizationsDelegate<ReevL10n> {

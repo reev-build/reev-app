@@ -35089,8 +35089,7 @@
   "commonUnitSeconds": "seconds",
   "@commonUnitSeconds": {
     "description": "Unit label beside a whole-number field that holds a count of seconds."
-  }
-,
+  },
   "settingsDbPoolIdleTitle": "Warm connection idle timeout",
   "@settingsDbPoolIdleTitle": {
     "description": "Settings row title: how long a warm database connection may sit unused before the worker closes it."
@@ -35159,4 +35158,54 @@
   "memoryApprovalsWaiting": "Waiting: {count}",
   "@memoryApprovalsWaiting": {"description": "Memory proposal dock", "placeholders": {"count": {"type": "int"}}},
   "memoryApprovalsPlace": "Writes to {place}",
-  "@memoryApprovalsPlace": {"description": "Memory proposal dock", "placeholders": {"place": {"type": "String"}}}}
+  "@memoryApprovalsPlace": {"description": "Memory proposal dock", "placeholders": {"place": {"type": "String"}}},
+  "commonDurationMinutes": "{count}m",
+  "@commonDurationMinutes": {
+    "description": "Bare duration token: minutes only, no 'ago'. Arabic uses the single-letter unit so an Arabic line never carries a Latin m.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "commonDurationHours": "{count}h",
+  "@commonDurationHours": {
+    "description": "Bare duration token: hours only, no 'ago'.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "commonDurationDays": "{count}d",
+  "@commonDurationDays": {
+    "description": "Bare duration token: days only, no 'ago'.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "storageUnattributed": "unattributed",
+  "@storageUnattributed": {
+    "description": "Storage page row for bytes the walk could not attribute to a directory."
+  },
+  "storageEntryFiles": "{count, plural, =0{no files} one{1 file} other{{count} files}}",
+  "@storageEntryFiles": {
+    "description": "Storage page: the file count under one entry.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "storageFilesCounted": "{count, plural, =0{no files counted} one{1 file counted} other{{count} files counted}}, walk stopped at the entry budget: these are floors, not totals.",
+  "@storageFilesCounted": {
+    "description": "Storage page: the walk hit its budget, so the counts are lower bounds.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
+}

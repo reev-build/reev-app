@@ -27763,4 +27763,46 @@ class ReevL10nEn extends ReevL10n {
   String memoryApprovalsPlace(String place) {
     return 'Writes to $place';
   }
+
+  @override
+  String commonDurationMinutes(int count) {
+    return '${count}m';
+  }
+
+  @override
+  String commonDurationHours(int count) {
+    return '${count}h';
+  }
+
+  @override
+  String commonDurationDays(int count) {
+    return '${count}d';
+  }
+
+  @override
+  String get storageUnattributed => 'unattributed';
+
+  @override
+  String storageEntryFiles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count files',
+      one: '1 file',
+      zero: 'no files',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String storageFilesCounted(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count files counted',
+      one: '1 file counted',
+      zero: 'no files counted',
+    );
+    return '$_temp0, walk stopped at the entry budget: these are floors, not totals.';
+  }
 }

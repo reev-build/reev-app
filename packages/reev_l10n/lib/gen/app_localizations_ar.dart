@@ -28372,4 +28372,52 @@ class ReevL10nAr extends ReevL10n {
   String memoryApprovalsPlace(String place) {
     return 'يُكتب في $place';
   }
+
+  @override
+  String commonDurationMinutes(int count) {
+    return '$count د';
+  }
+
+  @override
+  String commonDurationHours(int count) {
+    return '$count س';
+  }
+
+  @override
+  String commonDurationDays(int count) {
+    return '$count ي';
+  }
+
+  @override
+  String get storageUnattributed => 'غير منسوب';
+
+  @override
+  String storageEntryFiles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count ملف',
+      many: '$count ملفًا',
+      few: '$count ملفات',
+      two: 'ملفان',
+      one: 'ملف واحد',
+      zero: 'لا ملفات',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String storageFilesCounted(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'عُدّ $count ملف',
+      many: 'عُدّ $count ملفًا',
+      few: 'عُدّت $count ملفات',
+      two: 'عُدّ ملفان',
+      one: 'عُدّ ملف واحد',
+      zero: 'لم يُعدّ أي ملف',
+    );
+    return '$_temp0, وتوقف الاستعراض عند حدّ الميزانية: هذه أرقام دنيا لا إجماليات.';
+  }
 }

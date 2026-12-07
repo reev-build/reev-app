@@ -313,7 +313,11 @@ void main() {
       rtl: true,
     );
     expect(find.textContaining('آخر تحديث'), findsOneWidget);
-    expect(find.textContaining('5m'), findsOneWidget);
+    // The unit is a word, so it comes from the catalog: the Arabic line reads
+    // "5 د", not the "5m" this test used to pin. Pinning the Latin form kept
+    // the defect green.
+    expect(find.textContaining('5 د'), findsOneWidget);
+    expect(find.textContaining('5m'), findsNothing);
     expect(realException(t), isNull);
   });
 

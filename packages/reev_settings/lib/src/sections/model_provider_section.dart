@@ -851,7 +851,7 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
               padding: const EdgeInsets.only(top: 4),
               child: Text(
                 l.settingsModelProviderAccountUsageAge(
-                  _ageOf(a.fetchedAt!, DateTime.now()),
+                  _ageOf(a.fetchedAt!, DateTime.now(), l),
                 ),
                 key: const ValueKey('account-usage-age'),
                 style: t.sm.copyWith(color: c.foregroundSubtle),
@@ -896,7 +896,7 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
     final local = at?.toLocal();
     final reached =
         w.remainingPercent <= 5 && local != null && local.isAfter(now);
-    final left = local == null ? '' : _resetsIn(local, now);
+    final left = local == null ? '' : _resetsIn(local, now, l);
     final head = reached ? limitLabel : label(pct);
     final text = left.isEmpty
         ? head
@@ -917,23 +917,36 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
   /// inside the token, a zero remainder is left off ("2h", not "2h 0m"), and a
   /// read under a minute old still counts as "1m" so the line never says
   /// "Updated 0m ago".
-  static String _ageOf(DateTime at, DateTime now) {
+  static String _ageOf(DateTime at, DateTime now, ReevL10n l) {
     final d = now.difference(at);
-    if (d.isNegative) return '1m';
+    if (d.isNegative) return l.commonDurationMinutes(1);
     final days = d.inDays, hours = d.inHours % 24, mins = d.inMinutes % 60;
-    if (days > 0) return hours == 0 ? '${days}d' : '${days}d ${hours}h';
-    if (d.inHours > 0) return mins == 0 ? '${d.inHours}h' : '${d.inHours}h ${mins}m';
-    return '${d.inMinutes < 1 ? 1 : d.inMinutes}m';
+    if (days > 0) {
+      return hours == 0
+          ? l.commonDurationDays(days)
+          : '${l.commonDurationDays(days)} ${l.commonDurationHours(hours)}';
+    }
+    if (d.inHours > 0) {
+      return mins == 0
+          ? l.commonDurationHours(d.inHours)
+          : '${l.commonDurationHours(d.inHours)} ${l.commonDurationMinutes(mins)}';
+    }
+    return l.commonDurationMinutes(d.inMinutes < 1 ? 1 : d.inMinutes);
   }
 
   /// "2d 3h", "5h 10m", "12m"; empty once the time has passed.
-  static String _resetsIn(DateTime at, DateTime now) {
+  static String _resetsIn(DateTime at, DateTime now, ReevL10n l) {
     final d = at.difference(now);
     if (d.isNegative || d == Duration.zero) return '';
     final days = d.inDays, hours = d.inHours % 24, mins = d.inMinutes % 60;
-    if (days > 0) return '${days}d ${hours}h';
-    if (d.inHours > 0) return '${d.inHours}h ${mins}m';
-    return '${d.inMinutes < 1 ? 1 : d.inMinutes}m';
+    if (days > 0) {
+      return '${l.commonDurationDays(days)} ${l.commonDurationHours(hours)}';
+    }
+    if (d.inHours > 0) {
+      return '${l.commonDurationHours(d.inHours)} '
+          '${l.commonDurationMinutes(mins)}';
+    }
+    return l.commonDurationMinutes(d.inMinutes < 1 ? 1 : d.inMinutes);
   }
 
   Future<void> _signOutAccount() async {

@@ -415,7 +415,7 @@ Future<({List<StorageEntry> children, StorageEntry unattributed})> _composition(
   return (
     children: out,
     unattributed: StorageEntry(
-      label: 'unattributed',
+      label: kUnattributedLabel,
       path: root,
       bytes: residualBytes < 0 ? 0 : residualBytes,
       files: residualFiles < 0 ? 0 : residualFiles,
@@ -423,6 +423,11 @@ Future<({List<StorageEntry> children, StorageEntry unattributed})> _composition(
     ),
   );
 }
+
+/// The residual row's label as the builder writes it. It is an identifier, not
+/// prose: the page swaps it for the catalog's word, because a builder with no
+/// context cannot know the language.
+const String kUnattributedLabel = 'unattributed';
 
 /// Exact bytes with thousands separators, and a compact form beside it. No
 /// rounding replaces the number itself: the instrument reports, it does not

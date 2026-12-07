@@ -49,6 +49,7 @@ pub const METHODS: &[&str] = &[
     "session/modelState",
     "session/holdStats",
     "session/trimStats",
+    "session/trajectory",
     "session/toolArgStats",
     "session/cancelModelSwitch",
     "session/subagents",
@@ -365,6 +366,7 @@ impl Engine {
             "session/toolArgStats" => self.arg_error_stats(sid(&p)?),
             "session/holdStats" => self.hold_stats(sid(&p)?),
             "session/trimStats" => self.trim_stats(sid(&p)?),
+            "session/trajectory" => self.trajectory_records(sid(&p)?, p.get("turnId").and_then(Value::as_str), p.get("limit").and_then(Value::as_u64).map(|n| n as usize)),
             "session/modelState" => self.model_state(sid(&p)?, p.get("clientSwitchSeq").and_then(Value::as_u64)),
             "session/cancelModelSwitch" => self.cancel_model_switch(sid(&p)?, s(&p, &["switchId"])),
             "session/setThoughtLevel" => {

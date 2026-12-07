@@ -151,11 +151,14 @@ pub struct EngineConfig {
     pub twop_context: Option<Arc<dyn Fn() -> Option<crate::twop::TwopContext> + Send + Sync>>,
     pub memory_extractor: Option<Arc<dyn Fn(&str, &str, &[Message]) + Send + Sync>>,
     pub artifact_reader: Option<Arc<dyn Fn(&str) -> Option<String> + Send + Sync>>,
+    /// Bounds on the per-call trajectory file (`session/trajectory`). The defaults are the shipped
+    /// ceilings; a test shrinks them so the ceiling itself is what runs.
+    pub trajectory_caps: crate::trajectory::Caps,
 }
 
 impl EngineConfig {
     pub fn new(store: Arc<dyn SessionStore>, model: Arc<dyn ModelClient>, tools: Arc<dyn ToolRuntime>) -> Self {
-        Self { store, model, tools, default_model: None, system_prompt: None, default_cwd: None, max_steps: 200, permission_timeout: Some(Duration::from_secs(120)), permission_timeout_fn: None, auto_resolution: crate::auto_resolution::AutoResolution::with_defaults(), context_window: None, compact_threshold_pct: 100, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], catalog_fn: None, generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, agent_listing: None, subagent_color: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, mention_reader: None, breaker: None, memory_extract: None, tier_ladder: None, session_reference_reminder: true, memory_store: None, memory_approval: true, subagent_limits: subwatch::SubagentLimits::default(), sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false, twop_context: None }
+        Self { store, model, tools, default_model: None, system_prompt: None, default_cwd: None, max_steps: 200, permission_timeout: Some(Duration::from_secs(120)), permission_timeout_fn: None, auto_resolution: crate::auto_resolution::AutoResolution::with_defaults(), context_window: None, compact_threshold_pct: 100, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], catalog_fn: None, generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, agent_listing: None, subagent_color: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, mention_reader: None, breaker: None, memory_extract: None, tier_ladder: None, session_reference_reminder: true, memory_store: None, memory_approval: true, subagent_limits: subwatch::SubagentLimits::default(), sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false, twop_context: None, trajectory_caps: crate::trajectory::Caps::default() }
     }
 }
 
@@ -575,6 +578,8 @@ pub struct Session {
     pub bg: Mutex<Vec<Value>>,
     /// Lazily opened content-free performance log (recorder.jsonl in the session dir).
     pub recorder: Mutex<Option<Recorder<std::fs::File>>>,
+    /// Trajectory capture bookkeeping for the turn being recorded (trajectory.jsonl in the session dir).
+    pub traj: Mutex<crate::trajectory::State>,
     /// `session/debug` network entries (model request lifecycle), newest last, capped.
     pub debug_net: Mutex<std::collections::VecDeque<Value>>,
     /// Tool block frozen at the session's first model step: later tool changes (MCP connect, new skills)
@@ -1972,6 +1977,22 @@ impl Engine {
                 });
             });
 
+            // The trajectory sheet's data: what this call sent, what came back and the usage the
+            // provider reported. Bounded by `cfg.trajectory_caps`, and never allowed to fail the turn.
+            {
+                let mut resp: Vec<Part> = Vec::new();
+                if !reason_buf.is_empty() {
+                    resp.push(Part::Reasoning { text: reason_buf.clone(), signature: reason_sig.clone() });
+                }
+                if !text_buf.is_empty() {
+                    resp.push(Part::Text { text: text_buf.clone() });
+                }
+                for c in &calls {
+                    resp.push(Part::ToolCall { id: c.id.clone(), name: c.name.clone(), input: c.input.clone() });
+                }
+                self.capture_trajectory(s, &meta.session_id, &rid, &turn_id, crate::trajectory::source_of(meta.kind), &req, &resp, &step_usage, rec_t0, res.as_ref().ok());
+            }
+
             // Did this step show the user anything, or run anything? A step with no text and no tool call
             // is the loop's own signal that there is nothing to wait for - the goal continuation reads it
             // at the end of the turn instead of re-queueing and waiting for a timer to notice.
@@ -2375,6 +2396,83 @@ impl Engine {
         if let Some(r) = guard.as_mut() {
             f(r);
         }
+    }
+
+    /// Record one model call for the trajectory sheet: the request that went out, the response that came
+    /// back and the usage the provider reported, one bounded line per call in the session's
+    /// `trajectory.jsonl`.
+    ///
+    /// Never fails a turn: a trajectory that cannot be written is a missing sheet, not a broken
+    /// conversation.
+    #[allow(clippy::too_many_arguments)]
+    fn capture_trajectory(&self, s: &Arc<Session>, sid: &str, request_id: &str, turn_id: &str, source: &str, req: &ModelRequest, response: &[Part], usage: &Usage, started_ms: u64, finish: Option<&StopReason>) {
+        let caps = self.0.cfg.trajectory_caps;
+        // A side call is not part of any turn: it must not reset the running turn's counter, and the
+        // turn ceiling is about the turn, not about side requests.
+        let side = turn_id == crate::trajectory::SIDE_TURN;
+        let seq = if side {
+            0
+        } else {
+            let mut st = s.traj.lock().unwrap_or_else(|e| e.into_inner());
+            if st.turn_id.as_deref() != Some(turn_id) {
+                st.turn_id = Some(turn_id.to_string());
+                st.seq = 0;
+                st.dropped = false;
+            }
+            if st.seq >= caps.records_per_turn {
+                st.mark_dropped(turn_id);
+                return;
+            }
+            let seq = st.seq;
+            st.seq += 1;
+            seq
+        };
+        let (request_messages, mut truncated) = crate::trajectory::request(req.system.as_deref(), req.messages.as_slice(), &caps);
+        let (response_message, cut_response) = match crate::trajectory::response(response, &caps) {
+            Some((m, c)) => (Some(m), c),
+            None => (None, false),
+        };
+        truncated |= cut_response;
+        let model_id = req.model_selection.as_ref().and_then(|sel| sel["modelId"].as_str().map(str::to_string)).or_else(|| req.model.clone());
+        let rec = crate::trajectory::Record {
+            request_id: request_id.to_string(),
+            turn_id: turn_id.to_string(),
+            seq,
+            source: source.to_string(),
+            model_id,
+            started_at: crate::trajectory::iso8601(started_ms),
+            duration_ms: now_ms().saturating_sub(started_ms),
+            finish_reason: finish.map(|f| crate::trajectory::finish_reason(f).to_string()),
+            usage: Some(crate::trajectory::Tokens::of(usage)),
+            request_messages,
+            response_message,
+            truncated,
+        };
+        let line = crate::trajectory::encode(rec, &caps);
+        let _ = self.0.cfg.store.append_trajectory(sid, &line, caps.file_bytes);
+    }
+
+    /// `session/trajectory`: a turn's model calls, oldest first. Without `turnId`, the most recent
+    /// calls of the session up to `limit`. `truncated` says the capture dropped something: the
+    /// per-turn ceiling, or the limit asked for here.
+    pub fn trajectory_records(&self, id: &str, turn_id: Option<&str>, limit: Option<usize>) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        let lines = self.0.cfg.store.read_trajectory(id).unwrap_or_default();
+        let mut records: Vec<Value> = lines
+            .iter()
+            .filter_map(|l| crate::trajectory::parse(l))
+            .filter(|v| turn_id.map_or(true, |t| v["turnId"].as_str() == Some(t)))
+            .collect();
+        let dropped = s.traj.lock().unwrap_or_else(|e| e.into_inner()).truncated_for(turn_id);
+        // The file bound can drop the oldest records of the turn being read. A turn whose first kept
+        // record is not its first call is short, and saying so needs no bookkeeping: seq is in the line.
+        let rolled = records.first().and_then(|v| v["seq"].as_u64()).is_some_and(|q| q > 0);
+        let limit = limit.unwrap_or(usize::MAX).max(1);
+        let over = records.len() > limit;
+        if over {
+            records = records.split_off(records.len() - limit);
+        }
+        Ok(json!({"turnId": turn_id, "records": records, "count": records.len(), "truncated": dropped || over || rolled}))
     }
 
     /// A cache keep-alive ping touched the provider cache for this session: the cache-cold test (tool set,
@@ -3923,18 +4021,21 @@ impl Engine {
         let mut usage = Usage::default();
         let cancel: Cancel = Arc::new(AtomicBool::new(false));
         let t0 = now_ms();
-        {
+        let stop = {
             let mut emit = |ev: ModelEvent| match ev {
                 ModelEvent::Text(t) => out.push_str(&t),
                 ModelEvent::Usage(u) => usage.add(&u),
                 _ => {}
             };
-            self.0.cfg.model.stream(&req, &cancel, &mut emit).ok()?;
-        }
+            self.0.cfg.model.stream(&req, &cancel, &mut emit).ok()?
+        };
         let side_t = self.0.cfg.model.last_call_timings();
         self.with_recorder(s, |rec| {
             rec.request(&RequestRec { connect_ms: side_t.map(|t| t.0).unwrap_or(0), ttfb_ms: side_t.map(|t| t.1).unwrap_or(0), start_ms: t0, end_ms: now_ms(), model: req.model.clone().unwrap_or_default(), effort: String::new(), input_tokens: usage.input_tokens, cache_read_tokens: usage.cache_read_tokens, cache_creation_tokens: 0, output_tokens: usage.output_tokens, message_count: req.messages.len() as u32, tool_count: 0, tools_hash: 0, system_hash: 0, side_request: true });
         });
+        // A title call belongs to no turn: it is recorded under the pseudo-turn "side", so a reader
+        // asking for a real turn never sees it and one asking for "side" sees every side call.
+        self.capture_trajectory(s, &meta.session_id, &new_id("req"), crate::trajectory::SIDE_TURN, "sessionTitle", &req, &[Part::Text { text: out.clone() }], &usage, t0, Some(&stop));
         let t = out.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").trim_matches(|c: char| matches!(c, '"' | '\'' | '«' | '»' | '*' | '#' | '`')).trim().to_string();
         if t.is_empty() || ((t.starts_with('{') || t.starts_with('[')) && serde_json::from_str::<Value>(&t).is_ok()) {
             return None;
@@ -4183,6 +4284,7 @@ impl Session {
             todos: Arc::new(Mutex::new(todos0)),
             bg: Mutex::new(bg0),
             recorder: Mutex::new(None),
+            traj: Mutex::default(),
             debug_net: Mutex::new(Default::default()),
             tool_snapshot: Mutex::new(None),
             pending_tool_names: Mutex::default(),

@@ -30,37 +30,50 @@ void main() {
   final reg = ToolRendererRegistry();
   const ctx = ToolContext(workspacePath: '/ws');
 
-  testWidgets('an expanded card stays expanded across a remount', (t) async {
+  Finder headerOf() => find
+      .ancestor(
+          of: find.byWidgetPredicate(
+              (w) => w is Icon && w.icon == Icons.chevron_right),
+          matching: find.byType(InkWell))
+      .first;
+
+  testWidgets('a card the user closed stays closed across a remount',
+      (t) async {
     final store = OpenStateStore();
     final spec = reg.build(rows['bash_ok']!, ctx);
     await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), id: 'a', spec: spec, store: store)));
-    expect(find.text('a\nb'), findsNothing);
+    expect(find.text('a\nb'), findsOneWidget,
+        reason: 'a body-bearing card opens itself');
 
-    await t.tap(find.text('ls -la'));
+    await t.tap(headerOf());
     await t.pumpAndSettle();
-    expect(find.text('a\nb'), findsOneWidget);
+    expect(find.text('a\nb'), findsNothing);
 
     // The row scrolls out of the mounted window and back in.
     await t.pumpWidget(host(const SizedBox.shrink()));
     await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), id: 'a', spec: spec, store: store)));
-    expect(find.text('a\nb'), findsOneWidget,
-        reason: 'the user opened this card; a remount must not close it');
+    expect(find.text('a\nb'), findsNothing,
+        reason: 'the user closed this card; a remount must not reopen it');
 
-    // A different card in the same list is unaffected.
+    // A different card in the same list is unaffected: it keeps the default.
     await t.pumpWidget(host(
         ToolCard(l10n: stringsFor('en'), id: 'b', spec: reg.build(rows['bash_ok']!, ctx), store: store)));
-    expect(find.text('a\nb'), findsNothing);
+    expect(find.text('a\nb'), findsOneWidget,
+        reason: 'a card nobody touched opens on the default, which is open');
   });
 
-  testWidgets('without a store the card follows the auto rules', (t) async {
+  testWidgets('without a store a remount resets to the default, which is open',
+      (t) async {
     final spec = reg.build(rows['bash_ok']!, ctx);
     await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), id: 'a', spec: spec)));
-    await t.tap(find.text('ls -la'));
-    await t.pumpAndSettle();
     expect(find.text('a\nb'), findsOneWidget);
+    await t.tap(headerOf());
+    await t.pumpAndSettle();
+    expect(find.text('a\nb'), findsNothing);
     await t.pumpWidget(host(const SizedBox.shrink()));
     await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), id: 'a', spec: spec)));
-    expect(find.text('a\nb'), findsNothing,
-        reason: 'no store: state is only the widget, so it resets');
+    expect(find.text('a\nb'), findsOneWidget,
+        reason: 'no store: state is only the widget, so a remount returns to '
+            'the default rather than to the reader\'s last choice');
   });
 }

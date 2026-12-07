@@ -61,6 +61,8 @@ void main() {
     await shot(t, 'tools-group-expanded__dark__ltr__1.0__1440x900.png', []);
   });
   testWidgets('tools-rows-expanded', (t) async {
-    await shot(t, 'tools-rows-expanded__dark__ltr__1.0__1440x900.png', ['Explore', 'Terminal']);
+    // Rows that bear a body are expanded by default now, so this capture is
+    // the default state; the taps that used to expand them would close them.
+    await shot(t, 'tools-rows-expanded__dark__ltr__1.0__1440x900.png', []);
   });
 }

@@ -333,34 +333,37 @@ fn without_tracking(url: &str) -> String {
     }
 }
 
-/// What the model should do about a status code. A bare "HTTP 404" makes it retry the same URL;
-/// each line here names the state and the next move.
-fn status_advice(status: u16) -> &'static str {
+/// What the model should do about a status code, and the stable code it can branch on. A bare
+/// "HTTP 404" makes it retry the same URL; a code alone tells a caller what happened but not a model,
+/// so each class carries the move as well. Classes are split only where the move differs: 401 and 403
+/// both mean "not this fetch", but only one of them is a wall, and 404 and 429 are different actions
+/// entirely.
+fn status_failure(status: u16) -> (&'static str, &'static str) {
     match status {
-        404 | 410 => "the page does not exist at that URL; check the path, or search for where it moved",
-        401 => "the page needs a sign-in this fetch does not have; do not retry the same URL",
-        403 => "the site refused this request; it likely blocks automated fetches, so another source is the way in",
-        429 => "the site is rate-limiting us; wait before retrying, or use another source",
-        500..=599 => "the site failed to serve the page; one retry may work, otherwise use another source",
-        400..=499 => "the request was rejected; check the URL and its parameters before retrying",
-        _ => "the fetch did not return usable content",
+        401 => ("webfetch_needs_sign_in", "the page needs a sign-in this fetch does not have: use the site's own tool, gh, or an authenticated MCP tool instead of retrying this URL"),
+        403 => ("webfetch_blocked", "the site refused this request and is treating us as an automated client: another source is the way in, or the site's own API if it has one. Fetching the same URL again will not change that"),
+        404 | 410 => ("webfetch_not_found", "the page does not exist at that URL: check the path, or search for where it moved"),
+        429 => ("webfetch_rate_limited", "the site is rate-limiting this client: wait a minute or two before retrying, or use another source"),
+        500..=599 => ("webfetch_server_error", "the site failed to serve the page: one retry may work, otherwise use another source"),
+        400..=499 => ("webfetch_http_error", "the request was rejected: check the URL and its parameters before retrying"),
+        _ => ("webfetch_http_error", "the fetch did not return usable content: try another URL"),
     }
 }
 
 /// Same idea for transport failures: the string comes from the HTTP client, so it is classified
 /// rather than trusted, and every class says what to do next.
-fn transport_advice(err: &str) -> &'static str {
+fn transport_failure(err: &str) -> (&'static str, &'static str) {
     let e = err.to_lowercase();
     if e.contains("dns") || e.contains("lookup") || e.contains("resolve") || e.contains("name or service") {
-        "the host name did not resolve; check the domain for a typo, or that the site still exists"
+        ("webfetch_dns_failure", "the host name did not resolve: check the domain for a typo, or that the site still exists")
     } else if e.contains("timed out") || e.contains("timeout") {
-        "the request timed out; the site may be slow or blocking us, so retry once or use another source"
+        ("webfetch_timeout", "the request timed out: the site may be slow or blocking us, so retry once or use another source")
     } else if e.contains("certificate") || e.contains("tls") || e.contains("ssl") {
-        "the TLS certificate was not accepted; this is a site problem, not a URL problem, so use another source"
+        ("webfetch_tls_failure", "the TLS certificate was not accepted: this is a site problem, not a URL problem, so use another source")
     } else if e.contains("refused") || e.contains("connection reset") || e.contains("unreachable") {
-        "the connection was refused or dropped; the site may be down or blocking us"
+        ("webfetch_connection_failed", "the connection was refused or dropped: the site may be down or blocking us, so try another source")
     } else {
-        "the request failed before a response arrived; retrying once is reasonable, then use another source"
+        ("webfetch_fetch_failed", "the request failed before a response arrived: retrying once is reasonable, then use another source")
     }
 }
 
@@ -399,7 +402,9 @@ impl Tool for WebFetch {
         let requested = str_arg(&input, "url")?.trim().to_string();
         let cleaned = without_tracking(&requested);
         if !(cleaned.starts_with("http://") || cleaned.starts_with("https://")) {
-            return Err(ToolError::InvalidInput("only http(s) URLs are supported".into()));
+            return Err(ToolError::InvalidInput(
+                "[webfetch_unsupported_protocol] only http(s) URLs are supported: give a full https:// URL".into(),
+            ));
         }
         // http is upgraded before the request: a page fetched in the clear can be rewritten in
         // transit and the model reading it cannot tell. If the upgraded request fails, the failure
@@ -418,12 +423,17 @@ impl Tool for WebFetch {
         };
         let host = host_of(url);
         if !self.allow_private && is_private_host(&host) {
-            return Err(ToolError::PermissionDenied(format!("fetching private or local address `{host}` is blocked")));
+            return Err(ToolError::PermissionDenied(format!(
+                "[webfetch_private_address] fetching private or local address `{host}` is blocked: use a public URL, or curl via Bash for a local server"
+            )));
         }
         let resp = self
             .http
             .get_with_timeout(url, MAX_FETCH_BYTES, FETCH_TIMEOUT_MS)
-            .map_err(|e| ToolError::Io(format!("fetch failed: {e} - {}{}", transport_advice(&e), upgrade_note(url))))?;
+            .map_err(|e| {
+                let (code, advice) = transport_failure(&e);
+                ToolError::Io(format!("[{code}] fetch failed: {e} - {advice}{}", upgrade_note(url)))
+            })?;
         let fhost = host_of(&resp.final_url);
         if fhost != host && !fhost.is_empty() {
             let strip = |h: &str| h.trim_start_matches("www.").to_string();
@@ -432,17 +442,19 @@ impl Tool for WebFetch {
                     .with_meta(json!({"reason":"cross_host_redirect","redirect":resp.final_url,"redirects":[{"from":url,"to":resp.final_url,"status":resp.status}],"status":resp.status})));
             }
             if !self.allow_private && is_private_host(&fhost) {
-                return Err(ToolError::PermissionDenied(format!("redirect to private address `{fhost}` is blocked")));
+                return Err(ToolError::PermissionDenied(format!(
+                    "[webfetch_private_address] the URL redirected to private address `{fhost}`, which is blocked: use the public URL instead"
+                )));
             }
         }
         if resp.status >= 400 {
+            let (code, advice) = status_failure(resp.status);
             return Ok(ToolOutput::err(format!(
-                "HTTP {} fetching {url}: {}{}",
+                "[{code}] HTTP {} fetching {url}: {advice}{}",
                 resp.status,
-                status_advice(resp.status),
                 upgrade_note(url)
             ))
-            .with_meta(json!({"reason":"http_error","url":resp.final_url,"status":resp.status})));
+            .with_meta(json!({"reason":"http_error","code":code,"url":resp.final_url,"status":resp.status})));
         }
         let ct = resp.content_type.to_lowercase();
         if !(ct.is_empty() || ct.starts_with("text/") || ct.contains("json") || ct.contains("xml") || ct.contains("javascript")) {
@@ -456,7 +468,7 @@ impl Tool for WebFetch {
             } else {
                 "WebFetch returns readable text only. Download the file with Bash and open it with the Read tool"
             };
-            return Err(ToolError::InvalidInput(format!("unsupported content type {} [unsupported_content_type]: {advice}", resp.content_type)));
+            return Err(ToolError::InvalidInput(format!("[webfetch_unsupported_content_type] {}: {advice}", resp.content_type)));
         }
         let raw = String::from_utf8_lossy(&resp.body).into_owned();
         let mut text = if ct.contains("html") || (ct.is_empty() && raw.trim_start().starts_with('<')) { html_to_text(&raw) } else { raw };
@@ -464,12 +476,12 @@ impl Tool for WebFetch {
             // A page that reduces to nothing is not a success with empty content: the model cannot
             // tell that apart from a page that really is blank, and it will retry the same thing.
             return Ok(ToolOutput::err(format!(
-                "WebFetch got HTTP {} from {url} ({} bytes of {}) but no readable text after removing markup and scripts: the page is empty, or its content is not in the HTML. Fetching the same URL again will not change that.",
+                "[webfetch_empty_page] WebFetch got HTTP {} from {url} ({} bytes of {}) but no readable text after removing markup and scripts: the page is empty, or its content is not in the HTML. Fetching the same URL again will not change that; the content may need a browser, so try another source",
                 resp.status,
                 resp.body.len(),
                 if resp.content_type.is_empty() { "an unknown content type" } else { &resp.content_type }
             ))
-            .with_meta(json!({"reason":"empty_page","url":resp.final_url,"status":resp.status,"bytes":resp.body.len(),"empty":true})));
+            .with_meta(json!({"reason":"empty_page","code":"webfetch_empty_page","url":resp.final_url,"status":resp.status,"bytes":resp.body.len(),"empty":true})));
         }
         let total_chars = text.chars().count();
         let truncated = total_chars > MAX_FETCH_CHARS;
@@ -1149,5 +1161,44 @@ mod tests {
         assert!(d.contains("This tool's cap"), "the description scopes the cap to the tool: {d}");
         assert!(d.contains("trimmed again"), "the description says the executor may return less: {d}");
         assert_eq!(d, WebFetch { http: Arc::new(Fake("", "text/plain", "")), allow_private: false }.description(), "the contract and the handler state one description");
+    }
+
+    /// A wall is not a wrong path. A 403 must lead with its own code and send the model somewhere
+    /// else, because "check the URL and its parameters" points it at the thing that just failed.
+    #[test]
+    fn every_failure_carries_a_code_and_a_next_move() {
+        struct Wall;
+        impl HttpClient for Wall {
+            fn get(&self, url: &str, _: usize) -> Result<HttpResponse, String> {
+                Ok(HttpResponse { status: 403, final_url: url.into(), content_type: "text/html".into(), body: vec![], redirect_location: None })
+            }
+        }
+        let o = fetch_with(Arc::new(Wall), "https://example.com/wall");
+        assert!(o.is_error, "{}", o.text);
+        assert!(o.text.starts_with("[webfetch_blocked]"), "the failure leads with its code: {}", o.text);
+        assert!(!o.text.contains("check the path"), "a 403 is not a wrong path: {}", o.text);
+        assert_eq!(o.meta["code"], json!("webfetch_blocked"), "the code is in the meta too: {}", o.meta);
+
+        // Every status the tool can classify ends in a code and a move long enough to be an
+        // instruction rather than a restatement of the status.
+        for st in [400u16, 401, 403, 404, 410, 418, 429, 500, 503] {
+            let (code, advice) = status_failure(st);
+            assert!(code.starts_with("webfetch_"), "status {st} has a code: {code}");
+            assert!(advice.len() > 40, "status {st} names a next move: {advice}");
+        }
+        assert_eq!(status_failure(401).0, "webfetch_needs_sign_in");
+        assert!(status_failure(403).1.contains("another source"), "a wall is not a wrong path: {:?}", status_failure(403));
+        assert_eq!(status_failure(404).0, "webfetch_not_found");
+        assert_eq!(status_failure(429).0, "webfetch_rate_limited");
+        assert_eq!(status_failure(503).0, "webfetch_server_error");
+
+        for err in ["dns error: failed to lookup", "operation timed out", "invalid peer certificate", "connection refused", "something odd"] {
+            let (code, advice) = transport_failure(err);
+            assert!(code.starts_with("webfetch_"), "{err} has a code: {code}");
+            assert!(advice.len() > 40, "{err} names a next move: {advice}");
+        }
+        assert_eq!(transport_failure("dns error: failed to lookup").0, "webfetch_dns_failure");
+        assert_eq!(transport_failure("operation timed out").0, "webfetch_timeout");
+        assert_eq!(transport_failure("invalid peer certificate").0, "webfetch_tls_failure");
     }
 }

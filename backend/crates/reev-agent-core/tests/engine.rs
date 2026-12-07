@@ -1670,7 +1670,7 @@ fn held_toolset_change_applies_when_the_window_is_nearly_full() {
     let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m.clone(), t.clone());
     cfg.cache_ttl_ms = 3_600_000;
     cfg.context_window = Some(400); // ~1200 chars of history is >= 90%
-    cfg.compact_threshold_pct = 1000; // never compact in this test
+    cfg.compactor = Some(Arc::new(NeverCompacts)); // forced must release the hold, not a compaction
     let e = Engine::new(cfg);
     let id = new_session(&e);
     send_wait(&e, &id, "one");
@@ -1681,6 +1681,55 @@ fn held_toolset_change_applies_when_the_window_is_nearly_full() {
     let r = m.requests.lock().unwrap();
     assert!(!r[1].tools.iter().any(|x| x.name == "mcp_late"), "held while warm and roomy");
     assert!(r.last().unwrap().tools.iter().any(|x| x.name == "mcp_late"), "forced when the window is nearly full");
+}
+
+/// Configured so the blocking threshold path is off, and never fires: in the tests below the only
+/// thing that can release a held toolset change is the forced line itself. Without it a compaction
+/// sets ToolsReset::Compaction, which frees the hold for a reason that has nothing to do with the
+/// window - and the "forced" assertion then passes with the forced line switched off entirely.
+struct NeverCompacts;
+impl TurnCompactor for NeverCompacts {
+    fn note_activity(&self, _now_ms: u64) {}
+    fn poll(&self, _view: &[Message], _tokens: u64, _window: u64, _now_ms: u64) -> Option<Message> { None }
+    fn reset(&self) {}
+}
+
+/// ScriptedModel that reports a live context window, as a real adapter does for the selected model.
+struct Windowed {
+    inner: Arc<ScriptedModel>,
+    win: u64,
+}
+impl ModelClient for Windowed {
+    fn stream_timeout_ms(&self) -> Option<u64> { None }
+    fn stream(&self, req: &ModelRequest, cancel: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
+        self.inner.stream(req, cancel, emit)
+    }
+    fn context_window(&self, _model: Option<&str>, _selection: Option<&Value>) -> Option<u64> { Some(self.win) }
+}
+
+#[test]
+fn held_toolset_change_applies_at_the_live_model_window_not_the_build_time_one() {
+    // The near-full window here is the LIVE model's (400 tokens); EngineConfig.context_window stays at
+    // the 200k the real wiring resolves once at build. Resolving the forced line against the build-time
+    // value leaves the change held: 1200 chars of history is 0.6% of 200k. The same behaviour is pinned
+    // against the configured window above; this pins the live-model site, which nothing else covers.
+    let steps: Vec<_> = (0..4).map(|i| vec![ModelEvent::Text(format!("answer {i} {}", "x".repeat(300)))]).collect();
+    let m = Arc::new(ScriptedModel::new(steps));
+    let t = SwitchTools::new();
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), Arc::new(Windowed { inner: m.clone(), win: 400 }), t.clone());
+    cfg.cache_ttl_ms = 3_600_000;
+    cfg.context_window = Some(200_000);
+    cfg.compactor = Some(Arc::new(NeverCompacts)); // no compaction to release the hold for us
+    let e = Engine::new(cfg);
+    let id = new_session(&e);
+    send_wait(&e, &id, "one");
+    t.add("mcp_late");
+    send_wait(&e, &id, "two"); // warm, window still < 90%: held
+    send_wait(&e, &id, &"y".repeat(900));
+    send_wait(&e, &id, "four"); // >= 90% of the live 400: forced
+    let r = m.requests.lock().unwrap();
+    assert!(!r[1].tools.iter().any(|x| x.name == "mcp_late"), "held while warm and roomy");
+    assert!(r.last().unwrap().tools.iter().any(|x| x.name == "mcp_late"), "forced at the live model's window, not the build-time 200k: {:?}", r.last().unwrap().tools.iter().map(|x| &x.name).collect::<Vec<_>>());
 }
 
 #[test]

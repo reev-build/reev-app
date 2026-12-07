@@ -527,9 +527,31 @@ class _ReevComposerState extends State<ReevComposer> {
     setState(() => _sel = i);
   }
 
-  /// Sends, remembering the prompt so Up can recall it
-  /// (appendPromptHistoryEntry, promptHistory.ts:14-29).
+  /// Send from the field: commit an active IME composition, remember the
+  /// prompt, then send.
+  ///
+  /// A soft keyboard keeps the word it is still deciding about in a composing
+  /// region: the text is already in the controller, but the IME has not
+  /// committed it. Sending without committing hands the platform a message
+  /// whose last word is still open, and the IME's own commit then lands on a
+  /// field the send has already cleared. Committing here - same text, empty
+  /// composing range - is what the platform does for Return in most editors,
+  /// and it is why the tap is not swallowed instead: on an Arabic keyboard the
+  /// composing region is open on most words, and a send circle that sometimes
+  /// does nothing reads as broken.
+  ///
+  /// Remembering comes after the commit, so history holds the word the person
+  /// saw rather than an open composition, and the recall cursor resets because
+  /// the field is about to be cleared (appendPromptHistoryEntry,
+  /// promptHistory.ts:14-29).
   void _send() {
+    final v = widget.controller.value;
+    if (v.composing.isValid && !v.composing.isCollapsed) {
+      widget.controller.value = TextEditingValue(
+        text: v.text,
+        selection: v.selection,
+      );
+    }
     _remember(widget.controller.plainText);
     _histIndex = null;
     widget.onSend?.call();

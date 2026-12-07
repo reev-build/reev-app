@@ -180,6 +180,29 @@ void main() {
     expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '');
   });
 
+  testWidgets('a send mid-composition sends the word the person can see',
+      (tester) async {
+    final h = H();
+    await h.mount(tester);
+    final field = find.byType(TextField);
+    await tester.enterText(field, 'مرحبا بالع');
+    await tester.pump();
+    // An Arabic IME keeps the last word in a composing region until it is
+    // committed; the send circle must commit it rather than ship it open or
+    // swallow the tap.
+    tester.testTextInput.updateEditingValue(const TextEditingValue(
+      text: 'مرحبا بالع',
+      selection: TextSelection.collapsed(offset: 10),
+      composing: TextRange(start: 6, end: 10),
+    ));
+    await tester.pump();
+    await tester.tap(btn('Send'));
+    await tester.pump();
+    await tester.pump();
+    expect(h.port.sent.single.text, 'مرحبا بالع');
+    expect(tester.widget<TextField>(field).controller!.text, '');
+  });
+
   for (final dark in [true, false]) {
     testWidgets('picks up the Reev ${dark ? 'dark' : 'light'} theme from material_ui (no explicit overrides)',
         (tester) async {

@@ -74,6 +74,47 @@ void main() {
     expect(c.text, 'hello\n', reason: 'the newline the IME committed is kept');
   });
 
+  testWidgets('a send while the IME is composing commits the word first',
+      (t) async {
+    var sent = 0;
+    TextRange? composingAtSend;
+    final c = ReevComposerController();
+    await t.pumpWidget(_host(c, onSend: () {
+      sent++;
+      composingAtSend = c.value.composing;
+    }));
+    // An Arabic IME keeps the word it is still deciding about in a composing
+    // region: the text is in the controller, the IME has not committed it.
+    c.value = const TextEditingValue(
+      text: 'مرحبا بالع',
+      selection: TextSelection.collapsed(offset: 10),
+      composing: TextRange(start: 6, end: 10),
+    );
+    await t.pump();
+    await t.tap(find.bySemanticsLabel('Send'));
+    await t.pump();
+    expect(sent, 1, reason: 'a tap mid-word still sends');
+    expect(composingAtSend, TextRange.empty,
+        reason: 'the composing word is committed before the message goes');
+    expect(c.value.text, 'مرحبا بالع',
+        reason: 'the word the person can see is the word that is sent');
+  });
+
+  testWidgets('direction is decided once from the first strong character',
+      (t) async {
+    final c = ReevComposerController();
+    await t.pumpWidget(_host(c, onSend: () {}));
+    await t.enterText(find.byType(TextField), 'مرحبا');
+    await t.pump();
+    expect(t.widget<TextField>(find.byType(TextField)).textDirection,
+        TextDirection.rtl);
+    await t.enterText(find.byType(TextField), 'مرحبا hello');
+    await t.pump();
+    expect(t.widget<TextField>(find.byType(TextField)).textDirection,
+        TextDirection.rtl,
+        reason: 'appending Latin text must not flip the paragraph direction');
+  });
+
   testWidgets('a hardware Return sends on a phone-sized viewport too',
       (t) async {
     var sent = 0;

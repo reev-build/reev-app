@@ -35217,7 +35217,7 @@
       }
     }
   },
-  "commonAnd": "and",
+  "commonAnd": "and also",
   "@commonAnd": {
     "description": "Conjunction joining two short lists in one sentence."
   },

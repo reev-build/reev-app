@@ -1314,6 +1314,92 @@ async fn a_request_that_leaves_the_pending_set_is_named_in_its_own_resolution() 
     assert!(n.iter().all(|e| e["kind"] != "approvalNeeded"), "i2 was already pending and is not new: {n:?}");
 }
 
+/// The Rust contract under the notification's Allow and Deny buttons. The device sends the optionId the
+/// request published; this drives that answer through the real command path (`host/zcode-session/...` over
+/// the same websocket the app speaks) into the engine, and checks the two things a mis-tap depends on: the
+/// answer names the request's own option, and an optionId the request never offered is refused with the
+/// request left where it was. The row is published in the producer's shape, the one the test above asserts.
+#[tokio::test]
+async fn an_approval_answer_resolves_the_request_with_its_own_option_id() {
+    use reev_protocol::services::{AgentBackend, ServiceRegistry, ZCodeSessionService};
+    // The engine, as far as the backend can see it: it owns the pending request and records the answer.
+    #[derive(Default)]
+    struct FakeAgent {
+        request_handler: std::sync::Mutex<Option<reev_agent_core::HostRequestFn>>,
+        answered: std::sync::Mutex<Vec<(Value, Value)>>,
+    }
+    impl reev_agent_core::AgentClient for FakeAgent {
+        fn request(&self, _m: &str, _p: Value) -> Result<Value, reev_agent_core::AgentError> { Ok(json!({})) }
+        fn respond(&self, id: &Value, result: Value) { self.answered.lock().unwrap().push((id.clone(), result)); }
+        fn respond_error(&self, _id: &Value, _c: i64, _m: &str) {}
+        fn set_notification_handler(&self, _f: reev_agent_core::NotifyFn) {}
+        fn set_request_handler(&self, f: reev_agent_core::HostRequestFn) { *self.request_handler.lock().unwrap() = Some(f); }
+        fn close(&self) {}
+    }
+    let agent = Arc::new(FakeAgent::default());
+    let backend = Arc::new(AgentBackend::new(agent.clone()));
+    let svc = Arc::new(ZCodeSessionService::with_backend(backend));
+    let seen = Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+    let s2 = seen.clone();
+    let mut t = start_cfg(move |cfg| {
+        cfg.notifier = Some(Arc::new(move |n: Value| s2.lock().unwrap().push(n)));
+        cfg.services.register(svc.clone());
+        // Attaching a sink is what installs the notification handler on the agent - the same call the hub
+        // makes at boot, so the request below arrives the way a real one does.
+        cfg.services.set_event_sink(Arc::new(|_c: &str, _e: &str, _d: Value| {}));
+    })
+    .await;
+
+    // The engine asks for two decisions; the option ids are the request's own. The request arrives on the
+    // request handler (`interaction/requestPermission`), which is the one that remembers a pending request -
+    // the notification handler only mirrors session events - so this is the path a real ask takes.
+    let ask = |rid: &str| json!({"requestId": rid, "sessionId": "s1", "options": [
+        {"optionId": "allow_once", "label": "Allow once", "kind": "allowOnce", "response": {"decision": "allow"}},
+        {"optionId": "deny", "label": "Deny", "kind": "deny", "response": {"decision": "deny"}}]});
+    {
+        let h = agent.request_handler.lock().unwrap().clone().expect("attach installed a request handler");
+        h(json!("proto-1"), "interaction/requestPermission", ask("i1"));
+        h(json!("proto-2"), "interaction/requestPermission", ask("i2"));
+    }
+
+    // The row the producer publishes, same shape as the notification test above.
+    let st = |k: &str, v: Value| Delta::StateUpdated { patch: serde_json::from_value(json!({ k: v })).unwrap() };
+    let row = |id: &str| json!({"interactionId": id, "kind": "permission", "anchorRowId": null, "createdAt": 1,
+        "payload": {"kind": "permission", "toolName": "bash", "options": [
+            {"optionId": "allow_once", "label": "Allow once", "kind": "allowOnce"},
+            {"optionId": "deny", "label": "Deny", "kind": "deny"}]}});
+    t.hub.publish("s1", vec![st("pendingInteractions", json!([row("i1"), row("i2")]))]).unwrap();
+    seen.lock().unwrap().clear();
+
+    // The negative first, because a wrong answer must not consume the request: an optionId this request never
+    // offered is refused, and the request is still answerable afterwards.
+    let bad = t.call("host/zcode-session/resolveInteraction", json!({"requestId": "i1", "answer": {"optionId": "allow_always"}})).await;
+    assert!(bad.is_err(), "an optionId the request never offered must be refused: {bad:?}");
+    assert!(agent.answered.lock().unwrap().is_empty(), "nothing reached the engine on a refused answer");
+    let good = t.call("host/zcode-session/resolveInteraction", json!({"requestId": "i1", "answer": {"optionId": "allow_once"}})).await;
+    assert!(good.is_ok(), "the request survived the bad answer: {good:?}");
+
+    // What reached the engine: the request's own protocol id, and the option the device tapped.
+    let answered = agent.answered.lock().unwrap().clone();
+    assert_eq!(answered.len(), 1, "exactly one answer reached the engine: {answered:?}");
+    assert_eq!(answered[0].0, json!("proto-1"), "answered against the protocol request that asked: {answered:?}");
+    assert_eq!(answered[0].1["optionId"], "allow_once", "the answer names the published option: {answered:?}");
+
+    // The engine then republishes the set without i1, which is when the shade's notification goes - and only
+    // that one, while i2 is still waiting.
+    t.hub.publish("s1", vec![st("pendingInteractions", json!([row("i2")]))]).unwrap();
+    let n = seen.lock().unwrap().clone();
+    let resolved: Vec<&Value> = n.iter().filter(|e| e["kind"] == "approvalResolved").collect();
+    assert_eq!(resolved.len(), 1, "one resolution, for the request that was answered: {n:?}");
+    assert_eq!(resolved[0]["interactionId"], "i1", "the id that was answered, never the one still pending: {n:?}");
+
+    // And the answered request is gone: the same answer again is no longer pending, which is what the shade
+    // shows as "no longer valid" if a stale button is tapped.
+    let again = t.call("host/zcode-session/resolveInteraction", json!({"requestId": "i1", "answer": {"optionId": "deny"}})).await;
+    assert!(again.is_err(), "an answered request is not pending any more: {again:?}");
+    assert_eq!(agent.answered.lock().unwrap().len(), 1, "and nothing second reached the engine");
+}
+
 /// A command whose engine emits synchronously used to deadlock the hub: `handle` holds the state
 /// lock across `executor.execute`, and the engine's event sink feeds those events back into that
 /// same mutex on the same thread. A std mutex cannot be re-entered, so the thread hung forever and

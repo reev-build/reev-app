@@ -40,6 +40,10 @@ ComposerLabels labels(bool ar) {
     heldClear: t('Clear queue and send', 'امسح الطابور وأرسل'),
     heldKeep: t('Keep queue and send', 'أبقِ الطابور وأرسل'),
     heldCancel: t('Cancel', 'إلغاء'),
+    heldDescription: (n) => ar
+        ? 'أنت على وشك إرسال رسالة. هل تريد مسح $n رسالة في الطابور؟'
+        : "You're about to send a message. Clear the $n previously queued "
+            '${n == 1 ? 'message' : 'messages'}?',
     sendFailed: t('Could not send. Your text is restored.', 'تعذّر الإرسال. تمت استعادة نصك.'),
     blocked: t('Not allowed right now.', 'غير مسموح الآن.'),
     chooseThought: t('Choose a thinking level', 'اختر مستوى التفكير'),
@@ -562,6 +566,32 @@ void main() {
     expect(h.port.sent.single.heldDisposition, HeldDisposition.keepQueueAndSend);
     expect(find.byKey(const ValueKey('composer-held')), findsNothing);
     expect(find.byType(Dialog), findsNothing);
+  });
+
+  // The English stand-in that shipped first is gone: the sentence comes from
+  // chat.queue.sendConfirm.description, whose Arabic is a six-category ICU
+  // plural. Eleven is the many form, three the few form, two the dual.
+  testWidgets('the held confirmation speaks the catalog Arabic, plural and all', (tester) async {
+    final ar = await ReevL10n.delegate.load(const Locale('ar'));
+    final h = H(snap: snapshotWith(mode: 'choice', queue: List.generate(11, (i) => 'q$i')));
+    await h.mount(tester,
+        dir: TextDirection.rtl,
+        locale: const Locale('ar'),
+        delegates: const [
+          ...ReevL10n.localizationsDelegates,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        labelsOverride: composerLabelsFrom(ar));
+    await tester.enterText(find.byType(TextField), 'go on');
+    await tester.pump();
+    await tester.tap(btn(ar.chatSend));
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text(ar.chatQueueSendConfirmTitle), findsOneWidget);
+    expect(find.text(ar.chatQueueSendConfirmDescription(11)), findsOneWidget);
+    // Not the few form that 3 would pick, and not the English sentence.
+    expect(find.text(ar.chatQueueSendConfirmDescription(3)), findsNothing);
+    expect(find.textContaining('previously queued'), findsNothing);
   });
 
   testWidgets('the held confirmation counts every queued message it would drop', (tester) async {

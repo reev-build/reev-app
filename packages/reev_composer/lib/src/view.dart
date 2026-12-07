@@ -116,7 +116,7 @@ class ComposerLabels {
     required this.heldClear,
     required this.heldKeep,
     required this.heldCancel,
-    this.heldDescription,
+    required this.heldDescription,
     required this.sendFailed,
     required this.blocked,
     required this.connectionLost,
@@ -154,12 +154,12 @@ class ComposerLabels {
   final String Function(String name) remove, failed;
   final String heldTitle, heldClear, heldKeep, heldCancel, sendFailed, blocked;
 
-  /// Row 15: the reference's confirmation states how many queued messages the
-  /// send would drop, with the count interpolated
-  /// (ConversationComposer.tsx:3247-3255 @82a618d4,
-  /// `chat.queue.sendConfirm.description`). Null falls back to the English
-  /// stand-in below; the l10n lane owns the real key.
-  final String Function(int count)? heldDescription;
+  /// Row 15: the confirmation states how many queued messages the send would
+  /// drop, with the count interpolated (ConversationComposer.tsx:3247-3255
+  /// @82a618d4). The catalog key is `chat.queue.sendConfirm.description`, an
+  /// ICU plural on `count` with all six Arabic categories; the host passes the
+  /// generated accessor, so Arabic gets its dual and its many form.
+  final String Function(int count) heldDescription;
 
   /// Send-failure lines: socket/runtime down (the flow retries when it can
   /// prove nothing was sent) and a draft with no workspace folder.
@@ -1633,16 +1633,6 @@ class _State extends ConsumerState<ReevComposerView> {
   }
 }
 
-/// The count sentence the confirmation shows, English until the l10n lane
-/// lands `chat.queue.sendConfirm.description` (an ICU plural on `count`).
-String heldDescriptionText(ComposerLabels l, int count) {
-  final custom = l.heldDescription;
-  if (custom != null) return custom(count);
-  final messages = count == 1 ? 'message' : 'messages';
-  return "You're about to send a message. Clear the $count previously queued "
-      '$messages?';
-}
-
 /// Row 15: asks the held-queue question the way the reference does - a modal
 /// whose description carries the count, with the destructive clear and the
 /// keep action (ConversationComposer.tsx:3227-3295 @82a618d4). The third
@@ -1661,7 +1651,7 @@ Future<void> showHeldQueueConfirmation({
       semanticLabel: l.heldTitle,
       title: Text(l.heldTitle),
       content: Text(
-        heldDescriptionText(l, held.queueItemIds.length),
+        l.heldDescription(held.queueItemIds.length),
         key: const ValueKey('composer-held'),
       ),
       actions: [

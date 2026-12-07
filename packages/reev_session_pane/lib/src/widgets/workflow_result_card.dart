@@ -163,8 +163,7 @@ class _DiagnosticsSection extends StatelessWidget {
                   Expanded(
                     child: Text(
                       d.message,
-                      style:
-                          TextStyle(fontSize: 13, color: colors.foreground),
+                      style: TextStyle(fontSize: 13, color: colors.foreground),
                     ),
                   ),
                   if (d.code != null) ...[
@@ -199,7 +198,8 @@ class _DiagnosticsSection extends StatelessWidget {
 /// location (a step expanded from a may-set lane inherits the source
 /// site's position).
 class _LocationChip extends StatelessWidget {
-  const _LocationChip({required this.line, this.column, this.approximate = false});
+  const _LocationChip(
+      {required this.line, this.column, this.approximate = false});
 
   final int line;
   final int? column;
@@ -255,7 +255,8 @@ class _GraphSection extends StatelessWidget {
     String formatMessage(String id, {Map<String, Object>? values}) =>
         workflowPermissionFormatMessage(PaneStrings.of(context), id, values);
     final laneRefs = laneRefsById(graph.lanes);
-    final groups = <({String title, int? line, int? column, List<WorkflowStep> steps})>[];
+    final groups =
+        <({String title, int? line, int? column, List<WorkflowStep> steps})>[];
     if (hasPhaseVocabulary(graph)) {
       final members = phaseMembers(graph);
       for (final phase in graph.phases!) {
@@ -325,20 +326,20 @@ class _GraphSection extends StatelessWidget {
           Builder(builder: (context) {
             final group = groups[gi];
             return Row(
-            children: [
-              Expanded(
-                child: Text(
-                  group.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: colors.foregroundSubtle),
+              children: [
+                Expanded(
+                  child: Text(
+                    group.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        color: colors.foregroundSubtle),
+                  ),
                 ),
-              ),
-              if (group.line != null)
-                _LocationChip(line: group.line!, column: group.column),
+                if (group.line != null)
+                  _LocationChip(line: group.line!, column: group.column),
               ],
             );
           }),

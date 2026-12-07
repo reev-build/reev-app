@@ -3,7 +3,8 @@
 // let the previous entry be collected.
 import 'workflow_graph.dart';
 
-final Expando<Expando<Object>> _byRun = Expando<Expando<Object>>('timelineByRun');
+final Expando<Expando<Object>> _byRun =
+    Expando<Expando<Object>>('timelineByRun');
 
 /// Sentinel standing in for "no run" (static graphs: confirm dialog, fill row).
 final Object _noRun = Object();

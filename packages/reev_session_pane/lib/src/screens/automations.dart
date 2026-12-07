@@ -514,8 +514,12 @@ class MockAutomationsSource implements AutomationsSource {
 
 /// Automations page: segmented Automations | Inbox (with unread badge).
 class AutomationsScreen extends StatefulWidget {
-  const AutomationsScreen({super.key, required this.source, DateTime? now,
-      this.workflowsTab, this.workflowsTabLabel})
+  const AutomationsScreen(
+      {super.key,
+      required this.source,
+      DateTime? now,
+      this.workflowsTab,
+      this.workflowsTabLabel})
       : _now = now;
   final AutomationsSource source;
 
@@ -617,18 +621,18 @@ class _AutomationsScreenState extends State<AutomationsScreen> {
       actions: [
         // The add button edits automations; it has nothing to do on the workflows tab.
         if (_tab != 2)
-        Semantics(
-          button: true,
-          label: s.t('newAuto'),
-          excludeSemantics: true,
-          child: IconButton(
-            key: const Key('auto-new'),
-            tooltip: s.t('newAuto'),
-            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-            icon: const Icon(Icons.add),
-            onPressed: () => _edit(null),
+          Semantics(
+            button: true,
+            label: s.t('newAuto'),
+            excludeSemantics: true,
+            child: IconButton(
+              key: const Key('auto-new'),
+              tooltip: s.t('newAuto'),
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              icon: const Icon(Icons.add),
+              onPressed: () => _edit(null),
+            ),
           ),
-        ),
       ],
       body: Column(children: [
         Padding(
@@ -640,35 +644,36 @@ class _AutomationsScreenState extends State<AutomationsScreen> {
           child: _tab == 2
               ? widget.workflowsTab!
               : _tab == 0
-              ? ReevAutomationsView(
-                  state: _state,
-                  automations: [
-                    for (final a in _d.automations)
-                      ReevAutomation(
-                          id: a.id,
-                          name: a.name,
-                          subtitle: '${a.schedule.label(s, now: _now)} - ${_nextLabel(s, a)}',
-                          enabled: a.enabled,
-                          lastStatus: a.lastStatus),
-                  ],
-                  runs: [for (final r in _d.runs) r.$2],
-                  emptyTitle: s.t('autoEmpty'),
-                  errorTitle: s.t('autoError'),
-                  historyLabel: s.t('history'),
-                  retryLabel: s.t('retry'),
-                  offlineLabel: s.t('offline'),
-                  editLabel: s.t('edit'),
-                  runLabels: s.runLabels,
-                  onRetry: _load,
-                  onEdit: (id) =>
-                      _edit(_d.automations.firstWhere((a) => a.id == id)),
-                  onToggle: (id) async {
-                    final a = _d.automations.firstWhere((a) => a.id == id);
-                    await widget.source.setEnabled(id, !a.enabled);
-                    _load();
-                  },
-                )
-              : _inbox(context, s, c),
+                  ? ReevAutomationsView(
+                      state: _state,
+                      automations: [
+                        for (final a in _d.automations)
+                          ReevAutomation(
+                              id: a.id,
+                              name: a.name,
+                              subtitle:
+                                  '${a.schedule.label(s, now: _now)} - ${_nextLabel(s, a)}',
+                              enabled: a.enabled,
+                              lastStatus: a.lastStatus),
+                      ],
+                      runs: [for (final r in _d.runs) r.$2],
+                      emptyTitle: s.t('autoEmpty'),
+                      errorTitle: s.t('autoError'),
+                      historyLabel: s.t('history'),
+                      retryLabel: s.t('retry'),
+                      offlineLabel: s.t('offline'),
+                      editLabel: s.t('edit'),
+                      runLabels: s.runLabels,
+                      onRetry: _load,
+                      onEdit: (id) =>
+                          _edit(_d.automations.firstWhere((a) => a.id == id)),
+                      onToggle: (id) async {
+                        final a = _d.automations.firstWhere((a) => a.id == id);
+                        await widget.source.setEnabled(id, !a.enabled);
+                        _load();
+                      },
+                    )
+                  : _inbox(context, s, c),
         ),
         if (_tab == 0 && _d.templates.isNotEmpty)
           SafeArea(
@@ -703,8 +708,9 @@ class _AutomationsScreenState extends State<AutomationsScreen> {
   /// the long label wraps at a smaller size instead of leaving one pill taller than its neighbours.
   Widget _tabRow(BuildContext context, ScreenStrings s, int unread) {
     final row = Row(
-      crossAxisAlignment:
-          _hasWorkflows ? CrossAxisAlignment.stretch : CrossAxisAlignment.center,
+      crossAxisAlignment: _hasWorkflows
+          ? CrossAxisAlignment.stretch
+          : CrossAxisAlignment.center,
       children: [
         Expanded(
             child: _Tab(
@@ -758,67 +764,67 @@ class _AutomationsScreenState extends State<AutomationsScreen> {
       itemBuilder: (context, index) {
         final i = _d.inbox[index];
         return Semantics(
-            button: true,
-            label:
-                '${i.automationName}. ${_kindLabel(s, i.kind)}. ${i.body}${i.read ? '' : ', ${s.t('inboxUnread', {
-                        'n': 1
-                      })}'}',
-            excludeSemantics: true,
+          button: true,
+          label:
+              '${i.automationName}. ${_kindLabel(s, i.kind)}. ${i.body}${i.read ? '' : ', ${s.t('inboxUnread', {
+                      'n': 1
+                    })}'}',
+          excludeSemantics: true,
+          onTap: () => _openInbox(i),
+          child: InkWell(
+            key: Key('inbox-${i.id}'),
             onTap: () => _openInbox(i),
-            child: InkWell(
-              key: Key('inbox-${i.id}'),
-              onTap: () => _openInbox(i),
-              child: ConstrainedBox(
-                constraints:
-                    const BoxConstraints(minHeight: ReevSpacing.minTouchTarget),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(
-                      vertical: ReevSpacing.s2),
-                  child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(
-                          width: 12,
-                          height: 22,
-                          child: i.read
-                              ? null
-                              : Align(
-                                  child: DecoratedBox(
-                                      decoration: BoxDecoration(
-                                          color: c.primary,
-                                          shape: BoxShape.circle),
-                                      child:
-                                          const SizedBox(width: 8, height: 8))),
-                        ),
-                        const SizedBox(width: ReevSpacing.s2),
-                        Expanded(
-                          child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(i.automationName,
-                                    style: ty.base.copyWith(
-                                        color: c.foreground,
-                                        fontWeight: i.read
-                                            ? FontWeight.w400
-                                            : FontWeight.w600)),
-                                Text(
-                                    '${_kindLabel(s, i.kind)} - ${s.when(_now, i.at)}',
+            child: ConstrainedBox(
+              constraints:
+                  const BoxConstraints(minHeight: ReevSpacing.minTouchTarget),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(
+                    vertical: ReevSpacing.s2),
+                child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 12,
+                        height: 22,
+                        child: i.read
+                            ? null
+                            : Align(
+                                child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                        color: c.primary,
+                                        shape: BoxShape.circle),
+                                    child:
+                                        const SizedBox(width: 8, height: 8))),
+                      ),
+                      const SizedBox(width: ReevSpacing.s2),
+                      Expanded(
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(i.automationName,
+                                  style: ty.base.copyWith(
+                                      color: c.foreground,
+                                      fontWeight: i.read
+                                          ? FontWeight.w400
+                                          : FontWeight.w600)),
+                              Text(
+                                  '${_kindLabel(s, i.kind)} - ${s.when(_now, i.at)}',
+                                  style: ty.xs
+                                      .copyWith(color: c.foregroundSubtle)),
+                              if (i.body.isNotEmpty)
+                                Text(i.body,
                                     style: ty.xs
-                                        .copyWith(color: c.foregroundSubtle)),
-                                if (i.body.isNotEmpty)
-                                  Text(i.body,
-                                      style: ty.xs.copyWith(
-                                          color: c.foregroundSubtlest)),
-                              ]),
-                        ),
-                        if (i.kind == InboxKind.approval)
-                          Icon(Icons.chevron_right,
-                              size: 20, color: c.foregroundSubtle),
-                      ]),
-                ),
+                                        .copyWith(color: c.foregroundSubtlest)),
+                            ]),
+                      ),
+                      if (i.kind == InboxKind.approval)
+                        Icon(Icons.chevron_right,
+                            size: 20, color: c.foregroundSubtle),
+                    ]),
               ),
             ),
-          );
+          ),
+        );
       },
     );
   }

@@ -19,7 +19,8 @@ const double marchLightWidth = 1.5;
 /// is enough); a path whose ends share an x (none on the spine, but guard)
 /// runs along y instead.
 class MarchLightSpec {
-  const MarchLightSpec({required this.alongY, required this.from, required this.to});
+  const MarchLightSpec(
+      {required this.alongY, required this.from, required this.to});
 
   /// True: the gradient runs along y (from.y -> to.y); false: along x.
   final bool alongY;
@@ -27,5 +28,6 @@ class MarchLightSpec {
   final ({double x, double y}) to;
 }
 
-MarchLightSpec marchLightSpec(({double x, double y}) from, ({double x, double y}) to) =>
+MarchLightSpec marchLightSpec(
+        ({double x, double y}) from, ({double x, double y}) to) =>
     MarchLightSpec(alongY: from.x == to.x, from: from, to: to);

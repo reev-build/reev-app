@@ -50,9 +50,14 @@ const double headRow = 24;
 /// Extra width past the last station for a tail hole.
 const double tailStubWidth = 40;
 
-double timelineWidth(int count, {double inset = 0, bool tail = false}) => count == 0
-    ? 0
-    : (count - 1) * stationPitch + stationWidth + inset + (tail ? tailStubWidth : 0);
+double timelineWidth(int count,
+        {double inset = 0, bool tail = false}) =>
+    count == 0
+        ? 0
+        : (count - 1) * stationPitch +
+            stationWidth +
+            inset +
+            (tail ? tailStubWidth : 0);
 
 double stationX(int index, [double inset = 0]) => index * stationPitch + inset;
 
@@ -75,13 +80,15 @@ TimelineBand? bandAt(List<TimelineBand> bands, int index) {
 /// Where an arc's two ends hang. In-track arcs end on lamps; the rest treat a
 /// band as one node (takeoff from its merge point, landing on its fork point).
 class ArcEnds {
-  const ArcEnds({required this.inTrack, required this.fromBand, required this.toBand});
+  const ArcEnds(
+      {required this.inTrack, required this.fromBand, required this.toBand});
   final bool inTrack;
   final bool fromBand;
   final bool toBand;
 }
 
-ArcEnds arcEnds(TimelineArc arc, List<TimelineBand> bands, List<TimelineStation> stations) {
+ArcEnds arcEnds(
+    TimelineArc arc, List<TimelineBand> bands, List<TimelineStation> stations) {
   final source = bandAt(bands, arc.from);
   final target = bandAt(bands, arc.to);
   int trackOf(int i) => i >= 0 && i < stations.length ? stations[i].track : 0;
@@ -186,7 +193,8 @@ TimelineLayout timelineLayout(
   bool heads = false,
 ]) {
   final banded = bands.isNotEmpty;
-  final tracks = banded ? bands.fold<int>(2, (m, b) => math.max(m, b.tracks.length)) : 1;
+  final tracks =
+      banded ? bands.fold<int>(2, (m, b) => math.max(m, b.tracks.length)) : 1;
   final rowY = List<double>.filled(tracks, 0);
   var y = heads ? headRow : 0.0;
   for (var t = tracks - 1; t >= 0; t--) {

@@ -34,7 +34,8 @@ class SessionSettingsModel extends WorkflowRunSettingsModel {
 }
 
 class ConcreteSettingsModel extends WorkflowRunSettingsModel {
-  const ConcreteSettingsModel({required this.providerId, required this.modelId, this.level});
+  const ConcreteSettingsModel(
+      {required this.providerId, required this.modelId, this.level});
   final String providerId;
   final String modelId;
   final String? level;
@@ -55,9 +56,11 @@ class WorkflowRunSettingsDraft {
   final WorkflowRunSettingsModel model;
   final int? bound;
 
-  WorkflowRunSettingsDraft copyWith({WorkflowRunSettingsModel? model, int? Function()? bound}) =>
+  WorkflowRunSettingsDraft copyWith(
+          {WorkflowRunSettingsModel? model, int? Function()? bound}) =>
       WorkflowRunSettingsDraft(
-          model: model ?? this.model, bound: bound == null ? this.bound : bound());
+          model: model ?? this.model,
+          bound: bound == null ? this.bound : bound());
 }
 
 /// The part of the payload Apply sends (workId is added by the host). Three
@@ -112,7 +115,9 @@ WorkflowRunSettingsModel workflowRunSettingsModelOf(String? canonical) {
   try {
     final parsed = parseModelPickerValue(text);
     return ConcreteSettingsModel(
-        providerId: parsed.providerId, modelId: parsed.modelId, level: parsed.reasoningLevel);
+        providerId: parsed.providerId,
+        modelId: parsed.modelId,
+        level: parsed.reasoningLevel);
   } on FormatException {
     return ConcreteSettingsModel(providerId: '', modelId: text);
   }
@@ -126,7 +131,9 @@ String? workflowRunSettingsModelCanonical(WorkflowRunSettingsModel model) {
     case ConcreteSettingsModel():
       if (model.providerId.isEmpty) return model.modelId;
       return formatModelPickerValue(ParsedModelPicker(
-          providerId: model.providerId, modelId: model.modelId, reasoningLevel: model.level));
+          providerId: model.providerId,
+          modelId: model.modelId,
+          reasoningLevel: model.level));
   }
 }
 
@@ -170,7 +177,8 @@ WorkflowRunSettingsChange? workflowRunSettingsChange(
 }
 
 /// Stepper clamp: floor 1, integer, NO ceiling (default is a start, not a roof).
-int clampWorkflowRunSettingsBound(num value) => value.floor() < 1 ? 1 : value.floor();
+int clampWorkflowRunSettingsBound(num value) =>
+    value.floor() < 1 ? 1 : value.floor();
 
 bool _isConcurrencyOnlyChange(WorkflowRunSettingsChange? change) =>
     change != null && change.keyCount == 1 && change.hasMaxConcurrency;
@@ -180,7 +188,8 @@ bool _isConcurrencyOnlyChange(WorkflowRunSettingsChange? change) =>
 /// effect in place (no stop, no restart): the one case the default "will stop
 /// the current run" would lie. `pending` is not included (its engine may not be
 /// built; falls back to a real amendment).
-String? workflowRunSettingsConsequenceId(RunStatus status, WorkflowRunSettingsChange? change) {
+String? workflowRunSettingsConsequenceId(
+    RunStatus status, WorkflowRunSettingsChange? change) {
   if (change == null) return null;
   if (status == RunStatus.running && _isConcurrencyOnlyChange(change)) {
     return 'chat.toolCall.workflow.run.settings.consequence.concurrencyLive';
@@ -200,7 +209,8 @@ String? workflowRunSettingsConsequenceId(RunStatus status, WorkflowRunSettingsCh
 
 /// Same capability-absent fault as Stop / Resume (gateway reasonCode for
 /// V4CapabilityUnsupportedError).
-const String _capabilityUnsupportedFault = 'fault.command.capabilityUnsupported';
+const String _capabilityUnsupportedFault =
+    'fault.command.capabilityUnsupported';
 
 /// WORKFLOW_RUN_SETTINGS_REJECTED_FAULT_PREFIX and the rejection reason enum
 /// (zcode-protocol-v4/workflow-run-settings-command.ts, verified against
@@ -228,7 +238,8 @@ class CommandAck {
 }
 
 class WorkflowRunSettingsRejection {
-  const WorkflowRunSettingsRejection({required this.reason, required this.code, this.message});
+  const WorkflowRunSettingsRejection(
+      {required this.reason, required this.code, this.message});
 
   /// In-vocabulary reason, or `unsupported` (capability absent) / `generic`.
   final String reason;
@@ -242,7 +253,8 @@ class WorkflowRunSettingsRejection {
 
 /// accepted / noop are not rejections: null; the rest looks up the vocabulary
 /// by fault prefix.
-WorkflowRunSettingsRejection? describeWorkflowRunSettingsRejection(CommandAck ack) {
+WorkflowRunSettingsRejection? describeWorkflowRunSettingsRejection(
+    CommandAck ack) {
   if (ack.status == 'accepted' || ack.status == 'noop') return null;
   final code = ack.reasonCode ?? ack.status;
   var reason = 'generic';
@@ -250,7 +262,8 @@ WorkflowRunSettingsRejection? describeWorkflowRunSettingsRejection(CommandAck ac
     reason = 'unsupported';
   } else if (ack.reasonCode != null &&
       ack.reasonCode!.startsWith(workflowRunSettingsRejectedFaultPrefix)) {
-    final suffix = ack.reasonCode!.substring(workflowRunSettingsRejectedFaultPrefix.length);
+    final suffix = ack.reasonCode!
+        .substring(workflowRunSettingsRejectedFaultPrefix.length);
     if (_knownRejectionReasons.contains(suffix)) reason = suffix;
   }
   final message = ack.message;

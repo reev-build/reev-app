@@ -47,8 +47,8 @@ class StationMeta extends StatelessWidget {
         if (showRounds && fraction != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Text('·',
-                style: type.xs.copyWith(color: c.foregroundSubtlest)),
+            child:
+                Text('·', style: type.xs.copyWith(color: c.foregroundSubtlest)),
           ),
         if (fraction != null)
           Text(
@@ -82,8 +82,7 @@ class HoleFillMark extends StatelessWidget {
         color: c.tag,
       ),
       child: Center(
-        child: LucideIcon(LucideGlyph.pen,
-            size: 10, color: c.foregroundSubtle),
+        child: LucideIcon(LucideGlyph.pen, size: 10, color: c.foregroundSubtle),
       ),
     );
   }
@@ -136,8 +135,8 @@ class _HolesWaitingChipState extends State<HolesWaitingChip> {
       padding: const EdgeInsets.only(left: 6, right: 8, top: 2, bottom: 2),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(999),
-        color: c.warning.withValues(
-            alpha: _hover && widget.onOpen != null ? .20 : .12),
+        color: c.warning
+            .withValues(alpha: _hover && widget.onOpen != null ? .20 : .12),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

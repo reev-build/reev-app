@@ -340,7 +340,10 @@ class _ThoughtRowState extends State<ThoughtRow> {
 /// motion. Only this label repaints.
 class _ShimmerLabel extends StatefulWidget {
   const _ShimmerLabel(
-      {super.key, required this.text, required this.strong, required this.style});
+      {super.key,
+      required this.text,
+      required this.strong,
+      required this.style});
   final String text;
   final Color strong;
   final TextStyle style;
@@ -392,9 +395,16 @@ class _ShimmerLabelState extends State<_ShimmerLabel>
             shaderCallback: (b) {
               final w = b.width <= 0 ? 1.0 : b.width;
               // 300% strip; offset = -(strip - box) * position.
-              final rect = Rect.fromLTWH(b.left - 2 * w * x, b.top, 3 * w, b.height);
+              final rect =
+                  Rect.fromLTWH(b.left - 2 * w * x, b.top, 3 * w, b.height);
               return LinearGradient(
-                colors: [widget.strong, widget.strong, soft, widget.strong, widget.strong],
+                colors: [
+                  widget.strong,
+                  widget.strong,
+                  soft,
+                  widget.strong,
+                  widget.strong
+                ],
                 stops: const [0, 0.34, 0.5, 0.66, 1],
               ).createShader(rect);
             },

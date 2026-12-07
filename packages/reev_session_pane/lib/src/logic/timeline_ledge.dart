@@ -45,7 +45,8 @@ const TimelineFold noFold = TimelineFold();
 /// Width of one ledge including both paddings (0 lamps = no ledge).
 double ledgeWidth(int count) {
   if (count <= 0) return 0;
-  final lamps = math.min(count, ledgeMaxLamps) * ledgePitch - (ledgePitch - ledgeLamp);
+  final lamps =
+      math.min(count, ledgeMaxLamps) * ledgePitch - (ledgePitch - ledgeLamp);
   return ledgePad + lamps + (count > ledgeMaxLamps ? _ledgeMore : 0) + ledgePad;
 }
 
@@ -75,11 +76,14 @@ TimelineFold foldStations(
       for (var i = 0; i < xs.length; i++)
         if (xs[i] > clientWidth - rw && i != keep && !nextLeft.contains(i)) i,
     ];
-    if (nextLeft.length == left.length && nextRight.length == right.length) break;
+    if (nextLeft.length == left.length && nextRight.length == right.length)
+      break;
     left = nextLeft;
     right = nextRight;
   }
-  return left.isEmpty && right.isEmpty ? noFold : TimelineFold(left: left, right: right);
+  return left.isEmpty && right.isEmpty
+      ? noFold
+      : TimelineFold(left: left, right: right);
 }
 
 enum LedgeSide { left, right }
@@ -115,7 +119,9 @@ double ledgeStubWidth(
     width = lampX(open, inset) - scrollLeft - _stubMin - inner;
   } else {
     final open = indexes.first - 1;
-    width = clientWidth - inner - (stationX(open, inset) + stationWidth - scrollLeft);
+    width = clientWidth -
+        inner -
+        (stationX(open, inset) + stationWidth - scrollLeft);
   }
   return width < _stubMin ? 0 : width.roundToDouble();
 }
@@ -164,11 +170,15 @@ class TimelineMaskSpec {
   double railAlphaAt(double x, double width) {
     var a = 1.0;
     if (railLeftFade || railLeftClear > 0) {
-      a = math.min(a, _ramp(x, railLeftClear, railLeftClear + (railLeftFade ? ledgeFade : 0)));
+      a = math.min(
+          a,
+          _ramp(x, railLeftClear,
+              railLeftClear + (railLeftFade ? ledgeFade : 0)));
     }
     if (railRightFade || railRightClear > 0) {
       final from = width - railRightClear;
-      a = math.min(a, 1 - _ramp(x, from - (railRightFade ? ledgeFade : 0), from));
+      a = math.min(
+          a, 1 - _ramp(x, from - (railRightFade ? ledgeFade : 0), from));
     }
     return a;
   }
@@ -186,12 +196,15 @@ double _ramp(double x, double from, double to) {
   return ((x - from) / (to - from)).clamp(0.0, 1.0);
 }
 
-TimelineMaskSpec? timelineMaskSpec(TimelineFold fold, double railBand, EdgeOverflow edges) {
+TimelineMaskSpec? timelineMaskSpec(
+    TimelineFold fold, double railBand, EdgeOverflow edges) {
   if (!edges.left && !edges.right) return null;
   return TimelineMaskSpec(
     railBand: railBand,
-    railLeftClear: fold.left.isNotEmpty ? ledgeWidth(fold.left.length) + ledgePad : 0,
-    railRightClear: fold.right.isNotEmpty ? ledgeWidth(fold.right.length) + ledgePad : 0,
+    railLeftClear:
+        fold.left.isNotEmpty ? ledgeWidth(fold.left.length) + ledgePad : 0,
+    railRightClear:
+        fold.right.isNotEmpty ? ledgeWidth(fold.right.length) + ledgePad : 0,
     railLeftFade: fold.left.isNotEmpty || edges.left,
     railRightFade: fold.right.isNotEmpty || edges.right,
     pillLeftFade: edges.left,
@@ -218,14 +231,16 @@ TimelineMaskSpec? timelineMaskSpec(TimelineFold fold, double railBand, EdgeOverf
 /// only approaches the target monotonically, so "farther than last time" means
 /// the user took over.
 class CameraFlight {
-  const CameraFlight({required this.index, required this.target, required this.from});
+  const CameraFlight(
+      {required this.index, required this.target, required this.from});
   final int index;
 
   /// Landing point already clamped to `scrollWidth - clientWidth`.
   final double target;
   final double from;
 
-  CameraFlight withFrom(double f) => CameraFlight(index: index, target: target, from: f);
+  CameraFlight withFrom(double f) =>
+      CameraFlight(index: index, target: target, from: f);
 }
 
 /// Is the flight still on after a scroll sample: landed (+-1px) or diverged

@@ -1413,7 +1413,16 @@ class StateSessionController implements pane.SessionPaneController {
       final cut = reason.indexOf(': ');
       final reasonTitle = cut > 0 ? reason.substring(0, cut) : reason;
       final reasonDetail = cut > 0 ? reason.substring(cut + 2) : null;
+      final originMap = i.origin;
+      final origin = originMap == null
+          ? null
+          : pane.PermissionOrigin(
+              kind: originMap['kind'] as String?,
+              description: (originMap['description'] as String?)?.trim(),
+              agentType: originMap['agentType'] as String?,
+            );
       first = pane.PermissionPrompt(i.interactionId,
+          origin: origin,
           subject: i.summary ??
               (reasonTitle.isNotEmpty ? reasonTitle : null) ??
               i.toolName ??

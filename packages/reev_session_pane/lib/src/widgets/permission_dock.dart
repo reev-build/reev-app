@@ -142,6 +142,15 @@ class _PermissionDockState extends State<PermissionDock> {
     // A pick that the current prompt no longer offers answers nothing.
     final picked =
         o.any((e) => !e.freeText && e.id == _picked) ? _picked : null;
+    // Reference: a prompt raised by a subagent names that subagent, so it is
+    // not mistaken for one raised by the session in view
+    // (InteractionRequestOriginBadge.tsx:10-20).
+    final origin = prompt.origin;
+    final originLabel = origin == null || !origin.isSubagent
+        ? null
+        : (origin.description != null && origin.description!.isNotEmpty)
+            ? s.tf('originSubagentNamed', {'description': origin.description!})
+            : s.t('originSubagent');
     // The rows the number keys address, in wire order.
     final numberedOnly = [
       for (final e in o)
@@ -217,6 +226,7 @@ class _PermissionDockState extends State<PermissionDock> {
                   child: ReevApprovalDock(
                     pinActions: pin,
                     keyboardHint: s.t('permHint'),
+                    originLabel: originLabel,
                     title: prompt.subject,
                     riskLabel: riskLabel,
                     risk: risk,

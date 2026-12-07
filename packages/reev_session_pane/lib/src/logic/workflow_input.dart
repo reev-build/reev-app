@@ -86,8 +86,9 @@ WorkflowRetuneCall? readWorkflowRetuneCall(Object? input) {
   return WorkflowRetuneCall(runId: runId, requested: requested);
 }
 
-String? readWorkflowSubagentModel(Object? input) =>
-    isPlainRecord(input) ? readTrimmedString((input as Map)['subagent_model']) : null;
+String? readWorkflowSubagentModel(Object? input) => isPlainRecord(input)
+    ? readTrimmedString((input as Map)['subagent_model'])
+    : null;
 
 /// True when the script names models for some subagents (CLI-backfilled
 /// model_bindings): the model line switches to the "by default" wording.
@@ -116,10 +117,9 @@ WorkflowAdjustableSettings? readWorkflowAdjustableSettings(Object? input) {
   final defaultConcurrency = b['concurrency_ceiling'];
   return WorkflowAdjustableSettings(
     subagentModel: b['subagent_model'] == true,
-    defaultConcurrency:
-        defaultConcurrency is int && defaultConcurrency > 0
-            ? defaultConcurrency
-            : null,
+    defaultConcurrency: defaultConcurrency is int && defaultConcurrency > 0
+        ? defaultConcurrency
+        : null,
   );
 }
 

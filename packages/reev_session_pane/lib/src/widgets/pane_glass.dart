@@ -5,7 +5,13 @@ import 'package:reev_design/reev_design.dart';
 /// underlay at the shared underlayAlpha token (page text behind is illegible)
 /// plus ReevFakeGlass. Rounded ends, no BackdropFilter.
 class PaneCard extends StatelessWidget {
-  const PaneCard({super.key, required this.child, this.padding = const EdgeInsets.all(12), this.radius = 22, this.shadow = true, this.flat = false});
+  const PaneCard(
+      {super.key,
+      required this.child,
+      this.padding = const EdgeInsets.all(12),
+      this.radius = 22,
+      this.shadow = true,
+      this.flat = false});
   final Widget child;
   final EdgeInsetsGeometry padding;
   final double radius;
@@ -33,7 +39,8 @@ class PaneCard extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: r,
-          color: context.colors.background.withValues(alpha: context.glass.underlayAlpha),
+          color: context.colors.background
+              .withValues(alpha: context.glass.underlayAlpha),
         ),
         child: ReevFakeGlass(borderRadius: r, padding: padding, child: child),
       ),

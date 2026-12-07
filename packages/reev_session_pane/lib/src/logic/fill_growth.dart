@@ -17,7 +17,8 @@ import 'timeline_model.dart';
 const int slideMs = 320;
 
 class FillSlide {
-  const FillSlide({required this.after, required this.shift, required this.key});
+  const FillSlide(
+      {required this.after, required this.shift, required this.key});
 
   /// Stations with an index greater than this slide.
   final int after;
@@ -34,8 +35,11 @@ typedef FillSeenShape = ({int stations, List<String> fills});
 
 /// What grew from the previous frame to this one: a NEW fill head and a
 /// station count increase, otherwise nothing.
-({int after, double shift})? fillGrowth(FillSeenShape previous, WorkflowTimelineModel model) {
-  final grown = model.fills.where((fill) => !previous.fills.contains(fill.holeId)).toList();
+({int after, double shift})? fillGrowth(
+    FillSeenShape previous, WorkflowTimelineModel model) {
+  final grown = model.fills
+      .where((fill) => !previous.fills.contains(fill.holeId))
+      .toList();
   final delta = model.stations.length - previous.stations;
   if (grown.isEmpty || delta <= 0) return null;
   final after = grown.map((fill) => fill.to).reduce((a, b) => a > b ? a : b);

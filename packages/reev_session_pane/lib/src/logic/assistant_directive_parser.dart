@@ -242,7 +242,8 @@ List<(int, int)> findMarkdownCodeRanges(String content) {
     if (marker != null) {
       if (fence == null) {
         fence = (character: marker[0], length: marker.length, start: lineStart);
-      } else if (marker[0] == fence.character && marker.length >= fence.length) {
+      } else if (marker[0] == fence.character &&
+          marker.length >= fence.length) {
         fencedRanges.add((fence.start, lineEnd));
         fence = null;
       }
@@ -252,7 +253,8 @@ List<(int, int)> findMarkdownCodeRanges(String content) {
   if (fence != null) fencedRanges.add((fence.start, content.length));
   ranges.addAll(fencedRanges);
 
-  for (final match in RegExp(r'<(code|pre)(?:\s[^>]*)?>[\s\S]*?</\1\s*>', caseSensitive: false)
+  for (final match in RegExp(r'<(code|pre)(?:\s[^>]*)?>[\s\S]*?</\1\s*>',
+          caseSensitive: false)
       .allMatches(content)) {
     ranges.add((match.start, match.start + match.group(0)!.length));
   }
@@ -282,8 +284,7 @@ List<(int, int)> findMarkdownCodeRanges(String content) {
   return _mergeRanges(ranges);
 }
 
-bool overlapsAssistantTextRanges(
-        int start, int end, List<(int, int)> ranges) =>
+bool overlapsAssistantTextRanges(int start, int end, List<(int, int)> ranges) =>
     ranges.any((r) => start < r.$2 && end > r.$1);
 
 int? findUnclosedAssistantDirectiveStart(
@@ -342,8 +343,7 @@ int? findAssistantDirectivePrefixStart(
 ]) {
   final singleColonNames = options.singleColonDirectiveNames.toSet();
   final tripleColonNames = options.tripleColonDirectiveNames.toSet();
-  final minimumSingleColonPrefixLength =
-      options.minimumSingleColonPrefixLength;
+  final minimumSingleColonPrefixLength = options.minimumSingleColonPrefixLength;
 
   for (var index = content.length - 1; index >= 0; index -= 1) {
     if (content[index] != ':') continue;
@@ -377,8 +377,7 @@ int? findAssistantDirectivePrefixStart(
       final compatibilityName = ':$directiveName';
       if (compatibilityName.startsWith(suffix)) return true;
       return suffix.startsWith(compatibilityName) &&
-          RegExp(r'^\s*$')
-              .hasMatch(suffix.substring(compatibilityName.length));
+          RegExp(r'^\s*$').hasMatch(suffix.substring(compatibilityName.length));
     });
     if (isPrefix) return index;
   }

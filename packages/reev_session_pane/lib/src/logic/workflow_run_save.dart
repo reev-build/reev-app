@@ -33,7 +33,8 @@ class WorkflowSaveDraft {
   final SavedWorkflowScope scope;
   final String description;
 
-  WorkflowSaveDraft copyWith({String? name, SavedWorkflowScope? scope, String? description}) =>
+  WorkflowSaveDraft copyWith(
+          {String? name, SavedWorkflowScope? scope, String? description}) =>
       WorkflowSaveDraft(
         name: name ?? this.name,
         scope: scope ?? this.scope,
@@ -41,7 +42,8 @@ class WorkflowSaveDraft {
       );
 }
 
-WorkflowSaveDraft initialWorkflowSaveDraft({String? runName, SavedWorkflowScope? scope}) {
+WorkflowSaveDraft initialWorkflowSaveDraft(
+    {String? runName, SavedWorkflowScope? scope}) {
   final trimmed = runName?.trim() ?? '';
   return WorkflowSaveDraft(
     name: isValidSavedWorkflowNameText(trimmed) ? trimmed : '',
@@ -121,7 +123,8 @@ class WorkflowsForRunCandidate {
 /// workflows/save result: ok, or a reason (`target_exists` is not a failure,
 /// it means overwrite has not been confirmed yet).
 class WorkflowsSaveResult {
-  const WorkflowsSaveResult.ok({required String this.name, required SavedWorkflowScope this.scope})
+  const WorkflowsSaveResult.ok(
+      {required String this.name, required SavedWorkflowScope this.scope})
       : ok = true,
         reason = null,
         detail = null;
@@ -152,7 +155,8 @@ class WorkflowRunSaveSubmit {
 enum SavedWorkflowLaunchErrorReason { unsupported, generic, other }
 
 class SavedWorkflowLaunchError {
-  const SavedWorkflowLaunchError(this.reason, this.code, {this.message, this.reasonKey});
+  const SavedWorkflowLaunchError(this.reason, this.code,
+      {this.message, this.reasonKey});
   final SavedWorkflowLaunchErrorReason reason;
   final String code;
   final String? message;
@@ -175,7 +179,8 @@ abstract class WorkflowRunSaveController extends Listenable {
   bool get launching;
   SavedWorkflowLaunchError? get launchError;
   void clearLaunchError();
-  Future<SavedWorkflowLaunchError?> launch(SavedWorkflowEntry entry, Map<String, Object?> args);
+  Future<SavedWorkflowLaunchError?> launch(
+      SavedWorkflowEntry entry, Map<String, Object?> args);
 }
 
 /// Shell-level landing points (savedWorkflowHubContext). Absent = the chip is
@@ -227,9 +232,11 @@ class WorkflowRunSavedStore extends ChangeNotifier {
   final Map<String, Future<void>> _inFlight = {};
 
   int get generation => _generation;
-  WorkflowRunSavedState? stateFor(String? key) => key == null ? null : _byKey[key];
+  WorkflowRunSavedState? stateFor(String? key) =>
+      key == null ? null : _byKey[key];
 
-  Future<void> load(String key, Future<WorkflowRunSavedResult> Function() loader) {
+  Future<void> load(
+      String key, Future<WorkflowRunSavedResult> Function() loader) {
     final current = _inFlight[key];
     if (current != null) return current;
     if (_byKey.containsKey(key)) return Future.value();
@@ -246,8 +253,9 @@ class WorkflowRunSavedStore extends ChangeNotifier {
     }).catchError((Object error) {
       if (_generation != issuedAt) return;
       final unsupported = error is MethodNotFoundException;
-      _byKey[key] = WorkflowRunSavedState(
-          unsupported ? WorkflowRunSavedStatus.unsupported : WorkflowRunSavedStatus.error);
+      _byKey[key] = WorkflowRunSavedState(unsupported
+          ? WorkflowRunSavedStatus.unsupported
+          : WorkflowRunSavedStatus.error);
       notifyListeners();
     }).whenComplete(() {
       if (identical(_inFlight[key], request)) _inFlight.remove(key);

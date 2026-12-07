@@ -115,7 +115,8 @@ class WorkflowParticipant {
   final bool? many;
   final ParticipantMember? member;
 
-  WorkflowParticipant copyWith({String? id, String? phase, bool clearMany = false}) =>
+  WorkflowParticipant copyWith(
+          {String? id, String? phase, bool clearMany = false}) =>
       WorkflowParticipant(
         id: id ?? this.id,
         lane: lane,
@@ -163,7 +164,8 @@ class WorkflowPhase {
 }
 
 class WorkflowPhaseEdge {
-  const WorkflowPhaseEdge({required this.from, required this.to, this.back = false});
+  const WorkflowPhaseEdge(
+      {required this.from, required this.to, this.back = false});
   final String from;
   final String to;
   final bool back;
@@ -178,7 +180,11 @@ class WorkflowPhaseStream {
 /// An open hole listed by the display payload (`holes[]`).
 class WorkflowDisplayHole {
   const WorkflowDisplayHole(
-      {required this.siteId, this.name, this.type, this.phase, this.tail = false});
+      {required this.siteId,
+      this.name,
+      this.type,
+      this.phase,
+      this.tail = false});
   final String siteId;
 
   /// Literal hole name (display `name`).
@@ -424,7 +430,8 @@ bool runHasPhaseVocabulary(WorkflowRun? run) {
       run.nodes.any((n) => n.phaseName != null);
 }
 
-Set<String> phasesOf(String? phaseName, WorkflowGraph graph, bool runHasVocabulary) {
+Set<String> phasesOf(
+    String? phaseName, WorkflowGraph graph, bool runHasVocabulary) {
   final phases = graph.phases ?? const <WorkflowPhase>[];
   Set<String> all() => phases.map((p) => p.id).toSet();
   if (phaseName == null && !runHasVocabulary) return all();
@@ -475,8 +482,8 @@ StepRunStatus? aggregateRunStatuses(List<StepRunStatus> statuses) {
   if (statuses.isEmpty) return null;
   if (statuses.contains(StepRunStatus.running)) return StepRunStatus.running;
   final queued = statuses.contains(StepRunStatus.pending);
-  final settled = statuses.any(
-      (s) => s == StepRunStatus.done || s == StepRunStatus.failed);
+  final settled =
+      statuses.any((s) => s == StepRunStatus.done || s == StepRunStatus.failed);
   if (queued) return settled ? StepRunStatus.running : StepRunStatus.pending;
   return statuses.contains(StepRunStatus.failed)
       ? StepRunStatus.failed
@@ -533,7 +540,8 @@ WorkflowRunOverlay workflowRunOverlay(WorkflowRun? run, WorkflowGraph graph) {
   return WorkflowRunOverlay(statuses, anyRunning);
 }
 
-List<WorkflowRunActor> workflowRunActorsForLane(WorkflowRun? run, String laneId) {
+List<WorkflowRunActor> workflowRunActorsForLane(
+    WorkflowRun? run, String laneId) {
   if (run == null || isSyntheticLaneId(laneId)) return const [];
   final out = run.actors.where((a) => a.siteId == laneId).toList()
     ..sort((a, b) => a.ordinal.compareTo(b.ordinal));
@@ -542,7 +550,13 @@ List<WorkflowRunActor> workflowRunActorsForLane(WorkflowRun? run, String laneId)
 
 // ---------------- run-status-presentation ----------------
 
-const workflowRunStopReasons = ['user', 'model', 'provider', 'interrupted', 'superseded'];
+const workflowRunStopReasons = [
+  'user',
+  'model',
+  'provider',
+  'interrupted',
+  'superseded'
+];
 
 String? readWorkflowRunStopReason(WorkflowRun run) {
   if (run.status != RunStatus.stopped) return null;
@@ -631,7 +645,8 @@ Map<String, LaneRef> laneRefsById(List<WorkflowLane> lanes) {
 
 // ---------------- phase-model + participant-model ----------------
 
-bool hasPhaseVocabulary(WorkflowGraph g) => g.phases != null && g.phases!.isNotEmpty;
+bool hasPhaseVocabulary(WorkflowGraph g) =>
+    g.phases != null && g.phases!.isNotEmpty;
 
 WorkflowGraph withImplicitPhase(WorkflowGraph graph) {
   if (hasPhaseVocabulary(graph)) return graph;
@@ -639,9 +654,17 @@ WorkflowGraph withImplicitPhase(WorkflowGraph graph) {
     steps: [
       for (final s in graph.steps)
         WorkflowStep(
-            id: s.id, kind: s.kind, lane: s.lane, phase: implicitPhaseId,
-            source: s.source, repeat: s.repeat, fill: s.fill, label: s.label,
-            labelPattern: s.labelPattern, line: s.line, column: s.column),
+            id: s.id,
+            kind: s.kind,
+            lane: s.lane,
+            phase: implicitPhaseId,
+            source: s.source,
+            repeat: s.repeat,
+            fill: s.fill,
+            label: s.label,
+            labelPattern: s.labelPattern,
+            line: s.line,
+            column: s.column),
     ],
     lanes: graph.lanes,
     participants: [
@@ -688,7 +711,9 @@ WorkflowPhase? findPhase(WorkflowGraph g, String id) {
   return null;
 }
 
-List<WorkflowParticipant> participantsOfPhase(WorkflowGraph g, String phaseId) => [
+List<WorkflowParticipant> participantsOfPhase(
+        WorkflowGraph g, String phaseId) =>
+    [
       for (final p in g.participants)
         if (p.phase == phaseId && p.lane != mainLaneId) p,
     ];
@@ -705,14 +730,20 @@ List<WorkflowHandoff> handoffsWithin(WorkflowGraph g, Set<String> ids) => [
         if (ids.contains(e.from) && ids.contains(e.to)) e,
     ];
 
-({List<WorkflowHandoff> incoming, List<WorkflowHandoff> outgoing}) handoffsAround(
-        WorkflowGraph g, String id) =>
-    (
-      incoming: [for (final e in g.handoffs) if (e.to == id) e],
-      outgoing: [for (final e in g.handoffs) if (e.from == id) e],
-    );
+({List<WorkflowHandoff> incoming, List<WorkflowHandoff> outgoing})
+    handoffsAround(WorkflowGraph g, String id) => (
+          incoming: [
+            for (final e in g.handoffs)
+              if (e.to == id) e
+          ],
+          outgoing: [
+            for (final e in g.handoffs)
+              if (e.from == id) e
+          ],
+        );
 
-({int asks, int reads}) participantCounts(WorkflowGraph g, WorkflowParticipant p) {
+({int asks, int reads}) participantCounts(
+    WorkflowGraph g, WorkflowParticipant p) {
   final kinds = {for (final s in g.steps) s.id: s.kind};
   var asks = 0, reads = 0;
   for (final id in p.steps) {
@@ -747,10 +778,14 @@ List<WorkflowPhase> participantAlsoIn(WorkflowGraph g, WorkflowParticipant p) {
     for (final o in g.participants)
       if (o.lane == p.lane && o.phase != p.phase) o.phase,
   };
-  return [for (final ph in g.phases ?? const <WorkflowPhase>[]) if (phases.contains(ph.id)) ph];
+  return [
+    for (final ph in g.phases ?? const <WorkflowPhase>[])
+      if (phases.contains(ph.id)) ph
+  ];
 }
 
-String instanceCardId(String participantId, int ordinal) => '$participantId@$ordinal';
+String instanceCardId(String participantId, int ordinal) =>
+    '$participantId@$ordinal';
 
 class ParticipantInstance {
   const ParticipantInstance({
@@ -766,7 +801,8 @@ class ParticipantInstance {
 }
 
 class LiveParticipantView {
-  const LiveParticipantView(this.graph, this.participantStatuses, this.instances);
+  const LiveParticipantView(
+      this.graph, this.participantStatuses, this.instances);
   final WorkflowGraph graph;
   final Map<String, StepRunStatus> participantStatuses;
   final Map<String, ParticipantInstance> instances;
@@ -797,7 +833,8 @@ LiveParticipantView liveParticipantView(WorkflowGraph graph, WorkflowRun? run) {
   Set<String> sitesOf(WorkflowParticipant p) =>
       {for (final id in p.steps) siteOf[id] ?? id};
 
-  List<WorkflowRunActor> instancesOfCard(WorkflowParticipant p, Set<String> sites) {
+  List<WorkflowRunActor> instancesOfCard(
+      WorkflowParticipant p, Set<String> sites) {
     final claimed = <WorkflowRunActor>[];
     for (final actor in actorsBySite[p.lane] ?? const <WorkflowRunActor>[]) {
       var seen = false, here = false;
@@ -810,16 +847,19 @@ LiveParticipantView liveParticipantView(WorkflowGraph graph, WorkflowRun? run) {
           break;
         }
       }
-      if (here || (!seen && binder.has(p.phase, actor.phaseName))) claimed.add(actor);
+      if (here || (!seen && binder.has(p.phase, actor.phaseName)))
+        claimed.add(actor);
     }
     return claimed;
   }
 
-  StepRunStatus statusFor(WorkflowParticipant p, int ordinal, Set<String> sites) {
+  StepRunStatus statusFor(
+      WorkflowParticipant p, int ordinal, Set<String> sites) {
     final values = <StepRunStatus>[];
     for (final n in nodesByActor[_actorKey(p.lane, ordinal)] ??
         const <WorkflowRunNode>[]) {
-      if (!sites.contains(n.siteId) || !binder.has(p.phase, n.phaseName)) continue;
+      if (!sites.contains(n.siteId) || !binder.has(p.phase, n.phaseName))
+        continue;
       values.add(statusOfRunNode(n));
     }
     return aggregateRunStatuses(values) ?? StepRunStatus.pending;
@@ -836,18 +876,25 @@ LiveParticipantView liveParticipantView(WorkflowGraph graph, WorkflowRun? run) {
     if (p.member != null) {
       final idx = p.member!.index;
       final actor = idx < actors.length ? actors[idx] : null;
-      participantStatuses[p.id] =
-          actor == null ? StepRunStatus.pending : statusFor(p, actor.ordinal, sites);
+      participantStatuses[p.id] = actor == null
+          ? StepRunStatus.pending
+          : statusFor(p, actor.ordinal, sites);
       if (actor != null) {
         instances[p.id] = ParticipantInstance(
-            participant: p.id, ordinal: actor.ordinal, name: actor.name, bound: true);
+            participant: p.id,
+            ordinal: actor.ordinal,
+            name: actor.name,
+            bound: true);
       }
       participants.add(p);
       continue;
     }
     if (p.many != true && actors.length == 1) {
       instances[p.id] = ParticipantInstance(
-          participant: p.id, ordinal: actors[0].ordinal, name: actors[0].name, bound: true);
+          participant: p.id,
+          ordinal: actors[0].ordinal,
+          name: actors[0].name,
+          bound: true);
       participants.add(p);
       continue;
     }
@@ -871,7 +918,8 @@ LiveParticipantView liveParticipantView(WorkflowGraph graph, WorkflowRun? run) {
     }
     participants.add(p);
   }
-  if (!changed) return LiveParticipantView(graph, participantStatuses, instances);
+  if (!changed)
+    return LiveParticipantView(graph, participantStatuses, instances);
   final handoffs = <WorkflowHandoff>[];
   for (final e in graph.handoffs) {
     for (final f in replacements[e.from] ?? [e.from]) {

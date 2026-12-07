@@ -78,7 +78,8 @@ WorkflowRun? parseWorkflowRun(Object? raw) {
       if (p is! Map) continue;
       final name = _str(p['name']);
       if (name == null) continue;
-      phases.add(WorkflowRunPhaseEntry(name: name, rounds: _int(p['rounds']) ?? 1));
+      phases.add(
+          WorkflowRunPhaseEntry(name: name, rounds: _int(p['rounds']) ?? 1));
     }
   }
 
@@ -155,7 +156,8 @@ WorkflowRun? parseWorkflowRun(Object? raw) {
     // derived from status (the card chrome file says the same).
     resumable: raw['resumable'] == true,
     spentTokens: usage is Map ? (_int(usage['spentTokens']) ?? 0) : 0,
-    artifactCount: raw['artifacts'] is List ? (raw['artifacts'] as List).length : 0,
+    artifactCount:
+        raw['artifacts'] is List ? (raw['artifacts'] as List).length : 0,
   );
 }
 

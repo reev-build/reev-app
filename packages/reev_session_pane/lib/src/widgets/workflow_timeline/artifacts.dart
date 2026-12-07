@@ -190,8 +190,8 @@ class _WorkflowArtifactPillState extends State<WorkflowArtifactPill> {
     final version = a.version ?? 1;
     final showVersion = version >= 2;
     final md = widget.size == WorkflowArtifactPillSize.md;
-    final versionLabel =
-        s.tf('chatToolCallWorkflowRunArtifactsVersion', {'version': '$version'});
+    final versionLabel = s
+        .tf('chatToolCallWorkflowRunArtifactsVersion', {'version': '$version'});
     final versionTail = s.tf(
         'chatToolCallWorkflowRunArtifactsVersionTail', {'version': '$version'});
     final tooltip = widget.tooltip ?? '$kindLabel · $fullTitle';
@@ -210,11 +210,14 @@ class _WorkflowArtifactPillState extends State<WorkflowArtifactPill> {
               overflow: TextOverflow.ellipsis,
               style: t.base.copyWith(
                 color: c.foregroundSubtle,
-                decoration: _hover && openable ? TextDecoration.underline : null,
+                decoration:
+                    _hover && openable ? TextDecoration.underline : null,
               ),
             ),
           ),
-          if (showVersion) Text(versionLabel, style: t.base.copyWith(color: c.foregroundSubtle)),
+          if (showVersion)
+            Text(versionLabel,
+                style: t.base.copyWith(color: c.foregroundSubtle)),
         ],
       );
       link = Tooltip(message: tooltip, child: link);
@@ -427,7 +430,8 @@ class ArtifactSheetGlyph extends StatelessWidget {
               padding: const EdgeInsetsDirectional.only(
                   start: 6, end: 6, top: 2, bottom: 2),
               decoration: BoxDecoration(
-                  color: c.surfaceHover, borderRadius: BorderRadius.circular(4)),
+                  color: c.surfaceHover,
+                  borderRadius: BorderRadius.circular(4)),
               child: Text(badge!,
                   style: t.monoBase.copyWith(
                       fontSize: t.xs.fontSize, color: c.foregroundSubtle)),
@@ -503,10 +507,11 @@ class _ArtifactCaption extends StatelessWidget {
             hover: hover,
             openable: openable,
             size: WorkflowArtifactPillSize.sm,
-            versionLabel:
-                s.tf('chatToolCallWorkflowRunArtifactsVersion', {'version': '$version'}),
-            versionTailLabel:
-                s.tf('chatToolCallWorkflowRunArtifactsVersionTail', {'version': '$version'}),
+            versionLabel: s.tf('chatToolCallWorkflowRunArtifactsVersion',
+                {'version': '$version'}),
+            versionTailLabel: s.tf(
+                'chatToolCallWorkflowRunArtifactsVersionTail',
+                {'version': '$version'}),
           ),
         ],
       ],
@@ -517,7 +522,8 @@ class _ArtifactCaption extends StatelessWidget {
 Widget? _detailWidget(BuildContext context, WorkflowCompletionArtifact a) {
   final s = PaneStrings.of(context);
   final text = artifactDetailText(a,
-      itemsCount: (n) => s.plural('chatToolCallWorkflowRunArtifactsPresetItems', n));
+      itemsCount: (n) =>
+          s.plural('chatToolCallWorkflowRunArtifactsPresetItems', n));
   if (text == null) return null;
   final badge = a.kind == WorkflowArtifactKind.file
       ? artifactFileBadge(sourcePath: a.sourcePath, contentType: a.contentType)
@@ -628,8 +634,8 @@ class _WorkflowArtifactTileState extends State<WorkflowArtifactTile> {
       child: GestureDetector(
         onTap: () => widget.onOpen!(a.id),
         behavior: HitTestBehavior.opaque,
-        child: Semantics(
-            button: true, label: _openLabel(context, a), child: tile),
+        child:
+            Semantics(button: true, label: _openLabel(context, a), child: tile),
       ),
     );
   }
@@ -731,7 +737,9 @@ class _WorkflowArtifactRowState extends State<WorkflowArtifactRow> {
                           style: t.monoBase.copyWith(
                               fontSize: t.xs.fontSize,
                               color: c.foregroundSubtlest,
-                              fontFeatures: const [FontFeature.tabularFigures()]),
+                              fontFeatures: const [
+                                FontFeature.tabularFigures()
+                              ]),
                         ),
                         if (detailText != null) ...[
                           Text(
@@ -896,7 +904,8 @@ class _WorkflowArtifactMoreLineState extends State<_WorkflowArtifactMoreLine> {
       ),
     );
     line = _arrive(line, widget.enterDelayMs);
-    line = Tooltip(message: s.t('chatToolCallWorkflowOpenRunDetails'), child: line);
+    line = Tooltip(
+        message: s.t('chatToolCallWorkflowOpenRunDetails'), child: line);
     if (!openable) return line;
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),

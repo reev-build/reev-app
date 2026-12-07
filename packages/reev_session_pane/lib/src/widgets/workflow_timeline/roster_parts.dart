@@ -54,8 +54,8 @@ class RosterTally extends StatelessWidget {
                       size: 10, color: c.success),
                   StepRunStatus.running =>
                     SpinningLoader(size: 10, color: c.warning),
-                  StepRunStatus.failed =>
-                    LucideIcon(LucideGlyph.circleX, size: 10, color: c.destructive),
+                  StepRunStatus.failed => LucideIcon(LucideGlyph.circleX,
+                      size: 10, color: c.destructive),
                   StepRunStatus.pending => Container(
                       width: 8,
                       height: 8,
@@ -153,8 +153,7 @@ class RosterMeter extends StatelessWidget {
       for (final status in RosterTally._order)
         if ((counts[status] ?? 0) > 0)
           switch (status) {
-            StepRunStatus.done => s.tf(
-                'chatToolCallWorkflowTimelineRosterDone',
+            StepRunStatus.done => s.tf('chatToolCallWorkflowTimelineRosterDone',
                 {'count': '${counts[status]}'}),
             StepRunStatus.running => s.tf(
                 'chatToolCallWorkflowTimelineRosterRunning',

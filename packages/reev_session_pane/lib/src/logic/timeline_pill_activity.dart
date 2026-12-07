@@ -10,7 +10,9 @@ import 'workflow_graph.dart';
   TimelinePill pill,
 ) {
   final stepsById = {for (final s in graph.steps) s.id: s};
-  final statuses = run == null ? const <String, StepRunStatus>{} : workflowRunOverlay(run, graph).statuses;
+  final statuses = run == null
+      ? const <String, StepRunStatus>{}
+      : workflowRunOverlay(run, graph).statuses;
   var asks = 0, reads = 0;
   String? running, done, first;
   for (final id in pill.stepIds) {

@@ -11,8 +11,7 @@ import '../logic/subagent_model_label.dart';
 import '../logic/thought_levels.dart';
 import '../logic/timeline_summary.dart';
 import '../logic/workflow_graph.dart';
-import '../logic/workflow_ask_settings.dart'
-    show WorkflowAskSettingsContent;
+import '../logic/workflow_ask_settings.dart' show WorkflowAskSettingsContent;
 import '../logic/workflow_input.dart';
 import '../logic/workflow_settings_model_choices.dart';
 import '../logic/timeline_holes.dart';
@@ -49,8 +48,7 @@ class WorkflowPermissionHoles extends StatelessWidget {
       runSpacing: 4,
       children: [
         Text(s.t('wfHolesLabel'),
-            style:
-                TextStyle(fontSize: 12, color: colors.foregroundSubtlest)),
+            style: TextStyle(fontSize: 12, color: colors.foregroundSubtlest)),
         for (final hole in holes)
           Tooltip(
             message: hole.name,
@@ -73,16 +71,15 @@ class WorkflowPermissionHoles extends StatelessWidget {
                     child: Text(hole.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            fontSize: 12, color: colors.foreground)),
+                        style:
+                            TextStyle(fontSize: 12, color: colors.foreground)),
                   ),
                 ],
               ),
             ),
           ),
         Text(s.t('wfHolesNote'),
-            style:
-                TextStyle(fontSize: 12, color: colors.foregroundSubtlest)),
+            style: TextStyle(fontSize: 12, color: colors.foregroundSubtlest)),
       ],
     );
   }
@@ -267,12 +264,15 @@ class _WorkflowPermissionBlockState extends State<WorkflowPermissionBlock> {
             text: workflowSubagentModelText(format, describedLabel),
             tooltip: workflowSubagentModelTooltip(format, describedLabel),
           );
-    final livePredecessor = predecessor != null &&
-        isWorkflowAmendPredecessorLive(predecessor);
+    final livePredecessor =
+        predecessor != null && isWorkflowAmendPredecessorLive(predecessor);
 
     final fallback = s.t('wfTcWorkflowFallbackName');
-    final titleText =
-        fill ? s.t('wfHoleTitle') : amend ? s.t('wfAmendTitle') : s.t('wfTitle');
+    final titleText = fill
+        ? s.t('wfHoleTitle')
+        : amend
+            ? s.t('wfAmendTitle')
+            : s.t('wfTitle');
     final nameText = fill
         ? (hole.name ?? hole.holeId ?? fallback)
         : (workflowName ?? fallback);
@@ -408,8 +408,9 @@ class WorkflowSavedSourceBadge extends StatelessWidget {
     final typo = context.typography;
     final scope =
         saved.scope == 'project' ? s.t('wfSavedScopeProject') : saved.scope;
-    final badge =
-        scope == null ? s.t('wfSavedBadge') : '${s.t('wfSavedBadge')} \u00B7 $scope';
+    final badge = scope == null
+        ? s.t('wfSavedBadge')
+        : '${s.t('wfSavedBadge')} \u00B7 $scope';
     final args = saved.args.entries.toList();
     return Container(
       key: const Key('workflow-saved-source'),
@@ -449,8 +450,8 @@ class WorkflowSavedSourceBadge extends StatelessWidget {
                   key: const Key('workflow-saved-source-path'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: typo.monoBase
-                      .copyWith(fontSize: 12, color: colors.foregroundSubtlest)),
+                  style: typo.monoBase.copyWith(
+                      fontSize: 12, color: colors.foregroundSubtlest)),
             ),
           ],
           if (args.isNotEmpty) ...[
@@ -469,8 +470,7 @@ class WorkflowSavedSourceBadge extends StatelessWidget {
                       padding: const EdgeInsetsDirectional.only(end: 12),
                       child: Text(e.key,
                           style: typo.monoBase.copyWith(
-                              fontSize: 14,
-                              color: colors.foregroundSubtlest)),
+                              fontSize: 14, color: colors.foregroundSubtlest)),
                     ),
                     Text(formatWorkflowArgValue(e.value),
                         style: typo.monoBase.copyWith(

@@ -77,8 +77,7 @@ class PillStatusMark extends StatelessWidget {
       child: Semantics(
         label: label,
         child: switch (status) {
-          StepRunStatus.running =>
-            SpinningLoader(size: 14, color: color),
+          StepRunStatus.running => SpinningLoader(size: 14, color: color),
           StepRunStatus.done =>
             LucideIcon(LucideGlyph.circleCheck, size: 14, color: color),
           _ => LucideIcon(LucideGlyph.circleX, size: 14, color: color),
@@ -219,7 +218,8 @@ class _WorkflowAgentPillState extends State<WorkflowAgentPill> {
         curve: Interval(delay / (160 + delay), 1, curve: Curves.easeOut),
         builder: (context, v, child) => Opacity(
           opacity: v,
-          child: Transform.translate(offset: Offset(0, 4 * (1 - v)), child: child),
+          child:
+              Transform.translate(offset: Offset(0, 4 * (1 - v)), child: child),
         ),
         child: pill,
       );

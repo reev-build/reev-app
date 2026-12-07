@@ -106,8 +106,8 @@ class _WorkflowRunSaveSlotsState extends State<WorkflowRunSaveSlots> {
     if ((hasArgs || entry.scope == SavedWorkflowScope.global) &&
         widget.onRequestLaunch != null) {
       c.clearLaunchError();
-      await widget.onRequestLaunch!(context, entry, c.runArgs,
-          (args) => c.launch(entry, args));
+      await widget.onRequestLaunch!(
+          context, entry, c.runArgs, (args) => c.launch(entry, args));
       return;
     }
     final err = await c.launch(entry, c.runArgs ?? const {});
@@ -132,9 +132,10 @@ class _WorkflowRunSaveSlotsState extends State<WorkflowRunSaveSlots> {
     );
     if (saved != null && saved.ok && mounted) {
       final s = PaneStrings.of(context);
-      setState(() => _announcement = s.t(saved.scope == SavedWorkflowScope.global
-          ? 'chatToolCallWorkflowSaveRunAnnounceGlobal'
-          : 'chatToolCallWorkflowSaveRunAnnounceProject'));
+      setState(() => _announcement = s.t(
+          saved.scope == SavedWorkflowScope.global
+              ? 'chatToolCallWorkflowSaveRunAnnounceGlobal'
+              : 'chatToolCallWorkflowSaveRunAnnounceProject'));
     }
   }
 
@@ -148,7 +149,8 @@ class _WorkflowRunSaveSlotsState extends State<WorkflowRunSaveSlots> {
         ? null
         : WorkflowRunSavedChip(
             label: s.t('chatToolCallWorkflowSaveRunChip'),
-            hint: hub == null ? null : s.t('chatToolCallWorkflowSaveRunChipHint'),
+            hint:
+                hub == null ? null : s.t('chatToolCallWorkflowSaveRunChipHint'),
             onOpen: hub == null
                 ? null
                 : () => hub.openWorkflow(name: entry.name, scope: entry.scope),
@@ -169,7 +171,8 @@ class _WorkflowRunSaveSlotsState extends State<WorkflowRunSaveSlots> {
           size: ReevButtonSize.compact,
           icon: c.launching
               ? const SizedBox(
-                  width: 14, height: 14,
+                  width: 14,
+                  height: 14,
                   child: CircularProgressIndicator(strokeWidth: 2))
               : Icon(saving ? Icons.save_outlined : Icons.play_arrow_rounded,
                   size: 14),
@@ -206,8 +209,8 @@ class WorkflowRunSavedChip extends StatelessWidget {
     final colors = context.colors;
     final chip = Container(
       key: const Key('workflow-saved-chip'),
-      padding: const EdgeInsetsDirectional.only(
-          start: 6, end: 8, top: 2, bottom: 2),
+      padding:
+          const EdgeInsetsDirectional.only(start: 6, end: 8, top: 2, bottom: 2),
       decoration: BoxDecoration(
         color: colors.surface,
         borderRadius: BorderRadius.circular(999),
@@ -301,10 +304,14 @@ class _WorkflowSaveSheetState extends State<WorkflowSaveSheet> {
   bool get _nameInvalid =>
       _trimmed.isNotEmpty && !isValidSavedWorkflowNameText(_trimmed);
   bool get _canDirectSave =>
-      !c.directSaveUnsupported && _trimmed.isNotEmpty && !_nameInvalid && !c.saving;
+      !c.directSaveUnsupported &&
+      _trimmed.isNotEmpty &&
+      !_nameInvalid &&
+      !c.saving;
 
   void _update(WorkflowSaveDraft next) {
-    final probeChanged = next.name.trim() != _draft.name.trim() || next.scope != _draft.scope;
+    final probeChanged =
+        next.name.trim() != _draft.name.trim() || next.scope != _draft.scope;
     setState(() {
       _draft = next;
       _failure = null;
@@ -321,7 +328,9 @@ class _WorkflowSaveSheetState extends State<WorkflowSaveSheet> {
       _shadowing = false;
     });
     final name = _trimmed;
-    if (c.directSaveUnsupported || name.isEmpty || !isValidSavedWorkflowNameText(name)) {
+    if (c.directSaveUnsupported ||
+        name.isEmpty ||
+        !isValidSavedWorkflowNameText(name)) {
       return;
     }
     final scope = _draft.scope;
@@ -381,7 +390,8 @@ class _WorkflowSaveSheetState extends State<WorkflowSaveSheet> {
         setState(() => _taken = true);
         return;
       }
-      setState(() => _failure = (reason: result.reason ?? 'generic', detail: result.detail));
+      setState(() => _failure =
+          (reason: result.reason ?? 'generic', detail: result.detail));
     } catch (e) {
       if (mounted) setState(() => _failure = (reason: 'generic', detail: '$e'));
     }
@@ -403,8 +413,8 @@ class _WorkflowSaveSheetState extends State<WorkflowSaveSheet> {
     return ReevSheet(
       title: Text(s.t('chatToolCallWorkflowSaveRunTitle')),
       child: ConstrainedBox(
-        constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.7),
+        constraints:
+            BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
         child: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -419,7 +429,8 @@ class _WorkflowSaveSheetState extends State<WorkflowSaveSheet> {
                   expand: true,
                   icon: _sending
                       ? const SizedBox(
-                          width: 14, height: 14,
+                          width: 14,
+                          height: 14,
                           child: CircularProgressIndicator(strokeWidth: 2))
                       : const Icon(Icons.auto_awesome, size: 14),
                   onPressed: (_sending || c.saving) ? null : _lead,
@@ -430,7 +441,10 @@ class _WorkflowSaveSheetState extends State<WorkflowSaveSheet> {
                       (c.directSaveUnsupported
                           ? ' ${s.t('chatToolCallWorkflowSaveRunLeadUnsupported')}'
                           : ''),
-                  style: TextStyle(fontSize: 13, height: 1.3, color: colors.foregroundSubtle),
+                  style: TextStyle(
+                      fontSize: 13,
+                      height: 1.3,
+                      color: colors.foregroundSubtle),
                 ),
               ],
               if (!c.directSaveUnsupported) ...[
@@ -441,7 +455,8 @@ class _WorkflowSaveSheetState extends State<WorkflowSaveSheet> {
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                       child: Text(s.t('chatToolCallWorkflowSaveRunOr'),
-                          style: TextStyle(fontSize: 12, color: colors.foregroundSubtlest)),
+                          style: TextStyle(
+                              fontSize: 12, color: colors.foregroundSubtlest)),
                     ),
                     Expanded(child: Container(height: 1, color: colors.border)),
                   ]),
@@ -478,7 +493,9 @@ class _WorkflowSaveSheetState extends State<WorkflowSaveSheet> {
                   key: const Key('workflow-save-name-helper'),
                   style: TextStyle(
                       fontSize: 12,
-                      color: _nameInvalid ? colors.destructive : colors.foregroundSubtlest),
+                      color: _nameInvalid
+                          ? colors.destructive
+                          : colors.foregroundSubtlest),
                 ),
                 const SizedBox(height: 10),
                 _label(s.t('chatToolCallWorkflowSaveScopeLabel'), colors),
@@ -499,8 +516,10 @@ class _WorkflowSaveSheetState extends State<WorkflowSaveSheet> {
                 if (c.scopeLocked)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
-                    child: Text(s.t('chatToolCallWorkflowSaveRunScopeRemoteOnly'),
-                        style: TextStyle(fontSize: 12, color: colors.foregroundSubtlest)),
+                    child: Text(
+                        s.t('chatToolCallWorkflowSaveRunScopeRemoteOnly'),
+                        style: TextStyle(
+                            fontSize: 12, color: colors.foregroundSubtlest)),
                   ),
                 const SizedBox(height: 10),
                 _label(s.t('chatToolCallWorkflowSaveRunDescription'), colors),
@@ -513,7 +532,8 @@ class _WorkflowSaveSheetState extends State<WorkflowSaveSheet> {
                 ),
                 const SizedBox(height: 4),
                 Text(s.t('chatToolCallWorkflowSaveRunDescriptionHelper'),
-                    style: TextStyle(fontSize: 12, color: colors.foregroundSubtlest)),
+                    style: TextStyle(
+                        fontSize: 12, color: colors.foregroundSubtlest)),
                 const SizedBox(height: 10),
                 _consequence(s, colors, mono, path),
                 const SizedBox(height: 10),
@@ -525,7 +545,8 @@ class _WorkflowSaveSheetState extends State<WorkflowSaveSheet> {
                     variant: ReevButtonVariant.ghost,
                     icon: c.saving
                         ? const SizedBox(
-                            width: 14, height: 14,
+                            width: 14,
+                            height: 14,
                             child: CircularProgressIndicator(strokeWidth: 2))
                         : null,
                     onPressed: _canDirectSave ? _directSave : null,
@@ -545,15 +566,14 @@ class _WorkflowSaveSheetState extends State<WorkflowSaveSheet> {
   /// One slot, three-way: agent rejection, then overwrite warning, then the
   /// consequence sentence. Shadowing is appended to the last two (shadowing
   /// and overwrite are different facts).
-  Widget _consequence(PaneStrings s, dynamic colors, TextStyle mono, String path) {
+  Widget _consequence(
+      PaneStrings s, dynamic colors, TextStyle mono, String path) {
     final shadow = _shadowing
-        ? s
-            .t('chatToolCallWorkflowSaveRunShadowing')
-            .replaceAll(
-                '{text}',
-                s.t(_draft.scope == SavedWorkflowScope.global
-                    ? 'chatToolCallWorkflowSaveScopeHiddenByProject'
-                    : 'chatToolCallWorkflowSaveScopeHidesGlobal'))
+        ? s.t('chatToolCallWorkflowSaveRunShadowing').replaceAll(
+            '{text}',
+            s.t(_draft.scope == SavedWorkflowScope.global
+                ? 'chatToolCallWorkflowSaveScopeHiddenByProject'
+                : 'chatToolCallWorkflowSaveScopeHidesGlobal'))
         : null;
     final f = _failure;
     if (f != null) {
@@ -571,7 +591,8 @@ class _WorkflowSaveSheetState extends State<WorkflowSaveSheet> {
                 child: Text(f.detail!,
                     maxLines: 6,
                     overflow: TextOverflow.ellipsis,
-                    style: mono.copyWith(fontSize: 12, color: colors.foregroundSubtle)),
+                    style: mono.copyWith(
+                        fontSize: 12, color: colors.foregroundSubtle)),
               ),
           ],
         ),
@@ -589,7 +610,8 @@ class _WorkflowSaveSheetState extends State<WorkflowSaveSheet> {
         child: Text(
           s.t('chatToolCallWorkflowSaveRunOverwrite') +
               (shadow == null ? '' : ' $shadow'),
-          style: TextStyle(fontSize: 13, height: 1.3, color: colors.foregroundSubtle),
+          style: TextStyle(
+              fontSize: 13, height: 1.3, color: colors.foregroundSubtle),
         ),
       );
     }
@@ -602,12 +624,14 @@ class _WorkflowSaveSheetState extends State<WorkflowSaveSheet> {
         .split(slot);
     return Text.rich(
       TextSpan(
-        style: TextStyle(fontSize: 13, height: 1.3, color: colors.foregroundSubtle),
+        style: TextStyle(
+            fontSize: 13, height: 1.3, color: colors.foregroundSubtle),
         children: [
           TextSpan(text: parts.first),
           TextSpan(
               text: '\u2066$path\u2069',
-              style: mono.copyWith(fontSize: 12, color: colors.foregroundSubtle)),
+              style:
+                  mono.copyWith(fontSize: 12, color: colors.foregroundSubtle)),
           TextSpan(text: parts.length > 1 ? parts[1] : ''),
           if (shadow != null) TextSpan(text: ' $shadow'),
         ],

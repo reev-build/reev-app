@@ -62,13 +62,17 @@ class PaneHeader extends StatelessWidget {
     final gs = st?.glyphSize;
     final gc = st?.glyphColor;
     final flat = st?.flatRingColor;
-    final grouped = st?.centerTitleGroup == true && host.onOpenWorkspace != null;
+    final grouped =
+        st?.centerTitleGroup == true && host.onOpenWorkspace != null;
     final titleText = Text(title,
         key: const Key('session-title'),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: st?.titleStyle ??
-            TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c.foreground));
+            TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: c.foreground));
     return SafeArea(
       bottom: false,
       child: SizedBox(
@@ -77,13 +81,20 @@ class PaneHeader extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8),
           child: Row(children: [
             if (host.onFind != null)
-              _Round(const Key('hdr-find'), PaneGlyph.search, 'Find', host.onFind!, circle, pitch, gs: gs, gc: gc, flat: flat),
+              _Round(const Key('hdr-find'), PaneGlyph.search, 'Find',
+                  host.onFind!, circle, pitch,
+                  gs: gs, gc: gc, flat: flat),
             if (host.onToggleSidebar != null)
-              _Round(const Key('hdr-sidebar'), PaneGlyph.sidebar, s.t('sidebar'), host.onToggleSidebar!, circle, pitch, gs: gs, gc: gc, flat: flat),
+              _Round(const Key('hdr-sidebar'), PaneGlyph.sidebar,
+                  s.t('sidebar'), host.onToggleSidebar!, circle, pitch,
+                  gs: gs, gc: gc, flat: flat),
             if (host.onNewTask != null)
-              _Round(const Key('hdr-new'), PaneGlyph.newChat, s.t('newTask'), host.onNewTask!, circle, pitch, gs: gs, gc: gc, flat: flat),
+              _Round(const Key('hdr-new'), PaneGlyph.newChat, s.t('newTask'),
+                  host.onNewTask!, circle, pitch,
+                  gs: gs, gc: gc, flat: flat),
             if (host.onOpenWorkspace != null && !grouped)
-              _Round(const Key('hdr-workspace'), PaneGlyph.folder, s.t('workspace'), host.onOpenWorkspace!, circle, pitch,
+              _Round(const Key('hdr-workspace'), PaneGlyph.folder,
+                  s.t('workspace'), host.onOpenWorkspace!, circle, pitch,
                   glass: false),
             if (grouped)
               Expanded(
@@ -96,7 +107,8 @@ class PaneHeader extends StatelessWidget {
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
                         CustomPaint(
                             size: const Size(18.1, 18.1),
-                            painter: PaneGlyphPainter(PaneGlyph.folder, gc ?? c.foregroundSubtle)),
+                            painter: PaneGlyphPainter(
+                                PaneGlyph.folder, gc ?? c.foregroundSubtle)),
                         const SizedBox(width: 8),
                         Flexible(child: titleText),
                       ]),
@@ -105,24 +117,32 @@ class PaneHeader extends StatelessWidget {
                 ),
               )
             else
-            Expanded(
-              child: Semantics(
-                header: true,
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.only(start: 4, end: 12),
-                  child: titleText,
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: Padding(
+                    padding:
+                        const EdgeInsetsDirectional.only(start: 4, end: 12),
+                    child: titleText,
+                  ),
                 ),
               ),
-            ),
             if (busy)
               const Padding(
                 padding: EdgeInsetsDirectional.only(end: 8),
-                child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                child: SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2)),
               ),
             if (host.onToggleTerminal != null)
-              _Round(const Key('hdr-terminal'), PaneGlyph.terminal, s.t('terminal'), host.onToggleTerminal!, circle, pitch, gs: gs, gc: gc, flat: flat),
+              _Round(const Key('hdr-terminal'), PaneGlyph.terminal,
+                  s.t('terminal'), host.onToggleTerminal!, circle, pitch,
+                  gs: gs, gc: gc, flat: flat),
             if (host.onToggleSidePane != null)
-              _Round(const Key('hdr-sidepane'), PaneGlyph.panel, s.t('sidePane'), host.onToggleSidePane!, circle, pitch, gs: gs, gc: gc, flat: flat),
+              _Round(const Key('hdr-sidepane'), PaneGlyph.panel,
+                  s.t('sidePane'), host.onToggleSidePane!, circle, pitch,
+                  gs: gs, gc: gc, flat: flat),
           ]),
         ),
       ),
@@ -131,7 +151,9 @@ class PaneHeader extends StatelessWidget {
 }
 
 class _Round extends StatelessWidget {
-  const _Round(Key key, this.icon, this.tooltip, this.onTap, this.circle, this.pitch, {this.glass = true, this.gs, this.gc, this.flat})
+  const _Round(
+      Key key, this.icon, this.tooltip, this.onTap, this.circle, this.pitch,
+      {this.glass = true, this.gs, this.gc, this.flat})
       : super(key: key);
   final PaneGlyph icon;
   final String tooltip;
@@ -146,8 +168,12 @@ class _Round extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final glyph = icon == PaneGlyph.folder
-        ? CustomPaint(size: const Size(17, 17), painter: PaneGlyphPainter(icon, c.foregroundSubtle))
-        : CustomPaint(size: Size(gs ?? 20, gs ?? 20), painter: PaneGlyphPainter(icon, gc ?? c.foreground));
+        ? CustomPaint(
+            size: const Size(17, 17),
+            painter: PaneGlyphPainter(icon, c.foregroundSubtle))
+        : CustomPaint(
+            size: Size(gs ?? 20, gs ?? 20),
+            painter: PaneGlyphPainter(icon, gc ?? c.foreground));
     return Tooltip(
       message: tooltip,
       child: InkResponse(
@@ -165,7 +191,9 @@ class _Round extends StatelessWidget {
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: flat ?? const Color(0x9E161616),
-                      border: flat != null ? null : Border.all(color: const Color(0x0DFFFFFF)),
+                      border: flat != null
+                          ? null
+                          : Border.all(color: const Color(0x0DFFFFFF)),
                     ),
                     child: glyph,
                   )
@@ -196,50 +224,82 @@ class PaneGlyphPainter extends CustomPainter {
     final path = Path();
     switch (g) {
       case PaneGlyph.sidebar:
-        path.addRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(3, 3, 18, 18), const Radius.circular(2)));
-        path.moveTo(9, 3); path.lineTo(9, 21);
-        path.moveTo(14, 9.5); path.lineTo(16.5, 12); path.lineTo(14, 14.5);
+        path.addRRect(RRect.fromRectAndRadius(
+            const Rect.fromLTWH(3, 3, 18, 18), const Radius.circular(2)));
+        path.moveTo(9, 3);
+        path.lineTo(9, 21);
+        path.moveTo(14, 9.5);
+        path.lineTo(16.5, 12);
+        path.lineTo(14, 14.5);
       case PaneGlyph.newChat:
         path.moveTo(7.9, 20);
-        path.arcToPoint(const Offset(4, 16.1), radius: const Radius.circular(9), largeArc: true, clockwise: false);
+        path.arcToPoint(const Offset(4, 16.1),
+            radius: const Radius.circular(9), largeArc: true, clockwise: false);
         path.lineTo(2, 22);
         path.close();
-        path.moveTo(8, 12); path.lineTo(16, 12);
-        path.moveTo(12, 8); path.lineTo(12, 16);
+        path.moveTo(8, 12);
+        path.lineTo(16, 12);
+        path.moveTo(12, 8);
+        path.lineTo(12, 16);
       case PaneGlyph.folder:
-        path.moveTo(4, 20); path.lineTo(20, 20);
-        path.arcToPoint(const Offset(22, 18), radius: const Radius.circular(2), clockwise: false);
+        path.moveTo(4, 20);
+        path.lineTo(20, 20);
+        path.arcToPoint(const Offset(22, 18),
+            radius: const Radius.circular(2), clockwise: false);
         path.lineTo(22, 8);
-        path.arcToPoint(const Offset(20, 6), radius: const Radius.circular(2), clockwise: false);
-        path.lineTo(12.5, 6); path.lineTo(10.7, 3.7);
-        path.arcToPoint(const Offset(9, 3), radius: const Radius.circular(2), clockwise: false);
+        path.arcToPoint(const Offset(20, 6),
+            radius: const Radius.circular(2), clockwise: false);
+        path.lineTo(12.5, 6);
+        path.lineTo(10.7, 3.7);
+        path.arcToPoint(const Offset(9, 3),
+            radius: const Radius.circular(2), clockwise: false);
         path.lineTo(4, 3);
-        path.arcToPoint(const Offset(2, 5), radius: const Radius.circular(2), clockwise: false);
+        path.arcToPoint(const Offset(2, 5),
+            radius: const Radius.circular(2), clockwise: false);
         path.lineTo(2, 18);
-        path.arcToPoint(const Offset(4, 20), radius: const Radius.circular(2), clockwise: false);
+        path.arcToPoint(const Offset(4, 20),
+            radius: const Radius.circular(2), clockwise: false);
       case PaneGlyph.terminal:
-        path.addRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(3, 3, 18, 18), const Radius.circular(2)));
-        path.moveTo(7, 11); path.lineTo(9, 9); path.lineTo(7, 7);
-        path.moveTo(11, 13); path.lineTo(15, 13);
+        path.addRRect(RRect.fromRectAndRadius(
+            const Rect.fromLTWH(3, 3, 18, 18), const Radius.circular(2)));
+        path.moveTo(7, 11);
+        path.lineTo(9, 9);
+        path.lineTo(7, 7);
+        path.moveTo(11, 13);
+        path.lineTo(15, 13);
       case PaneGlyph.panel:
-        path.addRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(3, 3, 18, 18), const Radius.circular(2)));
-        path.moveTo(9, 3); path.lineTo(9, 21);
-        path.moveTo(16, 9.5); path.lineTo(13.5, 12); path.lineTo(16, 14.5);
+        path.addRRect(RRect.fromRectAndRadius(
+            const Rect.fromLTWH(3, 3, 18, 18), const Radius.circular(2)));
+        path.moveTo(9, 3);
+        path.lineTo(9, 21);
+        path.moveTo(16, 9.5);
+        path.lineTo(13.5, 12);
+        path.lineTo(16, 14.5);
       case PaneGlyph.plus:
-        path.moveTo(5, 12); path.lineTo(19, 12);
-        path.moveTo(12, 5); path.lineTo(12, 19);
+        path.moveTo(5, 12);
+        path.lineTo(19, 12);
+        path.moveTo(12, 5);
+        path.lineTo(12, 19);
       case PaneGlyph.search:
-        path.addOval(Rect.fromCircle(center: const Offset(10.5, 10.5), radius: 6.5));
-        path.moveTo(15.5, 15.5); path.lineTo(20, 20);
+        path.addOval(
+            Rect.fromCircle(center: const Offset(10.5, 10.5), radius: 6.5));
+        path.moveTo(15.5, 15.5);
+        path.lineTo(20, 20);
         break;
       case PaneGlyph.hand:
         const r = Radius.circular(2);
-        path.moveTo(18, 11); path.lineTo(18, 6);
-        path.arcToPoint(const Offset(14, 6), radius: r, clockwise: false); path.lineTo(14, 11);
-        path.moveTo(14, 10); path.lineTo(14, 4);
-        path.arcToPoint(const Offset(10, 4), radius: r, clockwise: false); path.lineTo(10, 6);
-        path.moveTo(10, 10.5); path.lineTo(10, 6);
-        path.arcToPoint(const Offset(6, 6), radius: r, clockwise: false); path.lineTo(6, 14);
+        path.moveTo(18, 11);
+        path.lineTo(18, 6);
+        path.arcToPoint(const Offset(14, 6), radius: r, clockwise: false);
+        path.lineTo(14, 11);
+        path.moveTo(14, 10);
+        path.lineTo(14, 4);
+        path.arcToPoint(const Offset(10, 4), radius: r, clockwise: false);
+        path.lineTo(10, 6);
+        path.moveTo(10, 10.5);
+        path.lineTo(10, 6);
+        path.arcToPoint(const Offset(6, 6), radius: r, clockwise: false);
+        path.lineTo(6, 14);
         path.moveTo(18, 8);
         path.arcToPoint(const Offset(22, 8), radius: r, largeArc: true);
         path.lineTo(22, 14);

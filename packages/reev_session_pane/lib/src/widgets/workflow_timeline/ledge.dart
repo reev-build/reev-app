@@ -144,8 +144,7 @@ class WorkflowLedge extends StatelessWidget {
           ),
         _LedgeLamp(
           station: stations[shown[k]],
-          label:
-              '${nameOf(shown[k])} · ${_statusLabel(s, stations[shown[k]])}',
+          label: '${nameOf(shown[k])} · ${_statusLabel(s, stations[shown[k]])}',
           onTap: () => onSelect(shown[k]),
         ),
       ],
@@ -301,9 +300,9 @@ class _WorkflowTimelineScrollbarState extends State<WorkflowTimelineScrollbar> {
             // this into a smooth scroll (unless reduced motion).
             onTapDown: (d) {
               final direction = d.localPosition.dx < thumb.left ? -1 : 1;
-              widget.onScrollTo((widget.scrollLeft +
-                      direction * widget.clientWidth)
-                  .clamp(0.0, range));
+              widget.onScrollTo(
+                  (widget.scrollLeft + direction * widget.clientWidth)
+                      .clamp(0.0, range));
             },
             child: SizedBox(
               height: 12,
@@ -323,36 +322,36 @@ class _WorkflowTimelineScrollbarState extends State<WorkflowTimelineScrollbar> {
                     bottom: 0,
                     width: thumb.width,
                     child: Listener(
-                    // The DOM original measures the drag from pointerdown;
-                    // Flutter's drag-start details only arrive after the
-                    // touch slop, so the down position comes from a Listener.
-                    onPointerDown: (e) => _dragStartX = e.position.dx,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onHorizontalDragStart: (d) {
-                        _dragging = true;
-                        _dragStartLeft = widget.scrollLeft;
-                        setState(() {});
-                      },
-                      onHorizontalDragUpdate: (d) {
-                        widget.onScrollTo((_dragStartLeft +
-                                (d.globalPosition.dx - _dragStartX) * ratio)
-                            .clamp(0.0, range));
-                      },
-                      onHorizontalDragEnd: (_) =>
-                          setState(() => _dragging = false),
-                      onHorizontalDragCancel: () =>
-                          setState(() => _dragging = false),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 150),
-                        height: thick ? 4 : 2,
-                        decoration: BoxDecoration(
-                          color: c.foregroundSubtlest,
-                          borderRadius: BorderRadius.circular(2),
+                      // The DOM original measures the drag from pointerdown;
+                      // Flutter's drag-start details only arrive after the
+                      // touch slop, so the down position comes from a Listener.
+                      onPointerDown: (e) => _dragStartX = e.position.dx,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onHorizontalDragStart: (d) {
+                          _dragging = true;
+                          _dragStartLeft = widget.scrollLeft;
+                          setState(() {});
+                        },
+                        onHorizontalDragUpdate: (d) {
+                          widget.onScrollTo((_dragStartLeft +
+                                  (d.globalPosition.dx - _dragStartX) * ratio)
+                              .clamp(0.0, range));
+                        },
+                        onHorizontalDragEnd: (_) =>
+                            setState(() => _dragging = false),
+                        onHorizontalDragCancel: () =>
+                            setState(() => _dragging = false),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 150),
+                          height: thick ? 4 : 2,
+                          decoration: BoxDecoration(
+                            color: c.foregroundSubtlest,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
                         ),
                       ),
                     ),
-                  ),
                   ),
                 ],
               ),

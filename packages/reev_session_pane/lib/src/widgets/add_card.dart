@@ -86,8 +86,8 @@ class AddCard extends StatelessWidget {
         child: Align(
           alignment: Alignment.bottomCenter,
           child: Padding(
-            padding: EdgeInsets.only(
-                left: 7.5, right: 7.5, bottom: bottomOffset),
+            padding:
+                EdgeInsets.only(left: 7.5, right: 7.5, bottom: bottomOffset),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 487),
               child: AddCard(
@@ -150,8 +150,7 @@ class AddCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(9.4)),
               child: Row(children: [
                 const SizedBox(width: 19.8),
-                const Icon(Icons.attach_file,
-                    size: 15, color: _buttonText),
+                const Icon(Icons.attach_file, size: 15, color: _buttonText),
                 const SizedBox(width: 10),
                 BidiText(s.t('addAttachments'),
                     style: const TextStyle(
@@ -180,8 +179,7 @@ class AddCard extends StatelessWidget {
                         const SizedBox(width: 8),
                         BidiText(s.t('mentionLoading'),
                             style: const TextStyle(
-                                fontSize: 12.2,
-                                color: Color(0xFF7A7A7A))),
+                                fontSize: 12.2, color: Color(0xFF7A7A7A))),
                       ]),
                     )
                   else
@@ -201,16 +199,14 @@ class AddCard extends StatelessWidget {
           child: Row(children: [
             _shortcut(MentionCategory.files, '@', s.t('addContext')),
             const SizedBox(width: 24),
-            _shortcut(
-                MentionCategory.commands, '/', s.t('addCapabilities')),
+            _shortcut(MentionCategory.commands, '/', s.t('addCapabilities')),
           ]),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20.7, 5.6, 20.7, 11.3),
           child: Align(
             alignment: AlignmentDirectional.centerStart,
-            child: _shortcut(
-                MentionCategory.skills, r'$', s.t('addSkills')),
+            child: _shortcut(MentionCategory.skills, r'$', s.t('addSkills')),
           ),
         ),
         const Divider(height: 1, thickness: 1, color: _dividerColor),
@@ -227,14 +223,13 @@ class AddCard extends StatelessWidget {
                   key: const Key('add-search'),
                   controller: searchController,
                   onChanged: onSearchChanged,
-                  style: const TextStyle(
-                      fontSize: 11.8, color: _titleColor),
+                  style: const TextStyle(fontSize: 11.8, color: _titleColor),
                   decoration: InputDecoration(
                     isCollapsed: true,
                     border: InputBorder.none,
                     hintText: s.t('addSearchHint'),
-                    hintStyle: const TextStyle(
-                        fontSize: 11.8, color: _descColor),
+                    hintStyle:
+                        const TextStyle(fontSize: 11.8, color: _descColor),
                   ),
                 ),
               ),
@@ -281,8 +276,7 @@ class AddCard extends StatelessWidget {
                         text: '  ${m.description}',
                         style: TextStyle(
                             fontSize: 10.8,
-                            color:
-                                disabled ? _disabledDesc : _descColor)),
+                            color: disabled ? _disabledDesc : _descColor)),
                 ]),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -315,8 +309,7 @@ class AddCard extends StatelessWidget {
         alignment: Alignment.center,
         child: BidiText(
             (m.displayLabel ?? m.label).characters.first.toUpperCase(),
-            style: const TextStyle(
-                fontSize: 10, color: Color(0xFF9A9A9A))),
+            style: const TextStyle(fontSize: 10, color: Color(0xFF9A9A9A))),
       );
 
   Widget _sessionRow(MentionItem m) => InkWell(
@@ -332,8 +325,7 @@ class AddCard extends StatelessWidget {
               const SizedBox(width: 11.3),
               Expanded(
                 child: BidiText(m.displayLabel ?? m.label,
-                    style: const TextStyle(
-                        fontSize: 12.2, color: _titleColor),
+                    style: const TextStyle(fontSize: 12.2, color: _titleColor),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis),
               ),
@@ -350,8 +342,7 @@ class AddCard extends StatelessWidget {
         ),
       );
 
-  Widget _shortcut(MentionCategory c, String glyph, String label) =>
-      InkWell(
+  Widget _shortcut(MentionCategory c, String glyph, String label) => InkWell(
         key: Key('add-shortcut-${c.name}'),
         onTap: onShortcut == null ? null : () => onShortcut!(c),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -360,16 +351,14 @@ class AddCard extends StatelessWidget {
             height: 20.7,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-                color: _chipColor,
-                borderRadius: BorderRadius.circular(5.6)),
+                color: _chipColor, borderRadius: BorderRadius.circular(5.6)),
             child: BidiText(glyph,
-                style: const TextStyle(
-                    fontSize: 11.3, color: Color(0xFF8A8A8A))),
+                style:
+                    const TextStyle(fontSize: 11.3, color: Color(0xFF8A8A8A))),
           ),
           const SizedBox(width: 7.5),
           BidiText(label,
-              style: const TextStyle(
-                  fontSize: 11.8, color: Color(0xFF9A9A9A))),
+              style: const TextStyle(fontSize: 11.8, color: Color(0xFF9A9A9A))),
         ]),
       );
 }

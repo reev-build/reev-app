@@ -6,14 +6,17 @@ import 'package:flutter/widgets.dart';
 /// Descendant semantics are merged into one node whose rect is the enlarged box,
 /// so tap-target guidelines measure 44. Put it OUTSIDE any Semantics wrapper of the control.
 class MinHitTarget extends SingleChildRenderObjectWidget {
-  const MinHitTarget({super.key, this.minSize = 44, required Widget child}) : super(child: child);
+  const MinHitTarget({super.key, this.minSize = 44, required Widget child})
+      : super(child: child);
   final double minSize;
 
   @override
-  RenderObject createRenderObject(BuildContext context) => RenderMinHitTarget(minSize);
+  RenderObject createRenderObject(BuildContext context) =>
+      RenderMinHitTarget(minSize);
 
   @override
-  void updateRenderObject(BuildContext context, RenderMinHitTarget renderObject) {
+  void updateRenderObject(
+      BuildContext context, RenderMinHitTarget renderObject) {
     renderObject.minSize = minSize;
   }
 }
@@ -30,7 +33,8 @@ class RenderMinHitTarget extends RenderProxyBox {
   Rect get _expanded {
     final w = size.width < _minSize ? _minSize : size.width;
     final h = size.height < _minSize ? _minSize : size.height;
-    return Rect.fromCenter(center: size.center(Offset.zero), width: w, height: h);
+    return Rect.fromCenter(
+        center: size.center(Offset.zero), width: w, height: h);
   }
 
   @override

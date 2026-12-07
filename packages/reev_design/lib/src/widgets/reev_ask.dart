@@ -74,6 +74,7 @@ class ReevApprovalDock extends StatelessWidget {
     this.onFreeText,
     this.pinActions = false,
     this.keyboardHint,
+    this.originLabel,
   });
   final String title;
   final String riskLabel;
@@ -123,6 +124,11 @@ class ReevApprovalDock extends StatelessWidget {
   /// The reference's chat.permission.keyboardHint (PermissionDialog.tsx:1268),
   /// shown beside Confirm: arrows choose, Enter confirms.
   final String? keyboardHint;
+
+  /// Names who raised the request when it is not the session in view (the
+  /// reference's InteractionRequestOriginBadge): one subtle line under the
+  /// title, wrapping rather than truncating a long subagent name.
+  final String? originLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -221,6 +227,15 @@ class ReevApprovalDock extends StatelessWidget {
                                   ),
                                 ],
                               ),
+                              if (originLabel != null) ...[
+                                const SizedBox(height: ReevSpacing.s1),
+                                BidiText(
+                                  originLabel!,
+                                  style: t.sm.copyWith(
+                                    color: c.foregroundSubtle,
+                                  ),
+                                ),
+                              ],
                               if (description != null) ...[
                                 const SizedBox(height: ReevSpacing.s2),
                                 BidiText(

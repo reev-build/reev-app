@@ -158,9 +158,8 @@ class _GenUiCardState extends State<GenUiCard> implements GenUiBridgeDelegate {
       };
       final html = buildGenUiWrapperHtml(
         fragment: document.html,
-        theme: Theme.of(context).brightness == Brightness.dark
-            ? 'dark'
-            : 'light',
+        theme:
+            Theme.of(context).brightness == Brightness.dark ? 'dark' : 'light',
         direction: direction,
         styleVariables: styleVariables,
         title: widget.reference.title,
@@ -270,8 +269,7 @@ class _GenUiCardState extends State<GenUiCard> implements GenUiBridgeDelegate {
           ReevButton(
             key: const Key('gen-ui-follow-up-send'),
             label: s.t('send'),
-            onPressed: () =>
-                Navigator.of(sheetContext).pop(controller.text),
+            onPressed: () => Navigator.of(sheetContext).pop(controller.text),
           ),
         ],
       ),
@@ -288,7 +286,8 @@ class _GenUiCardState extends State<GenUiCard> implements GenUiBridgeDelegate {
       builder: (sheetContext) => ReevSheet(
         title: Text(s.t('genUiOpenLink')),
         child: Text(url,
-            style: TextStyle(fontSize: 13, color: context.colors.foregroundSubtle)),
+            style: TextStyle(
+                fontSize: 13, color: context.colors.foregroundSubtle)),
         actions: [
           ReevButton(
             label: s.t('cancel'),

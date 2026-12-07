@@ -20,7 +20,9 @@ class AutoDirText extends StatelessWidget {
         style: style,
         maxLines: maxLines,
         textDirection: d,
-        textAlign: d == app ? TextAlign.start : (d == TextDirection.ltr ? TextAlign.left : TextAlign.right));
+        textAlign: d == app
+            ? TextAlign.start
+            : (d == TextDirection.ltr ? TextAlign.left : TextAlign.right));
   }
 }
 
@@ -29,5 +31,6 @@ class LtrIsland extends StatelessWidget {
   const LtrIsland({super.key, required this.child});
   final Widget child;
   @override
-  Widget build(BuildContext context) => Directionality(textDirection: TextDirection.ltr, child: child);
+  Widget build(BuildContext context) =>
+      Directionality(textDirection: TextDirection.ltr, child: child);
 }

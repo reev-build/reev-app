@@ -15,7 +15,8 @@ abstract class SubagentSource {
 
 /// Controllable in-memory source for tests and fixtures.
 class MockSubagentSource implements SubagentSource {
-  MockSubagentSource({List<ReevSubagent>? initial, this.fail = false}) : _last = initial;
+  MockSubagentSource({List<ReevSubagent>? initial, this.fail = false})
+      : _last = initial;
   final bool fail;
   final _ctl = StreamController<List<ReevSubagent>>.broadcast();
   List<ReevSubagent>? _last;
@@ -43,12 +44,29 @@ class MockSubagentSource implements SubagentSource {
           detail: 'قراءة lib/auth (12 ملفا)',
           status: ReevSubagentStatus.running,
           children: [
-            ReevSubagent(id: 'a1', name: 'البحث عن استخدامات الرمز', detail: '7 نتائج', status: ReevSubagentStatus.done),
-            ReevSubagent(id: 'a2', name: 'مراجعة مسار تحديث الرمز مقابل المواصفة لحالات الجلسات المنتهية', detail: 'تشغيل grep', status: ReevSubagentStatus.running),
+            ReevSubagent(
+                id: 'a1',
+                name: 'البحث عن استخدامات الرمز',
+                detail: '7 نتائج',
+                status: ReevSubagentStatus.done),
+            ReevSubagent(
+                id: 'a2',
+                name:
+                    'مراجعة مسار تحديث الرمز مقابل المواصفة لحالات الجلسات المنتهية',
+                detail: 'تشغيل grep',
+                status: ReevSubagentStatus.running),
           ],
         ),
-        ReevSubagent(id: 'b', name: 'كتابة اختبارات الانحدار', detail: 'بانتظار وكيل الاستكشاف', status: ReevSubagentStatus.queued),
-        ReevSubagent(id: 'c', name: 'فحص جودة الكود', detail: '3 أخطاء', status: ReevSubagentStatus.failed),
+        ReevSubagent(
+            id: 'b',
+            name: 'كتابة اختبارات الانحدار',
+            detail: 'بانتظار وكيل الاستكشاف',
+            status: ReevSubagentStatus.queued),
+        ReevSubagent(
+            id: 'c',
+            name: 'فحص جودة الكود',
+            detail: '3 أخطاء',
+            status: ReevSubagentStatus.failed),
       ];
 
   static List<ReevSubagent> sample() => const [
@@ -58,12 +76,29 @@ class MockSubagentSource implements SubagentSource {
           detail: 'Reading lib/auth (12 files)',
           status: ReevSubagentStatus.running,
           children: [
-            ReevSubagent(id: 'a1', name: 'Search for token usages', detail: '7 matches', status: ReevSubagentStatus.done),
-            ReevSubagent(id: 'a2', name: 'Check the refresh flow against the spec for expired sessions', detail: 'Running grep', status: ReevSubagentStatus.running),
+            ReevSubagent(
+                id: 'a1',
+                name: 'Search for token usages',
+                detail: '7 matches',
+                status: ReevSubagentStatus.done),
+            ReevSubagent(
+                id: 'a2',
+                name:
+                    'Check the refresh flow against the spec for expired sessions',
+                detail: 'Running grep',
+                status: ReevSubagentStatus.running),
           ],
         ),
-        ReevSubagent(id: 'b', name: 'Write regression tests', detail: 'Waiting for the explore agent', status: ReevSubagentStatus.queued),
-        ReevSubagent(id: 'c', name: 'Lint the project', detail: '3 errors', status: ReevSubagentStatus.failed),
+        ReevSubagent(
+            id: 'b',
+            name: 'Write regression tests',
+            detail: 'Waiting for the explore agent',
+            status: ReevSubagentStatus.queued),
+        ReevSubagent(
+            id: 'c',
+            name: 'Lint the project',
+            detail: '3 errors',
+            status: ReevSubagentStatus.failed),
       ];
 }
 
@@ -124,11 +159,16 @@ class _SubagentsScreenState extends State<SubagentsScreen> {
           Semantics(
             liveRegion: true,
             child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(ReevSpacing.s4, 0, ReevSpacing.s4, ReevSpacing.s1),
+              padding: const EdgeInsetsDirectional.fromSTEB(
+                  ReevSpacing.s4, 0, ReevSpacing.s4, ReevSpacing.s1),
               child: Align(
                 alignment: AlignmentDirectional.centerStart,
-                child: Text(s.t('subSummary', {'running': running, 'done': done, 'failed': failed}),
-                    key: const Key('sub-summary'), style: context.typography.xs.copyWith(color: c.foregroundSubtle)),
+                child: Text(
+                    s.t('subSummary',
+                        {'running': running, 'done': done, 'failed': failed}),
+                    key: const Key('sub-summary'),
+                    style: context.typography.xs
+                        .copyWith(color: c.foregroundSubtle)),
               ),
             ),
           ),
@@ -141,7 +181,10 @@ class _SubagentsScreenState extends State<SubagentsScreen> {
               illustration: const ReevPanda(breathing: true),
               title: s.t('subEmpty'),
             ),
-            error: ReevErrorState(title: s.t('subError'), retryLabel: s.t('retry'), onRetry: _listen),
+            error: ReevErrorState(
+                title: s.t('subError'),
+                retryLabel: s.t('retry'),
+                onRetry: _listen),
             content: ReevSubagentTree(
               scrollable: true,
               padding: const EdgeInsetsDirectional.all(ReevSpacing.s4),

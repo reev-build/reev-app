@@ -9,7 +9,8 @@ import 'timeline_model.dart';
 import 'workflow_graph.dart';
 
 class TimelineCounts {
-  const TimelineCounts({required this.phases, required this.agents, required this.steps});
+  const TimelineCounts(
+      {required this.phases, required this.agents, required this.steps});
   final int phases;
 
   /// Distinct subagent lanes (synthetic lanes excluded).
@@ -17,7 +18,8 @@ class TimelineCounts {
   final int steps;
 }
 
-TimelineCounts timelineCounts(WorkflowTimelineModel model, WorkflowGraph? graph) {
+TimelineCounts timelineCounts(
+    WorkflowTimelineModel model, WorkflowGraph? graph) {
   final lanes = <String>{};
   for (final station in model.stations) {
     for (final pill in station.pills) {
@@ -27,7 +29,9 @@ TimelineCounts timelineCounts(WorkflowTimelineModel model, WorkflowGraph? graph)
   // Drafts draw no pills; the scanner gives the agent count directly.
   final agents = model.draft?.agents ?? lanes.length;
   return TimelineCounts(
-      agents: agents, phases: model.stations.length, steps: graph?.steps.length ?? 0);
+      agents: agents,
+      phases: model.stations.length,
+      steps: graph?.steps.length ?? 0);
 }
 
 /// Most rounds a station on a loop has reached; 0 with no loop or not reached.
@@ -54,9 +58,11 @@ String groupDigits(int value) {
 String _count(FormatMessage format, String one, String many, int value) =>
     format(value == 1 ? one : many, {'count': groupDigits(value)});
 
-bool _active(WorkflowRun run) => run.status == RunStatus.pending || run.status == RunStatus.running;
+bool _active(WorkflowRun run) =>
+    run.status == RunStatus.pending || run.status == RunStatus.running;
 
-int _working(WorkflowRun run) => run.actors.where((a) => a.status == 'running').length;
+int _working(WorkflowRun run) =>
+    run.actors.where((a) => a.status == 'running').length;
 
 /// Confirm-window header right side says only the phase count: agents and steps
 /// are visible on the timeline below.
@@ -79,15 +85,16 @@ String workflowPhasesDetail(
 
 /// Subagent segment: running counts the working ones, finished counts the total
 /// (projection vs static graph, the larger).
-String _agentsPart(FormatMessage format, WorkflowTimelineModel model, WorkflowRun? run) {
+String _agentsPart(
+    FormatMessage format, WorkflowTimelineModel model, WorkflowRun? run) {
   if (run != null && _active(run)) {
     return _count(format, 'chat.toolCall.workflow.card.agentWorking',
         'chat.toolCall.workflow.card.agentsWorking', _working(run));
   }
   final agents = [run?.actors.length ?? 0, timelineCounts(model, null).agents]
       .reduce((a, b) => a > b ? a : b);
-  return _count(
-      format, 'chat.toolCall.workflow.card.agent', 'chat.toolCall.workflow.card.agents', agents);
+  return _count(format, 'chat.toolCall.workflow.card.agent',
+      'chat.toolCall.workflow.card.agents', agents);
 }
 
 /// Card header detail: phase and subagent counts ONLY (no steps on the card).
@@ -101,7 +108,10 @@ String workflowHeaderDetail(
   WorkflowRun? run, [
   String? subagentModelName,
 ]) {
-  final parts = [workflowPhasesDetail(format, model, graph), _agentsPart(format, model, run)];
+  final parts = [
+    workflowPhasesDetail(format, model, graph),
+    _agentsPart(format, model, run)
+  ];
   if (subagentModelName != null) parts.add(subagentModelName);
   return parts.join(' \u00b7 ');
 }
@@ -119,10 +129,13 @@ String workflowHeaderDetail(
   if (model == null) return null;
   final subagentModel = workflowSubagentModelCardLabel(
     run?.subagentModel,
-    deps ?? WorkflowSubagentModelDeps(formatMessage: format, providerName: providerName),
+    deps ??
+        WorkflowSubagentModelDeps(
+            formatMessage: format, providerName: providerName),
   );
   return (
-    detail: workflowHeaderDetail(format, model, graph, run, subagentModel?.name),
+    detail:
+        workflowHeaderDetail(format, model, graph, run, subagentModel?.name),
     title: subagentModel?.title,
   );
 }
@@ -153,7 +166,8 @@ List<String> workflowSummaryParts(
 }) {
   final parts = <String>[];
   if (subagentModelName != null) {
-    parts.add(format('chat.toolCall.workflow.run.subagentModel.label', {'model': subagentModelName}));
+    parts.add(format('chat.toolCall.workflow.run.subagentModel.label',
+        {'model': subagentModelName}));
   }
   final active = _active(run);
   if (active) {
@@ -162,13 +176,15 @@ List<String> workflowSummaryParts(
   } else {
     final agents = [run.actors.length, timelineCounts(model, null).agents]
         .reduce((a, b) => a > b ? a : b);
-    parts.add(_count(
-        format, 'chat.toolCall.workflow.card.agent', 'chat.toolCall.workflow.card.agents', agents));
+    parts.add(_count(format, 'chat.toolCall.workflow.card.agent',
+        'chat.toolCall.workflow.card.agents', agents));
   }
   final steps = workflowRunStepCounts(run);
-  parts.add(format('chat.toolCall.workflow.card.steps', {'done': steps.settled, 'total': steps.total}));
+  parts.add(format('chat.toolCall.workflow.card.steps',
+      {'done': steps.settled, 'total': steps.total}));
   if (tokens) {
-    parts.add(format('chat.toolCall.workflow.card.tokens', {'count': groupDigits(run.spentTokens)}));
+    parts.add(format('chat.toolCall.workflow.card.tokens',
+        {'count': groupDigits(run.spentTokens)}));
   }
   final rounds = timelineRounds(model);
   if (rounds >= 2) {

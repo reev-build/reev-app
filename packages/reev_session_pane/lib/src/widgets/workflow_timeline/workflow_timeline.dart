@@ -171,8 +171,6 @@ class _WorkflowTimelineState extends State<WorkflowTimeline> {
     _updateCamera();
   }
 
-
-
   // ---- Pen driver (use-typewriter.ts) ---------------------------------
 
   void _drivePen() {
@@ -240,8 +238,8 @@ class _WorkflowTimelineState extends State<WorkflowTimeline> {
     );
     if (grown != null) {
       setState(() {
-        _slide = FillSlide(
-            after: grown.after, shift: grown.shift, key: ++_slideKey);
+        _slide =
+            FillSlide(after: grown.after, shift: grown.shift, key: ++_slideKey);
       });
     }
   }
@@ -269,7 +267,8 @@ class _WorkflowTimelineState extends State<WorkflowTimeline> {
   /// newest revealed station hugging the right edge.
   void _updateCamera() {
     final n = _visibleStationCount();
-    final focusIndex = _draft ? (n > 0 ? n - 1 : null) : widget.model.runningIndex;
+    final focusIndex =
+        _draft ? (n > 0 ? n - 1 : null) : widget.model.runningIndex;
     if (focusIndex == null || focusIndex == _lastFocusIndex) return;
     _lastFocusIndex = focusIndex;
     final model = widget.model;
@@ -286,8 +285,7 @@ class _WorkflowTimelineState extends State<WorkflowTimeline> {
           ? (stationX(focusIndex, inset) + stationWidth - clientWidth)
               .clamp(0.0, double.infinity)
           : stationCameraLeft(focusIndex, clientWidth, inset);
-      final target =
-          left.clamp(0.0, position.maxScrollExtent).toDouble();
+      final target = left.clamp(0.0, position.maxScrollExtent).toDouble();
       final from = position.pixels;
       _flight = (from - target).abs() <= 1
           ? null
@@ -326,7 +324,8 @@ class _WorkflowTimelineState extends State<WorkflowTimeline> {
     final now = DateTime.now().millisecondsSinceEpoch;
     _freshTimer?.cancel();
     final input = [
-      for (final f in widget.model.fills) (holeId: f.holeId, filledAt: f.filledAt),
+      for (final f in widget.model.fills)
+        (holeId: f.holeId, filledAt: f.filledAt),
     ];
     final next = freshFillsAt(input, now);
     if (next.length != _fresh.length || !next.containsAll(_fresh)) {
@@ -356,14 +355,18 @@ class _WorkflowTimelineState extends State<WorkflowTimeline> {
     final fullNames = _fullNames(s);
     final n0 = _visibleStationCount();
     if (n0 == 0 && _draft) return const SizedBox.shrink();
-    final stations =
-        _draft ? model.stations.sublist(0, n0) : model.stations;
+    final stations = _draft ? model.stations.sublist(0, n0) : model.stations;
     final n = stations.length;
     final rails = _draft
-        ? [for (final r in model.rails) if (r.to < n) r]
+        ? [
+            for (final r in model.rails)
+              if (r.to < n) r
+          ]
         : model.rails;
-    final fills =
-        [for (final f in model.fills) if (f.to < n) f];
+    final fills = [
+      for (final f in model.fills)
+        if (f.to < n) f
+    ];
     final layout = timelineLayout(model.arcs, model.bands, fills.isNotEmpty);
     final banded = layout.banded;
     final inset = layout.inset;
@@ -391,7 +394,8 @@ class _WorkflowTimelineState extends State<WorkflowTimeline> {
       for (final candidate in model.stations) {
         if (candidate.id == phaseId) {
           return phaseDisplayName(
-              WorkflowPhase(id: candidate.naming.id, name: candidate.naming.name),
+              WorkflowPhase(
+                  id: candidate.naming.id, name: candidate.naming.name),
               (key) => s.tf(paneMessageKey(key)));
         }
       }
@@ -409,15 +413,16 @@ class _WorkflowTimelineState extends State<WorkflowTimeline> {
 
     Widget renderPill(TimelinePill pill) {
       final label = pill.runtimeName ??
-          laneDisplayName(pill.lane,
+          laneDisplayName(
+              pill.lane,
               (key, {values}) => s.tf(paneMessageKey(key), {
                     for (final e in (values ?? const {}).entries)
                       e.key: '${e.value}'
                   }));
       final open = widget.onOpenPill != null && pill.slot != null
           ? WorkflowAgentPillOpen(
-              label: s.tf('chatToolCallWorkflowTimelineOpenAgent',
-                  {'name': label}),
+              label: s
+                  .tf('chatToolCallWorkflowTimelineOpenAgent', {'name': label}),
               onOpen: () => widget.onOpenPill!(pill),
             )
           : widget.onOpenWorkspace != null && pill.workspacePhaseId != null
@@ -442,10 +447,12 @@ class _WorkflowTimelineState extends State<WorkflowTimeline> {
       builder: (context, constraints) {
         final clientWidth = constraints.maxWidth;
         final overflow = clientWidth > 0 && width > clientWidth;
-        final scrollLeft =
-            _scroll.hasClients ? _scroll.position.pixels.clamp(0.0, double.infinity) : 0.0;
+        final scrollLeft = _scroll.hasClients
+            ? _scroll.position.pixels.clamp(0.0, double.infinity)
+            : 0.0;
         final fold = overflow
-            ? foldStations(n, scrollLeft, clientWidth, keep: _flight?.index, inset: inset)
+            ? foldStations(n, scrollLeft, clientWidth,
+                keep: _flight?.index, inset: inset)
             : noFold;
         final folded = <int>{...fold.left, ...fold.right};
         final mask = overflow
@@ -556,45 +563,45 @@ class _WorkflowTimelineState extends State<WorkflowTimeline> {
             onExit: (_) => setState(() => _hoverCard = false),
             child: Stack(
               children: [
-              scroller,
-              WorkflowLedge(
-                side: LedgeSide.left,
-                indexes: fold.left,
-                stations: stations,
-                rails: railByPair,
-                stubWidth: ledgeStubWidth(
-                    fold, LedgeSide.left, scrollLeft, clientWidth,
-                    inset: inset),
-                top: top,
-                nameOf: (i) => fullNames[i],
-                onSelect: _selectFolded,
-              ),
-              WorkflowLedge(
-                side: LedgeSide.right,
-                indexes: fold.right,
-                stations: stations,
-                rails: railByPair,
-                stubWidth: ledgeStubWidth(
-                    fold, LedgeSide.right, scrollLeft, clientWidth,
-                    inset: inset),
-                top: top,
-                nameOf: (i) => fullNames[i],
-                onSelect: _selectFolded,
-              ),
-              if (overflow)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: WorkflowTimelineScrollbar(
-                    scrollLeft: scrollLeft,
-                    clientWidth: clientWidth,
-                    scrollWidth: width,
-                    scrolling: _scrolling,
-                    visible: _hoverCard,
-                    onScrollTo: (v) => _scrollTo(v),
-                  ),
+                scroller,
+                WorkflowLedge(
+                  side: LedgeSide.left,
+                  indexes: fold.left,
+                  stations: stations,
+                  rails: railByPair,
+                  stubWidth: ledgeStubWidth(
+                      fold, LedgeSide.left, scrollLeft, clientWidth,
+                      inset: inset),
+                  top: top,
+                  nameOf: (i) => fullNames[i],
+                  onSelect: _selectFolded,
                 ),
+                WorkflowLedge(
+                  side: LedgeSide.right,
+                  indexes: fold.right,
+                  stations: stations,
+                  rails: railByPair,
+                  stubWidth: ledgeStubWidth(
+                      fold, LedgeSide.right, scrollLeft, clientWidth,
+                      inset: inset),
+                  top: top,
+                  nameOf: (i) => fullNames[i],
+                  onSelect: _selectFolded,
+                ),
+                if (overflow)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: WorkflowTimelineScrollbar(
+                      scrollLeft: scrollLeft,
+                      clientWidth: clientWidth,
+                      scrollWidth: width,
+                      scrolling: _scrolling,
+                      visible: _hoverCard,
+                      onScrollTo: (v) => _scrollTo(v),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -619,31 +626,30 @@ class _WorkflowTimelineState extends State<WorkflowTimeline> {
     final slide = _slide;
     final slides = slide != null && i > slide.after;
     final column = Opacity(
-        opacity: station.ghost ? 0.4 : 1,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (roster == null)
-              ...station.pills.map(renderPill)
-            else ...[
-              ...roster.pinned.map(renderPill),
-              WorkflowMoreRow(
-                enterDelayMs: nextDelay(),
-                more: rosterMore(roster),
-                onOpen: widget.onOpenMore == null
-                    ? null
-                    : () => widget.onOpenMore!(station),
-              ),
-            ],
-          ].intersperse(const SizedBox(height: pillGap)).toList(),
-        ),
-      );
+      opacity: station.ghost ? 0.4 : 1,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (roster == null)
+            ...station.pills.map(renderPill)
+          else ...[
+            ...roster.pinned.map(renderPill),
+            WorkflowMoreRow(
+              enterDelayMs: nextDelay(),
+              more: rosterMore(roster),
+              onOpen: widget.onOpenMore == null
+                  ? null
+                  : () => widget.onOpenMore!(station),
+            ),
+          ],
+        ].intersperse(const SizedBox(height: pillGap)).toList(),
+      ),
+    );
     return Positioned(
       left: stationX(i, inset),
       top: pillsTop,
       width: stationWidth,
-      child:
-          slides ? FillSlideShift(slide: slide, child: column) : column,
+      child: slides ? FillSlideShift(slide: slide, child: column) : column,
     );
   }
 
@@ -690,7 +696,8 @@ class _ArrowScroll extends StatelessWidget {
         final focusContext = FocusManager.instance.primaryFocus?.context;
         var inside = false;
         focusContext?.visitAncestorElements((element) {
-          if (element.widget is StationHead || element.widget is WorkflowLedge) {
+          if (element.widget is StationHead ||
+              element.widget is WorkflowLedge) {
             inside = true;
             return false;
           }
@@ -758,8 +765,8 @@ class _BandMaskBox extends RenderProxyBox {
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    context.canvas.saveLayer(
-        offset & size, Paint()..blendMode = BlendMode.srcOver);
+    context.canvas
+        .saveLayer(offset & size, Paint()..blendMode = BlendMode.srcOver);
     super.paint(context, offset);
     final w = _width;
     final erase = Paint()..blendMode = BlendMode.dstOut;
@@ -791,4 +798,3 @@ extension on List<Widget> {
     }
   }
 }
-

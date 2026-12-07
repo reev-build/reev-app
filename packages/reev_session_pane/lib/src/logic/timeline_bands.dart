@@ -30,7 +30,11 @@ class RailSpec {
 }
 
 class ArcSpec {
-  const ArcSpec({required this.from, required this.to, required this.air, this.stream = false});
+  const ArcSpec(
+      {required this.from,
+      required this.to,
+      required this.air,
+      this.stream = false});
   final int from;
   final int to;
   final int air;
@@ -164,9 +168,11 @@ List<BoundBand> _bindBands(
         final before = band.from - 1;
         final after = band.to + 1;
         final pred = outside(before) &&
-            edges.any((e) => e.from == before && identical(bandOf(bands, e.to), band));
+            edges.any((e) =>
+                e.from == before && identical(bandOf(bands, e.to), band));
         final join = outside(after) &&
-            edges.any((e) => e.to == after && identical(bandOf(bands, e.from), band));
+            edges.any(
+                (e) => e.to == after && identical(bandOf(bands, e.from), band));
         return BoundBand(band.from, band.to, band.tracks,
             pred: pred ? before : null, join: join ? after : null);
       }(),
@@ -208,7 +214,9 @@ PhaseEdgeFold foldPhaseEdges(
   List<StreamSpec> streams = const [],
 ]) {
   final bands = _bindBands(count, folded, edges);
-  final top = math.max(1, bands.fold<int>(1, (m, b) => math.max(m, b.tracks.length))) - 1;
+  final top =
+      math.max(1, bands.fold<int>(1, (m, b) => math.max(m, b.tracks.length))) -
+          1;
   final streamed = <String>{
     for (final s in streams)
       if (_inRange(s.from, count) && _inRange(s.to, count)) '${s.from}>${s.to}',
@@ -265,7 +273,8 @@ PhaseEdgeFold foldPhaseEdges(
       continue;
     }
     if (source != null && target == null && edge.to == source.to + 1) continue;
-    if (source == null && target != null && edge.from == target.from - 1) continue;
+    if (source == null && target != null && edge.from == target.from - 1)
+      continue;
     final from = source == null ? edge.from : source.to;
     final to = target == null ? edge.to : target.from;
     if (source != null && target != null && source.to + 1 == target.from) {
@@ -302,8 +311,11 @@ List<T> _dedupe<T>(List<T> items, String Function(T) key, int Function(T) from,
 }
 
 List<RailSpec> _order(List<RailSpec> rails) {
-  final deduped = _dedupe(rails, (r) => '${r.from}>${r.to}:${r.kind?.name ?? ""}',
-      (r) => r.from, (r) => r.to);
+  final deduped = _dedupe(
+      rails,
+      (r) => '${r.from}>${r.to}:${r.kind?.name ?? ""}',
+      (r) => r.from,
+      (r) => r.to);
   // Stable sort (JS Array.sort is stable; Dart's is not guaranteed).
   final indexed = [for (var i = 0; i < deduped.length; i++) (i, deduped[i])];
   indexed.sort((a, b) {

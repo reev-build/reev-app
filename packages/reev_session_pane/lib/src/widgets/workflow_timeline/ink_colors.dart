@@ -9,13 +9,16 @@ import '../../logic/stage_lamps.dart';
 /// a louder stroke).
 Color railStrokeColor(BuildContext context, TimelineInk ink) => switch (ink) {
       TimelineInk.faint => context.domainColors.workflowTrace,
-      TimelineInk.strong || TimelineInk.march => context.domainColors.workflowTraceStrong,
+      TimelineInk.strong ||
+      TimelineInk.march =>
+        context.domainColors.workflowTraceStrong,
     };
 
 /// Stroke colours of the stream chevrons (STROKE in WorkflowStreamChevrons):
 /// the ink of a stream lives ON the chevrons, and march is the warning
 /// colour there.
-Color chevronStrokeColor(BuildContext context, TimelineInk ink) => switch (ink) {
+Color chevronStrokeColor(BuildContext context, TimelineInk ink) =>
+    switch (ink) {
       TimelineInk.faint => context.domainColors.workflowTrace,
       TimelineInk.strong => context.domainColors.workflowTraceStrong,
       TimelineInk.march => context.colors.warning,

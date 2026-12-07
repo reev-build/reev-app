@@ -44,7 +44,8 @@ class WorkflowSettingsAmendMeta {
   /// The original gates the model segment on `subagentModel !== undefined`,
   /// where the whole {from,to} pair is absent when untouched. With flattened
   /// fields, "untouched" is both ends absent.
-  bool get touchesLimit => maxConcurrencyFrom != null || maxConcurrencyTo != null;
+  bool get touchesLimit =>
+      maxConcurrencyFrom != null || maxConcurrencyTo != null;
 }
 
 /// The screen name: just the name (the level stays in the tooltip), the same
@@ -79,8 +80,7 @@ List<String> workflowSettingsChangeSegments(
     segments.add(
       atDefault
           ? format('chatToolCallWorkflowSettingsChangeLimitDefault')
-          : format(
-              'chatToolCallWorkflowSettingsChangeLimit', {'n': '$to'}),
+          : format('chatToolCallWorkflowSettingsChangeLimit', {'n': '$to'}),
     );
   }
   return segments;

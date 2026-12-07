@@ -15,20 +15,31 @@ class StreamingAnnouncer {
   /// started: "Agent is responding" (polite, once per turn)
   /// finished: "Response complete" (+ optional short summary, e.g. first 80 chars)
   /// failed: assertive. Tool-card state changes go through here too, rate limited.
-  void phase(BuildContext context, StreamPhase p, {required Map<StreamPhase, String> labels}) {
+  void phase(BuildContext context, StreamPhase p,
+      {required Map<StreamPhase, String> labels}) {
     if (p == _last || p == StreamPhase.idle) return;
     final now = DateTime.now();
     final urgent = p == StreamPhase.failed;
-    if (!urgent && _lastAt != null && now.difference(_lastAt!) < minGap && p != StreamPhase.finished) return;
-    _last = urgent ? StreamPhase.idle : p; _lastAt = now;
+    if (!urgent &&
+        _lastAt != null &&
+        now.difference(_lastAt!) < minGap &&
+        p != StreamPhase.finished) return;
+    _last = urgent ? StreamPhase.idle : p;
+    _lastAt = now;
     final msg = labels[p];
     if (msg == null) return;
     SemanticsService.sendAnnouncement(
-      View.of(context), msg, Directionality.of(context),
+      View.of(context),
+      msg,
+      Directionality.of(context),
       assertiveness: urgent ? Assertiveness.assertive : Assertiveness.polite,
     );
   }
-  void reset() { _last = StreamPhase.idle; _lastAt = null; }
+
+  void reset() {
+    _last = StreamPhase.idle;
+    _lastAt = null;
+  }
 }
 // The streaming bubble itself: Semantics(liveRegion: false, value: <final text only when finished>);
 // while streaming expose label "Agent is responding" and hide partial text (ExcludeSemantics around the

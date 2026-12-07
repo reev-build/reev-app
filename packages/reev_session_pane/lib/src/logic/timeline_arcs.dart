@@ -84,7 +84,8 @@ List<TimelineArcPiece> timelineArcPieces(
 
   return [
     for (var j = 0; j < arcs.length; j++)
-      _arcPiece(arcs[j], j, bands, stations, rowOf, trackOf, terminals, inset, rowY),
+      _arcPiece(
+          arcs[j], j, bands, stations, rowOf, trackOf, terminals, inset, rowY),
   ];
 }
 
@@ -138,8 +139,9 @@ TimelineArcPiece _arcPiece(
     strokeInk: arc.ink == TimelineInk.march ? TimelineInk.strong : arc.ink,
     d: d,
     chevrons: arc.stream ? (x: mid, y: ly) : null,
-    chevronDirection:
-        arc.stream ? (sign < 0 ? StreamDirection.left : StreamDirection.right) : null,
+    chevronDirection: arc.stream
+        ? (sign < 0 ? StreamDirection.left : StreamDirection.right)
+        : null,
     marchD: march
         ? 'M${svgNum(xa)},${svgNum(ya)} '
             'V${svgNum(ly + 8)} '

@@ -20,7 +20,8 @@ class GenUiTextPart extends GenUiPart {
   final String text;
 
   @override
-  bool operator ==(Object other) => other is GenUiTextPart && other.text == text;
+  bool operator ==(Object other) =>
+      other is GenUiTextPart && other.text == text;
   @override
   int get hashCode => text.hashCode;
 }
@@ -155,8 +156,8 @@ List<GenUiPart> projectGenUiReferences(
       in RegExp(r'(?<!:)::visualize\s+([^\n\r]+?)(?:\n|$)').allMatches(text)) {
     final rawPath = (match.group(1) ?? '').trim();
     if (rawPath.isEmpty) continue;
-    candidates.add(_Candidate(
-        match.start, match.start + match.group(0)!.length, () => {'path': rawPath}));
+    candidates.add(_Candidate(match.start, match.start + match.group(0)!.length,
+        () => {'path': rawPath}));
   }
   // Unicode JSON marker form.
   var searchFrom = 0;

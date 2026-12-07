@@ -14,7 +14,11 @@ import 'pane_glass.dart';
 /// ellipsize (settled decision R4); the chip title truncates like the
 /// original collapsed header.
 class TaskListPanel extends StatelessWidget {
-  const TaskListPanel({super.key, required this.tasks, this.streaming = false, this.maxHeightFraction = 0.4});
+  const TaskListPanel(
+      {super.key,
+      required this.tasks,
+      this.streaming = false,
+      this.maxHeightFraction = 0.4});
   final List<TaskItem> tasks;
 
   /// True while the turn is running: shows the spinner in place of the list
@@ -44,7 +48,9 @@ class TaskListPanel extends StatelessWidget {
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           if (streaming)
             const SizedBox(
-                width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2))
           else
             Icon(Icons.checklist, size: 18, color: colors.foreground),
           const SizedBox(width: 8),
@@ -52,10 +58,12 @@ class TaskListPanel extends StatelessWidget {
             child: BidiText(active.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: type.base.copyWith(fontWeight: FontWeight.w500, color: colors.foreground)),
+                style: type.base.copyWith(
+                    fontWeight: FontWeight.w500, color: colors.foreground)),
           ),
           const SizedBox(width: 8),
-          Text('$done/${tasks.length}', key: const Key('tasks-count'), style: countStyle),
+          Text('$done/${tasks.length}',
+              key: const Key('tasks-count'), style: countStyle),
           const SizedBox(width: 4),
           Icon(Icons.unfold_more, size: 18, color: colors.foregroundSubtle),
           const SizedBox(width: 8),
@@ -84,7 +92,8 @@ class TaskListPanel extends StatelessWidget {
                 tasks: visible,
                 done: done,
                 total: tasks.length,
-                maxHeight: MediaQuery.sizeOf(context).height * maxHeightFraction,
+                maxHeight:
+                    MediaQuery.sizeOf(context).height * maxHeightFraction,
               ),
             ],
             child: chip,
@@ -96,7 +105,11 @@ class TaskListPanel extends StatelessWidget {
 }
 
 class _TaskListEntry extends PopupMenuEntry<int> {
-  const _TaskListEntry({required this.tasks, required this.done, required this.total, required this.maxHeight});
+  const _TaskListEntry(
+      {required this.tasks,
+      required this.done,
+      required this.total,
+      required this.maxHeight});
   final List<TaskItem> tasks;
   final int done;
   final int total;
@@ -136,7 +149,8 @@ class _TaskListEntryState extends State<_TaskListEntry> {
               const SizedBox(width: 8),
               Expanded(
                 child: BidiText(s.t('tasks'),
-                    style: type.base.copyWith(fontWeight: FontWeight.w500, color: colors.foreground)),
+                    style: type.base.copyWith(
+                        fontWeight: FontWeight.w500, color: colors.foreground)),
               ),
               Text('${widget.done}/${widget.total}',
                   style: type.caption.copyWith(color: colors.foregroundSubtle)),
@@ -158,12 +172,16 @@ class _TaskRow extends StatelessWidget {
     final type = context.typography;
     final (icon, color) = switch (item.status) {
       TaskStatus.inProgress => (Icons.timelapse, colors.foreground),
-      TaskStatus.pending => (Icons.radio_button_unchecked, colors.foregroundSubtle),
+      TaskStatus.pending => (
+          Icons.radio_button_unchecked,
+          colors.foregroundSubtle
+        ),
       TaskStatus.done => (Icons.check_circle, colors.success),
     };
     // Full text, always wraps (R4); completed rows are filtered out by the panel.
     return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 8, vertical: 6),
+      padding:
+          const EdgeInsetsDirectional.symmetric(horizontal: 8, vertical: 6),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Padding(
           padding: const EdgeInsets.only(top: 1),

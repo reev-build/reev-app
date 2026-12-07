@@ -128,8 +128,7 @@ class _NewTabLauncherState extends State<NewTabLauncher>
     final s = PaneStrings.of(context);
     final w = widget.fillWidth
         ? double.infinity
-        : MediaQuery.sizeOf(context).width *
-            NewTabLauncher.pageWidthFraction;
+        : MediaQuery.sizeOf(context).width * NewTabLauncher.pageWidthFraction;
     return Align(
       alignment: AlignmentDirectional.centerEnd,
       child: Container(
@@ -194,18 +193,22 @@ class _NewTabLauncherState extends State<NewTabLauncher>
                     ),
                   ),
                   const SizedBox(width: 15.1),
-                  _CircleBtn(key: const Key('expand-button'),
-                      icon: Icons.open_in_full, onTap: widget.onExpand),
+                  _CircleBtn(
+                      key: const Key('expand-button'),
+                      icon: Icons.open_in_full,
+                      onTap: widget.onExpand),
                   const SizedBox(width: 7.5),
-                  _CircleBtn(key: const Key('page-close-button'), icon: Icons.close,
+                  _CircleBtn(
+                      key: const Key('page-close-button'),
+                      icon: Icons.close,
                       onTap: widget.onClose),
                 ]),
               ),
             ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsetsDirectional.fromSTEB(
-                  37.7, 18.9, 56.5, 18.9),
+              padding:
+                  const EdgeInsetsDirectional.fromSTEB(37.7, 18.9, 56.5, 18.9),
               children: [
                 Text(s.t('newTab'),
                     style: const TextStyle(
@@ -254,8 +257,7 @@ class _NewTabLauncherState extends State<NewTabLauncher>
                 const SizedBox(height: 11.3),
                 if (widget.pluginsLoading)
                   for (var i = 0; i < 4; i++)
-                    _SkeletonRow(
-                        key: Key('plugin-skeleton-$i'), pulse: _pulse)
+                    _SkeletonRow(key: Key('plugin-skeleton-$i'), pulse: _pulse)
                 else if (widget.plugins.isEmpty)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 11.3),

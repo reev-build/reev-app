@@ -69,8 +69,8 @@ class StreamChevrons extends StatelessWidget {
     // built around the box's own centre (the DOM original's local coords).
     final paths = streamChevronPaths(box.width / 2, box.height / 2, direction);
     final color = chevronStrokeColor(context, ink);
-    final animate = ink == TimelineInk.march &&
-        !MediaQuery.disableAnimationsOf(context);
+    final animate =
+        ink == TimelineInk.march && !MediaQuery.disableAnimationsOf(context);
     return SizedBox(
       width: box.width,
       height: box.height,
@@ -133,8 +133,7 @@ class _ChevronPainter extends CustomPainter {
       var alpha = 1.0;
       if (marchT != null) {
         // INFERRED wf-stream-flow: glyph k peaks at k * 0.15s into the cycle.
-        final t =
-            (marchT! - k * (streamStaggerS / streamCycleS) + 1) % 1;
+        final t = (marchT! - k * (streamStaggerS / streamCycleS) + 1) % 1;
         final wave = t < 0.5 ? t * 2 : (1 - t) * 2;
         alpha = 0.45 + 0.55 * wave;
       }

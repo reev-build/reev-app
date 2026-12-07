@@ -10,7 +10,8 @@ import 'remote_connection_error.dart';
 
 /// The banner's error shape (original: ZCodeUiError).
 class PaneUiError {
-  const PaneUiError({this.code, required this.message, this.detail, this.traceId});
+  const PaneUiError(
+      {this.code, required this.message, this.detail, this.traceId});
   final String? code;
   final String message;
   final String? detail;
@@ -104,8 +105,8 @@ String? defaultProviderBusinessMessageKey(String? code, String message) =>
 /// formatRemoteConnectionError with only fallback + reasonCode). Returns null
 /// when the error carries no structured remote code.
 String? defaultRemoteFailureMessage(PaneUiError error, PaneErrorTranslator t) {
-  final remoteCode = getRemoteConnectionFailureCode(
-      code: error.code, message: error.message);
+  final remoteCode =
+      getRemoteConnectionFailureCode(code: error.code, message: error.message);
   if (remoteCode == null) return null;
   return formatRemoteConnectionError(t,
       fallback: error.message, reasonCode: remoteCode);
@@ -135,9 +136,7 @@ String resolveChatErrorDisplayMessage(
           .call(error);
   if (remote != null) return remote;
   if (isModelConfigMissingError(error)) {
-    return t(modelConfigTarget == 'remote'
-        ? 'errRemoteNoModel'
-        : 'errNoModel');
+    return t(modelConfigTarget == 'remote' ? 'errRemoteNoModel' : 'errNoModel');
   }
   if (error.code == 'CLAUDE_UNKNOWN_COMMAND') {
     final parsed = parseClaudeUnknownCommandMessage(error.message);
@@ -150,8 +149,8 @@ String resolveChatErrorDisplayMessage(
   final businessKey = (providerBusinessMessageKey ??
       defaultProviderBusinessMessageKey)(error.code, error.message);
   if (businessKey != null) return t(businessKey);
-  if ((suspiciousEmptyModelResult ?? isSuspiciousEmptyModelResultMessage)(
-      error.message)) {
+  if ((suspiciousEmptyModelResult ??
+      isSuspiciousEmptyModelResultMessage)(error.message)) {
     return t('errSuspiciousEmpty');
   }
   final code = error.code;
@@ -179,7 +178,6 @@ String buildErrorCopyText(
     message,
     '',
     if (traceId != null) t('errCopyTraceId', {'traceId': traceId}),
-    if (detail != null)
-      ['', t('errCopyDetail'), detail].join('\n'),
+    if (detail != null) ['', t('errCopyDetail'), detail].join('\n'),
   ].join('\n');
 }

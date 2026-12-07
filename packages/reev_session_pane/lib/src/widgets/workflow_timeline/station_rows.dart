@@ -254,8 +254,8 @@ class StationRailSegment extends StatelessWidget {
                   child: CustomPaint(
                     painter: MarchLightPainter(
                       'M0,4 H$w',
-                      logic_march.marchLightSpec(
-                          (x: 0.0, y: 4.0), (x: w, y: 4.0)),
+                      logic_march
+                          .marchLightSpec((x: 0.0, y: 4.0), (x: w, y: 4.0)),
                       c.warning,
                     ),
                   ),
@@ -544,27 +544,27 @@ class WorkflowStationRow extends StatelessWidget {
             FillSlideShift(
               slide: slide != null && i > slide!.after ? slide : null,
               child: _StationCell(
-              station: stations[i],
-              last: i == n - 1,
-              rail: rails[railKey(i, i + 1)],
-              name: draft
-                  ? fullNames[i].substring(
-                      0,
-                      (i < penShown.length ? penShown[i] : 0)
-                          .clamp(0, fullNames[i].length))
-                  : fullNames[i],
-              caret:
-                  draft && i == n - 1 ? TypewriterCaret(idle: penIdle) : null,
-              folded: folded.contains(i),
-              landing: draft ||
-                  (stations[i].fill != null &&
-                      fresh.contains(stations[i].fill)),
-              tailStub: tailStub,
-              title: titleOf(stations[i]),
-              onSelect: onSelectStation == null
-                  ? null
-                  : () => onSelectStation!(stations[i]),
-            ),
+                station: stations[i],
+                last: i == n - 1,
+                rail: rails[railKey(i, i + 1)],
+                name: draft
+                    ? fullNames[i].substring(
+                        0,
+                        (i < penShown.length ? penShown[i] : 0)
+                            .clamp(0, fullNames[i].length))
+                    : fullNames[i],
+                caret:
+                    draft && i == n - 1 ? TypewriterCaret(idle: penIdle) : null,
+                folded: folded.contains(i),
+                landing: draft ||
+                    (stations[i].fill != null &&
+                        fresh.contains(stations[i].fill)),
+                tailStub: tailStub,
+                title: titleOf(stations[i]),
+                onSelect: onSelectStation == null
+                    ? null
+                    : () => onSelectStation!(stations[i]),
+              ),
             ),
         ],
       ),
@@ -743,16 +743,14 @@ class WorkflowStationPlatform extends StatelessWidget {
             child: FillSlideShift(
               slide: slide != null && i > slide!.after ? slide : null,
               child: Opacity(
-                opacity: folded.contains(i)
-                    ? 0
-                    : (stations[i].ghost ? 0.4 : 1),
+                opacity: folded.contains(i) ? 0 : (stations[i].ghost ? 0.4 : 1),
                 child: StationHead(
-                station: stations[i],
-                name: fullNames[i],
-                title: titleOf(stations[i]),
-                onSelect: onSelectStation == null
-                    ? null
-                    : () => onSelectStation!(stations[i]),
+                  station: stations[i],
+                  name: fullNames[i],
+                  title: titleOf(stations[i]),
+                  onSelect: onSelectStation == null
+                      ? null
+                      : () => onSelectStation!(stations[i]),
                 ),
               ),
             ),

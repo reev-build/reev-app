@@ -6,10 +6,12 @@
 import 'model_picker_codec.dart';
 import 'thought_levels.dart' as thought_levels;
 
-typedef FormatMessage = String Function(String id, [Map<String, Object>? values]);
+typedef FormatMessage = String Function(String id,
+    [Map<String, Object>? values]);
 
 class WorkflowSubagentModelLabel {
-  const WorkflowSubagentModelLabel({required this.name, required this.canonical, this.level});
+  const WorkflowSubagentModelLabel(
+      {required this.name, required this.canonical, this.level});
 
   /// On-screen model name; NEVER contains a providerId.
   final String name;
@@ -59,14 +61,18 @@ WorkflowSubagentModelLabel describeWorkflowSubagentModel(
     parsed = null;
   }
   if (parsed == null) {
-    return WorkflowSubagentModelLabel(canonical: trimmed, name: _fallbackName(trimmed));
+    return WorkflowSubagentModelLabel(
+        canonical: trimmed, name: _fallbackName(trimmed));
   }
   // A provider name equal to the providerId is the very thing we block.
   final resolved = deps.providerName?.call(parsed.providerId)?.trim();
-  final providerName = resolved == null || resolved == parsed.providerId ? null : resolved;
-  final name = formatProviderModelLabel(parsed.providerId, providerName, parsed.modelId);
+  final providerName =
+      resolved == null || resolved == parsed.providerId ? null : resolved;
+  final name =
+      formatProviderModelLabel(parsed.providerId, providerName, parsed.modelId);
   final rawLevel = parsed.reasoningLevel;
-  if (rawLevel == null) return WorkflowSubagentModelLabel(canonical: trimmed, name: name);
+  if (rawLevel == null)
+    return WorkflowSubagentModelLabel(canonical: trimmed, name: name);
   // Same table as the thought control; values not in it show raw.
   final labelId = deps.thoughtLevelLabelId(rawLevel);
   return WorkflowSubagentModelLabel(
@@ -77,7 +83,8 @@ WorkflowSubagentModelLabel describeWorkflowSubagentModel(
 }
 
 /// One sentence for model and level: no level is just the model name.
-String workflowSubagentModelText(FormatMessage format, WorkflowSubagentModelLabel label) =>
+String workflowSubagentModelText(
+        FormatMessage format, WorkflowSubagentModelLabel label) =>
     label.level == null
         ? label.name
         : format('chat.toolCall.workflow.subagentModel.withLevel',
@@ -85,7 +92,8 @@ String workflowSubagentModelText(FormatMessage format, WorkflowSubagentModelLabe
 
 /// Tooltip shared by the three surfaces: one explanatory sentence, a newline,
 /// then the canonical string (only appears here).
-String workflowSubagentModelTooltip(FormatMessage format, WorkflowSubagentModelLabel label) {
+String workflowSubagentModelTooltip(
+    FormatMessage format, WorkflowSubagentModelLabel label) {
   final explained = format('chat.toolCall.workflow.subagentModel.tooltip',
       {'model': workflowSubagentModelText(format, label)});
   return '$explained\n${label.canonical}';
@@ -100,7 +108,10 @@ String workflowSubagentModelTooltip(FormatMessage format, WorkflowSubagentModelL
 ) {
   if (canonical == null) return null;
   final label = describeWorkflowSubagentModel(canonical, deps);
-  return (name: label.name, title: workflowSubagentModelTooltip(deps.formatMessage, label));
+  return (
+    name: label.name,
+    title: workflowSubagentModelTooltip(deps.formatMessage, label)
+  );
 }
 
 /// Model words for spine subagent rows: actors whose persona named a model, by
@@ -110,10 +121,12 @@ Map<String, ({String name, String canonical})> workflowActorModelLabels(
   WorkflowSubagentModelDeps deps,
 ) {
   final labels = <String, ({String name, String canonical})>{};
-  for (final actor in actors ?? const <({String siteId, int ordinal, String? model})>[]) {
+  for (final actor
+      in actors ?? const <({String siteId, int ordinal, String? model})>[]) {
     if (actor.model == null) continue;
     final label = describeWorkflowSubagentModel(actor.model!, deps);
-    labels['${actor.siteId}@${actor.ordinal}'] = (name: label.name, canonical: label.canonical);
+    labels['${actor.siteId}@${actor.ordinal}'] =
+        (name: label.name, canonical: label.canonical);
   }
   return labels;
 }

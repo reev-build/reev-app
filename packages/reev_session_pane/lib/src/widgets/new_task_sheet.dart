@@ -109,206 +109,213 @@ class NewTaskSheet extends StatelessWidget {
     // other sheet pops in fully formed inside one 50ms step, so they stay
     // instant.
     return TweenAnimationBuilder<Offset>(
-      tween: Tween(
-          begin: Offset(rtl ? 1 : -1, 0), end: Offset.zero),
+      tween: Tween(begin: Offset(rtl ? 1 : -1, 0), end: Offset.zero),
       duration: const Duration(milliseconds: 100),
       curve: Curves.easeOut,
       builder: (context, slide, child) =>
           FractionalTranslation(translation: slide, child: child),
       child: Align(
-      alignment: AlignmentDirectional.centerStart,
-      child: Container(
-        key: const Key('new-task-sheet'),
-        width: w,
-        height: double.infinity,
-        decoration: const BoxDecoration(
-          color: _panelBg,
-          borderRadius: BorderRadiusDirectional.only(
-            topEnd: Radius.circular(15.1), // INFERRED: edge under status bar
-            bottomEnd: Radius.circular(15.1),
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(children: [
-          Expanded(
-            child: Builder(builder: (context) {
-              final newTaskButton = Padding(
-                padding: const EdgeInsets.fromLTRB(11.3, 9.4, 11.3, 7.5),
-                child: InkWell(
-                  key: const Key('new-task-button'),
-                  onTap: onNewTask,
-                  borderRadius: BorderRadius.circular(15.1),
-                  child: Container(
-                    height: 30.2,
-                    decoration: BoxDecoration(
-                        color: _card,
-                        borderRadius: BorderRadius.circular(15.1)),
-                    padding: const EdgeInsets.symmetric(horizontal: 11.3),
-                    child: Row(children: [
-                      const Icon(Icons.add, size: 14.1, color: _label),
-                      const SizedBox(width: 7.5),
-                      Text(s.t('newTask'),
-                          style: const TextStyle(
-                              fontSize: 13.2,
-                              fontWeight: FontWeight.w600,
-                              color: _label)),
-                      const Spacer(),
-                      Text(s.t('newTaskShortcut'),
-                          style: const TextStyle(
-                              fontSize: 10.4, color: _faint)),
-                    ]),
-                  ),
-                ),
-              );
-              final taskListHeader = Padding(
-                padding: const EdgeInsets.fromLTRB(11.3, 3.8, 11.3, 3.8),
-                child: Row(children: [
-                  Text(s.t('taskListSection').toUpperCase(),
-                      style: const TextStyle(
-                          fontSize: 9.4,
-                          letterSpacing: 1.0,
-                          color: _faint)),
-                  const Spacer(),
-                  _IconBtn(key: const Key('tasklist-search'), icon: Icons.search,
-                      onTap: onSearch),
-                  const SizedBox(width: 18.9),
-                  _IconBtn(key: const Key('tasklist-filter'),
-                      icon: Icons.filter_list_outlined, onTap: onFilter),
-                  const SizedBox(width: 18.9),
-                  _IconBtn(
-                      key: const Key('tasklist-close'), icon: Icons.close, onTap: onClose),
-                ]),
-              );
-              final projectsHeader = _GroupHeader(
-                key: const Key('projects-group'),
-                label: s.t('projectsSection'),
-                expanded: projectsExpanded,
-                onToggle: onToggleProjects,
-                trailing: _IconBtn(
-                    key: const Key('projects-add'), icon: Icons.add, onTap: onAddProject),
-              );
-              final tasksHeader = _GroupHeader(
-                key: const Key('tasks-group'),
-                label: s.t('tasksSection'),
-                expanded: tasksExpanded,
-                onToggle: onToggleTasks,
-                trailing: _IconBtn(key: const Key('tasks-add'),
-                    icon: Icons.add_circle_outline, onTap: onAddTask),
-              );
-              final noTasks = Padding(
-                padding: const EdgeInsetsDirectional.only(start: 42.4),
-                child: SizedBox(
-                  height: 30.2,
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Text(s.t('noTasksYet'),
-                        style: const TextStyle(
-                            fontSize: 12.2, color: _empty)),
-                  ),
-                ),
-              );
-              Widget projectRow(NewTaskProjectEntry p) => _ProjectRow(
-                    key: Key('project-${p.id}'),
-                    entry: p,
-                    onMenu: () => onProjectMenu?.call(p.id),
-                    onList: () => onProjectList?.call(p.id),
-                    onAddTask: () => onProjectAddTask?.call(p.id),
-                  );
-              final projectRows = projectsExpanded
-                  ? projects.fold<int>(
-                      0, (a, p) => a + 1 + (p.taskCount == 0 ? 1 : 0))
-                  : 0;
-              final sheetItemCount = 6 +
-                  projectRows +
-                  2 +
-                  (tasksExpanded ? tasks.length : 0);
-              return ListView.builder(
-                padding: EdgeInsets.zero,
-                itemCount: sheetItemCount,
-                itemBuilder: (context, i) {
-                  var j = i;
-                  if (j == 0) return newTaskButton;
-                  if (j == 1) {
-                    return _NavRow(
-                        key: const Key('new-task-marketplace'),
-                        icon: Icons.grid_view_outlined,
-                        label: s.t('pluginMarketplace'),
-                        onTap: onMarketplace);
-                  }
-                  if (j == 2) {
-                    return _NavRow(
-                        key: const Key('new-task-automations'),
-                        icon: Icons.smart_toy_outlined,
-                        label: s.t('automations'),
-                        onTap: onAutomations);
-                  }
-                  if (j == 3) {
-                    return const Divider(
-                        height: 15.1,
-                        thickness: 1,
-                        indent: 11.3,
-                        endIndent: 11.3,
-                        color: _divider);
-                  }
-                  if (j == 4) return taskListHeader;
-                  if (j == 5) return projectsHeader;
-                  j -= 6;
-                  if (projectsExpanded) {
-                    for (final p in projects) {
-                      if (j == 0) return projectRow(p);
-                      j--;
-                      if (p.taskCount == 0) {
-                        if (j == 0) return noTasks;
-                        j--;
-                      }
-                    }
-                  }
-                  if (j == 0) return const SizedBox(height: 11.3);
-                  if (j == 1) return tasksHeader;
-                  j -= 2;
-                  final t = tasks[j];
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8.5),
-                    child: _TaskRow(
-                      key: Key('task-${t.id}'),
-                      entry: t,
-                      onTap: () => onTaskTap?.call(t.id),
-                      onDelete: () => onTaskDelete?.call(t.id),
-                    ),
-                  );
-                },
-              );
-            }),
-          ),
-          const Divider(height: 1, thickness: 1, color: _divider),
-          SizedBox(
-            height: 45.2,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 15.1),
-              child: Row(children: [
-                InkWell(
-                  key: const Key('agent-button'),
-                  onTap: onAgentTap,
-                  borderRadius: BorderRadius.circular(7.5),
-                  child: Row(children: [
-                    const Icon(Icons.person_outline,
-                        size: 15.1, color: _label),
-                    const SizedBox(width: 7.5),
-                    Text(s.t('reevAgent'),
-                        style: const TextStyle(
-                            fontSize: 14.1,
-                            fontWeight: FontWeight.w600,
-                            color: _label)),
-                  ]),
-                ),
-                const Spacer(),
-                _IconBtn(key: const Key('agent-settings'), icon: Icons.settings_outlined,
-                    onTap: onAgentSettings),
-              ]),
+        alignment: AlignmentDirectional.centerStart,
+        child: Container(
+          key: const Key('new-task-sheet'),
+          width: w,
+          height: double.infinity,
+          decoration: const BoxDecoration(
+            color: _panelBg,
+            borderRadius: BorderRadiusDirectional.only(
+              topEnd: Radius.circular(15.1), // INFERRED: edge under status bar
+              bottomEnd: Radius.circular(15.1),
             ),
           ),
-        ]),
-      ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(children: [
+            Expanded(
+              child: Builder(builder: (context) {
+                final newTaskButton = Padding(
+                  padding: const EdgeInsets.fromLTRB(11.3, 9.4, 11.3, 7.5),
+                  child: InkWell(
+                    key: const Key('new-task-button'),
+                    onTap: onNewTask,
+                    borderRadius: BorderRadius.circular(15.1),
+                    child: Container(
+                      height: 30.2,
+                      decoration: BoxDecoration(
+                          color: _card,
+                          borderRadius: BorderRadius.circular(15.1)),
+                      padding: const EdgeInsets.symmetric(horizontal: 11.3),
+                      child: Row(children: [
+                        const Icon(Icons.add, size: 14.1, color: _label),
+                        const SizedBox(width: 7.5),
+                        Text(s.t('newTask'),
+                            style: const TextStyle(
+                                fontSize: 13.2,
+                                fontWeight: FontWeight.w600,
+                                color: _label)),
+                        const Spacer(),
+                        Text(s.t('newTaskShortcut'),
+                            style:
+                                const TextStyle(fontSize: 10.4, color: _faint)),
+                      ]),
+                    ),
+                  ),
+                );
+                final taskListHeader = Padding(
+                  padding: const EdgeInsets.fromLTRB(11.3, 3.8, 11.3, 3.8),
+                  child: Row(children: [
+                    Text(s.t('taskListSection').toUpperCase(),
+                        style: const TextStyle(
+                            fontSize: 9.4, letterSpacing: 1.0, color: _faint)),
+                    const Spacer(),
+                    _IconBtn(
+                        key: const Key('tasklist-search'),
+                        icon: Icons.search,
+                        onTap: onSearch),
+                    const SizedBox(width: 18.9),
+                    _IconBtn(
+                        key: const Key('tasklist-filter'),
+                        icon: Icons.filter_list_outlined,
+                        onTap: onFilter),
+                    const SizedBox(width: 18.9),
+                    _IconBtn(
+                        key: const Key('tasklist-close'),
+                        icon: Icons.close,
+                        onTap: onClose),
+                  ]),
+                );
+                final projectsHeader = _GroupHeader(
+                  key: const Key('projects-group'),
+                  label: s.t('projectsSection'),
+                  expanded: projectsExpanded,
+                  onToggle: onToggleProjects,
+                  trailing: _IconBtn(
+                      key: const Key('projects-add'),
+                      icon: Icons.add,
+                      onTap: onAddProject),
+                );
+                final tasksHeader = _GroupHeader(
+                  key: const Key('tasks-group'),
+                  label: s.t('tasksSection'),
+                  expanded: tasksExpanded,
+                  onToggle: onToggleTasks,
+                  trailing: _IconBtn(
+                      key: const Key('tasks-add'),
+                      icon: Icons.add_circle_outline,
+                      onTap: onAddTask),
+                );
+                final noTasks = Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 42.4),
+                  child: SizedBox(
+                    height: 30.2,
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(s.t('noTasksYet'),
+                          style:
+                              const TextStyle(fontSize: 12.2, color: _empty)),
+                    ),
+                  ),
+                );
+                Widget projectRow(NewTaskProjectEntry p) => _ProjectRow(
+                      key: Key('project-${p.id}'),
+                      entry: p,
+                      onMenu: () => onProjectMenu?.call(p.id),
+                      onList: () => onProjectList?.call(p.id),
+                      onAddTask: () => onProjectAddTask?.call(p.id),
+                    );
+                final projectRows = projectsExpanded
+                    ? projects.fold<int>(
+                        0, (a, p) => a + 1 + (p.taskCount == 0 ? 1 : 0))
+                    : 0;
+                final sheetItemCount =
+                    6 + projectRows + 2 + (tasksExpanded ? tasks.length : 0);
+                return ListView.builder(
+                  padding: EdgeInsets.zero,
+                  itemCount: sheetItemCount,
+                  itemBuilder: (context, i) {
+                    var j = i;
+                    if (j == 0) return newTaskButton;
+                    if (j == 1) {
+                      return _NavRow(
+                          key: const Key('new-task-marketplace'),
+                          icon: Icons.grid_view_outlined,
+                          label: s.t('pluginMarketplace'),
+                          onTap: onMarketplace);
+                    }
+                    if (j == 2) {
+                      return _NavRow(
+                          key: const Key('new-task-automations'),
+                          icon: Icons.smart_toy_outlined,
+                          label: s.t('automations'),
+                          onTap: onAutomations);
+                    }
+                    if (j == 3) {
+                      return const Divider(
+                          height: 15.1,
+                          thickness: 1,
+                          indent: 11.3,
+                          endIndent: 11.3,
+                          color: _divider);
+                    }
+                    if (j == 4) return taskListHeader;
+                    if (j == 5) return projectsHeader;
+                    j -= 6;
+                    if (projectsExpanded) {
+                      for (final p in projects) {
+                        if (j == 0) return projectRow(p);
+                        j--;
+                        if (p.taskCount == 0) {
+                          if (j == 0) return noTasks;
+                          j--;
+                        }
+                      }
+                    }
+                    if (j == 0) return const SizedBox(height: 11.3);
+                    if (j == 1) return tasksHeader;
+                    j -= 2;
+                    final t = tasks[j];
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8.5),
+                      child: _TaskRow(
+                        key: Key('task-${t.id}'),
+                        entry: t,
+                        onTap: () => onTaskTap?.call(t.id),
+                        onDelete: () => onTaskDelete?.call(t.id),
+                      ),
+                    );
+                  },
+                );
+              }),
+            ),
+            const Divider(height: 1, thickness: 1, color: _divider),
+            SizedBox(
+              height: 45.2,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 15.1),
+                child: Row(children: [
+                  InkWell(
+                    key: const Key('agent-button'),
+                    onTap: onAgentTap,
+                    borderRadius: BorderRadius.circular(7.5),
+                    child: Row(children: [
+                      const Icon(Icons.person_outline,
+                          size: 15.1, color: _label),
+                      const SizedBox(width: 7.5),
+                      Text(s.t('reevAgent'),
+                          style: const TextStyle(
+                              fontSize: 14.1,
+                              fontWeight: FontWeight.w600,
+                              color: _label)),
+                    ]),
+                  ),
+                  const Spacer(),
+                  _IconBtn(
+                      key: const Key('agent-settings'),
+                      icon: Icons.settings_outlined,
+                      onTap: onAgentSettings),
+                ]),
+              ),
+            ),
+          ]),
+        ),
       ),
     );
   }
@@ -332,7 +339,8 @@ class _IconBtn extends StatelessWidget {
 }
 
 class _NavRow extends StatelessWidget {
-  const _NavRow({super.key, required this.icon, required this.label, this.onTap});
+  const _NavRow(
+      {super.key, required this.icon, required this.label, this.onTap});
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
@@ -431,11 +439,19 @@ class _ProjectRow extends StatelessWidget {
                 style: const TextStyle(
                     fontSize: 13.2, color: NewTaskSheet._label)),
           ),
-          _IconBtn(key: Key('project-menu-${entry.id}'), icon: Icons.more_horiz, onTap: onMenu),
+          _IconBtn(
+              key: Key('project-menu-${entry.id}'),
+              icon: Icons.more_horiz,
+              onTap: onMenu),
           const SizedBox(width: 11.3),
-          _IconBtn(key: Key('project-list-${entry.id}'), icon: Icons.list, onTap: onList),
+          _IconBtn(
+              key: Key('project-list-${entry.id}'),
+              icon: Icons.list,
+              onTap: onList),
           const SizedBox(width: 11.3),
-          _IconBtn(key: Key('project-add-${entry.id}'), icon: Icons.add_circle_outline,
+          _IconBtn(
+              key: Key('project-add-${entry.id}'),
+              icon: Icons.add_circle_outline,
               onTap: onAddTask),
         ]),
       ),
@@ -464,7 +480,9 @@ class _TaskRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 11.3),
           child: Row(children: [
             Icon(
-                entry.pinned ? Icons.push_pin_outlined : Icons.chat_bubble_outline,
+                entry.pinned
+                    ? Icons.push_pin_outlined
+                    : Icons.chat_bubble_outline,
                 size: 13.2,
                 color: NewTaskSheet._group),
             const SizedBox(width: 9.4),
@@ -483,7 +501,9 @@ class _TaskRow extends StatelessWidget {
             ],
             const SizedBox(width: 11.3),
             _IconBtn(
-                key: Key('task-delete-${entry.id}'), icon: Icons.delete_outline, onTap: onDelete),
+                key: Key('task-delete-${entry.id}'),
+                icon: Icons.delete_outline,
+                onTap: onDelete),
           ]),
         ),
       ),

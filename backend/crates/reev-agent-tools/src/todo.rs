@@ -52,7 +52,7 @@ impl Tool for TodoWrite {
                 return Err(ToolError::InvalidInput(format!("todo #{}: invalid status `{status}`", i + 1)));
             }
             // No default here: `simple::adapt_input` already fills a missing `priority` with
-            // "medium" on every execute path (simple.rs:222, tested at :1006), so this fallback was
+            // "medium" on every execute path (simple.rs:371, tested at :1193), so this fallback was
             // dead code that read like a second, competing policy. One place decides it, and that
             // place is the adapter - itself a deliberate divergence from the contract, recorded in
             // `contract::KNOWN_BEHAVIOUR_DIVERGENCES`.

@@ -97,16 +97,15 @@ const STATIC_BODY: &[&str] = &[
     "## Working rules",
     "1. ALWAYS call DbSchema first when facing a new database or when unsure about",
     "   table/column names. Never guess column names.",
-    // NOT the reference's rule 2. The reference's text says its 2P server adds `DepartureId IS NULL`
-    // to every DbQuery, with an `includeDeparted` flag that skips that filter. Neither the handler nor
-    // the flag is in the reference checkout at the pin (82a618d4: no db-query.ts, no
-    // db-query-broker.ts, no DbQuery and no includeDeparted anywhere in it), so this departs from the
-    // reference's WORDING and not from code a reader can open. The two citations that used to sit
-    // here pointed at files that are not in the reference; they are gone rather than renumbered.
-    // This build has no such server - it queries the customer's database directly and nothing in the
-    // DbQuery path adds the predicate - so the reference text would tell the model that departed
-    // recruits are already excluded while every count still includes them. DbStatus is the one tool
-    // that does filter (db_meta_tools.rs:756-761), and the rule says so rather than generalizing.
+    // NOT the reference's rule 2. The reference's contract declares `includeDeparted` and the
+    // automatic departure filter that flag skips (db-query.ts, dbQueryToolEntry.inputSchema at
+    // 82a618d4), but the server that applies that filter (db-query-broker.ts) is not in the
+    // snapshot, so what this departs from is that server's behaviour and not a schema nobody can
+    // see. This build has no such server - it queries the customer's database directly and nothing
+    // in the DbQuery path adds the predicate - so the reference text would tell the model that
+    // departed recruits are already excluded while every count still includes them. DbStatus is the
+    // one tool that does filter (db_meta_tools.rs:756-761), and the rule says so rather than
+    // generalizing.
     "2. DbQuery runs your SQL as written and applies NO departure filter: departed recruits are",
     "   included unless you exclude them. Add `DepartureId IS NULL` yourself when the question is",
     "   about active recruits only. (DbStatus is the exception - it excludes them by default.)",

@@ -112,9 +112,10 @@ fn runtime_schema() -> &'static Value {
             json!({"type": "object", "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 512}, "propertyNames": {"type": "string", "minLength": 1, "maxLength": 512}}),
         );
         props["saved"]["properties"].as_object_mut().unwrap().insert("draft".into(), json!({"type": "string", "minLength": 1}));
-        // Resolved-only, the same姿态 as `draft`: `resolve_input` fills it with the file it found, and
-        // `call` re-validates that resolved shape, so the schema has to allow it. The model-facing
-        // schema does not list it and validate_create_workflow_source refuses a call that passes it.
+        // Resolved-only, the same shape as `draft`: `resolve_input` fills it with the file it found,
+        // and `call` re-validates that resolved shape, so the schema has to allow it. The
+        // model-facing schema does not list it and validate_create_workflow_source refuses a call
+        // that passes it.
         props["saved"]["properties"].as_object_mut().unwrap().insert("path".into(), json!({"type": "string", "minLength": 1}));
         s
     })
@@ -235,8 +236,11 @@ pub fn validate_create_workflow_source(input: &Value) -> Result<(), HandlerFailu
     if p.args().is_some() && p.path().is_none() {
         return Err(failure(CREATE_WORKFLOW_ARGS_WITHOUT_PATH_ERROR));
     }
-    // Nested, so `reject_unknown`'s top-level walk does not reach it: the simple layer forwards
-    // `saved_path` into `saved.path` and this is where the call is stopped.
+    // Nested, so `reject_unknown`'s top-level walk does not reach it, and the runtime schema has to
+    // allow it for the resolved shape: a canonical caller that passes `saved.path` is stopped here,
+    // which the nested schema check cannot do. A model-facing call cannot get this far - the simple
+    // schema does not declare `saved_path` and nothing forwards it any more, so `reject_unknown`
+    // refuses that key at the boundary.
     if p.saved().and_then(|s| s.get("path")).is_some() {
         return Err(failure(CREATE_WORKFLOW_SAVED_PATH_ERROR));
     }

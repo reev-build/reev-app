@@ -379,10 +379,6 @@ fn validate_into(schema: &Value, value: &Value, path: &str, out: &mut Vec<Violat
 /// say why it is tolerated is a decision nobody has taken, and a list without reasons is where such
 /// a decision hides. Fixing one deletes its entry.
 const KNOWN_DRIFT: &[(&str, &str)] = &[
-    (
-        "DbStatus: /properties/entityIds/maxItems: contract 100, registered absent",
-        "the 100 cap is enforced in the handler (db_tools.rs:601) and stated in the property description, so what is missing is only the bound in the registered schema; tolerated because nothing reads it, closed by adding maxItems: 100",
-    ),
 ];
 
 mod tests {
@@ -927,10 +923,12 @@ mod tests {
     }
 
     /// The reason field is the point of the list: an entry that cannot say why its drift is
-    /// tolerated is a decision nobody has taken, and the list would be the place it hides.
+    /// tolerated is a decision nobody has taken, and the list would be the place it hides. An empty
+    /// list is not a claim that there is no drift - the guard above is what proves that, because it
+    /// asserts the list equals what it found; this test only says that whatever is listed explains
+    /// itself, so the next entry added has to arrive with its reason.
     #[test]
     fn every_known_drift_entry_says_why_it_is_tolerated() {
-        assert!(!KNOWN_DRIFT.is_empty(), "an empty list is not a claim that there is no drift");
         for (pattern, reason) in KNOWN_DRIFT {
             assert!(!reason.trim().is_empty(), "{pattern} is tolerated for no stated reason");
         }

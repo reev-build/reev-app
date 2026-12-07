@@ -1325,6 +1325,12 @@ class DiffView extends StatelessWidget {
           child: ReevLightweightDiffPreview(
             lines: lines,
             fontSize: 11.5,
+            // No gutter. The preview's numbers are row indices inside the hunk,
+            // not lines in the file - the header already carries the real
+            // position ("@@ -18 +18 @@") - and a number that is wrong about what
+            // it counts is worse than no number. It also costs 48px of a 390px
+            // card, which is the end of every long line.
+            showLineNumbers: false,
             shrinkWrap: fits,
             // The card's glass is the surface; an opaque preview background
             // would cover it.

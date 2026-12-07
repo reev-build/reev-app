@@ -626,6 +626,14 @@ pub fn clean_hits(hits: Vec<SearchHit>, query: &str, max: usize) -> Vec<SearchHi
     out
 }
 
+/// The contract says WebSearch results come "from a US-only index". The index is whatever search
+/// backend this build is configured with, so that clause is a claim about the host's code that
+/// nothing in this crate can keep true - a model reading it would repeat a region as though it were
+/// a property of the user's build. Same reasoning as the DbSchema scope note (db_tools.rs:688-690):
+/// say what this build can keep true, and let the configuration be the answer.
+pub const WEBSEARCH_CONTRACT_CLAUSE: &str = "from a US-only index";
+pub const WEBSEARCH_LOCAL_CLAUSE: &str = "from the search backend this build is configured with";
+
 pub struct WebSearch {
     pub provider: Arc<dyn SearchProvider>,
 }
@@ -635,7 +643,9 @@ impl Tool for WebSearch {
         "WebSearch"
     }
     fn description(&self) -> String {
-        crate::contract::get("WebSearch").unwrap().provider_description()
+        // The contract's text, with one clause replaced - named as constants so the contract test can
+        // assert that this is the ONLY deviation and that it is exactly this clause.
+        crate::contract::get("WebSearch").unwrap().provider_description().replace(WEBSEARCH_CONTRACT_CLAUSE, WEBSEARCH_LOCAL_CLAUSE)
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{
@@ -1225,5 +1235,24 @@ mod tests {
         assert!(o.text.contains("[webfetch_host_not_allowed]"), "the guard's code survives: {}", o.text);
         assert!(!o.text.contains("[webfetch_fetch_failed]"), "it is not re-filed as a transport failure: {}", o.text);
         assert!(!o.text.contains("retrying once is reasonable"), "and it does not suggest the retry that would be denied again: {}", o.text);
+    }
+
+    /// WebSearch's description is the contract's, except for one clause. "From a US-only index" is a
+    /// claim about whatever search backend this build is configured with - a property of the host's
+    /// code that nothing in this crate can keep true, the same reasoning as the DbSchema scope note
+    /// (db_tools.rs:688-690). The rest of the contract's sentence has to survive, so this test also
+    /// catches the substitution silently doing nothing if the reference text changes.
+    #[test]
+    fn the_websearch_description_names_the_configured_backend_not_a_region() {
+        struct P;
+        impl SearchProvider for P {
+            fn search(&self, _: &str, _: &[String], _: &[String]) -> Result<Vec<SearchHit>, String> {
+                Ok(vec![])
+            }
+        }
+        let d = crate::Tool::description(&WebSearch { provider: Arc::new(P) });
+        assert!(d.contains("the search backend this build is configured with"), "the keepable claim: {d}");
+        assert!(!d.contains("US-only"), "no region we cannot keep true: {d}");
+        assert!(d.contains("return result blocks with titles, URLs and excerpts"), "the contract's sentence survives: {d}");
     }
 }

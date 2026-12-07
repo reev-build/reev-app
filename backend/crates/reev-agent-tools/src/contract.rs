@@ -515,7 +515,7 @@ mod tests {
         let r = reev_agent_tools_testkit::registry();
         let names = ["TodoRead", "EnterPlanMode", "Glob", "TaskStop", "DbSchema", "DbQuery",
             "DbRelation", "DbRules", "DbStatus", "DbLookup", "DbProfile", "TaskOutput",
-            "Edit", "Read", "Grep", "TodoWrite", "ExitPlanMode", "WebSearch", "Bash"];
+            "Edit", "Read", "Grep", "TodoWrite", "ExitPlanMode", "Bash"];
         let mut checked = 0;
         for name in names {
             let Some(tool) = r.get(name) else { continue };
@@ -524,6 +524,16 @@ mod tests {
             checked += 1;
         }
         assert!(checked >= 8, "only {checked} of the converted tools are reachable through the testkit");
+
+        // WebSearch is the one converted handler that deviates, and it deviates by exactly one named
+        // clause: the contract's index claim is about the host's search backend, which this crate
+        // cannot keep true. Everything else in its text is the contract's, so a second edit smuggled
+        // into that handler fails here.
+        let ws = r.get("WebSearch").expect("WebSearch is registered");
+        let want = get("WebSearch").expect("contract row").provider_description();
+        assert_eq!(ws.description(), want.replace(crate::web::WEBSEARCH_CONTRACT_CLAUSE, crate::web::WEBSEARCH_LOCAL_CLAUSE),
+            "WebSearch's only deviation from the contract text is the index clause");
+        assert_ne!(ws.description(), want, "the clause is actually replaced, not left as the contract has it");
     }
 
     /// A contract claim that contradicts the tree is worse than a thin description, because it

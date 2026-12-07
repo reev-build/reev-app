@@ -486,7 +486,7 @@ pub fn register_app_tools(reg: &mut reev_agent_tools::Registry, deps: &AppToolDe
         Some(host) => {
             let workspace = deps.workspace.to_string_lossy().into_owned();
             let port = host.port(workspace, Arc::new(|| true), Arc::new(Vec::new));
-            let gate = reev_agent_tools::runtime::AgentTools::register_offpeak(&mut reg, port);
+            let gate = reev_agent_tools::runtime::AgentTools::register_offpeak(reg, port);
             log::info!(target: "REEV", "REEV_OFFPEAK_TOOLS {gate:?}");
         }
         None => log::warn!(target: "REEV", "REEV_OFFPEAK_TOOLS absent: no idle-time host is armed on this path"),

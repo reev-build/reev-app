@@ -692,7 +692,7 @@ class _AutomationsScreenState extends State<AutomationsScreen> {
                       ReevAutomation(
                           id: a.id,
                           name: a.name,
-                          subtitle: '${a.schedule.label(s)} - ${_nextLabel(s, a)}',
+                          subtitle: '${a.schedule.label(s, now: _now)} - ${_nextLabel(s, a)}',
                           enabled: a.enabled,
                           lastStatus: a.lastStatus),
                   ],
@@ -960,8 +960,15 @@ class AutomationEditor extends StatefulWidget {
       required this.source,
       this.existing,
       this.template,
-      this.profiles = const ['default']});
+      this.profiles = const ['default'],
+      this.now});
   final AutomationsSource source;
+
+  /// The clock this editor renders against, or the real one. It exists because the stored-shape
+  /// line below ("Once Tomorrow 09:00") is a calendar-day comparison, so a screen with one clock and
+  /// a line with another can disagree about the same instant. The app injects nothing and both
+  /// halves are `DateTime.now()` there, so this is the seam a test needs, not a behaviour change.
+  final DateTime? now;
   final Automation? existing;
   final AutomationTemplate? template;
   final List<String> profiles;
@@ -1123,7 +1130,7 @@ class _AutomationEditorState extends State<AutomationEditor> {
         ]),
         if (_sched.frequency == null) ...[
           const SizedBox(height: ReevSpacing.s2),
-          Text(_sched.label(s),
+          Text(_sched.label(s, now: widget.now),
               key: const Key('sched-stored'),
               style: ty.xs.copyWith(color: c.foregroundSubtle)),
         ],

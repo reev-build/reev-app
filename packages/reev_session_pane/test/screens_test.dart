@@ -6,6 +6,17 @@ import 'package:reev_session_pane/reev_session_pane.dart';
 const _sizes = [Size(390, 844), Size(412, 915), Size(430, 932)];
 final _now = DateTime(2026, 12, 2, 10, 30);
 
+/// The clock the one-shot fixtures render against, and the instant they schedule.
+///
+/// Both are RELATIVE on purpose. The stored shape renders as "Once Tomorrow 09:00", which is a
+/// calendar-day comparison against the rendering clock, so a fixed date turns that line into
+/// "Today" the moment the date arrives and the golden can never match again. It did exactly that:
+/// the fixture was pinned to DateTime(2026, 12, 7, 9), gate run 47718259772 started 23:47Z on Dec 6
+/// and matched the master, and run 47721363491 started 00:17Z on Dec 7 and rendered "Today 09:00".
+final _shotBase = DateTime.now();
+final _shotNow = DateTime(_shotBase.year, _shotBase.month, _shotBase.day, 10, 30);
+DateTime get _shotAt => DateTime(_shotBase.year, _shotBase.month, _shotBase.day + 1, 9);
+
 double _scale = 1.0;
 
 Widget _app(Widget home, {bool ar = false, Brightness b = Brightness.light}) =>
@@ -155,7 +166,7 @@ void main() {
     await t.pumpWidget(_shot(_app(
         Scaffold(
             body: AutomationEditor(
-                source: src, existing: data.automations.first)),
+                source: src, existing: data.automations.first, now: _shotNow)),
         ar: false)));
     await t.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const Key('sched-stored')), findsOneWidget);
@@ -175,7 +186,7 @@ void main() {
     final src = _OneShotSource();
     await _size(t, const Size(390, 844));
     await t.pumpWidget(_shot(_app(
-        AutomationsScreen(source: src, now: _now),
+        AutomationsScreen(source: src, now: _shotNow),
         ar: false)));
     await t.pump(const Duration(milliseconds: 400));
     await t.pump(const Duration(milliseconds: 600));
@@ -380,7 +391,7 @@ void main() {
 
 /// One automation in a shape the picker cannot express: a one-shot `runAt`.
 class _OneShotSource implements AutomationsSource {
-  static final _at = DateTime(2026, 12, 7, 9);
+  static final _at = _shotAt;
   final log = <String>[];
   @override
   Future<AutomationsData> load() async => AutomationsData(

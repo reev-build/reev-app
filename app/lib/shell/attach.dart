@@ -56,10 +56,14 @@ String pastedAttachmentName(String mime) {
 /// (reference handlePaste, useComposerAttachments.ts:854-900 @82a618d4). The
 /// bytes register under a fresh upload id like any other pick, so the chip, the
 /// upload and the send path are the same ones a file takes.
-Future<void> pasteIntoComposer(
-    WidgetRef ref, ComposerKey key, KeyboardInsertedContent content) async {
+Future<void> pasteIntoComposer(BuildContext context, WidgetRef ref,
+    ComposerKey key, KeyboardInsertedContent content) async {
   final bytes = content.data;
   if (bytes == null || bytes.isEmpty) return;
+  if (attachmentRoom(ref, key) <= 0) {
+    showAttachmentLimitToast(context);
+    return;
+  }
   final mime =
       content.mimeType.isEmpty ? 'application/octet-stream' : content.mimeType;
   final id = 'up-${ref.read(composerPortProvider).newCommandId()}';
@@ -125,6 +129,20 @@ List<PickedFileRef> capPickedFiles(List<PickedFileRef> picked,
   return picked.length <= room ? picked : picked.sublist(0, room);
 }
 
+/// How many more attachments a composer can take right now, from its live
+/// upload count. One number for every fresh intake (pick, paste, share), so no
+/// door walks around the cap.
+int attachmentRoom(WidgetRef ref, ComposerKey key) =>
+    attachmentMaxCount - ref.read(attachmentUploadsProvider(key.scope)).length;
+
+/// The reference warns every time an intake would go over the limit
+/// (`chat.attachments.maxFiles`, useComposerAttachments.ts:717-725 @82a618d4).
+void showAttachmentLimitToast(BuildContext context) => ReevToaster.show(
+      context,
+      message: context.r.chatAttachmentsMaxFiles(attachmentMaxCount),
+      kind: ReevToastKind.warning,
+    );
+
 /// Every file from one system pick, registered in order. The picker itself is
 /// the multi-file variant: the reference opens a multi-file attachment input
 /// straight from the "+" menu row (useComposerAttachments.ts:836-843 and
@@ -188,16 +206,9 @@ Future<void> pickComposerAttachment(
     ));
   }
   if (!context.mounted) return;
-  final existing =
-      ref.read(attachmentUploadsProvider(key.scope)).length;
-  final capped = capPickedFiles(picked, existing: existing);
-  if (capped.length < picked.length) {
-    // The reference toasts every time a pick goes over the limit
-    // (`chat.attachments.maxFiles`, useComposerAttachments.ts:717-725).
-    ReevToaster.show(context,
-        message: context.r.chatAttachmentsMaxFiles(attachmentMaxCount),
-        kind: ReevToastKind.warning);
-  }
+  final capped = capPickedFiles(picked,
+      existing: attachmentMaxCount - attachmentRoom(ref, key));
+  if (capped.length < picked.length) showAttachmentLimitToast(context);
   if (capped.isEmpty) return;
   final port = ref.read(composerPortProvider);
   await ingestPickedAttachments(

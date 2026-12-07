@@ -126,7 +126,7 @@ class HomeScreen extends StatelessWidget {
               onAttach: () =>
                   pickComposerAttachment(context, ref, composerKey),
               onContentInserted: (content) =>
-                  pasteIntoComposer(ref, composerKey, content),
+                  pasteIntoComposer(context, ref, composerKey, content),
               onClientAction: (a) => handleClientAction(a),
               onManageModels: onManageModels ?? () => openModelSetup(context),
               onSent: onSent,

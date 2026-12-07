@@ -1081,6 +1081,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         // A pasted image arrives as bytes, not as a picked file; it becomes an
         // attachment through the same registry (report row 13).
         onContentInserted: (content) => pasteIntoComposer(
+            context,
             ref,
             ComposerKey(base.workspace, base.scope, widget.sessionId),
             content),

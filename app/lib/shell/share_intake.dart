@@ -289,6 +289,7 @@ class ShareApplyReport {
     this.text = false,
     this.added = 0,
     this.tooLarge = 0,
+    this.overLimit = 0,
     this.unreadable = const [],
     this.errors = const [],
   });
@@ -301,6 +302,10 @@ class ShareApplyReport {
 
   /// Files rejected for size (shown as the composer's too-large reason).
   final int tooLarge;
+
+  /// Files dropped because the composer was already full (the composer's
+  /// max-files warning names the limit).
+  final int overLimit;
 
   /// File names whose staged copy could not be read.
   final List<String> unreadable;
@@ -339,8 +344,16 @@ Future<ShareApplyReport> applyShare(
 
   var added = 0;
   var tooLarge = 0;
+  var overLimit = 0;
+  final room = attachmentRoom(ref, key);
   final unreadable = <String>[];
   for (final f in payload.files) {
+    // A share is a fresh intake like a pick or a paste, so it takes the same
+    // remaining room instead of stacking past the cap.
+    if (added + tooLarge + unreadable.length >= room) {
+      overLimit++;
+      continue;
+    }
     final id = 'up-${ref.read(composerPortProvider).newCommandId()}';
     var rejected = false;
     try {
@@ -392,6 +405,7 @@ Future<ShareApplyReport> applyShare(
     text: wroteText,
     added: added,
     tooLarge: tooLarge,
+    overLimit: overLimit,
     unreadable: unreadable,
     errors: payload.errors,
   );
@@ -516,6 +530,8 @@ class _ShareIntakeHostState extends ConsumerState<ShareIntakeHost> {
           for (final e in report.errors) _fileReason(e.name, e.code),
           for (final name in report.unreadable) _fileReason(name, null),
           if (report.tooLarge > 0) context.r.composerAttachmentTooLarge,
+          if (report.overLimit > 0)
+            context.r.chatAttachmentsMaxFiles(attachmentMaxCount),
         ];
         if (reasons.isNotEmpty) {
           ReevToaster.show(

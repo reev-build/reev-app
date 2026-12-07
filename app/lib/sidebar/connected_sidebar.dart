@@ -226,7 +226,7 @@ class ConnectedSidebar extends ConsumerWidget {
           context: context,
           taskId: id,
           title: t?.title ?? '',
-          onRename: (newTitle) => _renameSession(ref, id, newTitle),
+          onRename: (newTitle) => renameSession(ref, id, newTitle),
           onDelete: () async {
             await _deleteSession(ref, id);
             // The session we were reading is gone; leaving the pane on it
@@ -327,7 +327,7 @@ class ArchivedSessionRow {
 
 /// renameSession is not a CAS command (merged-18 command.rs). A rejected ack
 /// throws so the dialog can show the failure toast.
-Future<void> _renameSession(WidgetRef ref, String sessionId, String title) async {
+Future<void> renameSession(WidgetRef ref, String sessionId, String title) async {
   final t = ref.read(conversationTransportProvider);
   if (t is! ReevWsConversationTransport) {
     throw StateError('rename requires the WS transport');

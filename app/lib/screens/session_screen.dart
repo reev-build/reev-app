@@ -40,6 +40,10 @@ import '../shell/speech_output_controller.dart';
 import '../shell/markdown_context.dart';
 import '../shell/mermaid_wiring.dart';
 import '../shell/conversation_composer_style.dart';
+import '../sidebar/connected_sidebar.dart'
+    show markSessionUnread, renameSession, sessionFlagOverridesProvider, setSessionFlag;
+import '../sidebar/task_context_menu.dart'
+    show showTaskActionsSheet, showTaskRenameDialog;
 import '../sidebar/conversation_find.dart';
 import '../sidebar/conversation_find_bar.dart';
 import '../sidebar/search_backend.dart' show HubSearchBackend;
@@ -1538,6 +1542,30 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     return null;
   }
 
+  /// The header's more action (row 125). Same sheet, same commands as the
+  /// sidebar row's long-press: rename, pin, archive, mark unread, copy session
+  /// id and copy workspace path. Restart is not here because this app has no
+  /// restart command - it is registered against the hub, not drawn as a dead
+  /// control.
+  void _openTaskActions(
+      BuildContext context, SessionPaneState st, String wsPath) {
+    final flags = ref.read(sessionFlagOverridesProvider)['${widget.sessionId}'] ??
+        const <String, bool>{};
+    showTaskActionsSheet(
+      context: context,
+      taskId: widget.sessionId,
+      title: st.title,
+      pinned: flags['pinned'] ?? false,
+      onRename: (newTitle) => renameSession(ref, widget.sessionId, newTitle),
+      onPin: (v) =>
+          setSessionFlag(ref, widget.sessionId, 'setSessionPinned', 'pinned', v),
+      onArchive: () => setSessionFlag(
+          ref, widget.sessionId, 'setSessionArchived', 'archived', true),
+      onMarkUnread: () => markSessionUnread(ref, widget.sessionId),
+      workspacePath: wsPath.isEmpty ? null : wsPath,
+    );
+  }
+
   Widget _pane(BuildContext context, ChromeNotifier chrome) {
     return ValueListenableBuilder<SessionPaneState>(
       valueListenable: _c.state,
@@ -1697,6 +1725,22 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               onToggleSidePane: chrome.toggleSidePane,
               onToggleTerminal: chrome.toggleTerminal,
               onOpenWorkspace: chrome.openSidePane,
+              // Row 126: the title names the task and renames it. It must not
+              // swap in the workspace pane - the folder button beside it is the
+              // workspace entry point (reference WorkspaceHeaderSections.tsx
+              // :468-560 @82a618d4 keeps the two apart).
+              onRenameTask: () => showTaskRenameDialog(
+                    context: context,
+                    initial: st.title,
+                    onConfirm: (newTitle) =>
+                        renameSession(ref, widget.sessionId, newTitle),
+                  ),
+              // Row 125: the header's more action opens the task-action sheet
+              // the sidebar's long-press opens, so rename, pin, archive, mark
+              // unread and copy session id are reachable from the chat header
+              // (reference WorkspaceHeaderSections.tsx:583-600 puts the same
+              // actions behind the header ellipsis).
+              onTaskActions: () => _openTaskActions(context, st, wsPath),
               onEditUserMessage: _c.editUserQueryFn == null
                   ? null
                   : (rowId) => _editUserMessage(context, rowId),

@@ -250,15 +250,35 @@ impl EgressGuard {
     }
 }
 
-impl HttpClient for EgressGuard {
-    fn get(&self, url: &str, max_bytes: usize) -> Result<HttpResponse, String> {
+impl EgressGuard {
+    /// One guarded fetch, optionally under a deadline. The guard walks redirects itself, so the
+    /// remaining time is handed to the client on every hop, and a hop the deadline has already
+    /// passed is refused instead of started. A deadline that stops at this wrapper is the same
+    /// defect one layer down: the number is passed and never reaches the socket.
+    fn hop_loop(&self, url: &str, max_bytes: usize, deadline_ms: Option<u64>) -> Result<HttpResponse, String> {
+        let started = std::time::Instant::now();
         let mut current = url.to_string();
         for hop in 0..=MAX_REDIRECTS {
             if hop == MAX_REDIRECTS {
                 return Err(EgressDeny::TooManyRedirects.to_string());
             }
             self.check(&current).map_err(|e| e.to_string())?;
-            let resp = self.inner.get_no_redirect(&current, max_bytes)?;
+            let remaining = match deadline_ms {
+                Some(ms) => {
+                    let spent = started.elapsed().as_millis() as u64;
+                    if spent >= ms {
+                        return Err(format!(
+                            "timed out after {ms} ms before the request to {current} could start; fetch a narrower page, or try again later"
+                        ));
+                    }
+                    Some(ms - spent)
+                }
+                None => None,
+            };
+            let resp = match remaining {
+                Some(ms) => self.inner.get_no_redirect_with_timeout(&current, max_bytes, ms)?,
+                None => self.inner.get_no_redirect(&current, max_bytes)?,
+            };
             if let Some(location) = resp.redirect_location.as_deref().filter(|_| (300..400).contains(&resp.status)) {
                 let next = resolve_redirect(&current, location);
                 // The next hop is checked at the top of the loop; report denials as redirect denials.
@@ -281,6 +301,15 @@ impl HttpClient for EgressGuard {
     }
 }
 
+impl HttpClient for EgressGuard {
+    fn get(&self, url: &str, max_bytes: usize) -> Result<HttpResponse, String> {
+        self.hop_loop(url, max_bytes, None)
+    }
+    fn get_with_timeout(&self, url: &str, max_bytes: usize, timeout_ms: u64) -> Result<HttpResponse, String> {
+        self.hop_loop(url, max_bytes, Some(timeout_ms.max(1)))
+    }
+}
+
 /// Kept for future v6 forms: site-local (fec0::/10, deprecated) is covered by fc00 checks above.
 #[allow(dead_code)]
 fn _v6_site_local(ip: Ipv6Addr) -> bool {
@@ -291,6 +320,28 @@ fn _v6_site_local(ip: Ipv6Addr) -> bool {
 mod tests {
     use super::*;
     use std::sync::Mutex;
+
+    /// The guard is the client WebFetch actually talks to. A deadline that stops at the wrapper is
+    /// the same defect one layer down: the number is passed and never reaches the socket.
+    #[test]
+    fn the_guard_hands_the_deadline_to_the_client_it_wraps() {
+        struct Recorder(std::sync::Arc<Mutex<Vec<Option<u64>>>>);
+        impl HttpClient for Recorder {
+            fn get(&self, url: &str, _: usize) -> Result<HttpResponse, String> {
+                self.0.lock().unwrap().push(None);
+                Ok(HttpResponse { status: 200, final_url: url.into(), content_type: "text/html".into(), body: b"ok".to_vec(), redirect_location: None })
+            }
+            fn get_no_redirect_with_timeout(&self, url: &str, _: usize, timeout_ms: u64) -> Result<HttpResponse, String> {
+                self.0.lock().unwrap().push(Some(timeout_ms));
+                Ok(HttpResponse { status: 200, final_url: url.into(), content_type: "text/html".into(), body: b"ok".to_vec(), redirect_location: None })
+            }
+        }
+        let seen = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let p = policy_with(&["example.com"], vec!["93.184.216.34".parse().unwrap()]);
+        let g = EgressGuard::wrap(Arc::new(Recorder(seen.clone())), p);
+        g.get_with_timeout("https://example.com/a", 1024, 5_000).expect("the fetch succeeds");
+        assert_eq!(*seen.lock().unwrap(), vec![Some(5_000)], "the deadline reached the client, not just the wrapper");
+    }
 
     fn policy_with(hosts: &[&str], ips: Vec<IpAddr>) -> Arc<EgressPolicy> {
         let p = EgressPolicy::new().with_resolver(Box::new(move |_, _| Ok(ips.clone())));

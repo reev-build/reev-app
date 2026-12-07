@@ -53,11 +53,18 @@ mod fetch {
             }
             Self { agent: b.build() }
         }
-        fn fetch_once(&self, url: &str, max_bytes: usize) -> Result<(u16, Option<String>, String, Vec<u8>), String> {
+        /// `deadline` is the caller's stated bound for this request; `None` keeps the agent's own
+        /// default. ureq applies a per-request timeout over the agent's, which is what makes the
+        /// number in the tool contract real rather than decorative.
+        fn fetch_once(&self, url: &str, max_bytes: usize, deadline: Option<Duration>) -> Result<(u16, Option<String>, String, Vec<u8>), String> {
             if !(url.starts_with("http://") || url.starts_with("https://")) {
                 return Err(format!("unsupported URL scheme: {url}"));
             }
-            let r = self.agent.get(url).set("Accept", "text/html,application/xhtml+xml,text/plain,application/json;q=0.9,*/*;q=0.5").call();
+            let mut req = self.agent.get(url).set("Accept", "text/html,application/xhtml+xml,text/plain,application/json;q=0.9,*/*;q=0.5");
+            if let Some(d) = deadline {
+                req = req.timeout(d);
+            }
+            let r = req.call();
             let resp = match r {
                 Ok(r) => r,
                 Err(ureq::Error::Status(_, r)) => r,
@@ -89,16 +96,12 @@ mod fetch {
         format!("{dir}/{loc}")
     }
 
-    impl HttpClient for UreqHttpClient {
-        fn get_no_redirect(&self, url: &str, max_bytes: usize) -> Result<HttpResponse, String> {
-            let (status, loc, content_type, body) = self.fetch_once(url, max_bytes)?;
-            let redirect_location = if (300..400).contains(&status) { loc } else { None };
-            Ok(HttpResponse { status, final_url: url.to_string(), content_type, body, redirect_location })
-        }
-        fn get(&self, url: &str, max_bytes: usize) -> Result<HttpResponse, String> {
+    impl UreqHttpClient {
+        /// Same-host redirect following, under the same deadline on every hop.
+        fn follow(&self, url: &str, max_bytes: usize, deadline: Option<Duration>) -> Result<HttpResponse, String> {
             let mut cur = url.to_string();
             for _ in 0..6 {
-                let (status, loc, content_type, body) = self.fetch_once(&cur, max_bytes)?;
+                let (status, loc, content_type, body) = self.fetch_once(&cur, max_bytes, deadline)?;
                 if (301..=308).contains(&status) {
                     if let Some(loc) = loc {
                         let next = resolve(&cur, &loc);
@@ -115,11 +118,54 @@ mod fetch {
         }
     }
 
+    impl HttpClient for UreqHttpClient {
+        fn get_no_redirect(&self, url: &str, max_bytes: usize) -> Result<HttpResponse, String> {
+            let (status, loc, content_type, body) = self.fetch_once(url, max_bytes, None)?;
+            let redirect_location = if (300..400).contains(&status) { loc } else { None };
+            Ok(HttpResponse { status, final_url: url.to_string(), content_type, body, redirect_location })
+        }
+        fn get_no_redirect_with_timeout(&self, url: &str, max_bytes: usize, timeout_ms: u64) -> Result<HttpResponse, String> {
+            let (status, loc, content_type, body) = self.fetch_once(url, max_bytes, Some(Duration::from_millis(timeout_ms.max(1))))?;
+            let redirect_location = if (300..400).contains(&status) { loc } else { None };
+            Ok(HttpResponse { status, final_url: url.to_string(), content_type, body, redirect_location })
+        }
+        fn get(&self, url: &str, max_bytes: usize) -> Result<HttpResponse, String> {
+            self.follow(url, max_bytes, None)
+        }
+        fn get_with_timeout(&self, url: &str, max_bytes: usize, timeout_ms: u64) -> Result<HttpResponse, String> {
+            self.follow(url, max_bytes, Some(Duration::from_millis(timeout_ms.max(1))))
+        }
+    }
+
+
     #[cfg(test)]
     mod tests {
         use super::*;
         use std::io::{Read, Write};
         use std::net::TcpListener;
+
+        /// The deadline the tool states is only real if the client enforces it. A server that
+        /// accepts and never answers must be cut off at the deadline, not at the agent's own
+        /// 30-second default.
+        #[test]
+        fn a_slow_server_is_cut_off_at_the_deadline() {
+            let l = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = l.local_addr().unwrap().port();
+            std::thread::spawn(move || {
+                if let Ok((mut s, _)) = l.accept() {
+                    let mut b = [0u8; 2048];
+                    let _ = s.read(&mut b);
+                    std::thread::sleep(Duration::from_secs(2));
+                    let _ = s.write_all(b"");
+                }
+            });
+            let c = UreqHttpClient::new();
+            let started = std::time::Instant::now();
+            let r = c.get_with_timeout(&format!("http://127.0.0.1:{port}/slow"), 1024, 200);
+            let took = started.elapsed();
+            assert!(r.is_err(), "a server that never answers must fail rather than hang: {r:?}");
+            assert!(took < Duration::from_millis(1000), "the stated 200 ms deadline must end it, not the agent's own default: took {took:?}");
+        }
 
         fn serve(resp: &'static str) -> u16 {
             let l = TcpListener::bind("127.0.0.1:0").unwrap();

@@ -31,6 +31,13 @@ pub trait HttpClient: Send + Sync {
     fn get_with_timeout(&self, url: &str, max_bytes: usize, _timeout_ms: u64) -> Result<HttpResponse, String> {
         self.get(url, max_bytes)
     }
+
+    /// GET without following redirects, under an explicit deadline. The egress guard walks redirects
+    /// itself, so it needs this to hand the remaining time to the client on every hop; without it the
+    /// deadline stops at the wrapper and the socket runs on the client's own default.
+    fn get_no_redirect_with_timeout(&self, url: &str, max_bytes: usize, _timeout_ms: u64) -> Result<HttpResponse, String> {
+        self.get_no_redirect(url, max_bytes)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -973,7 +980,6 @@ mod tests {
         let ok = fetch_with(Arc::new(Fake(page, "text/html", "")), "https://example.com/a");
         assert!(!ok.is_error, "{}", ok.text);
         assert_eq!(ok.meta["reason"], json!("ok"), "{}", ok.meta);
-        assert_eq!(ok.meta["timeoutMs"], json!(FETCH_TIMEOUT_MS), "{}", ok.meta);
         assert_eq!(ok.meta["contentType"], json!("text/html"), "{}", ok.meta);
         assert_eq!(ok.meta["redirects"], json!([]), "a page that did not move has no redirects: {}", ok.meta);
 
@@ -987,6 +993,28 @@ mod tests {
         assert!(bad.is_error, "{}", bad.text);
         assert_eq!(bad.meta["reason"], json!("http_error"), "{}", bad.meta);
         assert_eq!(bad.meta["status"], json!(404), "{}", bad.meta);
+    }
+
+    /// `timeoutMs` in the meta used to be checked against the constant that produced it, which is
+    /// a constant equal to itself: it stayed green while the client the app builds ignored the
+    /// deadline and enforced its own 30 seconds. The bound is now checked where it is handed over.
+    #[test]
+    fn the_client_receives_the_deadline_the_contract_states() {
+        struct Recorder(Mutex<Vec<u64>>);
+        impl HttpClient for Recorder {
+            fn get(&self, url: &str, _: usize) -> Result<HttpResponse, String> {
+                Ok(HttpResponse { status: 200, final_url: url.into(), content_type: "text/plain".into(), body: b"x".to_vec(), redirect_location: None })
+            }
+            fn get_with_timeout(&self, url: &str, max: usize, timeout_ms: u64) -> Result<HttpResponse, String> {
+                self.0.lock().unwrap().push(timeout_ms);
+                self.get(url, max)
+            }
+        }
+        let rec = Arc::new(Recorder(Mutex::new(Vec::new())));
+        let tool = WebFetch { http: rec.clone(), allow_private: false };
+        let o = crate::Tool::call(&tool, &ctx_for_tests(std::path::Path::new("/tmp")), json!({"url": "https://example.com/a"})).expect("the fetch succeeds");
+        assert_eq!(*rec.0.lock().unwrap(), vec![FETCH_TIMEOUT_MS], "the deadline the client is handed is the one the contract states");
+        assert_eq!(o.meta["timeoutMs"], json!(FETCH_TIMEOUT_MS), "and the result reports the same number: {}", o.meta);
     }
 
     /// The contract's description used to be the reference's, word for word: it promised the answer

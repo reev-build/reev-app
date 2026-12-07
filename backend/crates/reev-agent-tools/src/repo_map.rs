@@ -247,18 +247,24 @@ pub fn render(entries: &[FileEntry], max_tokens: usize) -> (String, usize, usize
     (s, by_path.len(), omitted)
 }
 
+/// The output budget's bounds, in one place: the clamp and the schema text both read these, so the
+/// number the model is told and the number the code enforces cannot drift apart.
+pub const REPO_MAP_DEFAULT_TOKENS: usize = 1500;
+pub const REPO_MAP_MIN_TOKENS: usize = 200;
+pub const REPO_MAP_MAX_TOKENS: usize = 8000;
+
 pub struct RepoMap;
 impl Tool for RepoMap {
     fn name(&self) -> &str {
         "RepoMap"
     }
     fn description(&self) -> String {
-        "Compact outline of the repository: files with their top-level symbol signatures (Rust, Python, TS/JS, Go, Java/Kotlin, C/C++, Dart, Swift, Ruby), ranked by how often other files reference them. Use it first to find where things live instead of reading many files. Optional `focus` terms boost matching paths/symbols. Respects .gitignore, capped by max_tokens (default 1500).".into()
+        "Compact outline of the repository: files with their top-level symbol signatures (Rust, Python, TS/JS, Go, Java/Kotlin, C/C++, Dart, Swift, Ruby), ranked by how often other files reference them. Use it first to find where things live instead of reading many files. Optional `focus` terms boost matching paths/symbols. Respects .gitignore, capped by max_tokens (default {REPO_MAP_DEFAULT_TOKENS}, between {REPO_MAP_MIN_TOKENS} and {REPO_MAP_MAX_TOKENS}).".into()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{
             "path":{"type":"string","description":"Directory to map. Defaults to the current working directory."},
-            "max_tokens":{"type":"number","description":"Output budget in tokens (default 1500, max 8000)"},
+            "max_tokens":{"type":"number","description":format!("Output budget in tokens (default {REPO_MAP_DEFAULT_TOKENS}, min {REPO_MAP_MIN_TOKENS}, max {REPO_MAP_MAX_TOKENS}); a smaller request is raised to the minimum, because a map below it is not a map")},
             "focus":{"type":"array","items":{"type":"string"},"description":"Words to prioritise (feature or symbol names)"}
         },"additionalProperties":false})
     }
@@ -273,7 +279,7 @@ impl Tool for RepoMap {
     }
     fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
         let (root, note) = root_reported(ctx, &input)?;
-        let max = num_arg(&input, "max_tokens").unwrap_or(1500).clamp(200, 8000) as usize;
+        let max = budget(&input);
         let focus: Vec<String> = input.get("focus").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
         if !root.exists() {
             return Ok(ToolOutput::err(format!(
@@ -289,6 +295,15 @@ impl Tool for RepoMap {
         text.push_str(&note);
         Ok(ToolOutput::ok(text).with_meta(json!({"filesShown":shown,"filesOmitted":omitted,"filesTotal":entries.len()})))
     }
+}
+
+/// The budget the render runs under. A request below the floor is raised rather than honoured: the
+/// map's own overhead is most of a tiny budget, and a caller who asked for 50 tokens got a map of
+/// every file's path with no symbols in it, which reads as a broken tool rather than a small answer.
+fn budget(input: &Value) -> usize {
+    num_arg(input, "max_tokens")
+        .unwrap_or(REPO_MAP_DEFAULT_TOKENS as i64)
+        .clamp(REPO_MAP_MIN_TOKENS as i64, REPO_MAP_MAX_TOKENS as i64) as usize
 }
 
 /// The map root, refusing an absolute path the workspace remap would have moved and reporting a
@@ -312,6 +327,25 @@ fn root(ctx: &ToolCtx, input: &Value) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    /// The schema is the model's only statement of the budget, so the bounds the code enforces have
+    /// to be the bounds it names. They were not: max_tokens was clamped to [200, 8000] while the
+    /// property said "default 1500, max 8000", so a request for 100 came back with more than it asked
+    /// for and nothing said why.
+    #[test]
+    fn the_schema_states_the_bounds_the_clamp_enforces() {
+        let schema = crate::Tool::input_schema(&RepoMap);
+        let text = schema["properties"]["max_tokens"]["description"].as_str().unwrap_or("");
+        assert!(text.contains("min 200"), "the schema states the floor the clamp enforces: {text}");
+        assert!(text.contains("max 8000"), "and the ceiling: {text}");
+        assert!(text.contains("default 1500"), "and the default: {text}");
+
+        // And the code enforces exactly those: an absent budget is the default, a smaller one is
+        // raised to the floor the text names, a larger one is cut to the ceiling it names.
+        assert_eq!(budget(&json!({})), 1500);
+        assert_eq!(budget(&json!({"max_tokens": 100})), 200);
+        assert_eq!(budget(&json!({"max_tokens": 1_000_000})), 8000);
+    }
+
     #[test]
     fn a_missing_directory_is_a_failure_not_an_empty_map() {
         let d = tempfile::tempdir().unwrap();

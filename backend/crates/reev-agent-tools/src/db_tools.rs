@@ -580,7 +580,7 @@ impl Tool for DbStatusTool {
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{
             "entityType":{"type":"string","enum":ENTITY_TYPES,"description":"Which entity type to report (default recruit)."},
-            "entityIds":{"type":"array","items":{"type":"number"},"description":"Limit the report to these ids (max 100)."}
+            "entityIds":{"type":"array","items":{"type":"number"},"maxItems":100,"description":"Limit the report to these ids (max 100)."}
         },"additionalProperties":false})
     }
     fn kind(&self) -> ToolKind {

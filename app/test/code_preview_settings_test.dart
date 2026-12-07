@@ -11,7 +11,8 @@ import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
 import 'package:reev_diff_viewer/reev_diff_viewer.dart';
 import 'package:reev_git/reev_git.dart';
-import 'package:reev_settings/reev_settings.dart' show kCodeFontSizeDefault;
+import 'package:reev_settings/reev_settings.dart'
+    show kCodeFontSizeDefault, kCodeFontSizeMax, kCodeFontSizeMin;
 import 'package:reev_state/reev_state.dart';
 
 const _source = 'void main() {\n  print(1);\n}\n';
@@ -106,6 +107,25 @@ void main() {
       expect(p.wrapLongLines, isFalse);
     });
 
+    test('the size is the reference\'s default over the reference\'s range', () {
+      // codePreviewSettings.ts:18-24 and the store clamp at index.ts:104-107.
+      expect(kCodeFontSizeDefault, 12);
+      expect(kCodeFontSizeMin, 12);
+      expect(kCodeFontSizeMax, 20);
+    });
+
+    test('a stored size below the range comes back at the minimum', () {
+      final kv = MemoryKvStore()
+        ..setItem(settingsPrefsKey, '{"codeFontSize":11}');
+      expect(loadCodePreviewPrefs(kv).fontSize, kCodeFontSizeMin);
+    });
+
+    test('a stored size above the range comes back at the maximum', () {
+      final kv = MemoryKvStore()
+        ..setItem(settingsPrefsKey, '{"codeFontSize":40}');
+      expect(loadCodePreviewPrefs(kv).fontSize, kCodeFontSizeMax);
+    });
+
   });
 
   testWidgets('the code viewer draws numbers and clips until a switch says '
@@ -193,5 +213,19 @@ void main() {
     expect(list.showLineNumbers, isFalse);
     expect(list.wrapLongLines, isTrue);
     expect(list.fontSize, 16);
+  });
+
+  testWidgets('the top of the range reaches the code viewer', (t) async {
+    await phone(t);
+    await t.pumpWidget(
+      _app(
+        CodePane(path: '/w/lib/main.dart', rpc: _rpc(() => _file(_source))),
+        overrides: [codeFontSizeProvider.overrideWith((_) => kCodeFontSizeMax)],
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final line = t.widget<Text>(find.text('void main() {'));
+    expect(line.textSpan?.style?.fontSize, kCodeFontSizeMax);
   });
 }

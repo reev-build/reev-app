@@ -1518,12 +1518,13 @@ class ProviderDiscovery {
 
 /// Appearance > Code size, in px. This is the one place the number lives: the
 /// controller's default, the app-wide mirror the code viewer and the diff read,
-/// and the slider's range all come from here. The reference keeps its own in
+/// and the slider's range all come from here. The numbers are the reference's:
 /// DEFAULT_CODE_PREVIEW_SETTINGS (packages/ui/src/lib/codePreviewSettings.ts:
-/// 18-24) behind a 12-20 clamp (store/index.ts:104-107, :316-319).
-const double kCodeFontSizeDefault = 13;
-const double kCodeFontSizeMin = 11;
-const double kCodeFontSizeMax = 18;
+/// 18-24) is 12 px, clamped to 12-20 (store/index.ts:104-107, :316-319). Ours
+/// had drifted from it in both the default (13) and the range (11-18).
+const double kCodeFontSizeDefault = 12;
+const double kCodeFontSizeMin = 12;
+const double kCodeFontSizeMax = 20;
 
 /// Single source of truth for the settings screens. The app wires real
 /// services into the same setters; screens never talk to services directly.

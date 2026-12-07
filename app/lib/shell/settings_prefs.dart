@@ -47,10 +47,14 @@ loadCodePreviewPrefs(KvStore? kv) {
   try {
     final d = jsonDecode(raw);
     if (d is! Map<String, dynamic>) return fallback;
+    final stored = d['codeFontSize'] is num
+        ? (d['codeFontSize'] as num).toDouble()
+        : fallback.fontSize;
     return (
-      fontSize: d['codeFontSize'] is num
-          ? (d['codeFontSize'] as num).toDouble()
-          : fallback.fontSize,
+      // Clamped on the way in, the way the reference's store load clamps
+      // (store/index.ts:104-107): a size stored under the old 11-18 range, or
+      // a hand-edited blob, must not reach the slider outside its bounds.
+      fontSize: stored.clamp(kCodeFontSizeMin, kCodeFontSizeMax).toDouble(),
       showLineNumbers: d['showLineNumbers'] is bool
           ? d['showLineNumbers'] as bool
           : fallback.showLineNumbers,

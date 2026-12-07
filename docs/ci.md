@@ -11,3 +11,8 @@ Three things about how this repo's CI behaves, each of which has cost someone a 
 - A standing rule placed in either workflow's header therefore arms that trigger: the natural place to
   write "re-record goldens when you change pixels" is the file that re-records goldens, and editing it
   is itself a push to `batch-rb2`.
+
+A commit that adds a registered surface carries everything derived from it, in the same commit: the
+line-number table (`app/test/support/host_channels.dart`), the method census in
+`backend/crates/reev-protocol/src/services/mod.rs`, and any golden the surface draws. One registry
+entry has needed all three in a single evening.

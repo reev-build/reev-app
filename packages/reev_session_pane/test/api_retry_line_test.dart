@@ -105,11 +105,33 @@ void main() {
     expect(find.text('Retrying 3 of 4'), findsOneWidget);
   });
 
-  testWidgets('the provider status is appended when known', (t) async {
+  testWidgets('the provider status rides in the tooltip, not in the line', (t) async {
+    // Reference chat-input-toolbar/display.tsx:172-181 @82a618d4: the visible
+    // label is the retry line, and `${retryLabel} · HTTP ${status}` is the
+    // element's title. Our line printed the code inline, which the reference
+    // never shows.
     await t.pumpWidget(app(FixtureController(
         pane(retry: const ApiRetryInfo(3, 4, statusCode: 429)))));
     await t.pump(const Duration(milliseconds: 300));
-    expect(find.textContaining('HTTP 429'), findsOneWidget);
+    expect(find.text('Retrying 3 of 4'), findsOneWidget);
+    expect(find.textContaining('HTTP'), findsNothing);
+    expect(find.byTooltip('Retrying 3 of 4 · HTTP 429'), findsOneWidget);
+  });
+
+  testWidgets('the line lives in the transcript tail, not above the composer',
+      (t) async {
+    // Row 85: the reference puts the retry state in the turn's own tail slot
+    // (ConversationTurnGroup.tsx:208-240 @82a618d4), so it is part of the
+    // scrollable conversation. Put it back above the composer and this fails,
+    // because the notice would no longer be a descendant of the timeline.
+    await t.pumpWidget(app(FixtureController(
+        pane(retry: const ApiRetryInfo(3, 4)))));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(
+        find.descendant(
+            of: find.byKey(const Key('timeline')),
+            matching: find.byKey(const Key('api-retry'))),
+        findsOneWidget);
   });
 
   testWidgets('no status, no suffix', (t) async {

@@ -61,12 +61,22 @@ impl SaveWorkflow {
     }
 }
 
+/// The shown description is the contract's text plus one sentence about a call shape this build
+/// accepts and the schema cannot state: `args` as a list of "name:type[?][=default]" strings, which
+/// `simple::adapt_save_wf` expands into the declaration object. The dump stays letter-for-letter;
+/// only what the model reads learns the rule, so a model never has to discover it from an error.
+fn shown_description(base: &str) -> String {
+    format!(
+        "{base}\n\n`args` may also be a list of strings, one per argument, written \"name:type\", \"name:type?\" for optional, or \"name:type=default\"; each one is expanded into the declaration object described above."
+    )
+}
+
 impl Tool for SaveWorkflow {
     fn name(&self) -> &str {
         "SaveWorkflow"
     }
     fn description(&self) -> String {
-        contract_of("SaveWorkflow").provider_description()
+        shown_description(&contract_of("SaveWorkflow").provider_description())
     }
     fn input_schema(&self) -> Value {
         contract_of("SaveWorkflow").input_schema.clone()
@@ -311,6 +321,19 @@ impl Tool for ListSavedWorkflows {
 
 #[cfg(test)]
 mod tests {
+    /// The string-args form is a real call shape here and the schema cannot express it, so the shown
+    /// description has to say it. Same rule as the js tool's rewording: the contract dump keeps its
+    /// own words, and the test fails if the sentence drifts out of what the model actually reads.
+    #[test]
+    fn shown_description_documents_the_string_args_form() {
+        let base = contract_of("SaveWorkflow").provider_description();
+        let shown = shown_description(&base);
+        assert!(shown.starts_with(&base), "the contract text is kept, not replaced");
+        assert!(shown.contains("`args` may also be a list of strings"), "{shown}");
+        assert!(shown.contains("name:type=default"), "{shown}");
+        assert!(!base.contains("may also be a list of strings"), "the dump is untouched");
+    }
+
     use super::*;
     use crate::workflow_support::{
         InvalidSavedWorkflow, SavedWorkflowList, SavedWorkflowRow, SaveFailure, SavedWrite,

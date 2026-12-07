@@ -3368,7 +3368,20 @@ impl Engine {
         let inherit = parent.turn_exec.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|x| x.subagents_inherit());
         self.send_item(&cid, &req.prompt, None, inherit).map_err(|e| e.message)?;
         let mut w = subwatch::ChildWatch::new();
+        let deadline_ms = self.0.cfg.subagent_limits.deadline_ms;
+        let started_ms = now_ms();
         loop {
+            // Checked before the idle wait: an expired deadline must end the run now, not after the next
+            // poll. The step and token limits cannot see a child that is blocked on a socket.
+            if let Some(d) = deadline_ms {
+                if now_ms().saturating_sub(started_ms) >= d {
+                    let _ = self.stop(&cid, true);
+                    self.wait_idle(&cid, Duration::from_secs(5));
+                    let out = self.child_result(&child);
+                    self.emit_subagent(parent, "subagent.finished", json!({"childSessionId": cid, "ok": false, "timedOut": true, "reason": "deadline", "usage": self.child_finished_usage(&child, &w)}));
+                    return Err(format!("fault.agent.subagentDeadline: the subagent ran longer than {}s and was stopped; partial output: {out}", d / 1000));
+                }
+            }
             if self.wait_idle(&cid, Duration::from_millis(50)) {
                 break;
             }

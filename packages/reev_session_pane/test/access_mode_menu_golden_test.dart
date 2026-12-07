@@ -120,10 +120,17 @@ void main() {
             w.color == const Color(0x8C000000) &&
             w.dismissible),
         findsOneWidget);
-    // Select Full access.
+    // Select Full access: it is confirmed before it takes effect (row 94).
     await t.tap(find.byKey(const Key('access-option-yolo')));
     await t.pumpAndSettle();
-    expect(picked, ApprovalMode.yolo);
+    expect(picked, isNull, reason: 'picking Full access only opens the confirm');
+    expect(find.byKey(const Key('yolo-confirm-cta')), findsOneWidget);
+    await t.tap(find.byKey(const Key('yolo-confirm-ack')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('yolo-confirm-cta')));
+    await t.pumpAndSettle();
+    expect(picked, ApprovalMode.yolo,
+        reason: 'accepting the confirmation switches the mode');
     expect(find.byKey(const Key('access-option-yolo')), findsNothing);
     // Reopen and dismiss via barrier.
     await t.tap(find.byKey(const Key('mode-chip')));

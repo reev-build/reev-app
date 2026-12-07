@@ -230,6 +230,17 @@ void main() {
     await t.pump(const Duration(milliseconds: 400));
     await t.pump(const Duration(milliseconds: 400));
     await t.pump();
+    // Full access is a mode with no approval step, so picking it only opens the
+    // confirmation (reference useConfirmDialog.ts:29-48); the mode changes when
+    // the confirmation is accepted, not before.
+    expect(c.state.value.mode, isNot(ApprovalMode.yolo),
+        reason: 'picking Full access alone must not switch the mode');
+    expect(find.byKey(const Key('yolo-confirm-cta')), findsOneWidget);
+    await t.tap(find.byKey(const Key('yolo-confirm-ack')));
+    await t.pump();
+    await t.tap(find.byKey(const Key('yolo-confirm-cta')));
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pump();
     expect(c.state.value.mode, ApprovalMode.yolo);
   });
 
@@ -358,9 +369,17 @@ void main() {
     expect(find.byKey(const Key('composer-field')), findsNothing);
     expect(find.byType(ReevApprovalDock), findsOneWidget);
     await t.ensureVisible(find.text('Always allow in this project'));
+    // First tap picks the row and answers nothing (parity row 93: the reference
+    // highlights on the first tap and answers on the second tap of that row or
+    // on Confirm, PermissionDialog.tsx:1047-1051, :1272-1285).
     await t.tap(find.text('Always allow in this project'));
     await t.pump();
-    expect(c.answers, ['p1:project:']);
+    expect(c.answers, isEmpty, reason: 'the first tap only picks the row');
+    expect(find.byKey(const Key('permission-dock')), findsOneWidget);
+    await t.tap(find.text('Always allow in this project'));
+    await t.pump();
+    expect(c.answers, ['p1:project:'],
+        reason: 'the second tap of the picked row answers it');
     expect(find.byKey(const Key('permission-dock')), findsNothing);
     expect(find.byKey(const Key('composer-field')), findsOneWidget);
   });
@@ -433,7 +452,11 @@ void main() {
     expect(find.byType(ReevApprovalDock), findsOneWidget);
     await t.tap(find.text('Always allow in this project'));
     await t.pump();
-    expect(c.answers, ['p2:project:']);
+    expect(c.answers, isEmpty, reason: 'the first tap only picks the row');
+    await t.tap(find.text('Always allow in this project'));
+    await t.pump();
+    expect(c.answers, ['p2:project:'],
+        reason: 'the second tap of the picked row answers it');
   });
 
   testWidgets('assistant states: streaming has caret and no actions, interrupted has note and actions', (t) async {

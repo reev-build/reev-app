@@ -153,6 +153,16 @@ pub fn build_registry_with_agent_shared(
         offpeak_runner::install(&host, agent.clone());
     }
     let backend = Arc::new(reev_protocol::services::AgentBackend::new(agent.clone()));
+    // The run's other end, wired in the same place the runner is: the backend that carries a user turn's
+    // events also tells the idle-time host when a run's turn has ended, so the task is marked terminal and
+    // its ticket settles. Set here - in the registry built with the agent, at boot - rather than when the
+    // idle-time screen mounts, because a run that started has to be closed even if nobody opens it.
+    if let Some(host) = offpeak_host::OffPeakHost::shared() {
+        let h = host.clone();
+        backend.on_turn_end(Arc::new(move |conversation_id: &str, outcome: &str| {
+            h.run_finished(conversation_id, outcome);
+        }));
+    }
     let mut session = reev_protocol::services::ZCodeSessionService::with_backend(backend.clone());
     if let Some(source) = model_catalog {
         session = session.with_model_catalog_source(source);

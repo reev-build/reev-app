@@ -403,6 +403,12 @@ impl OffPeakRepo {
         Self::get_in(&c, id)
     }
     /// Terminal states never transition out: a second call returns None.
+    /// The running task bound to a conversation, if any. This is the key a finished turn comes back with:
+    /// `mark_running` stored the conversation id when the run started, so the run's end can find its row
+    /// without a second index and without the engine knowing anything about tasks.
+    pub fn find_running_by_conversation(&self, conversation_id: &str) -> ServiceResult<Option<OffPeakTask>> {
+        Ok(self.query(&format!("SELECT {COLS} FROM off_peak_tasks WHERE status='running' AND conversation_id=?1 LIMIT 1"), [conversation_id])?.into_iter().next())
+    }
     pub fn mark_terminal(&self, id: &str, status: &str, ended_at: i64, failure_reason: Option<&str>, files_changed: Option<i64>, dispatch_error: Option<&str>) -> ServiceResult<Option<OffPeakTask>> {
         if !is_terminal(status) { return Err(ServiceError::Invalid("not a terminal status".into())); }
         let c = self.conn();

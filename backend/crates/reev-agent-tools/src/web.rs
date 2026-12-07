@@ -1041,7 +1041,7 @@ mod tests {
     }
 
     /// An http:// page is fetched in the clear: anything on the path can rewrite it, and the model
-    /// reading the result cannot tell. The reference upgrades before the request (webfetch-url.ts:39)
+    /// reading the result cannot tell. The reference upgrades before the request (webfetch-url.ts:39-40)
     /// and so does this now, and a failed upgrade says what happened instead of quietly retrying.
     #[test]
     fn http_is_upgraded_before_the_request() {

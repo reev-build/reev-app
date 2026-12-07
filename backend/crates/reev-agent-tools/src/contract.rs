@@ -700,7 +700,7 @@ mod tests {
         ("DbLookup", "/properties/limit", "we bound limit to 1-50, the range the description states; the reference leaves it unbounded (db_tools.rs)"),
         ("DbLookup", "/required", "entityType is required here: every lookup path in db_tools.rs reads it first. The reference does not require it, so ours is stricter on purpose"),
         ("DbQuery", "/properties/sql", "the statement is capped at 100,000 characters; the reference has no bound"),
-        ("DbQuery", "/properties/includeDeparted", "removed here, not ported: the reference declares it and forwards it to a 2P server that adds `DepartureId IS NULL` to every query (db-query.ts:83, db-query-broker.ts:43), while this build queries the customer's database directly, so there is no server-side filter for a flag to skip and DbQueryPort::query carries only sql (ports.rs:570). twop.rs rule 2 now says DbQuery is unfiltered and DbStatus excludes departed rows"),
+        ("DbQuery", "/properties/includeDeparted", "removed here, not ported: the reference's text says its 2P server adds `DepartureId IS NULL` to every query and that an `includeDeparted` flag skips the filter, but that handler is not in the reference checkout at the pin (82a618d4: no db-query.ts, no db-query-broker.ts, no DbQuery and no includeDeparted anywhere in it), so this is a departure from the reference's wording rather than from code a reader can open. This build queries the customer's database directly, so there is no server-side filter for a flag to skip and DbQueryPort::query carries only sql (ports.rs:570). twop.rs rule 2 now says DbQuery is unfiltered and DbStatus excludes departed rows"),
         ("DbSearch", "/properties/limit", "bounded to 1-50, matching the description; the reference has no bound"),
         ("DbSearch", "/properties/query", "capped at 300 characters; the reference has no bound"),
         ("ExitPlanMode", "/additionalProperties", "deliberate and documented: the handler reads plan and allowedPrompts only, so the schema it advertises must not tell the model that anything goes - todo.rs asserts this strictness (exit_plan_mode_declares_that_it_accepts_only_what_it_reads). Stricter than the reference on purpose"),
@@ -718,7 +718,7 @@ mod tests {
     /// Tools we ship that the snapshot has no schema for. Each reason says which kind of gap it is:
     /// a reference tool the snapshot could not cover, or a tool the reference does not have.
     const REFERENCE_SNAPSHOT_GAPS: &[(&str, &str)] = &[
-        ("Read", "snapshot gap, not a deviation: the reference defines Read (packages/contracts/src/tools/read.ts:384) but its module imports @zcode/shared, which is absent from the reference checkout, so the generator could not import it"),
+        ("Read", "snapshot gap, not a deviation: the reference defines Read (packages/contracts/src/tools/read.ts:104) but its module imports @zcode/shared at :7, which is absent from the reference checkout, so the generator could not import it"),
         ("Task", "the reference has no separate Task entry in the snapshot; our Task composes Agent's description and schema (agent.rs:147-152)"),
         ("submit_result", "snapshot gap: the reference's SubmitResult handler schema is not zod v3, so the generator skipped it (its skip list records that)"),
     ];

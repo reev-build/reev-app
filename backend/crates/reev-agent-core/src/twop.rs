@@ -97,8 +97,12 @@ const STATIC_BODY: &[&str] = &[
     "## Working rules",
     "1. ALWAYS call DbSchema first when facing a new database or when unsure about",
     "   table/column names. Never guess column names.",
-    // NOT the reference's rule 2. The reference's 2P server adds `DepartureId IS NULL` to every
-    // DbQuery and its `includeDeparted` flag skips that filter (db-query.ts:83, db-query-broker.ts:43).
+    // NOT the reference's rule 2. The reference's text says its 2P server adds `DepartureId IS NULL`
+    // to every DbQuery, with an `includeDeparted` flag that skips that filter. Neither the handler nor
+    // the flag is in the reference checkout at the pin (82a618d4: no db-query.ts, no
+    // db-query-broker.ts, no DbQuery and no includeDeparted anywhere in it), so this departs from the
+    // reference's WORDING and not from code a reader can open. The two citations that used to sit
+    // here pointed at files that are not in the reference; they are gone rather than renumbered.
     // This build has no such server - it queries the customer's database directly and nothing in the
     // DbQuery path adds the predicate - so the reference text would tell the model that departed
     // recruits are already excluded while every count still includes them. DbStatus is the one tool

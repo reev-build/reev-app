@@ -9,6 +9,7 @@ import '../l10n/strings.dart';
 import '../model/rows.dart';
 import 'group_open_memo.dart';
 import 'row_view.dart';
+import 'timeline_scroll_memory.dart';
 import 'turn_navigator.dart';
 
 /// Reverse list so growth at the bottom never shifts scroll (perf report).
@@ -24,11 +25,30 @@ class TimelineView extends StatefulWidget {
     this.emptyState,
     this.padding = EdgeInsets.zero,
     this.revealRow,
+    this.trailing,
+    this.memoryKey,
+    this.scrollMemory,
   });
 
   /// Ask the list to scroll a row into view. Find sets this to the active
   /// match's row; the request is read once per change, never polled.
   final ValueListenable<String?>? revealRow;
+
+  /// Drawn at the end of the transcript, in the list flow: the turn's own tail
+  /// slot. The reference puts the retry notice here, in place of the working
+  /// indicator (ConversationTurnGroup.tsx:208-240 @82a618d4), so it scrolls
+  /// with the conversation instead of hovering above the composer.
+  final Widget? trailing;
+
+  /// Identity of the session this timeline shows. With a key, leaving a session
+  /// and coming back restores the reading position instead of pinning to the
+  /// newest row (reference ConversationTimeline.tsx:1379-1404 @82a618d4). Null
+  /// disables the memory: the list always opens on the newest row.
+  final String? memoryKey;
+
+  /// Store the positions live in; defaults to [TimelineScrollMemory.shared].
+  final TimelineScrollMemory? scrollMemory;
+
   final EdgeInsets padding;
   final List<ConversationRow> rows;
   final bool hasOlder;
@@ -103,6 +123,7 @@ class _TimelineViewState extends State<TimelineView> {
     widget.revealRow?.addListener(_onRevealRequest);
     _scroll.addListener(_scheduleActive);
     _scroll.addListener(_maybeAutoLoadOlder);
+    _scroll.addListener(_rememberScroll);
     _scroll.addListener(() {
       final atBottom = _scroll.offset < 80;
       if (atBottom != _atBottom) {
@@ -112,6 +133,65 @@ class _TimelineViewState extends State<TimelineView> {
           // never shift what the user is reading. Back at the bottom: thaw.
           _frozenLastId =
               atBottom || widget.rows.isEmpty ? null : widget.rows.last.id;
+        });
+      }
+    });
+    _restoreScrollMemory(widget.memoryKey);
+  }
+
+  /// Per-session reading position (reference `chatSessionScrollMemory.ts`
+  /// @82a618d4): the offset is kept while the user is away from the bottom and
+  /// forgotten as soon as they are back at it, so a session they were following
+  /// still opens on the newest row.
+  TimelineScrollMemory get _memory =>
+      widget.scrollMemory ?? TimelineScrollMemory.shared;
+
+  void _rememberScroll() {
+    final key = widget.memoryKey;
+    if (key == null || !_scroll.hasClients) return;
+    if (_scroll.offset < 80) {
+      _memory.forget(key);
+    } else {
+      _memory.save(key, _scroll.offset);
+    }
+  }
+
+  /// Restore [key]: its remembered offset, or the bottom when the session has
+  /// none. Runs after a frame and retries a few frames while the list still
+  /// reports no scroll range, because the first frame has not measured the rows
+  /// yet. The reference waits the same way (`waitFor: "rows" | "content"`).
+  void _restoreScrollMemory(String? key, {int attempts = 6}) {
+    if (key == null) return;
+    final saved = _memory.offsetFor(key);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!_scroll.hasClients) {
+        // No list yet (an empty transcript draws the empty state, not the
+        // list). Keep waiting for the rows the same way we wait for the
+        // extent; the reference waits on `rows` for exactly this reason.
+        if (attempts > 1) _restoreScrollMemory(key, attempts: attempts - 1);
+        return;
+      }
+      final p = _scroll.position;
+      if (saved == null) {
+        // No memory for this session: newest row, as before.
+        if (p.pixels > 0.5) _scroll.jumpTo(0);
+        if (_frozenLastId != null) setState(() => _frozenLastId = null);
+        return;
+      }
+      if (p.maxScrollExtent <= 0) {
+        if (attempts > 1) _restoreScrollMemory(key, attempts: attempts - 1);
+        return;
+      }
+      final target = saved.clamp(0.0, p.maxScrollExtent);
+      if ((target - p.pixels).abs() > 0.5) _scroll.jumpTo(target);
+      final atBottom = target < 80;
+      final freeze =
+          atBottom || widget.rows.isEmpty ? null : widget.rows.last.id;
+      if (atBottom != _atBottom || freeze != _frozenLastId) {
+        setState(() {
+          _atBottom = atBottom;
+          _frozenLastId = freeze;
         });
       }
     });
@@ -171,6 +251,9 @@ class _TimelineViewState extends State<TimelineView> {
   void didUpdateWidget(TimelineView old) {
     super.didUpdateWidget(old);
     if (!identical(old.rows, widget.rows)) _pruneRowKeys(old.rows);
+    if (old.memoryKey != widget.memoryKey) {
+      _restoreScrollMemory(widget.memoryKey);
+    }
     if (_frozenLastId == null || identical(old.rows, widget.rows)) return;
     // The user sent a message: show it.
     final oldIds = {for (final r in old.rows) r.id};
@@ -393,6 +476,15 @@ class _TimelineViewState extends State<TimelineView> {
                 label,
               ],
             );
+      // A retry can be the only thing there is to show (the turn's rows have
+      // not arrived yet): the tail slot still draws, under the empty state.
+      final withTail = widget.trailing == null
+          ? content
+          : Column(mainAxisSize: MainAxisSize.min, children: [
+              content,
+              const SizedBox(height: 8),
+              widget.trailing!,
+            ]);
       // The pane can hand this slot a viewport shorter than the empty state:
       // with the keyboard up in landscape the transcript gets 0 to 18px while
       // the composer keeps its own line, and a Center around a fixed Column
@@ -405,7 +497,7 @@ class _TimelineViewState extends State<TimelineView> {
           child: ConstrainedBox(
             constraints: BoxConstraints(
                 minHeight: cons.hasBoundedHeight ? cons.maxHeight : 0),
-            child: Center(child: content),
+            child: Center(child: withTail),
           ),
         ),
       );
@@ -415,6 +507,8 @@ class _TimelineViewState extends State<TimelineView> {
     final base = total - n; // rows[base..total) are mounted
     final hidden = base > 0;
     final extra = (hidden || widget.hasOlder) ? 1 : 0;
+    // One more item when the pane hands the list a tail slot.
+    final tail = widget.trailing == null ? 0 : 1;
     final window = MediaQuery.sizeOf(context);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
@@ -462,17 +556,19 @@ class _TimelineViewState extends State<TimelineView> {
                   // scroll extent shows an overflow.
                   shrinkWrap: _fits && total <= _neverFitsRows,
                   padding: listPadding,
-                  itemCount: n + extra,
+                  itemCount: n + extra + tail,
                   findChildIndexCallback: (k) {
                     if (k is ValueKey<String>) {
                       final i = _indexById(k.value);
                       return (i == null || i < base)
                           ? null
-                          : n - 1 - (i - base);
+                          : tail + n - 1 - (i - base);
                     }
                     return null;
                   },
                   itemBuilder: (c, i) {
+                    if (tail == 1 && i == 0) return widget.trailing!;
+                    i -= tail;
                     if (i >= n) {
                       return SelectionContainer.disabled(
                         child: TextButton(

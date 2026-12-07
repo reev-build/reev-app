@@ -45,11 +45,19 @@ class SessionPane extends StatelessWidget {
     this.genUiHost,
     this.genUiWorkspacePath,
     this.genUiSessionId,
+    this.memoryKey,
   });
   final RowBuilder? rowBuilder;
 
   /// Find's scroll request: the row id to bring into view, read once per change.
   final ValueListenable<String?>? revealRow;
+
+  /// Stable per-session identity for the timeline's reading position. The
+  /// reference builds one from workspace::pane::session
+  /// (chatSessionScrollMemory.ts @82a618d4); the host passes ours, because the
+  /// pane state carries no session id. Null means the timeline always opens on
+  /// the newest row, as it did before.
+  final String? memoryKey;
   final ComposerBuilder? composerBuilder;
 
   /// Session status card above the composer dock (reference
@@ -126,7 +134,8 @@ class SessionPane extends StatelessWidget {
             headerStyle: headerStyle,
             topNoticeBuilder: topNoticeBuilder,
             emptyStateBuilder: emptyStateBuilder,
-            revealRow: revealRow),
+            revealRow: revealRow,
+            memoryKey: memoryKey),
       ),
     );
   }
@@ -147,7 +156,8 @@ class _Body extends StatefulWidget {
       this.mentionSource,
       this.slashSource,
       this.onWhiteboardMentionSelected,
-      this.revealRow});
+      this.revealRow,
+      this.memoryKey});
   final bool showTaskList;
   final bool embedded;
   final PaneHeaderStyle? headerStyle;
@@ -159,6 +169,7 @@ class _Body extends StatefulWidget {
   final ComposerSlashSource? slashSource;
   final void Function(String boardId)? onWhiteboardMentionSelected;
   final ValueListenable<String?>? revealRow;
+  final String? memoryKey;
   final SessionPaneController controller;
   final SessionPaneState st;
   final ChipSource? chipSource;
@@ -205,11 +216,44 @@ class _BodyState extends State<_Body> {
     }
   }
 
+  /// The retry notice, drawn as the transcript's tail slot rather than a row
+  /// above the composer. Reference TurnChatLoadingSlot (ConversationTurnGroup
+  /// .tsx:208-240 @82a618d4): the retry state takes the slot the working
+  /// indicator would use, so it reads as part of the turn that is retrying and
+  /// scrolls away with it. The label is the ported "Retrying 3 of 5"; the
+  /// provider's HTTP status travels in the tooltip, never inline
+  /// (chat-input-toolbar/display.tsx:172-181 @82a618d4 builds `retryTitle` and
+  /// puts it on the element's title).
+  Widget? _apiRetryLine(BuildContext context, PaneStrings s) {
+    final retry = widget.st.apiRetry;
+    if (retry == null) return null;
+    final label = s.retrying(retry.attempt, retry.maxRetries);
+    final title =
+        retry.statusCode == null ? label : '$label · HTTP ${retry.statusCode}';
+    return Padding(
+      key: const Key('api-retry'),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: Semantics(
+        liveRegion: true,
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Tooltip(
+            message: title,
+            child: Text(
+              label,
+              style: TextStyle(
+                  fontSize: 13, color: context.colors.foregroundSubtle),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = PaneStrings.of(context);
     final st = widget.st;
-    final retry = st.apiRetry;
     final c = widget.controller;
     // Null = nothing to show: no padding, no empty card (reference hides the
     // whole panel when the model has no live content).
@@ -275,6 +319,8 @@ class _BodyState extends State<_Body> {
                               onReconnect: c.reconnect,
                             )
                           : TimelineView(
+                              memoryKey: widget.memoryKey,
+                              trailing: _apiRetryLine(context, s),
                               // Rows as they will be read: engine system-reminder
                               // blocks hidden, a row that was only a block dropped.
                               revealRow: widget.revealRow,
@@ -449,30 +495,6 @@ class _BodyState extends State<_Body> {
                           ],
                         )
                       : null,
-                ),
-              ),
-            ),
-          if (retry != null)
-            Padding(
-              key: const Key('api-retry'),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Semantics(
-                liveRegion: true,
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Text(
-                    // The reference appends the provider's own status when the
-                    // failure carried one: "Retrying 3 of 5 - HTTP 429"
-                    // (ConversationTurnGroup.tsx:203-205 @82a618d4). A composed suffix, not
-                    // a catalog string: "HTTP" and a number read the same in both
-                    // locales, and the phrase itself stays the ported one.
-                    retry.statusCode == null
-                        ? s.retrying(retry.attempt, retry.maxRetries)
-                        : '${s.retrying(retry.attempt, retry.maxRetries)}'
-                            ' - HTTP ${retry.statusCode}',
-                    style: TextStyle(
-                        fontSize: 13, color: context.colors.foregroundSubtle),
-                  ),
                 ),
               ),
             ),

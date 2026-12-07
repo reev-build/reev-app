@@ -100,55 +100,76 @@ class _PermissionDockState extends State<PermissionDock> {
         // overflow-hidden, options pinned at :965). Wrapping the whole dock in
         // one scroll view put Allow and Deny below the fold on a long command,
         // so the dock pins them and scrolls the block above them instead.
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (prompt.header != null)
-              Padding(
-                  key: const Key('permission-dock-header'),
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: prompt.header),
-            Flexible(
-              child: ReevApprovalDock(
-                pinActions: true,
-                title: prompt.subject,
-                riskLabel: riskLabel,
-                risk: risk,
-                // Reference: the card's subtitle is the awaiting line; each
-                // option carries its own description in its row.
-                description: s.t('awaiting'),
-                command: prompt.command,
-                // Backend may send the engine detail or raw tool input here
-                // (v4_bridge): collapse any newlines so the chip stays one
-                // line; the kit chip ellipsizes overflow.
-                meta: [
-                  if (prompt.detail != null)
-                    ReevApprovalMeta(
-                        prompt.detail!
-                            .trim()
-                            .replaceAll(RegExp(r'\s*\n+\s*'), ' '),
-                        icon: Icons.folder_outlined)
-                ],
-                // Unused while numberedOptions is set; kept for the ctor.
-                allowLabel: s.t('confirm'),
-                denyLabel: deny?.label ?? s.t('cancel'),
-                numberedOptions: numbered,
-                // The reference's Confirm (common.confirm): answers the picked
-                // row. Disabled-looking until something is picked, because it has
-                // nothing to confirm yet.
-                confirmLabel: s.t('confirm'),
-                onConfirm: picked == null ? null : () => onAnswer(picked, null),
-                freeTextHint: free == null ? null : s.t('permFree'),
-                freeTextSendLabel: free == null ? null : s.t('send'),
-                onFreeText: free == null
-                    ? null
-                    : (text) => onAnswer(free.id, text.trim()),
+        child: Builder(builder: (ctx) {
+          // Pinning only holds when the option rows plus Confirm fit under the
+          // cap. The reference switches to a single scroll container on a short
+          // viewport ([@media(min-height:36rem)]); a large text scale is the
+          // same case, and pinning there overflows instead of scrolling.
+          final scale = MediaQuery.textScalerOf(ctx).scale(1);
+          final pin = scale <= 1.5;
+          final column = Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (prompt.header != null)
+                Padding(
+                    key: const Key('permission-dock-header'),
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: prompt.header),
+              _PinSlot(
+                pin: pin,
+                child: ReevApprovalDock(
+                  pinActions: pin,
+                  title: prompt.subject,
+                  riskLabel: riskLabel,
+                  risk: risk,
+                  // Reference: the card's subtitle is the awaiting line; each
+                  // option carries its own description in its row.
+                  description: s.t('awaiting'),
+                  command: prompt.command,
+                  // Backend may send the engine detail or raw tool input here
+                  // (v4_bridge): collapse any newlines so the chip stays one
+                  // line; the kit chip ellipsizes overflow.
+                  meta: [
+                    if (prompt.detail != null)
+                      ReevApprovalMeta(
+                          prompt.detail!
+                              .trim()
+                              .replaceAll(RegExp(r'\s*\n+\s*'), ' '),
+                          icon: Icons.folder_outlined)
+                  ],
+                  // Unused while numberedOptions is set; kept for the ctor.
+                  allowLabel: s.t('confirm'),
+                  denyLabel: deny?.label ?? s.t('cancel'),
+                  numberedOptions: numbered,
+                  // The reference's Confirm (common.confirm): answers the picked
+                  // row. Disabled-looking until something is picked, because it has
+                  // nothing to confirm yet.
+                  confirmLabel: s.t('confirm'),
+                  onConfirm:
+                      picked == null ? null : () => onAnswer(picked, null),
+                  freeTextHint: free == null ? null : s.t('permFree'),
+                  freeTextSendLabel: free == null ? null : s.t('send'),
+                  onFreeText: free == null
+                      ? null
+                      : (text) => onAnswer(free.id, text.trim()),
+                ),
               ),
-            ),
-          ],
-        ),
+            ],
+          );
+          return pin ? column : SingleChildScrollView(child: column);
+        }),
       ),
     );
   }
+}
+
+/// Wraps the dock in a Flexible only when the pinned layout is in use; a
+/// Flexible inside an unbounded scroll view would throw.
+class _PinSlot extends StatelessWidget {
+  const _PinSlot({required this.pin, required this.child});
+  final bool pin;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => pin ? Flexible(child: child) : child;
 }

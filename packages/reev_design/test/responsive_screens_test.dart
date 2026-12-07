@@ -172,6 +172,7 @@ ReevQuestionLabels _questionLabels(bool ar) => ReevQuestionLabels(
   next: ar ? 'التالي' : 'Next',
   back: ar ? 'رجوع' : 'Back',
   submit: ar ? 'إرسال' : 'Submit',
+  dismiss: ar ? 'إغلاق' : 'Dismiss',
   skip: ar ? 'تخطي' : 'Skip',
   otherLabel: ar ? 'أخرى' : 'Other',
   otherHint: ar ? 'اكتب إجابتك' : 'Type your answer',

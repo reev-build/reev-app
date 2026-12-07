@@ -18,12 +18,22 @@ class ReevToast extends StatelessWidget {
     this.kind = ReevToastKind.info,
     this.actionLabel,
     this.onAction,
+    this.onDismiss,
+    this.dismissLabel = 'Close',
   });
 
   final String message;
   final ReevToastKind kind;
   final String? actionLabel;
   final VoidCallback? onAction;
+
+  /// Closes this toast by hand. Null renders no close control, which is the
+  /// reference's `dismissible` gate (toast.tsx:370-381 @82a618d4);
+  /// [ReevToaster] always supplies one.
+  final VoidCallback? onDismiss;
+
+  /// Accessible name of the close control (reference `dismissLabel`).
+  final String dismissLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -89,6 +99,32 @@ class ReevToast extends StatelessWidget {
                   ),
                 ),
               ],
+              // Reference per-toast close control (toast.tsx:370-381): an X
+              // with an accessible name, so a message can be dismissed by
+              // hand instead of waiting out its timer.
+              if (onDismiss != null) ...[
+                const SizedBox(width: ReevSpacing.s2),
+                Semantics(
+                  button: true,
+                  label: dismissLabel,
+                  excludeSemantics: true,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      onTap: onDismiss,
+                      borderRadius: context.shape.xlRadius,
+                      child: Padding(
+                        padding: const EdgeInsets.all(ReevSpacing.s1),
+                        child: Icon(
+                          Icons.close,
+                          size: 18,
+                          color: colors.foregroundSubtle,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -97,61 +133,166 @@ class ReevToast extends StatelessWidget {
   }
 }
 
-/// Shows a toast in the root Overlay above the bottom inset. One at a time:
-/// a new toast replaces the current one. Returns a handle to dismiss early.
+/// Shows toasts in the root Overlay above the bottom inset.
+///
+/// The reference keeps a list, not one slot (toast.tsx:136-165 @82a618d4):
+/// each toast owns its timer and its close control, a new message joins the
+/// stack instead of wiping the one before it, and a message that carries a
+/// [dedupeKey] replaces the earlier toast with the same key rather than
+/// piling up (`upsertToastItem`, toast.tsx:53-56).
 class ReevToaster {
   ReevToaster._();
-  static OverlayEntry? _entry;
-  static Timer? _timer;
 
-  static void show(
+  static final List<_ReevToastItem> _items = [];
+  static OverlayEntry? _host;
+  static int _nextId = 0;
+
+  /// Shows [message] and returns its id, so a caller can dismiss just this
+  /// toast. [dedupeKey] replaces a toast already showing under the same key: a
+  /// save retried three times says one thing, not three.
+  static int show(
     BuildContext context, {
     required String message,
     ReevToastKind kind = ReevToastKind.info,
     String? actionLabel,
     VoidCallback? onAction,
+    String? dedupeKey,
+    String dismissLabel = 'Close',
     Duration duration = const Duration(seconds: 4),
   }) {
-    dismiss();
-    final overlay = Overlay.of(context, rootOverlay: true);
-    final bottom =
-        MediaQuery.viewPaddingOf(context).bottom +
-        MediaQuery.viewInsetsOf(context).bottom;
-    final glass = context.glass;
-    final theme = Theme.of(context);
-    final dir = Directionality.of(context);
-    _entry = OverlayEntry(
-      builder: (_) => Theme(
-        data: theme,
-        child: Directionality(
-          textDirection: dir,
-          child: PositionedDirectional(
-            start: 16,
-            end: 16,
-            bottom: bottom + glass.headerHeight + 28,
-            child: Align(
-              child: ReevToast(
-                message: message,
-                kind: kind,
-                actionLabel: actionLabel,
-                onAction: () {
-                  onAction?.call();
-                  dismiss();
-                },
-              ),
-            ),
+    final id = _nextId++;
+    if (dedupeKey != null) {
+      for (final old in _items.where((i) => i.dedupeKey == dedupeKey).toList()) {
+        old.timer?.cancel();
+        _items.remove(old);
+      }
+    }
+    final item = _ReevToastItem(
+      id: id,
+      message: message,
+      kind: kind,
+      actionLabel: actionLabel,
+      onAction: onAction,
+      dedupeKey: dedupeKey,
+      dismissLabel: dismissLabel,
+      theme: Theme.of(context),
+      dir: Directionality.of(context),
+    );
+    item.timer = Timer(duration, () => dismiss(id));
+    _items.add(item);
+    if (_host == null) {
+      final overlay = Overlay.of(context, rootOverlay: true);
+      _host = OverlayEntry(builder: _stack);
+      overlay.insert(_host!);
+    } else {
+      _host!.markNeedsBuild();
+    }
+    return id;
+  }
+
+  /// Dismisses the toast [id], or every toast when no id is given.
+  static void dismiss([int? id]) {
+    if (id == null) {
+      for (final it in _items) {
+        it.timer?.cancel();
+      }
+      _items.clear();
+    } else {
+      final i = _items.indexWhere((it) => it.id == id);
+      if (i < 0) return;
+      _items[i].timer?.cancel();
+      _items.removeAt(i);
+    }
+    if (_items.isEmpty) {
+      _host?.remove();
+      _host = null;
+    } else {
+      _host?.markNeedsBuild();
+    }
+  }
+
+  static Widget _stack(BuildContext context) {
+    final bottom = MediaQuery.viewPaddingOf(context).bottom +
+        MediaQuery.viewInsetsOf(context).bottom +
+        context.glass.headerHeight +
+        28;
+    return PositionedDirectional(
+      start: 16,
+      end: 16,
+      bottom: bottom,
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: ConstrainedBox(
+          // A stack of messages may outgrow the room above the field; the
+          // reference's four stacks scroll with the page, this one scrolls in
+          // place instead of overflowing.
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.45,
+          ),
+          child: ListView.builder(
+            shrinkWrap: true,
+            padding: EdgeInsets.zero,
+            itemCount: _items.length,
+            itemBuilder: (_, i) {
+              final it = _items[i];
+              return Padding(
+                padding: EdgeInsetsDirectional.only(
+                  top: i == 0 ? 0 : ReevSpacing.s2,
+                ),
+                child: Theme(
+                  data: it.theme,
+                  child: Directionality(
+                    textDirection: it.dir,
+                    child: Align(
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: ReevToast(
+                          message: it.message,
+                          kind: it.kind,
+                          actionLabel: it.actionLabel,
+                          onAction: it.actionLabel == null
+                              ? null
+                              : () {
+                                  it.onAction?.call();
+                                  dismiss(it.id);
+                                },
+                          onDismiss: () => dismiss(it.id),
+                          dismissLabel: it.dismissLabel,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
           ),
         ),
       ),
     );
-    overlay.insert(_entry!);
-    _timer = Timer(duration, dismiss);
   }
+}
 
-  static void dismiss() {
-    _timer?.cancel();
-    _timer = null;
-    _entry?.remove();
-    _entry = null;
-  }
+class _ReevToastItem {
+  _ReevToastItem({
+    required this.id,
+    required this.message,
+    required this.kind,
+    required this.theme,
+    required this.dir,
+    required this.dismissLabel,
+    this.actionLabel,
+    this.onAction,
+    this.dedupeKey,
+  });
+
+  final int id;
+  final String message;
+  final ReevToastKind kind;
+  final ThemeData theme;
+  final TextDirection dir;
+  final String dismissLabel;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  final String? dedupeKey;
+  Timer? timer;
 }

@@ -124,3 +124,21 @@ fn switching_modes_mid_session_follows_the_live_mode() {
     assert!(r.last().unwrap().system.as_deref().unwrap().contains("NEEDLE-42"));
     let _ = Mutex::new(0);
 }
+
+/// Rule 2 is a deliberate deviation from the reference (twop.rs header, exception two): the
+/// reference says DbQuery excludes departed recruits automatically and offers an `includeDeparted`
+/// flag, and this build has neither - DbQuery runs the SQL as written, the contract declares only
+/// `sql`, and DbQueryPort::query carries only `sql` (ports.rs:570). A model told otherwise reports
+/// a departed-inclusive count as the active count.
+#[test]
+fn rule_two_does_not_promise_a_departure_filter_dbquery_does_not_apply() {
+    let s = build_section(&ctx("")).unwrap();
+    assert!(!s.contains("includeDeparted"), "the section names a flag no schema offers: {s}");
+    assert!(!s.contains("EXCLUDED automatically"), "the section claims an automatic filter: {s}");
+    assert!(
+        s.contains("DbQuery runs your SQL as written and applies NO departure filter"),
+        "rule 2 states what this build does: {s}"
+    );
+    // DbStatus is the one tool that does filter, and the rule says so instead of generalizing.
+    assert!(s.contains("DbStatus is the exception"), "rule 2 names the tool that does filter: {s}");
+}

@@ -81,6 +81,81 @@ void main() {
             'python3 app/tool/gen_host_channels.py . app/test/support/host_channels.dart');
   });
 
+  test('the generator is a function of the file set, not of the read order', () {
+    // os.walk order is not the same on every machine, and on CI it reached reev-protocol first, so
+    // two lines came out pointing at engine_executor.rs's test doubles instead of the production
+    // definitions. This runs the generator over a synthetic crate in both read orders: a channel
+    // defined once in production and once in a #[cfg(test)] module must always resolve to the
+    // production file, and a channel defined twice in production must come out as a CONFLICT
+    // naming both, not as whichever file the walk reached first.
+    final appDir = Directory.current.absolute;
+    final repo = Directory('${appDir.path}/..').absolute;
+    final gen = File('${repo.path}/app/tool/gen_host_channels.py');
+    if (!gen.existsSync()) return;
+
+    String svc(String name) => '''
+impl Service for $name {
+    fn channel(&self) -> &'static str {
+        "$name"
+    }
+    fn commands(&self) -> &'static [&'static str] {
+        &["x"]
+    }
+    fn call(&self, _c: &str, p: Value) -> SvcResult {
+        let _ = p.as_object();
+        Ok(json!({}))
+    }
+}
+''';
+    final dir = Directory.systemTemp.createTempSync('gen_host_channels');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final src = Directory('${dir.path}/backend/crates/synthetic/src')
+      ..createSync(recursive: true);
+    File('${src.path}/lib.rs').writeAsStringSync(
+        'pub mod prod;\npub mod dup_a;\npub mod dup_b;\npub mod testy;\n');
+    File('${src.path}/prod.rs').writeAsStringSync(svc('real'));
+    File('${src.path}/dup_a.rs').writeAsStringSync(svc('dup'));
+    File('${src.path}/dup_b.rs').writeAsStringSync(svc('dup'));
+    File('${src.path}/testy.rs')
+        .writeAsStringSync('#[cfg(test)]\nmod t {\n${svc('real')}}\n');
+
+    final out = <String>[];
+    for (final order in ['sorted', 'reverse']) {
+      final f = File('${dir.path}/table.$order.dart');
+      final r = Process.runSync(
+          'python3', [gen.path, dir.path, f.path, '--order=$order'],
+          workingDirectory: dir.path);
+      expect(r.exitCode, 0,
+          reason: 'the generator failed for --order=$order: ${r.stderr}');
+      out.add(f.readAsStringSync());
+    }
+    expect(out[1], out[0], reason: 'the read order changed the table');
+
+    expect(
+        out[0],
+        contains("'real': HostChannel(HostParamsShape.object, "
+            "'backend/crates/synthetic/src/prod.rs:"),
+        reason: 'a #[cfg(test)] definition shadowed the production one');
+    expect(out[0], contains("'dup': HostChannel(HostParamsShape.object, 'CONFLICT: "),
+        reason: 'a production duplicate must be reported, not silently resolved');
+    expect(out[0], contains('dup_a.rs'),
+        reason: 'the conflict must name the first path');
+    expect(out[0], contains('dup_b.rs'),
+        reason: 'the conflict must name the second path');
+  });
+
+  test('no entry is a conflict marker', () {
+    // A CONFLICT entry means two production files define the same channel. The generator refuses
+    // to pick one and says so with both paths; this is where that gets said out loud.
+    final conflicts = hostChannels.entries
+        .where((e) => e.value.source.startsWith('CONFLICT'))
+        .map((e) => '${e.key}: ${e.value.source}')
+        .toList()
+      ..sort();
+    expect(conflicts, isEmpty,
+        reason: 'the host defines one channel twice:\n${conflicts.join('\n')}');
+  });
+
   test('the table has no channel the client cannot reach', () {
     // Not a defect: the host registers channels other surfaces use (bots, automations, mcp-apps).
     // This only asserts the table is not empty of the ones the app does send.

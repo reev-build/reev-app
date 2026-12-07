@@ -15,23 +15,145 @@ import sys
 
 
 def rust_files(root):
-    for dirpath, _, names in os.walk(os.path.join(root, "backend", "crates")):
+    """Every host .rs file, in an order that depends on the file set and nothing else."""
+    found = []
+    for dirpath, dirnames, names in os.walk(os.path.join(root, "backend", "crates")):
+        dirnames.sort()
         if "/target/" in dirpath or dirpath.endswith("/tests") or "/tests/" in dirpath:
             continue
-        for n in names:
+        for n in sorted(names):
             if n.endswith(".rs"):
-                yield os.path.join(dirpath, n)
+                found.append(os.path.join(dirpath, n))
+    return sorted(found)
+
+
+def order_files(paths, order):
+    """The read order, for the test that proves the output does not depend on it."""
+    if order in ("", "sorted"):
+        return list(paths)
+    if order == "reverse":
+        return list(reversed(paths))
+    if order.startswith("shuffle:"):
+        import random
+        shuffled = list(paths)
+        random.Random(int(order.split(":", 1)[1])).shuffle(shuffled)
+        return shuffled
+    sys.exit("unknown --order: %s" % order)
+
+
+def strip_test_modules(src):
+    """Blank out `#[cfg(test)]` items, keeping every line number where it was.
+
+    A test module can declare a Service for a real channel name: engine_executor.rs's
+    `mod hook_cmd_tests` declares "zcode-session" and "hooks". Those are doubles, not
+    definitions, and they must not be able to shadow the production entry.
+    """
+    out = list(src)
+    i = 0
+    while True:
+        m = re.search(r"#\[cfg\(test\)\]", src[i:])
+        if not m:
+            return "".join(out)
+        start = i + m.start()
+        brace = src.find("{", start)
+        semi = src.find(";", start, brace if brace != -1 else len(src))
+        if brace == -1 or semi != -1:  # e.g. `#[cfg(test)] use foo;`
+            i = start + 1
+            continue
+        depth, j = 0, brace
+        while j < len(src):
+            if src[j] == "{":
+                depth += 1
+            elif src[j] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            j += 1
+        for k in range(start, min(j, len(out) - 1) + 1):
+            if out[k] != "\n":
+                out[k] = " "
+        i = j + 1
+
+
+def is_reachable(rel, sources):
+    """A .rs file is compiled only if a module declares it.
+
+    `mod <name>;` in a sibling, or in the parent directory's mod.rs / lib.rs /
+    main.rs. reev-protocol/src/watcher.rs is a stale copy of
+    services/watcher.rs that nothing declares, so it is not the source of the
+    `file-watcher` channel even though it defines one.
+    """
+    base = os.path.basename(rel)[:-3]
+    if base in ("lib", "main", "mod"):
+        return True
+    d = os.path.dirname(rel)
+    declarers = [r for r in sources
+                 if r != rel and os.path.dirname(r) == d]
+    parent = os.path.dirname(d)
+    declarers += [r for r in sources
+                  if r != rel and os.path.dirname(r) == parent
+                  and os.path.basename(r) in ("mod.rs", "lib.rs", "main.rs")]
+    pat = re.compile(r"\bmod\s+%s\s*;" % re.escape(base))
+    return any(pat.search(sources[r]) for r in declarers)
+
+
+def citation_path(citation):
+    return citation.split(" ")[0].split(":")[0]
+
+
+def citation_line(citation):
+    try:
+        return int(citation.split(" ")[0].rsplit(":", 1)[1])
+    except (IndexError, ValueError):
+        return 0
+
+
+def is_test_path(path):
+    return ("/tests/" in path or path.endswith("_test.rs")
+            or path.endswith("_tests.rs") or "/test_support/" in path)
+
+
+def resolve(candidates, forced):
+    """One entry per channel, whatever order the files were read in.
+
+    A production path always beats a test path. Two production paths for one
+    channel are a real collision: the entry is emitted as a CONFLICT marker
+    naming both, and the drift test fails on it, rather than the generator
+    picking whichever the walk reached first and looking green.
+    """
+    entries = dict(forced)
+    for name in sorted(candidates):
+        if name in entries:
+            continue
+        cands = candidates[name]
+        prod = [c for c in cands if not is_test_path(citation_path(c[1]))]
+        pool = sorted(prod or cands,
+                      key=lambda c: (citation_path(c[1]), citation_line(c[1])))
+        shape, citation = pool[0]
+        paths = {citation_path(c[1]) for c in pool}
+        if len(paths) > 1:
+            entries[name] = (shape, "CONFLICT: " + " | ".join(sorted({c[1] for c in pool})))
+        else:
+            entries[name] = (shape, citation)
+    return entries
 
 
 def main():
     root, out_path = sys.argv[1], sys.argv[2]
-    files = {}
-    for path in rust_files(root):
-        files[os.path.relpath(path, root)] = open(path, encoding="utf-8").read()
-    entries = {}
+    order = "sorted"
+    for a in sys.argv[3:]:
+        if a.startswith("--order="):
+            order = a.split("=", 1)[1]
+    raw = {}
+    for path in order_files(rust_files(root), order):
+        raw[os.path.relpath(path, root)] = open(path, encoding="utf-8").read()
+    files = {rel: strip_test_modules(src) for rel, src in raw.items()
+             if is_reachable(rel, raw)}
+    candidates = {}
+    forced = {}
 
     def put(name, shape, citation):
-        entries.setdefault(name, (shape, citation))
+        candidates.setdefault(name, []).append((shape, citation))
 
     def resolve_name(block, src):
         m = re.search(r'fn channel\(&self\) -> &\'static str \{\s*(?:\n\s*)?"([^"]+)"', block)
@@ -95,9 +217,11 @@ def main():
         if m:
             line = src.count("\n", 0, m.start()) + 1
             for name in re.findall(r'\("([^"]+)"', m.group(1)):
-                entries[name] = ("args", "%s:%d (Channel::call applies args() at :63)" % (sset, line))
+                forced[name] = ("args", "%s:%d (Channel::call applies args() at :63)" % (sset, line))
     for name in ("_subscribe", "_unsubscribe"):
         put(name, "object", "backend/crates/reev-protocol/src/hub.rs:2056 (ConnHandler reads the params object)")
+
+    entries = resolve(candidates, forced)
 
     lines = [
         "// GENERATED by app/tool/gen_host_channels.py from the host source. Do not edit by hand.",

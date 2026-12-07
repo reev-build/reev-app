@@ -15,4 +15,7 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  # Test-only bindings (Arabic render guard).
+  reev_test_support:
+    path: ../reev_test_support
   flutter_lints: ^6.0.0

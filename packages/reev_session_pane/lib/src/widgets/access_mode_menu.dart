@@ -120,7 +120,15 @@ class AccessModeDropdown extends StatelessWidget {
         );
       },
     );
-    if (selected != null) onSelected(selected);
+    if (selected == null) return;
+    // Reference useConfirmDialog.ts:29-48: entering full access from any other
+    // mode is confirmed first; picking it while it is already on, and leaving
+    // it, apply at once.
+    if (selected == ApprovalMode.yolo && current != ApprovalMode.yolo) {
+      if (!context.mounted) return;
+      if (!await showFullAccessConfirm(context)) return;
+    }
+    onSelected(selected);
   }
 
   @override
@@ -136,6 +144,93 @@ class AccessModeDropdown extends StatelessWidget {
     );
     if (tooltip != null) anchor = Tooltip(message: tooltip!, child: anchor);
     return anchor;
+  }
+}
+
+/// Full access is a mode with no approval step, so turning it on is confirmed
+/// in the reference's own shape (ConfirmDialog.tsx:135-211): a destructive
+/// dialog whose focus starts on Cancel and whose confirm stays disabled until
+/// the user ticks the acknowledgement.
+Future<bool> showFullAccessConfirm(BuildContext context) async {
+  final s = PaneStrings.of(context);
+  final ok = await showReevDialog<bool>(
+    context: context,
+    builder: (_) => _FullAccessDialog(
+      title: s.t('yoloConfirmTitle'),
+      body: s.t('yoloConfirmBody'),
+      ackLabel: s.t('yoloConfirmAck'),
+      confirmLabel: s.t('yoloConfirmCta'),
+      cancelLabel: s.t('cancel'),
+    ),
+  );
+  return ok == true;
+}
+
+class _FullAccessDialog extends StatefulWidget {
+  const _FullAccessDialog({
+    required this.title,
+    required this.body,
+    required this.ackLabel,
+    required this.confirmLabel,
+    required this.cancelLabel,
+  });
+  final String title;
+  final String body;
+  final String ackLabel;
+  final String confirmLabel;
+  final String cancelLabel;
+  @override
+  State<_FullAccessDialog> createState() => _FullAccessDialogState();
+}
+
+class _FullAccessDialogState extends State<_FullAccessDialog> {
+  bool _ack = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return ReevDialog(
+      semanticLabel: widget.title,
+      title: Text(widget.title, style: context.typography.lg),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(widget.body,
+              style: context.typography.base
+                  .copyWith(color: colors.foregroundSubtle)),
+          const SizedBox(height: ReevSpacing.s3),
+          InkWell(
+            key: const Key('yolo-confirm-ack-row'),
+            onTap: () => setState(() => _ack = !_ack),
+            child: Row(children: [
+              Checkbox(
+                key: const Key('yolo-confirm-ack'),
+                value: _ack,
+                onChanged: (v) => setState(() => _ack = v ?? false),
+              ),
+              Expanded(
+                child: Text(widget.ackLabel, style: context.typography.base),
+              ),
+            ]),
+          ),
+        ],
+      ),
+      actions: [
+        ReevButton(
+          label: widget.cancelLabel,
+          variant: ReevButtonVariant.ghost,
+          autofocus: true,
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        ReevButton(
+          key: const Key('yolo-confirm-cta'),
+          label: widget.confirmLabel,
+          variant: ReevButtonVariant.destructive,
+          onPressed: _ack ? () => Navigator.of(context).pop(true) : null,
+        ),
+      ],
+    );
   }
 }
 

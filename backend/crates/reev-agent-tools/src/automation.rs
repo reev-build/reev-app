@@ -102,6 +102,16 @@ cron_tool!(CronCreateTool, "CronCreate", ToolKind::Admin, |this: &CronCreateTool
     assert_not_automation_turn(ctx, "CronCreate")?;
     let c = contract::get("CronCreate").unwrap();
     parse_input(c, &input)?;
+    // A recurring automation has no run cap in this tree: ports_glue's schedule_from refuses
+    // maxRuns > 1 for a one-shot and never stores the field otherwise, so {recurring: true,
+    // maxRuns: 5} was accepted and dropped - the model set a limit that nothing enforced.
+    if input.get("maxRuns").map(|v| !v.is_null()).unwrap_or(false)
+        && input.get("recurring").and_then(Value::as_bool).unwrap_or(true)
+    {
+        return Err(ToolError::InvalidInput(
+            "`maxRuns` only applies to a finite automation: pass `recurring: false` to make one that stops, or drop `maxRuns` - a recurring automation repeats until it is paused or deleted, and there is no run cap to set here.".into(),
+        ));
+    }
     let info = call_info(ctx);
     let automation = this.port.create(input, &info.session_id, info.model.clone()).map_err(ToolError::Failed)?;
     let id = automation["automationId"].as_str().unwrap_or_default().to_string();
@@ -441,7 +451,18 @@ mod tests {
         assert!(refused(json!({"title":"t","prompt":"p","cron":"*/20 * * * *","recurring":true,"interval":201})).contains("interval"));
         // the edge of each bound is accepted, so the test pins a range and not a blanket refusal
         assert!(t.call(&tctx(), json!({"title":"t","prompt":"p","delayMinutes":525_600,"recurring":false})).is_ok());
-        assert!(t.call(&tctx(), json!({"title":"t","prompt":"p","cron":"*/20 * * * *","recurring":true,"interval":200,"maxRuns":1})).is_ok());
+        assert!(t.call(&tctx(), json!({"title":"t","prompt":"p","cron":"*/20 * * * *","recurring":true,"interval":200})).is_ok());
+
+        // `maxRuns` on a recurring automation is not a cap this host can keep: ports_glue's
+        // schedule_from refuses maxRuns > 1 for one-shots and never stores the field otherwise, so
+        // {recurring: true, maxRuns: 5} used to be accepted and dropped. A number nothing enforces is
+        // the silent-drop shape; it is refused by name now.
+        let t = CronCreateTool { port: port.clone() };
+        let e = t.call(&tctx(), json!({"title":"t","prompt":"p","cron":"0 9 * * *","recurring":true,"maxRuns":5})).unwrap_err().to_string();
+        assert!(e.contains("maxRuns"), "the refusal names the field: {e}");
+        assert!(e.contains("recurring"), "and the way out: {e}");
+        // a finite automation still takes its cap
+        assert!(t.call(&tctx(), json!({"title":"t","prompt":"p","cron":"0 9 * * *","recurring":false,"maxRuns":1})).is_ok());
 
         // CronUpdate reads the same bounds through the same call
         let t = CronUpdateTool { port: port.clone() };

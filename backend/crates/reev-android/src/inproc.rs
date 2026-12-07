@@ -780,8 +780,9 @@ pub fn build_production_agent(
         // `account_deactivated` on auth.openai.com for this account. Tokens are stored under `chatgpt`
         // so the account:chatgpt-plan rule, Codex-backend headers and refresh are unchanged.
         // RPCs are served on host channel provider.auth.chatgpt via the join-channel installed in reev_hub.
-        // Entitlement runtime: publishes the account:chatgpt-plan rule (gpt-5-codex, gpt-5 on the
-        // Codex backend) as usable once the sign-in token exists, and re-publishes on sign-in/out.
+        // Entitlement runtime: publishes the account:chatgpt-plan rule as usable once the sign-in
+        // token exists, and re-publishes on sign-in/out. No model id is named here: the rule ships
+        // an empty list and the account's own catalog fills it (chatgpt_signin's discovered rules).
         // CodexPlan = token key "chatgpt" over the Codex backend (what the Codex sign-in saves);
         // neither existing Target fits device storage (Official rewrites the base URL to
         // api.openai.com, CodexLegacy reads a "chatgpt-codex" key nothing saves).

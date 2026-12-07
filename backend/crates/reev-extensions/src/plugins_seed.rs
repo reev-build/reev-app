@@ -16,13 +16,19 @@
 //! that ships eleven of twelve trees seeds eleven and says so, instead of
 //! installing a plugin whose viewer entry exists but whose runtime does not.
 //!
-//! Twelve trees ship in the reference's mobile bundle: visualize,
+//! Thirteen trees ship in the reference's mobile bundle: visualize,
 //! node-repl-host, browser-use, documents, pdf, presentations, spreadsheets,
-//! office-tools, image-search, plugin-creator, skill-creator, zcode-guide,
-//! superpowers and engineering-skills - minus node-repl-host and image-search,
-//! which are defined but absent from that bundle. The definitions below carry
-//! all eighteen; a definition whose tree is not in the build is reported as
-//! missing rather than silently absent.
+//! office-tools, plugin-creator, skill-creator, zcode-guide, superpowers and
+//! engineering-skills. node-repl-host is one of them, shipped as a bare
+//! directory rather than `<name>-plugin`, which is why the lookup tries both.
+//! image-search is the one default-enabled definition with no tree in that
+//! bundle. The definitions below carry all eighteen; a definition whose tree is
+//! not in the build is reported as missing rather than silently absent.
+//!
+//! This paragraph previously said twelve trees and described the bundle as the
+//! definition list minus node-repl-host and image-search. The count was wrong -
+//! node-repl-host ships - so a reader who remembers the old number should read
+//! thirteen here.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -56,7 +62,7 @@ pub struct OfficialDefinition {
 
 const DOC_PATHS: &[&str] = &["agents/visual-judge.md"];
 
-/// All eighteen definitions, in the reference's order. Twelve of them ship in
+/// All eighteen definitions, in the reference's order. Thirteen of them ship in
 /// the mobile bundle; the rest are declared so a build that starts shipping one
 /// seeds it without a code change.
 pub const OFFICIAL_DEFINITIONS: &[OfficialDefinition] = &[

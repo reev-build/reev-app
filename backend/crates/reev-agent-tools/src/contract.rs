@@ -539,6 +539,118 @@ mod tests {
         assert!(!web.contains("December 2026"), "WebSearch carries a hardcoded month that is wrong after it: {web}");
     }
 
+    /// A description that tells the model to pass an argument the tool refuses is the same defect as
+    /// DbRules inviting a `category`: the model spends a turn, the call comes back rejected, and the
+    /// text read perfectly plausibly on the way in. `ResolveWorkflowQuestion` said to continue a run
+    /// "via CreateWorkflow's `resume_from`"; CreateWorkflow has no such field, `workflow_create.rs`
+    /// refuses it by name, and the working route is AmendWorkflow with the run_id and the corrected
+    /// script.
+    ///
+    /// So: every backticked word in a row's description and modelInstructions has to be something
+    /// that row's own schema declares (a property or an accepted value, at any depth, in the input or
+    /// output schema). The comparison is against the schema and not against the sentence, because the
+    /// sentence was the part that looked right. The list below is the exceptions - backticked words
+    /// that are not arguments at all (a sibling tool's name, a shell command, a JS keyword, a state a
+    /// status field takes). It is exact in both directions: a new pair fails, and a pair that no
+    /// longer occurs fails too, so the list cannot quietly rot into a permit.
+    ///
+    /// What this does not cover: a plain-prose argument name with no backticks, an argument that
+    /// exists but is described with the wrong effect, and handlers, which are outside this file.
+    /// `("ListWorkflowRuns", "resumed_from")` is the one baseline pair that is a real field name
+    /// rather than prose, so a description that started telling the model to *pass* it would not be
+    /// caught here.
+    const NON_ARGUMENT_BACKTICKS: &[(&str, &str)] = &[
+        ("Agent", "Explore"),
+        ("Bash", "cd"),
+        ("Grep", "grep"),
+        ("Grep", "rg"),
+        ("ListModels", "disabled"),
+        ("ListModels", "subagent_model"),
+        ("ListWorkflowRuns", "resumed_from"),
+        ("ListWorkflowRuns", "stop_reason"),
+        ("ListWorkflowRuns", "superseded_by"),
+        ("ResumeWorkflowRun", "errored"),
+        ("ResumeWorkflowRun", "interrupted"),
+        ("ResumeWorkflowRun", "model"),
+        ("ResumeWorkflowRun", "provider"),
+        ("ResumeWorkflowRun", "stopped"),
+        ("ResumeWorkflowRun", "superseded"),
+        ("ResumeWorkflowRun", "user"),
+        ("SaveWorkflow", "saved"),
+        ("SendMessage", "agentId"),
+        ("Task", "Explore"),
+        ("js", "class"),
+        ("js", "command"),
+        ("js", "const"),
+        ("js", "function"),
+        ("js", "let"),
+        ("js", "var"),
+    ];
+
+    #[test]
+    fn a_description_does_not_name_an_argument_its_tool_refuses() {
+        use std::collections::BTreeSet;
+
+        fn declared_words(v: &Value, out: &mut BTreeSet<String>) {
+            match v {
+                Value::Object(m) => {
+                    for (k, x) in m {
+                        out.insert(k.clone());
+                        declared_words(x, out);
+                    }
+                }
+                Value::Array(a) => {
+                    for x in a {
+                        declared_words(x, out);
+                    }
+                }
+                Value::String(s) => {
+                    out.insert(s.clone());
+                }
+                _ => {}
+            }
+        }
+
+        fn backticked(text: &str) -> Vec<&str> {
+            text.split('`').skip(1).step_by(2).map(str::trim).collect()
+        }
+
+        let tool_names: BTreeSet<&str> = all().iter().map(|c| c.name.as_str()).collect();
+        let mut found: BTreeSet<(String, String)> = BTreeSet::new();
+        for c in all() {
+            let mut declared = BTreeSet::new();
+            declared_words(&c.input_schema, &mut declared);
+            declared_words(&c.output_schema, &mut declared);
+
+            let mut texts: Vec<&str> = vec![c.meta.get("description").and_then(Value::as_str).unwrap_or("")];
+            if let Some(lines) = c.meta.get("modelInstructions").and_then(Value::as_array) {
+                texts.extend(lines.iter().filter_map(Value::as_str));
+            }
+            for text in texts {
+                for word in backticked(text) {
+                    let identifier = (2..=40).contains(&word.len())
+                        && word.starts_with(|ch: char| ch.is_ascii_alphabetic() || ch == '_')
+                        && word.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+                    if !identifier || tool_names.contains(word) || declared.contains(word) {
+                        continue;
+                    }
+                    found.insert((c.name.clone(), word.to_string()));
+                }
+            }
+        }
+
+        let known: BTreeSet<(String, String)> =
+            NON_ARGUMENT_BACKTICKS.iter().map(|(t, w)| (t.to_string(), w.to_string())).collect();
+        let new: Vec<_> = found.difference(&known).collect();
+        let gone: Vec<_> = known.difference(&found).collect();
+        assert!(
+            new.is_empty() && gone.is_empty(),
+            "a backticked word is not an argument its own tool accepts.\n  new (the text now names \
+             something the schema does not have): {new:?}\n  gone (no longer occurs - delete it from \
+             NON_ARGUMENT_BACKTICKS): {gone:?}"
+        );
+    }
+
     #[test]
     fn contracts_loaded_verbatim() {
         let c = get("SendMessage").expect("SendMessage contract");

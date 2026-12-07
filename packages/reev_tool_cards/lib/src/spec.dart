@@ -593,6 +593,12 @@ class ToolCardSpec {
   final List<Object?> bodyData; // todo items, diff hunks, table rows
   final String? summaryActionId; // e.g. open child session id
   final bool canToggle; // Read/Search cards have no body in the original
+
+  /// A kind that bears a body but still starts closed. The default is open:
+  /// a card that has something inside it shows it without being asked. Read
+  /// and Search are the two exceptions the owner named, and this flag is how a
+  /// third kind joins them without another ruling.
+  final bool collapseByDefault;
   final bool hideSecondaryWhenOpen;
   final bool secondaryMono;
 
@@ -658,6 +664,7 @@ class ToolCardSpec {
     this.summaryActionId,
     this.filePath,
     this.canToggle = true,
+    this.collapseByDefault = false,
     this.hideSecondaryWhenOpen = false,
     this.secondaryMono = false,
     this.primaryMono = false,

@@ -81,6 +81,7 @@ ToolCardSpec _base(
   bool forceLtr = true,
   String? action,
   bool canToggle = true,
+  bool collapseByDefault = false,
   bool hideSecondaryWhenOpen = false,
   bool secondaryMono = false,
   bool primaryMono = false,
@@ -120,6 +121,7 @@ ToolCardSpec _base(
     forceLtr: forceLtr,
     summaryActionId: action,
     canToggle: canToggle,
+    collapseByDefault: collapseByDefault,
     hideSecondaryWhenOpen: hideSecondaryWhenOpen,
     secondaryMono: secondaryMono,
     primaryMono: primaryMono,
@@ -217,6 +219,8 @@ ToolCardSpec buildRead(ToolCallRow r, ToolContext c) {
     fileChip: true,
     filePath: p.isEmpty ? null : p,
     canToggle: false,
+    // A file name is the whole row: there is nothing inside it to show.
+    collapseByDefault: true,
   );
 }
 
@@ -239,6 +243,8 @@ ToolCardSpec buildSearch(ToolCallRow r, ToolContext c) {
     primary: sentence,
     body: BodyKind.none,
     canToggle: false,
+    // A search is a sentence; its hits live in the transcript, not in the row.
+    collapseByDefault: true,
   );
 }
 

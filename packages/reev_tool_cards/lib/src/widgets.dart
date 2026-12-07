@@ -139,8 +139,14 @@ class _ToolCardState extends State<ToolCard> {
   /// the failure sat behind the "Failed" word (ToolLayout.tsx:241-290). Running
   /// and finished cards keep the reference default. What the user toggled is
   /// in the store and wins.
+  /// A card that bears a body opens by default: the owner's complaint was that
+  /// he could not see inside a tool row without knowing to press it. Read and
+  /// Search opt out by kind (`collapseByDefault`), and a failed card always
+  /// opens so the reason is on screen.
   static bool _openByDefault(ToolCardSpec s) =>
-      s.autoOpen || s.status == CardStatus.failed;
+      s.autoOpen ||
+      s.status == CardStatus.failed ||
+      (s.hasBody && !s.collapseByDefault);
 
   @override
   void initState() {
@@ -161,6 +167,15 @@ class _ToolCardState extends State<ToolCard> {
     // A call that fails while the card is on screen opens on the same rule.
     if (old.spec.status != s.status &&
         s.status == CardStatus.failed &&
+        widget.store?.get(widget.id) == null) {
+      _open = true;
+    }
+    // A live row can arrive before its output does. When the body lands the
+    // card opens on the same rule, unless the reader has already decided for
+    // this row (the store holds their choice).
+    if (!old.spec.hasBody &&
+        s.hasBody &&
+        !s.collapseByDefault &&
         widget.store?.get(widget.id) == null) {
       _open = true;
     }

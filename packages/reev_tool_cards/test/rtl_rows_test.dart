@@ -50,12 +50,18 @@ void main() {
             home: Directionality(
                 textDirection: ar ? TextDirection.rtl : TextDirection.ltr,
                 child: Scaffold(
-                    body: ToolRowList(nameOnly: false, rows: [
+                    // ToolRowList lays its rows out in a plain Column and the
+                    // host is what scrolls, as the session screen does. The
+                    // surface stays a real 360-wide phone: three open rows need
+                    // 368px, and a harness that grows to fit would stop
+                    // reporting that.
+                    body: SingleChildScrollView(
+                        child: ToolRowList(nameOnly: false, rows: [
                   r('1', 'Read', 'success', {'file_path': '/ws/src/app.ts'}),
                   r('2', 'Bash', 'success', {'command': 'flutter test --update-goldens'}),
                   r('3', 'Edit', 'success',
                       {'file_path': '/ws/lib/a.dart', 'old_string': 'a', 'new_string': 'b'}),
-                ], registry: reg, ctx: ctx)))));
+                ], registry: reg, ctx: ctx))))));
         await t.pump(const Duration(milliseconds: 100));
         expect(t.takeException(), isNull);
         await expectLater(find.byType(Scaffold),
@@ -97,6 +103,11 @@ void main() {
         (t) async {
       await t.pumpWidget(card(dir, name, bash));
       await t.pump(const Duration(milliseconds: 250));
+      // The card arrives open; close it, because this is about the closed
+      // chevron. Tap the header that owns the chevron, not a string: once the
+      // card is open the command text also lives in the body.
+      await t.tap(find.ancestor(of: chevron(), matching: find.byType(InkWell)).first);
+      await t.pump(const Duration(milliseconds: 250));
       // chevron_right in both directions: Icon mirrors it for right-to-left
       // layouts itself (IconData.matchTextDirection), so choosing
       // chevron_left by hand would draw a right-pointing chevron in Arabic.
@@ -107,7 +118,7 @@ void main() {
 
     testWidgets('$name: open chevron points down', (t) async {
       await t.pumpWidget(card(dir, name, bash));
-      await t.tap(find.text('flutter test'));
+      // It arrives open, which is the state this asserts.
       await t.pump(const Duration(milliseconds: 250));
       // Down is clockwise from the closed chevron in a left-to-right layout
       // and counter-clockwise in a right-to-left one. Mirroring the icon and

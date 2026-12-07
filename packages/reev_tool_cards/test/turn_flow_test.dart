@@ -26,7 +26,11 @@ void main() {
         theme: ReevTheme.zaiDark(),
         home: Directionality(
             textDirection: ar ? TextDirection.rtl : TextDirection.ltr,
-            child: Scaffold(body: Padding(padding: const EdgeInsets.all(16), child: c))));
+            // The host scrolls; ToolRowList is a Column. The surface stays a
+            // real 390x330 phone, so a row that cannot fit is still reported.
+            child: Scaffold(
+                body: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16), child: c))));
     final ctx = ToolContext(workspacePath: '/ws', l10n: ToolStrings(l));
     testWidgets('turn flow $l', (t) async {
       await t.binding.setSurfaceSize(const Size(390, 330));

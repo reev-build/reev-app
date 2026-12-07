@@ -54,11 +54,9 @@ void main() {
             ]))),
           ),
         ));
+        // The cards arrive open, which is the state these goldens record; the
+        // taps that used to open them would now close them.
         await t.pumpAndSettle();
-        for (var k = 0; k < rs.length; k++) {
-          await t.tap(find.byType(ToolCard).at(k));
-          await t.pumpAndSettle();
-        }
         expect(t.takeException(), isNull);
         await expectLater(find.byType(Scaffold),
             matchesGoldenFile('goldens/cua_${ar ? 'ar' : 'en'}_${w.toInt()}.png'));

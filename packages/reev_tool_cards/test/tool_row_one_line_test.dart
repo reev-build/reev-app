@@ -44,15 +44,29 @@ void main() {
         ),
       );
 
-  testWidgets('a running call and the same call finished are one line of the '
-      'same height', (t) async {
+  // A body-bearing card opens by default now, so the header's height is
+  // measured with the card closed: the invariant is that the header is one
+  // 14px line in both states, not that the card never shows a body.
+  testWidgets('a running call and the same call finished are one header line of '
+      'the same height', (t) async {
     await t.pumpWidget(host(ToolCard(
         id: 'a', spec: reg.build(call('running'), ctx), l10n: en)));
     await t.pump(const Duration(milliseconds: 400));
+    await t.tap(find.text('Running'));
+    // The running card shimmers forever, so settle never returns.
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
     final running = t.getSize(find.byType(ToolCard)).height;
 
+    // Dispose the running card first: the same widget slot would carry the
+    // collapsed state over, and this test is about what each state does on its
+    // own default.
+    await t.pumpWidget(host(const SizedBox()));
     await t.pumpWidget(host(ToolCard(
         id: 'a', spec: reg.build(call('success'), ctx), l10n: en)));
+    await t.pump(const Duration(milliseconds: 400));
+    await t.tap(find.text('Terminal'));
+    await t.pump();
     await t.pump(const Duration(milliseconds: 400));
     final done = t.getSize(find.byType(ToolCard)).height;
 
@@ -64,12 +78,49 @@ void main() {
             'running $running, done $done');
   });
 
+  testWidgets('a finished call that has output opens itself', (t) async {
+    await t.pumpWidget(host(ToolCard(
+        id: 'a', spec: reg.build(call('success'), ctx), l10n: en)));
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('a\nb'), findsOneWidget,
+        reason: 'the owner could not see inside a tool row; a row with a body '
+            'shows it without being asked');
+    expect(t.getSize(find.byType(ToolCard)).height, greaterThan(28.5));
+  });
+
+  testWidgets('Read and Search stay closed', (t) async {
+    final read = reg.build(
+        ToolCallRow.fromJson({
+          'toolCallId': 'r1',
+          'toolName': 'Read',
+          'status': 'success',
+          'input': {'file_path': '/w/lib/a.dart'},
+        }),
+        ctx);
+    expect(read.hasBody, isFalse);
+    expect(read.collapseByDefault, isTrue);
+    final search = reg.build(
+        ToolCallRow.fromJson({
+          'toolCallId': 's1',
+          'toolName': 'Grep',
+          'status': 'success',
+          'input': {'pattern': 'needle'},
+        }),
+        ctx);
+    expect(search.collapseByDefault, isTrue);
+  });
+
   testWidgets('the tool name and its data share one line', (t) async {
     // A running call is the case Ahmed saw: the row's name word and the call's
     // own data were on two lines, because a running card drew a second header
     // line above the summary row.
     final spec = reg.build(call('running'), ctx);
     await t.pumpWidget(host(ToolCard(id: 'a', spec: spec, l10n: en)));
+    await t.pump(const Duration(milliseconds: 400));
+    // Open by default: the command is repeated in the body, so the header's
+    // copy is the one that has to stay on the header line. Collapse first.
+    await t.tap(find.text('Running'));
+    await t.pump();
     await t.pump(const Duration(milliseconds: 400));
     expect(spec.kindLabel, 'Running');
     expect(spec.secondaryText, 'ls -la');
@@ -101,9 +152,17 @@ void main() {
       ToolCard(id: 'b', spec: reg.build(call('success'), ctx), l10n: en),
     ])));
     await t.pump(const Duration(milliseconds: 400));
+    // The card arrives open; close it first so the measurement is an expand
+    // and not a no-op tap.
+    await t.tap(find.text('Terminal').first);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    final closed = t.getSize(find.byType(ToolCard).at(0)).height;
+    expect(closed, lessThan(28.5), reason: 'the first tap must close the row');
     final before = t.getTopLeft(find.byType(ToolCard).at(0)).dy;
     await t.tap(find.text('Terminal').first);
-    await t.pumpAndSettle();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
     final after = t.getTopLeft(find.byType(ToolCard).at(0)).dy;
     expect(after, before,
         reason: 'the row jumped by ${after - before}px on expand');

@@ -9,7 +9,9 @@ import 'package:reev_settings/reev_settings.dart';
 import 'package:path_provider/path_provider.dart'
     show getApplicationSupportDirectory, getTemporaryDirectory;
 import 'package:url_launcher/url_launcher.dart';
-import 'package:reev_state/reev_state.dart' show KvStore, kvStoreProvider;
+import 'package:reev_session_pane/reev_session_pane.dart' show buildPluginMentionMarkdown;
+import 'package:reev_state/reev_state.dart'
+    show KvStore, composerDraftProvider, kvStoreProvider;
 
 import '../l10n/app_localization.dart';
 import '../shell/memory_proposal_dock.dart' show showMemoryApprovalsSheet;
@@ -22,6 +24,7 @@ import 'active_composer_base.dart';
 import 'session_screen.dart' show activeSessionIdProvider;
 import '../shell/followup_sync.dart';
 import '../shell/host_services.dart';
+import '../shell/shortcut_intake.dart' show startNewTask;
 import '../shell/hub_error_text.dart';
 import '../shell/mcp_hub.dart';
 import '../shell/all_files_access.dart';
@@ -458,19 +461,26 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     // command runs here and the list reloads from the host either way. The
     // reason travels back to the row, which puts its switch back and shows it -
     // one place for the failure, and the host's words rather than ours.
+    // The store draws the same plugins, so every one of these reloads the
+    // overview the store's cards are joined from - otherwise an install,
+    // disable or uninstall made on one page leaves the other page showing the
+    // state before it.
     _c.onPluginToggle = (item, v) async {
       final err = await setPluginEnabled(ref, item, v);
       ref.invalidate(pluginsListProvider);
+      ref.invalidate(pluginsOverviewProvider);
       return err;
     };
     _c.onPluginUninstall = (item) async {
       final err = await uninstallPlugin(ref, item);
       ref.invalidate(pluginsListProvider);
+      ref.invalidate(pluginsOverviewProvider);
       return err;
     };
     _c.onPluginUpdate = (item) async {
       final err = await updatePlugin(ref, item);
       ref.invalidate(pluginsListProvider);
+      ref.invalidate(pluginsOverviewProvider);
       return err;
     };
     _c.onPluginsRefresh = () async => ref.invalidate(pluginsListProvider);
@@ -493,6 +503,29 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       final err = await installPlugin(ref, item);
       ref.invalidate(pluginsOverviewProvider);
       return err;
+    };
+    // Store "Try now" and its example-prompt pills: a new task that references
+    // the plugin, the way the @ picker writes one. The mention is built here
+    // because the composer's link syntax is this app's, not the settings
+    // package's; the draft is cleared first so the prompt is not appended to
+    // whatever the reader had typed before.
+    _c.onPluginTry = (item, prompt) async {
+      final base = ref.read(activeComposerBaseProvider);
+      if (base == null || !mounted) return;
+      final locale = Localizations.localeOf(context).toLanguageTag();
+      final mention = buildPluginMentionMarkdown(
+        resolveLocalizedText(
+          locale,
+          item.displayName,
+          item.listing?.displayNameI18n ?? const {},
+        ),
+        item.id,
+      );
+      final body = prompt.trim();
+      startNewTask(ref, GoRouter.of(context));
+      ref
+          .read(composerDraftProvider(base.scope).notifier)
+          .setText(body.isEmpty ? mention : '$mention $body');
     };
     // Plugin review: a plugin's hooks, MCP servers and scripts stay off until the
     // user allows each kind. The two reads are paired so a toggle cannot leave the

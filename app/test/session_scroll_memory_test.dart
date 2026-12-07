@@ -12,6 +12,7 @@ import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
 import 'package:reev_state/reev_state.dart';
+import 'package:reev_session_pane/reev_session_pane.dart';
 
 
 class _Transport implements ConversationTransport {
@@ -77,6 +78,9 @@ List<Row> _longConversation() => [
     ];
 
 void main() {
+  // The reading position is process-wide, so one test's scroll offset would
+  // be the next test's starting point. Start every test from the top.
+  setUp(() => TimelineScrollMemory.shared.clear());
   setUpAll(loadReevTestFonts);
 
   testWidgets('reopening a session comes back to the row he was reading',

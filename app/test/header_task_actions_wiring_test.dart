@@ -18,11 +18,15 @@
 // not a second workspace button (:468-560 keeps workspace facts in their own
 // popover).
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reev_session_pane/reev_session_pane.dart';
 import 'package:material_ui/material_ui.dart' hide Row;
 
 import 'support/session_harness.dart';
 
 void main() {
+  // The reading position is process-wide, so one test's scroll offset would
+  // be the next test's starting point. Start every test from the top.
+  setUp(() => TimelineScrollMemory.shared.clear());
   testWidgets('the header title opens the rename dialog', (t) async {
     final h = await mountSession(t);
     await h.show(t, [turnHeaderRow(), userRow(), answerRow()]);

@@ -314,6 +314,29 @@ impl HttpModelClient {
         }
     }
 
+    /// Put back the thinking and text a cut stream already showed, in front of the continuation
+    /// that finished it, so the turn result is the whole answer once.
+    fn prepend_resumed(t: TurnResult, resume: Option<&(String, String)>) -> TurnResult {
+        let Some((thinking, text)) = resume else { return t };
+        if thinking.is_empty() && text.is_empty() { return t; }
+        let mut t = t;
+        let put = |content: &mut Vec<Value>, ty: &str, field: &str, prefix: &str, after: usize| {
+            if prefix.is_empty() { return; }
+            let at = content.iter().position(|b| b["type"] == ty);
+            match at {
+                Some(i) => {
+                    let rest = content[i][field].as_str().unwrap_or("").to_string();
+                    content[i][field] = serde_json::json!(format!("{prefix}{rest}"));
+                }
+                None => content.insert(after.min(content.len()), serde_json::json!({"type": ty, field: prefix})),
+            }
+        };
+        put(&mut t.content, "thinking", "thinking", thinking, 0);
+        let after_thinking = t.content.iter().take_while(|b| b["type"] == "thinking").count();
+        put(&mut t.content, "text", "text", text, after_thinking);
+        t
+    }
+
     /// One logical request with its retry/strip/renewal handling. Returns the turn result plus how
     /// the stream ended, so `stream_turn` can continue a length-truncated tool call.
     fn stream_once(&self, mut body: Vec<u8>, cancel: &CancelToken, sink: &mut dyn FnMut(StreamEvent), seed: Option<&TruncatedCall>) -> (Result<TurnResult, ModelError>, Tail) {
@@ -323,13 +346,23 @@ impl HttpModelClient {
         let mut moved = false;
         let mut waited = std::time::Duration::ZERO;
         let started = std::time::Instant::now();
+        // What a cut stream already showed, kept across attempts so the retry continues the answer
+        // instead of starting it over: (thinking, text) as it reached the sink.
+        let mut resume: Option<(String, String)> = None;
         *self.last.lock().unwrap_or_else(|e| e.into_inner()) = crate::timing::Timings { connect_ms: self.connect_ms, ..Default::default() };
         self.live_pre_setup_close.store(false, std::sync::atomic::Ordering::Relaxed);
         loop {
             attempt += 1;
-            let (r, emitted, tail) = self.attempt(&body, cancel, sink, seed);
+            // What THIS attempt was handed: only a resumed attempt needs its prefix put back in
+            // front of the result. The prefix the attempt itself produced is already in it.
+            let carried = resume.clone();
+            let (r, emitted, tail, next) = self.attempt(&body, cancel, sink, seed, carried.as_ref().map(|(th, tx)| (th.as_str(), tx.as_str())));
+            // A cut stream that showed only thinking and text can be continued, so keep what it
+            // showed. One that already announced a tool call cannot (a replay could run it twice),
+            // and an attempt that showed nothing keeps the prefix it was handed.
+            resume = match next { Some(p) => Some(p), None if emitted => None, None => resume };
             { let mut l = self.last.lock().unwrap_or_else(|e| e.into_inner()); l.attempts = attempt; l.total_ms = started.elapsed().as_millis() as u64; }
-            let e = match r { Ok(t) => return (Ok(t), tail), Err(e) => e };
+            let e = match r { Ok(t) => return (Ok(Self::prepend_resumed(t, carried.as_ref())), tail), Err(e) => e };
             if matches!(e, ModelError::Cancelled) { return (Err(e), Tail::Clean); }
             // A server that names a param we injected: drop that one and send once more, up to MAX_STRIP_RETRIES times
             // (a server that complains one field at a time needs one attempt per field). Only for
@@ -379,7 +412,11 @@ impl HttpModelClient {
             } else {
                 self.retry.max_attempts
             };
-            if emitted || !e.is_retryable() || quota_wall(&e) || attempt >= max_attempts { return (Err(e), Tail::Clean); }
+            // `emitted` alone no longer ends the turn: a transport drop after the first token is
+            // exactly what the retry budget is for, and the retry continues the answer rather than
+            // restarting it. It still ends the turn when nothing can be continued (a tool call was
+            // announced) - see `resume` above.
+            if (emitted && resume.is_none()) || !e.is_retryable() || quota_wall(&e) || attempt >= max_attempts { return (Err(e), Tail::Clean); }
             let delay = self.retry.delay(attempt, &e, rand01());
             if waited + delay > self.retry.max_total_delay { return (Err(e), Tail::Clean); }
             waited += delay;
@@ -388,9 +425,9 @@ impl HttpModelClient {
         }
     }
 
-    fn attempt(&self, body: &[u8], cancel: &CancelToken, sink: &mut dyn FnMut(StreamEvent), seed: Option<&TruncatedCall>) -> (Result<TurnResult, ModelError>, bool, Tail) {
-        if self.endpoint.api_type == ApiType::GoogleLive { let (r, e) = self.attempt_live(body, cancel, sink); return (r, e, Tail::Clean); }
-        let mut headers = match self.headers() { Ok(h) => h, Err(e) => return (Err(e), false, Tail::Clean) };
+    fn attempt(&self, body: &[u8], cancel: &CancelToken, sink: &mut dyn FnMut(StreamEvent), seed: Option<&TruncatedCall>, resume: Option<(&str, &str)>) -> (Result<TurnResult, ModelError>, bool, Tail, Option<(String, String)>) {
+        if self.endpoint.api_type == ApiType::GoogleLive { let (r, e) = self.attempt_live(body, cancel, sink); return (r, e, Tail::Clean, None); }
+        let mut headers = match self.headers() { Ok(h) => h, Err(e) => return (Err(e), false, Tail::Clean, None) };
         let gz;
         let body: &[u8] = match self.gzip_min.filter(|m| body.len() >= *m).and_then(|_| gzip(body)) {
             Some(z) => { headers.push(("content-encoding".into(), "gzip".into())); gz = z; &gz }
@@ -401,6 +438,9 @@ impl HttpModelClient {
             (ApiType::OpenAiChat, Some(s)) => Box::new(ChatDecoder::with_seed(&s.id, &s.name, &s.partial_args)),
             _ => self.decoder(),
         };
+        // A retry of a cut stream: the answer restarts, so the part already shown is matched
+        // against it and only what follows reaches the sink.
+        if let Some((th, tx)) = resume { dec.seed_resume(th, tx); }
         let mut sse = SseParser::new();
         let mut err: Option<ModelError> = None;
         let mut complete = false;
@@ -433,14 +473,15 @@ impl HttpModelClient {
         });
         self.last.lock().unwrap_or_else(|e| e.into_inner()).ttfb_ms = ttfb.unwrap_or(0);
         let emitted = dec.emitted();
-        if let Some(e) = err { return (Err(e), emitted, Tail::Clean); }
+        let resume_next = dec.resume_prefix();
+        if let Some(e) = err { return (Err(e), emitted, Tail::Clean, resume_next); }
         match res {
             Err(TransportError::Status { status, retry_after, body }) => {
                 if let Some(g) = crate::gate::classify(status, &body) {
                     let detail = format!("{status} {}", extract_message(&body));
-                    return (Err(ModelError::Gate { code: g.code().into(), message: crate::gate::tag(g, &detail) }), false, Tail::Clean);
+                    return (Err(ModelError::Gate { code: g.code().into(), message: crate::gate::tag(g, &detail) }), false, Tail::Clean, None);
                 }
-                return (Err(classify_http(status, &body, retry_after)), false, Tail::Clean);
+                return (Err(classify_http(status, &body, retry_after)), false, Tail::Clean, None);
             }
             Err(TransportError::Io(m)) => {
                 // The transport gave up a read. When it can state the timeout it was running under and the
@@ -451,22 +492,28 @@ impl HttpModelClient {
                     let idle_ms = last_chunk_at.elapsed().as_millis() as u64;
                     if idle_ms >= timeout_ms { sink(StreamEvent::Stalled { idle_ms, timeout_ms }); }
                 }
-                return (Err(ModelError::Network(m)), emitted, Tail::Clean);
+                return (Err(ModelError::Network(m)), emitted, Tail::Clean, resume_next);
             }
             Ok(()) => {}
         }
-        if cancel.is_cancelled() { return (Err(ModelError::Cancelled), emitted, Tail::Clean); }
+        if cancel.is_cancelled() { return (Err(ModelError::Cancelled), emitted, Tail::Clean, resume_next); }
         // A 200 that never produced a single event and whose body is a JSON object: the endpoint did not stream. That is
         // the server's answer, not a flake - the same request returns the same body - so it must fail once, saying what
         // came back, instead of burning every retry and then reporting "stream ended without a terminal event".
         if events == 0 && !complete {
             if let Some(message) = wrong_shape(&head) {
-                return (Err(ModelError::BadRequest { status: 200, message }), emitted, Tail::Clean);
+                return (Err(ModelError::BadRequest { status: 200, message }), emitted, Tail::Clean, resume_next);
             }
         }
         for ev in sse.finish() {
             if complete { break; }
-            if let Err(e) = dec.feed(&ev, sink) { return (Err(e), dec.emitted(), Tail::Clean); }
+            if let Err(e) = dec.feed(&ev, sink) { return (Err(e), dec.emitted(), Tail::Clean, resume_next); }
+        }
+        // A retry that answered from a different beginning cannot be continued: the two halves
+        // would not be one answer. Fail it here, before the assembler is taken, rather than glue
+        // them together.
+        if dec.resume_mismatch() {
+            return (Err(ModelError::Stream("the retry answered with a different beginning, so the cut answer cannot be continued".into())), dec.emitted(), Tail::Clean, None);
         }
         let out = dec.finish(sink);
         let emitted = dec.emitted();
@@ -480,7 +527,7 @@ impl HttpModelClient {
         } else {
             Tail::Clean
         };
-        (out, emitted, tail)
+        (out, emitted, tail, resume_next)
     }
 }
 

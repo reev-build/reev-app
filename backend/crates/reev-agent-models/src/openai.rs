@@ -410,6 +410,9 @@ impl Decoder for ChatDecoder {
     }
     fn emitted(&self) -> bool { self.a.emitted }
     fn truncated_tool(&self) -> Option<(String, String, String)> { self.trunc.clone() }
+    fn resume_prefix(&self) -> Option<(String, String)> { self.a.resume_prefix() }
+    fn seed_resume(&mut self, thinking: &str, text: &str) { self.a.seed_resume(thinking, text); }
+    fn resume_mismatch(&self) -> bool { self.a.resume_mismatch }
     fn continuation_mismatch(&self) -> bool { self.mismatch }
 }
 
@@ -483,6 +486,9 @@ impl Decoder for ResponsesDecoder {
     }
     fn emitted(&self) -> bool { self.a.emitted }
     fn truncated_tool(&self) -> Option<(String, String, String)> { self.trunc.clone() }
+    fn resume_prefix(&self) -> Option<(String, String)> { self.a.resume_prefix() }
+    fn seed_resume(&mut self, thinking: &str, text: &str) { self.a.seed_resume(thinking, text); }
+    fn resume_mismatch(&self) -> bool { self.a.resume_mismatch }
 }
 
 #[cfg(test)]

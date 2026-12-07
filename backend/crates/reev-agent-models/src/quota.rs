@@ -88,14 +88,22 @@ pub fn classify(provider_id: &str, kind: &str, message: &str, now_ms: i64) -> Op
     let balance = l.contains("insufficient_quota") || l.contains("insufficient balance") || l.contains("insufficient_balance") || l.contains("out of credit")
         || l.contains("credit balance is too low") || l.contains("billing") && (l.contains("hard limit") || l.contains("not active") || l.contains("payment"))
         || l.contains("exceeded your current quota") || l.contains("arrearage") || l.contains("account balance");
-    let plan = l.contains("usage_limit") || l.contains("usage limit") || l.contains("plan limit") || l.contains("subscription_sharing") || l.contains("5 hour")
-        || l.contains("weekly limit") || l.contains("monthly limit") || l.contains("quota exceeded") || l.contains("quota reached") || l.contains("limit will reset") || l.contains("limit reached");
+    // Wording that names a plan or a window outright: a provider saying one of these means the account is spent, with
+    // or without a reset time to quote.
+    let plan_named = l.contains("usage_limit") || l.contains("usage limit") || l.contains("plan limit") || l.contains("subscription_sharing") || l.contains("5 hour")
+        || l.contains("weekly limit") || l.contains("monthly limit") || l.contains("quota exceeded") || l.contains("quota reached") || l.contains("limit will reset");
+    // "limit reached" alone is not one of those: a per-minute throttle says it too ("Rate limit reached ... try again
+    // in 12ms"). It counts as a plan limit only when no short reset contradicts it, so the reset is read first.
+    let plan = plan_named || l.contains("limit reached");
     let k = if balance { "insufficient_balance" } else if plan { "plan_limit" } else if kind == "rate_limited" { "rate_limit" } else { return None };
     let (mut resets, mut tz_assumed) = (None, false);
     if let Some((ms, given)) = find_datetime(message) { resets = Some(ms); tz_assumed = !given; }
     else if let Some(d) = find_duration_ms(message) { resets = Some(now_ms + d); }
-    // A plain rate limit without a reset is the ordinary throttle: no banner.
-    if k == "rate_limit" && resets.is_none_or(|r| r - now_ms < 10 * 60_000) { return None; }
+    // A plain rate limit without a reset is the ordinary throttle: no banner. And a reset under ten minutes away is that
+    // same throttle whatever the wording was, because the banner outlives the wait: a notice with no reset is kept until
+    // a later success from the same provider clears it, so calling a 12ms wait a plan limit leaves "usage limit reached"
+    // on screen for an account that is not limited. Wording that names the window is still a plan limit.
+    if kind == "rate_limited" && !balance && !plan_named && resets.is_none_or(|r| r - now_ms < 10 * 60_000) { return None; }
     let k = if k == "rate_limit" { "plan_limit" } else { k };
     Some(QuotaNotice { kind: k.into(), message: message.chars().take(300).collect(), resets_at_ms: resets, tz_assumed, provider_id: provider_id.into(), ts: now_ms })
 }
@@ -132,5 +140,22 @@ mod tests {
         assert!(classify("p", "rate_limited", "Rate limit, retry in 20s", NOW).is_none());
         assert!(classify("p", "unavailable", "overloaded", NOW).is_none());
         assert!(classify("p", "bad_request", "invalid json", NOW).is_none());
+    }
+    /// The provider's own 429 for a per-minute token cap: `limit reached` is in the text and the wait it names is
+    /// 12ms. This is a throttle, not a spent plan - and a plan notice here sticks, because a notice with no reset is
+    /// kept until a later success from the same provider clears it (usage.rs), which for a 12ms wait is never.
+    #[test]
+    fn a_short_throttle_is_not_a_plan_limit_even_when_it_says_limit_reached() {
+        let m = "Rate limit reached for gpt-4o in organization org-abc123 on tokens per min (TPM): Limit 30000, Used 30000, Requested 500. Please try again in 12ms. Visit https://platform.openai.com/account/rate-limits to learn more.";
+        assert_eq!(classify("openai", "rate_limited", m, NOW), None);
+        // The same wording with a wait long enough to matter still reports the window it lifts.
+        let long = classify("openai", "rate_limited", "Rate limit reached for gpt-4o. Please try again in 2 hours 30 minutes", NOW).unwrap();
+        assert_eq!((long.kind.as_str(), long.resets_at_ms), ("plan_limit", Some(NOW + 9_000_000)));
+        // A short wait the parser does read is the same throttle.
+        assert_eq!(classify("openai", "rate_limited", "Rate limit reached for gpt-4o, try again in 20 seconds", NOW), None);
+        // And a throttle with no reset at all must not leave a notice up that only a later success can clear.
+        assert_eq!(classify("openai", "rate_limited", "Rate limit reached for gpt-4o", NOW), None);
+        // Wording that names the window is still a plan limit, even when the provider quotes a short retry with it.
+        assert_eq!(classify("zai", "rate_limited", "Usage limit reached for 5 hour, try again in 12ms", NOW).map(|n| n.kind), Some("plan_limit".to_string()));
     }
 }

@@ -544,19 +544,40 @@ void main() {
     // made the node read "Model\nModel" on a fresh install.
     expect(find.bySemanticsLabel('Model'), findsOneWidget);
   });
-  testWidgets('held queue shows confirmation; Keep sends with disposition', (tester) async {
+  testWidgets('held queue asks in a modal that states the count; Keep sends with disposition', (tester) async {
     final h = H(snap: snapshotWith(mode: 'choice', queue: ['q1']));
     await h.mount(tester);
     await tester.enterText(find.byType(TextField), 'go on');
     await tester.pump();
     await tester.tap(btn('Send'));
     await tester.pump();
+    await tester.pumpAndSettle();
+    // Row 15: a modal, and it says how many queued messages the send drops.
+    expect(find.byType(Dialog), findsOneWidget);
     expect(find.byKey(const ValueKey('composer-held')), findsOneWidget);
+    expect(find.textContaining('1 previously queued message?'), findsOneWidget);
     expect(h.port.sent, isEmpty);
     await tester.tap(find.text('Keep queue and send'));
-    await tester.pump();
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(h.port.sent.single.heldDisposition, HeldDisposition.keepQueueAndSend);
+    expect(find.byKey(const ValueKey('composer-held')), findsNothing);
+    expect(find.byType(Dialog), findsNothing);
+  });
+
+  testWidgets('the held confirmation counts every queued message it would drop', (tester) async {
+    final h = H(snap: snapshotWith(mode: 'choice', queue: ['q1', 'q2', 'q3']));
+    await h.mount(tester);
+    await tester.enterText(find.byType(TextField), 'go on');
+    await tester.pump();
+    await tester.tap(btn('Send'));
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('3 previously queued messages?'), findsOneWidget);
+    // Closing it sends nothing and leaves the draft alone.
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(h.port.sent, isEmpty);
+    expect(find.byType(Dialog), findsNothing);
     expect(find.byKey(const ValueKey('composer-held')), findsNothing);
   });
 

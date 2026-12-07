@@ -49,6 +49,30 @@ bool isMermaidFence(String lang, String code) {
 /// Streaming-aware markdown view. Pass the FULL text each time; the engine
 /// reuses closed blocks. `streaming` true only for a live stream; completed
 /// and history messages are static (full parse once, no repair).
+/// Style of an `<h1>`..`<h6>` inside a reply.
+///
+/// Reference `messageMarkdownHeadingClassNames`
+/// (packages/ui/src/components/ai-elements/message.tsx:461-468 @82a618d4):
+/// h1 is body+4px, h2 body+2px, h3-h6 are body size; all semibold except h5
+/// (medium) and h6 (normal). The scale this replaces (1.6/1.4/1.25/1.1/1.0/0.95
+/// at w700) let an h1 stand at 24px bold and dominate a reply.
+TextStyle markdownHeadingStyle(MdTheme t, int level) {
+  const bump = [4.0, 2.0, 0.0, 0.0, 0.0, 0.0];
+  const weight = [
+    FontWeight.w600,
+    FontWeight.w600,
+    FontWeight.w600,
+    FontWeight.w600,
+    FontWeight.w500,
+    FontWeight.w400,
+  ];
+  final i = (level - 1).clamp(0, 5);
+  return t.body.copyWith(
+    fontSize: t.fontSize + bump[i],
+    fontWeight: weight[i],
+  );
+}
+
 class MarkdownView extends StatefulWidget {
   const MarkdownView({
     super.key,
@@ -381,15 +405,15 @@ class _BlockBuilder {
       case 'h5':
       case 'h6':
         final level = int.parse(e.tag.substring(1));
-        const scale = [1.6, 1.4, 1.25, 1.1, 1.0, 0.95];
-        final st = t.body.copyWith(
-          fontSize: t.fontSize * scale[level - 1],
-          fontWeight: FontWeight.w700,
-        );
+        final st = markdownHeadingStyle(t, level);
         final hk = e.children ?? const <md.Node>[];
         final dir = _resolve(_strongOf(hk));
         return Padding(
-          padding: const EdgeInsets.only(top: 10, bottom: 2),
+          // The reference spaces every heading 24px above and 16px below
+          // (mt-6 mb-4). Every block here already carries 10px below it
+          // (safeBlock), so the heading contributes the remaining 14 above and
+          // 6 below to land on the same 24/16 gaps.
+          padding: const EdgeInsets.only(top: 14, bottom: 6),
           child: Directionality(
             textDirection: dir,
             child: _rich(
@@ -907,6 +931,13 @@ class _BlockBuilder {
           out.add(const TextSpan(text: '\n'));
         case 'code':
           final txt = e.textContent;
+          // Reference (message.tsx:2219-2226 @82a618d4) draws inline code as a
+          // rounded-md chip with mx-0.5 px-1.5 py-0.5. Inline padding and
+          // rounded corners need a WidgetSpan, and a WidgetSpan takes the code
+          // out of the text run: copying a command would yield U+FFFC instead
+          // of the command. In a coding app copy wins, so the code text stays
+          // in the run and the chip is a plain background fill. Rounded corners
+          // and the reference's padding are a known deviation.
           // LRI/PDI sit outside the styled span: no code background on them.
           out.add(TextSpan(text: lri, style: st));
           out.add(

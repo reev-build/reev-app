@@ -45,16 +45,29 @@ String relPath(String p, String ws) {
   return p;
 }
 
-/// While streaming, input comes from partial JSON text.
-Map<String, Object?> effectiveInput(ToolCallRow r) {
-  if (r.status == ToolRowStatus.inputStreaming &&
-      (r.inputText ?? '').isNotEmpty) {
-    final v = parsePartialJson(r.inputText!).value;
-    if (v is Map) return v.map((k, v) => MapEntry('$k', v));
-    return const {};
+/// While streaming, input comes from partial JSON text. `complete` says whether
+/// the text so far is all of it, and dropping that flag is how a half-arrived
+/// argument got drawn as a finished one (an Edit counted "+3 -1" mid-stream
+/// and "+6 -1" when the arguments finished, a TodoWrite read "1/3" then
+/// "1/5").
+({Map<String, Object?> value, bool complete}) inputState(ToolCallRow r) {
+  if (r.status != ToolRowStatus.inputStreaming ||
+      (r.inputText ?? '').isEmpty) {
+    return (value: r.inputMap, complete: true);
   }
-  return r.inputMap;
+  final p = parsePartialJson(r.inputText!);
+  final v = p.value;
+  return (
+    value: v is Map ? v.map((k, x) => MapEntry('$k', x)) : const {},
+    complete: p.complete,
+  );
 }
+
+Map<String, Object?> effectiveInput(ToolCallRow r) => inputState(r).value;
+
+/// True while the model is still sending this call's arguments: what the card
+/// can read is a prefix, so it must not state a count, a diff or a result.
+bool inputArriving(ToolCallRow r) => !inputState(r).complete;
 
 String statusLabel(CardStatus s, ToolStrings l) => switch (s) {
       CardStatus.pending => l.t('pending'),
@@ -142,6 +155,7 @@ typedef SpecBuilder = ToolCardSpec Function(ToolCallRow r, ToolContext c);
 
 ToolCardSpec buildExecute(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
+  final arriving = inputArriving(r);
   final d = r.display is BashDisplay ? r.display as BashDisplay : null;
   final cmd = _s(i['command']).trim();
   final running = r.status == ToolRowStatus.running;
@@ -180,7 +194,11 @@ ToolCardSpec buildExecute(ToolCallRow r, ToolContext c) {
     // original: kindLabel "Running" while running, else "Terminal"
     kindLabel: running ? c.l10n.t('running') : c.l10n.t('terminal'),
     primaryText: cmd.isEmpty ? c.l10n.t('terminal') : '',
-    secondaryText: cmd.isEmpty ? null : cmd,
+    secondaryText: cmd.isEmpty
+        ? null
+        // A command whose arguments are still arriving is a prefix: say so
+        // rather than drawing it as the command that will run.
+        : (arriving ? '$cmd…' : cmd),
     secondaryMono: false, // original renders it as <code class=font-sans>
     hideSecondaryWhenOpen: true,
     status: st,
@@ -195,7 +213,9 @@ ToolCardSpec buildExecute(ToolCallRow r, ToolContext c) {
     copyErrorCopiedLabel: c.l10n.generated.chatToolCallCopyErrorCopied,
     bodyKind: BodyKind.execute,
     bodyText: out,
-    bodyData: [cmd],
+    // The drawn command line is the body's first line (the secondary is hidden
+    // once the card is open), so the marker has to be here too.
+    bodyData: [arriving ? '$cmd…' : cmd],
     errorText: failedText,
     showFailureStatus: st == CardStatus.failed,
     isRunning: running,
@@ -294,6 +314,7 @@ ToolCardSpec buildWebFetch(ToolCallRow r, ToolContext c) {
 
 ToolCardSpec buildEdit(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
+  final arriving = inputArriving(r);
   final d = r.display is FileDiffDisplay ? r.display as FileDiffDisplay : null;
   final path = d?.filePath.isNotEmpty == true
       ? d!.filePath
@@ -341,15 +362,19 @@ ToolCardSpec buildEdit(ToolCallRow r, ToolContext c) {
     primary: basename(path),
     secondary: fileChipDir(path, c.workspacePath),
     filePath: path.isEmpty ? null : path,
-    diffCount: (add + del) == 0 ? null : '+$add -$del',
-    body: BodyKind.diff,
+    // A count or a diff built from a prefix of the arguments is a number the
+    // card cannot stand behind: it moves as the text arrives. Nothing is drawn
+    // until the arguments are whole.
+    diffCount: arriving || (add + del) == 0 ? null : '+$add -$del',
+    body: arriving ? BodyKind.none : BodyKind.diff,
     bodyText: '',
-    data: hunks,
+    data: arriving ? const <Object?>[] : hunks,
   );
 }
 
 ToolCardSpec buildTodo(ToolCallRow r, ToolContext c) {
   final i = effectiveInput(r);
+  final arriving = inputArriving(r);
   final todos = (i['todos'] is List ? i['todos'] as List : const [])
       .whereType<Map>()
       .map(
@@ -362,19 +387,31 @@ ToolCardSpec buildTodo(ToolCallRow r, ToolContext c) {
       .toList();
   final done = todos.where((t) => t['status'] == 'completed').length;
   final active = todos.where((t) => t['status'] == 'in_progress').toList();
+  // While the arguments are still arriving a status word is itself a prefix
+  // ("pen" for "pending"), so the subject is the first item not already done.
+  final arrivingSubject = todos.isEmpty
+      ? ''
+      : (todos.firstWhere((t) => t['status'] != 'completed',
+          orElse: () => todos.first)['content']!);
   // original: kind "Todo", primary = active step title, secondary = done/total (mono)
   return _base(
     r,
     c,
     kind: c.l10n.t('todo'),
     icon: Icons.checklist,
-    primary:
-        active.isNotEmpty ? active.first['content']! : c.l10n.t('currentTask'),
-    secondary: todos.isEmpty ? null : '$done/${todos.length}',
+    primary: arriving
+        // The item already named is still the row's subject; the marker says the
+        // list it belongs to is not all here yet.
+        ? (arrivingSubject.isEmpty ? '' : '$arrivingSubject…')
+        : (active.isNotEmpty
+            ? active.first['content']!
+            : c.l10n.t('currentTask')),
+    // The list is a prefix while the arguments arrive: no count, no items.
+    secondary: arriving || todos.isEmpty ? null : '$done/${todos.length}',
     secondaryMono: true,
-    body: BodyKind.todo,
+    body: arriving ? BodyKind.none : BodyKind.todo,
     bodyText: '',
-    data: todos,
+    data: arriving ? const <Object?>[] : todos,
     forceLtr: false,
   );
 }
@@ -396,6 +433,8 @@ ToolCardSpec buildAgent(ToolCallRow r, ToolContext c) {
   // says it failed, and a child that was only launched all read as one line.
   final report = agentReport(r.outputText);
   final launched = agentAsyncLaunched(r.outputText);
+  final arriving = inputArriving(r);
+  final name = _clip(_agentPrimaryText(i, out, c), 120);
   // original agent.tsx: label "SubAgent", agent name as kindDetail, canToggle=false,
   // whole row opens the child session (side pane / drawer on phones).
   return _base(
@@ -406,7 +445,7 @@ ToolCardSpec buildAgent(ToolCallRow r, ToolContext c) {
     detail: type.isEmpty ? null : type,
     // The agent's name is its identity: same name, same colour, everywhere.
     detailTint: type.isEmpty ? null : resolveSubagentColorName(type),
-    primary: _clip(_agentPrimaryText(i, out, c), 120),
+    primary: arriving && name.isNotEmpty ? '$name…' : name,
     // A background launch has said nothing yet: the row says the child is still
     // working instead of reading like a call that came back.
     outcomeLabel: launched ? c.l10n.t('running') : null,

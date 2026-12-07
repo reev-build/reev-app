@@ -123,7 +123,8 @@ void main() {
     test('agent: no default type while streaming', () {
       final s = reg.build(rows['agent_streaming']!, ctx);
       expect(s.kindDetail, isNull);
-      expect(s.primaryText, 'Explore the rep');
+      // A name still arriving keeps a marker: it is a prefix, not the name.
+      expect(s.primaryText, 'Explore the rep…');
       final d = reg.build(rows['agent_done']!, ctx);
       // The reference's own default (agentHelpers.ts:12
       // DEFAULT_AGENT_TYPE_LABEL), shown only when the input is complete and
@@ -376,6 +377,60 @@ void main() {
           ctx);
       expect(g.bodyKind, BodyKind.none);
       expect(g.primaryText, contains('login'));
+    });
+  });
+
+  group('partial arguments are not drawn as complete', () {
+    ToolCallRow p(String name, String text) => ToolCallRow(
+        toolCallId: 'p',
+        toolName: name,
+        status: ToolRowStatus.inputStreaming,
+        inputText: text);
+    test('edit states no count and no hunks while arriving', () {
+      final s = reg.build(
+          p('Edit', '{"file_path":"/ws/a.dart","old_string":"a'), ctx);
+      expect(s.diffCount, isNull);
+      expect(s.bodyKind, BodyKind.none);
+      expect(s.bodyData, isEmpty);
+    });
+    test('todo states no count and no rows while arriving', () {
+      final s = reg.build(
+          p('TodoWrite', '{"todos":[{"content":"first item","status":"pen'),
+          ctx);
+      // The item already named is still the subject of the row, marked partial.
+      expect(s.primaryText, 'first item…');
+      expect(s.secondaryText, isNull);
+      expect(s.bodyKind, BodyKind.none);
+      expect(s.bodyData, isEmpty);
+    });
+    test('bash marks the command as still arriving', () {
+      final s = reg.build(p('Bash', '{"command":"flutter test --rep'), ctx);
+      expect(s.secondaryText, 'flutter test --rep…');
+      expect(s.bodyData.single, 'flutter test --rep…');
+    });
+    // Negative control: the moment the arguments are whole, the same row states
+    // the count. A fix that simply stopped counting would pass the tests above.
+    test('complete arguments still count', () {
+      final s = reg.build(
+          p('TodoWrite',
+              '{"todos":[{"content":"a","status":"pending"},{"content":"b","status":"completed"}]}'),
+          ctx);
+      expect(s.secondaryText, '1/2');
+      expect(s.bodyKind, BodyKind.todo);
+    });
+  });
+
+  group('both plan tools carry a plan', () {
+    // The app draws PlanCard for ToolFamily.planGuidance only
+    // (session_screen.dart:817), so exit-planmode on switchMode drew the plan
+    // he was approving as a clipped markdown row.
+    test('exit-planmode is plan guidance', () {
+      expect(familyOf('ExitPlanMode'), ToolFamily.planGuidance);
+      expect(familyOf('EnterPlanMode'), ToolFamily.planGuidance);
+    });
+    test('the plan he approves is the card body', () {
+      final s = reg.build(rows['plan_exit']!, ctx);
+      expect(s.bodyText, contains('Add the missing Arabic strings'));
     });
   });
 

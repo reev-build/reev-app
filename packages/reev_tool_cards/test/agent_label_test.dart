@@ -70,6 +70,8 @@ void main() {
     final streaming =
         reg.build(row(status: 'inputStreaming', inputText: '{"description":"Expl'), ctx());
     expect(streaming.kindDetail, isNull);
-    expect(streaming.primaryText, 'Expl');
+    // The name is still arriving, so the row marks it as a prefix rather than
+    // drawing half a name as the whole one.
+    expect(streaming.primaryText, 'Expl…');
   });
 }

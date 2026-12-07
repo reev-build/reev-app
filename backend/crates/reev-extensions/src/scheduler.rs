@@ -393,3 +393,39 @@ pub fn templates(workspace: &str) -> Vec<Value> {
         t("Morning issues triage", "List new issues since yesterday, group them, and suggest labels and owners. Read only.", "30 8 * * 1-5", "readonly", 20, 0.5),
     ]
 }
+
+#[cfg(test)]
+mod restart_tests {
+    use super::*;
+
+    /// CronCreate's description tells the model a schedule "survives app restarts", and the model
+    /// repeats that to the user as a fact about their automations. The store is the only thing that
+    /// can keep that true, so this is a restart as far as the store is concerned: one Scheduler
+    /// writes, it is dropped with everything it held in memory, and a second one built over the same
+    /// directory reads the schedule back with the same due time. If this ever fails, the sentence in
+    /// the tool description is wrong and the user loses automations they believe are set.
+    #[test]
+    fn a_schedule_survives_a_new_scheduler_over_the_same_directory() {
+        let d = tempfile::tempdir().unwrap();
+        let now = 1_765_000_000_000i64;
+        let due = now + 3_600_000;
+        let a = json!({
+            "id": "cron-1", "name": "nightly", "prompt": "run the tests", "workspace": "/w",
+            "schedule": {"runAt": due},
+            "budget": {"maxTurns": 10, "maxTokens": 1000, "maxUsd": 1}
+        });
+        {
+            let s = Scheduler::new(d.path());
+            s.save(&a, "user").expect("the user may create an automation");
+        }
+        let after = Scheduler::new(d.path()).list(now);
+        assert_eq!(after.len(), 1, "the schedule is still there after the restart: {after:?}");
+        assert_eq!(after[0]["id"], json!("cron-1"));
+        assert_eq!(after[0]["nextRunMs"], json!(due), "and it is due at the same time");
+
+        // And the read is the store's, not something remembered in the process: a scheduler over a
+        // different directory has nothing.
+        let other = tempfile::tempdir().unwrap();
+        assert!(Scheduler::new(other.path()).list(now).is_empty(), "the schedule came back from this directory, not from a shared cache");
+    }
+}

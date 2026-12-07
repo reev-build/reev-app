@@ -55,6 +55,12 @@ fn assert_not_off_peak_turn(ctx: &ToolCtx, tool: &str) -> Result<(), ToolError> 
     )))
 }
 
+/// The cron descriptions come from the contract, including CronCreate's promise that a schedule
+/// "survives app restarts". That promise is held by a test on the store, not by anything here:
+/// `reev_extensions::scheduler::restart_tests::a_schedule_survives_a_new_scheduler_over_the_same_directory`
+/// writes an automation, drops the Scheduler, and reads it back through a second one over the same
+/// directory. If that test ever fails, the sentence is wrong and the user loses schedules they
+/// believe are set - so fix the sentence or the store, not the test.
 macro_rules! cron_tool {
     ($struct:ident, $name:literal, $kind:expr, $body:expr) => {
         pub struct $struct {

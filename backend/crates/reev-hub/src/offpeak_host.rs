@@ -260,6 +260,14 @@ pub struct Started {
 /// pass (`dispatch_once`), which is the honest state rather than a task that looks dispatched and never ran.
 pub trait Runner: Send + Sync {
     fn start(&self, task: &OffPeakTask) -> Result<Started, String>;
+
+    /// The run this runner started has ended, and the host is about to mark its task terminal. `outcome` is
+    /// the engine's own event type (`turn.completed`, `turn.error`, `turn.interrupted`), passed through
+    /// rather than pre-mapped so a runner that cares reads the engine's word, not ours.
+    ///
+    /// Default: nothing. A runner that only starts runs has nothing to release, and a default keeps every
+    /// existing implementation compiling; this exists for a runner that holds a session or a socket open.
+    fn finished(&self, _conversation_id: &str, _outcome: &str) {}
 }
 
 /// What one dispatch pass saw and did, returned so a test can assert the pass without reading the log.
@@ -390,6 +398,12 @@ impl OffPeakHost {
             dispatch_gate: Arc::new((Mutex::new(false), Condvar::new())),
             dispatch_started: Arc::new(AtomicBool::new(false)),
         });
+        // Startup recovery, before either loop starts. A row still `running` here belongs to a process that
+        // died: the turn-end notification it was waiting for will never arrive, so it goes back to `queued`
+        // and runs again on the next pass instead of sitting in `running` with its ticket unsettled. A claim
+        // whose owner is gone is cleared the same way. The cost of the crash path is one repeated run, not a
+        // stuck task.
+        let _ = host.service.repo().recover_interrupted(now_ms());
         if arm_loop {
             // The one place the sync loop starts. It runs a cycle immediately: a process that restarted
             // with unsettled terminal rows or a live ticket recovers on its own, with no second path.
@@ -538,6 +552,47 @@ impl OffPeakHost {
             self.hooks.changed();
         }
         report
+    }
+
+    /// The run's other end: a turn ended on a conversation a task is running under, so mark that task
+    /// terminal with the outcome the engine reported. Without this the row stays `running` forever: the
+    /// sync loop only settles terminal rows (`list_unsettled_terminal`), so the ticket is never acked and
+    /// the slot stays held - the user's task never finishes and never reports.
+    ///
+    /// Keyed by conversation id because that is what a turn's end carries, and `mark_running` put it on the
+    /// row. Returns the task id when a running task was bound to that conversation.
+    pub fn run_finished(&self, conversation_id: &str, outcome: &str) -> Option<String> {
+        let task = match self.service.repo().find_running_by_conversation(conversation_id) {
+            Ok(t) => t?,
+            Err(e) => {
+                eprintln!("REEV_OFFPEAK_FINISH_LOOKUP_FAILED conversation={conversation_id} reason={e}");
+                return None;
+            }
+        };
+        if let Some(r) = self.runner.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            r.finished(conversation_id, outcome);
+        }
+        let status = match outcome {
+            "turn.completed" => "completed",
+            "turn.interrupted" => "cancelled",
+            // `turn.error`, and anything the engine adds later that is not a clean end: the run did not
+            // deliver, so the row says failed and carries the engine's own word as the reason.
+            _ => "failed",
+        };
+        let reason = (status == "failed").then(|| outcome.to_string());
+        match self.service.repo().mark_terminal(&task.off_peak_task_id, status, now_ms(), reason.as_deref(), None, None) {
+            Ok(_) => {
+                eprintln!("REEV_OFFPEAK_FINISHED task={} status={status} outcome={outcome}", task.off_peak_task_id);
+                self.hooks.changed();
+                // Wake the sync loop so the ticket settles on this pass instead of the next tick.
+                self.kick();
+                Some(task.off_peak_task_id)
+            }
+            Err(e) => {
+                eprintln!("REEV_OFFPEAK_FINISH_FAILED task={} reason={e}", task.off_peak_task_id);
+                None
+            }
+        }
     }
 
     fn run_dispatch(&self) {
@@ -908,6 +963,15 @@ mod tests {
     #[derive(Default)]
     struct RecordingAgent {
         calls: Mutex<Vec<(String, Value)>>,
+        notify: Mutex<Option<reev_agent_core::NotifyFn>>,
+    }
+
+    impl RecordingAgent {
+        /// Fire a notification the way the engine does, through the handler the backend installed at boot.
+        fn fire(&self, method: &str, params: Value) {
+            let h = self.notify.lock().unwrap().clone();
+            (h.expect("a handler must be installed before a turn can end"))(method, params);
+        }
     }
 
     impl AgentClient for RecordingAgent {
@@ -920,7 +984,9 @@ mod tests {
         }
         fn respond(&self, _id: &Value, _result: Value) {}
         fn respond_error(&self, _id: &Value, _code: i64, _message: &str) {}
-        fn set_notification_handler(&self, _f: reev_agent_core::NotifyFn) {}
+        fn set_notification_handler(&self, f: reev_agent_core::NotifyFn) {
+            *self.notify.lock().unwrap() = Some(f);
+        }
         fn set_request_handler(&self, _f: reev_agent_core::HostRequestFn) {}
         fn close(&self) {}
     }
@@ -948,6 +1014,71 @@ mod tests {
         assert_eq!(calls[0].1["mode"], json!("default"), "and the task's permission mode, as the picker sends it");
         assert_eq!(calls[1].1["sessionId"], json!("sess-1"));
         assert_eq!(calls[1].1["text"], json!("do it"), "the prompt goes in as a normal user turn");
+    }
+
+    /// The run's other end, through the notification path only. Production dispatch claims the task, the
+    /// production runner starts it, the engine's own turn-end notification arrives on the backend the hub
+    /// builds, and the row ends terminal and settled. Nothing here calls `mark_terminal`.
+    #[test]
+    fn a_finished_turn_settles_its_task_through_the_notification_path() {
+        use reev_protocol::services::SessionBackend;
+        let dir = tempfile::tempdir().unwrap();
+        let api = Arc::new(FakeApi::default());
+        let (host, repo) = host_over(dir.path(), api.clone(), true);
+        let agent = Arc::new(RecordingAgent::default());
+        let backend = Arc::new(reev_protocol::services::AgentBackend::new(agent.clone()));
+        {
+            let h = host.clone();
+            backend.on_turn_end(Arc::new(move |conversation_id: &str, outcome: &str| {
+                h.run_finished(conversation_id, outcome);
+            }));
+        }
+        backend.attach(Arc::new(|_ch: &str, _ev: &str, _d: Value| {}));
+        // The wiring itself, at the only place it can be: the registry built with the agent, at boot. A
+        // source assertion, not a red - the same shape `offpeak_boot` uses for `OffPeakHost::arm`.
+        assert!(include_str!("lib.rs").contains("backend.on_turn_end("), "build_registry_with_agent_shared must wire the run's other end at boot");
+        crate::offpeak_runner::install(&host, agent.clone());
+        let id = seed_due(&host, &repo);
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while repo.get(&id).unwrap().unwrap().status != "running" {
+            assert!(Instant::now() < deadline, "the dispatch loop never claimed the due task");
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        assert_eq!(repo.get(&id).unwrap().unwrap().conversation_id.as_deref(), Some("sess-1"), "the run is bound to its conversation");
+
+        // The turn ends, in the engine's own shape.
+        agent.fire("session/event", json!({ "sessionId": "sess-1", "event": { "type": "turn.completed" } }));
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while repo.get(&id).unwrap().unwrap().settled_at.is_none() {
+            assert!(Instant::now() < deadline, "the finished turn never settled its task (status {})", repo.get(&id).unwrap().unwrap().status);
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        assert_eq!(repo.get(&id).unwrap().unwrap().status, "completed");
+        assert_eq!(api.settles.lock().unwrap().clone(), vec!["tk-test".to_string()], "settled once, on the ticket the row carried");
+    }
+
+    /// The crash path, which no notification can cover: a row still `running` when a process starts is a
+    /// process that died, so it goes back to `queued` at assembly and runs again on the next pass. The cost
+    /// is one repeated run; the alternative is a task stuck in `running` with its ticket unsettled.
+    #[test]
+    fn a_run_left_running_by_a_dead_process_is_requeued_at_startup() {
+        let dir = tempfile::tempdir().unwrap();
+        let api = Arc::new(FakeApi::default());
+        let repo = Arc::new(OffPeakRepo::open_in_memory().unwrap());
+        let s = services(dir.path());
+        s.set_model_catalog(catalog());
+        let first = OffPeakHost::assemble(s.clone(), repo.clone(), api.clone(), false);
+        let id = seed_due(&first, &repo);
+        repo.mark_running(&id, now_ms(), Some("conv-dead"), Some("sess-dead"), Some("tk-test")).unwrap();
+        assert_eq!(repo.get(&id).unwrap().unwrap().status, "running");
+
+        // The next process: the host is assembled again over the same repo, which is what boot does.
+        let _second = OffPeakHost::assemble(s, repo.clone(), api, false);
+        let row = repo.get(&id).unwrap().unwrap();
+        assert_eq!(row.status, "queued", "a running row at startup is a dead process, not a live run");
+        assert_eq!(row.conversation_id.as_deref(), Some("conv-dead"), "the session is kept so the task can resume");
     }
 
 }

@@ -315,6 +315,12 @@ impl SessionBackend for crate::cli_bridge::CliClient {
 pub struct AgentBackend {
     pub agent: Arc<dyn reev_agent_core::AgentClient>,
     pending: Arc<Mutex<BTreeMap<String, PendingInteraction>>>,
+    /// The run's other end: called with `(conversationId, outcome)` for every turn that ends on this
+    /// backend, where `outcome` is the engine's own event type verbatim (`turn.completed`, `turn.error`,
+    /// `turn.interrupted`). Separate from `attach`'s sink on purpose: the sink is a client broadcast that
+    /// exists only once something subscribes, and a turn that ends with nobody watching still has to close
+    /// whatever started it.
+    turn_end: Arc<Mutex<Option<Arc<dyn Fn(&str, &str) + Send + Sync>>>>,
 }
 
 struct PendingInteraction {
@@ -324,7 +330,13 @@ struct PendingInteraction {
 
 impl AgentBackend {
     pub fn new(agent: Arc<dyn reev_agent_core::AgentClient>) -> Self {
-        Self { agent, pending: Arc::default() }
+        Self { agent, pending: Arc::default(), turn_end: Arc::default() }
+    }
+
+    /// Register the consumer of finished turns. Set at boot by whoever owns one (the idle-time host), so a
+    /// turn that ends is closed whether or not the screen that would show it was ever opened.
+    pub fn on_turn_end(&self, f: Arc<dyn Fn(&str, &str) + Send + Sync>) {
+        *crate::lock_recover(&self.turn_end) = Some(f);
     }
 }
 
@@ -339,8 +351,18 @@ impl SessionBackend for AgentBackend {
 
     fn attach(&self, sink: EventSink) {
         let s1 = sink.clone();
+        let turn_end = self.turn_end.clone();
         self.agent.set_notification_handler(Arc::new(move |m: &str, p: Value| {
             if m == "session/event" {
+                // The turn's own end, before the event is mirrored anywhere: the consumer of finished turns
+                // reads the engine's event type and the session it happened on, and nothing else.
+                if let Some(kind) = p.pointer("/event/type").and_then(Value::as_str) {
+                    if matches!(kind, "turn.completed" | "turn.error" | "turn.interrupted") {
+                        if let (Some(cb), Some(sid)) = (crate::lock_recover(&turn_end).clone(), p.get("sessionId").and_then(Value::as_str)) {
+                            cb(sid, kind);
+                        }
+                    }
+                }
                 // CLI event envelope, already converted by the engine
                 let sid = p.get("sessionId").cloned().unwrap_or(Value::Null);
                 if let Some((name, data)) = model_switch::mirror_model_event(&p["event"]) {

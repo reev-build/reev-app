@@ -1400,6 +1400,11 @@ class _State extends ConsumerState<ReevComposerView> {
                 ReevAttachment(
                   id: u.id,
                   name: u.name,
+                  // The picked bytes are in the app's registry, so an attached
+                  // photo shows as the picture rather than a generic icon
+                  // (reference ConversationComposer.tsx:2406-2425 @82a618d4
+                  // renders the picked image inside the chip).
+                  image: flow.previewFor(u.id),
                   isImage: RegExp(
                     r'\.(png|jpe?g|gif|webp)$',
                     caseSensitive: false,

@@ -34,11 +34,13 @@ void main() {
     c.dispose();
   });
 
-  test('no context window, or a zero size, leaves the ring alone', () {
+  test('no context window leaves the ring alone, a zero size keeps the used count', () {
     final calls = <List<int>>[];
     final c = controller(onUsage: (u, s) => calls.add([u, s]));
     c.update(withUsage(null));
     c.update(withUsage({'contextWindow': null}));
+    // maxTokens 0 is "the host could not resolve the window", not "nothing is used": the count is real
+    // and the popup shows it, so it is not dropped with the window.
     c.update(withUsage({
       'contextWindow': {'usedTokens': 10, 'maxTokens': 0}
     }));
@@ -46,7 +48,9 @@ void main() {
       status: ConversationStatus.live,
       snapshot: ConversationSnapshot(seq: 1),
     ));
-    expect(calls, isEmpty);
+    expect(calls, [
+      [10, 0]
+    ]);
     c.dispose();
   });
 

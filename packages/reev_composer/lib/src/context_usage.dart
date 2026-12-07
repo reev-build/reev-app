@@ -61,7 +61,10 @@ class ComposerContextUsage extends StatelessWidget {
   final TaskUsage? usage;
 
   /// Old-app toolbar draws the ring in every frame: with no usage it is a dim,
-  /// empty, inert ring (no arc, no menu, no invented number).
+  /// empty ring (no arc, no invented number). It still opens the popup, which
+  /// then carries the used count alone or, with nothing counted yet, the title
+  /// and description: a control that draws itself and answers no press reads
+  /// as a broken app.
   final bool showEmpty;
   final String title, description;
 
@@ -86,32 +89,24 @@ class ComposerContextUsage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final u = usage;
-    if (u == null || u.size <= 0) {
-      if (!showEmpty) return const SizedBox.shrink();
-      return ExcludeSemantics(
-        child: SizedBox(
-          key: const ValueKey('context-usage-empty'),
-          width: ReevSpacing.minTouchTarget,
-          height: ReevSpacing.minTouchTarget,
-          child: Center(
-            child: CustomPaint(
-              size: const Size.square(18),
-              painter: _Ring(
-                  fraction: 0,
-                  track: context.colors.border,
-                  color: context.colors.foregroundSubtle),
-            ),
-          ),
-        ),
-      );
-    }
+    final size = u?.size ?? 0;
+    final usedTokens = u?.used ?? 0;
+    // A window the host could not resolve arrives as maxTokens 0 while usedTokens is still the provider's
+    // own count (engine: `win.unwrap_or(0)`). That is no fraction of anything, so the ring draws no arc,
+    // but the count is real and the popup shows it. Only a session with no usage at all has no number.
+    final known = size > 0;
+    if (!known && !showEmpty) return const SizedBox.shrink();
     final colors = context.colors;
-    final pct = u.fraction;
-    final used = compactTokens(u.used), total = compactTokens(u.size);
+    final pct = known ? u!.fraction : 0.0;
+    final used = compactTokens(usedTokens);
     final pctText = '${(pct * 100).toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '')}%';
     final tone = pct >= 0.9 ? colors.destructive : colors.foregroundSubtle;
+    // The drawn badge is always a live control. It used to be a ring with no gesture in this state, so a
+    // press did nothing at all and read as a broken app. With no window the popup carries the used count;
+    // with no usage it carries the title and description. Neither invents a "0/200K" measurement.
+    final label = known ? semanticLabel(used, size) : title;
     return PopupMenuButton<void>(
-      tooltip: semanticLabel(used, u.size),
+      tooltip: label,
       padding: EdgeInsets.zero,
       color: const Color(0x00000000),
       elevation: 0,
@@ -120,11 +115,11 @@ class ComposerContextUsage extends StatelessWidget {
         _UsageEntry(
           title: title,
           description: description,
-          summary: '$used/$total ($pctText)',
-          fraction: pct,
+          summary: known ? '$used/${compactTokens(size)} ($pctText)' : (usedTokens > 0 ? used : null),
+          fraction: known ? pct : null,
           cacheTitle: cacheHitRateTitle,
-          cacheValue: cacheHitRateLabel(u.cacheHitRate),
-          load: contextBreakdown,
+          cacheValue: known ? cacheHitRateLabel(u!.cacheHitRate) : null,
+          load: known ? contextBreakdown : null,
           panelMax: breakdownPanelMaxFor(context),
           unavailableLabel: breakdownUnavailableLabel,
           failedLabel: breakdownFailedLabel,
@@ -133,10 +128,10 @@ class ComposerContextUsage extends StatelessWidget {
       ],
       child: Semantics(
         button: true,
-        label: semanticLabel(used, u.size),
+        label: label,
         excludeSemantics: true,
         child: SizedBox(
-          key: const ValueKey('context-usage'),
+          key: ValueKey(known ? 'context-usage' : 'context-usage-empty'),
           width: ReevSpacing.minTouchTarget,
           height: ReevSpacing.minTouchTarget,
           child: Center(
@@ -183,8 +178,13 @@ class _UsageEntry extends PopupMenuEntry<void> {
       required this.unavailableLabel,
       required this.failedLabel,
       required this.estimateLabel});
-  final String title, description, summary, cacheTitle;
-  final double fraction;
+  final String title, description, cacheTitle;
+
+  /// The measured line ("12.3K/200K (6.2%)"), or the used count alone when the window is unknown, or
+  /// null when nothing has been counted yet. Null draws no bar either: a fraction of an unknown window
+  /// is not a measurement.
+  final String? summary;
+  final double? fraction;
 
   /// Null hides the row.
   final String? cacheValue;
@@ -197,8 +197,8 @@ class _UsageEntry extends PopupMenuEntry<void> {
   final double panelMax;
 
   @override
-  double get height =>
-      (cacheValue == null ? 120 : 148) + (load == null ? 0 : panelMax);
+  double get height => (summary == null ? 84 : (cacheValue == null ? 120 : 148)) +
+      (load == null ? 0 : panelMax);
   @override
   bool represents(void value) => false;
   @override
@@ -219,19 +219,25 @@ class _UsageEntryState extends State<_UsageEntry> {
         children: [
           Text(widget.title, style: type.base.copyWith(color: colors.foreground, fontWeight: FontWeight.w600)),
           const SizedBox(height: ReevSpacing.s2),
-          Text(widget.summary,
-              textDirection: TextDirection.ltr, style: type.base.copyWith(color: colors.foreground)),
-          const SizedBox(height: ReevSpacing.s2),
-          ClipRRect(
-            borderRadius: context.shape.fullRadius,
-            child: LinearProgressIndicator(
-              value: widget.fraction,
-              minHeight: 6,
-              color: colors.brand,
-              backgroundColor: colors.border,
+          if (widget.summary != null) ...[
+            Text(widget.summary!,
+                textDirection: TextDirection.ltr, style: type.base.copyWith(color: colors.foreground)),
+            const SizedBox(height: ReevSpacing.s2),
+          ],
+          // The bar is a fraction of the window. With no window there is no fraction, and an empty bar
+          // would read as "0% used", which is a measurement nobody made.
+          if (widget.fraction != null) ...[
+            ClipRRect(
+              borderRadius: context.shape.fullRadius,
+              child: LinearProgressIndicator(
+                value: widget.fraction!,
+                minHeight: 6,
+                color: colors.brand,
+                backgroundColor: colors.border,
+              ),
             ),
-          ),
-          const SizedBox(height: ReevSpacing.s2),
+            const SizedBox(height: ReevSpacing.s2),
+          ],
           Text(widget.description, style: type.sm.copyWith(color: colors.foregroundSubtle)),
           if (widget.cacheValue != null) ...[
             const SizedBox(height: ReevSpacing.s2),

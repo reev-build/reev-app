@@ -1531,7 +1531,12 @@ class StateSessionController implements pane.SessionPaneController {
     final w = u['contextWindow'];
     if (w is! Map) return;
     final used = w['usedTokens'], size = w['maxTokens'];
-    if (used is! num || size is! num || size <= 0) return;
+    // A window the host could not resolve arrives as maxTokens 0 (engine: `win.unwrap_or(0)`) while
+    // usedTokens is still the provider's own count. Dropping that pair left the ring with nothing to say
+    // and no number behind it, so the badge answered no press at all. Keep the count; the ring draws no
+    // arc without a window and the popup says how much is used instead of inventing a denominator.
+    if (used is! num || size is! num || used < 0 || size < 0) return;
+    if (size <= 0 && used <= 0) return;
     // Reference `usage.cache.hitRate` is nullable and null when unknown. Absent,
     // null or non-finite stays null; a value above 1 is a percentage.
     final cache = u['cache'];

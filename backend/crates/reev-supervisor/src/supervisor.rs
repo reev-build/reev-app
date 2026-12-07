@@ -178,6 +178,13 @@ impl Supervisor {
                 return;
             }
         }
+        // The child's TMPDIR is created here, before the spawn: a TMPDIR that
+        // does not exist is a temp write that fails, and the CLI has no way to
+        // tell that apart from a full disk.
+        let tmp = self.cfg.tmp_dir();
+        if let Err(e) = std::fs::create_dir_all(&tmp) {
+            self.append(&format!("cli temp dir unavailable ({}): {}", tmp.display(), e));
+        }
         let argv = self.cfg.argv();
         let mut cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..])
@@ -281,6 +288,8 @@ impl Supervisor {
                 crate::orphan::clear_pidfile(&crate::orphan::pidfile_path(&me.cfg.paths.files_dir));
                 if i.stopping {
                     i.state = State::Stopped;
+                    drop(i);
+                    me.trim_temp();
                     return;
                 }
                 let code = status.code().unwrap_or(-1);
@@ -290,10 +299,25 @@ impl Supervisor {
                     i.tail.push(&format!("node exited with code {code} signal={sig:?}"));
                 }
                 drop(i);
+                me.trim_temp();
                 me.schedule_restart(g, code);
                 return;
             })
             .expect("spawn exit watcher");
+    }
+
+    /// Clear the CLI's own temp directory. Only ever called once the process
+    /// tree that writes there is gone, so a file cannot vanish under a writer.
+    fn trim_temp(&self) {
+        let dir = self.cfg.tmp_dir();
+        let (entries, bytes) = crate::config::trim_cli_tmp(&dir);
+        if entries > 0 {
+            self.append(&format!(
+                "cli temp trimmed: {entries} entr{} / {bytes} bytes ({})",
+                if entries == 1 { "y" } else { "ies" },
+                dir.display()
+            ));
+        }
     }
 
     fn schedule_restart(&self, g: u64, code: i32) {
@@ -419,6 +443,8 @@ impl Supervisor {
             crate::orphan::clear_pidfile(&pf);
         }
         self.append(&format!("terminated node pid={pid} ({why})"));
+        // The tree is verified gone above, so its scratch files are safe to drop.
+        self.trim_temp();
         if !left.is_empty() {
             self.append(&format!("node terminate: {} process(es) survived SIGKILL", left.len()));
         }

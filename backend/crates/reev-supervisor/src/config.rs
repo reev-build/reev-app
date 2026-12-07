@@ -7,6 +7,60 @@ pub const HOST: &str = "127.0.0.1";
 pub const ARTIFACT_HOST: &str = "127.0.0.2";
 pub const READY_TIMEOUT_MS: u64 = 90_000;
 
+/// The supervised CLI's own temp directory, under the app cache.
+///
+/// It is a subdirectory rather than the cache root on purpose. The cache
+/// directory is shared: the rootfs extraction scratch (`debian-rootfs.candidate`)
+/// and the app's media previews live there too, and a child process that writes
+/// temp files at will - npm and npx caches, tsx and esbuild scratch, archives it
+/// downloads - must not be able to fill a directory whose other occupants are
+/// someone else's data. Owning a directory is also what makes trimming it safe:
+/// the supervisor clears it only when the process tree that writes there is
+/// gone, so nothing is ever mid-write when a file disappears.
+pub const CLI_TMP_DIR: &str = "cli-tmp";
+
+/// Every file under `dir`, by size. Used to report what a trim freed.
+fn tree_size(dir: &Path) -> u64 {
+    let mut total = 0u64;
+    let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
+    for e in rd.flatten() {
+        let p = e.path();
+        match e.metadata() {
+            Ok(m) if m.is_dir() => total += tree_size(&p),
+            Ok(m) => total += m.len(),
+            Err(_) => {}
+        }
+    }
+    total
+}
+
+/// Clear the CLI's temp directory. Called when the supervised process tree is
+/// gone, never while it runs: these are that process's scratch files and only
+/// it knows when they stop being needed.
+///
+/// Returns `(entries removed, bytes freed)` so the caller can say what a trim
+/// cost rather than deleting silently.
+pub fn trim_cli_tmp(dir: &Path) -> (usize, u64) {
+    let mut entries = 0usize;
+    let mut bytes = 0u64;
+    let Ok(rd) = std::fs::read_dir(dir) else { return (0, 0) };
+    for e in rd.flatten() {
+        let p = e.path();
+        let is_dir = e.metadata().map(|m| m.is_dir()).unwrap_or(false);
+        let size = if is_dir { tree_size(&p) } else { e.metadata().map(|m| m.len()).unwrap_or(0) };
+        let removed = if is_dir {
+            std::fs::remove_dir_all(&p).is_ok()
+        } else {
+            std::fs::remove_file(&p).is_ok()
+        };
+        if removed {
+            entries += 1;
+            bytes += size;
+        }
+    }
+    (entries, bytes)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PowerMode {
     Performance,
@@ -119,6 +173,12 @@ impl SupervisorConfig {
         }
     }
 
+    /// The CLI's temp directory: `cacheDir/cli-tmp`, created by the supervisor
+    /// before it spawns the child and cleared when the child's tree is gone.
+    pub fn tmp_dir(&self) -> PathBuf {
+        self.paths.cache_dir.join(CLI_TMP_DIR)
+    }
+
     /// Clean environment: nothing inherited from the host (mirrors `env.clear()` + puts).
     pub fn build_env(&self) -> BTreeMap<String, String> {
         let p = &self.paths;
@@ -130,7 +190,7 @@ impl SupervisorConfig {
             e.insert("ZCODE_AGENT_CA_CERT".into(), s(ca));
         }
         e.insert("HOME".into(), s(&p.files_dir));
-        e.insert("TMPDIR".into(), s(&p.cache_dir));
+        e.insert("TMPDIR".into(), s(&self.tmp_dir()));
         e.insert("PATH".into(), "/system/bin:/system/xbin".into());
         e.insert("LD_LIBRARY_PATH".into(), s(&p.native_dir));
         e.insert("PORT".into(), self.port.to_string());

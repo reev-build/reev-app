@@ -63,8 +63,11 @@ impl Tool for SkillTool {
         input.get("skill").and_then(Value::as_str).map(str::to_string)
     }
     fn call(&self, _ctx: &ToolCtx, input: Value) -> ToolResult {
-        // accept the legacy `name` field too
-        let want = input.get("skill").or_else(|| input.get("name")).and_then(Value::as_str).ok_or_else(|| ToolError::InvalidInput("`skill` (string) is required".into()))?;
+        // `skill` only. The legacy `name` spelling used to reach this line through
+        // `permission_target`'s fallback; the contract closes the object and the registry refuses an
+        // undeclared key by name (lib.rs:544-553), so the alias was unreachable from every caller and
+        // is gone rather than kept as a second way to say one thing.
+        let want = input.get("skill").and_then(Value::as_str).ok_or_else(|| ToolError::InvalidInput("`skill` (string) is required".into()))?;
         let want_l = want.trim().trim_start_matches('/').to_lowercase();
         let all = self.available();
         let found = all.iter().find(|s| s.id.to_lowercase() == want_l || s.name.to_lowercase() == want_l).or_else(|| {

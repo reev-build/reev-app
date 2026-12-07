@@ -209,6 +209,10 @@ mod tests {
     fn format_is_idempotent() {
         let raw = "<analysis>thinking</analysis>\n\n<summary>\n1. Primary Request and Intent:\n   port the engine\n</summary>";
         let once = format_compact_summary(raw);
+        // An identity formatter is trivially idempotent, so the equality below holds for a formatter
+        // that does nothing at all. The first pass has to have produced the canonical form.
+        assert!(once.starts_with("Summary:"), "the first pass must produce the canonical form: {once:?}");
+        assert!(!once.contains("analysis") && !once.contains("<summary>"), "the tags are gone: {once:?}");
         let twice = format_compact_summary(&once);
         assert_eq!(once, twice, "a second pass must change nothing");
         // an already-formatted summary is byte-identical, including its heading

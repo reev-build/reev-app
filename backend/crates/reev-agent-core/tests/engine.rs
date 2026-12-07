@@ -2318,3 +2318,42 @@ fn the_status_facts_and_the_retry_line_carry_the_real_attempt_not_a_hardcoded_on
     ], "the second request is attempt 2 of the budget the client stated, not 1 of 1: {t:?}");
     e.close_session(&id).unwrap();
 }
+
+/// A provider that answers "the context is too big" is not the end of the turn: the typed error names a
+/// recoverable condition. Today the engine records it and ends the turn, so the user loses the answer and
+/// gets no reason beyond a generic failure.
+#[test]
+fn a_context_overflow_compacts_and_retries_instead_of_ending_the_turn() {
+    struct OverflowOnce {
+        inner: Arc<ScriptedModel>,
+        calls: std::sync::Mutex<usize>,
+    }
+    impl ModelClient for OverflowOnce {
+        fn stream(&self, req: &ModelRequest, cancel: &Cancel, emit: &mut dyn FnMut(ModelEvent)) -> Result<StopReason, ModelError> {
+            let first = {
+                let mut n = self.calls.lock().unwrap();
+                *n += 1;
+                *n == 1
+            };
+            if first {
+                return Err(ModelError { kind: "context_overflow".into(), message: "prompt is too long: 300000 tokens".into(), retryable: false });
+            }
+            self.inner.stream(req, cancel, emit)
+        }
+        fn stream_timeout_ms(&self) -> Option<u64> { None }
+    }
+    let inner = Arc::new(ScriptedModel::new(vec![vec![ModelEvent::Text("recovered".into())]]));
+    let m = Arc::new(OverflowOnce { inner, calls: std::sync::Mutex::new(0) });
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m.clone(), Arc::new(FakeTools));
+    cfg.context_window = Some(2000);
+    let e = Engine::new(cfg);
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "hello"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let msgs = e.handle("session/messages", json!({"sessionId": id})).unwrap();
+    let all = msgs.to_string();
+    assert!(all.contains("recovered"), "the retry's answer is in the transcript: {all}");
+    let ev = e.handle("session/events", json!({"sessionId": id})).unwrap();
+    let kinds: Vec<&str> = ev["events"].as_array().unwrap().iter().map(|x| x["type"].as_str().unwrap_or("")).collect();
+    assert!(!kinds.contains(&"turn.error"), "the turn ended with an answer, not an error: {kinds:?}");
+}

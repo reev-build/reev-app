@@ -1183,11 +1183,7 @@ class ReevStatusPanel extends StatefulWidget {
   /// Cancel a running work (v4 `cancelBackgroundWork {workId}`). Null when
   /// the host has no handler, and then no row offers Stop at all - a Stop
   /// with nothing behind it is worse than no Stop.
-  ///
-  /// Returns the host's own sentence when it refused, null when it accepted: a
-  /// Stop that answers a press by going quiet leaves the user watching a run he
-  /// asked to stop, with no way to tell whether the press landed.
-  final Future<String?> Function(String workId)? onCancelWork;
+  final void Function(String workId)? onCancelWork;
 
   /// Reference `summaryPanelVariantOverride`: the panel starts COLLAPSED as a
   /// capsule (ConversationStatusPanel.tsx:1992-2005, `variant === "mini"` is
@@ -1202,19 +1198,6 @@ class _ReevStatusPanelState extends State<ReevStatusPanel> {
   /// starting state applies. The mode is the one source of truth for how the
   /// panel opens; this only records a deliberate tap afterwards.
   bool? _expandedLocal;
-
-  /// The host's sentence after a refused Stop, cleared by the next accepted one.
-  String? _cancelRefusal;
-
-  /// Press Stop: send it, and keep the host's sentence when it refuses. Every
-  /// Stop slot on the panel goes through here, so there is one place that
-  /// decides what a refusal does.
-  Future<void> _pressStop(String workId) async {
-    final refusal = await widget.onCancelWork!(workId);
-    if (!mounted || refusal == _cancelRefusal) return;
-    // A refusal replaces the sentence; an accepted retry clears the old one.
-    setState(() => _cancelRefusal = refusal);
-  }
 
   /// The mode [_expandedLocal] was made under. A mode change clears the local
   /// toggle, so the new mode opens the way it says it does.
@@ -1548,7 +1531,7 @@ class _ReevStatusPanelState extends State<ReevStatusPanel> {
                                                     VisualDensity.compact,
                                               ),
                                               onPressed: () =>
-                                                  _pressStop(w.workId),
+                                                  widget.onCancelWork!(w.workId),
                                               child: Text(
                                                 t('chat.statusPanel.runningStop'),
                                                 style: sm,
@@ -1562,17 +1545,6 @@ class _ReevStatusPanelState extends State<ReevStatusPanel> {
                           ),
                         ),
                     ],
-                    // A refused Stop says so, on the panel that holds the run.
-                    if (_cancelRefusal != null)
-                      Padding(
-                        key: const Key('status-panel-work-stop-refusal'),
-                        padding: const EdgeInsetsDirectional.only(
-                            top: ReevSpacing.s1),
-                        child: Text(
-                          _cancelRefusal!,
-                          style: sm.copyWith(color: colors.destructive),
-                        ),
-                      ),
                     ..._workflowSection(context, t, sm, colors),
                     ..._agentSection(context, t, sm, colors),
                   ],
@@ -1827,7 +1799,7 @@ class _ReevStatusPanelState extends State<ReevStatusPanel> {
                 alignment: Alignment.center,
                 visualDensity: VisualDensity.compact,
               ),
-              onPressed: () => _pressStop(workId),
+              onPressed: () => onCancel(workId),
               child: Text(t('chat.statusPanel.runningStop'), style: sm),
             ),
     );

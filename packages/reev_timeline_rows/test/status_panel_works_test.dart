@@ -94,10 +94,7 @@ void main() {
     final cancelled = <String>[];
     await t.pumpWidget(app(ReevStatusPanel(
       running: true,
-      onCancelWork: (id) async {
-        cancelled.add(id);
-        return null;
-      },
+      onCancelWork: cancelled.add,
       works: const [
         ReevBackgroundWorkItem(workId: 'run-1', title: 'Running work', cancellable: true),
         ReevBackgroundWorkItem(workId: 'run-2', title: 'Finished work'),
@@ -124,7 +121,7 @@ void main() {
       (t) async {
     await t.pumpWidget(app(ReevStatusPanel(
       running: true,
-      onCancelWork: (id) async => null,
+      onCancelWork: (id) {},
       works: const [
         ReevBackgroundWorkItem(workId: 'run-1', title: 'Running and cancellable', cancellable: true),
         ReevBackgroundWorkItem(workId: 'run-2', title: 'Running, not cancellable'),
@@ -139,55 +136,5 @@ void main() {
     expect(heights.toSet(), hasLength(1),
         reason: 'a work row must not change height when Stop appears or goes');
     expect(heights.first, greaterThanOrEqualTo(44));
-  });
-
-  // The panel's Stop is the control the user is likelier to press than the row's,
-  // and it had the same defect: a refusal went nowhere, so the run kept going and
-  // the panel said nothing. The sentence is the hub's own, drawn on the panel.
-  testWidgets('a refused Stop puts the host sentence on the panel', (t) async {
-    final cancelled = <String>[];
-    await t.pumpWidget(app(ReevStatusPanel(
-      running: true,
-      onCancelWork: (id) async {
-        cancelled.add(id);
-        return 'That run already finished.';
-      },
-      works: const [
-        ReevBackgroundWorkItem(
-            workId: 'run-1', title: 'Running work', cancellable: true),
-      ],
-    )));
-    await expandPanel(t);
-
-    await t.tap(find.byKey(const Key('status-panel-work-stop-run-1')));
-    await t.pump();
-    await t.pump();
-
-    expect(cancelled, ['run-1']);
-    expect(find.byKey(const Key('status-panel-work-stop-refusal')), findsOneWidget);
-    expect(find.text('That run already finished.'), findsOneWidget);
-
-    // And the control is pressable again: the press that was refused did not
-    // leave the panel in a state it cannot leave.
-    await t.tap(find.byKey(const Key('status-panel-work-stop-run-1')));
-    await t.pump();
-    await t.pump();
-    expect(cancelled, ['run-1', 'run-1']);
-  });
-
-  testWidgets('an accepted Stop says nothing', (t) async {
-    await t.pumpWidget(app(ReevStatusPanel(
-      running: true,
-      onCancelWork: (id) async => null,
-      works: const [
-        ReevBackgroundWorkItem(
-            workId: 'run-1', title: 'Running work', cancellable: true),
-      ],
-    )));
-    await expandPanel(t);
-    await t.tap(find.byKey(const Key('status-panel-work-stop-run-1')));
-    await t.pump();
-    await t.pump();
-    expect(find.byKey(const Key('status-panel-work-stop-refusal')), findsNothing);
   });
 }

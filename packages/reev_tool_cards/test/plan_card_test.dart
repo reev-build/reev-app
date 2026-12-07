@@ -55,4 +55,20 @@ void main() {
       await expectLater(find.byType(Scaffold), matchesGoldenFile('goldens/plan_card_${ar ? 'ar' : 'en'}.png'));
     });
   }
+
+  testWidgets('the body is drawn by the markdown renderer the host passes', (t) async {
+    String? got;
+    await t.pumpWidget(app(PlanCard(
+        markdown: '| a | b |\n| --- | --- |\n| 1 | 2 |\n',
+        l10n: stringsFor('en'),
+        markdownBuilder: (ctx, md, streaming) {
+          got = md;
+          return const Text('md-renderer', key: Key('md-stub'));
+        })));
+    expect(got, '| a | b |\n| --- | --- |\n| 1 | 2 |\n',
+        reason: 'the whole plan is handed over, not the lines the card parsed');
+    expect(find.byKey(const Key('md-stub')), findsOneWidget);
+    expect(find.textContaining('| ---'), findsNothing,
+        reason: 'the line loop must not also draw the table as plain text');
+  });
 }

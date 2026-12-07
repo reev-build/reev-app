@@ -4,11 +4,14 @@
 //! (apps/zcode-cli/packages/core/src/context/dynamic-sections.ts) plus the validation the reference
 //! applies to its input (`dbQueryContextEnv.ts`, zod schema). The text is tuned for the model: it is
 //! copied verbatim, including the reference's duplicated "3." rule number. Do not reword it -
-//! with ONE deliberate exception, marked in STATIC_BODY: the reference promises that "writes are
-//! rejected by the server", and this build cannot make that promise (MSSQL has no server-side
-//! read-only mode; the enforcement is a keyword guard plus a transaction that is always rolled
-//! back). A model that believes a write is refused is a model that tries one, so that one line
-//! states what this app actually enforces. Do not restore the reference wording.
+//! with TWO deliberate exceptions, each marked in STATIC_BODY. The first: the reference promises
+//! that "writes are rejected by the server", and this build cannot make that promise (MSSQL has no
+//! server-side read-only mode; the enforcement is a keyword guard plus a transaction that is always
+//! rolled back). A model that believes a write is refused is a model that tries one, so that line
+//! states what this app actually enforces. The second: the reference's rule 2 promises that DbQuery
+//! excludes departed recruits automatically, and this build has no such filter (no server applies it
+//! here; we query the customer's database directly). A model that believes they are already excluded
+//! reports their count as the active count. Do not restore either wording.
 
 /// Reference limit on the user's custom instructions: `z.string().max(20_000)`. zod counts UTF-16
 /// code units, so this module does too.
@@ -94,9 +97,15 @@ const STATIC_BODY: &[&str] = &[
     "## Working rules",
     "1. ALWAYS call DbSchema first when facing a new database or when unsure about",
     "   table/column names. Never guess column names.",
-    "2. Departed recruits are EXCLUDED automatically from DbQuery results (server adds",
-    "   `DepartureId IS NULL`). If a result looks too high, you may pass",
-    "   includeDeparted=true to see them — never hand-write the filter again.",
+    // NOT the reference's rule 2. The reference's 2P server adds `DepartureId IS NULL` to every
+    // DbQuery and its `includeDeparted` flag skips that filter (db-query.ts:83, db-query-broker.ts:43).
+    // This build has no such server - it queries the customer's database directly and nothing in the
+    // DbQuery path adds the predicate - so the reference text would tell the model that departed
+    // recruits are already excluded while every count still includes them. DbStatus is the one tool
+    // that does filter (db_meta_tools.rs:756-761), and the rule says so rather than generalizing.
+    "2. DbQuery runs your SQL as written and applies NO departure filter: departed recruits are",
+    "   included unless you exclude them. Add `DepartureId IS NULL` yourself when the question is",
+    "   about active recruits only. (DbStatus is the exception - it excludes them by default.)",
     "3. Call DbRules once at the start of the conversation — golden queries (GQ) are",
     "   ready SQL for frequent questions; use them verbatim before writing joins.",
     "3. Any question about a SPECIFIC person — like 'is there a recruit named X?'",

@@ -380,10 +380,6 @@ fn validate_into(schema: &Value, value: &Value, path: &str, out: &mut Vec<Violat
 /// a decision hides. Fixing one deletes its entry.
 const KNOWN_DRIFT: &[(&str, &str)] = &[
     (
-        "DbQuery: /properties/includeDeparted/type: contract \"boolean\", registered absent",
-        "nothing carries the flag to the query - DbQueryPort::query takes only sql (ports.rs:570) - so the registered schema does not offer it while the contract and the 2P prompt still promise it; tolerating it is waiting on a decision to remove the field, not on a fix",
-    ),
-    (
         "DbStatus: /properties/entityIds/maxItems: contract 100, registered absent",
         "the 100 cap is enforced in the handler (db_tools.rs:601) and stated in the property description, so what is missing is only the bound in the registered schema; tolerated because nothing reads it, closed by adding maxItems: 100",
     ),
@@ -688,14 +684,17 @@ mod tests {
     //
     // A declared-and-ignored field is invisible to this check by construction: both sides can declare
     // it identically, and only a handler that reads the argument can tell you it does nothing, so a
-    // green run here does NOT mean every contract is correct. DbQuery's `includeDeparted` is exactly
-    // that case today - the reference declares it, we declare it, and db_tools.rs never reads it.
-    // Three of the four defects from 2026-12-07 are in reach; the fourth needs a check that reads the
-    // handler, and this test says so rather than implying otherwise.
+    // green run here does NOT mean every contract is correct. DbQuery's `includeDeparted` was exactly
+    // that case: the reference declares it and forwards it to a server that filters departed rows, we
+    // declared it and db_tools.rs never read it, and this test stayed green through all of it. It is
+    // removed now rather than caught - its entry below says why. Three of the four defects from
+    // 2026-12-07 are in reach; the fourth needs a check that reads the handler, and this test says so
+    // rather than implying otherwise.
     const REFERENCE_DEVIATIONS: &[(&str, &str, &str)] = &[
         ("DbLookup", "/properties/limit", "we bound limit to 1-50, the range the description states; the reference leaves it unbounded (db_tools.rs)"),
         ("DbLookup", "/required", "entityType is required here: every lookup path in db_tools.rs reads it first. The reference does not require it, so ours is stricter on purpose"),
         ("DbQuery", "/properties/sql", "the statement is capped at 100,000 characters; the reference has no bound"),
+        ("DbQuery", "/properties/includeDeparted", "removed here, not ported: the reference declares it and forwards it to a 2P server that adds `DepartureId IS NULL` to every query (db-query.ts:83, db-query-broker.ts:43), while this build queries the customer's database directly, so there is no server-side filter for a flag to skip and DbQueryPort::query carries only sql (ports.rs:570). twop.rs rule 2 now says DbQuery is unfiltered and DbStatus excludes departed rows"),
         ("DbSearch", "/properties/limit", "bounded to 1-50, matching the description; the reference has no bound"),
         ("DbSearch", "/properties/query", "capped at 300 characters; the reference has no bound"),
         ("ExitPlanMode", "/additionalProperties", "deliberate and documented: the handler reads plan and allowedPrompts only, so the schema it advertises must not tell the model that anything goes - todo.rs asserts this strictness (exit_plan_mode_declares_that_it_accepts_only_what_it_reads). Stricter than the reference on purpose"),

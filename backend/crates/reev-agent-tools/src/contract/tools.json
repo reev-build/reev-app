@@ -4416,10 +4416,6 @@
      "type": "string",
      "maxLength": 100000,
      "description": "The SELECT statement to execute (T-SQL)."
-    },
-    "includeDeparted": {
-     "type": "boolean",
-     "description": "Set true to include departed (RecruitDepartureId NOT NULL) rows — the automatic departure filter is skipped. Default false: filter applied."
     }
    },
    "required": [

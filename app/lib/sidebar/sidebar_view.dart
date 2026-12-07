@@ -45,17 +45,23 @@ Future<void> showSidebarViewSheet({
     backgroundColor: colors.menu,
     shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: context.shape.xlRadius.topLeft)),
-    builder: (sheetCtx) => SidebarViewSheetBody(
-      current: current,
-      sort: sort,
-      onPick: (v) {
-        Navigator.of(sheetCtx).pop();
-        onPick(v);
-      },
-      onSort: (v) {
-        Navigator.of(sheetCtx).pop();
-        onSort(v);
-      },
+    // The rows are a fixed count inside a sheet that caps at 9/16 of the
+    // height: on a 640x360 surface (landscape, or the keyboard up) they
+    // overflowed by 81px. The body scrolls inside the route, so the plain
+    // frame the shot test renders keeps its natural height.
+    builder: (sheetCtx) => SingleChildScrollView(
+      child: SidebarViewSheetBody(
+        current: current,
+        sort: sort,
+        onPick: (v) {
+          Navigator.of(sheetCtx).pop();
+          onPick(v);
+        },
+        onSort: (v) {
+          Navigator.of(sheetCtx).pop();
+          onSort(v);
+        },
+      ),
     ),
   );
 }

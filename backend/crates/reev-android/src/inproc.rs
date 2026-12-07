@@ -1095,8 +1095,14 @@ pub fn build_production_agent(
     }
     ecfg.nested_instructions = Some(Arc::new(|cwd: &str, p: &str, loaded: &std::collections::HashSet<String>| crate::instr_glue::nested_instructions(cwd, p, loaded)));
     // Memory extractor: one side call per completed turn, proposals only (engine approval gate stays on).
+    // OFF unless `memoryExtractProposals: true` is in the settings file: no client surface can accept a
+    // proposal yet, so an always-on extractor spends a model call per turn to fill a queue nobody can open.
     let extract_cell: crate::memory_extract::EngineCell = Arc::new(std::sync::OnceLock::new());
-    ecfg.memory_extractor = Some(crate::memory_extract::hook(ecfg.model.clone(), extract_cell.clone()));
+    ecfg.memory_extractor = Some(crate::memory_extract::hook(
+        ecfg.model.clone(),
+        extract_cell.clone(),
+        crate::memory_extract::proposals_enabled_live(files_dir.join("agent").join("settings.json")),
+    ));
     // Agent memory: proposals need approval (engine default) and land in files_dir/agent/memory.
     ecfg.memory_store = Some(Arc::new(crate::instr_glue::FileMemoryStore::new(files_dir)));
     // Session mailbox: drain unread cross-session messages (moved to read/ by drain_unread), one block each.

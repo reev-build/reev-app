@@ -11,6 +11,7 @@ export 'src/sections/db_profile_text.dart'
     show dbTestFailureText, isDbCertificateFailure;
 export 'src/page/settings_page.dart';
 export 'src/sections/common.dart' show SettingsEnv, SectionScope;
+export 'src/sections/plugin_store_parts.dart';
 export 'src/widgets/parts.dart';
 export 'src/widgets/skill_import_dialog.dart';
 export 'src/widgets/plugin_component_groups.dart';

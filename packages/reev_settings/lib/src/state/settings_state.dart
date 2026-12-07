@@ -374,6 +374,7 @@ class PluginItem {
     this.scope = 'user',
     this.installedAt = '',
     this.installPath = '',
+    this.listing,
   });
   final String name;
   final String version;
@@ -390,6 +391,10 @@ class PluginItem {
   final String scope;
   final String installedAt;
   final String installPath;
+
+  /// Store listing carried by plugins/overview installedPlugins when the
+  /// marketplace entry still exists (icon, display name, author, links).
+  final PluginStoreListing? listing;
 }
 
 /// One withheld MCP tool from host/mcp-pins/pending (contract pinned with
@@ -422,9 +427,132 @@ McpPendingPinItem mcpPendingPinFromHub(Map e) {
   );
 }
 
-/// One marketplace entry from plugins/overview availablePlugins
-/// (plugins_agent.rs: {id "name@marketplace", name, marketplace, installed,
-///  description?, version?, listing?}).
+/// One plugin's store listing, from plugins/overview `listing`
+/// (reev-extensions plugins_agent.rs `listing()`): publisherType, displayName,
+/// icon, category, homepage, privacyPolicy, termsOfService, heroImage, author,
+/// authorUrl, displayName_i18n, description_i18n, examplePrompts,
+/// requiresPaidPlan. Absent when the marketplace entry declares none of it.
+///
+/// Every URL here is third-party data. They are handed to the reader only
+/// through the `*Url` getters, which return '' unless the value is https: a
+/// store page that loads an http image, opens a `javascript:` intent or reads a
+/// `file:` path is trusting whatever the marketplace author typed.
+class PluginStoreListing {
+  const PluginStoreListing({
+    this.publisherType = '',
+    this.displayName = '',
+    this.icon = '',
+    this.category = '',
+    this.homepage = '',
+    this.privacyPolicy = '',
+    this.termsOfService = '',
+    this.heroImage = '',
+    this.author = '',
+    this.examplePrompts = const [],
+    this.displayNameI18n = const {},
+    this.descriptionI18n = const {},
+    this.requiresPaidPlan = false,
+  });
+
+  /// official | community | '' (the backend forwards only those two).
+  final String publisherType;
+  final String displayName;
+  final String icon;
+  final String category;
+  final String homepage;
+  final String privacyPolicy;
+  final String termsOfService;
+  final String heroImage;
+  final String author;
+  final List<String> examplePrompts;
+  final Map<String, String> displayNameI18n;
+  final Map<String, String> descriptionI18n;
+
+  /// "This plugin works better with a paid plan" - a usage condition, not a
+  /// price tag and not an install gate (reference PluginStoreCard:65).
+  final bool requiresPaidPlan;
+
+  bool get isCommunity => publisherType == 'community';
+
+  String get iconUrl => _https(icon);
+  String get heroImageUrl => _https(heroImage);
+  String get homepageUrl => _https(homepage);
+  String get privacyPolicyUrl => _https(privacyPolicy);
+  String get termsOfServiceUrl => _https(termsOfService);
+
+  static String _https(String v) => v.startsWith('https://') ? v : '';
+}
+
+/// Shared mapping. Null when the entry carries no listing fields at all, so
+/// "no listing" and "a listing with nothing in it" stay the same fact.
+PluginStoreListing? pluginStoreListingFrom(Object? raw) {
+  if (raw is! Map) return null;
+  String str(String k) => '${raw[k] ?? ''}'.trim();
+  Map<String, String> strs(String k) {
+    final v = raw[k];
+    if (v is! Map) return const {};
+    return {
+      for (final e in v.entries)
+        if (e.value is String && '${e.value}'.isNotEmpty) '${e.key}': '${e.value}',
+    };
+  }
+
+  final prompts = [
+    for (final p in (raw['examplePrompts'] as List? ?? const []))
+      if (p is String && p.trim().isNotEmpty) p.trim(),
+  ];
+  final l = PluginStoreListing(
+    publisherType: str('publisherType'),
+    displayName: str('displayName'),
+    icon: str('icon'),
+    category: str('category'),
+    homepage: str('homepage'),
+    privacyPolicy: str('privacyPolicy'),
+    termsOfService: str('termsOfService'),
+    heroImage: str('heroImage'),
+    author: str('author'),
+    examplePrompts: prompts,
+    displayNameI18n: strs('displayNameI18n'),
+    descriptionI18n: strs('descriptionI18n'),
+    requiresPaidPlan: raw['requiresPaidPlan'] == true,
+  );
+  final empty = l.publisherType.isEmpty &&
+      l.displayName.isEmpty &&
+      l.icon.isEmpty &&
+      l.category.isEmpty &&
+      l.homepage.isEmpty &&
+      l.privacyPolicy.isEmpty &&
+      l.termsOfService.isEmpty &&
+      l.heroImage.isEmpty &&
+      l.author.isEmpty &&
+      l.examplePrompts.isEmpty &&
+      l.displayNameI18n.isEmpty &&
+      l.descriptionI18n.isEmpty &&
+      !l.requiresPaidPlan;
+  return empty ? null : l;
+}
+
+/// Picks the reader's language out of a listing's i18n map, falling back to
+/// [base]. Exact tag first ("ar-EG"), then the language ("ar"): a marketplace
+/// that translates Arabic but not ar-EG should still be read in Arabic.
+String resolveLocalizedText(
+  String locale,
+  String base,
+  Map<String, String> i18n,
+) {
+  if (i18n.isEmpty) return base;
+  final exact = i18n[locale];
+  if (exact != null && exact.isNotEmpty) return exact;
+  final language = locale.split('-').first;
+  for (final e in i18n.entries) {
+    if (e.key.split('-').first == language && e.value.isNotEmpty) return e.value;
+  }
+  return base;
+}
+
+/// One store entry: the catalog row (plugins/overview availablePlugins) joined
+/// with the install record of the same id, which is where the enable state, the
+/// installed version and the update status come from.
 class StorePluginItem {
   const StorePluginItem({
     required this.name,
@@ -432,14 +560,47 @@ class StorePluginItem {
     this.description,
     this.version = '',
     this.installed = false,
+    this.enabled = true,
+    this.updateTo,
+    this.updateStatus = 'none',
+    this.installedAt = '',
+    this.orphaned = false,
+    this.listing,
   });
   final String name;
   final String marketplace;
   final String? description;
+
+  /// Installed version when there is one, otherwise the catalog version.
   final String version;
   final bool installed;
+  final bool enabled;
+
+  /// Version the marketplace offers when it differs from the installed one.
+  final String? updateTo;
+
+  /// none | update-available (plugins/overview installedPlugins).
+  final String updateStatus;
+  final String installedAt;
+
+  /// Installed, but its marketplace is gone from the source list: still
+  /// usable, and it can never be updated again (reference PluginStoreCard:357).
+  final bool orphaned;
+  final PluginStoreListing? listing;
 
   String get id => '$name@$marketplace';
+
+  /// Listing display name when the marketplace declares one, else the id's
+  /// plugin name.
+  String get displayName {
+    final l = listing?.displayName ?? '';
+    return l.isEmpty ? name : l;
+  }
+
+  /// The reference's canUpdatePluginItem: an orphaned install keeps whatever
+  /// update status its source last reported, and offering an update from a
+  /// source that no longer exists is a button that cannot work.
+  bool get hasUpdate => !orphaned && updateStatus == 'update-available';
 }
 
 /// Shared mapping (app glue shell/plugins_settings_hub.dart calls this).
@@ -451,7 +612,75 @@ StorePluginItem storePluginItemFromOverview(Map e) {
     description: str('description').isEmpty ? null : str('description'),
     version: str('version'),
     installed: e['installed'] == true,
+    listing: pluginStoreListingFrom(e['listing']),
   );
+}
+
+/// Joins the three overview lists into the one view the store draws
+/// (reference buildStoreItems, pluginStoreListing.ts:262). A catalog entry
+/// takes its install state from installedPlugins; an installed plugin the
+/// catalog no longer lists stays visible and is [StorePluginItem.orphaned] only
+/// when its marketplace is gone from the source list too - a marketplace that
+/// is merely stale is not a missing source, and marking it missing would tell
+/// the reader their plugin cannot update when it can.
+List<StorePluginItem> buildStoreItems({
+  required List<StorePluginItem> available,
+  required List<PluginItem> installed,
+  required List<PluginMarketplaceItem> marketplaces,
+  bool marketplaceAvailabilityKnown = true,
+}) {
+  final byId = <String, PluginItem>{
+    for (final i in installed)
+      if ((i.id ?? '').isNotEmpty) i.id!: i,
+  };
+  final marketplaceIds = {for (final m in marketplaces) m.id};
+  final seen = <String>{};
+  final out = <StorePluginItem>[];
+  for (final a in available) {
+    final meta = byId[a.id];
+    seen.add(a.id);
+    out.add(
+      StorePluginItem(
+        name: a.name,
+        marketplace: a.marketplace,
+        description: (a.description ?? '').isNotEmpty
+            ? a.description
+            : meta?.description,
+        version: (meta?.version ?? '').isNotEmpty ? meta!.version : a.version,
+        installed: meta != null || a.installed,
+        enabled: meta?.enabled ?? true,
+        updateTo: meta?.updateTo,
+        updateStatus: (meta?.updateTo ?? '').isNotEmpty
+            ? 'update-available'
+            : 'none',
+        installedAt: meta?.installedAt ?? '',
+        listing: a.listing ?? meta?.listing,
+      ),
+    );
+  }
+  for (final i in installed) {
+    final id = i.id ?? '';
+    if (id.isEmpty || seen.contains(id)) continue;
+    out.add(
+      StorePluginItem(
+        name: i.name,
+        marketplace: i.marketplace,
+        description: i.description,
+        version: i.version,
+        installed: true,
+        enabled: i.enabled,
+        updateTo: i.updateTo,
+        updateStatus: (i.updateTo ?? '').isNotEmpty
+            ? 'update-available'
+            : 'none',
+        installedAt: i.installedAt,
+        orphaned:
+            marketplaceAvailabilityKnown && !marketplaceIds.contains(i.marketplace),
+        listing: i.listing,
+      ),
+    );
+  }
+  return out;
 }
 
 /// One plugin awaiting executable review, from host/plugin-review/pending
@@ -500,16 +729,29 @@ class PluginMarketplaceItem {
     required this.id,
     required this.name,
     required this.source,
+    this.description = '',
     this.pluginCount = 0,
     this.official = false,
     this.refreshFailed = false,
+    this.lastUpdated = '',
+    this.featured = const [],
   });
   final String id;
   final String name;
   final String source;
+  final String description;
   final int pluginCount;
   final bool official;
   final bool refreshFailed;
+
+  /// ISO timestamp of the last successful refresh; '' when never refreshed.
+  /// The personal segment orders its groups by it, newest first, so a source
+  /// the user just added is the one they see at the top.
+  final String lastUpdated;
+
+  /// Plugin names the marketplace's manifest puts on the featured shelf, in
+  /// the manifest's order (reference selectFeaturedItems).
+  final List<String> featured;
 }
 
 /// Shared mapping (app glue shell/plugins_settings_hub.dart calls this).
@@ -525,9 +767,15 @@ PluginMarketplaceItem marketplaceFromOverview(Map e) {
         : (src is Map
             ? '${src['url'] ?? src['path'] ?? src['repo'] ?? ''}'
             : ''),
+    description: str('description'),
     pluginCount: e['pluginCount'] is int ? e['pluginCount'] as int : 0,
     official: e['isOfficial'] == true,
     refreshFailed: e['refreshFailure'] != null,
+    lastUpdated: str('lastUpdated'),
+    featured: [
+      for (final f in (e['featured'] as List? ?? const []))
+        if (f is String && f.trim().isNotEmpty) f,
+    ],
   );
 }
 
@@ -553,6 +801,7 @@ PluginItem pluginItemFromOverview(Map e) {
     scope: str('scope') == 'workspace' ? 'workspace' : 'user',
     installedAt: str('installedAt'),
     installPath: str('installPath'),
+    listing: pluginStoreListingFrom(e['listing']),
   );
 }
 
@@ -1651,6 +1900,13 @@ class SettingsController extends ChangeNotifier {
   List<StorePluginItem> availablePlugins = const [];
   List<PluginMarketplaceItem> marketplaces = const [];
   Future<String?> Function(StorePluginItem item)? onPluginInstall;
+
+  /// Store "Try now" and the example-prompt pills: start a new task that
+  /// references [item] with [prompt] prefilled, empty prompt meaning the
+  /// reference alone. The app glue builds the canonical mention - the settings
+  /// package does not own the composer's link syntax - so this hands over the
+  /// parts, not a rendered string. Null hides both affordances.
+  Future<void> Function(StorePluginItem item, String prompt)? onPluginTry;
   Future<String?> Function(String source)? onMarketplaceAdd;
   Future<String?> Function(PluginMarketplaceItem item)? onMarketplaceRemove;
   Future<String?> Function(PluginMarketplaceItem item)? onMarketplaceRefresh;

@@ -437,7 +437,6 @@ const SILENT_KINDS: &[(&str, &str)] = &[
     ("breaker.level", "circuit-breaker telemetry; no client surface reads it"),
     ("config.changed", "the snapshot carries model, thought level and mode, and the app reads them there"),
     ("conversation.rewound", "the rewind sheet drives a host RPC and reloads; nothing reads an event"),
-    ("goal.updated", "the app reads the goal from the snapshot"),
     ("loop_guard.blocked", "the stop reaches the client through turn.error; a separate notice is a product call"),
     ("mailbox.delivered", "the delivered message arrives as message.added"),
     ("mcp.sampling", "answered through the host callback, not the event stream"),
@@ -716,7 +715,7 @@ impl WireConv {
                         "cacheStats": {"totalMessages": 0, "cachedMessages": 0, "lastCacheHit": false}}), &mut fresh);
                 }
             }
-            "todos.updated" | "context.cleared" | "history.context" | "compact.started" | "compact.completed" | "compact.failed" | "queue.updated" | "input.steered" | "input.blocked" | "input.dropped" | "hook.result" | "model.error" | "mcp-apps.toolResult" | "session.historyImported" | "instructions.changed" | "skills.live" | "subagent.directive" | "subagent.reportFailed" | "subagent.handoffFailed" | "tool.argsInvalid" | "model.switchQueued" | "model.switchApplied" | "model.switchFailed" | "model.switchCancelled" | "model.switchSuperseded" | "subagent.started" | "subagent.finished" | "turn.notice" => {
+            "todos.updated" | "goal.updated" | "context.cleared" | "history.context" | "compact.started" | "compact.completed" | "compact.failed" | "queue.updated" | "input.steered" | "input.blocked" | "input.dropped" | "hook.result" | "model.error" | "mcp-apps.toolResult" | "session.historyImported" | "instructions.changed" | "skills.live" | "subagent.directive" | "subagent.reportFailed" | "subagent.handoffFailed" | "tool.argsInvalid" | "model.switchQueued" | "model.switchApplied" | "model.switchFailed" | "model.switchCancelled" | "model.switchSuperseded" | "subagent.started" | "subagent.finished" | "turn.notice" => {
                 let kind = ev.kind.replace('.', "_");
                 self.push(ev.ts, "session.updated", json!({"kind": kind, "detail": ev.data}), &mut fresh);
             }

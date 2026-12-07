@@ -861,6 +861,25 @@ impl V4Bridge {
                     .unwrap_or_default();
                 out.push(patch("plan", json!({"items": items})));
             }
+            "goal.updated" => {
+                // The goal row reads `snapshot.goal` (state_session_controller.dart:1253, :1288, :1296):
+                // objective, status and iteration. That key is declared required-but-nullable in the
+                // contract, seeded null in publisher.rs, and until now nothing ever wrote it - the goal
+                // existed in SessionMeta and in the projection's `target`, and never in the key the app
+                // reads. So the row drew no status for ANY goal, active ones included, from the day the
+                // feature existed; every test that showed one was supplying a fixture. Same shape as the
+                // plan list twenty lines above, and as session.persistError and memory.proposed.
+                let status = d["status"].as_str().unwrap_or("");
+                if status == "cleared" {
+                    out.push(patch("goal", Value::Null));
+                } else {
+                    out.push(patch("goal", json!({
+                        "objective": d.get("objective").cloned().unwrap_or(Value::Null),
+                        "status": d.get("status").cloned().unwrap_or(Value::Null),
+                        "iteration": d.get("iteration").cloned().unwrap_or(json!(0)),
+                    })));
+                }
+            }
             "usage" => {
                 // o125: the engine's per-step usage event carries the context-window fill the composer
                 // ring reads (snapshot.usage.contextWindow). state.updated replaces the whole `usage`

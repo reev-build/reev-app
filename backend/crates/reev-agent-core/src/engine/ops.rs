@@ -365,6 +365,20 @@ impl Engine {
         format!("Goal: {objective}\n\nWork toward this goal. When it is fully achieved, reply with {GOAL_DONE_MARKER} on its own line followed by a short summary.")
     }
 
+    /// Every `goal.updated` carries the whole goal, not just the status word: the client renders the
+    /// objective, the status and the iteration from one object, and a patch that replaces `goal` with a
+    /// lone status would blank the rest of the row.
+    fn emit_goal(&self, s: &Arc<Session>, extra: Value) {
+        let mut payload = {
+            let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            match &m.goal { Some(g) => g.clone(), None => json!({}) }
+        };
+        if let Some(e) = extra.as_object() {
+            for (k, v) in e { payload[k] = v.clone(); }
+        }
+        self.emit(s, "goal.updated", payload);
+    }
+
     fn set_goal_status(&self, s: &Arc<Session>, status: &str) {
         let mut m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(g) = m.goal.as_mut() {
@@ -380,13 +394,13 @@ impl Engine {
         {
             let mut m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
             let created = m.goal.as_ref().and_then(|g| g["createdAt"].as_u64()).unwrap_or(now);
-            m.goal = Some(json!({"sessionId": id, "targetId": new_id("goal"), "objective": objective, "summaryTitle": Value::Null, "status": "active",
+            m.goal = Some(json!({"sessionId": id, "targetId": new_id("goal"), "objective": objective, "summaryTitle": Value::Null, "status": "active", "iteration": 0,
                 "tokenBudget": Value::Null, "tokensUsed": 0, "timeUsedSeconds": 0, "activeInputId": Value::Null, "activeRunStartedAtMs": now, "activeRunLastSeenAtMs": now,
                 "createdAt": created, "updatedAt": now}));
-            m.goal_iterations = 0;
+            if let Some(g) = m.goal.as_mut() { g["iteration"] = json!(0); }
         }
         self.persist_meta(s);
-        self.emit(s, "goal.updated", json!({"status": "active", "objective": objective}));
+        self.emit_goal(s, json!({"status": "active", "objective": objective}));
     }
 
     /// Record an active goal by session id without starting a turn (hosts that drive continuation themselves).
@@ -403,7 +417,7 @@ impl Engine {
         if had {
             s.queue.lock().unwrap_or_else(|e| e.into_inner()).items.retain(|i| !i.forced);
             self.persist_meta(&s);
-            self.emit(&s, "goal.updated", json!({"status": "cleared"}));
+            self.emit_goal(&s, json!({"status": "cleared"}));
         }
         Ok(had)
     }
@@ -420,9 +434,9 @@ impl Engine {
             return Ok(None);
         }
         self.set_goal_status(&s, "active");
-        s.meta.lock().unwrap_or_else(|e| e.into_inner()).goal_iterations = 0;
+        if let Some(g) = s.meta.lock().unwrap_or_else(|e| e.into_inner()).goal.as_mut() { g["iteration"] = json!(0); }
         self.persist_meta(&s);
-        self.emit(&s, "goal.updated", json!({"status": "active"}));
+        self.emit_goal(&s, json!({"status": "active"}));
         let g = s.meta.lock().unwrap_or_else(|e| e.into_inner()).goal.clone();
         Ok(g)
     }
@@ -464,7 +478,7 @@ impl Engine {
         s.queue.lock().unwrap_or_else(|e| e.into_inner()).items.retain(|i| !i.forced);
         s.cancel.lock().unwrap_or_else(|e| e.into_inner()).store(true, Ordering::SeqCst);
         self.persist_meta(&s);
-        self.emit(&s, "goal.updated", json!({"status": "paused"}));
+        self.emit_goal(&s, json!({"status": "paused"}));
         Ok(json!({"status": "paused"}))
     }
 
@@ -482,9 +496,9 @@ impl Engine {
             return Err(RpcError::new(RpcError::BUSY, "activeTurn: a turn is running"));
         }
         self.set_goal_status(&s, "active");
-        s.meta.lock().unwrap_or_else(|e| e.into_inner()).goal_iterations = 0;
+        if let Some(g) = s.meta.lock().unwrap_or_else(|e| e.into_inner()).goal.as_mut() { g["iteration"] = json!(0); }
         self.persist_meta(&s);
-        self.emit(&s, "goal.updated", json!({"status": "active"}));
+        self.emit_goal(&s, json!({"status": "active"}));
         self.send(id, &format!("Continue working toward the goal: {objective}. When it is fully achieved, reply with {GOAL_DONE_MARKER} on its own line followed by a short summary."))
     }
 
@@ -510,12 +524,14 @@ impl Engine {
                 g["activeRunStartedAtMs"] = json!(now);
                 g["updatedAt"] = json!(now);
             }
-            m.goal_iterations += 1;
+            if let Some(g) = m.goal.as_mut() {
+                g["iteration"] = json!(g["iteration"].as_u64().unwrap_or(0) + 1);
+            }
         }
         if outcome != "completed" {
             // user interrupt / error: park the goal instead of looping
             self.set_goal_status(s, "paused");
-            self.emit(s, "goal.updated", json!({"status": "paused"}));
+            self.emit_goal(s, json!({"status": "paused"}));
             self.persist_meta(s);
             return;
         }
@@ -525,18 +541,18 @@ impl Engine {
             // there doing nothing: 25 empty steps ran to GOAL_MAX_ITERATIONS before anything noticed.
             // The step is the signal, so the goal parks on it and stays resumable - not an error, a pause.
             self.set_goal_status(s, "paused");
-            self.emit(s, "goal.updated", json!({"status": "paused", "reason": "noProgress"}));
+            self.emit_goal(s, json!({"status": "paused", "reason": "noProgress"}));
             self.persist_meta(s);
             return;
         }
         let last = s.messages.lock().unwrap_or_else(|e| e.into_inner()).iter().rev().find(|m| m.role == Role::Assistant).map(|m| m.text()).unwrap_or_default();
-        let iterations = s.meta.lock().unwrap_or_else(|e| e.into_inner()).goal_iterations;
+        let iterations = s.meta.lock().unwrap_or_else(|e| e.into_inner()).goal.as_ref().and_then(|g| g["iteration"].as_u64()).unwrap_or(0) as u32;
         if last.contains(GOAL_DONE_MARKER) {
             self.set_goal_status(s, "complete");
-            self.emit(s, "goal.updated", json!({"status": "complete"}));
+            self.emit_goal(s, json!({"status": "complete"}));
         } else if iterations >= GOAL_MAX_ITERATIONS {
             self.set_goal_status(s, "budget_limited");
-            self.emit(s, "goal.updated", json!({"status": "budget_limited"}));
+            self.emit_goal(s, json!({"status": "budget_limited"}));
         } else {
             let mut q = s.queue.lock().unwrap_or_else(|e| e.into_inner());
             if q.items.is_empty() {

@@ -1023,7 +1023,6 @@ impl Engine {
             followup_mode: "queue".to_string(),
             auto_drain_off: false,
             goal: None,
-            goal_iterations: 0,
             feedback: Default::default(),
             highspeed_metrics: Default::default(),
             intents: Default::default(),

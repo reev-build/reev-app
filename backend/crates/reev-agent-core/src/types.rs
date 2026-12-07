@@ -325,8 +325,6 @@ pub struct SessionMeta {
     /// `ZCodeSessionGoal` (strict protocol shape) or null.
     #[serde(default)]
     pub goal: Option<Value>,
-    #[serde(default)]
-    pub goal_iterations: u32,
     /// assistant message id -> "like" | "dislike"
     #[serde(default)]
     pub feedback: std::collections::BTreeMap<String, String>,

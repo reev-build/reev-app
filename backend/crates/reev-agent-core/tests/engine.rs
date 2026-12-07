@@ -1286,6 +1286,28 @@ fn a_goal_turn_that_produces_nothing_pauses_the_goal_on_that_step() {
 }
 
 #[test]
+fn a_goal_update_crosses_the_wire_with_its_objective_and_iteration() {
+    // wire.rs listed goal.updated among the deliberately silent kinds, with the reason "the app reads the
+    // goal from the snapshot" - and nothing ever wrote that snapshot key, so the goal row drew no status
+    // for any goal. The event now crosses as session.updated {kind: goal_updated} carrying the whole
+    // goal: objective, status and iteration, which is what the bridge patches into snapshot.goal.
+    let steps = vec![vec![ModelEvent::Text("working".into())], vec![ModelEvent::Text("GOAL_COMPLETE\ndone".into())]];
+    let (e, _) = engine_with(steps, Arc::new(MemStore::new()));
+    let id = new_session(&e);
+    e.handle("session/sendGoalCommand", json!({"sessionId": id, "text": "اعمل الـ README"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+    let ev = e.handle_wire("session/events", json!({"sessionId": id})).unwrap();
+    let goals: Vec<_> = ev["events"].as_array().unwrap().iter()
+        .filter(|x| x["type"] == "session.updated" && x["payload"]["kind"] == "goal_updated")
+        .collect();
+    assert!(!goals.is_empty(), "the goal reaches the client: {ev}");
+    let last = goals.last().unwrap();
+    assert_eq!(last["payload"]["detail"]["status"], "complete", "{last}");
+    assert_eq!(last["payload"]["detail"]["objective"], "اعمل الـ README", "{last}");
+    assert_eq!(last["payload"]["detail"]["iteration"], 2, "the iteration rides the goal object: {last}");
+}
+
+#[test]
 fn goal_is_rejected_in_plan_mode_and_during_a_turn() {
     let steps = vec![vec![tc("c1", "pwait", json!({}))], vec![ModelEvent::Text("r".into())]];
     let (e, _) = engine_with(steps, Arc::new(MemStore::new()));

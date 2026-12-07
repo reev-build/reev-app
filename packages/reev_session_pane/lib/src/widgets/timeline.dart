@@ -163,6 +163,7 @@ class _TimelineViewState extends State<TimelineView> {
   void _restoreScrollMemory(String? key, {int attempts = 6}) {
     if (key == null) return;
     final saved = _memory.offsetFor(key);
+    debugPrint('ANCHORDIAG restore-enter key=\$key saved=\$saved attempts=\$attempts');
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (!_scroll.hasClients) {
@@ -173,6 +174,7 @@ class _TimelineViewState extends State<TimelineView> {
         return;
       }
       final p = _scroll.position;
+      debugPrint('ANCHORDIAG restore-frame key=\$key saved=\$saved pixels=\${p.pixels} max=\${p.maxScrollExtent} vp=\${p.viewportDimension}');
       if (saved == null) {
         // No memory for this session: newest row, as before.
         if (p.pixels > 0.5) _scroll.jumpTo(0);
@@ -513,6 +515,7 @@ class _TimelineViewState extends State<TimelineView> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
       _compensateWindowResize(window);
+      debugPrint('ANCHORDIAG frame pixels=\${_scroll.position.pixels} max=\${_scroll.position.maxScrollExtent} vp=\${_scroll.position.viewportDimension} fits=\$_fits frozen=\$_frozenLastId rows=\${_rows.length}');
       final over = _scroll.position.maxScrollExtent > 0.5;
       if (over == _fits) setState(() => _fits = !over);
     });

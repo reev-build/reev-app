@@ -192,12 +192,61 @@ fn wait_for(f: impl Fn() -> bool, secs: u64) -> bool {
     false
 }
 
+/// The kernel's ephemeral range: the pool every `bind("127.0.0.1:0")` draws from. 32768..=60999
+/// when /proc cannot be read, which is the Linux default.
+fn ephemeral_range() -> (u16, u16) {
+    std::fs::read_to_string("/proc/sys/net/ipv4/ip_local_port_range")
+        .ok()
+        .and_then(|s| {
+            let mut it = s.split_whitespace();
+            let lo = it.next()?.parse().ok()?;
+            let hi = it.next()?.parse().ok()?;
+            Some((lo, hi))
+        })
+        .unwrap_or((32768, 60999))
+}
+
+/// A port for a fake runtime, chosen so that nothing else in the process can be handed the same
+/// number: it comes from below the kernel's ephemeral range, where no `bind(":0")` will ever be
+/// given it, and it is proven free by binding it before it is handed out.
+///
+/// The old version bound `:0`, read the port and dropped the listener, which leaves the number free
+/// for anyone: another test's `bind(":0")` in the window before the child binds can be handed the
+/// same port, the fake runtime then dies on EADDRINUSE, and the test fails on a ready timeout that
+/// says nothing about the code under test.
 fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    static NEXT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(10_000);
+    let (lo, _hi) = ephemeral_range();
+    loop {
+        let p = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if p == 0 || p >= lo {
+            // The block below the ephemeral range is exhausted or this machine has none: the kernel's
+            // own allocator is the only thing left, and the window comes back with it.
+            return std::net::TcpListener::bind("127.0.0.1:0")
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port();
+        }
+        if let Ok(l) = std::net::TcpListener::bind(("127.0.0.1", p)) {
+            drop(l);
+            return p;
+        }
+    }
+}
+
+#[test]
+fn free_port_hands_out_ports_no_bind_zero_can_take() {
+    let (lo, hi) = ephemeral_range();
+    let a = free_port();
+    let b = free_port();
+    assert_ne!(a, b, "two callers were handed the same port");
+    for p in [a, b] {
+        assert!(
+            p < lo || p > hi,
+            "port {p} is inside the kernel's ephemeral range {lo}..={hi}, where any bind(\":0\") can be handed it"
+        );
+    }
 }
 
 #[test]

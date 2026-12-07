@@ -28,6 +28,7 @@ class ReevMessageActions extends StatelessWidget {
     this.showEdit = false,
     this.feedback,
     this.onFeedback,
+    this.onRetryStronger,
   });
 
   /// The rating stored on the reply and the sink for a new one. The pair is
@@ -56,6 +57,12 @@ class ReevMessageActions extends StatelessWidget {
   final VoidCallback? onEdit;
   final VoidCallback? onFork;
 
+  /// Retry this answer with a stronger model. Null hides the entry: the host
+  /// offers it only on the last complete answer of a session that has not
+  /// reached its top tier (reference ConversationAssistantTextActions
+  /// `onRetry`, v4/ConversationRowView.tsx:1726 @82a618d4).
+  final VoidCallback? onRetryStronger;
+
   /// Read-aloud entry (shown only when the host supplies it). [speaking]
   /// turns it into the stop action.
   final VoidCallback? onSpeak;
@@ -79,6 +86,13 @@ class ReevMessageActions extends StatelessWidget {
             onTap: onSpeak!),
       if (onFork != null)
         _GhostAction(icon: Icons.call_split, label: t('chat.message.fork'), onTap: onFork!),
+      if (onRetryStronger != null)
+        _GhostAction(
+            key: const ValueKey('message-retry-stronger'),
+            compact: compact,
+            icon: Icons.trending_up,
+            label: t('chat.message.retryStronger'),
+            onTap: onRetryStronger),
       if (showAnchor)
         _GhostAction(compact: compact, icon: Icons.anchor, label: t('chat.message.anchor'), onTap: onAnchor),
       if (timeText != null)
@@ -343,7 +357,7 @@ class _ReevUserInputRowState extends State<ReevUserInputRow> {
 /// failed end states get a muted note.
 class ReevAssistantTextRow extends StatelessWidget {
   const ReevAssistantTextRow(
-      {super.key, required this.view, this.textBuilder, this.onFork, this.onSpeak, this.speaking = false, this.onFeedback});
+      {super.key, required this.view, this.textBuilder, this.onFork, this.onSpeak, this.speaking = false, this.onFeedback, this.onRetryStronger});
   final AssistantTextView view;
   final Widget Function(BuildContext, String text, bool streaming)? textBuilder;
 
@@ -359,6 +373,10 @@ class ReevAssistantTextRow extends StatelessWidget {
   /// write did not land, and the pair goes back to the row's value. Null hides
   /// the pair, the same way a missing onFork hides the fork entry.
   final Future<bool> Function(String? feedback)? onFeedback;
+
+  /// Retry with a stronger model: the host supplies it on the last complete
+  /// answer only, and the bar draws it there (row 78).
+  final VoidCallback? onRetryStronger;
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -408,6 +426,7 @@ class ReevAssistantTextRow extends StatelessWidget {
               compact: true,
               feedback: view.feedback,
               onFeedback: onFeedback,
+              onRetryStronger: onRetryStronger,
               timeText: replyTimeLabel(context, view.createdAtMs)),
       ],
     );

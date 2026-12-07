@@ -24,6 +24,8 @@ class ReevConversationRowView extends StatelessWidget {
     this.onSpeakAssistant,
     this.speakingRowId,
     this.onAssistantFeedback,
+    this.onRetryStrongerAssistant,
+    this.retryStrongerRowId,
   });
   final RowMap row;
   final void Function(String parentSessionId, int parentRowId)? onNavigateToRow;
@@ -46,6 +48,14 @@ class ReevConversationRowView extends StatelessWidget {
   /// it). Null hides the pair. The host persists it and the row reverts when
   /// the write does not land.
   final Future<bool> Function(int rowId, String? feedback)? onAssistantFeedback;
+
+  /// Retry the answer with a stronger model: (row wire id). The host chooses
+  /// the target - the last complete answer - and null hides the entry.
+  /// Reference ConversationAssistantTextActions `onRetry`,
+  /// v4/ConversationRowView.tsx:1726 @82a618d4: the control lives in the
+  /// reply's own complete-only action bar.
+  final void Function(int rowId)? onRetryStrongerAssistant;
+  final int? retryStrongerRowId;
 
   static const kinds = [
     'turnHeader', 'userInput', 'assistantText', 'reasoning', 'toolCall',
@@ -72,7 +82,11 @@ class ReevConversationRowView extends StatelessWidget {
           speaking: speakingRowId != null && speakingRowId == AssistantTextView(row).rowId,
           onFeedback: onAssistantFeedback == null
               ? null
-              : (fb) => onAssistantFeedback!(AssistantTextView(row).rowId, fb)),
+              : (fb) => onAssistantFeedback!(AssistantTextView(row).rowId, fb),
+          onRetryStronger: onRetryStrongerAssistant == null ||
+                  retryStrongerRowId != AssistantTextView(row).rowId
+              ? null
+              : () => onRetryStrongerAssistant!(AssistantTextView(row).rowId)),
       'reasoning' => showReasoning ? ReevReasoningRowView(view: ReasoningView(row)) : null,
       'toolCall' => ReevToolCallRow(view: ToolCallView(row), rendererFor: toolRenderer),
       'artifact' => ReevArtifactRow(view: ArtifactView(row)),

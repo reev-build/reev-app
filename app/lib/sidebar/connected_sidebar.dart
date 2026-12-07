@@ -472,6 +472,11 @@ SidebarTask taskOf(Map<String, dynamic> s, BuildContext context,
     // is the only reader of this flag.
     archived: s['archived'] == true || s['deleted'] == true,
     unread: taskUnread(s),
+    // The flat row draws its error dot from this flag, not from statusColor:
+    // without it a failed turn showed nothing at all there (the grouped row
+    // only got a red dot because it reads the colour). The status is the one
+    // source, so this is read from it and not latched anywhere.
+    error: s['status'] == 'error',
     added: (s['changeSummary']?['added'] as num?)?.toInt() ?? 0,
     removed: (s['changeSummary']?['removed'] as num?)?.toInt() ?? 0,
     remoteUnavailable: remoteUnavailable,

@@ -366,6 +366,16 @@ class _State extends ConsumerState<ReevComposerView> {
     _actionMenu = null;
   }
 
+  /// Escape belongs to the "+" menu while it is open (report row 34). Closing
+  /// it here, where the overlay is owned, is the only place that can: the
+  /// field's binding asks through [ReevComposer.ownsEscape] and this view's own
+  /// binding asks directly when focus sits on the "+" button instead.
+  bool _menuOwnsEscape() {
+    if (_actionMenu == null) return false;
+    _closeActionMenu();
+    return true;
+  }
+
   void _openActionMenu() {
     final box = _anchorKey.currentContext?.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return;
@@ -1581,6 +1591,9 @@ class _State extends ConsumerState<ReevComposerView> {
       onSend: sendAction,
       onSendLongPress: sendInverted,
       onStop: showStop ? () => unawaited(flow.stop()) : null,
+      // The "+" menu lives out here (an OverlayEntry above the whole view), so
+      // the field's own Escape binding cannot see it: it asks (report row 34).
+      ownsEscape: _menuOwnsEscape,
       // "+" opens the ADD action menu (original ChatPromptActionMenu);
       // the menu's Attachments row calls widget.onAttach.
       onAttach: _toggleActionMenu,
@@ -1615,6 +1628,15 @@ class _State extends ConsumerState<ReevComposerView> {
       bindings: {
         // Esc stops generation (not while a dialog/suggestion owns Escape).
         const SingleActivator(LogicalKeyboardKey.escape): () {
+          // The "+" menu is an OverlayEntry, not a route, so it cannot take
+          // Escape itself: without this the press both left the menu open and
+          // stopped the turn underneath it (report row 34). The reference
+          // gives menus and dialogs Escape first (v4/composer/escapeStop.ts:
+          // 2-23, SessionPane.tsx:5622-5624 keeps its listener in the bubble
+          // phase), so a menu that is open consumes the press.
+          if (_menuOwnsEscape()) {
+            return;
+          }
           if (flow.showStop && ModalRoute.of(context)?.isCurrent != false)
             unawaited(flow.stop());
         },

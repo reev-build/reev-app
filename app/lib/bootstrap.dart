@@ -449,6 +449,7 @@ class _ConnectedState extends ConsumerState<_Connected> {
 
   @override
   void dispose() {
+    _cacheTrim?.cancel();
     unawaited(_linkSub?.cancel());
     super.dispose();
   }
@@ -458,6 +459,9 @@ class _ConnectedState extends ConsumerState<_Connected> {
   /// Silent by design: it reports through cache_prune's own result notifier,
   /// which the storage page reads. It never fails the launch - an app with a
   /// large cache still runs, an app that cannot start does not.
+  /// The running cache trim, once started. Cancelled with the scope.
+  Timer? _cacheTrim;
+
   Future<void> _trimCache() async {
     if (kReevDemo) return;
     final rpc = ref.read(hostRpcProvider);
@@ -468,6 +472,11 @@ class _ConnectedState extends ConsumerState<_Connected> {
       final d = await HubNative.dirs(
           getApplicationSupportDirectory, getTemporaryDirectory);
       await pruneCacheOnBoot(
+          rpc: rpc, filesDir: d.filesDir, cacheDir: d.cacheDir);
+      // The pass above bounds the cache once per launch. A session can outlast
+      // that by hours, and a session is when a writer produces gigabytes, so
+      // the same pass repeats while the app is up (cache_prune.dart).
+      _cacheTrim ??= startCacheTrim(
           rpc: rpc, filesDir: d.filesDir, cacheDir: d.cacheDir);
     } catch (e) {
       debugPrint('REEV cache: trim skipped: $e');

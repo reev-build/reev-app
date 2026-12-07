@@ -1,3 +1,17 @@
+// These scenes render the pane's DEFAULT row, packages/reev_session_pane/lib/
+// src/widgets/row_view.dart, built from timeline.dart's own itemBuilder. That
+// widget has no production call site: the app's only mount of SessionPane
+// (app/lib/screens/session_screen.dart:1609) passes a rowBuilder at :1619 and
+// draws the app's own row (ReevConversationRowView) instead.
+//
+// So these 57 goldens are coverage of the pane's default row, and they are NOT
+// proof of what the shipped transcript looks like. 26 of the 29 test files that
+// mount SessionPane mount it without a rowBuilder, so most of this package's
+// green is about the same widget.
+//
+// Do not quote these scenes as "the pane looks right". The shipped path is
+// covered by app/test/session_transcript_golden_test.dart, which mounts the app.
+//
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';

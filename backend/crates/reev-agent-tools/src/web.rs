@@ -381,7 +381,7 @@ impl Tool for WebFetch {
         "WebFetch"
     }
     fn description(&self) -> String {
-        "Fetches a URL and returns the page as readable text (HTML is converted to markdown-like text). This tool's cap is 100,000 characters; past it the reply says how many characters were dropped and how to continue, and a very large result may be trimmed again before it reaches you. Link text is kept; if the page has 40 or fewer distinct destinations the first 20 are listed at the end, otherwise the count is stated and no list is given. An http:// URL is upgraded to https:// before the fetch; if that fails the failure says so and the URL is not retried in the clear. `prompt` is optional and is NOT answered here - this tool returns the page, and the prompt is passed through as a note for you to apply yourself. Private and loopback addresses are blocked. A redirect to a different host is returned to you rather than followed: call again with the redirect URL. The fetch is bounded at 60 seconds. Failures say what to do next.".into()
+        "Fetches a URL and returns the page as readable text (HTML is converted to markdown-like text). This tool's cap is 100,000 characters; past it the reply says how many characters were dropped and how to continue, and a very large result may be trimmed again before it reaches you. Link text is kept; if the page has 40 or fewer distinct destinations the first 20 are listed at the end, otherwise the count is stated and no list is given. An http:// URL is upgraded to https:// before the fetch; if that fails the failure says so and the URL is not retried in the clear. `prompt` is optional and is NOT answered here - this tool returns the page, and the prompt is passed through as a note for you to apply yourself. Private and loopback addresses are blocked. Pages that need a login (Google Docs, Jira, Confluence, private GitHub) fail: use the site's own tool, gh, or an authenticated MCP tool instead. A redirect to a different host is returned to you rather than followed: call again with the redirect URL. The fetch is bounded at 60 seconds. Failures say what to do next.".into()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{
@@ -1092,6 +1092,7 @@ mod tests {
         let d = c.meta["description"].as_str().expect("a description");
         assert!(d.contains("100,000 characters"), "the cap is stated: {d}");
         assert!(d.contains("NOT answered here"), "the prompt's role is stated: {d}");
+        assert!(d.contains("need a login"), "a model is told before it calls that authenticated pages fail, and what to use instead: {d}");
         assert!(!d.contains("small fast model"), "we do not run a model here: {d}");
         assert!(!d.contains("cached for 15 minutes"), "we do not cache: {d}");
     }

@@ -517,6 +517,26 @@ mod tests {
     }
 
     #[test]
+    fn the_description_gives_the_calling_convention_this_tree_wires() {
+        // tool_search_host.rs:205-208 wires deferred tools only when the resolved mode is Local and
+        // returns None otherwise ("resolved mode {:?} is not wired in this tree"). The description
+        // this port ships is the reference's NATIVE one, which says a fetched tool is "callable
+        // exactly like any tool defined at the top of the prompt". In Local mode that is false: the
+        // call has to go through DeferredToolCall with {name, input}, and a direct call is refused.
+        // The reference keeps two descriptions for this reason (tool/search/description.ts:31-40,
+        // LOCAL_TOOL_SEARCH_DESCRIPTION).
+        let d = crate::contract::get("ToolSearch").expect("contract row").provider_description();
+        assert!(
+            d.contains("DeferredToolCall"),
+            "the only wired mode needs the wrapper's name in the text: {d}"
+        );
+        assert!(
+            !d.contains("callable exactly like any tool defined at the top of the prompt"),
+            "and must not promise a direct call this tree refuses: {d}"
+        );
+    }
+
+    #[test]
     fn search_tools_port() {
         let catalog = vec![
             ToolSearchCandidate {

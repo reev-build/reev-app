@@ -15,10 +15,14 @@ pub struct SubagentLimits {
     pub result_cap_chars: usize,
     /// minimum gap between progress events per child
     pub progress_every_ms: u64,
+    /// wall-clock deadline for one child run (None = wait forever). A child that reads live can sit on a
+    /// socket with no step and no token movement, so the step and token limits never fire and the parent's
+    /// turn waits behind it with nothing to show the user.
+    pub deadline_ms: Option<u64>,
 }
 impl Default for SubagentLimits {
     fn default() -> Self {
-        Self { max_concurrent: 4, max_steps: None, max_tokens: None, result_cap_chars: 16_000, progress_every_ms: 1000 }
+        Self { max_concurrent: 4, max_steps: None, max_tokens: None, result_cap_chars: 16_000, progress_every_ms: 1000, deadline_ms: Some(30 * 60 * 1000) }
     }
 }
 

@@ -615,7 +615,7 @@ fn schema_save_wf() -> Value {
             "script_path": {"type": "string", "description": "A file holding the script body. This OR script, never both."},
             "scope": {"type": "string", "enum": ["project", "global"], "description": "\"project\" when the script depends on this repository, else \"global\". Required."},
             "run_id": {"type": "string", "description": "Provenance: the run this workflow was distilled from, when known."},
-            "path": {"type": "string", "description": "Override file path for the saved workflow (rare)."},
+            "path": {"type": "string", "description": "Same as `script_path`: a file holding the script body. This OR `script`, never both."},
             "overwrite": {"type": "boolean", "description": "Replace an existing workflow with the same name."}
         },
         "required": ["name", "description", "scope"],

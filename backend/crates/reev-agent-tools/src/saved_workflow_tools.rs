@@ -112,7 +112,14 @@ impl Tool for SaveWorkflow {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
         let inline = obj.get("script").and_then(Value::as_str);
-        // `path` is accepted as the same thing as `script_path` (both are in the contract).
+        // `path` is the same field as `script_path` (both are in the contract), so it is held to the
+        // same rule as `script` vs `script_path`: two spellings of one answer are refused, not
+        // silently resolved in favour of one of them.
+        if obj.contains_key("script_path") && obj.contains_key("path") {
+            return Err(ToolError::InvalidInput(
+                "`script_path` and `path` are the same field: pass one of them, not both".into(),
+            ));
+        }
         let script_path = obj
             .get("script_path")
             .and_then(Value::as_str)
@@ -531,5 +538,39 @@ mod tests {
         // and the same call without it still passes the schema check
         let ok = r.prepare_input(&ctx, "SaveWorkflow", &json!({"name": "n", "description": "d", "scope": "project", "script": "x"}));
         assert!(ok.is_ok(), "the declared call must still pass the schema check: {:?}", ok.err().map(|e| e.text));
+    }
+
+    #[test]
+    fn save_workflow_describes_path_as_the_script_file_it_reads() {
+        // The model-facing schema called `path` an "Override file path for the saved workflow (rare)",
+        // which reads as "choose where the file is written". The handler reads it as the same field as
+        // `script_path` - the file holding the *script body* - and always saves to the archive's own
+        // path (saved_workflow_tools.rs:114-119). A model asking to place the file somewhere would
+        // have got a save in the default place, or SAVE_WORKFLOW_SOURCE_ERROR if it also passed a
+        // script: the tool did one thing while its text described another.
+        let simple = (crate::simple::find("SaveWorkflow").expect("model-facing entry").schema)();
+        let d = simple["properties"]["path"]["description"].as_str().unwrap_or_default();
+        assert!(d.contains("script_path"), "the description has to say which field this is: {d}");
+        assert!(!d.to_lowercase().contains("override"), "and must not read as a choice of where the file goes: {d}");
+    }
+
+    #[test]
+    fn save_workflow_refuses_both_spellings_of_the_script_file() {
+        // `script` and `script_path` are refused together because they are two answers to one
+        // question. `path` is the same field as `script_path`, so it gets the same rule: the handler
+        // used to prefer `script_path` and drop `path` without a word.
+        let files = Arc::new(FakeFiles::default());
+        let tool = SaveWorkflow::new(files.clone());
+        let err = tool
+            .call(&ctx(), json!({"name": "n", "description": "d", "scope": "project", "script_path": "a.ts", "path": "b.ts"}))
+            .unwrap_err();
+        let text = format!("{err}");
+        assert!(text.contains("are the same field"), "the refusal says why: {text}");
+        assert!(text.contains("script_path") && text.contains("`path`"), "{text}");
+        assert!(files.saves.lock().unwrap().is_empty(), "nothing may be written when the two spellings disagree");
+        // and the single spelling still saves
+        let ok = tool.call(&ctx(), json!({"name": "n", "description": "d", "scope": "project", "script": "x"})).unwrap();
+        assert!(!ok.is_error, "{}", ok.text);
+        assert_eq!(files.saves.lock().unwrap().len(), 1);
     }
 }

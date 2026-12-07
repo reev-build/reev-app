@@ -1,8 +1,13 @@
 //! 2P mode (spec §34): the "Database Analysis Mode (2P)" system-prompt section.
 //!
 //! Faithful port of the reference `buildTwopDatabaseSection`
-//! (apps/zcode-cli/packages/core/src/context/dynamic-sections.ts) plus the validation the reference
-//! applies to its input (`dbQueryContextEnv.ts`, zod schema). The text is tuned for the model: it is
+//! (apps/zcode-cli/packages/core/src/context/dynamic-sections.ts, present at 82a618d4) plus the
+//! validation the reference applies to its input. That validation's schema source,
+//! `dbQueryContextEnv.ts`, is not in the 82a618d4 checkout - the checkout has no db* file in
+//! apps/zcode-cli/packages/core/src/tool/handlers at all - so the reference schema a reader can
+//! open here is the generated copy of the reference's tool schemas at
+//! backend/crates/reev-agent-tools/src/contract/reference-schemas.json (generated 2026-12-06 from
+//! the reference's tool sources). The text is tuned for the model: it is
 //! copied verbatim, including the reference's duplicated "3." rule number. Do not reword it -
 //! with TWO deliberate exceptions, each marked in STATIC_BODY. The first: the reference promises
 //! that "writes are rejected by the server", and this build cannot make that promise (MSSQL has no

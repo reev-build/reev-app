@@ -687,6 +687,22 @@ impl HubRuntime {
         }));
         services.oauth.set_polling(reev_services::oauth::PollingConfig { http, env: env_map });
         reev_protocol::services::vault_secrets::install_vault_secret_resolver(services.credentials.clone());
+    // The idle-time host is armed HERE, before any agent or tool registry is built: the off-peak tools
+    // are registered from `OffPeakHost::shared()` while the agent is built (inproc.rs), so arming after
+    // that leaves the phone with no idle-time tools at all - absent rather than refused, which is the
+    // defect this line exists to prevent. Arming is idempotent and never fatal, so the registry build
+    // that used to do it still does, harmlessly.
+    let offpeak_armed = reev_hub::offpeak_host::OffPeakHost::arm(
+        services.clone(),
+        &data_dir,
+        Arc::new(reev_services::http_ureq::UreqClient::default()),
+        std::env::vars().collect(),
+    );
+    // Named ordering, not an unwrap: if this is ever moved below the agent build again, the log says why
+    // the tools are missing instead of leaving a bare None to be discovered on a device.
+    if offpeak_armed.is_none() {
+        log::warn!(target: "REEV", "REEV_OFFPEAK_ORDER idle-time host could not be armed before the agent build; off-peak tools will be absent");
+    }
         let mut registry = if inproc_mode {
             let (a, eng) = match model {
                 Some(m) => inproc::build_agent(&cfg.files_dir, &cfg.cache_dir, &workspace, m),

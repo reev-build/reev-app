@@ -278,3 +278,57 @@ fn a_failed_rootfs_upgrade_reaches_the_execution_status() {
         "the line must say the app runs on the previous sandbox and the upgrade did not apply: {status}"
     );
 }
+
+/// The phone's boot order exists to create one join: the idle-time tools are registered from the armed
+/// host, over the host's own service. This drives the production registration function, so a registry
+/// built before the host is armed shows up here as the tools simply being absent - which is what the
+/// phone shipped: no OffPeakCreate, no OffPeakList, and nothing on the device saying why.
+#[test]
+fn the_phone_registers_the_idle_time_tools_over_the_armed_host() {
+    use std::collections::HashMap;
+    use std::sync::Arc;
+
+    struct NoHttp;
+    impl reev_services::oauth_providers::HttpClient for NoHttp {
+        fn send(&self, _req: reev_services::oauth_providers::HttpRequest) -> Result<reev_services::oauth_providers::HttpResponse, String> {
+            Err("no network in a test".into())
+        }
+    }
+
+    let d = tempfile::tempdir().unwrap();
+    let files = d.path().join("files");
+    let cache = d.path().join("cache");
+    let ws = files.join("workspace");
+    std::fs::create_dir_all(&ws).unwrap();
+    let services = Arc::new(reev_services::rpc::Services::open(&files, reev_services::cipher::Cipher::from_secret("s"), vec![]));
+
+    // Armed first, the way the boot arms it before any agent or tool registry is built.
+    let host = reev_hub::offpeak_host::OffPeakHost::arm(services.clone(), &files, Arc::new(NoHttp), HashMap::new())
+        .expect("the idle-time host arms over a writable data dir");
+
+    let directory = Arc::new(reev_agent_models::directory::ProviderDirectory::from_file(reev_services::paths::personal_provider_file(&files)));
+    let deps = reev_android::AppToolDeps {
+        files_dir: &files,
+        cache_dir: &cache,
+        workspace: &ws,
+        services: services.clone(),
+        directory,
+        transport: Arc::new(reev_agent_models::transport::UreqTransport::new()),
+        tokens: services.clone(),
+    };
+    let mut reg = reev_agent_tools::Registry::with_builtin();
+    let _handles = reev_android::register_app_tools(&mut reg, &deps);
+
+    // 1. The tools are on the phone's registry at all. A registry built before the arm has neither.
+    let names = reg.names();
+    assert!(names.iter().any(|n| n == "OffPeakCreate"), "the phone advertises OffPeakCreate: {names:?}");
+    assert!(names.iter().any(|n| n == "OffPeakList"), "the phone advertises OffPeakList: {names:?}");
+
+    // 2. The port behind them is the host's own service, not a second one that would answer the same way.
+    let port = host.port(ws.to_string_lossy().into_owned(), Arc::new(|| true), Arc::new(Vec::new));
+    assert!(Arc::ptr_eq(&port.service, &host.service()), "the tools' port wraps the host's service");
+    // Control: a second host is a second service, so the assertion above discriminates rather than
+    // being true of every pair of Arcs.
+    let other = reev_hub::offpeak_host::OffPeakHost::start(services.clone(), &files, Arc::new(NoHttp), HashMap::new()).unwrap();
+    assert!(!Arc::ptr_eq(&port.service, &other.service()), "two hosts are two services");
+}

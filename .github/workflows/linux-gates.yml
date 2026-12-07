@@ -818,6 +818,21 @@ jobs:
             echo "### suite red only on declared reds - see the known red step; not a new break"
           fi
           exit 0
+      - name: cargo test reev-agent-models with the auth feature
+        if: always()
+        # The ChatGPT sign-in, its catalog parser and the codex model tests all live
+        # behind `auth`, which is not a default feature. The multi-package line above
+        # runs with default features, so it executes none of them and reports green:
+        # the lib lists 143 tests there and 161 with the feature, and the
+        # chatgpt_signin target reports "0 tests" without it and 20 with it. A test
+        # the gate never runs is not a gate - the discover-models defect that reached
+        # his phone lived in exactly those tests.
+        #
+        # Scoped to this one package, not added to the multi-package line, where the
+        # feature would have to apply to crates that do not have it (same reason as
+        # the reev-agent-tools step below).
+        working-directory: backend
+        run: cargo test --locked --no-fail-fast -p reev-agent-models --features auth
       - name: cargo test reev-agent-tools
         if: always()
         # The tool surface is where the sweep's fixes land, and it was the one

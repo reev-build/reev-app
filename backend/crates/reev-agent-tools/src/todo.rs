@@ -165,12 +165,28 @@ mod tests {
     /// ExitPlanMode declares the same strictness as the other 51 contract tools. The handler reads
     /// `plan` and `allowedPrompts` only, so the schema it advertises must say nothing else is
     /// accepted: a schema that omits the field tells the model anything goes.
+    ///
+    /// Declared AND enforced. The schema assertion alone was green while the tool accepted
+    /// `{"plan":"p","zzz":1}` and quietly rewrote it to `{"plan":"p"}`, so the call is executed
+    /// here and the refusal is read as the model reads it: the key it refused, the set it accepts,
+    /// and the usage line that makes the next attempt a fix rather than a guess. A test that only
+    /// checks `is_err()` would let the next person rewrite that message into "invalid input".
     #[test]
     fn exit_plan_mode_declares_that_it_accepts_only_what_it_reads() {
         let r = Registry::with_builtin();
         let s = r.get("ExitPlanMode").expect("registered").input_schema();
         assert_eq!(s["additionalProperties"], json!(false), "ExitPlanMode must declare strictness: {s}");
         assert_eq!(s["required"], json!(["plan"]), "{s}");
+        let d = tempfile::tempdir().unwrap();
+        let ctx = crate::ctx_for_tests(d.path());
+        let e = r
+            .prepare_input(&ctx, "ExitPlanMode", &json!({"plan": "p", "zzz": 1}))
+            .expect_err("an undeclared key must be refused, not dropped");
+        let msg = e.text;
+        assert!(msg.contains("unknown argument(s) `zzz`"), "the refusal names the key it refused: {msg}");
+        assert!(msg.contains("ExitPlanMode accepts `allowed_prompts`, `plan`"), "and the set it does accept: {msg}");
+        assert!(msg.contains("Usage:") && msg.contains("Example:"), "so a retry is a fix, not a guess: {msg}");
+        assert!(r.prepare_input(&ctx, "ExitPlanMode", &json!({"plan": "p"})).is_ok(), "the declared call still runs");
     }
 
     #[test]
@@ -217,8 +233,10 @@ mod tests {
 
     /// The contract entry declares `additionalProperties: false` on each todo item and the
     /// registered schema did not, so the two descriptions of one tool disagreed - the drift the
-    /// crate's guard recorded as a KNOWN_DRIFT line. A todo item carrying an unknown field is now
-    /// refused by the schema the model is shown, not only by the contract file.
+    /// crate's guard recorded as a KNOWN_DRIFT line.
+    ///
+    /// Declared AND enforced: the call is executed, because the schema assertion was green while an
+    /// item carrying `zzz` was accepted and the key silently dropped on the way to the handler.
     #[test]
     fn todo_item_schema_is_closed() {
         let t = TodoWrite;
@@ -233,15 +251,42 @@ mod tests {
             serde_json::json!(["content", "status", "priority"]),
             "{s}"
         );
+        let d = tempfile::tempdir().unwrap();
+        let ctx = crate::ctx_for_tests(d.path());
+        let r = Registry::with_builtin();
+        let e = r
+            .prepare_input(&ctx, "TodoWrite", &json!({"todos": [{"content": "a", "status": "pending", "priority": "high", "zzz": 1}]}))
+            .expect_err("an unknown item key must be refused, not dropped");
+        assert!(e.text.contains("todo #1 has unknown argument(s) `zzz`"), "the refusal names the item and the key: {}", e.text);
+        assert!(e.text.contains("each todo accepts `content`, `status`, `priority`"), "and what an item may carry: {}", e.text);
+        assert!(r.prepare_input(&ctx, "TodoWrite", &json!({"todos": [{"content": "a", "status": "pending", "priority": "high"}]})).is_ok());
     }
 
     /// The contract entry closes each allowedPrompts item and the registered schema did not - the
     /// drift recorded as a KNOWN_DRIFT line. The plan mode's prompt list is a permission surface, so
-    /// an unknown key inside an item is exactly what must not slip through.
+    /// an unknown key inside an item is exactly what must not slip through - and neither is an item
+    /// with no `prompt`, which is the text the user approves the plan against.
+    ///
+    /// Declared AND enforced: this array used to pass through untouched, so both defects below were
+    /// accepted while the schema assertions were green. The refusals are read as the model reads
+    /// them, index and accepted shape included.
     #[test]
     fn exit_plan_mode_prompt_items_are_closed() {
         let s = ExitPlanMode.input_schema();
         assert_eq!(s["properties"]["allowedPrompts"]["items"]["additionalProperties"], serde_json::json!(false), "{s}");
         assert_eq!(s["properties"]["allowedPrompts"]["items"]["required"], serde_json::json!(["tool", "prompt"]), "{s}");
+        let d = tempfile::tempdir().unwrap();
+        let ctx = crate::ctx_for_tests(d.path());
+        let r = Registry::with_builtin();
+        let e = r
+            .prepare_input(&ctx, "ExitPlanMode", &json!({"plan": "p", "allowedPrompts": [{"tool": "Bash", "prompt": "run tests", "zzz": 1}]}))
+            .expect_err("an unknown item key must be refused");
+        assert!(e.text.contains("allowedPrompts[0] has unknown argument(s) `zzz`"), "{}", e.text);
+        assert!(e.text.contains("each item is {`tool`, `prompt`}"), "{}", e.text);
+        let e = r
+            .prepare_input(&ctx, "ExitPlanMode", &json!({"plan": "p", "allowedPrompts": [{"tool": "Bash"}]}))
+            .expect_err("an item with no prompt must be refused");
+        assert!(e.text.contains("allowedPrompts[0] needs `prompt`"), "{}", e.text);
+        assert!(r.prepare_input(&ctx, "ExitPlanMode", &json!({"plan": "p", "allowedPrompts": [{"tool": "Bash", "prompt": "run tests"}]})).is_ok());
     }
 }

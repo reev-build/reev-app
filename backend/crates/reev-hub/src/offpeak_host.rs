@@ -44,7 +44,7 @@ use reev_services::account_auth::{
 };
 use reev_services::model_provider::{OFF_PEAK_PROVIDER_ID_BIGMODEL, OFF_PEAK_PROVIDER_ID_ZAI};
 use reev_services::off_peak::{
-    Credentials, OffPeakApi, OffPeakDeps, OffPeakHttpClient, OffPeakRepo, OffPeakService,
+    Credentials, OffPeakApi, OffPeakDeps, OffPeakHttpClient, OffPeakRepo, OffPeakService, OffPeakTask,
 };
 use reev_services::oauth_providers::HttpClient;
 use reev_services::rpc::Services;
@@ -52,11 +52,15 @@ use reev_services::{oauth_providers, paths};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
 /// Repo file, under `{data_dir}/.zcode/v2` like every other store (`paths::app_config_dir`).
 pub const DB_FILE: &str = "offpeak.db";
+/// How long the dispatch loop waits between passes. Short enough that a task turning `ready` is picked up
+/// while the user is still looking at it, long enough that an idle device is not spinning.
+pub const DISPATCH_INTERVAL_MS: u64 = 2_000;
 /// Channel the UI listens on (the channel itself lands in the next patch; the host owns the push).
 pub const CHANNEL: &str = "off-peak";
 pub const CHANGED_EVENT: &str = "changed";
@@ -241,11 +245,49 @@ impl Hooks {
 /// One host per process: the armed instance, if arming succeeded.
 static SHARED: OnceLock<Arc<OffPeakHost>> = OnceLock::new();
 
+/// What a runner reports once it has started a task's work: the session the turn now lives in.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Started {
+    pub conversation_id: Option<String>,
+    pub session_id: Option<String>,
+}
+
+/// The engine seam. The host owns claiming and settling; a `Runner` owns one thing - putting a claimed
+/// task's prompt in front of a model - and says either which session it started or why it could not.
+///
+/// There is deliberately no production implementation in this crate: starting a turn belongs to the agent,
+/// and the hub has no handle on it yet. Until one is installed the host claims nothing and says so on every
+/// pass (`dispatch_once`), which is the honest state rather than a task that looks dispatched and never ran.
+pub trait Runner: Send + Sync {
+    fn start(&self, task: &OffPeakTask) -> Result<Started, String>;
+}
+
+/// What one dispatch pass saw and did, returned so a test can assert the pass without reading the log.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct DispatchReport {
+    /// Tasks that were dispatchable when the pass looked.
+    pub due: usize,
+    /// Tasks this pass took a claim on.
+    pub claimed: usize,
+    /// Tasks a runner accepted; their row is `running`.
+    pub started: usize,
+    /// `(task id, reason)` for each claim the runner refused.
+    pub failed: Vec<(String, String)>,
+}
+
 pub struct OffPeakHost {
     service: Arc<OffPeakService>,
     hooks: Arc<Hooks>,
     /// `(kicked, condvar)`: the loop sleeps on this instead of polling, so `kick()` shortens the wait.
     gate: Arc<(Mutex<bool>, Condvar)>,
+    /// The engine seam: `None` until something installs one, and while it is `None` nothing is claimed.
+    runner: Mutex<Option<Arc<dyn Runner>>>,
+    /// `(kicked, condvar)` for the dispatch loop. Separate from `gate` on purpose: each gate's flag is
+    /// consumed by its own waiter, so one shared flag would lose a wake-up for whichever loop lost the race.
+    dispatch_gate: Arc<(Mutex<bool>, Condvar)>,
+    /// Set by the dispatch thread as its first statement. The boot proof's positive control: a loop that
+    /// was never spawned leaves this false, so a test cannot pass on an unstarted thread.
+    dispatch_started: Arc<AtomicBool>,
 }
 
 impl OffPeakHost {
@@ -337,12 +379,24 @@ impl OffPeakHost {
             })),
             now: Box::new(now_ms),
         };
-        let host = Arc::new(Self { service: Arc::new(OffPeakService::new(deps)), hooks, gate: Arc::new((Mutex::new(false), Condvar::new())) });
+        let host = Arc::new(Self {
+            service: Arc::new(OffPeakService::new(deps)),
+            hooks,
+            gate: Arc::new((Mutex::new(false), Condvar::new())),
+            runner: Mutex::new(None),
+            dispatch_gate: Arc::new((Mutex::new(false), Condvar::new())),
+            dispatch_started: Arc::new(AtomicBool::new(false)),
+        });
         if arm_loop {
             // The one place the sync loop starts. It runs a cycle immediately: a process that restarted
             // with unsettled terminal rows or a live ticket recovers on its own, with no second path.
             let h = host.clone();
             let _ = std::thread::Builder::new().name("off-peak-sync".into()).spawn(move || h.run());
+            // The second loop, same single place and the same flag: claim -> run -> settle. A host armed
+            // in production has both; a test host built with `arm_loop = false` has neither, so no test
+            // can pass by leaving a thread behind.
+            let d = host.clone();
+            let _ = std::thread::Builder::new().name("off-peak-run".into()).spawn(move || d.run_dispatch());
         }
         host
     }
@@ -384,6 +438,112 @@ impl OffPeakHost {
         let (lock, cv) = &*self.gate;
         *lock.lock().unwrap_or_else(|e| e.into_inner()) = true;
         cv.notify_all();
+        let (dlock, dcv) = &*self.dispatch_gate;
+        *dlock.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        dcv.notify_all();
+    }
+
+    /// Install the engine seam. Until this is called nothing is claimed (see `dispatch_once`).
+    pub fn set_runner(&self, runner: Arc<dyn Runner>) {
+        *self.runner.lock().unwrap_or_else(|e| e.into_inner()) = Some(runner);
+        self.kick();
+    }
+
+    /// Whether the dispatch thread has started. `false` on a host built with `arm_loop = false`.
+    pub fn dispatch_loop_started(&self) -> bool {
+        self.dispatch_started.load(Ordering::SeqCst)
+    }
+
+    /// One dispatch pass: take the due tasks, hand each to the runner, record what happened to it.
+    ///
+    /// A due task that is not started must be visible. With no runner the pass claims nothing, names every
+    /// due task in `REEV_OFFPEAK_UNDISPATCHED` and leaves the row `queued`. With a runner that refuses, the
+    /// claim is released with the reason (`attempt_count` +1, `last_error` set), the row stays `queued` for
+    /// the next pass, and `REEV_OFFPEAK_DISPATCH_FAILED` names it. Neither path can leave a due task looking
+    /// like it was dispatched.
+    pub fn dispatch_once(&self, now: i64) -> DispatchReport {
+        let mut report = DispatchReport::default();
+        let runner = self.runner.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let due = match self.service.repo().list_due() {
+            Ok(d) => d,
+            Err(e) => {
+                eprintln!("REEV_OFFPEAK_DISPATCH_SCAN_FAILED reason={e}");
+                return report;
+            }
+        };
+        report.due = due.len();
+        let Some(runner) = runner else {
+            for t in &due {
+                eprintln!("REEV_OFFPEAK_UNDISPATCHED task={} reason=no_runner queued_at={}", t.off_peak_task_id, t.queued_at);
+            }
+            return report;
+        };
+        let claimed = match self.service.repo().claim_due(now) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("REEV_OFFPEAK_DISPATCH_CLAIM_FAILED reason={e}");
+                return report;
+            }
+        };
+        report.claimed = claimed.len();
+        for task in claimed {
+            let id = task.off_peak_task_id.clone();
+            let started = runner.start(&task);
+            let (conversation_id, session_id) = match &started {
+                Ok(s) => (s.conversation_id.clone(), s.session_id.clone()),
+                Err(_) => (None, None),
+            };
+            let moved = match &started {
+                Err(reason) => Err(reason.clone()),
+                Ok(_) => match self.service.repo().mark_running(&id, now, conversation_id.as_deref(), session_id.as_deref(), task.server_ticket_id.as_deref()) {
+                    Ok(Some(_)) => Ok(()),
+                    // The row left `queued` while the claim was being taken (paused, cancelled): void the
+                    // claim so nothing holds a dispatch that no longer has a task behind it.
+                    Ok(None) => {
+                        let _ = self.service.repo().release_claim(&id, None, now);
+                        eprintln!("REEV_OFFPEAK_DISPATCH_VOID task={id} reason=no_longer_queued");
+                        continue;
+                    }
+                    Err(e) => Err(format!("mark_running: {e}")),
+                },
+            };
+            match moved {
+                Ok(()) => {
+                    report.started += 1;
+                    eprintln!("REEV_OFFPEAK_DISPATCHED task={id} session={session_id:?}");
+                }
+                Err(reason) => {
+                    let _ = self.service.repo().release_claim(&id, Some(&reason), now);
+                    eprintln!("REEV_OFFPEAK_DISPATCH_FAILED task={id} reason={reason}");
+                    report.failed.push((id, reason));
+                }
+            }
+        }
+        if report.started > 0 {
+            self.hooks.changed();
+        }
+        report
+    }
+
+    fn run_dispatch(&self) {
+        self.dispatch_started.store(true, Ordering::SeqCst);
+        loop {
+            let _ = self.dispatch_once(now_ms());
+            self.wait_dispatch();
+        }
+    }
+
+    fn wait_dispatch(&self) {
+        let (lock, cv) = &*self.dispatch_gate;
+        let mut kicked = lock.lock().unwrap_or_else(|e| e.into_inner());
+        if *kicked {
+            *kicked = false;
+            return;
+        }
+        let (mut guard, _timeout) = cv
+            .wait_timeout(kicked, Duration::from_millis(DISPATCH_INTERVAL_MS))
+            .unwrap_or_else(|e| e.into_inner());
+        *guard = false;
     }
 
     fn run(&self) {
@@ -422,8 +582,9 @@ impl OffPeakHost {
 mod tests {
     use super::*;
     use reev_services::cipher::Cipher;
-    use reev_services::off_peak::{ApiError, Availability, BatchStatus, CreateParams, TakeTicket, TicketStatus};
+    use reev_services::off_peak::{ApiError, Availability, BatchStatus, CreateParams, SnapshotPatch, TakeTicket, TicketStatus};
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Instant;
 
     fn catalog() -> Value {
         json!([
@@ -485,6 +646,7 @@ mod tests {
         tickets: Mutex<Vec<String>>,
         state: Mutex<String>,
         polls: AtomicUsize,
+        settles: Mutex<Vec<String>>,
     }
 
     impl OffPeakApi for FakeApi {
@@ -505,7 +667,8 @@ mod tests {
                 tickets: ids.iter().map(|id| TicketStatus { ticket_id: id.clone(), state: state.clone(), position: None, active_deadline: None }).collect(),
             })
         }
-        fn settle(&self, _ticket_id: &str) -> Result<(), ApiError> {
+        fn settle(&self, ticket_id: &str) -> Result<(), ApiError> {
+            self.settles.lock().unwrap().push(ticket_id.to_string());
             Ok(())
         }
     }
@@ -527,6 +690,135 @@ mod tests {
             model_selection: json!({"modelId": "GLM-5.3"}),
             workspace_path: "/ws".into(),
             ..Default::default()
+        }
+    }
+
+    fn host_over(dir: &Path, api: Arc<FakeApi>, arm_loop: bool) -> (Arc<OffPeakHost>, Arc<OffPeakRepo>) {
+        let repo = Arc::new(OffPeakRepo::open_in_memory().unwrap());
+        let s = services(dir);
+        s.set_model_catalog(catalog());
+        (OffPeakHost::assemble(s, repo.clone(), api, arm_loop), repo)
+    }
+
+    /// A task that is due right now: created through the service (so its model resolves), then made
+    /// dispatchable the way a `ready` ticket makes it, with a ticket id so settling has something to ack.
+    fn seed_due(host: &Arc<OffPeakHost>, repo: &Arc<OffPeakRepo>) -> String {
+        let id = match host.service().create_task(params()) {
+            reev_services::off_peak::CreateResult::Ok { task, .. } => task.off_peak_task_id,
+            other => panic!("create failed: {other:?}"),
+        };
+        repo.update_scheduling_snapshot(&id, SnapshotPatch { schedulable: Some(true), server_ticket_id: Some("tk-test".into()), ..Default::default() }).unwrap();
+        id
+    }
+
+    struct RefusingRunner(String);
+    impl Runner for RefusingRunner {
+        fn start(&self, _task: &OffPeakTask) -> Result<Started, String> {
+            Err(self.0.clone())
+        }
+    }
+
+    struct AcceptingRunner;
+    impl Runner for AcceptingRunner {
+        fn start(&self, _task: &OffPeakTask) -> Result<Started, String> {
+            Ok(Started { conversation_id: Some("conv-1".into()), session_id: Some("sess-1".into()) })
+        }
+    }
+
+    /// P1. A task that is due and cannot be started leaves a trace: the row stays `queued`, the reason is
+    /// on the row, and every pass that tried is counted. The converse control at the end is what makes this
+    /// a test and not a description - a loop that never claims anything passes everything above it.
+    #[test]
+    fn a_due_task_that_cannot_be_started_is_never_silent() {
+        let dir = tempfile::tempdir().unwrap();
+        let api = Arc::new(FakeApi::default());
+        let (host, repo) = host_over(dir.path(), api, false);
+        let id = seed_due(&host, &repo);
+
+        // No runner installed, which is the state a device is in until the engine seam is wired. The pass
+        // reports the due task and claims nothing; the row is untouched.
+        let r = host.dispatch_once(now_ms());
+        assert_eq!((r.due, r.claimed, r.started), (1, 0, 0), "{r:?}");
+        assert_eq!(repo.get(&id).unwrap().unwrap().status, "queued");
+        assert_eq!(repo.dispatch_state(&id).unwrap().unwrap().0, 0, "nothing was attempted");
+
+        // A runner that refuses: still queued, but now the attempt is on the record.
+        host.set_runner(Arc::new(RefusingRunner("model unavailable".into())));
+        let r = host.dispatch_once(now_ms());
+        assert_eq!((r.claimed, r.started), (1, 0), "{r:?}");
+        assert_eq!(r.failed.len(), 1);
+        let row = repo.get(&id).unwrap().unwrap();
+        assert_eq!(row.status, "queued", "a refused dispatch leaves the task for the next pass");
+        let (attempts, last_error) = repo.dispatch_state(&id).unwrap().unwrap();
+        assert_eq!(attempts, 1);
+        assert_eq!(last_error.as_deref(), Some("model unavailable"));
+
+        // Monotonic, not exact: these passes are serial, but the count is what a retry budget would read, so
+        // the assertion is that it grows - never that it grows by one.
+        host.dispatch_once(now_ms());
+        assert!(repo.dispatch_state(&id).unwrap().unwrap().0 >= 2, "a second failed pass must count too");
+
+        // Converse control: the same due task with a runner that accepts does get started.
+        host.set_runner(Arc::new(AcceptingRunner));
+        let r = host.dispatch_once(now_ms());
+        assert_eq!(r.started, 1, "{r:?}");
+        assert_eq!(repo.get(&id).unwrap().unwrap().status, "running");
+    }
+
+    /// P2. The whole arc in one pass each: due -> claimed -> running, then terminal -> settled exactly once,
+    /// and a second pass does not dispatch a task that is already running.
+    #[test]
+    fn a_due_task_runs_once_and_settles_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let api = Arc::new(FakeApi::default());
+        let (host, repo) = host_over(dir.path(), api.clone(), false);
+        let id = seed_due(&host, &repo);
+        host.set_runner(Arc::new(AcceptingRunner));
+
+        let r = host.dispatch_once(now_ms());
+        assert_eq!((r.due, r.claimed, r.started), (1, 1, 1), "{r:?}");
+        let row = repo.get(&id).unwrap().unwrap();
+        assert_eq!(row.status, "running");
+        assert_eq!(row.session_id.as_deref(), Some("sess-1"));
+        assert_eq!(row.conversation_id.as_deref(), Some("conv-1"));
+
+        // Nothing is due while it runs: the claim is not retaken and the runner is not asked again.
+        let r = host.dispatch_once(now_ms());
+        assert_eq!((r.due, r.claimed, r.started), (0, 0, 0), "a running task is not dispatchable: {r:?}");
+
+        // The turn ends; the sync loop settles it, and the second cycle does not settle it twice.
+        repo.mark_terminal(&id, "completed", now_ms(), None, None, None).unwrap();
+        let _ = host.service().run_sync_cycle();
+        let _ = host.service().run_sync_cycle();
+        let settled = api.settles.lock().unwrap().clone();
+        assert_eq!(settled, vec!["tk-test".to_string()], "settled exactly once");
+        assert!(repo.get(&id).unwrap().unwrap().settled_at.is_some());
+    }
+
+    /// P3. The boot proof for the loop, in the shape of `maintenance_loop::production_boot_starts_the_loop`:
+    /// a host assembled the way production assembles it claims a due task with nothing calling
+    /// `dispatch_once` from the test. `dispatch_loop_started()` is the positive control - remove the spawn
+    /// and it is false before the wait even begins.
+    #[test]
+    fn a_production_host_claims_with_no_external_tick() {
+        let dir = tempfile::tempdir().unwrap();
+        let api = Arc::new(FakeApi::default());
+        let (host, repo) = host_over(dir.path(), api, true);
+        let start_by = Instant::now() + Duration::from_secs(5);
+        while !host.dispatch_loop_started() {
+            assert!(Instant::now() < start_by, "assemble(arm_loop = true) never started the dispatch thread");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        host.set_runner(Arc::new(AcceptingRunner));
+        let id = seed_due(&host, &repo);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let row = repo.get(&id).unwrap().unwrap();
+            if row.status == "running" {
+                break;
+            }
+            assert!(Instant::now() < deadline, "the boot loop never claimed a due task (status {})", row.status);
+            std::thread::sleep(Duration::from_millis(25));
         }
     }
 

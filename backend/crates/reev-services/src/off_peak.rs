@@ -380,6 +380,21 @@ impl OffPeakRepo {
         tx.commit().map_err(db_err)?;
         Ok(claimed)
     }
+    /// The rows `claim_due` would take right now, without taking them. The dispatcher reads this first, so a
+    /// due task it cannot start is reported instead of silently left behind.
+    pub fn list_due(&self) -> ServiceResult<Vec<OffPeakTask>> {
+        self.query(&format!("SELECT {COLS} FROM off_peak_tasks WHERE status='queued' AND schedulable=1 AND claim_running=0 AND model_selection IS NOT NULL ORDER BY queued_at ASC, created_at ASC"), [])
+    }
+    /// `(attempt_count, last_error)` for one row: what dispatch has recorded against it. Kept off
+    /// `OffPeakTask` because nothing outside dispatch reads it.
+    pub fn dispatch_state(&self, id: &str) -> ServiceResult<Option<(i64, Option<String>)>> {
+        self.conn()
+            .query_row("SELECT attempt_count, last_error FROM off_peak_tasks WHERE off_peak_task_id=?1", [id], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?))
+            })
+            .optional()
+            .map_err(db_err)
+    }
     /// queued -> running (a paused race voids the dispatch: None). Keeps the first segment's startedAt.
     pub fn mark_running(&self, id: &str, started_at: i64, conversation_id: Option<&str>, session_id: Option<&str>, server_ticket_id: Option<&str>) -> ServiceResult<Option<OffPeakTask>> {
         let c = self.conn();

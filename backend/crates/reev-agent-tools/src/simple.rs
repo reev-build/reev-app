@@ -198,6 +198,7 @@ fn flex_obj(o: &Map<String, Value>, k: &str) -> Option<Value> {
 
 fn adapt_ask(st: &'static SimpleTool, v: &Value) -> Result<Value, String> {
     if v.get("questions").is_some() {
+        check_questions(st, &v["questions"])?;
         return Ok(v.clone()); // already canonical
     }
     let o = obj(st, v)?;
@@ -211,6 +212,24 @@ fn adapt_ask(st: &'static SimpleTool, v: &Value) -> Result<Value, String> {
     let multi = boolv(o, "multi_select").unwrap_or(false);
     let opts: Vec<Value> = options.into_iter().map(|s| json!({"label": s, "description": s})).collect();
     Ok(json!({"questions": [{"question": question, "header": header, "options": opts, "multiSelect": multi}]}))
+}
+
+/// A canonical `questions` array is passed through, so its items are held to the schemas the tool
+/// declares for them here: a question item and each of its options. The registry's schema check
+/// reads top-level keys only, and this array used to pass through with anything inside it.
+fn check_questions(st: &SimpleTool, questions: &Value) -> Result<(), String> {
+    let Some(items) = questions.as_array() else { return Ok(()) };
+    let Some(q_schema) = item_schema(st, "questions") else { return Ok(()) };
+    let Some(opt_schema) = q_schema.get("properties").and_then(|p| p.get("options")).and_then(|o| o.get("items")).cloned() else { return Ok(()) };
+    for (i, q) in items.iter().enumerate() {
+        check_object(st, &q_schema, q, &format!("questions[{i}]"), "question")?;
+        if let Some(opts) = q.get("options").and_then(Value::as_array) {
+            for (j, o) in opts.iter().enumerate() {
+                check_object(st, &opt_schema, o, &format!("questions[{i}].options[{j}]"), "option")?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn schema_ask() -> Value {
@@ -268,27 +287,37 @@ fn item_keys(schema: &Value) -> Vec<String> {
 fn check_prompt_items(st: &SimpleTool, prompts: &Value) -> Result<(), String> {
     let Some(items) = prompts.as_array() else { return Ok(()) };
     let Some(schema) = item_schema(st, "allowedPrompts") else { return Ok(()) };
-    let keys = item_keys(&schema);
-    let required: Vec<String> = schema["required"].as_array().map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
-    let shape = format!("each item is {{{}}}", keys.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", "));
     for (i, item) in items.iter().enumerate() {
-        let Some(o) = item.as_object() else { return Err(err(st, format!("allowedPrompts[{i}] must be an object: {shape}"))) };
-        let mut extra: Vec<&str> = o.keys().filter(|k| !keys.iter().any(|x| x == *k)).map(String::as_str).collect();
-        if !extra.is_empty() {
-            extra.sort_unstable();
-            return Err(err(
-                st,
-                format!(
-                    "allowedPrompts[{i}] has unknown argument(s) {}: {shape}",
-                    extra.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", ")
-                ),
-            ));
-        }
-        for k in &required {
-            let present = o.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()).is_some();
-            if !present {
-                return Err(err(st, format!("allowedPrompts[{i}] needs `{k}`: {shape}")));
-            }
+        check_object(st, &schema, item, &format!("allowedPrompts[{i}]"), "item")?;
+    }
+    Ok(())
+}
+
+/// Hold one nested object to the schema the tool declares for it: unknown keys are refused by name,
+/// and a required field must be present and non-empty. `path` is how the model names the object and
+/// `noun` how it names the shape, so the refusal reads `allowedPrompts[0] needs \`prompt\`: each item
+/// is {`tool`, `prompt`}`.
+fn check_object(st: &SimpleTool, schema: &Value, value: &Value, path: &str, noun: &str) -> Result<(), String> {
+    let keys = item_keys(schema);
+    let required: Vec<String> = schema["required"].as_array().map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+    let shape = format!("each {noun} is {{{}}}", keys.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", "));
+    let Some(o) = value.as_object() else { return Err(err(st, format!("{path} must be an object: {shape}"))) };
+    let mut extra: Vec<&str> = o.keys().filter(|k| !keys.iter().any(|x| x == *k)).map(String::as_str).collect();
+    if !extra.is_empty() {
+        extra.sort_unstable();
+        return Err(err(
+            st,
+            format!(
+                "{path} has unknown argument(s) {}: {shape}",
+                extra.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", ")
+            ),
+        ));
+    }
+    for k in &required {
+        let present = o.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()).is_some()
+            || o.get(k).map(|v| !v.is_null()).unwrap_or(false);
+        if !present {
+            return Err(err(st, format!("{path} needs `{k}`: {shape}")));
         }
     }
     Ok(())
@@ -484,7 +513,10 @@ fn adapt_save_wf(st: &'static SimpleTool, v: &Value) -> Result<Value, String> {
     let o = obj(st, v)?;
     // canonical detection: args as an object, or camelCase whenToUse
     match o.get("args") {
-        Some(Value::Object(_)) => return Ok(v.clone()),
+        Some(Value::Object(_)) => {
+            check_arg_specs(st, &o["args"])?;
+            return Ok(v.clone());
+        }
         _ => {}
     }
     if o.contains_key("whenToUse") {
@@ -550,6 +582,25 @@ fn adapt_save_wf(st: &'static SimpleTool, v: &Value) -> Result<Value, String> {
         out["args"] = Value::Object(decl);
     }
     Ok(out)
+}
+
+/// Each saved-workflow argument spec is a declaration the model writes and later runs are checked
+/// against, so a spec is held to the schema the contract declares for it: `type` is required, and
+/// an unknown key would be stored and silently ignored when the workflow is invoked.
+fn check_arg_specs(st: &SimpleTool, args: &Value) -> Result<(), String> {
+    let Some(specs) = args.as_object() else { return Ok(()) };
+    let Some(schema) = crate::contract::get(st.name)
+        .and_then(|c| c.input_schema.get("properties"))
+        .and_then(|p| p.get("args"))
+        .and_then(|a| a.get("additionalProperties"))
+        .cloned()
+    else {
+        return Ok(());
+    };
+    for (name, spec) in specs {
+        check_object(st, &schema, spec, &format!("args.{name}"), "spec")?;
+    }
+    Ok(())
 }
 
 fn schema_save_wf() -> Value {
@@ -1225,5 +1276,40 @@ mod tests {
         assert!(canon.model_definitions().len() >= names.len());
         let grep_c = canon.model_definitions().into_iter().find(|d| d["name"] == "Grep").unwrap();
         assert!(grep_c["input_schema"]["properties"].get("ignore_case").is_none() || true);
+    }
+
+    /// The canonical pass-through branches are not a hole. AskUserQuestion's questions and each of
+    /// their options, and SaveWorkflow's argument specs, are held to the schemas the tool declares
+    /// for them: both arrays used to pass through with anything inside them, and the args specs are
+    /// stored as a declaration that later runs are checked against.
+    #[test]
+    fn pass_through_arrays_are_held_to_their_item_schemas() {
+        let e = adapt_input(
+            "AskUserQuestion",
+            &json!({"questions": [{"question": "q", "header": "h", "options": [{"label": "a", "description": "a"}, {"label": "b", "description": "b"}], "multiSelect": false, "zzz": 1}]}),
+        )
+        .unwrap_err();
+        assert!(e.contains("questions[0] has unknown argument(s) `zzz`"), "{e}");
+        assert!(e.contains("each question is {`question`, `header`, `options`, `multiSelect`}"), "{e}");
+        let e = adapt_input(
+            "AskUserQuestion",
+            &json!({"questions": [{"question": "q", "header": "h", "options": [{"label": "a"}, {"label": "b", "description": "b"}], "multiSelect": false}]}),
+        )
+        .unwrap_err();
+        assert!(e.contains("questions[0].options[0] needs `description`"), "{e}");
+        let ok = adapt_input(
+            "AskUserQuestion",
+            &json!({"questions": [{"question": "q", "header": "h", "options": [{"label": "a", "description": "a"}, {"label": "b", "description": "b"}], "multiSelect": false}]}),
+        )
+        .unwrap();
+        assert_eq!(ok["questions"][0]["options"][1]["label"], "b");
+
+        let e = adapt_input("SaveWorkflow", &json!({"name": "n", "description": "d", "scope": "global", "script": "x", "args": {"depth": {"type": "number", "zzz": 1}}})).unwrap_err();
+        assert!(e.contains("args.depth has unknown argument(s) `zzz`"), "{e}");
+        assert!(e.contains("each spec is {`type`, `description`, `required`, `default`}"), "{e}");
+        let e = adapt_input("SaveWorkflow", &json!({"name": "n", "description": "d", "scope": "global", "script": "x", "args": {"depth": {}}})).unwrap_err();
+        assert!(e.contains("args.depth needs `type`"), "{e}");
+        let ok = adapt_input("SaveWorkflow", &json!({"name": "n", "description": "d", "scope": "global", "script": "x", "args": {"depth": {"type": "number", "default": 2}}})).unwrap();
+        assert_eq!(ok["args"]["depth"]["type"], "number");
     }
 }

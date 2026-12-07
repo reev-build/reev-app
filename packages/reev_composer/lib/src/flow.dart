@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart' show ImageProvider;
 import 'package:reev_state/reev_state.dart';
 
 import 'catalog.dart';
@@ -587,6 +588,18 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
   }
 
   void removeAttachment(String id) => _uploads.remove(id);
+
+  /// A local thumbnail for a pending attachment, when the app can supply one
+  /// ([ComposerAttachmentPreview]). Null leaves the chip's type icon.
+  ImageProvider? previewFor(String id) {
+    final port = ref.read(composerPortProvider);
+    // ComposerAttachmentPreview is an optional capability, not a supertype of
+    // ComposerPort, so the check needs the explicit cast.
+    if (port is ComposerAttachmentPreview) {
+      return (port as ComposerAttachmentPreview).attachmentPreview(id);
+    }
+    return null;
+  }
 
   Future<void> _run(String id, String name) async {
     if (!_inflight.add(id)) return;

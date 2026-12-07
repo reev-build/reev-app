@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart' show Provider;
+import 'package:material_ui/material_ui.dart' show ImageProvider;
 import 'package:reev_state/reev_state.dart';
 
 /// Result of a sendText: the outcome plus, for UI-owned slash commands, the
@@ -91,6 +92,16 @@ abstract class ComposerPort {
   /// Starts (or retries) an upload and reports through
   /// [attachmentUploadsProvider]; returns the server ref when done.
   Future<String> uploadAttachment(String id, String name, void Function(double) onProgress);
+}
+
+/// Optional port capability: a local preview of a pending attachment.
+///
+/// The app holds the picked bytes, so the chip can show the picture before the
+/// upload finishes (reference ConversationComposer.tsx:2406-2425 @82a618d4
+/// renders the picked image itself in the chip). A port that holds no bytes
+/// simply does not implement this, and the chip keeps its type icon.
+abstract class ComposerAttachmentPreview {
+  ImageProvider? attachmentPreview(String id);
 }
 
 final composerPortProvider = Provider<ComposerPort>(

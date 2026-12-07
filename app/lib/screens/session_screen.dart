@@ -1078,6 +1078,13 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         labels: composerLabels(context.r, hint: ComposerHintKind.followUp),
         onAttach: () => pickComposerAttachment(context, ref,
             ComposerKey(base.workspace, base.scope, widget.sessionId)),
+        // A pasted image arrives as bytes, not as a picked file; it becomes an
+        // attachment through the same registry (report row 13).
+        onContentInserted: (content) => pasteIntoComposer(
+            context,
+            ref,
+            ComposerKey(base.workspace, base.scope, widget.sessionId),
+            content),
         onClientAction: (a) {
           // A host-handled slash command's answer belongs in this session's
           // transcript, not in a toast that vanishes. Anything else, including

@@ -49,4 +49,15 @@ void main() {
     expect(ca.mic, isNot('Dictate'));
     expect(ca.speechFailed, isNot('Voice input failed.'));
   });
+
+  test('the queue placeholder is set for both composer kinds', () async {
+    final l = await ReevL10n.delegate.load(const Locale('en'));
+    for (final kind in ComposerHintKind.values) {
+      final c = composerLabelsFrom(l, hint: kind);
+      expect(c.queueHint, l.chatPlaceholderFollowUpQueue,
+          reason: 'a running turn wins over the composer kind ($kind)');
+      expect(c.hint, isNot(c.queueHint),
+          reason: 'the idle placeholder stays the idle one');
+    }
+  });
 }

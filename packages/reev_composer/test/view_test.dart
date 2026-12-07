@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -61,7 +62,8 @@ ComposerLabels labels(bool ar) {
 }
 
 class H {
-  H({ConversationSnapshot? snap, this.mentions = const MentionCatalog(), ModelCatalog? models, SpeechInputGateway? speech, this.onManageModels}) {
+  H({ConversationSnapshot? snap, this.mentions = const MentionCatalog(), ModelCatalog? models, SpeechInputGateway? speech, this.onManageModels, FakePort? portOverride}) {
+    port = portOverride ?? FakePort();
     c = ProviderContainer(overrides: [
       conversationTransportProvider.overrideWithValue(t),
       composerPortProvider.overrideWithValue(port),
@@ -75,7 +77,7 @@ class H {
   final MentionCatalog mentions;
   final VoidCallback? onManageModels;
   final t = FakeTransport();
-  final port = FakePort();
+  late final FakePort port;
   final clock = FakeClock();
   late final ProviderContainer c;
   late final ConversationSnapshot snap;
@@ -1127,5 +1129,29 @@ void main() {
         kind: ReevChipKind.skill, label: 'pdf', id: '/s/pdf/SKILL.md'));
     expect(contextChipCount(c), 2,
         reason: 'the command chip is the command, not context');
+  });
+
+  testWidgets('an attached photo shows the picture, not a file icon, when the port has the bytes',
+      (tester) async {
+    // A real 1x1 PNG: the chip must paint the picked bytes, not a placeholder.
+    const png1x1 =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+    final p = PreviewPort()..preview = MemoryImage(base64Decode(png1x1));
+    final h = H(portOverride: p);
+    await h.mount(tester);
+    await h.c
+        .read(composerFlowProvider(key).notifier)
+        .addAttachment('a1', 'shot.png');
+    await tester.pump();
+    await tester.pump();
+    final painted = tester
+        .widgetList<Container>(find.byType(Container))
+        .map((c) => c.decoration)
+        .whereType<BoxDecoration>()
+        .where((d) => d.image != null);
+    expect(painted, isNotEmpty,
+        reason: 'the chip thumbnail paints the picked bytes');
+    expect(find.byIcon(Icons.image_outlined), findsNothing,
+        reason: 'the generic image icon is only the no-bytes fallback');
   });
 }

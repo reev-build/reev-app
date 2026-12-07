@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:material_ui/material_ui.dart' show ImageProvider;
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_state/reev_state.dart';
 
@@ -113,4 +114,13 @@ ConversationSnapshot snapshotWith(
   return ConversationSnapshot(seq: 1, rest: rest, queueItems: [
     for (final q in queue) {'queueItemId': q}
   ]);
+}
+
+/// A port that also supplies a local preview for a pending attachment
+/// ([ComposerAttachmentPreview]): the app's registry holds the picked bytes, so
+/// the chip can show the picture before the upload finishes.
+class PreviewPort extends FakePort implements ComposerAttachmentPreview {
+  ImageProvider? preview;
+  @override
+  ImageProvider? attachmentPreview(String id) => preview;
 }

@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart' show ImageProvider, MemoryImage;
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_state/reev_state.dart';
 import '../screens/active_composer_base.dart';
@@ -44,6 +45,42 @@ class AttachmentRegistry {
     _items.remove(uploadId);
     _tooLarge.remove(uploadId);
   }
+
+  /// The picked bytes, for the composer chip's thumbnail while the upload is
+  /// still in flight. Null once forgotten, or when the pick was rejected
+  /// unread for size.
+  Uint8List? bytesFor(String uploadId) => _items[uploadId]?.bytes;
+}
+
+/// Adds the pending-attachment thumbnail to the composed port: the registry
+/// holds the picked bytes, so an attached photo shows as the picture instead
+/// of a generic file icon (reference ConversationComposer.tsx:2406-2425
+/// @82a618d4).
+class PreviewingComposerPort
+    implements ComposerPort, ComposerAttachmentPreview {
+  PreviewingComposerPort(this._inner, this._registry);
+  final ComposerPort _inner;
+  final AttachmentRegistry _registry;
+
+  @override
+  ImageProvider? attachmentPreview(String id) {
+    final bytes = _registry.bytesFor(id);
+    return bytes == null ? null : MemoryImage(bytes);
+  }
+
+  @override
+  String newCommandId() => _inner.newCommandId();
+  @override
+  Future<SendResult> sendText(SendTextRequest r) => _inner.sendText(r);
+  @override
+  Future<void> stop(String sessionId) => _inner.stop(sessionId);
+  @override
+  Future<List<FileHit>> searchFiles(String workspacePath, String query) =>
+      _inner.searchFiles(workspacePath, query);
+  @override
+  Future<String> uploadAttachment(
+          String id, String name, void Function(double) onProgress) =>
+      _inner.uploadAttachment(id, name, onProgress);
 }
 
 class _Pending {
@@ -116,10 +153,12 @@ List<Override> reevTransportOverrides({
     conversationTransportProvider.overrideWithValue(transport),
     // File search rides the hub `file` channel (A2); everything else stays
     // on the WS command channel.
-    composerPortProvider.overrideWith((ref) => HubSearchComposerPort(
-        ReevWsComposerPort(cmds, workspaceIdForDraft: workspaceId),
-        () => ref.read(hostRpcProvider),
-        () => ref.read(activeComposerBaseProvider)?.workspace.identity)),
+    composerPortProvider.overrideWith((ref) => PreviewingComposerPort(
+        HubSearchComposerPort(
+            ReevWsComposerPort(cmds, workspaceIdForDraft: workspaceId),
+            () => ref.read(hostRpcProvider),
+            () => ref.read(activeComposerBaseProvider)?.workspace.identity),
+        attachments)),
     composerCommandsProvider.overrideWithValue(cmds),
     // Offline gate: the composer refuses a send while the phone has no network
     // instead of letting the local hub start a turn that can only die at the

@@ -15,7 +15,8 @@ import 'screens/sign_in_screen.dart';
 import 'screens/subagents_screen.dart';
 import 'screens/settings_screen.dart';
 import 'shell/host_services.dart' show hostRpcProvider;
-import 'shell/marketplace_hub.dart' show HubAutomationsSource, runTimeLabel;
+import 'shell/marketplace_hub.dart'
+    show HubAutomationsSource, runDurationLabel, runTimeLabel;
 import 'shell/saved_workflows_section.dart';
 import 'shell/notifications_center.dart';
 import 'shell/slots.dart';
@@ -113,6 +114,9 @@ GoRouter buildRouter({String initialLocation = Routes.home}) => GoRouter(
                     // with a left-to-right ISO stamp in it is the defect this replaces.
                     formatRunTime: (at) => runTimeLabel(at,
                         locale: Localizations.localeOf(c).languageCode),
+                    // Same l10n, same place: the duration's unit words are the app's
+                    // own workflows.hub.time.duration ids, not a second lookup.
+                    formatRunDuration: (ms) => runDurationLabel(ms, l10n: c.r),
                   ),
                   workflowsTab:
                       ws == null ? null : SavedWorkflowsSection(workspace: ws),

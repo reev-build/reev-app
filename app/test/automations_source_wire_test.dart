@@ -2,9 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_app/l10n/app_localization.dart';
+import 'package:reev_app/l10n/date_symbols.dart' show initDateSymbols;
 import 'package:reev_app/shell/host_services.dart';
 import 'package:reev_app/shell/marketplace_hub.dart';
 import 'package:reev_design/reev_design.dart';
+import 'package:reev_l10n/reev_l10n.dart' show ReevL10n;
 import 'package:reev_session_pane/reev_session_pane.dart'
     show Automation, AutomationSchedule, AutomationsScreen, InboxKind, ScheduleFrequency;
 
@@ -189,5 +191,65 @@ void main() {
     // Nothing to act with: the scheduler has no approve/deny command (rpc.rs:1253-1290).
     expect(find.byKey(const Key('approval-approve')), findsNothing);
     expect(find.byKey(const Key('approval-deny')), findsNothing);
+  });
+
+  // The run history used to print `DateTime.toString().substring(0, 16)`: a
+  // left-to-right ISO stamp, in English, in the middle of an Arabic row. The row
+  // already asks firstStrongDirection() for the label's direction
+  // (reev_automations.dart:180), so an Arabic label is laid out right to left; what
+  // was missing was an Arabic label.
+  test('a run time is written in the reader\'s language, not as an ISO stamp', () async {
+    await initDateSymbols();
+    final at = DateTime(2026, 12, 2, 17, 30);
+    final iso = at.toLocal().toString().substring(0, 16);
+
+    final en = runTimeLabel(at);
+    final ar = runTimeLabel(at, locale: 'ar');
+
+    expect(en, isNot(iso));
+    expect(ar, isNot(iso));
+    expect(en, contains('2026'));
+    expect(RegExp(r'[A-Za-z]{3}').hasMatch(en), isTrue);
+    expect(RegExp(r'[\u0600-\u06FF]').hasMatch(ar), isTrue);
+    // Digit policy (reev_l10n digits.dart): Western digits in Arabic too, so the
+    // ar_EG device locale cannot leak Eastern digits into the row.
+    expect(RegExp(r'[\u0660-\u0669]').hasMatch(ar), isFalse);
+  });
+
+  test('the run history takes the labels its caller gives it', () async {
+    final hub = _Hub()
+      ..automations = [_stored()]
+      ..runs = [
+        {
+          'automationId': 'a1',
+          'runId': 'run-1',
+          'status': 'ok',
+          'scheduledMs': 1000,
+          'durationMs': 312000,
+        },
+      ];
+    final source = HubAutomationsSource(() => hub.call, () => '/w',
+        formatRunTime: (at) => 'L:${at.millisecondsSinceEpoch}',
+        formatRunDuration: (ms) => 'D:$ms');
+    final data = await source.load();
+    final run = data.runs.single.$2;
+    expect(run.timeLabel, 'L:1000');
+    expect(run.durationLabel, 'D:312000');
+  });
+
+  // The duration, in the reference's shape (packages/ui/src/settings/
+  // automationFormat.ts:469): seconds under a minute, minutes and seconds above it,
+  // and "-" while a run has no end yet - a running row that shows nothing reads as a
+  // row the host forgot to fill, where "-" reads as a row with no end yet.
+  test('a duration reads as the reference prints it, in both languages', () async {
+    expect(runDurationLabel(null), '-');
+    expect(runDurationLabel(3000), '3s');
+    expect(runDurationLabel(312000), '5m 12s');
+    // No hours branch, like the reference: a long run reads in minutes.
+    expect(runDurationLabel(7200000), '120m 0s');
+
+    final ar = await ReevL10n.delegate.load(const Locale('ar'));
+    expect(runDurationLabel(3000, l10n: ar), '3 ث');
+    expect(runDurationLabel(312000, l10n: ar), '5 د 12 ث');
   });
 }

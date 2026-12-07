@@ -1,5 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:reev_l10n/reev_l10n.dart' show formatDate, formatTime12;
+import 'package:reev_l10n/reev_l10n.dart' show ReevL10n, formatDate, formatTime12;
 import 'package:reev_session_pane/reev_session_pane.dart';
 
 import 'package:reev_design/reev_design.dart' show ReevRunStatus, ReevAutomationRun;
@@ -188,12 +188,33 @@ String runTimeLabel(DateTime at, {String locale = 'en'}) {
   }
 }
 
+/// A run's duration as the user reads it, in the reference's shape
+/// (packages/ui/src/settings/automationFormat.ts:469): "-" while the run has no end
+/// yet, "3s" under a minute, "1m 20s" above it, and no hours branch. The unit words
+/// are the app's own `workflows.hub.time.duration` ids, so an Arabic row reads
+/// "3 ث" / "1 د 20 ث" instead of carrying Latin letters into a right-to-left line.
+String runDurationLabel(int? ms, {ReevL10n? l10n}) {
+  if (ms == null || ms < 0) return '-';
+  final total = (ms / 1000).round();
+  final minutes = total ~/ 60;
+  final seconds = total % 60;
+  if (l10n == null) {
+    return minutes > 0 ? '${minutes}m ${seconds}s' : '${seconds}s';
+  }
+  return minutes > 0
+      ? l10n.workflowsHubTimeDurationMinutes(minutes, seconds)
+      : l10n.workflowsHubTimeDurationSeconds(seconds);
+}
+
 /// Automations over the hub `scheduler` channel (one JSON object per call).
 class HubAutomationsSource implements AutomationsSource {
   HubAutomationsSource(this._rpc, this._workspace,
-      {int Function()? nowMs, String Function(DateTime)? formatRunTime})
+      {int Function()? nowMs,
+      String Function(DateTime)? formatRunTime,
+      String Function(int? ms)? formatRunDuration})
       : _now = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch),
-        _fmt = formatRunTime ?? runTimeLabel;
+        _fmt = formatRunTime ?? runTimeLabel,
+        _dur = formatRunDuration ?? runDurationLabel;
   final HostRpc? Function() _rpc;
   final String? Function() _workspace;
   final int Function() _now;
@@ -202,6 +223,10 @@ class HubAutomationsSource implements AutomationsSource {
   /// locale; the default is the English shape, so a caller with no locale (a test, a
   /// fixture) still gets a date a person can read rather than an ISO substring.
   final String Function(DateTime) _fmt;
+
+  /// How a run's length is written; the app passes one built from the same l10n the
+  /// time label comes from, so both halves of the line read in one language.
+  final String Function(int? ms) _dur;
 
   /// Raw schedule + permission profile per id, kept so an edit that does not
   /// touch them (cron, runAt, interval, other profiles) is sent back as is.
@@ -352,7 +377,7 @@ class HubAutomationsSource implements AutomationsSource {
           ReevAutomationRun(
             status: rs,
             timeLabel: _fmt(at),
-            durationLabel: dur == null ? '' : '${(dur / 1000).round()}s',
+            durationLabel: _dur(dur),
             summary: '${r['summary'] ?? ''}',
           ),
         ));

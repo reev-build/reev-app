@@ -57,9 +57,12 @@ class MdTheme {
     fontFamily: bodyFamily,
     package: fontPackage,
     fontFamilyFallback: bodyFallback,
-    // Reply readability: body text renders slightly bolder (w500);
-    // bold spans still render w700 above this.
-    fontWeight: FontWeight.w500,
+    // Body text is the plain weight (reference v4/ConversationRowView.tsx:1664
+    // draws prose at text-ui-base, no weight override); only emphasis carries
+    // weight. Drawing the body at w500 made the reference's font-medium
+    // strong spans invisible and left the whole transcript heavier than it
+    // reads in the reference.
+    fontWeight: FontWeight.w400,
   );
   TextStyle get mono => TextStyle(
     color: text,

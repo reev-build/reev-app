@@ -41,7 +41,8 @@ void main() {
     expect(calls, ['a']);
   });
 
-  testWidgets('actions sheet lists rename, copy id, delete', (t) async {
+  testWidgets('actions sheet lists rename, copy id, archive - never delete',
+      (t) async {
     await t.pumpWidget(_wrap(Builder(
       builder: (ctx) => FilledButton(
         onPressed: () => showTaskActionsSheet(
@@ -49,7 +50,8 @@ void main() {
             taskId: 'a',
             title: 'Fix the login redirect bug on mobile',
             onRename: (_) async {},
-            onDelete: () async {}),
+            onDelete: () async {},
+            onArchive: () async {}),
         child: const Text('open'),
       ),
     )));
@@ -58,7 +60,10 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('taskctx.rename')), findsOneWidget);
     expect(find.byKey(const ValueKey('taskctx.copySessionId')), findsOneWidget);
-    expect(find.byKey(const ValueKey('taskctx.delete')), findsOneWidget);
+    expect(find.byKey(const ValueKey('taskctx.archive')), findsOneWidget);
+    // The reference row menu archives only (TaskActionMenuContent.tsx:109-121);
+    // permanent delete is not one long-press away from the list.
+    expect(find.byKey(const ValueKey('taskctx.delete')), findsNothing);
   });
 
   testWidgets('rename dialog confirms trimmed new title', (t) async {

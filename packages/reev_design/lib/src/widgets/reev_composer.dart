@@ -260,6 +260,7 @@ class ReevComposer extends StatefulWidget {
     this.maxLines = 8,
     this.attachments,
     this.onContentInserted,
+    this.allowSubmitWhenEmpty = false,
     this.allowedMimeTypes = const [
       'image/png',
       'image/jpeg',
@@ -314,6 +315,12 @@ class ReevComposer extends StatefulWidget {
   /// Pending attachments strip (see ReevAttachmentStrip), shown above the field.
   final Widget? attachments;
 
+  /// Send is allowed with no text when the draft carries something else to
+  /// send: an upload, a mention, a code comment. The reference's
+  /// allowSubmitWhenEmpty (v4/ConversationComposer.tsx:3157-3166) covers
+  /// exactly that, so a file attached alone still has a live send circle.
+  final bool allowSubmitWhenEmpty;
+
   /// Called when the keyboard / paste menu inserts rich content (images from
   /// Gboard, clipboard images on Android). Ignored when null. Text paste is
   /// handled by the field itself; file-clipboard paste needs a platform
@@ -333,11 +340,16 @@ class _ReevComposerState extends State<ReevComposer> {
   /// character wins; null = ambient (empty field keeps the hint aligned).
   TextDirection? _dir;
 
+  /// The draft as it stood after the last change we let through. The soft
+  /// keyboard path reads it to recognise the one newline it just committed.
+  String _lastText = '';
+
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_onChanged);
     _dir = _dirFor(widget.controller.text);
+    _lastText = widget.controller.text;
   }
 
   @override
@@ -346,6 +358,7 @@ class _ReevComposerState extends State<ReevComposer> {
     if (old.controller != widget.controller) {
       old.controller.removeListener(_onChanged);
       widget.controller.addListener(_onChanged);
+      _lastText = widget.controller.text;
     }
   }
 
@@ -358,7 +371,44 @@ class _ReevComposerState extends State<ReevComposer> {
   static TextDirection? _dirFor(String text) =>
       text.isEmpty ? null : firstStrongDirection(text);
 
+  /// Whether what is in the field can be sent right now.
+  bool get _sendableNow {
+    final empty = widget.controller.text.trim().isEmpty;
+    return (!empty || widget.allowSubmitWhenEmpty) &&
+        widget.onSend != null &&
+        !widget.running;
+  }
+
+  /// A soft keyboard never delivers Return as a key event: the IME commits a
+  /// "\n" through the text channel, so the CallbackShortcuts binding above
+  /// cannot see it and the phone would still have no keyboard way to send -
+  /// the defect this row names. The reference (LexicalChatInput.tsx:850-855)
+  /// makes Return submit, so the single newline the IME just inserted at the
+  /// caret is taken back and sent. A draft that is not sendable keeps its
+  /// newline: that is the reference's `submitDisabled || !enterSubmits`
+  /// branch, which falls through to a newline rather than dropping the key.
+  bool _maybeSendOnNewline(TextEditingValue v) {
+    if (v.composing.isValid) return false;
+    if (_sugg.isNotEmpty) return false;
+    final prev = _lastText;
+    if (v.text.length != prev.length + 1) return false;
+    if (!v.selection.isCollapsed) return false;
+    final at = v.selection.baseOffset;
+    if (at < 1 || at > v.text.length) return false;
+    if (v.text[at - 1] != '\n') return false;
+    if (v.text.substring(0, at - 1) + v.text.substring(at) != prev) return false;
+    if (!_sendableNow) return false;
+    widget.controller.value = TextEditingValue(
+      text: prev,
+      selection: TextSelection.collapsed(offset: at - 1),
+    );
+    widget.onSend!();
+    return true;
+  }
+
   void _onChanged() {
+    if (_maybeSendOnNewline(widget.controller.value)) return;
+    _lastText = widget.controller.text;
     _dir = _dirFor(widget.controller.text);
     final tok = widget.controller.activeToken();
     final next = (tok == null || widget.suggestionsFor == null)
@@ -459,7 +509,8 @@ class _ReevComposerState extends State<ReevComposer> {
     final colors = context.colors;
     final typography = context.typography;
     final empty = widget.controller.text.trim().isEmpty;
-    final canSend = !empty && widget.onSend != null;
+    final canSend =
+        (!empty || widget.allowSubmitWhenEmpty) && widget.onSend != null;
     final fieldWidget = CallbackShortcuts(
       bindings: {
         if (_sugg.isNotEmpty) ...{
@@ -479,6 +530,16 @@ class _ReevComposerState extends State<ReevComposer> {
             widget.onStop?.call();
           }
         },
+        // Return submits (reference LexicalChatInput.tsx:850-855). Shift, Ctrl
+        // and Meta +Return stay newlines - the reference's
+        // `event.shiftKey || event.ctrlKey || event.metaKey` branch - which
+        // SingleActivator's exact-modifier matching gives for free. While the
+        // suggestion popup is open the binding above owns Return; while a turn
+        // runs, or nothing is sendable, no binding exists and Return is a
+        // newline, the reference's `submitDisabled || !enterSubmits` branch.
+        if (_sugg.isEmpty && canSend && !widget.running)
+          const SingleActivator(LogicalKeyboardKey.enter): () =>
+              widget.onSend?.call(),
       },
       child: TextField(
         controller: widget.controller,

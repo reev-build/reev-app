@@ -118,17 +118,12 @@ Future<void> showTaskActionsSheet({
               notifyToast(r.startupGlobalCopied);
             },
           ),
-          _ActionRow(
-            key: const ValueKey('taskctx.delete'),
-            icon: Icons.delete_outline,
-            label: r.v4PaneDeleteSession,
-            destructive: true,
-            onTap: () {
-              Navigator.of(sheetCtx).pop();
-              showTaskDeleteDialog(
-                  context: context, title: title, onConfirm: onDelete);
-            },
-          ),
+          // No delete here. The reference's row menu archives and nothing
+          // else (TaskActionMenuContent.tsx:109-121); permanent delete lives
+          // only behind Archives' own confirm (ArchiveGroupCard.tsx:138),
+          // because a purge cannot be undone - archive is the reversible
+          // answer to "I do not want this in my list". [onDelete] stays on the
+          // signature for a surface that asks for it deliberately.
           const SizedBox(height: 6),
         ],
       ),

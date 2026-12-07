@@ -42,12 +42,17 @@ void main() {
     expect(t.getTopLeft(header).dy, lessThan(t.getTopLeft(find.byType(ReevApprovalDock)).dy));
   });
 
-  testWidgets('disabled allow and always do nothing; deny still answers', (t) async {
+  testWidgets('disabled allow and always do nothing; deny still answers',
+      (t) async {
     _phone(t);
     final c = FixtureController(SessionPaneState(permission: _prompt(allowEnabled: false)));
     await t.pumpWidget(_host(c));
     await t.tap(find.text('Allow'), warnIfMissed: false);
     await t.tap(find.text('Always allow'), warnIfMissed: false);
+    await t.pump();
+    expect(c.answers, isEmpty);
+    // Deny is a decision like any other: pick it, then answer it.
+    await t.tap(find.text('Deny'));
     await t.pump();
     expect(c.answers, isEmpty);
     await t.tap(find.text('Deny'));
@@ -60,6 +65,27 @@ void main() {
     final c = FixtureController(SessionPaneState(permission: _prompt()));
     await t.pumpWidget(_host(c));
     await t.tap(find.text('Allow'));
+    await t.pump();
+    expect(c.answers, isEmpty);
+    await t.tap(find.text('Allow'));
+    await t.pump();
+    expect(c.answers, ['w1:once:']);
+  });
+
+  testWidgets('the first tap only picks a row, Confirm answers it', (t) async {
+    _phone(t);
+    final c = FixtureController(SessionPaneState(permission: _prompt()));
+    await t.pumpWidget(_host(c));
+    // Reference PermissionDialog.tsx:1047-1051: the first tap highlights,
+    // the answer comes on the second tap of that row or on Confirm.
+    await t.tap(find.text('Always allow'));
+    await t.pump();
+    expect(c.answers, isEmpty);
+    // Moving the pick to another row does not answer either.
+    await t.tap(find.text('Allow'));
+    await t.pump();
+    expect(c.answers, isEmpty);
+    await t.tap(find.byKey(const Key('approval-confirm')));
     await t.pump();
     expect(c.answers, ['w1:once:']);
   });

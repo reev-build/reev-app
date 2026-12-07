@@ -21,6 +21,7 @@ class ReevConversationRowView extends StatelessWidget {
     this.onForkAssistant,
     this.onSpeakAssistant,
     this.speakingRowId,
+    this.onAssistantFeedback,
   });
   final RowMap row;
   final void Function(String parentSessionId, int parentRowId)? onNavigateToRow;
@@ -38,6 +39,11 @@ class ReevConversationRowView extends StatelessWidget {
   /// [speakingRowId] is the reply currently being read (shows Stop).
   final void Function(int rowId, String text)? onSpeakAssistant;
   final int? speakingRowId;
+
+  /// Like / dislike on a reply: (row wire id, the new rating or null to clear
+  /// it). Null hides the pair. The host persists it and the row reverts when
+  /// the write does not land.
+  final Future<bool> Function(int rowId, String? feedback)? onAssistantFeedback;
 
   static const kinds = [
     'turnHeader', 'userInput', 'assistantText', 'reasoning', 'toolCall',
@@ -61,7 +67,10 @@ class ReevConversationRowView extends StatelessWidget {
                   final v = AssistantTextView(row);
                   onSpeakAssistant!(v.rowId, v.copyText ?? v.text);
                 },
-          speaking: speakingRowId != null && speakingRowId == AssistantTextView(row).rowId),
+          speaking: speakingRowId != null && speakingRowId == AssistantTextView(row).rowId,
+          onFeedback: onAssistantFeedback == null
+              ? null
+              : (fb) => onAssistantFeedback!(AssistantTextView(row).rowId, fb)),
       'reasoning' => showReasoning ? ReevReasoningRowView(view: ReasoningView(row)) : null,
       'toolCall' => ReevToolCallRow(view: ToolCallView(row), rendererFor: toolRenderer),
       'artifact' => ReevArtifactRow(view: ArtifactView(row)),

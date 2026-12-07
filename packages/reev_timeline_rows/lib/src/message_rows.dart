@@ -26,7 +26,15 @@ class ReevMessageActions extends StatelessWidget {
     this.onAnchor,
     this.timeText,
     this.showEdit = false,
+    this.feedback,
+    this.onFeedback,
   });
+
+  /// The rating stored on the reply and the sink for a new one. The pair is
+  /// drawn only when the host supplies [onFeedback], on a complete reply
+  /// (reference ConversationRowView MessageActions, v4:1483-1564).
+  final String? feedback;
+  final Future<bool> Function(String? feedback)? onFeedback;
 
   /// User bar (old app): the pencil is always drawn; inert until the host
   /// supplies [onEdit].
@@ -58,6 +66,9 @@ class ReevMessageActions extends StatelessWidget {
     final t = ReevRowStrings.of(context);
     final bar = Row(mainAxisAlignment: alignment, children: [
       _CopyAction(compact: compact, text: copyText, label: t('chat.message.copy'), copiedLabel: t('chat.message.copy.copied')),
+      if (onFeedback != null)
+        _FeedbackActions(
+            feedback: feedback, onFeedback: onFeedback!, compact: compact),
       if (onEdit != null || showEdit)
         _GhostAction(compact: compact, icon: Icons.edit_outlined, label: t('chat.message.edit'), onTap: onEdit),
       if (onSpeak != null)
@@ -332,7 +343,7 @@ class _ReevUserInputRowState extends State<ReevUserInputRow> {
 /// failed end states get a muted note.
 class ReevAssistantTextRow extends StatelessWidget {
   const ReevAssistantTextRow(
-      {super.key, required this.view, this.textBuilder, this.onFork, this.onSpeak, this.speaking = false});
+      {super.key, required this.view, this.textBuilder, this.onFork, this.onSpeak, this.speaking = false, this.onFeedback});
   final AssistantTextView view;
   final Widget Function(BuildContext, String text, bool streaming)? textBuilder;
 
@@ -343,6 +354,11 @@ class ReevAssistantTextRow extends StatelessWidget {
   /// Read-aloud entry; null hides it. [speaking] shows the stop state.
   final VoidCallback? onSpeak;
   final bool speaking;
+
+  /// Like / dislike sink: the new rating, or null to clear it. False means the
+  /// write did not land, and the pair goes back to the row's value. Null hides
+  /// the pair, the same way a missing onFork hides the fork entry.
+  final Future<bool> Function(String? feedback)? onFeedback;
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -390,12 +406,9 @@ class ReevAssistantTextRow extends StatelessWidget {
               speaking: speaking,
               showAnchor: true,
               compact: true,
-              timeText: view.createdAtMs == null
-                  ? null
-                  : MaterialLocalizations.of(context).formatTimeOfDay(
-                      TimeOfDay.fromDateTime(
-                          DateTime.fromMillisecondsSinceEpoch(view.createdAtMs!)),
-                      alwaysUse24HourFormat: false)),
+              feedback: view.feedback,
+              onFeedback: onFeedback,
+              timeText: replyTimeLabel(context, view.createdAtMs)),
       ],
     );
   }
@@ -417,5 +430,103 @@ class ReevReasoningRowView extends StatelessWidget {
             ? t('chat.reasoning.thought')
             : '${t('chat.reasoning.thought')} · ${t('chat.reasoning.durationSeconds', {'seconds': secs})}';
     return ReevReasoningRow(label: label, text: view.text, streaming: view.streaming);
+  }
+}
+
+/// The timestamp beside a reply, in the reference's four shapes
+/// (v4/messageTimeLabel.ts:91-113): the time alone for today, "Yesterday
+/// 14:05" for yesterday, month-day-time earlier this year, and
+/// year-month-day-time before that. A 12-hour clock with no date at all made
+/// yesterday's reply look like a fresh one.
+String? replyTimeLabel(BuildContext context, int? createdAtMs, {DateTime? now}) {
+  if (createdAtMs == null) return null;
+  final at = DateTime.fromMillisecondsSinceEpoch(createdAtMs);
+  final n = now ?? DateTime.now();
+  final m = MaterialLocalizations.of(context);
+  final time = m.formatTimeOfDay(TimeOfDay.fromDateTime(at),
+      alwaysUse24HourFormat: false);
+  bool sameDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+  if (sameDay(at, n)) return time;
+  if (sameDay(at, n.subtract(const Duration(days: 1)))) {
+    return ReevRowStrings.of(context)('chat.message.time.yesterday', {'time': time});
+  }
+  if (at.year == n.year) return '${m.formatShortMonthDay(at)}, $time';
+  return '${m.formatFullDate(at)}, $time';
+}
+
+/// The like / dislike pair on a complete reply.
+///
+/// Lit state is the row's own rating ([feedback]); this widget holds a copy
+/// only so the tap shows immediately. A dispatch that does not land - a false
+/// return or a throw - puts the pair back to what the row says, because a lit
+/// thumb that was never stored is a lie the user cannot see through.
+/// Reference: ConversationRowView MessageActions (v4:1483-1564) inside the one
+/// complete-only action row.
+class _FeedbackActions extends StatefulWidget {
+  const _FeedbackActions(
+      {required this.feedback, required this.onFeedback, this.compact = false});
+  final String? feedback;
+  final Future<bool> Function(String? feedback) onFeedback;
+  final bool compact;
+  @override
+  State<_FeedbackActions> createState() => _FeedbackActionsState();
+}
+
+class _FeedbackActionsState extends State<_FeedbackActions> {
+  String? _local;
+
+  @override
+  void initState() {
+    super.initState();
+    _local = widget.feedback;
+  }
+
+  @override
+  void didUpdateWidget(_FeedbackActions old) {
+    super.didUpdateWidget(old);
+    // The row is the authority: a projection that arrives after the tap
+    // replaces whatever the tap put here.
+    if (widget.feedback != old.feedback) _local = widget.feedback;
+  }
+
+  Future<void> _tap(String tapped) async {
+    final previous = _local;
+    // Re-tapping the lit one clears it, so like -> dislike is one dispatch.
+    final next = previous == tapped ? null : tapped;
+    setState(() => _local = next);
+    var landed = false;
+    try {
+      landed = await widget.onFeedback(next);
+    } catch (_) {
+      landed = false;
+    }
+    if (!landed && mounted) setState(() => _local = previous);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ReevRowStrings.of(context);
+    final colors = context.colors;
+    final up = _local == 'like';
+    final down = _local == 'dislike';
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      _GhostAction(
+        key: const ValueKey('message-like'),
+        compact: widget.compact,
+        icon: up ? Icons.thumb_up : Icons.thumb_up_outlined,
+        label: t(up ? 'chat.message.liked' : 'chat.message.like'),
+        color: up ? colors.foreground : null,
+        onTap: () => _tap('like'),
+      ),
+      _GhostAction(
+        key: const ValueKey('message-dislike'),
+        compact: widget.compact,
+        icon: down ? Icons.thumb_down : Icons.thumb_down_outlined,
+        label: t(down ? 'chat.message.disliked' : 'chat.message.dislike'),
+        color: down ? colors.foreground : null,
+        onTap: () => _tap('dislike'),
+      ),
+    ]);
   }
 }

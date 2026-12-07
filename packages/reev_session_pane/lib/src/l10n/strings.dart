@@ -670,6 +670,11 @@ class PaneStrings {
     'dTwop': 'Analyze a remote database (read-only) with SQL tools.',
     'dYolo': 'Run with fewer confirmations.',
     'yolo': 'Full access',
+    'yoloConfirmTitle': 'Turn on full access?',
+    'yoloConfirmBody':
+        'Every change then runs without asking first: file edits, shell commands and network access.',
+    'yoloConfirmAck': 'I understand the app will not ask me again',
+    'yoloConfirmCta': 'Turn on full access',
     'mode': 'Approval mode',
     'connecting': 'Connecting...',
     'readOnly': 'Read-only session',
@@ -1204,6 +1209,11 @@ class PaneStrings {
     'dTwop': 'حلّل قاعدة بيانات بعيدة (للقراءة فقط) بأدوات SQL.',
     'dYolo': 'تشغيل بتأكيدات أقل.',
     'yolo': 'وصول كامل',
+    'yoloConfirmTitle': 'تفعيل الوصول الكامل؟',
+    'yoloConfirmBody':
+        'سيتم تنفيذ كل تغيير دون سؤال مسبق: تعديل الملفات، وأوامر الطرفية، والوصول إلى الشبكة.',
+    'yoloConfirmAck': 'أفهم أن التطبيق لن يطلب موافقتي مرة أخرى',
+    'yoloConfirmCta': 'تفعيل الوصول الكامل',
     'mode': 'وضع الوصول',
     'connecting': 'جارٍ الاتصال...',
     'readOnly': 'جلسة للقراءة فقط',

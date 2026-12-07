@@ -105,6 +105,7 @@ class AssistantTextView extends RowBase {
         model = _n(r['model']),
         copyText = _n(r['copyText']),
         createdAtMs = _validMs((r['createdAt'] as num?)?.toInt()),
+        feedback = _n(r['feedback']),
         hideActions = r['hideActions'] == true;
   /// Row creation time (epoch ms) when the hub supplies it; drives the
   /// timestamp next to the action icons.
@@ -117,6 +118,11 @@ class AssistantTextView extends RowBase {
   /// turn's tail segment, copying the turn's merged text).
   final String? copyText;
   final bool hideActions;
+
+  /// The rating stored on this reply ('like' / 'dislike'), null when unrated.
+  /// The action bar lights the matching thumb from it; a tap sends the new
+  /// value and the projection that comes back is the authority.
+  final String? feedback;
   bool get streaming => state == 'streaming';
 }
 

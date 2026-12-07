@@ -313,6 +313,21 @@ class ReevSidebar extends StatelessWidget {
                         onReorder: onReorderTask,
                         reorderHandleLabel: reorderHandleLabel,
                       )
+                    : tasks.isEmpty
+                    // Reference TaskList.tsx:454-461 prints taskList.noTasks
+                    // instead of an empty scroll view, so a first run or a
+                    // list the user emptied says so rather than looking broken.
+                    ? Padding(
+                        padding: const EdgeInsetsDirectional.fromSTEB(
+                            16, 24, 16, 16),
+                        child: Text(
+                          r.taskListNoTasks,
+                          key: const ValueKey('sb.empty'),
+                          textAlign: TextAlign.center,
+                          style: context.typography.sm
+                              .copyWith(color: colors.foregroundSubtle),
+                        ),
+                      )
                     : ListView.builder(
                         padding: const EdgeInsetsDirectional.fromSTEB(8, 8, 8, 8),
                         itemCount: tasks.length,

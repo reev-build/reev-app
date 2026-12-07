@@ -773,6 +773,13 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         final s = ref.read(speakingReplyProvider);
         return s?.sessionId == widget.sessionId ? s!.rowId : null;
       }(),
+      // The rating lives on the reply row itself: the leaf action bar lights
+      // the thumb at once and puts it back when the dispatch does not land
+      // (setAssistantFeedback answers false in that case).
+      onAssistantFeedback: widget.readOnly
+          ? null
+          : (rowId, fb) =>
+              _c.setAssistantFeedback('$rowId', AssistantFeedback.parse(fb)),
       toolRenderer: (ctx, v) {
         // A permission prompt that timed out comes back as a tool error whose
         // message is the engine's own sentence, "Permission denied: no answer"

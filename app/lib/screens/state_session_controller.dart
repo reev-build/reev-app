@@ -1051,6 +1051,11 @@ class StateSessionController implements pane.SessionPaneController {
     // settled copy feeds both the pane groups and the raw store the host row
     // view renders from, so the two never disagree about a card's state.
     final settled = _settleFinishedTurnRows(expanded, live: canStop);
+    // Reference chatLoadingVisibility.ts: a prompt or work already on screen
+    // is the progress feedback, so the turn's "Working" line is suppressed
+    // while one is pending. Computed once from the settled rows, then handed
+    // to both places that build a live group.
+    final loadingBlocked = _loadingBlockedBy(snap, settled);
     _raw
       ..clear()
       ..addEntries(settled.map((r) => MapEntry('${r['rowId']}', r)));
@@ -1078,7 +1083,10 @@ class StateSessionController implements pane.SessionPaneController {
       tasks: _planTasks(snap),
       rows: _applyReasoningVisibility(_lastTimelineRows = _withNotices([
         ..._withFailedAssistantRow(
-            _withWorkflowDigests(_groupedRows(settled, live: canStop), settled, snap)),
+            _withWorkflowDigests(
+                _groupedRows(settled, live: canStop, loadingBlocked: loadingBlocked),
+                settled,
+                snap)),
         // Live child sessions from the v4 subagent projection. The row id IS
         // the engine's childSessionId, so the tap opens the session the
         // engine mounted (never a host-side run id).
@@ -1603,6 +1611,57 @@ class StateSessionController implements pane.SessionPaneController {
   /// rewritten rather than the rows dropped. Rows are copied, never mutated
   /// (the raw wire map is shared with the host row view).
 
+  /// Whether the live turn's "Working" indicator must stay hidden because a
+  /// surface on screen already says what the turn is waiting for.
+  ///
+  /// Port of chatLoadingVisibility.ts (reference 82a618d4): a pending
+  /// permission or AskUserQuestion, an active compact or goal-verifier work,
+  /// a tool row awaiting approval, or a running compact / goalVerify marker.
+  /// The snapshot's pendingInteractions and activeWorks are the authority; the
+  /// row checks are the fallback for a restored or out-of-order window where
+  /// only the rows say so yet, which is the case the reference's comment
+  /// describes. ExitPlanMode and other userInput semantics stay out, exactly
+  /// as the reference keeps them out.
+  static bool _loadingBlockedBy(
+      rs.ConversationSnapshot? snap, List<rs.Row> rows) {
+    for (final i in snap?.pendingInteractions ??
+        const <Map<String, dynamic>>[]) {
+      final p = i['payload'];
+      if (p is! Map) continue;
+      final kind = '${p['kind'] ?? ''}';
+      if (kind == 'permission') return true;
+      if (kind == 'userInput' && '${p['toolName'] ?? ''}' == 'AskUserQuestion') {
+        return true;
+      }
+    }
+    final control = snap?.rest['control'];
+    if (control is Map) {
+      final works = control['activeWorks'];
+      if (works is List) {
+        for (final w in works) {
+          if (w is! Map) continue;
+          final kind = '${w['kind'] ?? ''}';
+          if (kind == 'compact' || kind == 'goalVerifier') return true;
+        }
+      }
+    }
+    for (final r in rows) {
+      final kind = '${r['kind']}';
+      if (kind == 'toolCall' && '${r['status'] ?? ''}' == 'pendingApproval') {
+        return true;
+      }
+      if (kind != 'timelineMarker') continue;
+      final m = r['marker'];
+      if (m is! Map) continue;
+      final type = '${m['type'] ?? ''}';
+      if (type == 'compact' && '${m['status'] ?? ''}' == 'running') return true;
+      if (type == 'goalVerify' && '${m['outcome'] ?? ''}' == 'running') {
+        return true;
+      }
+    }
+    return false;
+  }
+
   static int? _firstActiveWorkStart(Object? control) {
     if (control is! Map) return null;
     final w = control['activeWorks'];
@@ -1973,7 +2032,7 @@ class StateSessionController implements pane.SessionPaneController {
   /// assistant delta arrives), and every consumer of it (the group's collapse
   /// state, the Working indicator, the live duration) must not flap with it.
   List<pane.ConversationRow> _groupedRows(List<rs.Row> rows,
-      {bool live = false}) {
+      {bool live = false, bool loadingBlocked = false}) {
     final out = <pane.ConversationRow>[];
     // A turn can hold more than one group (a marker, a background prompt or a
     // user row between two tool rounds ends the first). Two rows with one id
@@ -2080,6 +2139,7 @@ class StateSessionController implements pane.SessionPaneController {
               : null,
           end: endByTurn[turn] ?? pane.WorkedTurnEnd.completed,
           answered: answered,
+          loadingBlocked: loadingBlocked,
           items: items));
       i = j;
     }
@@ -2114,6 +2174,7 @@ class StateSessionController implements pane.SessionPaneController {
                   aw != null ? DateTime.fromMillisecondsSinceEpoch(aw) : null,
               end: pane.WorkedTurnEnd.completed,
               answered: false,
+              loadingBlocked: loadingBlocked,
               items: const []));
         }
       }

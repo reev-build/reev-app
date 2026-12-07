@@ -16,15 +16,46 @@ bool _isReject(PermissionOption e) =>
     (e.kind != null &&
         (e.kind!.startsWith('reject') || e.kind == 'deny'));
 
-class PermissionDock extends StatelessWidget {
+class PermissionDock extends StatefulWidget {
   const PermissionDock({super.key, required this.prompt, required this.onAnswer});
   final PermissionPrompt prompt;
   final Future<void> Function(String optionId, String? text) onAnswer;
+  @override
+  State<PermissionDock> createState() => _PermissionDockState();
+}
+
+class _PermissionDockState extends State<PermissionDock> {
+  /// The row the user picked but has not answered yet. The reference answers
+  /// on a second tap of that row or on Confirm, never on the first tap
+  /// (PermissionDialog.tsx:1047-1051, :1272-1285): a permission grant is a
+  /// decision, and one tap away from any row it can be a mis-tap.
+  String? _picked;
+
+  @override
+  void didUpdateWidget(PermissionDock old) {
+    super.didUpdateWidget(old);
+    // A different prompt is a different question; the pick does not carry.
+    if (old.prompt.id != widget.prompt.id) _picked = null;
+  }
+
+  void _pick(PermissionOption e) {
+    if (!e.enabled) return;
+    if (_picked == e.id) {
+      widget.onAnswer(e.id, null);
+      return;
+    }
+    setState(() => _picked = e.id);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final prompt = widget.prompt;
+    final onAnswer = widget.onAnswer;
     final s = PaneStrings.of(context);
     final o = prompt.options;
+    // A pick that the current prompt no longer offers answers nothing.
+    final picked =
+        o.any((e) => !e.freeText && e.id == _picked) ? _picked : null;
     final deny = o.where(_isReject).firstOrNull;
     final free = o.where((e) => e.freeText).firstOrNull;
     // Reference (PermissionDialog): one numbered row per option, in wire
@@ -39,11 +70,12 @@ class PermissionDock extends StatelessWidget {
             label: e.label,
             description: e.description,
             reject: _isReject(e),
+            selected: picked == e.id,
             tag: e.elevated ? s.t('notRecommended') : null,
             kind: e.elevated
                 ? ReevApprovalOptionKind.elevated
                 : ReevApprovalOptionKind.normal,
-            onTap: e.enabled ? () => onAnswer(e.id, null) : null,
+            onTap: e.enabled ? () => _pick(e) : null,
           ),
     ];
     final risk = switch (prompt.risk) {
@@ -86,6 +118,11 @@ class PermissionDock extends StatelessWidget {
             allowLabel: s.t('confirm'),
             denyLabel: deny?.label ?? s.t('cancel'),
             numberedOptions: numbered,
+            // The reference's Confirm (common.confirm): answers the picked
+            // row. Disabled-looking until something is picked, because it has
+            // nothing to confirm yet.
+            confirmLabel: s.t('confirm'),
+            onConfirm: picked == null ? null : () => onAnswer(picked, null),
             freeTextHint: free == null ? null : s.t('permFree'),
             freeTextSendLabel: free == null ? null : s.t('send'),
             onFreeText: free == null ? null : (text) => onAnswer(free.id, text.trim()),

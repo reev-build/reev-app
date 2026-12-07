@@ -1480,6 +1480,11 @@ class _State extends ConsumerState<ReevComposerView> {
       stopLabel: l.stop,
       attachLabel: l.attach,
       running: showStop,
+      // The reference's allowSubmitWhenEmpty (v4/ConversationComposer.tsx:
+      // 3157-3166): a draft with an upload, a mention or a code comment is
+      // sendable with no text, so the send circle stays live for an
+      // attachment-only message.
+      allowSubmitWhenEmpty: flow.hasDraftToSubmit,
       onSend: sendAction,
       onSendLongPress: sendInverted,
       onStop: showStop ? () => unawaited(flow.stop()) : null,

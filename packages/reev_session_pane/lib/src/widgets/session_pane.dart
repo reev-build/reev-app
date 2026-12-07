@@ -569,6 +569,9 @@ class _BodyState extends State<_Body> {
             key: ValueKey('q-${st.question!.id}'),
             prompt: st.question!,
             onAnswer: (a) => c.answerQuestion(st.question!.id, a),
+            // Dismiss declines the request itself, from any question.
+            onDismiss: () => c.answerQuestion(st.question!.id,
+                const <QuestionAnswer>[], decline: true),
           )
         else if (widget.composerBuilder != null)
           ConstrainedBox(

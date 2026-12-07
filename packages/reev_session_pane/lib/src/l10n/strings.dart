@@ -710,6 +710,10 @@ class PaneStrings {
     'question': 'Question',
     'questionOf': '{i} of {n}',
     'skip': 'Skip',
+    // chat.elicitation.dismiss from the shipped catalog
+    // (app_localizations_en.dart:21235). Distinct from 'dismiss' above, which
+    // is a banner's "hide".
+    'questionDismiss': 'Dismiss',
     'back': 'Back',
     'next': 'Next',
     'submit': 'Submit',
@@ -1248,6 +1252,8 @@ class PaneStrings {
     'question': 'سؤال',
     'questionOf': '{i} من {n}',
     'skip': 'تخطي',
+    // chat.elicitation.dismiss (app_localizations_ar.dart:21200).
+    'questionDismiss': 'إغلاق',
     'back': 'رجوع',
     'next': 'التالي',
     'submit': 'إرسال',

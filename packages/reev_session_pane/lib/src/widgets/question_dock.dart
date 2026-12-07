@@ -7,9 +7,13 @@ import '../model/state.dart';
 /// system's ReevQuestionPanel (progress, option cards, Other free text,
 /// Back / Skip / Next-Submit); this widget only maps the pane model.
 class QuestionDock extends StatelessWidget {
-  const QuestionDock({super.key, required this.prompt, required this.onAnswer});
+  const QuestionDock(
+      {super.key, required this.prompt, required this.onAnswer, this.onDismiss});
   final QuestionPrompt prompt;
   final Future<void> Function(List<QuestionAnswer> answers) onAnswer;
+
+  /// The reference's Dismiss: declines the request itself, from any question.
+  final Future<void> Function()? onDismiss;
 
   @override
   Widget build(BuildContext context) {
@@ -39,12 +43,13 @@ class QuestionDock extends StatelessWidget {
             back: s.t('back'),
             submit: s.t('submit'),
             skip: s.t('skip'),
+            dismiss: s.t('questionDismiss'),
             otherLabel: s.t('other'),
             otherHint: s.t('otherHint'),
             multiHint: s.t('multiHint'),
             recommended: s.t('recommended'),
           ),
-          onSkip: () => onAnswer(const []),
+          onDismiss: onDismiss,
           onSubmit: (answers) => onAnswer([
             for (var i = 0; i < answers.length; i++)
               QuestionAnswer(prompt.items[i].id, answers[i].selected.toList(),

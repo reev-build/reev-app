@@ -618,6 +618,7 @@ class ReevQuestionLabels {
     required this.back,
     required this.submit,
     required this.skip,
+    required this.dismiss,
     required this.otherLabel,
     required this.otherHint,
     required this.multiHint,
@@ -630,6 +631,10 @@ class ReevQuestionLabels {
   final String back;
   final String submit;
   final String skip;
+
+  /// The reference's chat.elicitation.dismiss: leaves the whole questionnaire
+  /// from any question, in one tap.
+  final String dismiss;
   final String otherLabel;
   final String otherHint;
   final String multiHint;
@@ -647,6 +652,7 @@ class ReevQuestionPanel extends StatefulWidget {
     required this.labels,
     required this.onSubmit,
     this.onSkip,
+    this.onDismiss,
     this.initialIndex = 0,
     this.initialAnswers,
   });
@@ -654,6 +660,10 @@ class ReevQuestionPanel extends StatefulWidget {
   final ReevQuestionLabels labels;
   final ValueChanged<List<ReevQuestionAnswer>> onSubmit;
   final VoidCallback? onSkip;
+
+  /// Decline the request itself (the wire's "decline"), as opposed to
+  /// [onSubmit] with nothing answered, which is still an accept.
+  final VoidCallback? onDismiss;
   final int initialIndex;
   final List<ReevQuestionAnswer>? initialAnswers;
 
@@ -884,8 +894,20 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
                       variant: ReevButtonVariant.ghost,
                       icon: const Icon(Icons.arrow_back, size: 18),
                       onPressed: () => setState(() => _i--),
-                    )
-                  else if (widget.onSkip != null)
+                    ),
+                  // The reference dismisses the whole questionnaire in one tap
+                  // from ANY question (ElicitationDialog.tsx:1148-1151, dismiss()
+                  // at :527-530 responding "decline"). Ours only offered Skip on
+                  // the first question, so declining from question 2 meant
+                  // walking Back to question 1 to reach it.
+                  if (widget.onDismiss != null) ...[
+                    if (_i > 0) const SizedBox(width: ReevSpacing.s2),
+                    ReevButton(
+                      label: l.dismiss,
+                      variant: ReevButtonVariant.secondary,
+                      onPressed: widget.onDismiss,
+                    ),
+                  ] else if (_i == 0 && widget.onSkip != null)
                     ReevButton(
                       label: l.skip,
                       variant: ReevButtonVariant.ghost,

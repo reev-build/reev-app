@@ -23,6 +23,7 @@ ReevQuestionLabels _labels() => ReevQuestionLabels(
   back: 'Back',
   submit: 'Submit',
   skip: 'Skip',
+  dismiss: 'Dismiss',
   otherLabel: 'Other',
   otherHint: 'Type your answer',
   multiHint: 'Select all that apply',

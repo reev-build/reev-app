@@ -26,6 +26,7 @@ pub mod ports_glue;
 mod mcp_apps_svc;
 pub mod jobs;
 pub mod offpeak_host;
+pub mod offpeak_runner;
 pub mod maintenance;
 pub mod rewind;
 pub mod search;
@@ -145,7 +146,13 @@ pub fn build_registry_with_agent_shared(
     // installed after startup reaches the composer without a restart.
     let model_catalog = services.as_ref().and_then(|s| s.model_catalog_source());
     let mut r = build_registry_shared(b, services);
-    let backend = Arc::new(reev_protocol::services::AgentBackend::new(agent));
+    // The one place production gives the host the ability to start a task: the registry that has an agent
+    // client is the registry whose idle-time tasks can run. A host that failed to arm stays without a
+    // runner, and its due tasks then say so on every pass instead of looking dispatched.
+    if let Some(host) = offpeak_host::OffPeakHost::shared() {
+        offpeak_runner::install(&host, agent.clone());
+    }
+    let backend = Arc::new(reev_protocol::services::AgentBackend::new(agent.clone()));
     let mut session = reev_protocol::services::ZCodeSessionService::with_backend(backend.clone());
     if let Some(source) = model_catalog {
         session = session.with_model_catalog_source(source);

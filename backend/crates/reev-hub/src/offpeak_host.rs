@@ -271,6 +271,9 @@ pub struct DispatchReport {
     pub claimed: usize,
     /// Tasks a runner accepted; their row is `running`.
     pub started: usize,
+    /// Due tasks the pass could not even attempt because no runner was installed. The same fact as the
+    /// `REEV_OFFPEAK_UNDISPATCHED` line, kept as a number so a test can assert it without reading stderr.
+    pub undispatched: usize,
     /// `(task id, reason)` for each claim the runner refused.
     pub failed: Vec<(String, String)>,
 }
@@ -422,7 +425,12 @@ impl OffPeakHost {
         *self.hooks.changed.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
     }
 
-    /// Arm the scheduler tick: called when a ticket turns `ready`, i.e. when a task can be dispatched.
+    /// Arm the scheduler tick: meant for when a ticket turns `ready`, i.e. when a task can be dispatched.
+    ///
+    /// Nothing in the tree calls this yet, and it is not a missing wire: with the dispatch loop running,
+    /// an unarmed wake is a latency question, not a correctness one, because the next pass lists due tasks
+    /// anyway and `DISPATCH_INTERVAL_MS` is what bounds the delay. It buys only that bound. Whoever wires
+    /// it should know that before assuming an uncalled function means a broken one.
     pub fn set_scheduler_wake(&self, f: Arc<dyn Fn() + Send + Sync>) {
         *self.hooks.scheduler_wake.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
     }
@@ -449,6 +457,12 @@ impl OffPeakHost {
         self.kick();
     }
 
+    /// Whether a runner is installed. Production assembly installs one; a host built with `assemble`
+    /// alone does not, which is the state `dispatch_once` reports as `undispatched`.
+    pub fn has_runner(&self) -> bool {
+        self.runner.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    }
+
     /// Whether the dispatch thread has started. `false` on a host built with `arm_loop = false`.
     pub fn dispatch_loop_started(&self) -> bool {
         self.dispatch_started.load(Ordering::SeqCst)
@@ -473,6 +487,7 @@ impl OffPeakHost {
         };
         report.due = due.len();
         let Some(runner) = runner else {
+            report.undispatched = due.len();
             for t in &due {
                 eprintln!("REEV_OFFPEAK_UNDISPATCHED task={} reason=no_runner queued_at={}", t.off_peak_task_id, t.queued_at);
             }
@@ -739,6 +754,7 @@ mod tests {
         // reports the due task and claims nothing; the row is untouched.
         let r = host.dispatch_once(now_ms());
         assert_eq!((r.due, r.claimed, r.started), (1, 0, 0), "{r:?}");
+        assert_eq!(r.undispatched, 1, "a due task with no runner is counted, not just logged");
         assert_eq!(repo.get(&id).unwrap().unwrap().status, "queued");
         assert_eq!(repo.dispatch_state(&id).unwrap().unwrap().0, 0, "nothing was attempted");
 

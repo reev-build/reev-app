@@ -9,6 +9,18 @@ import 'reev_button.dart';
 import 'reev_focus.dart';
 import 'reev_motion_widgets.dart';
 
+/// Longest note the permission dock accepts in its free-text row. The
+/// reference caps the same row (PermissionDialog.tsx:1220,
+/// MAX_PERMISSION_FEEDBACK_CHARS from @zcode/shared/zcode-protocol-v4); the
+/// numeric value of that constant was not located at the pin, so this bound is
+/// ours: long enough for a real instruction, short enough to stay inside five
+/// lines on a phone.
+const int kPermissionNoteMaxChars = 1000;
+
+/// Lines the note field grows to before it scrolls inside itself (the
+/// reference's max-h-[5lh], PermissionDialog.tsx:1247).
+const int kPermissionNoteVisibleLines = 5;
+
 /// How risky the requested action is. Drives the accent colour and icon.
 enum ReevApprovalRisk { low, medium, high }
 
@@ -1282,6 +1294,24 @@ class _FreeTextState extends State<_FreeText> {
             onChanged: (_) => setState(() {}),
             onSubmitted: (_) => _send(),
             textInputAction: TextInputAction.send,
+            // The reference caps its deny/refine note and holds it to five
+            // visible lines inside the row (PermissionDialog.tsx:1215-1252:
+            // maxLength={MAX_PERMISSION_FEEDBACK_CHARS}, max-h-[5lh] with the
+            // textarea scrolling inside). Uncapped, a pasted paragraph pushes
+            // the option rows and Confirm off the sheet.
+            //
+            // The character bound is OURS: the reference's constant lives in
+            // @zcode/shared/zcode-protocol-v4 and its value was not located at
+            // the pin. 1000 is a real instruction and stays inside five lines
+            // on a phone.
+            minLines: 1,
+            maxLines: kPermissionNoteVisibleLines,
+            maxLength: kPermissionNoteMaxChars,
+            buildCounter: (context,
+                    {required int currentLength,
+                    required bool isFocused,
+                    int? maxLength}) =>
+                null,
             style: t.sm.copyWith(color: c.foreground),
             decoration: InputDecoration(
               hintText: widget.hint,

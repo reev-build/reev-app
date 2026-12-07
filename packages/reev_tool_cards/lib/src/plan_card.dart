@@ -51,21 +51,81 @@ class _PlanCardState extends State<PlanCard> {
       if (h != null) {
         out.add(Padding(
             padding: const EdgeInsets.only(top: 4, bottom: 2),
-            child: Text(h.group(2)!,
+            child: Text.rich(TextSpan(children: _inline(h.group(2)!)),
                 style: TextStyle(
-                    color: c.foreground, fontWeight: FontWeight.w600, fontSize: 14))));
+                    color: c.foreground,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14))));
+        continue;
+      }
+      // A plan is mostly a checklist, and "- [ ] x" used to be drawn as the
+      // literal bullet "•  [ ] x".
+      final t = RegExp(r'^\s*[-*]\s+\[([ xX])\]\s+(.*)$').firstMatch(line);
+      if (t != null) {
+        final done = t.group(1)!.toLowerCase() == 'x';
+        out.add(Padding(
+            padding: const EdgeInsetsDirectional.only(start: 8, top: 2, bottom: 2),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Padding(
+                padding: const EdgeInsetsDirectional.only(top: 2, end: 8),
+                child: Icon(
+                    done
+                        ? Icons.check_box_outlined
+                        : Icons.check_box_outline_blank,
+                    size: 14,
+                    color: done ? c.success : c.subtle),
+              ),
+              Expanded(
+                  child: Text.rich(TextSpan(children: _inline(t.group(2)!)),
+                      style: TextStyle(
+                          color: c.subtle,
+                          decoration:
+                              done ? TextDecoration.lineThrough : null))),
+            ])));
         continue;
       }
       final b = RegExp(r'^\s*[-*]\s+(.*)$').firstMatch(line);
       if (b != null) {
         out.add(Padding(
             padding: const EdgeInsetsDirectional.only(start: 8),
-            child: Text('•  ${b.group(1)}', style: TextStyle(color: c.subtle))));
+            child: Text.rich(
+                TextSpan(children: [
+                  TextSpan(text: '•  ', style: TextStyle(color: c.subtle)),
+                  ..._inline(b.group(1)!),
+                ]),
+                style: TextStyle(color: c.subtle))));
         continue;
       }
-      out.add(Text(line, style: TextStyle(color: c.subtle)));
+      out.add(Text.rich(TextSpan(children: _inline(line)),
+          style: TextStyle(color: c.subtle)));
     }
     return out;
+  }
+
+  /// `code` in the mono face, **bold** in the strong weight. Inline code used
+  /// to keep its backticks on screen.
+  List<InlineSpan> _inline(String text) {
+    final spans = <InlineSpan>[];
+    final re = RegExp(r'`([^`]+)`|\*\*([^*]+)\*\*');
+    var i = 0;
+    for (final m in re.allMatches(text)) {
+      if (m.start > i) spans.add(TextSpan(text: text.substring(i, m.start)));
+      final code = m.group(1);
+      if (code != null) {
+        // The bundled mono face is registered under the design package, so the
+        // family name alone resolves to nothing and every glyph draws as a box.
+        spans.add(TextSpan(
+            text: code,
+            style: ReevTypography.compact().monoBase.copyWith(fontSize: 13)));
+      } else {
+        spans.add(TextSpan(
+            text: m.group(2),
+            style: const TextStyle(fontWeight: FontWeight.w600)));
+      }
+      i = m.end;
+    }
+    if (i < text.length) spans.add(TextSpan(text: text.substring(i)));
+    return spans;
   }
 
   @override
@@ -131,7 +191,18 @@ class _PlanCardState extends State<PlanCard> {
                   ),
                 ]),
               ),
-              Stack(alignment: Alignment.bottomCenter, children: [
+              // Read-only: nothing can open a detail view, so the plan is not
+              // clipped behind a pill that would do nothing. The card sits in
+              // a scrolling transcript, which is the scroll it needs.
+              if (widget.onOpenDetail == null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: _lines(c)),
+                )
+              else
+                Stack(alignment: Alignment.bottomCenter, children: [
                 SizedBox(width: double.infinity, child: ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: 256),
                   child: ShaderMask(

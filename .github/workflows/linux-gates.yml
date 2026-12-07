@@ -761,6 +761,32 @@ jobs:
           echo "cargo test -p reev-agent-tools --lib --features quickjs"
           echo "cargo test -p reev-android --no-default-features --test host  <- what the APK ships (codemagic.yaml)"
           echo "cargo test -p reev-android --test host                     <- default features, node on"
+      - name: cargo test
+        working-directory: backend
+        run: |
+          # The declared reds are RUN here, not skipped, and the log is kept so the
+          # next step can classify them by name. The job fails for any failure that
+          # is not declared, and for a suite that failed without naming a test at
+          # all - that second case is a build or harness failure, never a red.
+          set +eo pipefail
+          cargo test --locked --no-fail-fast -p reev-protocol -p reev-hub -p reev-extensions -p reev-agent-models -p reev-services -p reev-supervisor -p reev-agent-core -p reev-android -p reev-fts 2>&1 | tee "$RUNNER_TEMP/suite.log"
+          rc=${PIPESTATUS[0]}
+          printf '%s\n' "$KNOWN_RED" | sed '/^$/d' | cut -d'|' -f1 > "$RUNNER_TEMP/known_red.txt"
+          failed=$(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/suite.log" | sed -n 's/^test \(.*\) \.\.\. FAILED$/\1/p' | sort -u)
+          if [ "$rc" -ne 0 ] && [ -z "$failed" ]; then
+            echo "HARNESS: the suite failed and named no failing test - that is a build or harness failure, so no test verdict exists"
+            exit 1
+          fi
+          unknown=$(printf '%s\n' "$failed" | grep -vxF -f "$RUNNER_TEMP/known_red.txt" | grep -v '^$' || true)
+          if [ -n "$unknown" ]; then
+            echo "### NEW BREAK: failing and not on the declared red list"
+            printf '  %s\n' $unknown
+            exit 1
+          fi
+          if [ "$rc" -ne 0 ]; then
+            echo "### suite red only on declared reds - see the known red step; not a new break"
+          fi
+          exit 0
       - name: known red, classified by name after the suite
         # One line per declared name, and it is a fact rather than a summary:
         #   KNOWN RED    failed and on the list, so not a new break
@@ -792,32 +818,6 @@ jobs:
             fi
           done
           echo "### every failure that is not on that list is a new break and fails the job"
-      - name: cargo test
-        working-directory: backend
-        run: |
-          # The declared reds are RUN here, not skipped, and the log is kept so the
-          # next step can classify them by name. The job fails for any failure that
-          # is not declared, and for a suite that failed without naming a test at
-          # all - that second case is a build or harness failure, never a red.
-          set +eo pipefail
-          cargo test --locked --no-fail-fast -p reev-protocol -p reev-hub -p reev-extensions -p reev-agent-models -p reev-services -p reev-supervisor -p reev-agent-core -p reev-android -p reev-fts 2>&1 | tee "$RUNNER_TEMP/suite.log"
-          rc=${PIPESTATUS[0]}
-          printf '%s\n' "$KNOWN_RED" | sed '/^$/d' | cut -d'|' -f1 > "$RUNNER_TEMP/known_red.txt"
-          failed=$(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/suite.log" | sed -n 's/^test \(.*\) \.\.\. FAILED$/\1/p' | sort -u)
-          if [ "$rc" -ne 0 ] && [ -z "$failed" ]; then
-            echo "HARNESS: the suite failed and named no failing test - that is a build or harness failure, so no test verdict exists"
-            exit 1
-          fi
-          unknown=$(printf '%s\n' "$failed" | grep -vxF -f "$RUNNER_TEMP/known_red.txt" | grep -v '^$' || true)
-          if [ -n "$unknown" ]; then
-            echo "### NEW BREAK: failing and not on the declared red list"
-            printf '  %s\n' $unknown
-            exit 1
-          fi
-          if [ "$rc" -ne 0 ]; then
-            echo "### suite red only on declared reds - see the known red step; not a new break"
-          fi
-          exit 0
       - name: cargo test reev-agent-tools
         if: always()
         # The tool surface is where the sweep's fixes land, and it was the one

@@ -57,6 +57,11 @@ typedef AttachmentSource = Future<PickedAttachment> Function(String uploadId);
 
 const attachmentChunkMaxBytes = 512 * 1024;
 const attachmentMaxBytes = 20 * 1024 * 1024;
+
+/// How many files one composer may hold. Reference `MAX_CHAT_ATTACHMENTS`
+/// (packages/ui/src/lib/chatAttachments.ts:40 @82a618d4); a pick that would go
+/// over is cut and the composer says so (useComposerAttachments.ts:717-725).
+const attachmentMaxCount = 10;
 const attachmentUploadMaxChunks = 64;
 const attachmentUploadMaxConcurrent = 16;
 

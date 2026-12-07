@@ -5,8 +5,11 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_composer/reev_composer.dart';
-import 'package:reev_state/reev_state.dart' show attachmentMaxBytes;
+import 'package:reev_design/reev_design.dart';
+import 'package:reev_state/reev_state.dart'
+    show attachmentMaxBytes, attachmentMaxCount, attachmentUploadsProvider;
 
+import '../l10n/app_localization.dart';
 import 'demo.dart';
 import 'services.dart';
 
@@ -77,6 +80,17 @@ class PickedFileRef {
   final Future<Uint8List> Function() readBytes;
 }
 
+/// The files a composer may still take: the reference caps a composer at
+/// `MAX_CHAT_ATTACHMENTS` (chatAttachments.ts:40 @82a618d4) and warns when a
+/// pick would go over it (useComposerAttachments.ts:717-725), rather than
+/// accepting the extras silently.
+List<PickedFileRef> capPickedFiles(List<PickedFileRef> picked,
+    {required int existing}) {
+  final room = attachmentMaxCount - existing;
+  if (room <= 0) return const [];
+  return picked.length <= room ? picked : picked.sublist(0, room);
+}
+
 /// Every file from one system pick, registered in order. The picker itself is
 /// the multi-file variant: the reference opens a multi-file attachment input
 /// straight from the "+" menu row (useComposerAttachments.ts:836-843 and
@@ -140,9 +154,20 @@ Future<void> pickComposerAttachment(
     ));
   }
   if (!context.mounted) return;
+  final existing =
+      ref.read(attachmentUploadsProvider(key.scope)).length;
+  final capped = capPickedFiles(picked, existing: existing);
+  if (capped.length < picked.length) {
+    // The reference toasts every time a pick goes over the limit
+    // (`chat.attachments.maxFiles`, useComposerAttachments.ts:717-725).
+    ReevToaster.show(context,
+        message: context.r.chatAttachmentsMaxFiles(attachmentMaxCount),
+        kind: ReevToastKind.warning);
+  }
+  if (capped.isEmpty) return;
   final port = ref.read(composerPortProvider);
   await ingestPickedAttachments(
-    files: picked,
+    files: capped,
     newId: () => 'up-${port.newCommandId()}',
     register: (id, bytes, mime) => ref
         .read(attachmentRegistryProvider)

@@ -159,4 +159,22 @@ void main() {
     expect(added, ['a.txt'],
         reason: 'nothing is added to a composer that is no longer on screen');
   });
+
+  PickedFileRef ref(String n) => PickedFileRef(
+      name: n,
+      extension: 'txt',
+      sizeBytes: 1,
+      readBytes: () async => Uint8List.fromList([1]));
+
+  test('a pick is cut to the composer\'s remaining room', () {
+    final four = [ref('a'), ref('b'), ref('c'), ref('d')];
+    expect(capPickedFiles(four, existing: 0), hasLength(4),
+        reason: 'room to spare: nothing is dropped');
+    expect(capPickedFiles(four, existing: 8).map((f) => f.name), ['a', 'b'],
+        reason: 'two fit, so the first two in pick order are taken');
+    expect(capPickedFiles(four, existing: attachmentMaxCount), isEmpty,
+        reason: 'a full composer takes nothing more');
+    expect(capPickedFiles(four, existing: attachmentMaxCount + 3), isEmpty,
+        reason: 'an over-full composer never goes further over');
+  });
 }

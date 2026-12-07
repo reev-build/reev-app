@@ -602,7 +602,9 @@ impl Tool for Bash {
         "Bash"
     }
     fn description(&self) -> String {
-        let mut d = "Executes a shell command (sh) in the session working directory and returns combined stdout/stderr. The working directory persists between calls. Optional timeout in ms (default 120000, max 600000). Use run_in_background for long-running commands and read them with TaskOutput. Prefer Read/Grep/Glob/Edit over cat/grep/find/sed.".to_string();
+        // The static text is the contract's (one source); the note about WHERE the command runs is
+        // this host's and stays appended, because it depends on the route this build is using.
+        let mut d = crate::contract::get("Bash").unwrap().provider_description();
         if let Some(n) = environment_note(cfg!(target_os = "android"), crate::exec_route::current().is_some()) {
             d.push_str(n);
         }

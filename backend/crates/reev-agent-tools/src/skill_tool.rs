@@ -41,7 +41,10 @@ impl Tool for SkillTool {
     }
     fn description(&self) -> String {
         let list: Vec<String> = self.available().iter().map(|s| format!("- {}: {}", s.name, s.description)).collect();
-        format!("Execute a skill: loads its instructions. Available skills:\n{}", if list.is_empty() { "(none)".into() } else { list.join("\n") })
+        format!(
+            "Execute a skill: loads its instructions. Available skills:\n{}\n\nNever invent a skill name: use one from this list, or one the user typed as /<name>. Do not invoke a skill that is already running.",
+            if list.is_empty() { "(none)".into() } else { list.join("\n") }
+        )
     }
     fn input_schema(&self) -> Value {
         // `additionalProperties: false` because the contract says so, and because it is the only

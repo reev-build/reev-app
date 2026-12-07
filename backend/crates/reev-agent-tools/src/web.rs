@@ -593,7 +593,7 @@ impl Tool for WebSearch {
         "WebSearch"
     }
     fn description(&self) -> String {
-        "Search the web and return result titles, URLs and snippets. Supports allowed_domains / blocked_domains filters.".into()
+        crate::contract::get("WebSearch").unwrap().provider_description()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{

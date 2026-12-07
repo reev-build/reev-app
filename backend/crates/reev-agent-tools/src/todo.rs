@@ -24,7 +24,7 @@ impl Tool for TodoWrite {
         "TodoWrite"
     }
     fn description(&self) -> String {
-        "Create and update a task list for the current session. Each todo has `content`, `status` (\"pending\" | \"in_progress\" | \"completed\"), and `priority` (\"high\" | \"medium\" | \"low\"). Send the full list each call; it replaces the previous one. Prefer one in_progress at a time.".into()
+        crate::contract::get("TodoWrite").unwrap().provider_description()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{"todos":{"type":"array","description":"The complete updated todo list.","items":{"type":"object","properties":{
@@ -125,7 +125,7 @@ impl Tool for ExitPlanMode {
         "ExitPlanMode"
     }
     fn description(&self) -> String {
-        "Present the implementation plan to the user for approval and leave plan mode when approved.".into()
+        crate::contract::get("ExitPlanMode").unwrap().provider_description()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{

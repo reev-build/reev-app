@@ -509,7 +509,8 @@ mod tests {
     fn the_converted_handlers_read_their_description_from_the_contract() {
         let r = reev_agent_tools_testkit::registry();
         let names = ["TodoRead", "EnterPlanMode", "Glob", "TaskStop", "DbSchema", "DbQuery",
-            "DbRelation", "DbRules", "DbStatus", "DbLookup", "DbProfile", "TaskOutput"];
+            "DbRelation", "DbRules", "DbStatus", "DbLookup", "DbProfile", "TaskOutput",
+            "Edit", "Read", "Grep", "TodoWrite", "ExitPlanMode", "WebSearch", "Bash"];
         let mut checked = 0;
         for name in names {
             let Some(tool) = r.get(name) else { continue };
@@ -518,6 +519,24 @@ mod tests {
             checked += 1;
         }
         assert!(checked >= 8, "only {checked} of the converted tools are reachable through the testkit");
+    }
+
+    /// A contract claim that contradicts the tree is worse than a thin description, because it
+    /// ships. Two did: Read promised video input this port cannot produce, and Bash promised a
+    /// login shell initialised from the profile plus a `gh` CLI that the device does not have.
+    /// This is the narrow check the broad one would have been - the specific claims that were
+    /// false, asserted absent from what a model now reads.
+    #[test]
+    fn no_shipped_description_promises_what_the_tree_cannot_do() {
+        let r = reev_agent_tools_testkit::registry();
+        let read = r.get("Read").expect("Read is registered").description();
+        assert!(!read.contains("video"), "Read promises video input; fs_tools.rs reads images only: {read}");
+        let bash = r.get("Bash").expect("Bash is registered").description();
+        for claim in ["gh CLI", "user's profile", "git rebase -i"] {
+            assert!(!bash.contains(claim), "Bash promises {claim}, which this device does not have: {bash}");
+        }
+        let web = r.get("WebSearch").expect("WebSearch is registered").description();
+        assert!(!web.contains("December 2026"), "WebSearch carries a hardcoded month that is wrong after it: {web}");
     }
 
     #[test]

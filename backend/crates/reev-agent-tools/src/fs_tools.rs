@@ -122,7 +122,7 @@ impl Tool for Read {
         "Read"
     }
     fn description(&self) -> String {
-        "Reads a file from the local filesystem. file_path should be absolute. By default reads up to 2000 lines from the start; use offset (1-based line) and limit for large files. Results use `cat -n` format (line number, tab, text). Supports images (returned as base64 metadata). A repeated read of an unchanged range returns a short 'unchanged' stub.".into()
+        crate::contract::get("Read").unwrap().provider_description()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{
@@ -811,7 +811,7 @@ impl Tool for Edit {
         "Edit"
     }
     fn description(&self) -> String {
-        "Performs an exact string replacement in a file. The file must have been Read first. old_string must be unique unless replace_all is true. An empty old_string on a non-existent file creates it.".into()
+        crate::contract::get("Edit").unwrap().provider_description()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{

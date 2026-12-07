@@ -120,7 +120,7 @@ impl Tool for Grep {
         "Grep"
     }
     fn description(&self) -> String {
-        "Search file contents with a regular expression (ripgrep-compatible options). Respects .gitignore, skips hidden and binary files. output_mode: files_with_matches (default), content, count. head_limit defaults to 250 (0 = unlimited).".into()
+        crate::contract::get("Grep").unwrap().provider_description()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{

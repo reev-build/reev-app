@@ -15,6 +15,10 @@ import 'workflow_runs.dart';
 import 'cua_image_cache.dart';
 
 import 'package:reev_design/reev_design.dart';
+import 'package:reev_code/reev_code.dart'
+    show CodeTokenKind, KeywordHighlighter, codeSpanStyle;
+import 'package:reev_diff_viewer/reev_diff_viewer.dart'
+    show ReevDiffLabels, ReevLightweightDiffPreview;
 import 'package:reev_file_icons/reev_file_icons.dart';
 
 import 'grouper.dart';
@@ -896,7 +900,13 @@ class ToolCardBody extends StatelessWidget {
       case BodyKind.children:
         return children ?? const SizedBox.shrink();
       case BodyKind.diff:
-        kids.add(DiffView(hunks: spec.bodyData.cast<DiffHunk>()));
+        kids.add(
+          DiffView(
+            hunks: spec.bodyData.cast<DiffHunk>(),
+            path: spec.filePath,
+            labels: l.diffLabels,
+          ),
+        );
       case BodyKind.todo:
         return ReevFakeGlass(
           borderRadius: BorderRadius.circular(20),
@@ -1265,54 +1275,117 @@ class _CappedTextState extends State<CappedText> {
 
 class DiffView extends StatelessWidget {
   final List<DiffHunk> hunks;
-  const DiffView({super.key, required this.hunks});
+
+  /// The file the patch is for. Its extension is the only input to the language
+  /// the rows are coloured in, which is the reference's own rule: the inline
+  /// diff infers the language from the patch path (EditInlineDiffContent.tsx:
+  /// 71-83) and never from the lines themselves.
+  final String? path;
+
+  /// Counted notes for the preview; [ToolStrings.diffLabels] for the ambient
+  /// locale.
+  final ReevDiffLabels labels;
+
+  const DiffView({
+    super.key,
+    required this.hunks,
+    this.path,
+    this.labels = const ReevDiffLabels(),
+  });
+
+  /// The body stops growing here and scrolls inside this height.
+  static const double maxHeight = 240;
+
+  /// Row height for the preview's font size (ReevDiffStyle: 1.625 leading).
+  static const double rowHeight = 11.5 * 1.625;
+
   @override
   Widget build(BuildContext context) {
     final c = ToolCardTheme.of(context);
-    final lines = <(String, int?)>[];
+    final lines = <String>[];
     for (final h in hunks) {
-      lines.add(('@@ -${h.oldStart} +${h.newStart} @@', null));
-      for (final l in h.lines) {
-        lines.add((l, 1));
-      }
+      lines.add('@@ -${h.oldStart} +${h.newStart} @@');
+      lines.addAll(h.lines);
     }
+    final highlighter = KeywordHighlighter(
+      const <String>[],
+      language: KeywordHighlighter.languageForPath(path),
+    );
+    // The reference's inline diff is the lightweight preview with spans inside
+    // it, so this composes the same two pieces. A shrink-wrapped preview is not
+    // scrollable, so only a diff that fits the cap is handed one; anything
+    // taller gets the bounded viewport and scrolls.
+    final fits = lines.length * rowHeight <= maxHeight;
     return ReevFakeGlass(
       borderRadius: BorderRadius.circular(20),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 240),
+        constraints: const BoxConstraints(maxHeight: maxHeight),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(19),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: ReevLazyShrinkList.builder(
-              minItemExtent: 13,
-              itemCount: lines.length,
-              itemBuilder: (_, i) {
-                final (t, kind) = lines[i];
-                Color? bg;
-                if (kind != null && t.startsWith('+')) bg = c.diffAdd;
-                if (kind != null && t.startsWith('-')) bg = c.diffDel;
-                return Container(
-                  color: bg,
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: Text(
-                    t,
-                    softWrap: false,
-                    overflow: TextOverflow.clip,
-                    style: TextStyle(
-                      color: kind == null ? c.subtle : c.foreground,
-                      fontSize: 11.5,
-                      fontFamily: ReevTypography.monoFamily,
-                      package: 'reev_design',
-                      fontFamilyFallback: ReevTypography.monoFallback,
-                    ),
-                  ),
-                );
-              },
-            ),
+          child: ReevLightweightDiffPreview(
+            lines: lines,
+            fontSize: 11.5,
+            shrinkWrap: fits,
+            // The card's glass is the surface; an opaque preview background
+            // would cover it.
+            background: Colors.transparent,
+            labels: labels,
+            spanBuilder: (content, index, base) =>
+                _spans(context, content, base, highlighter, c.subtle),
           ),
         ),
       ),
+    );
+  }
+
+  /// One row's syntax spans, drawn on the diff's own text style. The add/remove
+  /// colour stays on the row background, so the glyphs keep the token colours
+  /// the code viewer uses. A hunk header is not code and keeps the subtle ink
+  /// it had.
+  List<InlineSpan>? _spans(
+    BuildContext context,
+    String content,
+    TextStyle base,
+    KeywordHighlighter highlighter,
+    Color subtle,
+  ) {
+    if (content.startsWith('@@')) {
+      return [TextSpan(text: content, style: base.copyWith(color: subtle))];
+    }
+    final spans = highlighter.highlightLine(content);
+    if (spans.isEmpty) return null;
+    final out = <InlineSpan>[];
+    var i = 0;
+    for (final s in spans) {
+      final a = s.start.clamp(0, content.length);
+      final b = s.end.clamp(a, content.length);
+      if (a > i) out.add(TextSpan(text: content.substring(i, a)));
+      if (b > a) {
+        out.add(
+          TextSpan(
+            text: content.substring(a, b),
+            style: _tokenStyle(context, s.kind, base),
+          ),
+        );
+      }
+      i = b;
+    }
+    if (i < content.length) out.add(TextSpan(text: content.substring(i)));
+    return out;
+  }
+
+  /// The token's ink, weight and slant from the one place that owns them
+  /// ([codeSpanStyle]), applied to the diff's own size and leading.
+  TextStyle _tokenStyle(
+    BuildContext context,
+    CodeTokenKind kind,
+    TextStyle base,
+  ) {
+    final token = codeSpanStyle(context, kind);
+    return base.copyWith(
+      color: token.color,
+      fontWeight: token.fontWeight,
+      fontStyle: token.fontStyle,
     );
   }
 }

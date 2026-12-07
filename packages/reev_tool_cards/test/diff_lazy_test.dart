@@ -21,23 +21,31 @@ void main() {
       ]),
     ])));
     await t.pump();
+    // Rows are Text.rich now (the preview draws spans, not plain strings), so
+    // the row text is the span's plain text, without the +/- marker.
     final built = find
         .byWidgetPredicate((w) =>
             w is Text &&
-            (w.data?.startsWith('+add') ?? w.data?.startsWith('-del') ?? false))
+            (w.textSpan?.toPlainText().startsWith('add ') ?? false))
         .evaluate()
         .length;
     expect(built, lessThan(60), reason: '$built lines built for 5000');
-    expect(find.text('+add 0'), findsOneWidget);
-    expect(find.text('+add 4998'), findsNothing);
+    expect(find.text('add 0'), findsOneWidget);
+    expect(find.text('add 4998'), findsNothing);
+    // The glass adds its own 2px of border around the 240 cap.
+    expect(t.getSize(find.byType(DiffView)).height,
+        inInclusiveRange(DiffView.maxHeight, DiffView.maxHeight + 4));
   });
 
   testWidgets('a short diff builds every line (content-sized)', (t) async {
     await t.pumpWidget(_app(DiffView(hunks: const [
-      DiffHunk(oldStart: 1, newStart: 1, lines: ['+a', '-b', '+c']),
+      DiffHunk(oldStart: 1, newStart: 1, lines: ['+alpha', '-beta', '+gamma']),
     ])));
     await t.pump();
-    expect(find.text('+a'), findsOneWidget);
-    expect(find.text('+c'), findsOneWidget);
+    expect(find.text('alpha'), findsOneWidget);
+    expect(find.text('gamma'), findsOneWidget);
+    // Content-sized: the body stops at the rows it has, not at the cap.
+    expect(t.getSize(find.byType(DiffView)).height,
+        lessThan(DiffView.maxHeight));
   });
 }

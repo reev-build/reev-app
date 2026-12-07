@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:reev_diff_viewer/reev_diff_viewer.dart' show ReevDiffLabels;
 import 'package:reev_l10n/reev_l10n.dart';
 
 import 'model.dart';
@@ -481,6 +482,17 @@ class ToolStrings {
 
   String workflowSteps(int count, String done) =>
       generated.chatToolCallWorkflowCardSteps(count, done);
+
+  /// The diff preview's two counted notes ("3 lines omitted", "2 unmodified
+  /// lines"). They carry a count, so they come from the generated catalog like
+  /// every other counted message here: Arabic gets all six categories, not the
+  /// two a flat map could hold. The texts are the host's own for these rows
+  /// (app_ar.arb `git.plural.omittedLines` / `.unmodifiedLines`), so a diff in
+  /// the chat and the same diff in the git pane read identically.
+  ReevDiffLabels get diffLabels => ReevDiffLabels(
+    truncatedLines: generated.gitPluralOmittedLines,
+    unmodifiedLines: generated.gitPluralUnmodifiedLines,
+  );
 
   String f(String id, String d) => t(id).replaceAll('{d}', d);
 

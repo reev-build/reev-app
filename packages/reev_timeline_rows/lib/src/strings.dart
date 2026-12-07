@@ -38,6 +38,9 @@ class ReevRowStrings {
 }
 
 const _en = <String, String>{
+  // Reference key (packages/ui/src/i18n/locales/en-US.ts:1166 @82a618d4); the
+  // product name is ours, not ZCode's.
+  'conversation.row.unreadable': 'This message requires a newer version of REEV',
   'chat.contextCompaction.started': 'Compressing context',
   'chat.contextCompaction.skipped': 'Context is up to date; no compression needed',
   'chat.contextCompaction.completed': 'Context compressed',
@@ -183,6 +186,7 @@ const _en = <String, String>{
 };
 
 const _ar = <String, String>{
+  'conversation.row.unreadable': 'هذه الرسالة تحتاج إصدارًا أحدث من REEV',
   'chat.contextCompaction.started': 'جارٍ ضغط السياق',
   'chat.contextCompaction.skipped': 'السياق محدّث ولا حاجة للضغط',
   'chat.contextCompaction.completed': 'تم ضغط السياق',

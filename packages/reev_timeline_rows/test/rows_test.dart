@@ -25,7 +25,7 @@ Widget app(Widget child, {required bool rtl, bool dark = false, double scale = 1
 RowMap base(String kind, [Map<String, dynamic> extra = const {}]) => {'rowId': 7, 'kind': kind, ...extra};
 RowMap marker(Map<String, dynamic> m, [String? lane]) => base('timelineMarker', {'marker': m, if (lane != null) 'lane': lane});
 
-/// 17 widgets: 9 row kinds (+ timelineMarker split in 8 payloads).
+/// 18 widgets: 10 row kinds (+ timelineMarker split in 8 payloads).
 final Map<String, Widget Function(bool ar)> cases = {
   'turnHeader': (ar) => ReevConversationRowView(row: base('turnHeader', {'origin': 'userInput', 'state': 'running'})),
   'userInput': (ar) => ReevConversationRowView(row: base('userInput', {
@@ -70,6 +70,7 @@ final Map<String, Widget Function(bool ar)> cases = {
   'subagent': (ar) => ReevConversationRowView(row: base('subagent', {
         'subagentType': 'explore', 'status': 'success', 'summaryText': ar ? 'وُجدت ثلاثة ملفات' : 'Found three files',
       })),
+  'unreadable': (ar) => ReevConversationRowView(row: base('unreadable')),
   'hookInvocation': (ar) => ReevConversationRowView(row: base('hookInvocation', {
         'hookEventName': 'PreToolUse', 'hookCount': 2, 'state': 'completed',
         'executions': [
@@ -228,8 +229,11 @@ void main() {
     expect(find.byType(ReevTurnHeaderRow), findsNothing);
   });
 
-  testWidgets('dispatch covers exactly the 9 original kinds', (t) async {
-    expect(ReevConversationRowView.kinds.length, 9);
+  testWidgets('dispatch covers the 9 original kinds plus unreadable', (t) async {
+    // The reference's switch has the same nine and adds `unreadable`
+    // (ConversationRowView.tsx:2116 @82a618d4); ours also keeps hookInvocation,
+    // which the reference does not draw (row 66 of the parity list).
+    expect(ReevConversationRowView.kinds.length, 10);
   });
 
   testWidgets('markers: labels and ordering of states', (t) async {

@@ -3,11 +3,13 @@ import 'package:reev_design/reev_design.dart';
 
 import 'marker_rows.dart';
 import 'message_rows.dart';
+import 'strings.dart';
 import 'views.dart';
 import 'work_rows.dart';
 
 /// Row dispatch (mirrors ConversationRowViewImpl). Unknown kinds render
-/// nothing, like the original `default: return null`.
+/// nothing, like the original `default: return null`; a row whose kind this
+/// build knows but cannot read is `unreadable`, and that one is drawn.
 class ReevConversationRowView extends StatelessWidget {
   const ReevConversationRowView({
     super.key,
@@ -47,7 +49,7 @@ class ReevConversationRowView extends StatelessWidget {
 
   static const kinds = [
     'turnHeader', 'userInput', 'assistantText', 'reasoning', 'toolCall',
-    'artifact', 'subagent', 'hookInvocation', 'timelineMarker',
+    'artifact', 'subagent', 'hookInvocation', 'timelineMarker', 'unreadable',
   ];
 
   @override
@@ -76,6 +78,7 @@ class ReevConversationRowView extends StatelessWidget {
       'artifact' => ReevArtifactRow(view: ArtifactView(row)),
       'subagent' => ReevSubagentRow(view: SubagentView(row)),
       'hookInvocation' => ReevHookInvocationRow(view: HookInvocationView(row)),
+      'unreadable' => const ReevUnreadableRow(),
       'timelineMarker' => ReevTimelineMarkerRow(
           view: TimelineMarkerView(row),
           onNavigateToRow: onNavigateToRow,
@@ -88,6 +91,46 @@ class ReevConversationRowView extends StatelessWidget {
       key: ValueKey('row-${row['rowId']}'),
       padding: const EdgeInsetsDirectional.symmetric(horizontal: ReevSpacing.s4, vertical: ReevSpacing.s1),
       child: child,
+    );
+  }
+}
+
+/// A row this build cannot read: a kind the protocol knows and this build does
+/// not (reference ConversationRowView.tsx:258-281 @82a618d4, UnreadableRowView).
+///
+/// The reference draws this instead of returning null, and the comment there
+/// says why: a silent skip reads as a lost message, which is a worse answer
+/// than one line saying the row could not be read, and the row keeps its place
+/// so the turns around it do not shift. Neutral chrome, not a warning colour:
+/// the conversation itself did not fail.
+class ReevUnreadableRow extends StatelessWidget {
+  const ReevUnreadableRow({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      key: const Key('unreadable-row'),
+      padding: const EdgeInsetsDirectional.symmetric(
+        horizontal: ReevSpacing.s3,
+        vertical: ReevSpacing.s2,
+      ),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(ReevSpacing.s2),
+        border: Border.all(color: colors.border.withValues(alpha: 0.6)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.info_outline, size: 14, color: colors.foregroundSubtle),
+          const SizedBox(width: ReevSpacing.s2),
+          Flexible(
+            child: Text(
+              ReevRowStrings.of(context).call('conversation.row.unreadable'),
+              style: context.typography.xs.copyWith(color: colors.foregroundSubtle),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

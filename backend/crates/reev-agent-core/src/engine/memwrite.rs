@@ -24,8 +24,18 @@ pub(crate) struct Proposal {
     pub state: &'static str, // pending | written | rejected | undone
 }
 
+/// The workspace a memory write lands in: `workspaceKey`, which is what `createSession` stores on
+/// the session's workspace ref (`rpc.rs:187`, `{workspacePath, workspaceKey}`). `id` and
+/// `workspaceId` stay behind it for refs written by other callers, and the session's cwd is the
+/// last resort. `memory_approve` hands this same value to `store.write`, so a client that names it
+/// names the destination the write actually uses, and a proposal keeps the key it was proposed with
+/// even if the session's workspace ref changes later.
 fn key_of(m: &SessionMeta) -> String {
-    m.workspace.as_ref().and_then(|w| w["id"].as_str().or_else(|| w["workspaceId"].as_str())).map(String::from).unwrap_or_else(|| m.cwd.clone())
+    m.workspace
+        .as_ref()
+        .and_then(|w| w["workspaceKey"].as_str().or_else(|| w["id"].as_str()).or_else(|| w["workspaceId"].as_str()))
+        .map(String::from)
+        .unwrap_or_else(|| m.cwd.clone())
 }
 
 impl Engine {

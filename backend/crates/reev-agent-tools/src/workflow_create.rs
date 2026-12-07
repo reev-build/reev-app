@@ -112,6 +112,10 @@ fn runtime_schema() -> &'static Value {
             json!({"type": "object", "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 512}, "propertyNames": {"type": "string", "minLength": 1, "maxLength": 512}}),
         );
         props["saved"]["properties"].as_object_mut().unwrap().insert("draft".into(), json!({"type": "string", "minLength": 1}));
+        // Resolved-only, the same姿态 as `draft`: `resolve_input` fills it with the file it found, and
+        // `call` re-validates that resolved shape, so the schema has to allow it. The model-facing
+        // schema does not list it and validate_create_workflow_source refuses a call that passes it.
+        props["saved"]["properties"].as_object_mut().unwrap().insert("path".into(), json!({"type": "string", "minLength": 1}));
         s
     })
 }
@@ -216,6 +220,12 @@ fn reorder(map: Map<String, Value>) -> Map<String, Value> {
 // ---------------------------------------------------------------------------
 
 /// TS `validateCreateWorkflowSource`.
+/// `saved.path` is a resolved fact, not a parameter. The reference's own schema comment says so
+/// ("解析回填：保存文件的落点。模型不填。" - filled back by resolution, the model does not fill it) and its
+/// resolve reads `name` and `scope` only, so a path passed in was accepted and then ignored: the model
+/// pointed at a file and was told the workflow did not exist.
+pub const CREATE_WORKFLOW_SAVED_PATH_ERROR: &str = "`saved.path` is where the saved workflow was found, not something a call can pass: a saved workflow is resolved from `saved.name` and `saved.scope`. To create a workflow from a script file, pass `path` instead.";
+
 pub fn validate_create_workflow_source(input: &Value) -> Result<(), HandlerFailure> {
     let Ok(p) = Parsed::parse(input) else { return Ok(()) };
     let sources = [p.map.contains_key("script"), p.map.contains_key("saved"), p.map.contains_key("path")].iter().filter(|b| **b).count();
@@ -224,6 +234,11 @@ pub fn validate_create_workflow_source(input: &Value) -> Result<(), HandlerFailu
     }
     if p.args().is_some() && p.path().is_none() {
         return Err(failure(CREATE_WORKFLOW_ARGS_WITHOUT_PATH_ERROR));
+    }
+    // Nested, so `reject_unknown`'s top-level walk does not reach it: the simple layer forwards
+    // `saved_path` into `saved.path` and this is where the call is stopped.
+    if p.saved().and_then(|s| s.get("path")).is_some() {
+        return Err(failure(CREATE_WORKFLOW_SAVED_PATH_ERROR));
     }
     Ok(())
 }
@@ -1108,6 +1123,17 @@ mod tests {
         for k in ["script_line_offset", "adjustable_settings", "model_bindings"] {
             assert!(s["properties"].get(k).is_none());
         }
+        // `saved.path` was advertised ("Path of the saved workflow file (rare; only with saved_name)")
+        // and never read: the saved source is resolved by name and scope only
+        // (resolve(cwd, &saved_name, scope) below), so a model that pointed at a file got whichever
+        // file that name resolved to, or "No saved workflow named ..." for a file that exists.
+        let saved_props = s["properties"]["saved"]["properties"].as_object().expect("saved properties");
+        assert!(!saved_props.contains_key("path"), "the canonical schema still offers saved.path: {saved_props:?}");
+        let simple = (crate::simple::find("CreateWorkflow").expect("model-facing entry").schema)();
+        assert!(
+            simple["properties"].get("saved_path").is_none(),
+            "the model-facing schema still offers saved_path: {simple}"
+        );
         assert!(s["properties"]["saved"]["properties"].get("draft").is_none());
     }
 
@@ -1260,5 +1286,32 @@ mod tests {
         let steps = g["steps"].as_array().expect("steps");
         assert!(steps.iter().any(|s| s["id"] == "ask#1"));
         assert!(steps.iter().any(|s| s["id"] == "ask#2"), "the approve-arm ask is in the union");
+    }
+
+    #[test]
+    fn create_workflow_refuses_a_saved_path_it_would_ignore() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = ctx_for_tests(dir.path());
+        let t = CreateWorkflow::new(
+            Arc::new(FakeAnalyzer { graph: None }),
+            Arc::new(FakeFiles { saved: vec![saved("nightly", "project")] }),
+        );
+        // The model cannot say where the file is: that is the resolution's answer, and the reference's
+        // own schema comment says so (the model does not fill `path`). Passing it used to be accepted
+        // and dropped, so the answer named a file and the tool looked up a name.
+        let f = t
+            .validate_input(&ctx, &json!({"saved": {"name": "nightly", "path": "/w/nightly.dwf.ts"}}))
+            .unwrap_err();
+        assert_eq!(f.message, CREATE_WORKFLOW_SAVED_PATH_ERROR);
+        assert!(f.message.contains("pass `path`"), "the way out is named, not just the refusal: {}", f.message);
+        // The resolved shape still carries it - it is true information about where the workflow lives -
+        // and it still validates, which is what `call` does to it.
+        let resolved = t
+            .resolve_input(&ctx, &json!({"saved": {"name": "nightly", "args": {"topic": "x"}}}))
+            .unwrap();
+        assert_eq!(resolved["saved"]["path"], json!("/home/u/.zcode/workflows/nightly.dwf.ts"));
+        assert!(schema_ok(&resolved), "the resolved shape must validate: {resolved}");
+        // and the call the model can actually make is untouched
+        assert!(t.validate_input(&ctx, &json!({"saved": {"name": "nightly"}})).is_ok());
     }
 }

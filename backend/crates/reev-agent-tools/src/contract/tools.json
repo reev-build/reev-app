@@ -6566,10 +6566,6 @@
         "type": "string"
        }
       },
-      "path": {
-       "type": "string",
-       "minLength": 1
-      },
       "scope": {
        "type": "string",
        "enum": [
@@ -6583,7 +6579,7 @@
       "name"
      ],
      "additionalProperties": false,
-     "description": "A saved workflow to run, by name. Exactly one of `script`, `saved` and `path`."
+     "description": "A saved workflow to run, by name. Exactly one of `script`, `saved` and `path`. The resolved result also carries `path`, where the file was found; a call cannot pass it."
     },
     "path": {
      "type": "string",

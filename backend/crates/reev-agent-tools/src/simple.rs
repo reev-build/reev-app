@@ -467,9 +467,6 @@ fn adapt_create_wf(st: &'static SimpleTool, v: &Value) -> Result<Value, String> 
             }
             saved["scope"] = json!(s);
         }
-        if let Some(p) = strv(o, "saved_path") {
-            saved["path"] = json!(p);
-        }
         if let Some(a) = flex_obj(o, "saved_args") {
             saved["args"] = a;
         }
@@ -492,7 +489,6 @@ fn schema_create_wf() -> Value {
             "script": {"type": "string", "description": "The whole workflow script, inline. Exactly one of script, saved_name, path."},
             "saved_name": {"type": "string", "description": "Name of a saved workflow to run (see ListSavedWorkflows)."},
             "saved_scope": {"type": "string", "enum": ["project", "global"], "description": "Which archive to take the saved workflow from; omit for the normal lookup order."},
-            "saved_path": {"type": "string", "description": "Path of the saved workflow file (rare; only with saved_name)."},
             "saved_args": {"type": "object", "description": "Argument values for the saved workflow (object or JSON string)."},
             "path": {"type": "string", "description": "A script file on disk, usually one a previous result named."},
             "args": {"type": "object", "description": "Argument values for a `path` file (object or JSON string)."},

@@ -10173,13 +10173,6 @@ class ReevL10nEn extends ReevL10n {
       'Could not save the dynamic workflow setting';
 
   @override
-  String get settingsModelIoFullRetention => 'Keep complete model I/O';
-
-  @override
-  String get settingsModelIoFullRetentionDescription =>
-      'Keep complete model requests and responses without compression, size limits, or automatic deletion.';
-
-  @override
   String get settingsPerformanceMode => 'Performance mode';
 
   @override

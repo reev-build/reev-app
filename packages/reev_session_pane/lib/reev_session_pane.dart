@@ -44,6 +44,9 @@ export 'src/logic/thought_levels.dart'
 export 'src/screens/screen_strings.dart';
 export 'src/screens/screen_scaffold.dart';
 export 'src/screens/rewind.dart';
+export 'src/logic/trajectory_json.dart';
+export 'src/logic/trajectory_model.dart';
+export 'src/widgets/trajectory_sheet.dart';
 export 'src/screens/usage.dart';
 export 'src/screens/subagents.dart';
 export 'src/screens/automations.dart';

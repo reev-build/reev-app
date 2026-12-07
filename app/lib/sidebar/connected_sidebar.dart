@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 import 'package:reev_state/reev_state.dart';
 import 'package:reev_design/reev_design.dart';
+import 'package:reev_session_pane/reev_session_pane.dart';
 
 import '../l10n/app_localization.dart';
 
@@ -10,6 +11,7 @@ import '../router.dart';
 import '../screens/active_composer_base.dart';
 import '../shell/app_state.dart';
 import '../shell/host_services.dart' show hostRpcProvider;
+import '../shell/markdown_context.dart' show notifyToast;
 import '../shell/side_pane_tabs.dart'
     show PaneTab, PaneTabKind, paneTabsProvider;
 import '../shell/services.dart';
@@ -239,6 +241,7 @@ class ConnectedSidebar extends ConsumerWidget {
           onPin: (v) => setSessionFlag(ref, id, 'setSessionPinned', 'pinned', v),
           onArchive: () => setSessionFlag(ref, id, 'setSessionArchived', 'archived', true),
           onMarkUnread: () => markSessionUnread(ref, id),
+          onModelTrajectory: () => _openModelTrajectory(ref, context, id),
           // Row 105's two live entries. The header's ellipsis opens this same
           // sheet, so both entry points gain them together.
           onOpenInFileManager: taskWorkspacePath[id] == null
@@ -336,6 +339,24 @@ class ArchivedSessionRow {
   const ArchivedSessionRow(this.id, this.title, this.lastActivityAt);
   final String id, title;
   final int? lastActivityAt;
+}
+
+/// The model trajectory sheet: the calls this session's last turn actually made, read from the
+/// engine's own record (`session/trajectory`) and mapped onto the sheet's model. A failed read
+/// toasts; an empty answer opens the sheet anyway, because "0 calls" is the truth.
+Future<void> _openModelTrajectory(WidgetRef ref, BuildContext context, String sessionId) async {
+  final r = context.r;
+  try {
+    final api = ref.read(zcodeSessionApiProvider);
+    if (api == null) throw StateError('model trajectory requires the WS session api');
+    final answer = await api.readModelTrajectory(sessionId);
+    final records = trajectoryRecordsFromJson({'records': answer.records});
+    if (!context.mounted) return;
+    await ModelTrajectorySheet.show(context,
+        records: records, truncated: answer.truncated);
+  } catch (_) {
+    if (context.mounted) notifyToast(r.cmdNotSupportedYet);
+  }
 }
 
 /// renameSession is not a CAS command (merged-18 command.rs). A rejected ack

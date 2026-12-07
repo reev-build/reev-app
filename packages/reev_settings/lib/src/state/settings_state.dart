@@ -1555,7 +1555,6 @@ class SettingsController extends ChangeNotifier {
     this.powerMode = PowerMode.balanced,
     this.powerTurnNotifications = true,
     this.askAutoResolve = false,
-    this.modelIoFullRetention = false,
     this.showReasoning = true,
     this.showTodos = true,
     this.groupExplore = true,
@@ -1616,7 +1615,6 @@ class SettingsController extends ChangeNotifier {
 
   PowerMode powerMode;
   bool powerTurnNotifications;
-  bool modelIoFullRetention;
   bool showReasoning;
   bool showTodos;
   bool groupExplore;

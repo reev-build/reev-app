@@ -13425,14 +13425,6 @@
   "@settingsDynamicWorkflowSaveError": {
     "description": "Source key: settings.dynamicWorkflow.saveError"
   },
-  "settingsModelIoFullRetention": "Keep complete model I/O",
-  "@settingsModelIoFullRetention": {
-    "description": "Source key: settings.modelIoFullRetention"
-  },
-  "settingsModelIoFullRetentionDescription": "Keep complete model requests and responses without compression, size limits, or automatic deletion.",
-  "@settingsModelIoFullRetentionDescription": {
-    "description": "Source key: settings.modelIoFullRetentionDescription"
-  },
   "settingsPerformanceMode": "Performance mode",
   "@settingsPerformanceMode": {
     "description": "Source key: settings.performanceMode"

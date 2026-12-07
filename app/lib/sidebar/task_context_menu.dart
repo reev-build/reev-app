@@ -42,6 +42,11 @@ Future<void> showTaskActionsSheet({
   /// (whose root is the workspace) is the honest destination.
   void Function()? onOpenInFileManager,
   void Function()? onGoToConfig,
+
+  /// Opens the model trajectory sheet for this task (the reference's "model trajectory" item,
+  /// TaskActionMenuContent.tsx:210-222). Null hides the row: a menu entry that cannot open anything
+  /// is worse than no entry.
+  void Function()? onModelTrajectory,
   String? workspacePath,
 }) {
   final r = context.r;

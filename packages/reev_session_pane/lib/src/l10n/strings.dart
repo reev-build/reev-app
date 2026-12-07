@@ -407,6 +407,8 @@ class PaneStrings {
     'modelTrajectoryTitle': 'Model trajectory',
     'modelTrajectoryEmpty':
         'No model calls recorded (only Reev Agent writes model-io)',
+    'modelTrajectoryTruncated':
+        'This turn had more calls than are shown',
     'modelTrajectorySearchPlaceholder': 'Search trajectory content\u2026',
     'modelTrajectoryRoleSystem': 'System',
     'modelTrajectoryRoleUser': 'User',
@@ -1060,6 +1062,8 @@ class PaneStrings {
     'modelTrajectoryTitle': 'مسار النموذج',
     'modelTrajectoryEmpty':
         'لا استدعاءات نماذج مسجلة (وكيل Reev وحده يكتب model-io)',
+    'modelTrajectoryTruncated':
+        'هذه الجولة فيها استدعاءات أكثر من المعروضة',
     'modelTrajectorySearchPlaceholder': 'ابحث في محتوى المسار\u2026',
     'modelTrajectoryRoleSystem': 'النظام',
     'modelTrajectoryRoleUser': 'المستخدم',

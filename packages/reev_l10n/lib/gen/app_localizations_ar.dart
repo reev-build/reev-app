@@ -10156,14 +10156,6 @@ class ReevL10nAr extends ReevL10n {
       'تعذّر حفظ إعداد مسار العمل الديناميكي';
 
   @override
-  String get settingsModelIoFullRetention =>
-      'الاحتفاظ بمدخلات ومخرجات النموذج كاملة';
-
-  @override
-  String get settingsModelIoFullRetentionDescription =>
-      'الاحتفاظ بطلبات النموذج وردوده كاملة دون ضغط أو حدود حجم أو حذف تلقائي.';
-
-  @override
   String get settingsPerformanceMode => 'وضع الأداء';
 
   @override

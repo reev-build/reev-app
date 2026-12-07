@@ -3116,8 +3116,6 @@
   "settingsDynamicWorkflowOptionAlwaysOnDescription": "يمكنك كتابة /workflow، ويمكن للنموذج أيضًا بدء مسار عمل من تلقاء نفسه عندما يستدعي طلبك ذلك.",
   "settingsDynamicWorkflowDefaultTag": "الافتراضي",
   "settingsDynamicWorkflowSaveError": "تعذّر حفظ إعداد مسار العمل الديناميكي",
-  "settingsModelIoFullRetention": "الاحتفاظ بمدخلات ومخرجات النموذج كاملة",
-  "settingsModelIoFullRetentionDescription": "الاحتفاظ بطلبات النموذج وردوده كاملة دون ضغط أو حدود حجم أو حذف تلقائي.",
   "settingsPerformanceMode": "وضع الأداء",
   "settingsPerformanceModeDescription": "تبسيط المخرجات المعروضة لتحسين الأداء.",
   "settingsTaskAutoArchive": "أرشفة الجلسات القديمة تلقائيًا",

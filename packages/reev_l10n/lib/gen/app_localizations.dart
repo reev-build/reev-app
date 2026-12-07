@@ -77,8 +77,7 @@ abstract class ReevL10n {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -86,9 +85,7 @@ abstract class ReevL10n {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
     delegate,
-    GlobalMaterialLocalizations.delegate,
-    GlobalCupertinoLocalizations.delegate,
-    GlobalWidgetsLocalizations.delegate,
+    ...GlobalMaterialLocalizations.delegates,
   ];
 
   /// A list of this localizations delegate's supported locales.
@@ -17746,18 +17743,6 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Could not save the dynamic workflow setting'**
   String get settingsDynamicWorkflowSaveError;
-
-  /// Source key: settings.modelIoFullRetention
-  ///
-  /// In en, this message translates to:
-  /// **'Keep complete model I/O'**
-  String get settingsModelIoFullRetention;
-
-  /// Source key: settings.modelIoFullRetentionDescription
-  ///
-  /// In en, this message translates to:
-  /// **'Keep complete model requests and responses without compression, size limits, or automatic deletion.'**
-  String get settingsModelIoFullRetentionDescription;
 
   /// Source key: settings.performanceMode
   ///

@@ -78,6 +78,30 @@ class ZcodeSessionApi {
   Future<Object?> _cmd(String cmd, Map<String, Object?> params) =>
       _client.request('host/zcode-session/$cmd', params);
 
+  /// `readModelTrajectory`: the model calls of a turn, oldest first, as the engine recorded them
+  /// (crates/reev-agent-core/src/trajectory.rs). With no [turnId] the answer is the session's most
+  /// recent calls up to [limit]. `truncated` means the capture dropped something - the per-turn
+  /// ceiling, the limit asked for, or the oldest records of a turn the file bound rolled away - so a
+  /// caller that shows "2 calls" can also say the list is short.
+  Future<({String? turnId, List<Map<String, Object?>> records, bool truncated})>
+      readModelTrajectory(String sessionId, {String? turnId, int? limit}) async {
+    final r = await _cmd('readModelTrajectory', {
+      'sessionId': sessionId,
+      if (turnId != null) 'turnId': turnId,
+      if (limit != null) 'limit': limit,
+    });
+    final m = (r as Map?)?.cast<String, Object?>() ?? const {};
+    final recs = (m['records'] as List?) ?? const [];
+    return (
+      turnId: m['turnId'] as String?,
+      records: [
+        for (final x in recs)
+          if (x is Map) x.cast<String, Object?>(),
+      ],
+      truncated: m['truncated'] == true,
+    );
+  }
+
   /// Create a session on a workspace (the original session-creation RPC; the
   /// v4/command `createSession` type is NOT a creation path: its envelope
   /// carries no sessionId, so the hub's command inbox rejects it with

@@ -10,15 +10,23 @@ import 'bidi.dart';
 /// narrows the list. No split panes, expansion menus or virtualization (the
 /// original's ModelTrajectorySearch / highlight machinery is out of scope).
 class ModelTrajectorySheet extends StatefulWidget {
-  const ModelTrajectorySheet({super.key, required this.records});
+  const ModelTrajectorySheet(
+      {super.key, required this.records, this.truncated = false});
 
   final List<TrajectoryRecord> records;
 
+  /// The answer this sheet was opened with was cut: the turn had more calls than are here (the
+  /// per-turn ceiling, the limit asked for, or the oldest records of the turn rolled away by the
+  /// file bound). A sheet that showed 200 calls and said nothing would look complete and be
+  /// partial, which is the one thing a diagnostic surface must not do.
+  final bool truncated;
+
   static Future<void> show(BuildContext context,
-      {required List<TrajectoryRecord> records}) {
+      {required List<TrajectoryRecord> records, bool truncated = false}) {
     return showReevSheet<void>(
       context: context,
-      builder: (_) => ModelTrajectorySheet(records: records),
+      builder: (_) =>
+          ModelTrajectorySheet(records: records, truncated: truncated),
     );
   }
 
@@ -68,6 +76,15 @@ class _ModelTrajectorySheetState extends State<ModelTrajectorySheet> {
             ),
             const SizedBox(height: 8),
             _SummaryLine(summary: summary, callCount: widget.records.length),
+            if (widget.truncated) ...[
+              const SizedBox(height: 6),
+              Text(
+                s.t('modelTrajectoryTruncated'),
+                key: const Key('trajectory-truncated'),
+                style: context.typography.caption
+                    .copyWith(color: context.colors.foregroundSubtle),
+              ),
+            ],
             const SizedBox(height: 8),
             Flexible(
               child: visible.isEmpty

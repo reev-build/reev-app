@@ -91,3 +91,41 @@ fn background_cancel_by_child_id() {
     }
     assert_eq!(txt, "cancelled by user");
 }
+
+/// A child that reads live can sit on a socket with no step and no token movement, so the step and token
+/// limits never fire and the parent's turn waits behind it with nothing to show the user. The deadline is
+/// the only limit that can see that child, and its expiry is a named fault rather than a silent wait.
+#[test]
+fn a_subagent_that_outlives_its_deadline_is_stopped_with_a_named_fault() {
+    let port = Arc::new(Port::default());
+    let mut m = ScriptedModel::new(vec![vec![ModelEvent::Text("late".into())]]);
+    m.delay_ms = 1500;
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), Arc::new(m), Arc::new(FakeTools));
+    cfg.subagent_runs = Some(port.clone());
+    cfg.subagent_limits.deadline_ms = Some(200);
+    let e = Engine::new(cfg);
+    let id = e.handle("session/create", json!({"cwd": "/w", "mode": "yolo"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    let t0 = Instant::now();
+    let err = e.spawn_subagent(&id, req(), false).unwrap_err();
+    assert!(err.contains("fault.agent.subagentDeadline"), "{err}");
+    assert!(t0.elapsed() < Duration::from_millis(1200), "the parent stopped waiting at the deadline, not when the child finished: {:?}", t0.elapsed());
+    assert_eq!(port.finished.lock().unwrap()[0].1, "stopped");
+    let ev = e.handle("session/events", json!({"sessionId": id})).unwrap().to_string();
+    assert!(ev.contains("\"timedOut\":true"), "the expiry is visible on the stream: {ev}");
+}
+
+/// The same deadline on the plain runner (no policy port), which is the path a device without the
+/// subagent-runs port takes.
+#[test]
+fn the_plain_runner_stops_a_child_at_its_deadline_too() {
+    let mut m = ScriptedModel::new(vec![vec![ModelEvent::Text("late".into())]]);
+    m.delay_ms = 1500;
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), Arc::new(m), Arc::new(FakeTools));
+    cfg.subagent_limits.deadline_ms = Some(200);
+    let e = Engine::new(cfg);
+    let id = e.handle("session/create", json!({"cwd": "/w", "mode": "yolo"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    let t0 = Instant::now();
+    let err = e.spawn_subagent(&id, req(), false).unwrap_err();
+    assert!(err.contains("fault.agent.subagentDeadline"), "{err}");
+    assert!(t0.elapsed() < Duration::from_millis(1200), "the parent stopped waiting at the deadline: {:?}", t0.elapsed());
+}

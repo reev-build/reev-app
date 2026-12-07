@@ -148,7 +148,19 @@ impl Engine {
             }
             self.send_item(&cid, &prompt, None, inherit.clone()).map_err(|e| e.message)?;
             let mut w = super::subwatch::ChildWatch::new();
+            let deadline_ms = self.0.cfg.subagent_limits.deadline_ms;
+            let started_ms = now_ms();
             loop {
+                if let Some(d) = deadline_ms {
+                    if now_ms().saturating_sub(started_ms) >= d {
+                        let _ = self.stop(&cid, true);
+                        self.wait_idle(&cid, Duration::from_secs(5));
+                        let out = self.child_result(&child);
+                        port.run_finished(&rid, "stopped");
+                        self.emit_subagent(parent, "subagent.finished", json!({"childSessionId": cid, "ok": false, "timedOut": true, "reason": "deadline", "runId": rid, "usage": self.child_finished_usage(&child, &w)}));
+                        return Err(format!("fault.agent.subagentDeadline: the subagent ran longer than {}s and was stopped; partial output: {out}", d / 1000));
+                    }
+                }
                 if self.wait_idle(&cid, Duration::from_millis(50)) {
                     break;
                 }

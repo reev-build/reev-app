@@ -443,8 +443,12 @@ ToolCardSpec buildAgent(ToolCallRow r, ToolContext c) {
     kind: c.l10n.t('subagent'),
     icon: Icons.smart_toy_outlined,
     detail: type.isEmpty ? null : type,
-    // The agent's name is its identity: same name, same colour, everywhere.
-    detailTint: type.isEmpty ? null : resolveSubagentColorName(type),
+    // The colour the profile was given in settings rides the call's own input, which the transcript
+    // keeps across a reload. A profile with no colour on the call falls back to the name hash, which
+    // is the colour every card drew before the input carried one.
+    detailTint: type.isEmpty
+        ? null
+        : (subagentColorFromWire(i['color']) ?? resolveSubagentColorName(type)),
     primary: arriving && name.isNotEmpty ? '$name…' : name,
     // A background launch has said nothing yet: the row says the child is still
     // working instead of reading like a call that came back.

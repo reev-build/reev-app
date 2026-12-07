@@ -319,3 +319,33 @@ fn mcp_upsert_keeps_a_stored_disable() {
     let row = mcp::effective_user_servers(h).into_iter().find(|r| r.name == "fresh").unwrap();
     assert!(row.enabled);
 }
+
+#[test]
+fn agent_color_is_the_colour_the_profile_was_given_in_settings() {
+    // A profile as the settings page writes it: frontmatter with a colour, and one without.
+    let home = std::env::temp_dir().join(format!(
+        "reev-agent-color-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    let dir = home.join(".zcode").join("agents");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("reviewer.md"),
+        "---\nname: reviewer\ndescription: Reviews PRs\ncolor: blue\n---\nYou review.",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("plain.md"),
+        "---\nname: plain\ndescription: No colour set\n---\nPlain.",
+    )
+    .unwrap();
+    let env = rpc::Env { home: home.clone() };
+    assert_eq!(env.agent_color(None, "reviewer"), Some("blue".to_string()));
+    // The model spells the type however it likes; the profile's name is the identity.
+    assert_eq!(env.agent_color(None, "Reviewer"), Some("blue".to_string()));
+    // No colour in settings answers None: the card keeps its name-hash colour.
+    assert_eq!(env.agent_color(None, "plain"), None);
+    assert_eq!(env.agent_color(None, "nobody"), None);
+    let _ = fs::remove_dir_all(&home);
+}

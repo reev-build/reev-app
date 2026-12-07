@@ -1092,6 +1092,14 @@ pub fn build_production_agent(
     if agent_tool_live {
         let env = reev_extensions::rpc::Env { home: files_dir.to_path_buf() };
         ecfg.agent_listing = Some(Arc::new(move |cwd: &str| env.agent_listing(Some(std::path::Path::new(cwd)))));
+        // The colour a profile was given in settings, resolved at call time from the same discovery the
+        // listing above uses. It rides the Agent call's own input, which the transcript keeps, so the
+        // timeline card paints the name with it on a live run and after a reload; a profile with no
+        // colour resolves to None and the card keeps its name-hash colour.
+        let env = reev_extensions::rpc::Env { home: files_dir.to_path_buf() };
+        ecfg.subagent_color = Some(Arc::new(move |cwd: &str, name: &str| {
+            env.agent_color(Some(std::path::Path::new(cwd)), name)
+        }));
     }
     ecfg.nested_instructions = Some(Arc::new(|cwd: &str, p: &str, loaded: &std::collections::HashSet<String>| crate::instr_glue::nested_instructions(cwd, p, loaded)));
     // Memory extractor: one side call per completed turn, proposals only (engine approval gate stays on).

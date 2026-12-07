@@ -30,6 +30,18 @@ String resolveSubagentColorName(String name) {
   return subagentColorCycle[hash % subagentColorCycle.length];
 }
 
+/// The colour name an Agent call carried on its own input, or null when it carried none or a name
+/// this build does not paint.
+///
+/// The engine stamps the colour a profile was given in settings onto the call's input, which is the
+/// half of a tool call the transcript stores and re-reads on reload. Null is the signal to fall back
+/// to the name hash, so a profile that never had a colour keeps the colour it always had.
+String? subagentColorFromWire(Object? value) {
+  final s = value is String ? value.trim().toLowerCase() : '';
+  if (s.isEmpty || !subagentColorCycle.contains(s)) return null;
+  return s;
+}
+
 /// The text colour for a colour name: the reference paints a subagent name as
 /// coloured text, so these are Tailwind's 700 shades on light and 300 on dark
 /// (`SUBAGENT_TEXT_COLOR_CLASS`), not the 500-level swatches the settings

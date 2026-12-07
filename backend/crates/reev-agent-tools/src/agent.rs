@@ -60,6 +60,12 @@ impl Tool for AgentTool {
 
     fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
         let c = contract::get("Agent").unwrap();
+        // `color` is stamped by the engine onto the call's own input (engine.rs `stamp_subagent_color`)
+        // so the timeline card can paint the name with the colour the profile was given in settings. It
+        // is not part of the model-facing schema - contract/tools.json is a verbatim dump of the
+        // reference's table - so it comes off before validation and rides the launch request instead.
+        let mut input = input;
+        let color = input.as_object_mut().and_then(|o| o.remove("color"));
         parse_input(c, &input)?;
         let info = call_info(ctx);
         let agent_type = input
@@ -68,19 +74,27 @@ impl Tool for AgentTool {
             .filter(|s| !s.is_empty())
             .unwrap_or(GENERAL_PURPOSE);
         let cwd = ctx.cwd().to_string_lossy().to_string();
-        let request = json!({
-            "sessionId": info.session_id,
-            "turnId": info.turn_id,
-            "parentToolCallId": info.tool_call_id,
-            "agentType": agent_type,
-            "description": input["description"],
-            "prompt": input["prompt"],
-            "callerCanReadOutputFile": can_read_background_output_file(&info.visible_tools),
-            "workingDirectory": cwd,
-            "workspaceRoot": cwd,
-            "trace": info.trace(),
-            "runInBackground": input.get("run_in_background").and_then(Value::as_bool).unwrap_or(false),
-        });
+        let request = {
+            let mut r = json!({
+                "sessionId": info.session_id,
+                "turnId": info.turn_id,
+                "parentToolCallId": info.tool_call_id,
+                "agentType": agent_type,
+                "description": input["description"],
+                "prompt": input["prompt"],
+                "callerCanReadOutputFile": can_read_background_output_file(&info.visible_tools),
+                "workingDirectory": cwd,
+                "workspaceRoot": cwd,
+                "trace": info.trace(),
+                "runInBackground": input.get("run_in_background").and_then(Value::as_bool).unwrap_or(false),
+            });
+            // Absent for every call whose profile has no colour: the key is added, never set to null, so a
+            // host that reads it cannot mistake "no colour" for "the colour named null".
+            if let Some(color) = color {
+                r["color"] = color;
+            }
+            r
+        };
         let output = self.port.launch(request, &info.options()).map_err(ToolError::Failed)?;
         Ok(ToolOutput::ok(format_agent_output_for_model(&output)).with_meta(output))
     }

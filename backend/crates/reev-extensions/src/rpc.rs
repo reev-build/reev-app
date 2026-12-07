@@ -152,6 +152,27 @@ impl Env {
         let (agents, _) = self.agents(ws);
         subagents::agent_listing_block(&agents)
     }
+
+    /// The colour the profile was given in settings, for the Agent tool call's own input. The card
+    /// paints a subagent name with this colour; None means the name matches no enabled profile or that
+    /// profile has no colour, and the card falls back to the name hash, which is what every card did
+    /// before this existed.
+    pub fn agent_color(&self, ws: Option<&Path>, name: &str) -> Option<String> {
+        let wanted = name.trim();
+        if wanted.is_empty() {
+            return None;
+        }
+        let (agents, _) = self.agents(ws);
+        agents
+            .iter()
+            .find(|a| {
+                a["enabled"].as_bool().unwrap_or(true)
+                    && a["name"].as_str().map(|n| n.eq_ignore_ascii_case(wanted)).unwrap_or(false)
+            })
+            .and_then(|a| a["color"].as_str())
+            .and_then(subagents::color_name)
+            .map(String::from)
+    }
     fn commands(&self, ws: Option<&Path>) -> Vec<Value> {
         let disabled = self.read_set("commands-disabled.json");
         let mut out = commands::list_commands(&self.storage().join("commands"), &disabled);

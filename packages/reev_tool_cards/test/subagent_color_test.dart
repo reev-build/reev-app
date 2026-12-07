@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
@@ -278,6 +280,68 @@ void main() {
       );
       expect(spec.kindDetail, isNull);
       expect(spec.kindDetailTint, isNull);
+    });
+  });
+
+  group('the colour the call carries', () {
+    const ctx = ToolContext(workspacePath: '/ws');
+    ToolCallRow row(Map<String, Object?> input) => ToolCallRow.fromJson({
+          'toolCallId': 'c1',
+          'toolName': 'Agent',
+          'status': 'success',
+          'input': input,
+          'output': {'text': 'result'},
+        });
+
+    test('a colour on the call wins over the name hash', () {
+      // 'Explore' hashes to green; the profile was configured blue in settings.
+      expect(resolveSubagentColorName('Explore'), 'green');
+      final s = reg.build(
+          row({'subagent_type': 'Explore', 'description': 'd', 'prompt': 'p', 'color': 'blue'}),
+          ctx);
+      expect(s.kindDetail, 'Explore');
+      expect(s.kindDetailTint, 'blue');
+    });
+
+    // Negative control: a definition that never had a colour keeps the colour it always had.
+    test('a call with no colour keeps the name hash', () {
+      final s = reg.build(
+          row({'subagent_type': 'Explore', 'description': 'd', 'prompt': 'p'}), ctx);
+      expect(s.kindDetailTint, 'green');
+    });
+
+    test('a colour this build does not paint falls back to the hash', () {
+      final s = reg.build(
+          row({'subagent_type': 'Explore', 'description': 'd', 'prompt': 'p', 'color': 'chartreuse'}),
+          ctx);
+      expect(s.kindDetailTint, 'green');
+      expect(subagentColorFromWire('  BLUE '), 'blue');
+      expect(subagentColorFromWire(null), isNull);
+      expect(subagentColorFromWire(''), isNull);
+    });
+
+    test('a row reloaded from the store paints the colour with no result meta', () {
+      // What a reload hands the card: the stored input and output, and no meta. The meta rides the
+      // tool RESULT and the store does not keep it, so a colour read from there would look right on
+      // the live run and vanish the moment the session was reopened.
+      final stored = jsonDecode(jsonEncode({
+        'toolCallId': 'c2',
+        'toolName': 'Agent',
+        'status': 'success',
+        'input': {
+          'subagent_type': 'Explore',
+          'description': 'd',
+          'prompt': 'p',
+          'color': 'purple',
+        },
+        'output': {
+          'text': 'Explore\nagentId: agent_1 (use SendMessage to continue)\n<usage>tool_uses: 3</usage>'
+        },
+      })) as Map<String, Object?>;
+      final r = ToolCallRow.fromJson(stored);
+      expect(r.meta, isNull, reason: 'a reloaded row has no result meta to read');
+      final s = reg.build(r, ctx);
+      expect(s.kindDetailTint, 'purple');
     });
   });
 }

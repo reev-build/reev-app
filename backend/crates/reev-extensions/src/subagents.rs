@@ -18,6 +18,14 @@ pub fn plugin_state_id(plugin_id: &str, agent_name: &str) -> String {
 const COLORS: &[&str] = &[
     "red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan",
 ];
+/// A colour name the settings picker can store, or None. The Agent call's own input carries one of
+/// these so the timeline card can paint the subagent name with it; anything else is not a colour this
+/// build paints and falls back to the name hash.
+pub fn color_name(v: &str) -> Option<&'static str> {
+    let n = v.trim();
+    COLORS.iter().copied().find(|c| c.eq_ignore_ascii_case(n))
+}
+
 const PERMS: &[&str] = &[
     "acceptEdits",
     "auto",

@@ -131,6 +131,11 @@ pub struct EngineConfig {
     /// tool description's "listed in <system-reminder> messages" points at nothing, which is why a host that
     /// registers the Agent tool installs this. The host gates it on the Agent tool being present.
     pub agent_listing: Option<Arc<dyn Fn(&str) -> Option<String> + Send + Sync>>,
+    /// `(cwd, agent name) -> colour name` for the Agent tool call's OWN input. The colour a profile was
+    /// given in settings has to reach the transcript, and the result's meta does not survive a reload;
+    /// the call's input does, so the engine stamps the colour there before the call is emitted and
+    /// stored. None, or a name with no colour, stamps nothing and the card falls back to the name hash.
+    pub subagent_color: Option<Arc<dyn Fn(&str, &str) -> Option<String> + Send + Sync>>,
     pub model_gate: Option<Arc<dyn Fn(Option<&str>, Option<&Value>) -> Result<(), String> + Send + Sync>>,
     /// Opt-in gen-ui (option B): one state-context append on user send, stripped for display, plus the prompt block.
     pub gen_ui: Option<crate::genui::GenUiCfg>,
@@ -150,7 +155,7 @@ pub struct EngineConfig {
 
 impl EngineConfig {
     pub fn new(store: Arc<dyn SessionStore>, model: Arc<dyn ModelClient>, tools: Arc<dyn ToolRuntime>) -> Self {
-        Self { store, model, tools, default_model: None, system_prompt: None, default_cwd: None, max_steps: 200, permission_timeout: Some(Duration::from_secs(120)), permission_timeout_fn: None, auto_resolution: crate::auto_resolution::AutoResolution::with_defaults(), context_window: None, compact_threshold_pct: 100, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], catalog_fn: None, generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, agent_listing: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, mention_reader: None, breaker: None, memory_extract: None, tier_ladder: None, session_reference_reminder: true, memory_store: None, memory_approval: true, subagent_limits: subwatch::SubagentLimits::default(), sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false, twop_context: None }
+        Self { store, model, tools, default_model: None, system_prompt: None, default_cwd: None, max_steps: 200, permission_timeout: Some(Duration::from_secs(120)), permission_timeout_fn: None, auto_resolution: crate::auto_resolution::AutoResolution::with_defaults(), context_window: None, compact_threshold_pct: 100, compact_keep_turns: 1, hooks: None, compactor: None, middleware: vec![], catalog: vec![], catalog_fn: None, generate_titles: false, perf_log_consent: false, cache_ttl_ms: 305_000, microcompact: None, automation_cost: None, artifact_reader: None, memory_extractor: None, history_context: None, stream_coalesce: None, model_gate: None, hold_policy: None, validate_tool_args: true, instructions_hash: None, skills_live: None, agent_listing: None, subagent_color: None, project_instructions: None, nested_instructions: None, subagent_runs: None, tool_output_trim_tokens: None, mailbox: None, mention_reader: None, breaker: None, memory_extract: None, tier_ladder: None, session_reference_reminder: true, memory_store: None, memory_approval: true, subagent_limits: subwatch::SubagentLimits::default(), sanitize_untrusted_output: true, untrusted_output_cap_chars: 60_000, gen_ui: None, normalize_user_input: false, reply_language_rule: false, twop_context: None }
     }
 }
 
@@ -1801,6 +1806,10 @@ impl Engine {
                 tools,
             };
             let step_msg_id = new_id("msg");
+            // The workspace the call is made in, for the facts the host resolves against it (the
+            // subagent profile's colour is one): read once here, not under the meta lock while the
+            // provider streams.
+            let turn_cwd = meta.cwd.clone();
             let (mut text_buf, mut reason_buf, mut calls) = (String::new(), String::new(), Vec::<ToolCall>::new());
             // The provider's own signature for the reasoning block (Anthropic thinking). Stored with the part and
             // replayed verbatim: a signature we regenerate is not the one the provider gave us.
@@ -1858,7 +1867,8 @@ impl Engine {
                             // preview only (clients accumulate `fragment`); the final `tool.call` carries the parsed input
                             self.emit(s, "tool.input.delta", json!({"turnId": turn_id, "messageId": step_msg_id, "id": id, "name": name, "fragment": fragment}));
                         }
-                        ModelEvent::ToolCall(c) => {
+                        ModelEvent::ToolCall(mut c) => {
+                            self.stamp_subagent_color(&turn_cwd, &mut c);
                             self.emit(s, "tool.call", json!({"turnId": turn_id, "messageId": step_msg_id, "id": c.id, "name": c.name, "input": c.input}));
                             calls.push(c);
                         }
@@ -3323,6 +3333,32 @@ impl Engine {
         }
         self.emit(s, "permission.resolved", resolved);
         dec
+    }
+
+    /// The colour a subagent profile was given in settings, stamped onto the Agent call's own input.
+    /// The input is the half of a tool call the transcript keeps and re-reads on reload, so a card that
+    /// reads the colour from here paints it on a live run and after a reload alike; a card reading the
+    /// result's meta would look right until the session was reopened. A profile with no colour stamps
+    /// nothing, which leaves the card on the name hash it has always used.
+    fn stamp_subagent_color(&self, cwd: &str, call: &mut ToolCall) {
+        let Some(resolve) = self.0.cfg.subagent_color.clone() else { return };
+        if !matches!(call.name.as_str(), "Agent" | "Task") {
+            return;
+        }
+        let Some(input) = call.input.as_object_mut() else { return };
+        // A colour already on the call is the model's own or an earlier stamp: never overwritten.
+        if input.contains_key("color") {
+            return;
+        }
+        let name = input
+            .get("subagent_type")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("general-purpose")
+            .to_string();
+        if let Some(color) = resolve(cwd, &name) {
+            input.insert("color".into(), json!(color));
+        }
     }
 
     /// Child sessions: created with `parent_session_id`, run as a normal turn on a worker thread, and

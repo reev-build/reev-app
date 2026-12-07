@@ -347,10 +347,12 @@ Future<ShareApplyReport> applyShare(
   var overLimit = 0;
   final room = attachmentRoom(ref, key);
   final unreadable = <String>[];
-  for (final f in payload.files) {
-    // A share is a fresh intake like a pick or a paste, so it takes the same
-    // remaining room instead of stacking past the cap.
-    if (added + tooLarge + unreadable.length >= room) {
+  // A share is a fresh intake like a pick or a paste, so it takes the same
+  // remaining room instead of stacking past the cap.
+  final take = intakeTake(payload.files.length, used: 0, room: room);
+  for (var i = 0; i < payload.files.length; i++) {
+    final f = payload.files[i];
+    if (i >= take) {
       overLimit++;
       continue;
     }

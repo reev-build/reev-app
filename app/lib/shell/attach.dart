@@ -118,15 +118,24 @@ class PickedFileRef {
   final Future<Uint8List> Function() readBytes;
 }
 
+/// How many of [count] a fresh intake may take, given the composer's [room] and
+/// how many chips that intake has already spent. One rule for every door: pick,
+/// paste and share all ask this, so a test of the arithmetic covers all three.
+int intakeTake(int count, {required int used, required int room}) {
+  final left = room - used;
+  if (left <= 0) return 0;
+  return count <= left ? count : left;
+}
+
 /// The files a composer may still take: the reference caps a composer at
 /// `MAX_CHAT_ATTACHMENTS` (chatAttachments.ts:40 @82a618d4) and warns when a
 /// pick would go over it (useComposerAttachments.ts:717-725), rather than
 /// accepting the extras silently.
 List<PickedFileRef> capPickedFiles(List<PickedFileRef> picked,
     {required int existing}) {
-  final room = attachmentMaxCount - existing;
-  if (room <= 0) return const [];
-  return picked.length <= room ? picked : picked.sublist(0, room);
+  final take = intakeTake(picked.length,
+      used: 0, room: attachmentMaxCount - existing);
+  return take == picked.length ? picked : picked.sublist(0, take);
 }
 
 /// How many more attachments a composer can take right now, from its live

@@ -63,6 +63,11 @@ const _noRegisteredTool = <ToolFamily>{
   // GoalRead: implemented in reev-agent-core (goal_read.rs) as a ToolRuntime
   // wrapper, and no host installs GoalReadTools.
   ToolFamily.goal,
+  // switchMode: ExitPlanMode was its only wire name and now belongs to
+  // planGuidance (identity.dart), because the app draws the real plan card for
+  // that family and the plan he approves is what the card must be. No host
+  // tool maps to switchMode any more, so nothing can draw it.
+  ToolFamily.switchMode,
   // cua: the reference's computer-use tools arrive as mcp__*computer_use or
   // cua_* names, and this build's Android host registers none of them. (The
   // in-app Browser tool is a different tool and now has its own family.)

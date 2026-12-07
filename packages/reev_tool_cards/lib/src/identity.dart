@@ -79,7 +79,11 @@ const _names = <String, ToolFamily>{
   'cua': ToolFamily.cua,
   'js': ToolFamily.nodeRepl,
   'enterplanmode': ToolFamily.planGuidance,
-  'exitplanmode': ToolFamily.switchMode,
+  // Both plan tools carry a plan: the app draws the real plan card for
+  // ToolFamily.planGuidance (session_screen.dart:817), and exit-planmode was
+  // left on switchMode, so the plan he approves was drawn as a clipped
+  // markdown row titled "Mode" while the one he enters with got the card.
+  'exitplanmode': ToolFamily.planGuidance,
   'croncreate': ToolFamily.automation,
   'cronupdate': ToolFamily.automation,
   'cronlist': ToolFamily.automation,

@@ -362,12 +362,12 @@ class GeneralSection extends StatelessWidget {
             // the day the flow is mounted.
           ],
         ),
-        // Execution environment, above the 2P database block - the position the
-        // reference gives it (SettingsPage.tsx:1995 renders the execution
-        // section, then the database section, both inside General). Like the 2P
-        // block it is always mounted: it renders nothing until the hub bundle
-        // arrives, so a slow or missing channel leaves an empty slot, never a
-        // broken page.
+        // Execution environment, above the 2P database block. The order is
+        // ours: the reference's General section (SettingsPage.tsx:1846 @82a618d4,
+        // <GeneralSectionContent>) has no execution block at that sha. Like the
+        // 2P block it is always mounted: it renders nothing until the hub
+        // bundle arrives, so a slow or missing channel leaves an empty slot,
+        // never a broken page.
         ExecutionSection(scope: scope),
         // How long an unanswered permission prompt waits before it denies
         // itself. Gated on the wire, like the power card above it: no route (a

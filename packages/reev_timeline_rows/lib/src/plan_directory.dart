@@ -4,8 +4,11 @@
 /// Ported from the reference:
 /// - `getPlanDirectoryTitle` (lib/planToolCall.ts) - the title rule.
 /// - `extractPlanToolCallContent` (same file) - the markdown precedence.
-/// - `buildSessionPlansModel` (conversationStatusPanelModel.ts:198-225) - the
-///   filter, the order and the markdown gate.
+/// - `buildSessionPlansModel` (conversationStatusPanelModel.ts:197-224 at
+///   v3.18.2, fec9759) - the filter, the order and the markdown gate. The
+///   reference at 82a618d4 no longer has that model: the panel reads
+///   `PlanState` through `buildPlanModel` there, so this port keeps the
+///   v3.18.2 rule.
 library;
 
 import 'dart:convert';

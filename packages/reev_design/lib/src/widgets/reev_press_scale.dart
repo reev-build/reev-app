@@ -5,13 +5,11 @@ import '../theme/reev_theme.dart';
 /// Press feedback for a tap target: the child scales down while a pointer is
 /// held on it, and back up when the pointer lifts or the gesture is cancelled.
 ///
-/// This is the reference's `active:scale-95` on the mobile project-sidebar
-/// header buttons (MobileProjectSidebarHeader.tsx:40, 50, 84). Those buttons
-/// carry `transition-colors` and no transform transition, so the reference's
-/// scale SNAPS rather than animating; the default [duration] is therefore
-/// [Duration.zero]. A surface whose reference animates the transform passes a
-/// duration instead (ProjectSidebarListHeader.tsx:53, 66 is `transition-all`
-/// with `active:scale-90`).
+/// The scale is ours. No reference version has a mobile project-sidebar header,
+/// and its ProjectSidebarListHeader.tsx carries no transform class at 82a618d4,
+/// so there is no reference animation to copy. It SNAPS rather than animating,
+/// so the default [duration] is [Duration.zero]; a surface that wants the scale
+/// animated passes a duration.
 ///
 /// It listens for pointers rather than handling taps, so the child keeps its
 /// own gesture handling and its hit area does not move; only the painting

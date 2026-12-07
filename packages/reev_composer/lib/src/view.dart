@@ -28,7 +28,8 @@ import 'suggestions.dart';
 /// The command chip is the command itself, not context: a user who picked
 /// /compact from the menu has one chip and no attachment. Everything else -
 /// file, skill, subagent, session, plugin - is context the reference refuses to
-/// run a visible slash command over (v4/slashCommands.ts:52-56), and it has to
+/// run a visible slash command over (submission.ts:38 @82a618d4,
+/// `parseV4VisibleSlashCommand`), and it has to
 /// be counted here because the markdown serializer turns each of them into
 /// links and words before the flow ever sees the text.
 int contextChipCount(ReevComposerController c) =>
@@ -53,7 +54,7 @@ String sendErrorText(ComposerLabels l, String? error, String? detail) {
 /// The line under a pending attachment's name: the percentage while the bytes
 /// go up, the committing label once they are all there, the host's own reason
 /// when it fails. Empty hides the line, which is what a finished upload wants
-/// (reference showUploadStatus, ConversationComposer.tsx:2317-2319).
+/// (reference showUploadStatus, ConversationComposer.tsx:2402-2404 @82a618d4).
 String _attachmentStatusText(
   AttachmentUpload u,
   ComposerLabels l,
@@ -1407,7 +1408,7 @@ class _State extends ConsumerState<ReevComposerView> {
                       u.status == UploadStatus.queued ||
                       u.status == UploadStatus.uploading,
                   // Bytes are all up; the host is committing them (reference
-                  // `committing`, useComposerAttachments.ts:397).
+                  // `committing`, useComposerAttachments.ts:419-420 @82a618d4).
                   committing:
                       u.status == UploadStatus.uploading && u.progress >= 1,
                   failed: u.status == UploadStatus.failed,
@@ -1415,7 +1416,7 @@ class _State extends ConsumerState<ReevComposerView> {
                   // A failed chip offers its own retry: the failure had
                   // nowhere to go before, and re-picking the file by hand was
                   // the only way out (reference retryAttachment,
-                  // ConversationComposer.tsx:2504-2520).
+                  // ConversationComposer.tsx:2504-2520 @82a618d4).
                   onRetry: u.status == UploadStatus.failed
                       ? () => unawaited(flow.retryAttachment(u.id))
                       : null,
@@ -1532,7 +1533,7 @@ class _State extends ConsumerState<ReevComposerView> {
           // A failed send is a banner block above the card, not a red line:
           // the reference renders ChatErrorBanner there, so the reason gets a
           // surface, an icon and its own retry instead of one string
-          // (ConversationComposer.tsx:2940-2968).
+          // (ConversationComposer.tsx:2940-2968 @82a618d4).
           if (flowState.error != null)
             Padding(
               padding: const EdgeInsetsDirectional.only(bottom: ReevSpacing.s2),

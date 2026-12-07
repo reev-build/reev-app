@@ -316,7 +316,7 @@ class _PluginsListSectionState extends State<PluginsListSection> {
   }
 
   /// The host's warnings that name this plugin. Severity "warning" only: the
-  /// reference draws the same line (InstalledPluginManagement.tsx:136-137), and
+  /// reference draws the same line (InstalledPluginManagement.tsx:136-137 @82a618d4), and
   /// an error is not a note beside a plugin that is working.
   List<PluginDiagnosticItem> _warnings(PluginItem item) {
     final key = item.id ?? item.name;

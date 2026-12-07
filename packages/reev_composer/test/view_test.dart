@@ -820,7 +820,7 @@ void main() {
     // Reference: reasoning has no default level, and an existing selection
     // whose level is missing keeps provider+model with the level cleared -
     // the empty control asks for an explicit choice (modelThoughtOption.ts:
-    // 23-27, composerRecent.ts:185-196). It is NOT auto-filled; the level is
+    // 23-27, composerRecent.ts:185-196 @82a618d4). It is NOT auto-filled; the level is
     // applied when a model is picked, not when levels appear later.
     final h = H();
     h.c.read(composerDraftProvider(scope).notifier).update((d) => d.copyWith(
@@ -853,7 +853,7 @@ void main() {
   testWidgets('a single-level model is usable: the level control is there and holds its level',
       (tester) async {
     // Reference: the control is driven by thoughtOption != null, which needs
-    // only reasoning.values.length > 0 (modelThoughtOption.ts:16-17); there is
+    // only reasoning.values.length > 0 (modelThoughtOption.ts:16-17 @82a618d4); there is
     // no >= 2 gate anywhere in the toolbar, so a one-option control is parity.
     // This harness mounts the glass composer (no card style), where the level
     // control is its own pill; the card composer's level rows use the same

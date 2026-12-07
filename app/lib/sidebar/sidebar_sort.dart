@@ -3,7 +3,7 @@ import 'package:reev_state/reev_state.dart' hide Row;
 
 import 'sidebar.dart';
 
-/// How the task list is ordered (reference TaskList-e190be1f.tsx:36,64:
+/// How the task list is ordered (reference TaskList.tsx:36,64 @82a618d4:
 /// `sortBy: "manual" | "created" | "updated"`, manual by default, applied where
 /// the rows are built rather than in the widget that draws them).
 ///

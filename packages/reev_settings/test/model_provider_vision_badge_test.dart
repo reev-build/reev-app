@@ -1,5 +1,5 @@
 // The model row declares what the model can take, the way the reference's
-// ModelInputCapabilityBadge does (rendered from ProviderFormControls.tsx:276).
+// ModelInputCapabilityBadge does (rendered from ProviderFormControls.tsx:267 @82a618d4).
 //
 // The fact comes from the rule's inputFormat, which provider_hub._metaOf parses
 // into inputModalities. A model that takes images says so on its row; a model

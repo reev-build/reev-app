@@ -1,6 +1,6 @@
 // The Bash card's live output window: the strict parse, the precedence, and
 // the two element ids the reference uses to tell a running window from a
-// settled result (execute.tsx:313-326, ExecuteOutput.tsx).
+// settled result (execute.tsx:313-326 @82a618d4, ExecuteOutput.tsx).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';

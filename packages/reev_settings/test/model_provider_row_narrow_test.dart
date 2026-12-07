@@ -8,7 +8,7 @@ import 'harness.dart';
 /// A model row on a phone: the name has to be readable. Four action controls
 /// (test, edit, delete, switch) in the same line as the name left it about
 /// 16px wide, so the row read "GP..." over "gpt..." and two models looked the
-/// same. Reference ProviderFormControls.tsx:245-249: below md the name takes
+/// same. Reference ProviderFormControls.tsx:245-249 @82a618d4: below md the name takes
 /// the first line and the actions move to a second line.
 void main() {
   SettingsController controller() {

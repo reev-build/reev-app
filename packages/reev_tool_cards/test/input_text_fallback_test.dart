@@ -5,7 +5,7 @@
 // kind label with no path, no file chip and no diff.
 //
 // The reference recovers the arguments from inputText when input is missing
-// (v4/toolCallRowAdapter.ts:36-56, resolveToolInputPreview); the port had only
+// (v4/toolCallRowAdapter.ts:36-56 @82a618d4, resolveToolInputPreview); the port had only
 // the streaming half of that, inside effectiveInput. These tests pin the
 // settled half against rows in the host's own shape.
 import 'package:flutter_test/flutter_test.dart';

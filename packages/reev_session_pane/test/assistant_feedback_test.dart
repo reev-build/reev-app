@@ -1,7 +1,7 @@
 // The like / dislike pair on a complete assistant answer.
 //
-// Behaviour contract, from the reference (ConversationRowView.tsx:1528-1549,
-// SessionPane.tsx:4168-4189): state comes off the row; re-tapping the lit one
+// Behaviour contract, from the reference (ConversationRowView.tsx:1528-1549 @82a618d4):
+// state comes off the row; re-tapping the lit one
 // sends null so like -> dislike is one dispatch; a dispatch that does not land
 // returns the pair to what the row says; and only a complete row carries the
 // pair at all.

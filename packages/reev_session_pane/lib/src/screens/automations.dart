@@ -5,7 +5,7 @@ import 'screen_scaffold.dart';
 import 'screen_strings.dart';
 
 /// The six frequencies the reference offers, in its order
-/// (settings/AutomationEditView.tsx:166).
+/// (settings/AutomationEditView.tsx:166 @82a618d4).
 enum ScheduleFrequency { hourly, daily, weekdays, weekly, monthly, custom }
 
 /// A schedule is a frequency plus the 5-field cron expression the host

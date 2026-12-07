@@ -204,7 +204,7 @@ class SessionPaneHost {
   /// is off and the pair is not rendered. Returns false when the dispatch did
   /// not land - the row then goes back to what it actually says rather than
   /// keeping a rating that was never stored (reference
-  /// ConversationRowView.tsx:1528-1549).
+  /// ConversationRowView.tsx:1528-1549 @82a618d4).
   final Future<bool> Function(String rowId, AssistantFeedback? feedback)?
       onAssistantFeedback;
 
@@ -215,7 +215,7 @@ class SessionPaneHost {
   final String? retryStrongerRowId;
 
   /// Retry the failed turn from the failed assistant row's own action row
-  /// (reference ConversationRowView.tsx:1722). The row's id is the synthetic
+  /// (reference ConversationRowView.tsx:1722 @82a618d4). The row's id is the synthetic
   /// one the host built, so the host decides what to resend.
   final void Function(String rowId)? onRetryMessage;
   final VoidCallback? onToggleSidebar;

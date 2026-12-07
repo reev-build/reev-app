@@ -76,7 +76,7 @@ void main() {
         host(ToolCard(l10n: stringsFor('en'), id: 'a', spec: reg.build(rows['unknown']!, ctx))));
     await t.pumpAndSettle();
     // DELIBERATE DEPARTURE (user ruling, 2026-12-06) from the reference
-    // (ToolLayout.tsx:241-290), where the card was not force-opened and the
+    // (ToolLayout.tsx:241-290 @82a618d4), where the card was not force-opened and the
     // error sat behind the 'Failed' word. A failed card now opens by itself:
     // a row that says only "Failed" gave the reader nothing to act on.
     expect(find.text('Failed'), findsOneWidget);

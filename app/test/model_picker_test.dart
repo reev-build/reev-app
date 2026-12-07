@@ -76,7 +76,7 @@ void main() {
   testWidgets('the reference layout: provider row, Models label, no search',
       (t) async {
     await _mount(t);
-    // Reference ComposerModelMenu.tsx:207-211 - provider row, separator, then
+    // Reference ComposerModelMenu.tsx:207-211 @82a618d4 - provider row, separator, then
     // the Models label over the list. No search field in that menu.
     expect(find.byKey(const ValueKey('modelPicker.modelsLabel')), findsOneWidget);
     expect(find.byKey(const ValueKey('modelPicker.search')), findsNothing);

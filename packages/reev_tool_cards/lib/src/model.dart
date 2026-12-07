@@ -372,7 +372,7 @@ class ToolCallRow {
       // reading only `input` handed every settled row an empty map: Read,
       // Write and Edit drew their kind label with no path, no file chip and no
       // diff. The reference has this fallback in
-      // v4/toolCallRowAdapter.ts:36-56 (resolveToolInputPreview: when row.input
+      // v4/toolCallRowAdapter.ts:36-56 @82a618d4 (resolveToolInputPreview: when row.input
       // is undefined, recover it from row.inputText), and the port kept only
       // the streaming half of it. Recover the settled half here.
       input: j['input'] ?? _inputFromText(_str(j['inputText'])),

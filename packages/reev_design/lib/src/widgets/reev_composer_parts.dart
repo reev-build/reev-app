@@ -337,7 +337,7 @@ class ReevAttachment {
   final bool failed;
 
   /// The bytes are up and the host is committing them (reference
-  /// `committing`, useComposerAttachments.ts:397): a percentage would sit at
+  /// `committing`, useComposerAttachments.ts:419-420 @82a618d4): a percentage would sit at
   /// 100 and say nothing, so the chip shows the working dot instead.
   final bool committing;
 
@@ -346,10 +346,11 @@ class ReevAttachment {
   /// finished upload wants (reference hides the status for ready items).
   final String? statusLabel;
 
-  /// Per-attachment retry, offered only when [failed]. The reference puts it
-  /// in the chip's own flow beside the remove control (their own comment at
-  /// ConversationComposer.tsx:2211 cites a phone report where the two
-  /// overlapped), so it sits before the X, never on top of it.
+  /// Per-attachment retry, offered only when [failed]. The reference has the
+  /// same control inside the chip (ConversationComposer.tsx:2602-2609 @82a618d4,
+  /// `chat.attachments.upload.retry` -> `retryAttachment`), so it
+  /// sits before the X, never on top of it. The phone-report reason for that
+  /// ordering is ours; no such comment is in the reference at that sha.
   final VoidCallback? onRetry;
   final String? retryLabel;
 }

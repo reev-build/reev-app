@@ -25,7 +25,7 @@ import 'reasoning_map.dart';
 /// reasoning parameter mapping.
 ///
 /// Smart configuration is the reference's ModelSmartConfigSwitch
-/// (ProviderModelMetadataDialogActions.tsx:57) over
+/// (ProviderModelMetadataDialogActions.tsx:57 @82a618d4) over
 /// `useRecommendedConfigValue`: the model's recommended values are resolved
 /// from its id, base URL and API format by the host, a field the user edits
 /// stops following them, and the switch decides whether the rest are applied
@@ -1221,14 +1221,14 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
     final meta = sel.metaFor(modelId);
     final label = sel.modelLabels[modelId] ?? '';
     final testing = _testing.contains(modelId);
-    // Reference ProviderFormControls.tsx:245-249 (spec 28.6, D18.6): at <=767px
+    // Reference ProviderFormControls.tsx:245-249 @82a618d4 (spec 28.6, D18.6): at <=767px
     // four action controls fill the row and the name column is left with about
     // 16px, so the name takes the first line alone and the actions move to a
     // second line, end-aligned. At md and up the row is the single flex it
     // always was, so desktop geometry does not move.
     final narrow = MediaQuery.sizeOf(context).width < 768;
     // What the model declares it can take, on its own row. The reference draws
-    // both badges together (ProviderFormControls.tsx:262-285) and its vision
+    // both badges together (ProviderFormControls.tsx:262-285 @82a618d4) and its vision
     // badge is ModelInputCapabilityBadge: a pill that follows the input format
     // the hub parsed into inputModalities. The reference hides that badge for
     // glm-5.3 on a zhipu coding-plan account; we do not model that access kind,
@@ -1477,7 +1477,7 @@ class _ModelProviderSectionState extends State<ModelProviderSection> {
     }
   }
 
-  /// Reference: settings/model-provider-section/ProviderDraftSave.ts:14-34.
+  /// Reference: settings/model-provider-section/ProviderDraftSave.ts:14-34 @82a618d4.
   static String _normalizeBaseUrl(String raw) {
     final normalized = raw.trim().replaceAll(RegExp(r'/+$'), '');
     if (normalized.isEmpty) return '';

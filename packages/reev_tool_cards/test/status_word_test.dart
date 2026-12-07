@@ -30,9 +30,9 @@ void main() {
   const ctx = ToolContext(workspacePath: '/ws');
   final en = ToolStrings('en');
 
-  // Reference ToolLayout.tsx:119 - the status word is drawn when the renderer
+  // Reference ToolLayout.tsx:118 @82a618d4 - the status word is drawn when the renderer
   // asks for it or the row failed, and never twice: a live Bash card's kind
-  // label already says "Running" (execute.tsx:351-360), so the word appeared
+  // label already says "Running" (execute.tsx:351-360 @82a618d4), so the word appeared
   // beside itself.
   testWidgets('a running Bash card says Running once, not twice', (t) async {
     await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), 
@@ -98,7 +98,7 @@ void main() {
     expect(find.textContaining('Exit code 1'), findsOneWidget);
   });
 
-  // Reference ToolLayout.tsx:241-290 - the word is the status word; the error
+  // Reference ToolLayout.tsx:241-290 @82a618d4 - the word is the status word; the error
   // lives in the tooltip behind it, not in the word.
   testWidgets('a failed card shows the status word, not the error', (t) async {
     await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), 
@@ -157,7 +157,7 @@ void main() {
     expect(setData, ['not found anywhere']);
     expect(find.byIcon(Icons.check), findsOneWidget);
 
-    // The reference holds the check for 1500ms (ToolLayout.tsx:226-238).
+    // The reference holds the check for 1500ms (ToolLayout.tsx:226-238 @82a618d4).
     await t.pump(const Duration(milliseconds: 1600));
     expect(find.byIcon(Icons.copy), findsOneWidget);
   });

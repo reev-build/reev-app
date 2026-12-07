@@ -58,7 +58,7 @@ class UserInputRow extends ConversationRow {
 /// [failed] is the turn's answer that never came: the engine reports the
 /// failure and deletes the assistant row, so the host synthesizes this one from
 /// the failure itself. The reference keeps the failed assistant row and puts
-/// Retry in its own action row (ConversationRowView.tsx:1722).
+/// Retry in its own action row (ConversationRowView.tsx:1725 @82a618d4).
 enum AssistantTextState { streaming, complete, interrupted, failed }
 
 /// The rating on an assistant answer, as the row projects it.

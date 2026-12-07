@@ -183,7 +183,7 @@ class ComposerSuggestionSource {
 
   /// One panel per trigger, groups in a fixed order:
   ///  `/` (line start only): commands, then skills, then subagents - the
-  ///     reference's single panel (SlashCommandPlugin.tsx:223-230), so typing
+  ///     reference's single panel (SlashCommandPlugin.tsx:223-230 @82a618d4), so typing
   ///     `/` finds a skill, which the split `$`-only panel never did.
   ///  `$`: skills only (kept: the phone keyboard makes a line-start `/`
   ///     awkward, and the hint row advertises the trigger).

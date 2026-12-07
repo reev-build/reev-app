@@ -155,7 +155,7 @@ void main() {
     final r = e.port.sent.single;
     // The reference freezes the composer's mode at submit and maps plan to
     // build on the way out, carrying Plan as its own flag
-    // (composerSubmissionConfig.ts:36-39).
+    // (composerSubmissionConfig.ts:36-39 @82a618d4).
     expect(r.mode, 'build', reason: 'plan travels as the build mode');
     expect(r.planEnabled, isTrue, reason: 'Plan is a flag beside the mode, not a mode of its own');
   });
@@ -250,7 +250,7 @@ void main() {
   });
 
   test('an ACK lost behind a provider retry settles on the projection', () async {
-    // The reference's shape (ConversationComposer.tsx:1930-1950): a lost ACK is
+    // The reference's shape (ConversationComposer.tsx:1930-1950 @82a618d4): a lost ACK is
     // not a lost message. The hub is inside a provider retry loop and never
     // answers the command, but the row the send produced is in the transcript,
     // so the send is done - draft cleared, nothing put back, button live.
@@ -652,7 +652,9 @@ void draftPromotionTests() {
     });
   });
   group('visible slash commands', () {
-    // Reference v4/slashCommands.ts:52-56: a visible slash command is not
+    // Reference submission.ts:38 @82a618d4 in packages/shared/src/
+    // zcode-protocol-v4 (`parseV4VisibleSlashCommand`): a visible slash
+    // command is not
     // consumed at all while the draft carries an attachment. Nothing else
     // refuses it either - the hub claims only /review, /model and /mcp as
     // UI-owned (backend/crates/reev-protocol/src/client_action.rs:102-122) and

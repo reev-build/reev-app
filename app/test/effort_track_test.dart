@@ -17,7 +17,7 @@ Widget app(Widget child) => MaterialApp(
     );
 
 /// d213: the effort control is the reference's segmented track with a stop dot
-/// per level and a thumb on the current one (ComposerModelMenu.tsx:222-300),
+/// per level and a thumb on the current one (ComposerModelMenu.tsx:222-300 @82a618d4),
 /// not a Material slider.
 void main() {
   setUpAll(loadReevTestFonts);

@@ -438,7 +438,7 @@ class _GitCommitDialogState extends State<GitCommitDialog> {
                       dirtyFileCount: dirtyCount,
                       onRefreshGit: _refreshAfterBranchChange,
                       showFooterActions: false,
-                      // Reference GitActionMenu.tsx:414 branchListClassName="max-h-56".
+                      // Reference GitActionMenu.tsx:416 @82a618d4 branchListClassName="max-h-56".
                       branchListMaxHeight: 224,
                     ),
                   ),

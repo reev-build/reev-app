@@ -632,8 +632,10 @@ class _ReevStatusPlanSectionState extends State<ReevStatusPlanSection> {
               constraints: const BoxConstraints(minHeight: 32),
               child: Row(
                 children: [
-                  // The reference (TodoPreviewTrigger,
-                  // ConversationStatusPanel.tsx:710) uses a fixed
+                  // The reference's todo preview trigger (TodoPreviewTrigger,
+                  // ConversationStatusPanel.tsx:703-725 at v3.18.2 (fec9759),
+                  // the last version that carried it; gone at 82a618d4) uses a
+                  // fixed
                   // ChevronLeftIcon; Icons.chevron_left carries
                   // matchTextDirection, so the framework mirrors it in RTL
                   // by itself. A Transform.flip here would cancel that
@@ -715,7 +717,7 @@ class _ReevStatusPlanSectionState extends State<ReevStatusPlanSection> {
 
 /// Reference ChatViewSummaryPanelVariant. Under `auto` the panel is a capsule
 /// below 1280cqw and a card above it, which on a phone means it starts
-/// collapsed (ConversationStatusPanel.tsx:1992-2005).
+/// collapsed (ConversationStatusPanel.tsx:1992-2005 @82a618d4).
 ///
 /// `expanded` and `collapsed` are the reader's override. They choose how the
 /// panel OPENS, not what it may do: under `collapsed` the capsule still expands
@@ -734,14 +736,14 @@ enum ReevStatusDisplayMode {
   bool get startsExpanded => this == ReevStatusDisplayMode.expanded;
 }
 
-/// The capsule's one line, in the reference's priority order
-/// (ConversationStatusPanel.tsx:1786-1830): the live workflow, the step being
-/// worked on, an active goal, git changes, a verified goal, the last finished
-/// step, the done/total count, the latest saved plan, a running count, and
-/// finally ended workflows.
+/// The capsule's one line, in the priority order the reference used at v3.18.2
+/// (fec9759, ConversationStatusPanel.tsx:1826-1900, `summaryMetric`; the chain
+/// is gone at 82a618d4): the live workflow, the step being worked on, an active
+/// goal, git changes, a verified goal, the last finished step, the done/total
+/// count, the latest saved plan, a running count, and finally ended workflows.
 ///
-/// Null when nothing is worth saying, and then nothing is drawn at all: the
-/// reference's `if (!summaryMetric) return null`.
+/// Null when nothing is worth saying, and then nothing is drawn at all, which
+/// is what v3.18.2 did at :1906 (`if (!summaryMetric) return null`).
 Widget? buildReevStatusMetric(
   BuildContext context, {
   String? goalObjective,
@@ -920,13 +922,14 @@ Widget? buildReevStatusMetric(
   return null;
 }
 
-/// The collapsed panel: one line inside a rounded shell
-/// (ConversationStatusPanel.tsx:1992-2005, `max-h-8.5 w-max`).
+/// The collapsed panel: one line inside a rounded shell, 34px tall and never
+/// wrapping by design. The reference's popover clamp does not apply here - we
+/// are not in a popover.
 /// The status panel's Plans section: a directory of the plans this session
 /// produced, newest first. Each row opens the plan detail tab - the same tab
 /// the plan card opens - so this is a way back to a plan, not a second viewer.
 ///
-/// Reference: SessionPlansStatusSection (ConversationStatusPanel.tsx:814-860).
+/// Reference: SessionPlansStatusSection (ConversationStatusPanel.tsx:814-860 @82a618d4).
 class ReevStatusSessionPlansSection extends StatelessWidget {
   const ReevStatusSessionPlansSection({
     super.key,
@@ -1189,10 +1192,11 @@ class ReevStatusPanel extends StatefulWidget {
   /// asked to stop, with no way to tell whether the press landed.
   final Future<String?> Function(String workId)? onCancelWork;
 
-  /// Reference `summaryPanelVariantOverride`: the panel starts COLLAPSED as a
-  /// capsule (ConversationStatusPanel.tsx:1992-2005, `variant === "mini"` is
-  /// the default under `auto` below 1280cqw), and tapping the capsule expands
-  /// it (`StatusSummaryRow` onClick -> `onVariantChange("panel")`).
+  /// The reference's `summaryPanelVariantOverride` (v3.18.2 fec9759,
+  /// ConversationStatusPanel.tsx:147, :1951; gone at 82a618d4): the panel
+  /// starts COLLAPSED as a capsule (`variant === "mini"` at :2081-2107 under
+  /// `auto`), and tapping the capsule expands it (`StatusSummaryRow` at :1775,
+  /// `onVariantChange("panel")` at :2041-2051).
   @override
   State<ReevStatusPanel> createState() => _ReevStatusPanelState();
 }
@@ -1289,6 +1293,9 @@ class _ReevStatusPanelState extends State<ReevStatusPanel> {
     }
     // The card: 320 wide, capped at 64% of the viewport or 512 tall, body
     // scrolls (reference `w-80 max-h-[min(64dvh,32rem)]` + overflow-y-auto).
+    // The capsule is a single non-wrapping 34px line by design; the reference's
+    // 60dvh popover clamp does not apply to us because this panel is not in a
+    // popover.
     final maxHeight = (MediaQuery.sizeOf(context).height * 0.64).clamp(160.0, 512.0);
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: 320, maxHeight: maxHeight),

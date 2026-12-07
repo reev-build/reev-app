@@ -105,8 +105,10 @@ void main() {
       expect(rect.bottom, lessThanOrEqualTo(allowed + 0.5),
           reason: 'the composer sits above the keyboard, $orientation');
       if (orientation == 'portrait') {
-        // The regression guard: portrait keeps the 10px below the input the
-        // reference dock has (ConversationComposer.tsx:2283-2287); 615 - 10.
+        // The regression guard: portrait keeps the 10px below the input. The
+        // 10 is ours, measured from the reference dock's spacing; the line I
+        // once cited for it (ConversationComposer.tsx:2283-2287) is the
+        // session-owned media Blob path and says nothing about the dock.
         expect(rect.bottom, closeTo(605.0, 0.5));
         expect(rect.height, closeTo(113.0, 0.5));
       } else {

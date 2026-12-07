@@ -82,7 +82,7 @@ class ChatErrorBanner extends StatelessWidget {
           border: Border.all(color: colors.border),
         ),
         // One row: info, the truncated message, then the actions (reference
-        // ChatErrorBanner.tsx:283-349 keeps Details, Copy and the dismiss X on
+        // ChatErrorBanner.tsx:283-349 @82a618d4 keeps Details, Copy and the dismiss X on
         // the message's own line; a second action row doubled the card's
         // height and made it the loudest thing on the screen).
         child: Row(

@@ -5,11 +5,11 @@ import 'package:reev_app/screens/state_session_controller.dart';
 
 /// A queue item the engine admitted as a guide is a message steering the turn
 /// that is already running, not a message waiting its turn. The reference pulls
-/// those items out of the queue projection (pendingGuideProjection.ts:19), so
+/// those items out of the queue projection (pendingGuideProjection.ts:19 @82a618d4), so
 /// they must not be counted, ordered or drawn as queued input.
 ///
 /// The fixtures carry the contract shape - `delivery: {admitted: "guide"}` from
-/// zcode-protocol-v4/input-intent.ts:35-41 - and not the bare string today's
+/// zcode-protocol-v4/input-intent.ts:35-41 @82a618d4 - and not the bare string today's
 /// wire happens to send. A string-shaped fixture would stay green through the
 /// producer change and let the wrong card ship with a passing suite.
 void main() {

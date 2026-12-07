@@ -274,7 +274,7 @@ Map<String, dynamic>? validModelSelection(Object? sel, ModelCatalog c) {
 }
 
 /// Why this selection cannot be submitted yet, or null when it can. Reference
-/// createComposerSubmissionConfig (composerSubmissionConfig.ts:32-33) returns
+/// createComposerSubmissionConfig (composerSubmissionConfig.ts:32-33 @82a618d4) returns
 /// null - no submission - when validateModelSelectionOptions fails, which
 /// includes a reasoning level that is empty or not one of the model's values.
 /// A selection that is absent entirely is not an issue here: the send then
@@ -405,11 +405,12 @@ ToolbarSelection? resolveSelection(ModelCatalog c, Map<String, dynamic>? saved) 
   if (models.isEmpty) return null;
   final m = models.firstWhere((m) => m.id == saved?['modelId'], orElse: () => models.first);
   final raw = saved?['thought'];
-  // Reference (modelThoughtOption.ts:24-28, normalizeModelSelection): an
-  // existing selection never invents a level. A saved level that is not one of
-  // the model's values clears to "no level" and the model stays. Only a
-  // composer with no saved selection at all starts at the highest level - the
-  // same default an explicit pick gets (completeNewModelSelection values.at(-1)).
+  // Reference (packages/ui/src/lib/modelThoughtOption.ts:26-30 @82a618d4, the
+  // level written inline in the option builder): an existing selection never
+  // invents a level. A saved level that is not one of the model's values clears
+  // to "no level" and the model stays. Only a composer with no saved selection
+  // at all starts at the highest level - the same default an explicit pick gets
+  // (completeNewModelSelection values.at(-1)).
   final int? level = m.thoughtLevels.isEmpty
       ? null
       : raw is int && raw >= 0 && raw < m.thoughtLevels.length
@@ -465,8 +466,9 @@ class ModelCommit {
 ///
 /// [before] is the draft's `modelSelection` captured before the optimistic
 /// write. When the draft had none, the model stays and the level is cleared: an
-/// existing selection never invents a level (modelThoughtOption.ts:24-28), so
-/// the empty control asks for one instead of jumping to the highest.
+/// existing selection never invents a level (modelThoughtOption.ts:26-30 @82a618d4),
+/// so the empty control asks for one instead of jumping to the
+/// highest.
 extension ComposerSelectionRevert on ComposerDraftNotifier {
   void revertToSession(ModelCatalog c, Map<String, dynamic>? before) {
     if (before != null) {
@@ -504,7 +506,7 @@ extension ComposerSelectionWrite on ComposerDraftNotifier {
       }));
 
   void _write(String pid, ModelOption m) => update((d) {
-        // Reference applyDraftModelSelection (useDraftConfigControl.ts:59-61):
+        // Reference applyDraftModelSelection (useDraftConfigControl.ts:75-80 @82a618d4):
         // a level belongs to the model it was chosen for, so a switch never
         // carries the old one across. An explicit pick takes the highest level
         // (completeNewModelSelection values.at(-1)).

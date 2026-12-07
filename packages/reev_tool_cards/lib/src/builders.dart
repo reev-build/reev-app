@@ -162,14 +162,14 @@ ToolCardSpec buildExecute(ToolCallRow r, ToolContext c) {
   final dispOut = d == null
       ? ''
       : [d.stdout, d.stderr].where((e) => e.isNotEmpty).join('\n');
-  // The reference's precedence (execute.tsx:280-287, :313-317): the live
+  // The reference's precedence (execute.tsx:280-287 @82a618d4, :313-317): the live
   // preview's fullText while running, else the failure text, else the result.
   // The preview is only read while running - the host drops the key when the
   // row stops - so a finished card can never paint a stale window.
   final preview = running ? r.outputPreview : null;
   final resultText = dispOut.isNotEmpty ? dispOut : (r.outputText ?? '');
   // A failed row's visible text is its error, or the result when there is no
-  // error (execute.tsx:286-287 `failureVisibleText`).
+  // error (execute.tsx:295 @82a618d4 `failureVisibleText`).
   final failureText = r.status == ToolRowStatus.error
       ? (r.errorMessage ?? resultText)
       : null;
@@ -421,7 +421,7 @@ ToolCardSpec buildAgent(ToolCallRow r, ToolContext c) {
   final complete = r.status != ToolRowStatus.inputStreaming;
   final out = _agentOutputRecord(r);
   // The kind detail is the agent's own name, in the reference's precedence
-  // (agentHelpers.ts:147-175): the result's name, then the nickname, then the
+  // (agentHelpers.ts:147-175 @82a618d4): the result's name, then the nickname, then the
   // input's. A streaming row whose input is half a JSON document has no name
   // yet and says nothing rather than claiming "general-purpose" and then
   // jumping to the real type on the next frame.
@@ -484,7 +484,7 @@ bool agentAsyncLaunched(String? outputText) => (outputText ?? '')
 
 /// The result as a record, when the output text is a JSON object. The
 /// reference reads the same thing through `readRecordFromUnknown`
-/// (agentHelpers.ts:100-107); anything unparsable is simply absent.
+/// (agentHelpers.ts:100-107 @82a618d4); anything unparsable is simply absent.
 Map<String, dynamic>? _agentOutputRecord(ToolCallRow r) {
   final text = (r.outputText ?? '').trim();
   if (text.isEmpty) return null;
@@ -505,12 +505,12 @@ String? _firstString(Map? m, List<String> keys) {
   return null;
 }
 
-/// agentHelpers.ts:112-124: the nickname the runtime gave the child, if any.
+/// agentHelpers.ts:95-120 @82a618d4: the nickname the runtime gave the child, if any.
 String? _agentNickname(Map<String, dynamic> input, Map<String, dynamic>? out) =>
     _firstString(input, const ['nickname']) ??
     _firstString(out, const ['nickname']);
 
-/// agentHelpers.ts:228-270, `getAgentPrimaryText`, minus the branches our rows
+/// agentHelpers.ts:228-270 @82a618d4, `getAgentPrimaryText`, minus the branches our rows
 /// cannot carry: the raw `_meta` record and the row's `title` are not on our
 /// wire (the bridge sends toolName, input, output, status), so the chain here
 /// starts at the nickname and ends at the reference's own fallback label.
@@ -535,12 +535,12 @@ String _agentPrimaryText(
     'nickname',
   ]);
   if (outName != null) return outName;
-  // The reference's stable fallback term (agent.tsx:206,
+  // The reference's stable fallback term (agent.tsx:208 @82a618d4,
   // chat.toolCall.agent.fallback), so a nameless child is never a blank row.
   return c.l10n.t('chat.toolCall.agent.fallback');
 }
 
-/// agentHelpers.ts:147-175, `getAgentKindLabel`. `general-purpose` is the
+/// agentHelpers.ts:147-175 @82a618d4, `getAgentKindLabel`. `general-purpose` is the
 /// reference's own constant, shown only when the input is complete and still
 /// carries no name.
 String _agentKindLabel(

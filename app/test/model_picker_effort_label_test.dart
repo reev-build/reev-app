@@ -2,7 +2,7 @@
 //
 // Reference: chat-input-toolbar/thoughtLevelLabels.ts maps a wire level through
 // the shared word table and shows the provider's own name only when the table
-// has no entry; ComposerModelMenu.tsx:205-224 renders that word. The session
+// has no entry; ComposerModelMenu.tsx:205-224 @82a618d4 renders that word. The session
 // snapshot carries the level id as both value and label (the directory builds
 // {value, label} from the provider string), so the row must resolve the word
 // itself rather than print the id.

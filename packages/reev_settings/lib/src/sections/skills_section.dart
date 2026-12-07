@@ -29,7 +29,8 @@ import 'common.dart';
 /// omitted: see skillsRemoteSyncHiddenReason.
 
 /// Why the skills header hides remote sync, or null when it shows. The four conditions are the
-/// reference's `shouldShowRemoteSyncActions` (ui/src/settings/RemoteSyncActions.tsx:38-54), one for
+/// reference's `shouldShowRemoteSyncActions` (ui/src/settings/RemoteSyncActions.tsx:38-54, present
+/// through v3.15.1 and removed by v3.17.1; read at v3.15.1, not at the tip), one for
 /// one: hidden on a web-remote-replayable client, hidden without a local source service, and
 /// otherwise shown only for a session on an ssh or wsl target. That feature is the remote
 /// workspace's skill sync, not a general one, so a phone-only client answers "no remote session" by

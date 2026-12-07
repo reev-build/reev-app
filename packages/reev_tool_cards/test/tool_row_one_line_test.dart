@@ -7,9 +7,9 @@ import 'test_fonts.dart';
 
 // The tool row is one line carrying the name and the data together, with no
 // vertical padding of its own, and it expands and collapses without moving the
-// row it was tapped on. Reference measurements: ToolSummaryRow.tsx:182,209,229
+// row it was tapped on. Reference measurements: ToolSummaryRow.tsx:182 @82a618d4,209,229
 // is a single inline flex line (14px text, 8px gaps, no py); the only spacing
-// between rows is the group container's gap (ConversationTurnGroup.tsx:458).
+// between rows is the group container's gap (ConversationTurnGroup.tsx:458 @82a618d4).
 //
 // These assertions are the ones Ahmed's report needs: "the name and the data on
 // one line", "no empty gaps between rows", "the collapse should not jump".

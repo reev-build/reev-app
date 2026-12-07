@@ -5,9 +5,8 @@ import 'package:reev_app/sidebar/sidebar.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
 
-/// The reference's mobile project-sidebar header buttons carry
-/// `active:scale-95` (MobileProjectSidebarHeader.tsx:40, 50, 84) and nothing
-/// else in that component scales on press. This pins the three buttons our
+/// The press scale is ours, not the reference's: no reference version has a
+/// mobile project-sidebar header. This pins the three buttons our
 /// header renders to that value, through the painted transform rather than a
 /// widget field, and checks the tap still lands.
 double _paintedScale(WidgetTester t, Finder button) {

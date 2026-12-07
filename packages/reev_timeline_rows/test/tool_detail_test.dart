@@ -41,7 +41,7 @@ Future<void> open(WidgetTester t) async {
 }
 
 /// d208: the fallback tool card's detail body follows the reference's
-/// ToolInput / ToolOutput (ai-elements/tool.tsx:117-170): an uppercase label
+/// ToolInput / ToolOutput (ai-elements/tool.tsx:117-170 @82a618d4): an uppercase label
 /// over a rounded scrollable panel, JSON pretty-printed, and on failure only
 /// the error - never the structured output as well.
 void main() {

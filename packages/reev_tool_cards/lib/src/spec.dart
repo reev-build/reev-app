@@ -186,7 +186,7 @@ class ToolStrings {
     'fetch': 'Fetch',
     'subagent': 'SubAgent',
     // The reference's own keys for this card, values copied from the ported
-    // catalog (agent.tsx:206 fallback label, agent.tsx:222-236 action label).
+    // catalog (agent.tsx:208 @82a618d4 fallback label, agent.tsx:222-236 action label).
     'chat.toolCall.agent.fallback': 'SubAgent',
     'chat.toolCall.agent.openInSidePane': 'Open in side pane',
     'skillRunning': 'Running skill',
@@ -571,7 +571,7 @@ class ToolCardSpec {
   final String statusLabel;
 
   /// The failure word's copy action, from the reference's own keys
-  /// (ToolLayout.tsx:279-284, chat.toolCall.copyError / .copyError.copied).
+  /// (ToolLayout.tsx:279-284 @82a618d4, chat.toolCall.copyError / .copyError.copied).
   /// The error text lives in the tooltip, never in the word itself (:241-290).
   final String copyErrorLabel;
   final String copyErrorCopiedLabel;
@@ -608,7 +608,7 @@ class ToolCardSpec {
   /// face the way the reference's `<code>` and `font-mono` do.
   final bool primaryMono;
 
-  /// ToolLayout.tsx:97,119: the layout draws a status word when the renderer
+  /// ToolLayout.tsx:97 @82a618d4,118: the layout draws a status word when the renderer
   /// asks for one (`showStatusLabel`) or the row failed (`showFailureStatus`),
   /// and only when there is a label to draw. Five renderers pass the first
   /// (send-message, respond-to-coordinator, task-stop, task-output,

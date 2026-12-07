@@ -376,7 +376,7 @@ class _ReevComposerState extends State<ReevComposer> {
 
   /// The row Enter takes first.
   ///
-  /// Reference SlashCommandPlugin.tsx:241-248: the `/` panel's default is the
+  /// Reference SlashCommandPlugin.tsx:241-248 @82a618d4: the `/` panel's default is the
   /// best fuzzy match across every group, not the first row of the first
   /// group. With `/rev` a command whose description only weakly matches can
   /// sort above the subagent the user meant, and Enter then picks the wrong
@@ -405,7 +405,7 @@ class _ReevComposerState extends State<ReevComposer> {
     return first < 0 ? 0 : first;
   }
 
-  /// Port of scorePromptInputSuggestion (promptInputTriggers.ts:96-118): the
+  /// Port of scorePromptInputSuggestion (promptInputTriggers.ts:96-118 @82a618d4): the
   /// name carries the score, the description costs 250.
   static int? _matchScore(ReevSuggestion s, String query) {
     final name = _fuzzyScore(s.chip.label, query);
@@ -417,7 +417,7 @@ class _ReevComposerState extends State<ReevComposer> {
     return best.first;
   }
 
-  /// Port of scoreFuzzyMatch (promptInputTriggers.ts:59-95), the same scale
+  /// Port of scoreFuzzyMatch (promptInputTriggers.ts:59-95 @82a618d4), the same scale
   /// reev_composer's filterSlashCommands uses.
   static int? _fuzzyScore(String text, String query) {
     final t = text.trim().toLowerCase();

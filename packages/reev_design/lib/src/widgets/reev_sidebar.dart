@@ -103,7 +103,7 @@ class ReevSidebarTaskRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    // Leading indicator precedence (reference grouped/task-row.tsx:405-411):
+    // Leading indicator precedence (reference grouped/task-row.tsx:405-411 @82a618d4):
     // error, then unread, then loading. The app passes destructive for an
     // error and brand for a running turn, so the color tells them apart.
     final unreadDotColor = c.iconBlue;
@@ -166,7 +166,7 @@ class ReevSidebarTaskRow extends StatelessWidget {
                     ),
                   Row(
                     children: [
-                      // Reference grouped/task-row.tsx:405-411: the leading
+                      // Reference grouped/task-row.tsx:405-411 @82a618d4: the leading
                       // 16px slot carries one 6px dot, error over unread over
                       // loading. The app passes destructive for an error and
                       // brand for a running turn, so the color identifies the

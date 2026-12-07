@@ -19,7 +19,7 @@ String capsuleText(WidgetTester t) =>
     t.widget<Text>(find.byKey(const Key('status-capsule-text'))).data!;
 
 /// d206b: the collapsed capsule picks its one line by the reference's priority
-/// order (ConversationStatusPanel.tsx:1786-1830): the step being worked on,
+/// order (ConversationStatusPanel.tsx:1786-1830 @82a618d4): the step being worked on,
 /// then the goal, then file changes, then the last finished step, then the
 /// plain done/total count, then running background work.
 void main() {
@@ -101,8 +101,9 @@ void main() {
     expect(find.text('Working'), findsNothing);
   });
 
-  // d238: the priority chain now follows the reference's full list
-  // (ConversationStatusPanel.tsx:1786-1830), not just the four it had.
+  // d238: the priority chain now follows the full list the reference used at
+  // v3.18.2 (fec9759, ConversationStatusPanel.tsx:1826-1900, `summaryMetric`;
+  // the chain is gone at 82a618d4), not just the four it had.
 
   testWidgets('a live workflow outranks the plan step being worked on',
       (t) async {

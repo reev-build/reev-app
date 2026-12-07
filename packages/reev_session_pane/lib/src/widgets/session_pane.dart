@@ -331,7 +331,7 @@ class _BodyState extends State<_Body> {
                     child: PaneHeader(
                         title: st.title, host: host, busy: st.connecting, style: widget.headerStyle)),
               ),
-            // Reference ConversationStatusPanel.tsx:1975-2003: the panel is
+            // Reference ConversationStatusPanel.tsx:1975-2003 @82a618d4: the panel is
             // absolutely positioned at the conversation's top edge, right
             // aligned, over the timeline (`pointer-events-none absolute top-0
             // z-20 pt-4` + `inset-x-0 flex justify-end px-4`). In a
@@ -449,7 +449,7 @@ class _BodyState extends State<_Body> {
                 child: Text(
                   // The reference appends the provider's own status when the
                   // failure carried one: "Retrying 3 of 5 - HTTP 429"
-                  // (ConversationTurnGroup.tsx:203-205). A composed suffix, not
+                  // (ConversationTurnGroup.tsx:203-205 @82a618d4). A composed suffix, not
                   // a catalog string: "HTTP" and a number read the same in both
                   // locales, and the phrase itself stays the ported one.
                   retry.statusCode == null

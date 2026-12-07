@@ -110,7 +110,8 @@ final composerFlowProvider = NotifierProvider.autoDispose
 /// Visible slash commands the App layer consumes itself, and therefore the
 /// ones it refuses to consume while the draft carries attachments: the
 /// reference's parse returns null before it recognises any command
-/// (v4/slashCommands.ts:52-56), so /compact and /goal alike.
+/// (packages/shared/src/zcode-protocol-v4/submission.ts:38 @82a618d4,
+/// `parseV4VisibleSlashCommand` at :29), so /compact and /goal alike.
 ///
 /// The full parse lives in reev_session_pane/lib/src/logic/slash_commands.dart
 /// and is reached from nowhere yet; this is the name test only, because the
@@ -324,7 +325,7 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
     }
     final submitted = draft;
     // Freeze the composer's intent here, at submit (reference
-    // createComposerSubmissionConfig, composerSubmissionConfig.ts:22: "freeze
+    // createComposerSubmissionConfig, composerSubmissionConfig.ts:22 @82a618d4: "freeze
     // the intent now, copy every leaf, so a switch during the await cannot
     // change this request"). The mode comes from the DRAFT, never from the
     // session: a draft with no revision yet cannot commit a mode switch
@@ -359,7 +360,7 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
     // the ACK alone: a lost ACK is not a lost message, and the hub can be
     // inside a provider retry loop (Ahmed, released 0870a882: "Retrying 6 of
     // 10 - HTTP 503") long enough that the ACK never comes at all
-    // (ConversationComposer.tsx:1930-1950 - sent or ACK lost, both settle on
+    // (ConversationComposer.tsx:1930-1950 @82a618d4 - sent or ACK lost, both settle on
     // the authority projection). So the send completes on whichever lands
     // first, the ACK or the row in the transcript. The bound below is the last
     // resort that gives the button back, because `submitting` gates canSend.

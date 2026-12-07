@@ -44,12 +44,12 @@ class SidebarTask {
       this.updatedAtMs});
   final bool pinned, archived;
   final String id;
-  /// Lines added/removed by the task's turns (reference TaskListItem.tsx:433:
+  /// Lines added/removed by the task's turns (reference TaskListItem.tsx:486-492 @82a618d4:
   /// `+N` in diff-added, `-N` in diff-removed). Zero on both = no summary.
   final int added, removed;
 
   /// The row's workspace is remote and its connection is not up (reference
-  /// TaskListItem.tsx:89-97: remote identity plus a disconnected/reconnecting
+  /// TaskListItem.tsx:89-97 @82a618d4: remote identity plus a disconnected/reconnecting
   /// overlay). The hub reports only "online" today, so this stays false until
   /// it reports anything else.
   final bool remoteUnavailable;
@@ -551,9 +551,11 @@ class _TaskCard extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 4, 6),
                   child: Row(children: [
-                    // Reference TaskListItem.tsx:600-618 keeps a fixed 16px
-                    // leading slot on EVERY row ("with no state, keep the
-                    // alignment slot only"), so titles share a left edge. The
+                    // TaskListItem.tsx:468 @82a618d4 documents the fixed 16px
+                    // leading slot (error > unread > spinner) that the
+                    // run-summary lines leave alone, so titles share a left
+                    // edge. The "every row, keep the alignment slot only"
+                    // wording is ours - no reference commit carries it. The
                     // remote marker lives inside that slot for the same
                     // reason: an inline badge (:398-404) shifts the title, and
                     // a ragged left edge is worse than a lost glyph.
@@ -565,7 +567,7 @@ class _TaskCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    // Reference TaskListItem.tsx:770-772: the title fades out
+                    // Reference TaskListItem.tsx:820 @82a618d4: the title fades out
                     // under a mask instead of ending in an ellipsis, so a
                     // truncated title never shows a clipped glyph. Mask width
                     // is fixed in px, not a percentage, so a short title is
@@ -590,7 +592,7 @@ class _TaskCard extends StatelessWidget {
                         );
                       }),
                     ),
-                    // Reference TaskListItem.tsx:433-438 with the `·` before
+                    // Reference TaskListItem.tsx:433-438 @82a618d4 with the `·` before
                     // the counts. Fixed-width, right-aligned column: the
                     // numbers keep their trailing edge as the title truncates,
                     // so nothing shifts between rows.
@@ -656,9 +658,10 @@ class _IconTap extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
 
-  /// Whether the icon scales while held. The reference gives this to the three
-  /// header buttons only (MobileProjectSidebarHeader.tsx:40, 50, 84); its
-  /// footer settings button and its row actions carry no scale.
+  /// Whether the icon scales while held. The scale is ours: no version of the
+  /// reference has a mobile project-sidebar header (no file of that name in any
+  /// of its sync commits), so nothing there scales on press. Our three header
+  /// buttons scale; our footer settings button and row actions do not.
   final bool pressScale;
   @override
   Widget build(BuildContext context) => Semantics(
@@ -670,10 +673,9 @@ class _IconTap extends StatelessWidget {
         child: GestureDetector(
           onTap: onTap,
           behavior: HitTestBehavior.opaque,
-          // The reference's header buttons carry `active:scale-95` next to
-          // `transition-colors` (MobileProjectSidebarHeader.tsx:40, 50, 84), so
-          // the press scale snaps and only the colour would fade. The hit area
-          // stays 48x48; the icon is what scales.
+          // Our press scale snaps rather than animating, which is a choice of
+          // ours, not a port: no reference version has this header. The hit
+          // area stays 48x48; the icon is what scales.
           child: pressScale
               ? ReevPressScale(
                   pressedScale: 0.95,

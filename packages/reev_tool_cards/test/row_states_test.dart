@@ -51,7 +51,7 @@ void main() {
   testWidgets('rows have no border, fill or pill; only text rows', (t) async {
     await t.pumpWidget(host(Column(children: cards(const ToolContext(workspacePath: '/ws')))));
     await t.pump(const Duration(milliseconds: 100));
-    // ToolLayout draws the status word inline (ToolLayout.tsx:241-290); it is
+    // ToolLayout draws the status word inline (ToolLayout.tsx:241-290 @82a618d4); it is
     // not the generic ToolHeader badge, so no box in the card is exempt.
     // The row itself draws no box. The body panel of an open card is a
     // different surface, so only the header that owns the row is scanned.

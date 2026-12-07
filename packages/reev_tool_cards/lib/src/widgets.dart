@@ -137,9 +137,9 @@ class ToolCard extends StatefulWidget {
 
   /// Row min height. 28 = one tight line; the whole row is the tap target.
   /// The reference sets no height at all and adds no vertical padding to a tool
-  /// row (ToolSummaryRow.tsx:182,209,229 is a single inline flex line; the
+  /// row (ToolSummaryRow.tsx:182 @82a618d4,209,229 is a single inline flex line; the
   /// spacing between rows lives only in the group container,
-  /// ConversationTurnGroup.tsx:458). 28 is the package's existing tight-list
+  /// ConversationTurnGroup.tsx:458 @82a618d4). 28 is the package's existing tight-list
   /// value: one 14px line with 7px above and below, which keeps the row a
   /// comfortable target without the 44 that made two lines look like a gap.
   final double rowHeight;
@@ -173,7 +173,7 @@ class _ToolCardState extends State<ToolCard> {
 
   /// A failed card opens by itself so the reason is on screen without a tap.
   /// Deliberate departure (user ruling, 2026-12-06) from the reference, where
-  /// the failure sat behind the "Failed" word (ToolLayout.tsx:241-290). Running
+  /// the failure sat behind the "Failed" word (ToolLayout.tsx:241-290 @82a618d4). Running
   /// and finished cards keep the reference default. What the user toggled is
   /// in the store and wins.
   /// A card that bears a body opens by default: the owner's complaint was that
@@ -246,7 +246,7 @@ class _ToolCardState extends State<ToolCard> {
     // string as the kind label would print it twice ("Running Running"). The
     // running state is already the shimmer; the word only earns its place when
     // it says something the kind label does not (the reference's badge,
-    // ToolSummaryRow.tsx:92-93).
+    // ToolSummaryRow.tsx:92-93 @82a618d4).
     final showWord = s.statusLabel.isNotEmpty &&
         (s.showStatusLabel || s.showFailureStatus) &&
         s.statusLabel != s.kindLabel;
@@ -469,7 +469,7 @@ class _ToolCardState extends State<ToolCard> {
       ],
     );
     // The status word is a separate word only when it differs from the kind
-    // label: while running they are the same string (execute.tsx:351-360), and
+    // label: while running they are the same string (execute.tsx:351-360 @82a618d4), and
     // the screen reader should not hear "Running Running".
     final spokenStatus =
         !showWord || s.statusLabel == s.kindLabel ? '' : ' ${s.statusLabel}';
@@ -502,7 +502,7 @@ class _ToolCardState extends State<ToolCard> {
     // Expand and collapse move the same way in every case: one height
     // animation, top-anchored, so the row that was tapped stays exactly where
     // it was and nothing above it shifts. The reference animates the content
-    // height over 300ms ease-in-out (ToolLayout.tsx:347-351). Under reduced
+    // height over 300ms ease-in-out (ToolLayout.tsx:347-351 @82a618d4). Under reduced
     // motion the swap is one frame, as in the reference's `animation: none`
     // branch. A zero-duration AnimatedSize is not that instant swap: it
     // re-dirties itself during its own layout and throws, so the reduced-motion
@@ -563,23 +563,23 @@ class _ToolCardState extends State<ToolCard> {
   }
 }
 
-/// Reference getStatusBadge (tool.tsx:69-73) + Badge base classes
+/// Reference getStatusBadge (tool.tsx:69-73 @82a618d4) + Badge base classes
 /// (ui/badge.tsx): 20px tall, fully rounded, 1px transparent border, 8px
 /// horizontal padding, 6px gap, font-medium, icon forced to 10px by the
 /// badge's own `[&>svg]:size-2.5!` rule. The fill is the `secondary` variant
 /// for every state, so it is not status-tinted; only the icon carries colour.
 /// Renderer-selected status word and optional error tooltip.
 ///
-/// Reference ToolLayout.tsx:119 `shouldShowStatusLabel = (showStatusLabel ||
+/// Reference ToolLayout.tsx:118 @82a618d4 `shouldShowStatusLabel = (showStatusLabel ||
 /// showFailureStatus) && statusLabel != null`, with `showStatusLabel`
-/// defaulting to false (:97). Each renderer decides: execute.tsx:374 passes
+/// defaulting to false (:97). Each renderer decides: execute.tsx:378-380 @82a618d4 passes
 /// only `showFailureStatus={status === "failed"}`, so a live Bash card draws no
-/// status word - its kind label already says "Running" (execute.tsx:351-360) -
+/// status word - its kind label already says "Running" (execute.tsx:351-360 @82a618d4) -
 /// while send-message, respond-to-coordinator, task-stop, task-output and
 /// resume-workflow-run pass `showStatusLabel` and keep their word in every
 /// state.
 ///
-/// On failure the word is not a pill. ToolLayout.tsx:241-290 draws `statusLabel`
+/// On failure the word is not a pill. ToolLayout.tsx:241-290 @82a618d4 draws `statusLabel`
 /// with `underline decoration-dotted underline-offset-2 cursor-help` and hangs
 /// the error off a tooltip: the error text at max-w-96, line-clamp-3,
 /// whitespace-pre-wrap, beside a ghost icon button that copies it and swaps
@@ -623,7 +623,7 @@ class _FailureStatusWordState extends State<_FailureStatusWord> {
     if (!mounted) return;
     setState(() => _copied = true);
     _reset?.cancel();
-    // The reference holds the check for 1500ms (ToolLayout.tsx:226-238).
+    // The reference holds the check for 1500ms (ToolLayout.tsx:226-238 @82a618d4).
     _reset = Timer(const Duration(milliseconds: 1500), () {
       if (mounted) setState(() => _copied = false);
     });
@@ -1060,9 +1060,9 @@ class _ExecutePanelState extends State<_ExecutePanel> {
                 ).createShader(r),
                 child: _ExecuteOutput(
                   // The reference draws "No output." only once the row has
-                  // stopped (execute.tsx:318-326). A row waiting for approval
-                  // or still receiving its arguments has not run either, and
-                  // it was claiming to have produced nothing.
+                  // stopped (execute.tsx:318-326 @82a618d4). A row waiting for
+                  // approval or still receiving its arguments has not run
+                  // either, and it was claiming to have produced nothing.
                   text: out.isEmpty
                       ? (s.status == CardStatus.done ||
                               s.status == CardStatus.failed ||

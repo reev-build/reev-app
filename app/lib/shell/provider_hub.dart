@@ -465,7 +465,8 @@ Future<List<DiscoveredModelItem>?> discoverModels(
   int? asInt(Object? v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}');
   String labels(Object? v) => v is List ? v.join(', ') : '${v ?? ''}';
   // Canonical modality tokens for the editor; "document" is the providers'
-  // spelling of pdf (reference: ProviderModelDiscoveryDialog.tsx:147-150).
+  // spelling of pdf. Provider discovery is ours - no reference version has a
+  // provider-model discovery dialog - so this mapping is ours, not a port.
   List<String> modalities(Object? v) => v is List
       ? [
           for (final m in v)

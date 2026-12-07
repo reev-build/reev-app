@@ -11,7 +11,7 @@ Widget app(Widget child) => MaterialApp(
 
 /// d209: the turn group's body is chronological. A reasoning block that ran
 /// between two tool calls sits between them, not hoisted above the turn
-/// (reference ConversationTurnGroup.tsx:788 renders `segment.flowItems` in
+/// (reference ConversationTurnGroup.tsx:720 @82a618d4 renders `segment.flowItems` in
 /// order).
 void main() {
   testWidgets('reasoning stays between the tool calls it ran between',

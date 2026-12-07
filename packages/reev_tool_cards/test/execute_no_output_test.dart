@@ -1,6 +1,6 @@
 // The Bash card's empty state: "No output." belongs to a row that has
 // stopped. While a command is still running the reference draws nothing
-// (execute.tsx:318-326), so a live card must not claim it produced no output.
+// (execute.tsx:318-326 @82a618d4), so a live card must not claim it produced no output.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';

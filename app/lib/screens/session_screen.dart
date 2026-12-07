@@ -915,7 +915,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               key: ValueKey('agent-open-child.${call.toolCallId}'),
               icon: const Icon(Icons.open_in_new, size: 16),
               // The reference's own label for this action
-              // (chat.toolCall.agent.openInSidePane, agent.tsx:222-236), ported
+              // (chat.toolCall.agent.openInSidePane, agent.tsx:289 @82a618d4), ported
               // and until now unreferenced.
               label: Text(tctx.l10n.t('chat.toolCall.agent.openInSidePane')),
               onPressed: () => _openChildSession(childId),
@@ -968,7 +968,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
   /// The turn's provider failure sits directly above the input surface, in the
   /// composer's own column and independent of it (reference:
-  /// ConversationComposer.tsx:2562-2567, a shrink-0 div above the input). It is
+  /// ConversationComposer.tsx:3035-3039 @82a618d4, the `visibleError` block,
+  /// whose `shrink-0` div says the banner is independent of the input surface). It is
   /// not a transcript row: the bridge deletes the raw assistant row, so this is
   /// the only surface a failed turn has.
   Widget _composerWithError(BuildContext context, ComposerSlot slot) {
@@ -1566,7 +1567,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         },
       ),
       // An empty session is a draft: the reference draws its suggested
-      // prompts inside it (SessionPane.tsx:6641-6655). They live in the
+      // prompts inside it (SessionPane.tsx:6641-6655 @82a618d4). They live in the
       // timeline's empty state, not in the composer slot - the composer slot
       // lays them out but the pane's overlay stack swallows the tap, and
       // under the card they would lift the composer by their own height on

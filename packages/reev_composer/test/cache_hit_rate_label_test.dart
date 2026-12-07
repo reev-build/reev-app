@@ -1,4 +1,4 @@
-// Reference formatContextCacheHitRateLabel (contextUsage.tsx:117-139): null for
+// Reference formatContextCacheHitRateLabel (contextUsage.tsx:117-139 @82a618d4): null for
 // unknown or below 0.78, else a percent with at most one fraction digit.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_composer/src/context_usage.dart';

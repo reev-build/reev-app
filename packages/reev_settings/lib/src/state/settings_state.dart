@@ -623,7 +623,7 @@ class PluginComponentGroup {
   final List<PluginComponentItem> items;
 }
 
-/// The order the reference draws component kinds in (pluginManagedResourceGroups.ts:22-28), so the
+/// The order the reference draws component kinds in (pluginManagedResourceGroups.ts:22-28 @82a618d4), so the
 /// card reads the same way on every plugin instead of following the host's emission order.
 const componentKindOrder = ['agent', 'command', 'skill', 'hook', 'mcp'];
 
@@ -1419,7 +1419,7 @@ class SettingsController extends ChangeNotifier {
   /// plugins/overview `diagnostics`: the host's own warnings, each naming the
   /// plugin it is about. Rendered in that plugin's detail - a warning that
   /// exists in the data and appears nowhere on screen is the failure the
-  /// reference fixed with the same section (InstalledPluginManagement.tsx:133-137).
+  /// reference fixed with the same section (InstalledPluginManagement.tsx:133-137 @82a618d4).
   List<PluginDiagnosticItem> pluginDiagnostics = const [];
   List<SubagentItem> subagents;
   List<ProviderItem> providers;

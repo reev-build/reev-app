@@ -1,5 +1,5 @@
 // The order has one owner: the row builder sorts, the sheet only sets the
-// choice. Reference TaskList-e190be1f.tsx:36,64 takes sortBy as a prop and
+// choice. Reference TaskList.tsx:36,64 @82a618d4 takes sortBy as a prop and
 // never draws a control, and the sidebar's own view-options sheet carries the
 // sort rows (catalog keys workspaceSidebar.sortBy / sortByCreated /
 // sortByUpdated / sortByManual, one "Filter and sort" surface behind the

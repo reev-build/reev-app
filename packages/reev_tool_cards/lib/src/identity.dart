@@ -109,7 +109,7 @@ const _names = <String, ToolFamily>{
   'memorywrite': ToolFamily.memoryWrite,
   'browser': ToolFamily.browser,
   // Shared tools the reference maps and our map missed: the workflow revision
-  // path (tool-identity.ts:34-36, :92) and the node-repl variants, which also
+  // path (tool-identity.ts:34-36 @82a618d4, :92) and the node-repl variants, which also
   // arrive through the mcp__node_repl__ prefix above.
   'amendworkflow': ToolFamily.workflow,
   'saveworkflow': ToolFamily.workflow,

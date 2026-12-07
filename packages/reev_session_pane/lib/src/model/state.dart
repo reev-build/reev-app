@@ -210,7 +210,7 @@ enum ConnectionStatus { online, reconnecting, offline }
 /// The wire counts attempts, the line counts retries. The bridge sends
 /// `nextAttempt` (1-based) and `maxAttempts` (the policy's whole budget), and
 /// the reference derives `maxRetries = maxAttempts - 1` in its own view layer
-/// (ConversationTurnGroup.tsx:203-205). That conversion happens here, once, so
+/// (ConversationTurnGroup.tsx:203-205 @82a618d4). That conversion happens here, once, so
 /// no second number for the same thing exists downstream.
 class ApiRetryInfo {
   const ApiRetryInfo(this.attempt, this.maxRetries,
@@ -229,7 +229,7 @@ class ApiRetryInfo {
   final String? turnId;
 
   /// The first two retries look like ordinary loading and draw nothing
-  /// (reference ConversationTurnGroup.tsx:144, MIN_VISIBLE_API_RETRY_ATTEMPT).
+  /// (reference ConversationTurnGroup.tsx:141 @82a618d4, MIN_VISIBLE_API_RETRY_ATTEMPT).
   static const int minVisibleAttempt = 3;
 
   /// Read the notice out of the snapshot's control object, or null when there

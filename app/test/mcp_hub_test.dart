@@ -198,7 +198,7 @@ void main() {
     expect(await deleteMcpServer(null, 'web'), isNotNull);
   });
 
-  // Reference formToConfig (mcpSettingsShared.ts:84): a stdio config carries
+  // Reference formToConfig (mcpSettingsShared.ts:90 @82a618d4): a stdio config carries
   // `type: "stdio"` like any other, and `env` is JSON text, not KEY=VALUE
   // lines - the form validates it with mcpJsonFieldValid and mcpFormFromConfig
   // preloads it as pretty JSON.

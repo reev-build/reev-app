@@ -126,7 +126,7 @@ void main() {
       // A name still arriving keeps a marker: it is a prefix, not the name.
       expect(s.primaryText, 'Explore the rep…');
       final d = reg.build(rows['agent_done']!, ctx);
-      // The reference's own default (agentHelpers.ts:12
+      // The reference's own default (agentHelpers.ts:12 @82a618d4
       // DEFAULT_AGENT_TYPE_LABEL), shown only when the input is complete and
       // still names no agent.
       expect(d.kindDetail, 'general-purpose');

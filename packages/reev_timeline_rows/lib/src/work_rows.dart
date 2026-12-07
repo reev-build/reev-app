@@ -109,7 +109,7 @@ class _ReevToolCallRowState extends State<ReevToolCallRow> {
               ),
             ),
           // Reference ToolContent -> ToolInput/ToolOutput
-          // (ai-elements/tool.tsx:103-170): a small uppercase label over a
+          // (ai-elements/tool.tsx:103-170 @82a618d4): a small uppercase label over a
           // rounded, scrollable panel capped at 240dp (`max-h-60`), the input
           // pretty-printed as JSON, and on failure ONLY the error text - never
           // the structured output underneath it.
@@ -142,7 +142,7 @@ class _ReevToolCallRowState extends State<ReevToolCallRow> {
 
 /// Pretty-prints a JSON payload, and leaves anything else untouched: the
 /// reference renders `JSON.stringify(input, null, 2)` for objects and the raw
-/// string otherwise (ai-elements/tool.tsx:123-129, 145-150).
+/// string otherwise (ai-elements/tool.tsx:123-129, 145-150 @82a618d4).
 String _prettyJson(String text) {
   final trimmed = text.trim();
   if (!(trimmed.startsWith('{') || trimmed.startsWith('['))) return text;

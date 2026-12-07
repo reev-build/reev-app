@@ -10,7 +10,7 @@ import 'common.dart';
 /// "Execution environment" (reference: ExecutionEnvironmentSection.tsx).
 ///
 /// Rendered inside the General section, above the remote-database section, at
-/// the same place the reference renders it (SettingsPage.tsx:1995-1996) - not
+/// the same place the reference renders it (SettingsPage.tsx:1995-1996 @82a618d4) - not
 /// as its own nav entry.
 ///
 /// The four rows are the reference's four profiles. This build can execute two

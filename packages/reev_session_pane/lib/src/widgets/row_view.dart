@@ -190,7 +190,7 @@ class RowView extends StatelessWidget {
       children: [
         _CopyMiniIcon(s.t('copy'), r.markdown),
         // Reference places the pair inside this same action row, after copy
-        // (ConversationRowView.tsx:1571-1614). Complete rows only: a rating on
+        // (ConversationRowView.tsx:1571-1614 @82a618d4). Complete rows only: a rating on
         // a streaming row would let a user rate an answer that does not exist.
         if (rc.host.onAssistantFeedback != null &&
             r.state == AssistantTextState.complete)
@@ -694,7 +694,7 @@ class _WorkedForState extends State<_WorkedFor> {
     final attentionInline = headerShown && _open;
     // Chronological body: a reasoning block that ran between two tool calls
     // belongs between them, not hoisted above the whole turn. The reference
-    // renders `segment.flowItems` in array order (ConversationTurnGroup.tsx:788)
+    // renders `segment.flowItems` in array order (ConversationTurnGroup.tsx:720 @82a618d4)
     // and keeps each work row in its place (ConversationRowView). Consecutive
     // tool rows stay one run so grouping still sees them together.
     final body = <Widget>[];

@@ -1,6 +1,6 @@
 // The plus button opens a new-tab launcher, not an empty tab: the reference
-// renders a launcher page there (AnimatedSidePanePanel.tsx:1417, the
-// launcher at :881), and our own launcher widget existed in the session pane
+// renders a launcher page there (AnimatedSidePanePanel.tsx:857 @82a618d4,
+// `<NewTabLauncher>`), and our own launcher widget existed in the session pane
 // package unused. This mounts the real side pane on that tab.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

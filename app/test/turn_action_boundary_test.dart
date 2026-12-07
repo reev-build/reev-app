@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart' hide Row;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/testing.dart';
 import 'package:reev_state/reev_state.dart';
+import 'package:reev_session_pane/reev_session_pane.dart';
 
 import 'support/frame_transport.dart';
 import 'support/session_harness.dart';
@@ -31,6 +32,9 @@ Row textRow(int rowId, String text, {String turnId = 't1'}) => {
     };
 
 void main() {
+  // The reading position is process-wide, so one test's scroll offset would
+  // be the next test's starting point. Start every test from the top.
+  setUp(() => TimelineScrollMemory.shared.clear());
   setUpAll(loadReevTestFonts);
 
   testWidgets('a turn whose text is followed by tools draws no action row '

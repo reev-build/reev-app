@@ -28,7 +28,7 @@ import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
 import 'package:reev_session_pane/reev_session_pane.dart'
-    show AccessModeDropdown, ApprovalMode;
+    show AccessModeDropdown, ApprovalMode, TimelineScrollMemory;
 import 'package:reev_state/reev_state.dart';
 
 import 'support.dart';
@@ -131,6 +131,9 @@ Future<void> _pickPlan(WidgetTester t) async {
 }
 
 void main() {
+  // The reading position is process-wide, so one test's scroll offset would
+  // be the next test's starting point. Start every test from the top.
+  setUp(() => TimelineScrollMemory.shared.clear());
   setUpAll(loadReevTestFonts);
 
   testWidgets('home: the pick lands in the composer draft, and no mode command '

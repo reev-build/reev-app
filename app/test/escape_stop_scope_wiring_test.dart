@@ -8,6 +8,7 @@ import 'package:reev_app/screens/active_composer_base.dart';
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/testing.dart';
 import 'package:reev_state/reev_state.dart';
+import 'package:reev_session_pane/reev_session_pane.dart';
 
 import 'support/session_harness.dart';
 
@@ -23,6 +24,9 @@ Future<SessionHarness> _mount(WidgetTester t) async {
 }
 
 void main() {
+  // The reading position is process-wide, so one test's scroll offset would
+  // be the next test's starting point. Start every test from the top.
+  setUp(() => TimelineScrollMemory.shared.clear());
   setUpAll(loadReevTestFonts);
 
   testWidgets('the session body sits under one escape-stop scope',

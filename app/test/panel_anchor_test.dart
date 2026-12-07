@@ -10,6 +10,8 @@ import 'package:reev_app/shell/services.dart';
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
+import 'package:reev_session_pane/reev_session_pane.dart'
+    show TimelineScrollMemory;
 import 'package:reev_state/reev_state.dart';
 
 import 'support.dart';
@@ -60,6 +62,12 @@ List<Row> _rows() => [
 
 void main() {
   setUpAll(loadReevTestFonts);
+  // TimelineView remembers each session's reading position in a process-wide
+  // store. Without this the tests contaminate each other: the notice test was
+  // mounting at the offset the capsule test left behind (240.0), its drag then
+  // clamped at maxScrollExtent, and its numbers depended on file order. Each
+  // test starts at a known position instead.
+  setUp(TimelineScrollMemory.shared.clear);
 
 Future<FakeTransport> mountTr(WidgetTester t, {String lang = 'en', double w = 390, double h = 844, double scale = 1, List<Map<String, dynamic>> pending = const [], List<Map<String, dynamic>> queue = const [], Map<String, dynamic> rest = const {}, bool hookGate = false}) async {
     t.view.physicalSize = Size(w * 2, h * 2);

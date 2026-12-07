@@ -22,7 +22,8 @@ import 'screens/connect_screen.dart';
 import 'screens/active_composer_base.dart';
 import 'shell/no_model_banner.dart';
 import 'shell/model_registry_hub.dart';
-import 'shell/host_services.dart' show hostRpcProvider;
+import 'shell/access_rpc.dart';
+import 'shell/host_services.dart' show hostRpcArgsProvider, hostRpcProvider;
 import 'shell/saved_workflows_hub.dart';
 import 'shell/all_files_access.dart';
 import 'screens/home_screen.dart';
@@ -477,7 +478,8 @@ class _ConnectedState extends ConsumerState<_Connected> {
   /// unset or the hub lacks the command (the kv key is the fallback).
   Future<String?> _hostActiveWorkspace() async {
     try {
-      final r = await ref.read(hostRpcProvider)?.call('host/access/getActiveWorkspace', {});
+      final accessRpc = ref.read(hostRpcArgsProvider);
+      final r = accessRpc == null ? null : await getActiveWorkspace(accessRpc);
       final v = r is Map ? (r['path'] ?? r['activeWorkspace']) : r;
       final p = v is Map ? v['path'] : v;
       return p is String && p.isNotEmpty ? p : null;
@@ -667,9 +669,11 @@ class _HomeHero extends ConsumerWidget {
           ref: ref,
           onPicked: (path) {
             ref.read(kvStoreProvider).setItem(activeWorkspaceKey, path);
-            unawaited(Future.sync(() => ref
-                .read(hostRpcProvider)
-                ?.call('host/access/setActiveWorkspace', {'path': path})).catchError((_) => null));
+            final accessRpc = ref.read(hostRpcArgsProvider);
+            if (accessRpc != null) {
+              unawaited(Future.sync(() => setActiveWorkspace(accessRpc, path))
+                  .catchError((_) => null));
+            }
             ref.read(activeComposerBaseProvider.notifier).state = (
               workspace: WorkspaceKey(path,
                   identity: base.workspace.identity,

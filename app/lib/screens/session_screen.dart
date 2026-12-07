@@ -1323,6 +1323,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       ref.read(hostRpcProvider),
       sessionId: widget.sessionId,
       retriedTurnId: raw == null ? null : '${raw['turnId'] ?? ''}',
+      markRpc: ref.read(hostRpcArgsProvider),
     );
     if (!mounted) return;
     switch (res.status) {

@@ -11,6 +11,7 @@ import '../l10n/app_localization.dart';
 import '../router.dart' show rootKey;
 import '../screens/folder_picker.dart';
 import '../shell/host_services.dart';
+import 'access_rpc.dart';
 import 'runtime_channel.dart';
 
 /// Current all-files access (null until first checked).
@@ -146,9 +147,9 @@ Future<void> browseWorkspaceFolder({
     }
     return;
   }
-  final rpc = ref.read(hostRpcProvider);
+  final rpc = ref.read(hostRpcArgsProvider);
   try {
-    await rpc?.call('host/access/addRoot', {'path': path});
+    if (rpc != null) await addRoot(rpc, path);
   } catch (_) {
     // Root registration failed: still open the folder; the hub will refuse
     // reads outside its roots and the file panel shows that.

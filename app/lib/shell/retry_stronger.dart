@@ -36,6 +36,7 @@ Future<RetryStrongerResult> retryStronger(
   HostRpc? rpc, {
   required String sessionId,
   String? retriedTurnId,
+  HostRpcArgs? markRpc,
 }) async {
   if (rpc == null) {
     return const RetryStrongerResult(RetryStrongerStatus.unavailable);
@@ -48,7 +49,7 @@ Future<RetryStrongerResult> retryStronger(
     // turn (the observer only knows turns it has seen; the new turn is unknown
     // at accept time). The returned turn id is kept for the retry's own outcome.
     if (retriedTurnId != null && retriedTurnId.isNotEmpty) {
-      unawaited(_mark(rpc, retriedTurnId));
+      unawaited(markRouteOutcome(markRpc, retriedTurnId));
     }
     return RetryStrongerResult(RetryStrongerStatus.accepted,
         turnId: turnId, tier: m['tier']);
@@ -59,10 +60,16 @@ Future<RetryStrongerResult> retryStronger(
   }
 }
 
-Future<void> _mark(HostRpc rpc, String turnId) async {
+/// `provider.routeOutcome` is an `FnChannel` (reev-protocol/src/services_backend.rs:10-21),
+/// so the mark is a positional argument array; the engine reads its options from element 0
+/// (`provider_route_outcome.rs`: `args.first()`), and an object payload is refused by the
+/// decoder before the handler runs.
+Future<void> markRouteOutcome(HostRpcArgs? rpc, String turnId) async {
+  if (rpc == null) return;
   try {
-    await rpc(routeOutcomeMarkMethod,
-        {'turnId': turnId, 'event': routeOutcomeRetryStronger});
+    await rpc(routeOutcomeMarkMethod, [
+      {'turnId': turnId, 'event': routeOutcomeRetryStronger},
+    ]);
   } catch (_) {
     // Outcome recording is best-effort and off by default.
   }

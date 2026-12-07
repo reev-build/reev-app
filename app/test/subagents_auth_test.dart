@@ -5,6 +5,15 @@ import 'package:reev_app/shell/provider_auth.dart';
 import 'package:reev_app/shell/subagents_hub.dart';
 import 'package:reev_design/reev_design.dart';
 
+/// The host serves these channels from a positional array
+/// (`params: [ ... ]`, services_backend.rs:10-21) whose one element is the
+/// payload map the fake above reads; bridge the two.
+HostRpcArgs argsOf(HostRpc rpc) => (m, a) async => rpc(
+    m,
+    a.isNotEmpty && a.first is Map
+        ? (a.first as Map).cast<String, dynamic>()
+        : const {});
+
 void main() {
   test('subagent runs map hub payload and expose policy', () async {
     final calls = <String>[];
@@ -38,7 +47,13 @@ void main() {
     }
 
     final c = ProviderContainer(
-        overrides: [hostRpcProvider.overrideWith((_) => rpc)]);
+        overrides: [
+          hostRpcProvider.overrideWith((_) => rpc),
+          // The sign-in controller reads the positional transport as well
+          // (host_services.dart:20, provider_auth.dart:115); point it at
+          // the same fake so the fixture supplies both.
+          hostRpcArgsProvider.overrideWith((_) => argsOf(rpc)),
+        ]);
     addTearDown(c.dispose);
     c.read(subagentRunsProvider);
     await Future<void>.delayed(Duration.zero);
@@ -73,7 +88,13 @@ void main() {
     }
 
     final c = ProviderContainer(
-        overrides: [hostRpcProvider.overrideWith((_) => rpc)]);
+        overrides: [
+          hostRpcProvider.overrideWith((_) => rpc),
+          // The sign-in controller reads the positional transport as well
+          // (host_services.dart:20, provider_auth.dart:115); point it at
+          // the same fake so the fixture supplies both.
+          hostRpcArgsProvider.overrideWith((_) => argsOf(rpc)),
+        ]);
     addTearDown(c.dispose);
     c.read(subagentRunsProvider);
     await Future<void>.delayed(Duration.zero);
@@ -99,7 +120,13 @@ void main() {
     }
 
     final c = ProviderContainer(
-        overrides: [hostRpcProvider.overrideWith((_) => rpc)]);
+        overrides: [
+          hostRpcProvider.overrideWith((_) => rpc),
+          // The sign-in controller reads the positional transport as well
+          // (host_services.dart:20, provider_auth.dart:115); point it at
+          // the same fake so the fixture supplies both.
+          hostRpcArgsProvider.overrideWith((_) => argsOf(rpc)),
+        ]);
     addTearDown(c.dispose);
     c.read(chatGptAuthProvider);
     await Future<void>.delayed(Duration.zero);
@@ -135,7 +162,13 @@ void main() {
     }
 
     final c = ProviderContainer(
-        overrides: [hostRpcProvider.overrideWith((_) => rpc)]);
+        overrides: [
+          hostRpcProvider.overrideWith((_) => rpc),
+          // The sign-in controller reads the positional transport as well
+          // (host_services.dart:20, provider_auth.dart:115); point it at
+          // the same fake so the fixture supplies both.
+          hostRpcArgsProvider.overrideWith((_) => argsOf(rpc)),
+        ]);
     addTearDown(c.dispose);
     c.read(chatGptAuthProvider);
     await Future<void>.delayed(Duration.zero);

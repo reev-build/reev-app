@@ -4,6 +4,15 @@ import 'package:reev_app/shell/host_services.dart';
 import 'package:reev_app/shell/model_registry_hub.dart';
 import 'package:reev_app/shell/provider_hub.dart';
 
+/// The host serves these channels from a positional array
+/// (`params: [ ... ]`, services_backend.rs:10-21) whose one element is the
+/// payload map the fake above reads; bridge the two.
+HostRpcArgs argsOf(HostRpc rpc) => (m, a) async => rpc(
+    m,
+    a.isNotEmpty && a.first is Map
+        ? (a.first as Map).cast<String, dynamic>()
+        : const {});
+
 void main() {
   // Two host views feed two catalogs: the settings page reads the provider
   // view, the composer's model picker reads the registry view. A discovery run
@@ -52,7 +61,12 @@ void main() {
     }
 
     final container = ProviderContainer(
-      overrides: [hostRpcProvider.overrideWithValue(rpc)],
+      overrides: [
+        hostRpcProvider.overrideWithValue(rpc),
+        // The provider-auth controller the catalog refresh goes through reads
+        // the positional transport too (host_services.dart:20); same fake.
+        hostRpcArgsProvider.overrideWith((_) => argsOf(rpc)),
+      ],
     );
     addTearDown(container.dispose);
 

@@ -5,17 +5,26 @@ void main() {
   test('accepted: calls retryStronger then marks the retried turn', () async {
     final calls = <String>[];
     final params = <Map<String, dynamic>>[];
+    // The mark goes out on the positional transport (provider.routeOutcome is an
+    // FnChannel, services_backend.rs:10-21), so it is its own fake and its own list.
+    final marks = <List<Object?>>[];
     final r = await retryStronger((m, p) async {
       calls.add(m);
       params.add(p);
       return m == retryStrongerMethod ? {'turnId': 't2', 'tier': 2} : null;
-    }, sessionId: 's1', retriedTurnId: 't1');
+    }, sessionId: 's1', retriedTurnId: 't1', markRpc: (m, args) async {
+      calls.add(m);
+      marks.add(args);
+      return null;
+    });
     await Future<void>.delayed(Duration.zero);
     expect(r.status, RetryStrongerStatus.accepted);
     expect(r.turnId, 't2');
     expect(calls, [retryStrongerMethod, routeOutcomeMarkMethod]);
-    expect(params[0], {'sessionId': 's1'});
-    expect(params[1], {'turnId': 't1', 'event': 'retry_stronger'});
+    expect(params.single, {'sessionId': 's1'});
+    expect(marks.single, [
+      {'turnId': 't1', 'event': 'retry_stronger'}
+    ]);
   });
   test('alreadyTopTier is reported and nothing is marked', () async {
     final calls = <String>[];

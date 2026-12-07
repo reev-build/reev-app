@@ -1139,6 +1139,15 @@ jobs:
     # byte-identical. The toolchain is pinned to the version the APK jobs use: a
     # different SDK produces a different diff, which is a formatter change and not
     # a string change, and the log has to make that distinguishable.
+    # Measured on 2026-12-07: it did not, and this job went red on a correct
+    # regeneration. Flutter 3.50.1 writes the three localization delegates one per
+    # line; 3.50.2 writes GlobalMaterialLocalizations.delegates. A lane on 3.50.1
+    # regenerating its ARB perfectly still differs from this job by exactly five
+    # lines, and no lane can fix that from its own box. So a hunk whose every
+    # changed line names a *Localizations delegate is skipped - no ARB message
+    # ever will - and every other hunk still fails the job. The scaffolding
+    # exception was proven not to hide drift: a message edited without
+    # regenerating still fails here, naming the file.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -1149,17 +1158,29 @@ jobs:
         run: |
           set -e
           ( cd packages/reev_l10n && flutter pub get && flutter gen-l10n )
+          # A hunk is skipped only when every changed line in it names a
+          # localization delegate: that is generator scaffolding, which moves
+          # between Flutter patch releases, and no ARB message contains it. A hunk
+          # that mixes scaffolding with a message still fails, because the message
+          # line does not match.
+          ignore='Global[A-Za-z]*Localizations'
           # Untracked counts too: a generator that adds a file is drift.
-          changed=$(git status --porcelain -- packages/reev_l10n/lib/gen)
-          if [ -n "$changed" ]; then
+          untracked=$(git ls-files --others --exclude-standard -- packages/reev_l10n/lib/gen)
+          drift=$(git --no-pager diff --ignore-matching-lines="$ignore" -- packages/reev_l10n/lib/gen)
+          if [ -n "$untracked" ] || [ -n "$drift" ]; then
             echo "L10N GEN DRIFT: the committed lib/gen is not what the generator produces."
-            echo "Files that differ:"
-            echo "$changed"
-            git --no-pager diff --stat -- packages/reev_l10n/lib/gen
+            if [ -n "$untracked" ]; then
+              echo "Files the generator adds that are not committed:"
+              echo "$untracked"
+            fi
+            if [ -n "$drift" ]; then
+              echo "Hunks that differ (a hunk made only of generator scaffolding is ignored):"
+              echo "$drift"
+            fi
             echo "Regenerate with flutter 3.50.2 (packages/reev_l10n: flutter pub get && flutter gen-l10n) and commit the output."
             exit 1
           fi
-          echo "lib/gen matches the generator output."
+          echo "lib/gen matches the generator output (scaffolding-only hunks aside)."
   # Screens on a runner emulator. Revyl minutes are finite and per project, and
   # what goes wrong most often is visual: a screen that is missing, or a section
   # that never rendered. This boots a headless x86_64 emulator on the runner,

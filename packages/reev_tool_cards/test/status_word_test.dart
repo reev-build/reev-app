@@ -60,6 +60,44 @@ void main() {
     expect(find.text(en.t('terminal')), findsOneWidget);
   });
 
+  // The ruling: on a terminal row the exit code is the whole statement. A
+  // non-zero exit is a completed call that produced a failure, so the body
+  // opens with "Exit code N" and the row paints no status word over it -
+  // neither "done" (which would read as success) nor "failed" (which would be
+  // true of the command and false of the call). Tool cards: exit code in the
+  // body, no word in the header.
+  testWidgets('a non-zero exit carries no status word and opens with the exit code',
+      (t) async {
+    final spec = reg.build(
+        r('exit1', 'Bash', 'success', {'command': 'cargo test'}, extra: {
+          'output': {
+            'text': 'test result: FAILED. 3 passed; 1 failed',
+            'display': {
+              'kind': 'bash',
+              'stdout': '',
+              'stderr': '',
+              'exitCode': 1
+            }
+          }
+        }),
+        ctx);
+    // The fact is in the body, first line, ahead of any output.
+    expect(spec.bodyText, startsWith('Exit code 1\n'));
+    expect(spec.bodyText, contains('3 passed; 1 failed'));
+    // And no word is drawn for it: the row is a completed call.
+    expect(spec.showStatusLabel, isFalse);
+    expect(spec.showFailureStatus, isFalse);
+
+    await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), 
+      id: 'exit1',
+      spec: spec,
+    )));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(find.text(en.t('done')), findsNothing);
+    expect(find.text(en.t('failed')), findsNothing);
+    expect(find.textContaining('Exit code 1'), findsOneWidget);
+  });
+
   // Reference ToolLayout.tsx:241-290 - the word is the status word; the error
   // lives in the tooltip behind it, not in the word.
   testWidgets('a failed card shows the status word, not the error', (t) async {

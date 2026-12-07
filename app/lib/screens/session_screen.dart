@@ -1596,6 +1596,13 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                   ? null
                   : (runId) =>
                       resumeWorkflowRun(ref.read(hostRpcArgsProvider)!, runId),
+              // Stop a live run. The digest shares this slot with resume and draws the
+              // control only when it is given (run_digest.dart:283-288), so leaving it
+              // null hid it entirely. It goes through the same v4
+              // `cancelBackgroundWork {workId}` the status panel's cancel uses: a
+              // workflow run's workId is its runId (state_session_controller.dart:1303).
+              onCancelWorkflow:
+                  _c.cancelWorkFn == null ? null : _c.cancelBackgroundWork,
               retryStrongerRowId: _retryStrongerRowId(st),
             ),
     );

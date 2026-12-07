@@ -1527,12 +1527,43 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       // the same slot as the turn-error banner (backend wire.rs memory.proposed). A refused
       // answer keeps the dock and shows the host's own words; silence is the defect this
       // closes.
-      composerBuilder: (ctx, slot) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          MemoryProposalDockMount(sessionId: widget.sessionId),
-          _composerWithError(ctx, slot),
-        ],
+      composerBuilder: (ctx, slot) => LayoutBuilder(
+        builder: (ctx, c) {
+          // The dock is a guest in the composer slot, so the slot is budgeted rather than shared
+          // by a Column that lets the composer grow: a Column hands its children unbounded height,
+          // and the composer only fits landscape-with-keyboard (112pt) because it is laid out
+          // against a bound. So the composer keeps its floor and the dock gets what is left, up to
+          // its own cap, scrolling inside it. Below one line of leftover there is no room and the
+          // dock does not mount at all: the field he types in wins that space, and the proposals
+          // stay answerable from Settings, whose sheet spans every session.
+          const composerFloor = 140.0;
+          const dockCap = 160.0;
+          final dock = MemoryProposalDockMount(sessionId: widget.sessionId);
+          final composer = _composerWithError(ctx, slot);
+          final h = c.maxHeight;
+          if (!c.hasBoundedHeight) {
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [dock, composer],
+            );
+          }
+          final leftover = h - composerFloor;
+          final dockSpace = leftover > dockCap ? dockCap : leftover;
+          if (dockSpace < 44) return composer;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: dockSpace),
+                child: SingleChildScrollView(child: dock),
+              ),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: h - dockSpace),
+                child: composer,
+              ),
+            ],
+          );
+        },
       ),
       // An empty session is a draft: the reference draws its suggested
       // prompts inside it (SessionPane.tsx:6641-6655). They live in the

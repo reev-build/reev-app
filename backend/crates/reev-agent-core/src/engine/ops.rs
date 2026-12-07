@@ -489,7 +489,8 @@ impl Engine {
     }
 
     /// Called at the end of every turn: account usage, then complete / pause / continue the goal.
-    pub(crate) fn goal_after_turn(&self, s: &Arc<Session>, outcome: &str, usage: &Usage) {
+    /// `produced` is false when no step of the turn carried text or a tool call.
+    pub(crate) fn goal_after_turn(&self, s: &Arc<Session>, outcome: &str, usage: &Usage, produced: bool) {
         let (objective, status, started) = {
             let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
             let Some(g) = &m.goal else { return };
@@ -515,6 +516,16 @@ impl Engine {
             // user interrupt / error: park the goal instead of looping
             self.set_goal_status(s, "paused");
             self.emit(s, "goal.updated", json!({"status": "paused"}));
+            self.persist_meta(s);
+            return;
+        }
+        if !produced {
+            // A turn that showed nothing and ran nothing made no progress, and re-queueing it is what
+            // turned a silent model into minutes of model calls the user paid for while the app sat
+            // there doing nothing: 25 empty steps ran to GOAL_MAX_ITERATIONS before anything noticed.
+            // The step is the signal, so the goal parks on it and stays resumable - not an error, a pause.
+            self.set_goal_status(s, "paused");
+            self.emit(s, "goal.updated", json!({"status": "paused", "reason": "noProgress"}));
             self.persist_meta(s);
             return;
         }

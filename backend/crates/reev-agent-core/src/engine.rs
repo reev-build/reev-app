@@ -1565,6 +1565,7 @@ impl Engine {
         self.set_phase(s, TurnPhase::ProcessingInput);
         let mut turn_usage = Usage::default();
         let mut steps = 0usize;
+        let mut produced = false;
         let mut outcome = "completed";
         let mut err_msg: Option<String> = None;
         let mut err_kind: Option<(String, bool)> = None;
@@ -1959,6 +1960,10 @@ impl Engine {
                 });
             });
 
+            // Did this step show the user anything, or run anything? A step with no text and no tool call
+            // is the loop's own signal that there is nothing to wait for - the goal continuation reads it
+            // at the end of the turn instead of re-queueing and waiting for a timer to notice.
+            produced |= !text_buf.is_empty() || !calls.is_empty();
             // persist assistant message (even partial)
             let mut parts = vec![];
             if !reason_buf.is_empty() {
@@ -2170,7 +2175,7 @@ impl Engine {
             u.outcome = Some(outcome.to_string());
             u.error = err_msg.clone();
         }
-        self.goal_after_turn(s, outcome, &turn_usage);
+        self.goal_after_turn(s, outcome, &turn_usage, produced);
         let (chain, dropped) = {
             let (guide, auto) = {
                 let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());

@@ -1263,6 +1263,29 @@ fn goal_runs_until_marker_then_completes_and_pause_resume() {
 }
 
 #[test]
+fn a_goal_turn_that_produces_nothing_pauses_the_goal_on_that_step() {
+    // The goal continuation re-queued a turn whenever the last assistant text lacked the done marker, so a
+    // model that kept returning steps with no text and no tool call ran 25 iterations - each one a model
+    // call the user paid for - while the app sat there doing nothing, and only the 300-second no-progress
+    // breaker could notice. The step is the signal: nothing to show and nothing to run means there is
+    // nothing to wait for, so the goal parks on that step.
+    let m = Arc::new(ScriptedModel::new(vec![vec![]; 40]));
+    let e = Engine::new(EngineConfig::new(Arc::new(MemStore::new()), m.clone(), Arc::new(FakeTools)));
+    let id = new_session(&e);
+    e.handle("session/sendGoalCommand", json!({"sessionId": id, "text": "اعمل الـ README"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+    assert_eq!(m.requests.lock().unwrap().len(), 1, "one model call, not one per goal iteration");
+    let snap = e.handle_wire("session/read", json!({"sessionId": id})).unwrap();
+    assert_eq!(snap["projection"]["target"]["status"], "paused", "{snap}");
+    let ev = e.handle("session/events", json!({"sessionId": id})).unwrap();
+    let paused: Vec<_> = ev["events"].as_array().unwrap().iter().filter(|x| x["type"] == "goal.updated" && x["data"]["status"] == "paused").collect();
+    assert_eq!(paused.len(), 1, "the pause says why: {ev}");
+    assert_eq!(paused[0]["data"]["reason"], "noProgress", "{ev}");
+    // and it stays resumable: a pause is not an error
+    assert!(e.handle("session/resumeGoal", json!({"sessionId": id})).is_ok());
+}
+
+#[test]
 fn goal_is_rejected_in_plan_mode_and_during_a_turn() {
     let steps = vec![vec![tc("c1", "pwait", json!({}))], vec![ModelEvent::Text("r".into())]];
     let (e, _) = engine_with(steps, Arc::new(MemStore::new()));

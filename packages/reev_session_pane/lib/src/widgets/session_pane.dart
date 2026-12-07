@@ -45,19 +45,11 @@ class SessionPane extends StatelessWidget {
     this.genUiHost,
     this.genUiWorkspacePath,
     this.genUiSessionId,
-    this.memoryKey,
   });
   final RowBuilder? rowBuilder;
 
   /// Find's scroll request: the row id to bring into view, read once per change.
   final ValueListenable<String?>? revealRow;
-
-  /// Stable per-session identity for the timeline's reading position. The
-  /// reference builds one from workspace::pane::session
-  /// (chatSessionScrollMemory.ts @82a618d4); the host passes ours, because the
-  /// pane state carries no session id. Null means the timeline always opens on
-  /// the newest row, as it did before.
-  final String? memoryKey;
   final ComposerBuilder? composerBuilder;
 
   /// Session status card above the composer dock (reference
@@ -134,8 +126,7 @@ class SessionPane extends StatelessWidget {
             headerStyle: headerStyle,
             topNoticeBuilder: topNoticeBuilder,
             emptyStateBuilder: emptyStateBuilder,
-            revealRow: revealRow,
-            memoryKey: memoryKey),
+            revealRow: revealRow),
       ),
     );
   }
@@ -156,8 +147,7 @@ class _Body extends StatefulWidget {
       this.mentionSource,
       this.slashSource,
       this.onWhiteboardMentionSelected,
-      this.revealRow,
-      this.memoryKey});
+      this.revealRow});
   final bool showTaskList;
   final bool embedded;
   final PaneHeaderStyle? headerStyle;
@@ -169,7 +159,6 @@ class _Body extends StatefulWidget {
   final ComposerSlashSource? slashSource;
   final void Function(String boardId)? onWhiteboardMentionSelected;
   final ValueListenable<String?>? revealRow;
-  final String? memoryKey;
   final SessionPaneController controller;
   final SessionPaneState st;
   final ChipSource? chipSource;
@@ -277,372 +266,351 @@ class _BodyState extends State<_Body> {
       body: LayoutBuilder(builder: (context, bodyCons) {
         final slotMax = bodyCons.maxHeight;
         return Column(children: [
-          Expanded(
-            child: Stack(children: [
-              Semantics(
-                  container: true,
-                  sortKey: const OrdinalSortKey(1),
-                  child: Column(children: [
-                    // The chip is the header summary of the same plan the status
-                    // panel now lists in full at the top; showing both repeats the
-                    // task twice on one screen, so the panel wins when it exists.
-                    if (st.tasks.isNotEmpty &&
-                        widget.showTaskList &&
-                        statusPanel == null) ...[
-                      SizedBox(height: headerH),
-                      Semantics(
-                          container: true,
-                          sortKey: const OrdinalSortKey(0.5),
-                          child: TaskListPanel(tasks: st.tasks)),
-                    ] else if (notice != null || statusPanel != null)
-                      // Clear the floating header before the notice / status panel;
-                      // each then takes its own height and the list starts below it.
-                      SizedBox(height: headerH),
-                    if (notice != null)
-                      Padding(
-                        padding:
-                            const EdgeInsetsDirectional.fromSTEB(10, 0, 10, 4),
-                        child: notice,
+        Expanded(
+          child: Stack(children: [
+            Semantics(container: true, sortKey: const OrdinalSortKey(1), child: Column(children: [
+              // The chip is the header summary of the same plan the status
+              // panel now lists in full at the top; showing both repeats the
+              // task twice on one screen, so the panel wins when it exists.
+              if (st.tasks.isNotEmpty && widget.showTaskList && statusPanel == null) ...[
+                SizedBox(height: headerH),
+                Semantics(container: true, sortKey: const OrdinalSortKey(0.5), child: TaskListPanel(tasks: st.tasks)),
+              ] else if (notice != null || statusPanel != null)
+                // Clear the floating header before the notice / status panel;
+                // each then takes its own height and the list starts below it.
+                SizedBox(height: headerH),
+              if (notice != null)
+                Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(10, 0, 10, 4),
+                  child: notice,
+                ),
+              // The status panel floats (below), not here: it used to be the
+              // first child of this column, which pushed the whole timeline
+              // down and made a 34dp capsule own a full row of the screen.
+              Expanded(
+                child: st.subscriptionError != null
+                    // Reference SessionSubscriptionErrorPanel: a subscription
+                    // that failed terminally replaces the conversation, so the
+                    // user sees the error and a way back instead of a list
+                    // that will never update.
+                    ? SubscriptionErrorPanel(
+                        key: const Key('subscription-error-panel'),
+                        error: st.subscriptionError!,
+                        onReconnect: c.reconnect,
+                      )
+                    : TimelineView(
+                        trailing: _apiRetryLine(context, s),
+                        // Rows as they will be read: engine system-reminder
+                        // blocks hidden, a row that was only a block dropped.
+                        revealRow: widget.revealRow,
+                        emptyState: widget.emptyStateBuilder?.call(context, st),
+                        rows: sanitizeRows(st.rows),
+                        hasOlder: st.hasOlder,
+                        onLoadOlder: c.loadOlder,
+                        // Clears the floating header, then leaves the same 8
+                        // below whatever sits under it that the task-chip
+                        // branch uses. The old +37 was the chip's own height
+                        // reserved on sessions that draw no chip: measured at
+                        // 412x915 it put the first row 93px down the screen,
+                        // and it is 64 now. A session with a chip is untouched.
+                        padding: EdgeInsets.only(
+                            top: widget.embedded
+                                ? 8
+                                : ((notice != null || statusPanel != null)
+                                    ? 8
+                                    : ((st.tasks.isEmpty || !widget.showTaskList)
+                                        ? headerH + 8
+                                        : 8)),
+                            bottom: 8),
                       ),
-                    // The status panel floats (below), not here: it used to be the
-                    // first child of this column, which pushed the whole timeline
-                    // down and made a 34dp capsule own a full row of the screen.
-                    Expanded(
-                      child: st.subscriptionError != null
-                          // Reference SessionSubscriptionErrorPanel: a subscription
-                          // that failed terminally replaces the conversation, so the
-                          // user sees the error and a way back instead of a list
-                          // that will never update.
-                          ? SubscriptionErrorPanel(
-                              key: const Key('subscription-error-panel'),
-                              error: st.subscriptionError!,
-                              onReconnect: c.reconnect,
-                            )
-                          : TimelineView(
-                              memoryKey: widget.memoryKey,
-                              trailing: _apiRetryLine(context, s),
-                              // Rows as they will be read: engine system-reminder
-                              // blocks hidden, a row that was only a block dropped.
-                              revealRow: widget.revealRow,
-                              emptyState:
-                                  widget.emptyStateBuilder?.call(context, st),
-                              rows: sanitizeRows(st.rows),
-                              hasOlder: st.hasOlder,
-                              onLoadOlder: c.loadOlder,
-                              // Clears the floating header, then leaves the same 8
-                              // below whatever sits under it that the task-chip
-                              // branch uses. The old +37 was the chip's own height
-                              // reserved on sessions that draw no chip: measured at
-                              // 412x915 it put the first row 93px down the screen,
-                              // and it is 64 now. A session with a chip is untouched.
-                              padding: EdgeInsets.only(
-                                  top: widget.embedded
-                                      ? 8
-                                      : ((notice != null || statusPanel != null)
-                                          ? 8
-                                          : ((st.tasks.isEmpty ||
-                                                  !widget.showTaskList)
-                                              ? headerH + 8
-                                              : 8)),
-                                  bottom: 8),
-                            ),
-                    ),
-                  ])),
-              // Scrolled content fades out under the floating header so text
-              // never collides with the round buttons or the title.
-              if (!widget.embedded)
-                PositionedDirectional(
-                  top: 0,
-                  start: 0,
-                  end: 0,
-                  height: headerH,
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: AlignmentDirectional.topCenter,
-                          end: AlignmentDirectional.bottomCenter,
-                          colors: [
-                            context.colors.background,
-                            context.colors.background,
-                            context.colors.background.withValues(alpha: 0),
-                          ],
-                          // Solid through the header strip, fading only at its
-                          // very bottom so the tasks chip below the header is
-                          // never washed out (user bug 8:27).
-                          stops: const [0, 0.75, 1],
-                        ),
+              ),
+            ])),
+            // Scrolled content fades out under the floating header so text
+            // never collides with the round buttons or the title.
+            if (!widget.embedded)
+              PositionedDirectional(
+                top: 0,
+                start: 0,
+                end: 0,
+                height: headerH,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: AlignmentDirectional.topCenter,
+                        end: AlignmentDirectional.bottomCenter,
+                        colors: [
+                          context.colors.background,
+                          context.colors.background,
+                          context.colors.background.withValues(alpha: 0),
+                        ],
+                        // Solid through the header strip, fading only at its
+                        // very bottom so the tasks chip below the header is
+                        // never washed out (user bug 8:27).
+                        stops: const [0, 0.75, 1],
                       ),
                     ),
                   ),
                 ),
-              // Floating header: content scrolls under the round buttons.
-              if (!widget.embedded)
-                PositionedDirectional(
-                  top: 0,
-                  start: 0,
-                  end: 0,
-                  child: Semantics(
-                      container: true,
-                      sortKey: const OrdinalSortKey(0),
-                      child: PaneHeader(
-                          title: st.title,
-                          host: host,
-                          busy: st.connecting,
-                          style: widget.headerStyle)),
-                ),
-              // Reference ConversationStatusPanel.tsx:1975-2003 @82a618d4: the panel is
-              // absolutely positioned at the conversation's top edge, right
-              // aligned, over the timeline (`pointer-events-none absolute top-0
-              // z-20 pt-4` + `inset-x-0 flex justify-end px-4`). In a
-              // single-column phone layout it must stay clear of the floating
-              // header, so it starts just under it.
-              if (statusPanel != null)
-                PositionedDirectional(
-                  top: headerH + 4,
-                  end: 10,
-                  child: Semantics(
-                      container: true,
-                      sortKey: const OrdinalSortKey(0.75),
-                      child: statusPanel),
-                ),
-            ]),
+              ),
+            // Floating header: content scrolls under the round buttons.
+            if (!widget.embedded)
+              PositionedDirectional(
+                top: 0,
+                start: 0,
+                end: 0,
+                child: Semantics(
+                    container: true,
+                    sortKey: const OrdinalSortKey(0),
+                    child: PaneHeader(
+                        title: st.title, host: host, busy: st.connecting, style: widget.headerStyle)),
+              ),
+            // Reference ConversationStatusPanel.tsx:1975-2003 @82a618d4: the panel is
+            // absolutely positioned at the conversation's top edge, right
+            // aligned, over the timeline (`pointer-events-none absolute top-0
+            // z-20 pt-4` + `inset-x-0 flex justify-end px-4`). In a
+            // single-column phone layout it must stay clear of the floating
+            // header, so it starts just under it.
+            if (statusPanel != null)
+              PositionedDirectional(
+                top: headerH + 4,
+                end: 10,
+                child: Semantics(
+                    container: true,
+                    sortKey: const OrdinalSortKey(0.75),
+                    child: statusPanel),
+              ),
+          ]),
+        ),
+        if (st.connection != ConnectionStatus.online)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+            child: Semantics(
+              key: const Key('connection-bar'),
+              liveRegion: true,
+              child: ReevBanner(
+                kind: st.connection == ConnectionStatus.offline
+                    ? ReevBannerKind.warning
+                    : ReevBannerKind.progress,
+                message: st.connection == ConnectionStatus.offline
+                    ? s.t('offlineMsg')
+                    : s.t('reconnectingMsg'),
+                action: st.connection == ConnectionStatus.offline
+                    ? MinHitTarget(
+                        child: TextButton(
+                          key: const Key('reconnect'),
+                          style: TextButton.styleFrom(
+                              minimumSize: const Size(44, 44),
+                              visualDensity: VisualDensity.compact),
+                          onPressed: c.reconnect,
+                          child: Text(s.t('reconnect')),
+                        ),
+                      )
+                    : null,
+              ),
+            ),
           ),
-          if (st.connection != ConnectionStatus.online)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-              child: Semantics(
-                key: const Key('connection-bar'),
+        for (final b in st.banners)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+            child: Semantics(
+              liveRegion: b.isError,
+              child: ReevBanner(
+                key: Key('banner-${b.id}'),
+                kind: b.isError
+                    ? ReevBannerKind.destructive
+                    : ReevBannerKind.info,
+                message: b.message,
+                onDismiss: b.iconDismiss && b.dismissible
+                    ? () => c.dismissBanner(b.id)
+                    : null,
+                dismissTooltip:
+                    b.iconDismiss && b.dismissible ? s.t('dismiss') : null,
+                action: (b.modelConfig ||
+                        b.retryable ||
+                        b.details != null ||
+                        !b.iconDismiss)
+                    ? Wrap(
+                        alignment: WrapAlignment.end,
+                        children: [
+                          // Model-config error: the only fix is another model,
+                          // so the banner offers the picker. The engine's own
+                          // text stays above it (the reference banner hides the
+                          // message for this code; the engine text is the
+                          // instruction the user needs here).
+                          if (b.modelConfig)
+                            _BannerAction(
+                                key: Key('banner-model-${b.id}'),
+                                label: b.modelActionLabel ??
+                                    s.t('errSetModels'),
+                                onPressed: c.openModelPicker),
+                          if (b.retryable)
+                            _BannerAction(
+                                key: Key('banner-retry-${b.id}'),
+                                label: s.t('retry'),
+                                onPressed: c.retry),
+                          if (b.details != null)
+                            _BannerAction(
+                                key: Key('banner-copy-${b.id}'),
+                                label: s.t('copyDetails'),
+                                onPressed: () {
+                                  Clipboard.setData(
+                                      ClipboardData(text: b.details!));
+                                  ScaffoldMessenger.maybeOf(context)
+                                      ?.showSnackBar(SnackBar(
+                                          content:
+                                              Text(s.t('detailsCopied'))));
+                                }),
+                          if (!b.iconDismiss)
+                            _BannerAction(
+                                key: Key('banner-dismiss-${b.id}'),
+                                label: b.actionLabel ?? s.t('dismiss'),
+                                onPressed: () => c.dismissBanner(b.id)),
+                        ],
+                      )
+                    : null,
+              ),
+            ),
+          ),
+        if (st.hookAdmission != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+            child: ReevBanner(
+              key: const Key('workspace-hook-banner'),
+              kind: ReevBannerKind.warning,
+              message: s.hooksPending(st.hookAdmission!.pendingCount),
+              action: Row(mainAxisSize: MainAxisSize.min, children: [
+                TextButton(
+                  key: const Key('hook-review'),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(44, 44),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                  ),
+                  onPressed: c.reviewWorkspaceHooks,
+                  child: Text(s.t('reviewHooks')),
+                ),
+                TextButton(
+                  key: const Key('hook-dismiss'),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(44, 44),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                  ),
+                  onPressed: c.dismissWorkspaceHooks,
+                  child: Text(s.t('dismiss')),
+                ),
+              ]),
+            ),
+          ),
+        if (st.quotaBanner != null)
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(10, 2, 10, 4),
+            child: Container(
+              key: const Key('quota-banner'),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: context.colors.card,
+                border: Border.all(color: context.colors.border),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(children: [
+                Icon(Icons.info_outline,
+                    size: 16, color: context.colors.foreground),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(st.quotaBanner!.message,
+                      style: TextStyle(
+                          fontSize: 12.5, color: context.colors.foreground)),
+                ),
+                if (st.quotaBanner!.actionLabel != null)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(start: 8),
+                    child: FilledButton.icon(
+                      key: const Key('quota-banner-action'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(44, 44),
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                      ),
+                      onPressed: c.quotaBannerAction,
+                      icon: const Icon(Icons.rocket_launch_outlined, size: 16),
+                      label: Text(st.quotaBanner!.actionLabel!),
+                    ),
+                  ),
+                if (st.quotaBanner!.dismissible)
+                  IconButton(
+                    key: const Key('quota-banner-dismiss'),
+                    tooltip: s.t('dismiss'),
+                    onPressed: c.dismissQuotaBanner,
+                    icon: Icon(Icons.close,
+                        size: 16, color: context.colors.foregroundSubtle),
+                  ),
+              ]),
+            ),
+          ),
+        if (st.queuePaused)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+            child: Semantics(
+                key: const Key('queue-paused-banner'),
+                container: true,
                 liveRegion: true,
                 child: ReevBanner(
-                  kind: st.connection == ConnectionStatus.offline
-                      ? ReevBannerKind.warning
-                      : ReevBannerKind.progress,
-                  message: st.connection == ConnectionStatus.offline
-                      ? s.t('offlineMsg')
-                      : s.t('reconnectingMsg'),
-                  action: st.connection == ConnectionStatus.offline
-                      ? MinHitTarget(
-                          child: TextButton(
-                            key: const Key('reconnect'),
-                            style: TextButton.styleFrom(
-                                minimumSize: const Size(44, 44),
-                                visualDensity: VisualDensity.compact),
-                            onPressed: c.reconnect,
-                            child: Text(s.t('reconnect')),
-                          ),
-                        )
-                      : null,
-                ),
-              ),
-            ),
-          for (final b in st.banners)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-              child: Semantics(
-                liveRegion: b.isError,
-                child: ReevBanner(
-                  key: Key('banner-${b.id}'),
-                  kind: b.isError
-                      ? ReevBannerKind.destructive
-                      : ReevBannerKind.info,
-                  message: b.message,
-                  onDismiss: b.iconDismiss && b.dismissible
-                      ? () => c.dismissBanner(b.id)
-                      : null,
-                  dismissTooltip:
-                      b.iconDismiss && b.dismissible ? s.t('dismiss') : null,
-                  action: (b.modelConfig ||
-                          b.retryable ||
-                          b.details != null ||
-                          !b.iconDismiss)
-                      ? Wrap(
-                          alignment: WrapAlignment.end,
-                          children: [
-                            // Model-config error: the only fix is another model,
-                            // so the banner offers the picker. The engine's own
-                            // text stays above it (the reference banner hides the
-                            // message for this code; the engine text is the
-                            // instruction the user needs here).
-                            if (b.modelConfig)
-                              _BannerAction(
-                                  key: Key('banner-model-${b.id}'),
-                                  label:
-                                      b.modelActionLabel ?? s.t('errSetModels'),
-                                  onPressed: c.openModelPicker),
-                            if (b.retryable)
-                              _BannerAction(
-                                  key: Key('banner-retry-${b.id}'),
-                                  label: s.t('retry'),
-                                  onPressed: c.retry),
-                            if (b.details != null)
-                              _BannerAction(
-                                  key: Key('banner-copy-${b.id}'),
-                                  label: s.t('copyDetails'),
-                                  onPressed: () {
-                                    Clipboard.setData(
-                                        ClipboardData(text: b.details!));
-                                    ScaffoldMessenger.maybeOf(context)
-                                        ?.showSnackBar(SnackBar(
-                                            content:
-                                                Text(s.t('detailsCopied'))));
-                                  }),
-                            if (!b.iconDismiss)
-                              _BannerAction(
-                                  key: Key('banner-dismiss-${b.id}'),
-                                  label: b.actionLabel ?? s.t('dismiss'),
-                                  onPressed: () => c.dismissBanner(b.id)),
-                          ],
-                        )
-                      : null,
-                ),
-              ),
-            ),
-          if (st.hookAdmission != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-              child: ReevBanner(
-                key: const Key('workspace-hook-banner'),
-                kind: ReevBannerKind.warning,
-                message: s.hooksPending(st.hookAdmission!.pendingCount),
-                action: Row(mainAxisSize: MainAxisSize.min, children: [
-                  TextButton(
-                    key: const Key('hook-review'),
+                  kind: ReevBannerKind.warning,
+                  message: s.t('queuePaused'),
+                  action: MinHitTarget(
+                      child: TextButton(
+                    key: const Key('queue-resume'),
                     style: TextButton.styleFrom(
-                      minimumSize: const Size(44, 44),
-                      tapTargetSize: MaterialTapTargetSize.padded,
-                    ),
-                    onPressed: c.reviewWorkspaceHooks,
-                    child: Text(s.t('reviewHooks')),
-                  ),
-                  TextButton(
-                    key: const Key('hook-dismiss'),
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(44, 44),
-                      tapTargetSize: MaterialTapTargetSize.padded,
-                    ),
-                    onPressed: c.dismissWorkspaceHooks,
-                    child: Text(s.t('dismiss')),
-                  ),
-                ]),
-              ),
-            ),
-          if (st.quotaBanner != null)
-            Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(10, 2, 10, 4),
-              child: Container(
-                key: const Key('quota-banner'),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: context.colors.card,
-                  border: Border.all(color: context.colors.border),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(children: [
-                  Icon(Icons.info_outline,
-                      size: 16, color: context.colors.foreground),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(st.quotaBanner!.message,
-                        style: TextStyle(
-                            fontSize: 12.5, color: context.colors.foreground)),
-                  ),
-                  if (st.quotaBanner!.actionLabel != null)
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(start: 8),
-                      child: FilledButton.icon(
-                        key: const Key('quota-banner-action'),
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size(44, 44),
-                          tapTargetSize: MaterialTapTargetSize.padded,
-                        ),
-                        onPressed: c.quotaBannerAction,
-                        icon:
-                            const Icon(Icons.rocket_launch_outlined, size: 16),
-                        label: Text(st.quotaBanner!.actionLabel!),
-                      ),
-                    ),
-                  if (st.quotaBanner!.dismissible)
-                    IconButton(
-                      key: const Key('quota-banner-dismiss'),
-                      tooltip: s.t('dismiss'),
-                      onPressed: c.dismissQuotaBanner,
-                      icon: Icon(Icons.close,
-                          size: 16, color: context.colors.foregroundSubtle),
-                    ),
-                ]),
-              ),
-            ),
-          if (st.queuePaused)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-              child: Semantics(
-                  key: const Key('queue-paused-banner'),
-                  container: true,
-                  liveRegion: true,
-                  child: ReevBanner(
-                    kind: ReevBannerKind.warning,
-                    message: s.t('queuePaused'),
-                    action: MinHitTarget(
-                        child: TextButton(
-                      key: const Key('queue-resume'),
-                      style: TextButton.styleFrom(
-                          minimumSize: const Size(44, 44),
-                          visualDensity: VisualDensity.compact),
-                      onPressed: c.resumeQueue,
-                      child: Text(s.t('resume')),
-                    )),
+                        minimumSize: const Size(44, 44),
+                        visualDensity: VisualDensity.compact),
+                    onPressed: c.resumeQueue,
+                    child: Text(s.t('resume')),
                   )),
-            ),
-          if (st.permission != null)
-            PermissionDock(
-              key: ValueKey('perm-${st.permission!.id}'),
-              prompt: st.permission!,
-              onAnswer: (o, text) =>
-                  c.answerPermission(st.permission!.id, o, text: text),
-            )
-          else if (st.question != null)
-            QuestionDock(
-              key: ValueKey('q-${st.question!.id}'),
-              prompt: st.question!,
-              onAnswer: (a) => c.answerQuestion(st.question!.id, a),
-              // Dismiss declines the request itself, from any question.
-              onDismiss: () => c.answerQuestion(
-                  st.question!.id, const <QuestionAnswer>[],
-                  decline: true),
-            )
-          else if (widget.composerBuilder != null)
-            ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: slotMax),
-                child: widget.composerBuilder!(
-                    context,
-                    ComposerSlot(
-                        state: st,
-                        controller: c,
-                        chipSource: widget.chipSource,
-                        mentionSource: widget.mentionSource,
-                        slashSource: widget.slashSource,
-                        onWhiteboardMentionSelected:
-                            widget.onWhiteboardMentionSelected)))
-          else
-            Composer(
-              enabled: st.capabilities.canSend,
-              running: st.capabilities.canStop,
-              mode: st.mode,
-              modelLabel: st.modelLabel,
-              contextUsage: st.contextUsage,
-              chipSource: widget.chipSource,
-              mentionSource: widget.mentionSource,
-              slashSource: widget.slashSource,
-              onWhiteboardMentionSelected: widget.onWhiteboardMentionSelected,
-              onPickAttachments: c.pickAttachments,
-              onRetryAttachment: c.retryAttachment,
-              onSend: c.sendText,
-              onStop: c.stop,
-              onModeChanged: c.setMode,
-            ),
-        ]);
+                )),
+          ),
+        if (st.permission != null)
+          PermissionDock(
+            key: ValueKey('perm-${st.permission!.id}'),
+            prompt: st.permission!,
+            onAnswer: (o, text) =>
+                c.answerPermission(st.permission!.id, o, text: text),
+          )
+        else if (st.question != null)
+          QuestionDock(
+            key: ValueKey('q-${st.question!.id}'),
+            prompt: st.question!,
+            onAnswer: (a) => c.answerQuestion(st.question!.id, a),
+          )
+        else if (widget.composerBuilder != null)
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: slotMax),
+            child: widget.composerBuilder!(
+              context,
+              ComposerSlot(
+                  state: st,
+                  controller: c,
+                  chipSource: widget.chipSource,
+                  mentionSource: widget.mentionSource,
+                  slashSource: widget.slashSource,
+                  onWhiteboardMentionSelected:
+                      widget.onWhiteboardMentionSelected)))
+        else
+          Composer(
+            enabled: st.capabilities.canSend,
+            running: st.capabilities.canStop,
+            mode: st.mode,
+            modelLabel: st.modelLabel,
+            contextUsage: st.contextUsage,
+            chipSource: widget.chipSource,
+            mentionSource: widget.mentionSource,
+            slashSource: widget.slashSource,
+            onWhiteboardMentionSelected: widget.onWhiteboardMentionSelected,
+            onPickAttachments: c.pickAttachments,
+            onRetryAttachment: c.retryAttachment,
+            onSend: c.sendText,
+            onStop: c.stop,
+            onModeChanged: c.setMode,
+          ),
+      ]);
       }),
     );
   }

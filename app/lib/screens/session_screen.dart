@@ -1534,10 +1534,6 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         : ref.watch(gitWorktreeSummaryProvider(wsPath)).valueOrNull;
     return SessionPane(
       controller: _c,
-      // Per-session reading position for the timeline (row 88): the session id
-      // is the key, so leaving and reopening this conversation comes back to
-      // the row he was reading instead of the newest one.
-      memoryKey: widget.sessionId,
       genUiHost: _genUiHost(),
       genUiWorkspacePath:
           ref.read(activeComposerBaseProvider)?.workspace.path ?? '',

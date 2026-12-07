@@ -4,18 +4,28 @@ import 'package:reev_design/reev_design.dart';
 import 'spec.dart';
 import 'theme.dart';
 
+/// Draws the plan's markdown body. The host passes the same renderer the
+/// transcript uses: the original wraps the plan in `<MessageResponse>`
+/// (ToolCallBlocks/renderers/switch-mode.tsx:116-126), which is full markdown -
+/// tables, fenced blocks, links, numbered lists. With no builder the card falls
+/// back to the line loop below, which is what this package's own goldens cover.
+typedef PlanMarkdownBuilder = Widget Function(
+    BuildContext context, String markdown, bool streaming);
+
 /// switch_mode / exit-plan card (original switch-mode.tsx): header with
 /// notepad icon, "Plan" title, plan file label and a copy button; markdown
 /// body clipped to 256px with a bottom fade; centered "View full plan" pill.
 /// Whole card opens the detail (Enter/Space too); inner buttons do not bubble.
 class PlanCard extends StatefulWidget {
   final String markdown;
+  final PlanMarkdownBuilder? markdownBuilder;
   final String? planFilePath;
   final VoidCallback? onOpenDetail;
   final ToolStrings l10n;
   const PlanCard({
     super.key,
     required this.markdown,
+    this.markdownBuilder,
     this.planFilePath,
     this.onOpenDetail,
     required this.l10n,
@@ -128,6 +138,14 @@ class _PlanCardState extends State<PlanCard> {
     return spans;
   }
 
+  /// The plan's body. The host's markdown renderer draws it when the host
+  /// passes one; the line loop is the fallback for hosts that pass none (this
+  /// package's own goldens run that path).
+  Widget _body(ToolCardColors c) =>
+      widget.markdownBuilder?.call(context, widget.markdown, false) ??
+      Column(
+          crossAxisAlignment: CrossAxisAlignment.start, children: _lines(c));
+
   @override
   Widget build(BuildContext context) {
     final c = ToolCardTheme.of(context);
@@ -197,9 +215,7 @@ class _PlanCardState extends State<PlanCard> {
               if (widget.onOpenDetail == null)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: _lines(c)),
+                  child: _body(c),
                 )
               else
                 Stack(alignment: Alignment.bottomCenter, children: [
@@ -217,9 +233,7 @@ class _PlanCardState extends State<PlanCard> {
                       child: SingleChildScrollView(
                         physics: const NeverScrollableScrollPhysics(),
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 56),
-                        child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: _lines(c)),
+                        child: _body(c),
                       ),
                     ),
                   ),

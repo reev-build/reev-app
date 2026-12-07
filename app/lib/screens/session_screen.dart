@@ -832,6 +832,13 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               key: ValueKey('tool.${row.id}'),
               markdown: md,
               l10n: tctx.l10n,
+              // The plan body is markdown and the original draws it with the
+              // full markdown renderer (<MessageResponse> at
+              // ToolCallBlocks/renderers/switch-mode.tsx:116-126), so a table,
+              // a fenced block, a link or a numbered list reads as itself here
+              // too. Same renderer as the transcript rows below.
+              markdownBuilder: (ctx, m, streaming) =>
+                  MarkdownView(text: m, streaming: streaming, context: _md),
               // Read-only: the plan card keeps its body and its copy button
               // and loses the action that opens a detail tab.
               onOpenDetail: widget.readOnly ? null : () {

@@ -79,8 +79,11 @@ List<TimelineRailPiece> timelineRailPieces(
   int trackOfStation(int i) => i < stations.length ? stations[i].track : 0;
 
   /// A straight segment on one row.
-  _RailShape straight(double x1, double x2, double y) =>
-      (d: 'M${svgNum(x1)},${svgNum(y)} H${svgNum(x2)}', start: (x: x1, y: y), end: (x: x2, y: y));
+  _RailShape straight(double x1, double x2, double y) => (
+        d: 'M${svgNum(x1)},${svgNum(y)} H${svgNum(x2)}',
+        start: (x: x1, y: y),
+        end: (x: x2, y: y)
+      );
 
   /// Branch track t leaves the main line at forkX - 8(t-1), climbs to its row
   /// in two quarter arcs, then runs level to 8px before its first lamp.
@@ -188,8 +191,14 @@ List<TimelineRailPiece> timelineRailPieces(
       if (band == null) continue;
       final shape = forkPath(band, trackOfStation(to), to);
       pieces.add(TimelineRailPiece(
-          key: '$from>$to', d: shape.d, start: shape.start, end: shape.end,
-          ink: rail.ink, kind: RailPieceKind.fork, from: from, to: to));
+          key: '$from>$to',
+          d: shape.d,
+          start: shape.start,
+          end: shape.end,
+          ink: rail.ink,
+          kind: RailPieceKind.fork,
+          from: from,
+          to: to));
       continue;
     }
     if (rail.kind == TimelineRailKind.merge) {
@@ -197,8 +206,14 @@ List<TimelineRailPiece> timelineRailPieces(
       if (band == null) continue;
       final shape = mergePath(band, trackOfStation(from), from);
       pieces.add(TimelineRailPiece(
-          key: '$from>$to', d: shape.d, start: shape.start, end: shape.end,
-          ink: rail.ink, kind: RailPieceKind.merge, from: from, to: to));
+          key: '$from>$to',
+          d: shape.d,
+          start: shape.start,
+          end: shape.end,
+          ink: rail.ink,
+          kind: RailPieceKind.merge,
+          from: from,
+          to: to));
       continue;
     }
     final source = bandAt(bands, from);
@@ -206,8 +221,13 @@ List<TimelineRailPiece> timelineRailPieces(
     if (source != null && target != null && source != target) {
       final shape = straight(mergeX(source), forkX(target), y0);
       pieces.add(TimelineRailPiece(
-          key: '$from>$to', d: shape.d, start: shape.start, end: shape.end,
-          ink: rail.ink, from: from, to: to));
+          key: '$from>$to',
+          d: shape.d,
+          start: shape.start,
+          end: shape.end,
+          ink: rail.ink,
+          from: from,
+          to: to));
       continue;
     }
     final yt = rowOf(trackOfStation(from));
@@ -233,8 +253,13 @@ List<TimelineRailPiece> timelineRailPieces(
     }
     final shape = straight(x1, x2, yt);
     pieces.add(TimelineRailPiece(
-        key: '$from>$to', d: shape.d, start: shape.start, end: shape.end,
-        ink: rail.ink, from: from, to: to));
+        key: '$from>$to',
+        d: shape.d,
+        start: shape.start,
+        end: shape.end,
+        ink: rail.ink,
+        from: from,
+        to: to));
   }
   return pieces;
 }

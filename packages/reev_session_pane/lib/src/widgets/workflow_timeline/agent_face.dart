@@ -52,7 +52,8 @@ class _WorkflowAgentFaceState extends State<WorkflowAgentFace> {
   logic.FaceState get _state => logic.faceState(widget.status);
   logic.EyeExpression get _base => logic.baseExpression[_state]!;
 
-  double _rand(double min, double max) => min + _random.nextDouble() * (max - min);
+  double _rand(double min, double max) =>
+      min + _random.nextDouble() * (max - min);
 
   void _later(double ms, void Function() action) {
     _timer?.cancel();
@@ -112,8 +113,9 @@ class _WorkflowAgentFaceState extends State<WorkflowAgentFace> {
     final expression = pool[_random.nextInt(pool.length)];
     _previous = expression;
     _rounds = 0;
-    final hold =
-        expression == logic.EyeExpression.confused ? _rand(2200, 3800) : _rand(800, 1800);
+    final hold = expression == logic.EyeExpression.confused
+        ? _rand(2200, 3800)
+        : _rand(800, 1800);
     _morph(expression, () => _later(hold, () => _morph(_base, _pause)));
   }
 
@@ -144,7 +146,8 @@ class _WorkflowAgentFaceState extends State<WorkflowAgentFace> {
             final shakes = 3 + _random.nextInt(3);
             // INFERRED shake: a small horizontal shiver.
             _later(shakes * 90, () {
-              _later(_rand(500, 1000), () => _morph(logic.EyeExpression.sad, _pause));
+              _later(_rand(500, 1000),
+                  () => _morph(logic.EyeExpression.sad, _pause));
             });
           });
         });

@@ -16,7 +16,8 @@ import 'timeline_holes.dart';
 import 'workflow_graph.dart';
 
 export 'stage_lamps.dart' show TimelineInk;
-export 'timeline_bands.dart' show TimelineRailKind, arcLaneCount, assignArcLanes;
+export 'timeline_bands.dart'
+    show TimelineRailKind, arcLaneCount, assignArcLanes;
 
 class PhaseNaming {
   const PhaseNaming({required this.id, this.name});
@@ -27,7 +28,8 @@ class PhaseNaming {
 enum TimelineTailStub { open, filled }
 
 class TimelinePillInstance {
-  const TimelinePillInstance({required this.siteId, required this.ordinal, this.sessionId});
+  const TimelinePillInstance(
+      {required this.siteId, required this.ordinal, this.sessionId});
   final String siteId;
   final int ordinal;
   final String? sessionId;
@@ -164,8 +166,8 @@ class TimelineRail {
   /// Touches an open/waiting hole: drawn dashed.
   final bool dashed;
 
-  TimelineRail shifted(int by) =>
-      TimelineRail(from: from - by, to: to - by, ink: ink, kind: kind, dashed: dashed);
+  TimelineRail shifted(int by) => TimelineRail(
+      from: from - by, to: to - by, ink: ink, kind: kind, dashed: dashed);
 }
 
 class TimelineArc {
@@ -190,7 +192,8 @@ class TimelineArc {
 }
 
 class TimelineTrack {
-  const TimelineTrack({required this.stations, required this.entry, required this.exit});
+  const TimelineTrack(
+      {required this.stations, required this.entry, required this.exit});
   final List<int> stations;
   final TimelineInk entry;
   final TimelineInk exit;
@@ -274,8 +277,10 @@ WorkflowTimelineModel _compute(
       '${a.siteId}@${a.ordinal}': a.sessionId,
   };
   final askingInstances = {
-    for (final q in run?.pendingQuestions ?? const <WorkflowRunPendingQuestion>[])
-      if (q.actorSiteId != null && q.actorOrdinal != null) '${q.actorSiteId}@${q.actorOrdinal}',
+    for (final q
+        in run?.pendingQuestions ?? const <WorkflowRunPendingQuestion>[])
+      if (q.actorSiteId != null && q.actorOrdinal != null)
+        '${q.actorSiteId}@${q.actorOrdinal}',
   };
 
   // Edges: dedupe by index (self loops and edges to unlisted phases say
@@ -300,7 +305,8 @@ WorkflowTimelineModel _compute(
   final folded = foldPhaseBands(phases.length, alongsideIndexes, streams);
   final fold = foldPhaseEdges(phases.length, folded, edges, streams);
   // Stable sort by span (Dart List.sort is not stable).
-  final arcPairs = _stableSorted(fold.arcs, (a, b) => (a.from - a.to).abs() - (b.from - b.to).abs());
+  final arcPairs = _stableSorted(
+      fold.arcs, (a, b) => (a.from - a.to).abs() - (b.from - b.to).abs());
   final onLoop = <int>{};
   for (final arc in arcPairs) {
     if (arc.to >= arc.from || arc.stream) continue;
@@ -336,24 +342,31 @@ WorkflowTimelineModel _compute(
     for (final participant in participantsOfPhase(live.graph, phase.id)) {
       final instance = live.instances[participant.id];
       final lane = laneRefs[participant.lane] ??
-          LaneRef(id: participant.lane, laneClass: laneClassOf(participant.lane));
+          LaneRef(
+              id: participant.lane, laneClass: laneClassOf(participant.lane));
       final status = run == null
           ? null
-          : (participantStatus(participant, overlay.statuses, live.participantStatuses) ??
+          : (participantStatus(
+                  participant, overlay.statuses, live.participantStatuses) ??
               StepRunStatus.pending);
-      final sessionId =
-          instance == null ? null : sessionByInstance['${participant.lane}@${instance.ordinal}'];
+      final sessionId = instance == null
+          ? null
+          : sessionByInstance['${participant.lane}@${instance.ordinal}'];
       final futureOrdinal = (participant.member?.index ?? 0) + 1;
       final slot = run != null && lane.laneClass == LaneClass.agent
           ? TimelinePillSlot(
-              siteId: participant.lane, ordinal: instance?.ordinal ?? futureOrdinal)
+              siteId: participant.lane,
+              ordinal: instance?.ordinal ?? futureOrdinal)
           : null;
-      final avatarKey = '${participant.lane}@${instance?.ordinal ?? futureOrdinal}';
-      if (lane.laneClass == LaneClass.agent && !avatarIndexes.containsKey(avatarKey)) {
+      final avatarKey =
+          '${participant.lane}@${instance?.ordinal ?? futureOrdinal}';
+      if (lane.laneClass == LaneClass.agent &&
+          !avatarIndexes.containsKey(avatarKey)) {
         avatarIndexes[avatarKey] = avatarIndexes.length;
       }
       pills.add(TimelinePill(
-        avatarIndex: lane.laneClass == LaneClass.agent ? avatarIndexes[avatarKey] : null,
+        avatarIndex:
+            lane.laneClass == LaneClass.agent ? avatarIndexes[avatarKey] : null,
         key: participant.id,
         lane: lane,
         laneClass: lane.laneClass,
@@ -362,15 +375,20 @@ WorkflowTimelineModel _compute(
         instance: instance == null
             ? null
             : TimelinePillInstance(
-                ordinal: instance.ordinal, siteId: participant.lane, sessionId: sessionId),
+                ordinal: instance.ordinal,
+                siteId: participant.lane,
+                sessionId: sessionId),
         slot: slot,
-        workspacePhaseId: run != null && lane.laneClass == LaneClass.workspace ? phase.id : null,
+        workspacePhaseId: run != null && lane.laneClass == LaneClass.workspace
+            ? phase.id
+            : null,
         stepIds: [...participant.steps],
         asking: instance != null &&
             askingInstances.contains('${participant.lane}@${instance.ordinal}'),
       ));
     }
-    final nodeStatus = collapseStatuses([for (final s in memberSteps) s.id], overlay.statuses);
+    final nodeStatus =
+        collapseStatuses([for (final s in memberSteps) s.id], overlay.statuses);
     nodeStatuses.add(nodeStatus);
     entered.add(observed.entered);
     hasMembers.add(memberSteps.isNotEmpty);
@@ -382,7 +400,8 @@ WorkflowTimelineModel _compute(
       pills: pills,
       status: waiting
           ? StepRunStatus.running
-          : stationStatus(run, nodeStatus, isCurrentPhase(run, phase.name), observed.entered),
+          : stationStatus(run, nodeStatus, isCurrentPhase(run, phase.name),
+              observed.entered),
       visited: observed.visited || waiting,
       rounds: observed.rounds,
       hole: hole,
@@ -406,7 +425,8 @@ WorkflowTimelineModel _compute(
     streams: streams,
   );
   for (var i = 0; i < stations.length; i++) {
-    if (stations[i].hole?.state != TimelineHoleState.waiting) stations[i].status = staged[i];
+    if (stations[i].hole?.state != TimelineHoleState.waiting)
+      stations[i].status = staged[i];
   }
 
   bool visited(int i) => i >= 0 && i < stations.length && stations[i].visited;
@@ -502,7 +522,9 @@ WorkflowTimelineModel _compute(
 
   TimelineInk railInk(int from, int to) {
     for (final rail in rails) {
-      if (rail.from == from && rail.to == to && rail.kind != TimelineRailKind.twin) {
+      if (rail.from == from &&
+          rail.to == to &&
+          rail.kind != TimelineRailKind.twin) {
         return rail.ink;
       }
     }
@@ -520,10 +542,14 @@ WorkflowTimelineModel _compute(
           for (final memberIdx in band.tracks)
             TimelineTrack(
               entry: band.pred == null
-                  ? (visited(memberIdx.first) ? TimelineInk.strong : TimelineInk.faint)
+                  ? (visited(memberIdx.first)
+                      ? TimelineInk.strong
+                      : TimelineInk.faint)
                   : railInk(band.pred!, memberIdx.first),
               exit: band.join == null
-                  ? (visited(memberIdx.last) ? TimelineInk.strong : TimelineInk.faint)
+                  ? (visited(memberIdx.last)
+                      ? TimelineInk.strong
+                      : TimelineInk.faint)
                   : railInk(memberIdx.last, band.join!),
               stations: [...memberIdx],
             ),

@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show ValueListenable, visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, visibleForTesting;
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
@@ -109,7 +110,8 @@ class _TimelineViewState extends State<TimelineView> {
           _atBottom = atBottom;
           // Leaving the bottom: freeze the tail so rows that stream in below
           // never shift what the user is reading. Back at the bottom: thaw.
-          _frozenLastId = atBottom || widget.rows.isEmpty ? null : widget.rows.last.id;
+          _frozenLastId =
+              atBottom || widget.rows.isEmpty ? null : widget.rows.last.id;
         });
       }
     });
@@ -172,7 +174,8 @@ class _TimelineViewState extends State<TimelineView> {
     if (_frozenLastId == null || identical(old.rows, widget.rows)) return;
     // The user sent a message: show it.
     final oldIds = {for (final r in old.rows) r.id};
-    final sent = widget.rows.any((r) => r is UserInputRow && !oldIds.contains(r.id));
+    final sent =
+        widget.rows.any((r) => r is UserInputRow && !oldIds.contains(r.id));
     if (sent) {
       _frozenLastId = null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -444,92 +447,97 @@ class _TimelineViewState extends State<TimelineView> {
       return GroupOpenMemo(
         memo: _groupMemo,
         child: Stack(
-      children: [
-        SelectionArea(
-          child: KeyedSubtree(
-            key: const Key('timeline'),
-            child: ListView.builder(
-            key: _viewportKey,
-            controller: _scroll,
-            reverse: true,
-            // Short conversations start under the header (top-aligned, as in
-            // the old app). A reversed list otherwise pins its few rows to
-            // the composer. shrinkWrap sizes the list to its content (aligned
-            // to the top of the Stack); _fits flips off once the measured
-            // scroll extent shows an overflow.
-            shrinkWrap: _fits && total <= _neverFitsRows,
-            padding: listPadding,
-            itemCount: n + extra,
-            findChildIndexCallback: (k) {
-              if (k is ValueKey<String>) {
-                final i = _indexById(k.value);
-                return (i == null || i < base) ? null : n - 1 - (i - base);
-              }
-              return null;
-            },
-            itemBuilder: (c, i) {
-              if (i >= n) {
-                return SelectionContainer.disabled(
-                  child: TextButton(
-                    key: const Key('load-older'),
-                    onPressed: () {
-                      if (hidden) {
-                        setState(() => _window += _step);
-                      } else {
-                        widget.onLoadOlder?.call();
-                      }
-                    },
-                    child: Text(s.t('older')),
-                  ),
-                );
-              }
-              final row = _rows[total - 1 - i];
-              // Every row gets a rail key, not just user queries: a find match
-              // is usually assistant text, and a reveal can only scroll to a
-              // row that has a context. The rail looks keys up by its own item
-              // ids, so the extra entries are never read there.
-              return RepaintBoundary(
-                key: ValueKey<String>(row.id),
-                child: KeyedSubtree(
-                  key: _rowKeys.putIfAbsent(
-                      row.id, () => GlobalKey(debugLabel: 'turn-${row.id}')),
-                  child: RowView(row),
-                ),
-              );
-            },
-          ),
-        ),
-        ),
-        if (!_atBottom)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 8,
-            child: Center(
-              child: Semantics(
-                button: true,
-                label: s.t('jumpLatest'),
-                child: ReevPressable(
-                  key: const Key('jump-latest'),
-                  onTap: _jumpLatest,
-                  // 48dp touch target around the 32px circle
-                  child: SizedBox(
-                    width: 48,
-                    height: 48,
-                    child: Center(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: context.colors.card.withValues(alpha: 0.95),
-                          border: Border.all(color: context.colors.border),
+          children: [
+            SelectionArea(
+              child: KeyedSubtree(
+                key: const Key('timeline'),
+                child: ListView.builder(
+                  key: _viewportKey,
+                  controller: _scroll,
+                  reverse: true,
+                  // Short conversations start under the header (top-aligned, as in
+                  // the old app). A reversed list otherwise pins its few rows to
+                  // the composer. shrinkWrap sizes the list to its content (aligned
+                  // to the top of the Stack); _fits flips off once the measured
+                  // scroll extent shows an overflow.
+                  shrinkWrap: _fits && total <= _neverFitsRows,
+                  padding: listPadding,
+                  itemCount: n + extra,
+                  findChildIndexCallback: (k) {
+                    if (k is ValueKey<String>) {
+                      final i = _indexById(k.value);
+                      return (i == null || i < base)
+                          ? null
+                          : n - 1 - (i - base);
+                    }
+                    return null;
+                  },
+                  itemBuilder: (c, i) {
+                    if (i >= n) {
+                      return SelectionContainer.disabled(
+                        child: TextButton(
+                          key: const Key('load-older'),
+                          onPressed: () {
+                            if (hidden) {
+                              setState(() => _window += _step);
+                            } else {
+                              widget.onLoadOlder?.call();
+                            }
+                          },
+                          child: Text(s.t('older')),
                         ),
-                        child: SizedBox(
-                          width: 32,
-                          height: 32,
-                          child: Icon(
-                            Icons.arrow_downward,
-                            size: 16,
-                            color: context.colors.foreground,
+                      );
+                    }
+                    final row = _rows[total - 1 - i];
+                    // Every row gets a rail key, not just user queries: a find match
+                    // is usually assistant text, and a reveal can only scroll to a
+                    // row that has a context. The rail looks keys up by its own item
+                    // ids, so the extra entries are never read there.
+                    return RepaintBoundary(
+                      key: ValueKey<String>(row.id),
+                      child: KeyedSubtree(
+                        key: _rowKeys.putIfAbsent(row.id,
+                            () => GlobalKey(debugLabel: 'turn-${row.id}')),
+                        child: RowView(row),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+            if (!_atBottom)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 8,
+                child: Center(
+                  child: Semantics(
+                    button: true,
+                    label: s.t('jumpLatest'),
+                    child: ReevPressable(
+                      key: const Key('jump-latest'),
+                      onTap: _jumpLatest,
+                      // 48dp touch target around the 32px circle
+                      child: SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: Center(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color:
+                                  context.colors.card.withValues(alpha: 0.95),
+                              border: Border.all(color: context.colors.border),
+                            ),
+                            child: SizedBox(
+                              width: 32,
+                              height: 32,
+                              child: Icon(
+                                Icons.arrow_downward,
+                                size: 16,
+                                color: context.colors.foreground,
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -537,25 +545,23 @@ class _TimelineViewState extends State<TimelineView> {
                   ),
                 ),
               ),
-            ),
-          ),
-        if (navItems.length >= 2)
-          PositionedDirectional(
-            start: 0,
-            top: 0,
-            bottom: 0,
-            child: TurnNavigatorRail(
-              items: navItems,
-              activeIndex:
-                  _active.clamp(0, navItems.isEmpty ? 0 : navItems.length - 1),
-              width: constraints.maxWidth,
-              strings: s,
-              onJump: (item) => _jumpToTurn(item.rowId),
-              onPreview: _showTurnPreview,
-            ),
-          ),
-      ],
-    ),
+            if (navItems.length >= 2)
+              PositionedDirectional(
+                start: 0,
+                top: 0,
+                bottom: 0,
+                child: TurnNavigatorRail(
+                  items: navItems,
+                  activeIndex: _active.clamp(
+                      0, navItems.isEmpty ? 0 : navItems.length - 1),
+                  width: constraints.maxWidth,
+                  strings: s,
+                  onJump: (item) => _jumpToTurn(item.rowId),
+                  onPreview: _showTurnPreview,
+                ),
+              ),
+          ],
+        ),
       );
     });
   }

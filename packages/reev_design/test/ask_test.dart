@@ -18,6 +18,7 @@ ReevQuestionLabels _labels(bool ar) => ReevQuestionLabels(
   back: ar ? 'رجوع' : 'Back',
   submit: ar ? 'إرسال' : 'Submit',
   skip: ar ? 'تخطي' : 'Skip',
+  dismiss: ar ? 'إغلاق' : 'Dismiss',
   otherLabel: ar ? 'أخرى' : 'Other',
   otherHint: ar ? 'اكتب إجابتك' : 'Type your answer',
   multiHint: ar ? 'اختر كل ما ينطبق' : 'Select all that apply',
@@ -179,10 +180,16 @@ void main() {
         ),
       ),
     );
-    // Next disabled until something is chosen.
+    // Next is navigation, not validation: a blank question does not trap the
+    // user, and the reference submits partial or empty answers (row 100,
+    // ElicitationDialog.tsx:276-286). This used to assert the opposite - that
+    // Next did nothing until a selection existed.
     expect(find.text('Next'), findsOneWidget);
     await t.tap(find.text('Next'));
     await t.pump();
+    expect(find.text('Question 2 of 2'), findsWidgets);
+    await t.tap(find.text('Back'));
+    await t.pump(const Duration(milliseconds: 300));
     expect(find.text('Question 1 of 2'), findsWidgets);
     await t.tap(find.text('JWT tokens'));
     await t.pump();

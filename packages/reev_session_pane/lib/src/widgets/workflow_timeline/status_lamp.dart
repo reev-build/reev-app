@@ -64,7 +64,8 @@ class _Pulsing extends StatefulWidget {
   State<_Pulsing> createState() => _PulsingState();
 }
 
-class _PulsingState extends State<_Pulsing> with SingleTickerProviderStateMixin {
+class _PulsingState extends State<_Pulsing>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
     duration: const Duration(seconds: 2),

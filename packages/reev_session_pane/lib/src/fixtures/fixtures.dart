@@ -7,13 +7,21 @@ import '../widgets/pane_markdown.dart';
 
 class FixtureController implements SessionPaneController {
   final questionAnswers = <String>[];
+
   /// Model-config banner action: how many times the picker was asked for.
   int pickerOpened = 0;
   @override
   void openModelPicker() => pickerOpened++;
   @override
-  Future<void> answerQuestion(String promptId, List<QuestionAnswer> answers) async {
-    questionAnswers.add('$promptId:${answers.map((a) => '${a.itemId}=${a.selected.join('+')}${a.otherText ?? ''}').join(',')}');
+  Future<void> answerQuestion(String promptId, List<QuestionAnswer> answers,
+      {bool decline = false}) async {
+    if (decline) {
+      questionAnswers.add('$promptId:DECLINE');
+      _s.value = _rebuild(clearQuestion: true);
+      return;
+    }
+    questionAnswers.add(
+        '$promptId:${answers.map((a) => '${a.itemId}=${a.selected.join('+')}${a.otherText ?? ''}').join(',')}');
     _s.value = _rebuild(clearQuestion: true);
   }
 
@@ -27,7 +35,8 @@ class FixtureController implements SessionPaneController {
   Future<void> sendText(String text, List<ComposerChip> chips) async {
     sent.add(text);
     final n = _s.value.rows.length;
-    _s.value = _rebuild(rows: [..._s.value.rows, UserInputRow('u$n', text: text)]);
+    _s.value =
+        _rebuild(rows: [..._s.value.rows, UserInputRow('u$n', text: text)]);
   }
 
   @override
@@ -41,16 +50,19 @@ class FixtureController implements SessionPaneController {
   @override
   Future<void> cancelQueued(String rowId) async {
     queuedActions.add('cancel:$rowId');
-    _s.value = _rebuild(rows: _s.value.rows.where((r) => r.id != rowId).toList());
+    _s.value =
+        _rebuild(rows: _s.value.rows.where((r) => r.id != rowId).toList());
   }
 
   @override
-  Future<void> sendQueued(String rowId) async => queuedActions.add('send:$rowId');
+  Future<void> sendQueued(String rowId) async =>
+      queuedActions.add('send:$rowId');
   @override
   Future<void> editQueued(String rowId, String newText) async =>
       queuedActions.add('edit:$rowId:$newText');
   @override
-  Future<void> moveQueued(String rowId, int delta) async => queuedActions.add('move:$rowId:$delta');
+  Future<void> moveQueued(String rowId, int delta) async =>
+      queuedActions.add('move:$rowId:$delta');
   final retried = <String>[];
   var retries = 0, reconnects = 0;
   List<ComposerChip> picked = const [];
@@ -63,7 +75,8 @@ class FixtureController implements SessionPaneController {
   @override
   Future<List<ComposerChip>> pickAttachments() async => picked;
   @override
-  Future<void> retryAttachment(String chipId) async => retried.add('att:$chipId');
+  Future<void> retryAttachment(String chipId) async =>
+      retried.add('att:$chipId');
   @override
   Future<void> resumeQueue() async => queuedActions.add('resume');
 
@@ -83,16 +96,23 @@ class FixtureController implements SessionPaneController {
   }
 
   @override
-  Future<void> answerPermission(String promptId, String optionId, {String? text}) async {
+  Future<void> answerPermission(String promptId, String optionId,
+      {String? text}) async {
     answers.add('$promptId:$optionId:${text ?? ''}');
     _s.value = _rebuild(clearPermission: true);
   }
+
   @override
-  void dismissBanner(String id) => _s.value = _rebuild(
-      banners: _s.value.banners.where((b) => b.id != id).toList());
+  void dismissBanner(String id) => _s.value =
+      _rebuild(banners: _s.value.banners.where((b) => b.id != id).toList());
 
   SessionPaneState _rebuild(
-          {List<ConversationRow>? rows, ApprovalMode? mode, List<SessionBanner>? banners, bool clearPermission = false, bool clearHookAdmission = false, bool clearQuestion = false}) =>
+          {List<ConversationRow>? rows,
+          ApprovalMode? mode,
+          List<SessionBanner>? banners,
+          bool clearPermission = false,
+          bool clearHookAdmission = false,
+          bool clearQuestion = false}) =>
       SessionPaneState(
         connection: _s.value.connection,
         apiRetry: _s.value.apiRetry,
@@ -131,8 +151,10 @@ SessionPaneState englishFixture() => const SessionPaneState(
           ToolCallRow('c0', toolName: 'Grep'),
         ]),
         ToolCallRow('c1', toolName: 'Read', payload: {'path': 'auth.dart'}),
-        AssistantTextRow('a1', markdown: 'The refresh token is never persisted.'),
-        TimelineMarkerRow('m1', type: MarkerType.modelChange, label: 'Model changed'),
+        AssistantTextRow('a1',
+            markdown: 'The refresh token is never persisted.'),
+        TimelineMarkerRow('m1',
+            type: MarkerType.modelChange, label: 'Model changed'),
         ToolCallRow('c2', toolName: 'Bash', running: true),
         UnknownRow('x1', 'futureKind'),
       ],
@@ -144,7 +166,8 @@ SessionPaneState arabicFixture() => const SessionPaneState(
       contextUsage: 0.35,
       tasks: [
         TaskItem('t1', 'قراءة وحدة المصادقة', TaskStatus.done),
-        TaskItem('t2',
+        TaskItem(
+            't2',
             'ترحيل واجهة الجلسة إلى فلاتر مع إبقاء عناوين المهام كاملة وظاهرة على شاشة الهاتف الضيقة دون اقتطاع',
             TaskStatus.inProgress),
         TaskItem('t3', 'إضافة اختبارات الواجهة', TaskStatus.pending),
@@ -166,10 +189,14 @@ const fixturePermission = PermissionPrompt(
     PermissionOption('once', 'Allow', description: 'Allow only this time'),
     PermissionOption('project', 'Always allow in this project',
         description: 'Do not ask again for the same file operation'),
-    PermissionOption('full', 'Full access', elevated: true,
-        description: 'Grant the agent full access without further confirmation.'),
-    PermissionOption('deny', 'Deny', description: 'Reject it for now', destructive: true),
-    PermissionOption('tell', 'Tell the model what to do instead...', freeText: true),
+    PermissionOption('full', 'Full access',
+        elevated: true,
+        description:
+            'Grant the agent full access without further confirmation.'),
+    PermissionOption('deny', 'Deny',
+        description: 'Reject it for now', destructive: true),
+    PermissionOption('tell', 'Tell the model what to do instead...',
+        freeText: true),
   ],
 );
 
@@ -184,10 +211,13 @@ const fixturePermissionWireAr = PermissionPrompt(
     PermissionOption('once', 'سماح', description: 'السماح هذه المرة فقط'),
     PermissionOption('project', 'السماح دائمًا في هذا المشروع',
         description: 'عدم السؤال مجددًا عن عملية الملف نفسها'),
-    PermissionOption('full', 'وصول كامل', elevated: true,
+    PermissionOption('full', 'وصول كامل',
+        elevated: true,
         description: 'منح الوكيل وصولًا كاملًا دون تأكيد إضافي.'),
-    PermissionOption('deny', 'رفض', description: 'رفضه الآن', destructive: true),
-    PermissionOption('tell', 'أخبر النموذج بما يفعله بدلًا من ذلك...', freeText: true),
+    PermissionOption('deny', 'رفض',
+        description: 'رفضه الآن', destructive: true),
+    PermissionOption('tell', 'أخبر النموذج بما يفعله بدلًا من ذلك...',
+        freeText: true),
   ],
 );
 
@@ -245,25 +275,39 @@ SessionPaneState transcriptFixture({bool rtl = false}) => SessionPaneState(
       contextUsage: 0.2,
       rows: [
         const TurnHeaderRow('h1', turnIndex: 1),
-        UserInputRow('u1', text: rtl ? 'أرني استدعاء أداة فاشل من فضلك' : 'Please show an error tool call'),
+        UserInputRow('u1',
+            text: rtl
+                ? 'أرني استدعاء أداة فاشل من فضلك'
+                : 'Please show an error tool call'),
         const WorkedForRow('w1', seconds: 2, items: [
-          ToolCallRow('c1', toolName: 'Bash', payload: {'command': 'ls -la && cat README.md'}),
-          ToolCallRow('c2', toolName: 'Read', payload: {'path': '/tmp/ws/demo/app.py'}),
+          ToolCallRow('c1',
+              toolName: 'Bash',
+              payload: {'command': 'ls -la && cat README.md'}),
+          ToolCallRow('c2',
+              toolName: 'Read', payload: {'path': '/tmp/ws/demo/app.py'}),
         ]),
-        AssistantTextRow('a0', markdown: rtl ? 'سأفحص المشروع أولاً.' : "I'll inspect the project first."),
-        const ToolCallRow('c3', toolName: 'Bash', payload: {'command': 'ls -la && cat README.md'}),
-        const ToolCallRow('c4', toolName: 'Read', payload: {'path': '/tmp/ws/demo/app.py'}),
-        AssistantTextRow('a1', markdown: rtl ? _mdAr : _mdEn, timeLabel: '05:15 PM'),
+        AssistantTextRow('a0',
+            markdown: rtl
+                ? 'سأفحص المشروع أولاً.'
+                : "I'll inspect the project first."),
+        const ToolCallRow('c3',
+            toolName: 'Bash', payload: {'command': 'ls -la && cat README.md'}),
+        const ToolCallRow('c4',
+            toolName: 'Read', payload: {'path': '/tmp/ws/demo/app.py'}),
+        AssistantTextRow('a1',
+            markdown: rtl ? _mdAr : _mdEn, timeLabel: '05:15 PM'),
       ],
     );
 
 /// Golden markdown: the pane's built-in renderer (real markdown + math).
-Widget fixtureMarkdown(BuildContext context, String md, bool streaming) => PaneMarkdown(md);
+Widget fixtureMarkdown(BuildContext context, String md, bool streaming) =>
+    PaneMarkdown(md);
 
 /// Tool-heavy turn. Finished: everything (intro text + tools) is inside the
 /// collapsed "Worked for N s" group, then the answer. Running: group is open
 /// ("Working for N s") with tool rows visible and no answer yet.
-SessionPaneState toolsFixture({bool rtl = false, bool running = false, bool beforeStyle = false}) {
+SessionPaneState toolsFixture(
+    {bool rtl = false, bool running = false, bool beforeStyle = false}) {
   const tools = [
     ToolCallRow('t1', toolName: 'Bash', payload: {'command': 'ls -la'}),
     ToolCallRow('t2', toolName: 'Read', payload: {'path': 'app.py'}),
@@ -271,19 +315,31 @@ SessionPaneState toolsFixture({bool rtl = false, bool running = false, bool befo
     ToolCallRow('t4', toolName: 'Edit', payload: {'path': 'app.py'}),
     ToolCallRow('t5', toolName: 'Bash', payload: {'command': 'python app.py'}),
   ];
-  final intro = AssistantTextRow('a0', markdown: rtl ? 'سأفحص المشروع أولاً.' : "I'll inspect the project first.");
+  final intro = AssistantTextRow('a0',
+      markdown:
+          rtl ? 'سأفحص المشروع أولاً.' : "I'll inspect the project first.");
   return SessionPaneState(
-    title: rtl ? 'حلل المشروع وأرني الأدوات' : 'Analyze the project and show tools',
+    title: rtl
+        ? 'حلل المشروع وأرني الأدوات'
+        : 'Analyze the project and show tools',
     modelLabel: 'fake-model',
     contextUsage: 0.2,
     rows: [
       const TurnHeaderRow('h1', turnIndex: 1),
-      UserInputRow('u1', text: rtl ? 'حلل المشروع وأرني الأدوات' : 'Analyze the project and show tools please'),
-      if (beforeStyle) ...[intro, ...tools]
-      else WorkedForRow('w1', seconds: running ? 4 : 9, running: running, items: [intro, ...tools]),
+      UserInputRow('u1',
+          text: rtl
+              ? 'حلل المشروع وأرني الأدوات'
+              : 'Analyze the project and show tools please'),
+      if (beforeStyle) ...[intro, ...tools] else
+        WorkedForRow('w1',
+            seconds: running ? 4 : 9,
+            running: running,
+            items: [intro, ...tools]),
       if (!running)
         AssistantTextRow('a1',
-            markdown: rtl ? 'انتهيت. أصلحت app.py وشغلته بنجاح.' : 'Done. I fixed app.py and it runs cleanly.',
+            markdown: rtl
+                ? 'انتهيت. أصلحت app.py وشغلته بنجاح.'
+                : 'Done. I fixed app.py and it runs cleanly.',
             timeLabel: '05:15 PM'),
     ],
   );
@@ -294,8 +350,10 @@ const fixtureQuestionEn = QuestionPrompt('q1', items: [
   QuestionItem('auth', 'Which sign-in method should the app use?',
       header: 'Auth method',
       options: [
-        QuestionOption('oauth', 'OAuth with refresh tokens', description: 'Tokens stay in secure storage.', recommended: true),
-        QuestionOption('magic', 'Magic link by email', description: 'No password to remember.'),
+        QuestionOption('oauth', 'OAuth with refresh tokens',
+            description: 'Tokens stay in secure storage.', recommended: true),
+        QuestionOption('magic', 'Magic link by email',
+            description: 'No password to remember.'),
         QuestionOption('pass', 'Email and password'),
       ]),
   QuestionItem('platforms', 'Which platforms need this change?',
@@ -312,8 +370,10 @@ const fixtureQuestionAr = QuestionPrompt('q1', items: [
   QuestionItem('auth', 'ما طريقة تسجيل الدخول التي يجب أن يستخدمها التطبيق؟',
       header: 'طريقة المصادقة',
       options: [
-        QuestionOption('oauth', 'OAuth مع رموز التحديث', description: 'تبقى الرموز في التخزين الآمن.', recommended: true),
-        QuestionOption('magic', 'رابط سحري عبر البريد', description: 'لا حاجة لتذكر كلمة مرور.'),
+        QuestionOption('oauth', 'OAuth مع رموز التحديث',
+            description: 'تبقى الرموز في التخزين الآمن.', recommended: true),
+        QuestionOption('magic', 'رابط سحري عبر البريد',
+            description: 'لا حاجة لتذكر كلمة مرور.'),
         QuestionOption('pass', 'البريد وكلمة المرور'),
       ]),
   QuestionItem('platforms', 'ما المنصات التي تحتاج هذا التغيير؟',
@@ -333,7 +393,8 @@ const fixturePermissionSimple = PermissionPrompt(
   detail: '/tmp/ws/demo',
   command: 'flutter test --update-goldens',
   options: [
-    PermissionOption('once', 'Allow', description: 'The agent wants to run a command in the workspace.'),
+    PermissionOption('once', 'Allow',
+        description: 'The agent wants to run a command in the workspace.'),
     PermissionOption('project', 'Always allow in this project'),
     PermissionOption('deny', 'Deny', destructive: true),
   ],
@@ -360,18 +421,35 @@ SessionPaneState statesFixture({bool rtl = false}) => SessionPaneState(
       rows: rtl
           ? const [
               UserInputRow('u1', text: 'اشرح المشكلة'),
-              AssistantTextRow('a1', markdown: 'رمز التحديث لا يتم حفظه، لذلك يخرج المستخدم عند كل تشغيل بارد.', timeLabel: '05:15 PM'),
+              AssistantTextRow('a1',
+                  markdown:
+                      'رمز التحديث لا يتم حفظه، لذلك يخرج المستخدم عند كل تشغيل بارد.',
+                  timeLabel: '05:15 PM'),
               UserInputRow('u2', text: 'وماذا بعد؟'),
-              AssistantTextRow('a2', markdown: 'سأبدأ بحفظ الرمز في التخزين الآمن ثم', state: AssistantTextState.interrupted, timeLabel: '05:16 PM'),
+              AssistantTextRow('a2',
+                  markdown: 'سأبدأ بحفظ الرمز في التخزين الآمن ثم',
+                  state: AssistantTextState.interrupted,
+                  timeLabel: '05:16 PM'),
               UserInputRow('u3', text: 'تابع'),
-              AssistantTextRow('a3', markdown: 'حسنا، أعمل على', state: AssistantTextState.streaming),
+              AssistantTextRow('a3',
+                  markdown: 'حسنا، أعمل على',
+                  state: AssistantTextState.streaming),
             ]
           : const [
               UserInputRow('u1', text: 'Explain the problem'),
-              AssistantTextRow('a1', markdown: 'The refresh token is never saved, so every cold start logs the user out.', timeLabel: '05:15 PM'),
+              AssistantTextRow('a1',
+                  markdown:
+                      'The refresh token is never saved, so every cold start logs the user out.',
+                  timeLabel: '05:15 PM'),
               UserInputRow('u2', text: 'And then?'),
-              AssistantTextRow('a2', markdown: 'I will start by saving the token to secure storage and then', state: AssistantTextState.interrupted, timeLabel: '05:16 PM'),
+              AssistantTextRow('a2',
+                  markdown:
+                      'I will start by saving the token to secure storage and then',
+                  state: AssistantTextState.interrupted,
+                  timeLabel: '05:16 PM'),
               UserInputRow('u3', text: 'Go on'),
-              AssistantTextRow('a3', markdown: 'Okay, working on', state: AssistantTextState.streaming),
+              AssistantTextRow('a3',
+                  markdown: 'Okay, working on',
+                  state: AssistantTextState.streaming),
             ],
     );

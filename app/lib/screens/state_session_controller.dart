@@ -1413,7 +1413,16 @@ class StateSessionController implements pane.SessionPaneController {
       final cut = reason.indexOf(': ');
       final reasonTitle = cut > 0 ? reason.substring(0, cut) : reason;
       final reasonDetail = cut > 0 ? reason.substring(cut + 2) : null;
+      final originMap = i.origin;
+      final origin = originMap == null
+          ? null
+          : pane.PermissionOrigin(
+              kind: originMap['kind'] as String?,
+              description: (originMap['description'] as String?)?.trim(),
+              agentType: originMap['agentType'] as String?,
+            );
       first = pane.PermissionPrompt(i.interactionId,
+          origin: origin,
           subject: i.summary ??
               (reasonTitle.isNotEmpty ? reasonTitle : null) ??
               i.toolName ??
@@ -2504,28 +2513,31 @@ class StateSessionController implements pane.SessionPaneController {
   }
 
   @override
-  Future<void> answerQuestion(String promptId, List<pane.QuestionAnswer> answers) async {
+  Future<void> answerQuestion(String promptId, List<pane.QuestionAnswer> answers,
+      {bool decline = false}) async {
     final f = resolveUserInputFn;
     final i = _interactions[promptId];
     if (f == null || i == null) return;
-    if (answers.isEmpty) {
+    if (decline) {
       await f(i, 'decline');
       return;
     }
     // AskUserQuestion content shape: {answers: {question: answer}}. Keyed by
     // question text (the wire format has no question ids); a typed Other
     // answer wins over the selected options.
+    //
+    // A question the user left blank is OMITTED, never sent as an empty
+    // string: the reference submits only the answers the user actually gave
+    // and lets the agent use its best judgement for the rest
+    // (ElicitationDialog.tsx:276-286). An empty submit is still an accept,
+    // because skipping is a decision to let the agent continue; a decline is
+    // a different response and has its own path.
     final qs = i.questions;
-    final content = <String, dynamic>{
-      'answers': {
-        for (var n = 0; n < answers.length; n++)
-          (n < qs.length ? qs[n].question : answers[n].itemId):
-              (answers[n].otherText != null && answers[n].otherText!.isNotEmpty)
-                  ? answers[n].otherText
-                  : answers[n].selected.join(', '),
-      },
-    };
-    await f(i, 'accept', content: content);
+    await f(i, 'accept',
+        content: <String, dynamic>{
+          'answers': pane.questionAnswersContent(
+              [for (final q in qs) q.question], answers),
+        });
   }
 
   // Queued-message card: cancel removes the item, send-now consumes it.

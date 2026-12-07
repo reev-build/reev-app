@@ -50,7 +50,8 @@ class WorkflowAskSettingsContent {
 /// Start: the input's values. Model absent = session model; bound absent = the
 /// default concurrency ("no bound of its own" is that number on the stepper);
 /// default unknown too = null (stepper blank; typing a number sets a bound).
-WorkflowRunSettingsDraft initialWorkflowAskSettingsDraft(Object? input, int? defaultConcurrency) =>
+WorkflowRunSettingsDraft initialWorkflowAskSettingsDraft(
+        Object? input, int? defaultConcurrency) =>
     WorkflowRunSettingsDraft(
       model: workflowRunSettingsModelOf(readWorkflowSubagentModel(input)),
       bound: readWorkflowMaxConcurrency(input) ?? defaultConcurrency,
@@ -81,6 +82,10 @@ WorkflowAskSettingsContent? workflowAskSettingsContent(
   WorkflowRunSettingsDraft draft,
   int? defaultConcurrency,
 ) {
-  final content = workflowAskSettingsContent(initial, draft, defaultConcurrency);
-  return (model: content?.hasSubagentModel ?? false, bound: content?.hasMaxConcurrency ?? false);
+  final content =
+      workflowAskSettingsContent(initial, draft, defaultConcurrency);
+  return (
+    model: content?.hasSubagentModel ?? false,
+    bound: content?.hasMaxConcurrency ?? false
+  );
 }

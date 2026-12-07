@@ -58,11 +58,13 @@ class StationRoster {
 }
 
 /// Static (no run) and pending look identical, and count the same.
-StepRunStatus pillStatusOf(TimelinePill pill) => pill.status ?? StepRunStatus.pending;
+StepRunStatus pillStatusOf(TimelinePill pill) =>
+    pill.status ?? StepRunStatus.pending;
 
 /// Instance key `siteId@ordinal`; pending questions attach to the asker by it.
-String? pillInstanceKey(TimelinePill pill) =>
-    pill.instance == null ? null : '${pill.instance!.siteId}@${pill.instance!.ordinal}';
+String? pillInstanceKey(TimelinePill pill) => pill.instance == null
+    ? null
+    : '${pill.instance!.siteId}@${pill.instance!.ordinal}';
 
 RosterCounts rosterCounts(List<TimelinePill> pills) {
   final counts = _zeroCounts();
@@ -76,7 +78,8 @@ RosterCounts rosterCounts(List<TimelinePill> pills) {
 /// to failed, the rest done); the rest are still pending. Born-rejected or
 /// queue-evicted subagents are also in `actors`.
 RosterCounts _addUnlisted(RosterCounts counts, RosterUnlisted u) {
-  counts[StepRunStatus.done] = counts[StepRunStatus.done]! + (u.settled - u.failed);
+  counts[StepRunStatus.done] =
+      counts[StepRunStatus.done]! + (u.settled - u.failed);
   counts[StepRunStatus.failed] = counts[StepRunStatus.failed]! + u.failed;
   final pending = u.actors - u.settled;
   counts[StepRunStatus.pending] =
@@ -98,7 +101,8 @@ int _attentionRank(StepRunStatus s) => attentionOrder.indexOf(s);
 List<TimelinePill> _byAttention(List<TimelinePill> pills) {
   final decorated = [for (var i = 0; i < pills.length; i++) (i, pills[i])];
   decorated.sort((l, r) {
-    final c = _attentionRank(pillStatusOf(l.$2)) - _attentionRank(pillStatusOf(r.$2));
+    final c =
+        _attentionRank(pillStatusOf(l.$2)) - _attentionRank(pillStatusOf(r.$2));
     return c != 0 ? c : l.$1 - r.$1;
   });
   return [for (final d in decorated) d.$2];
@@ -139,13 +143,18 @@ StationRoster? stationRoster(
       if (!pinned.contains(p)) p,
   ];
   return StationRoster(
-      pinned: pinned, rest: rest, counts: counts, total: total, unlisted: unlisted);
+      pinned: pinned,
+      rest: rest,
+      counts: counts,
+      total: total,
+      unlisted: unlisted);
 }
 
 /// A station's roster: the unlisted slot comes from the station, so card and
 /// side pane read the same value. `nodesSettled` counts nodes, not people, so it
 /// only feeds fraction, not this.
-StationRoster? stationRosterOf(TimelineStation station, int pins) => stationRoster(
+StationRoster? stationRosterOf(TimelineStation station, int pins) =>
+    stationRoster(
       station.pills,
       pins: pins,
       unlisted: station.unlisted == null
@@ -163,7 +172,8 @@ RosterCounts rosterRestCounts(StationRoster roster) =>
 
 /// Content of the card's "n more" row.
 class RosterMore {
-  const RosterMore({required this.count, required this.deck, required this.failed});
+  const RosterMore(
+      {required this.count, required this.deck, required this.failed});
 
   /// Participants not pinned (unlisted included).
   final int count;
@@ -176,8 +186,9 @@ class RosterMore {
 }
 
 RosterMore rosterMore(StationRoster roster, [int deck = rosterDeck]) {
-  final pinnedFailed =
-      roster.pinned.where((p) => pillStatusOf(p) == StepRunStatus.failed).length;
+  final pinnedFailed = roster.pinned
+      .where((p) => pillStatusOf(p) == StepRunStatus.failed)
+      .length;
   final ordered = _byAttention(roster.rest);
   return RosterMore(
     count: roster.rest.length + roster.unlisted.actors,

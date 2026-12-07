@@ -17,8 +17,8 @@ import '../../logic/workflow_settings_change.dart';
 import 'lucide_icons.dart';
 
 /// Adapts PaneStrings to the injected FormatMessage the logic layer asks for.
-FormatMessage paneFormatMessage(PaneStrings s) => (id, [values]) =>
-    values == null
+FormatMessage paneFormatMessage(PaneStrings s) =>
+    (id, [values]) => values == null
         ? s.t(id)
         : s.tf(id, {for (final e in values.entries) e.key: '${e.value}'});
 

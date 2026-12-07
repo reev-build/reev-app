@@ -128,19 +128,19 @@ class _PromptSuggestionPanelState extends State<PromptSuggestionPanel> {
     for (final section in sections) {
       if (showHeaders && section.title.trim().isNotEmpty) {
         add(() => Padding(
-          key: Key('suggestion-section-${section.id}'),
-          padding: const EdgeInsets.fromLTRB(17.9, 11.3, 17.9, 7.5),
-          child: Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: Text(section.title.toUpperCase(),
-                maxLines: 1,
-                style: const TextStyle(
-                    fontSize: 10.4,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 1.2,
-                    color: Color(0xFF878787))),
-          ),
-        ));
+              key: Key('suggestion-section-${section.id}'),
+              padding: const EdgeInsets.fromLTRB(17.9, 11.3, 17.9, 7.5),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(section.title.toUpperCase(),
+                    maxLines: 1,
+                    style: const TextStyle(
+                        fontSize: 10.4,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 1.2,
+                        color: Color(0xFF878787))),
+              ),
+            ));
       }
       if (section.errorText != null) {
         add(() => _StatusRow(
@@ -150,12 +150,12 @@ class _PromptSuggestionPanelState extends State<PromptSuggestionPanel> {
             background: c.destructiveSurface));
       } else if (section.loading) {
         add(() => _StatusRow(
-          key: Key('suggestion-status-${section.id}'),
-          text: section.loadingText ?? section.emptyText,
-          color: c.foregroundSubtle,
-          lead: const Icon(Icons.auto_awesome,
-              size: 13, color: Color(0xFF7A7A7A)),
-        ));
+              key: Key('suggestion-status-${section.id}'),
+              text: section.loadingText ?? section.emptyText,
+              color: c.foregroundSubtle,
+              lead: const Icon(Icons.auto_awesome,
+                  size: 13, color: Color(0xFF7A7A7A)),
+            ));
       } else if (section.options.isEmpty) {
         add(() => _StatusRow(
             key: Key('suggestion-status-${section.id}'),
@@ -165,11 +165,11 @@ class _PromptSuggestionPanelState extends State<PromptSuggestionPanel> {
         for (final option in section.options) {
           final flatIndex = flat++;
           add(() => _OptionRow(
-            key: Key('suggestion-option-${option.id}'),
-            option: option,
-            selected: flatIndex == selectedIndex,
-            onTap: option.disabled ? null : () => onSelect(flatIndex),
-          ));
+                key: Key('suggestion-option-${option.id}'),
+                option: option,
+                selected: flatIndex == selectedIndex,
+                onTap: option.disabled ? null : () => onSelect(flatIndex),
+              ));
         }
       }
     }
@@ -213,8 +213,7 @@ class _PromptSuggestionPanelState extends State<PromptSuggestionPanel> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Flexible(child: body),
             if (description.isNotEmpty) ...[
-              const Divider(
-                  height: 1, thickness: 1, color: Color(0xFF1A1A1A)),
+              const Divider(height: 1, thickness: 1, color: Color(0xFF1A1A1A)),
               Padding(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -228,22 +227,22 @@ class _PromptSuggestionPanelState extends State<PromptSuggestionPanel> {
                             fontSize: 11.8, color: Color(0xFF6E6E6E))),
                   ),
                   InkWell(
-                      key: const Key('suggestion-jump-bottom'),
-                      onTap: () => _scroll.animateTo(
-                          _scroll.position.maxScrollExtent,
-                          duration: const Duration(milliseconds: 150),
-                          curve: Curves.easeOut),
-                      borderRadius: BorderRadius.circular(12.2),
-                      child: Container(
-                        width: 24.5,
-                        height: 24.5,
-                        decoration: BoxDecoration(
-                            color: const Color(0xFF1C1C1C),
-                            borderRadius: BorderRadius.circular(12.2)),
-                        child: const Icon(Icons.arrow_downward,
-                            size: 13, color: Color(0xFF9A9A9A)),
-                      ),
+                    key: const Key('suggestion-jump-bottom'),
+                    onTap: () => _scroll.animateTo(
+                        _scroll.position.maxScrollExtent,
+                        duration: const Duration(milliseconds: 150),
+                        curve: Curves.easeOut),
+                    borderRadius: BorderRadius.circular(12.2),
+                    child: Container(
+                      width: 24.5,
+                      height: 24.5,
+                      decoration: BoxDecoration(
+                          color: const Color(0xFF1C1C1C),
+                          borderRadius: BorderRadius.circular(12.2)),
+                      child: const Icon(Icons.arrow_downward,
+                          size: 13, color: Color(0xFF9A9A9A)),
                     ),
+                  ),
                 ]),
               ),
             ],
@@ -315,44 +314,44 @@ class _OptionRow extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
           onTap: onTap,
           child: Container(
-              constraints: const BoxConstraints(minHeight: 33),
-              decoration: BoxDecoration(
-                color: selected ? const Color(0xFF1C1C1C) : null,
-                borderRadius: BorderRadius.circular(7.5),
+            constraints: const BoxConstraints(minHeight: 33),
+            decoration: BoxDecoration(
+              color: selected ? const Color(0xFF1C1C1C) : null,
+              borderRadius: BorderRadius.circular(7.5),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: Row(children: [
+              if (option.icon != null) ...[
+                Icon(option.icon, size: 16, color: c.foreground),
+                const SizedBox(width: 8),
+              ],
+              Flexible(
+                child: Text(option.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: 13.2,
+                        fontWeight: FontWeight.w600,
+                        color: disabled
+                            ? const Color(0xFF666666)
+                            : const Color(0xFFE0E0E0))),
               ),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              child: Row(children: [
-                if (option.icon != null) ...[
-                  Icon(option.icon, size: 16, color: c.foreground),
-                  const SizedBox(width: 8),
-                ],
-                Flexible(
-                  child: Text(option.label,
+              if (description.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(description,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                          fontSize: 13.2,
-                          fontWeight: FontWeight.w600,
+                          fontSize: 10.8,
                           color: disabled
-                              ? const Color(0xFF666666)
-                              : const Color(0xFFE0E0E0))),
+                              ? const Color(0xFF555555)
+                              : const Color(0xFF6E6E6E))),
                 ),
-                if (description.isNotEmpty) ...[
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(description,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            fontSize: 10.8,
-                            color: disabled
-                                ? const Color(0xFF555555)
-                                : const Color(0xFF6E6E6E))),
-                  ),
-                ],
-              ]),
-            ),
+              ],
+            ]),
           ),
+        ),
       ),
     );
   }

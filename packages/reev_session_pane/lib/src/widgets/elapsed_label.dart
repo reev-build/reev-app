@@ -24,7 +24,8 @@ String formatBackgroundTaskElapsedLabel(int elapsedMs, PaneStrings s) {
 
 /// The job fields the label needs (ZCodeBackgroundTaskControlItem subset).
 class BackgroundTaskJob {
-  const BackgroundTaskJob({required this.jobId, this.startedAt, this.elapsedMs});
+  const BackgroundTaskJob(
+      {required this.jobId, this.startedAt, this.elapsedMs});
   final String jobId;
 
   /// Epoch millis when the job started, when known.

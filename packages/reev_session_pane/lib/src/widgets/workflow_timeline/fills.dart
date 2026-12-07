@@ -104,7 +104,6 @@ class _WorkflowTimelineFillsState extends State<WorkflowTimelineFills>
     _syncAnims();
   }
 
-
   bool _lit(String holeId) =>
       widget.fresh.contains(holeId) || widget.active == holeId;
 
@@ -261,8 +260,8 @@ class _FillHead extends StatelessWidget {
                 DateTime.fromMillisecondsSinceEpoch(fill.filledAt!).toLocal())
             .format(context);
     final title = time == null
-        ? strings.tf('chatToolCallWorkflowHoleHeadTitleUntimed',
-            {'name': fill.name})
+        ? strings
+            .tf('chatToolCallWorkflowHoleHeadTitleUntimed', {'name': fill.name})
         : strings.tf('chatToolCallWorkflowHoleHeadTitle',
             {'name': fill.name, 'time': time});
     final color = fresh
@@ -281,8 +280,8 @@ class _FillHead extends StatelessWidget {
             fill.name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: type.caption.copyWith(
-                fontWeight: FontWeight.w500, color: color),
+            style: type.caption
+                .copyWith(fontWeight: FontWeight.w500, color: color),
           ),
         ),
       ],
@@ -382,8 +381,7 @@ class _FillFramesPainter extends CustomPainter {
     if (gaps.isNotEmpty) {
       final erase = Paint()..blendMode = BlendMode.dstOut;
       for (final gap in gaps) {
-        canvas.drawRect(
-            Rect.fromLTWH(gap.x, 0, gap.width, headRow), erase);
+        canvas.drawRect(Rect.fromLTWH(gap.x, 0, gap.width, headRow), erase);
       }
       canvas.restore();
     }

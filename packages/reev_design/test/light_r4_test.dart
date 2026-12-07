@@ -93,6 +93,7 @@ void main() {
             next: 'Next',
             back: 'Back',
             submit: 'Submit',
+            dismiss: 'Dismiss',
             skip: 'Skip',
             otherLabel: 'Other',
             otherHint: 'Type an answer',

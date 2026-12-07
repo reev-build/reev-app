@@ -134,6 +134,22 @@ class PermissionOption {
 
 enum PermissionRisk { low, medium, high }
 
+/// Who raised a permission request. The wire already carries it
+/// (interactions.dart:51 parses `origin`); the reference shows a badge naming
+/// the subagent when that is who asked (InteractionRequestOriginBadge.tsx:10-20).
+class PermissionOrigin {
+  const PermissionOrigin({this.kind, this.description, this.agentType});
+
+  /// 'subagent' when a child raised it; absent or other kinds are the session
+  /// in view.
+  final String? kind;
+
+  /// Names the subagent ("<name> (<siteId>@<ordinal>)" for a workflow child).
+  final String? description;
+  final String? agentType;
+  bool get isSubagent => kind == 'subagent';
+}
+
 class PermissionPrompt {
   const PermissionPrompt(this.id,
       {required this.subject,
@@ -141,7 +157,8 @@ class PermissionPrompt {
       required this.options,
       this.risk = PermissionRisk.medium,
       this.command,
-      this.header});
+      this.header,
+      this.origin});
 
   /// Host-built content shown above the dock options (the workflow
   /// confirmation block). The dock keeps owning the option row.
@@ -152,12 +169,14 @@ class PermissionPrompt {
   final String? command;
   final String id;
 
+  /// Who raised it; null when the wire carried no origin.
+  final PermissionOrigin? origin;
+
   /// e.g. the file name. [detail] is the dim directory / diff counts text.
   final String subject;
   final String? detail;
   final List<PermissionOption> options;
 }
-
 
 /// One choice of an ask-user question.
 class QuestionOption {
@@ -201,6 +220,25 @@ class QuestionAnswer {
   final String? otherText;
 }
 
+/// The `answers` map for an AskUserQuestion accept response: one entry per
+/// question the user actually answered, keyed by the question text (the wire
+/// format has no question ids). A blank question is omitted rather than sent
+/// as an empty string, so the agent receives a partial answer set instead of a
+/// fabricated one - the reference submits only what the user provided and lets
+/// the agent continue on its best judgement (ElicitationDialog.tsx:276-286).
+Map<String, dynamic> questionAnswersContent(
+    List<String> questionTexts, List<QuestionAnswer> answers) {
+  final out = <String, dynamic>{};
+  for (var n = 0; n < answers.length; n++) {
+    final a = answers[n];
+    final text = (a.otherText != null && a.otherText!.isNotEmpty)
+        ? a.otherText!
+        : a.selected.join(', ');
+    if (text.trim().isEmpty) continue;
+    out[n < questionTexts.length ? questionTexts[n] : a.itemId] = text;
+  }
+  return out;
+}
 
 /// Link to the relay. Offline/reconnecting drive the connection bar.
 enum ConnectionStatus { online, reconnecting, offline }
@@ -260,8 +298,9 @@ class ApiRetryInfo {
   }
 }
 
-int? _apiRetryInt(Object? v) =>
-    v is int ? v : (v is num ? v.toInt() : (v is String ? int.tryParse(v) : null));
+int? _apiRetryInt(Object? v) => v is int
+    ? v
+    : (v is num ? v.toInt() : (v is String ? int.tryParse(v) : null));
 
 /// One running background work, as the status panel shows it.
 ///
@@ -333,6 +372,7 @@ class SessionPaneState {
   /// 0..1 context window usage ring (null hides it).
   final double? contextUsage;
   final PermissionPrompt? permission;
+
   /// Queue autoDrain == false: paused banner with a Resume action above the
   /// composer (original ConversationQueuePanel paused banner).
   final bool queuePaused;
@@ -342,6 +382,7 @@ class SessionPaneState {
   /// decides the optional action; dismissal is renderer-local per
   /// [dismissKey] (original: sessionQuotaBannerDismissalStore).
   final QuotaBannerInfo? quotaBanner;
+
   /// Non-null while the snapshot reports workspace hooks awaiting review and
   /// the host has not dismissed the banner for this session + bundle digest.
   final SessionHookAdmission? hookAdmission;

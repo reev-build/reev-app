@@ -78,11 +78,15 @@ class GenUiReference {
     if (mode != null && mode != 'wide') {
       throw const FormatException('invalid mode');
     }
-    return GenUiReference(path: path, title: title as String?, mode: mode as String?);
+    return GenUiReference(
+        path: path, title: title as String?, mode: mode as String?);
   }
 
-  Map<String, Object?> toJson() =>
-      {'path': path, if (title != null) 'title': title, if (mode != null) 'mode': mode};
+  Map<String, Object?> toJson() => {
+        'path': path,
+        if (title != null) 'title': title,
+        if (mode != null) 'mode': mode
+      };
 
   @override
   bool operator ==(Object other) =>
@@ -152,7 +156,8 @@ void _writeJson(StringBuffer out, Object? value) {
       out.write(i);
     case double d:
       if (!d.isFinite) {
-        throw const FormatException('Widget state must contain JSON values only');
+        throw const FormatException(
+            'Widget state must contain JSON values only');
       }
       out.write(d == d.roundToDouble() && d.abs() < 1e21 ? d.toInt() : d);
     case String s:
@@ -170,7 +175,8 @@ void _writeJson(StringBuffer out, Object? value) {
       for (final entry in map.entries) {
         final key = entry.key;
         if (key is! String) {
-          throw const FormatException('Widget state must contain JSON values only');
+          throw const FormatException(
+              'Widget state must contain JSON values only');
         }
         if (!first) out.write(',');
         first = false;
@@ -257,7 +263,9 @@ class GenUiFollowUp {
       }
     }
     final prompt = raw['prompt'];
-    if (prompt is! String || prompt.trim().isEmpty || prompt.length > 64 * 1024) {
+    if (prompt is! String ||
+        prompt.trim().isEmpty ||
+        prompt.length > 64 * 1024) {
       throw const FormatException('invalid prompt');
     }
     final title = raw['title'];
@@ -277,7 +285,9 @@ Map<String, String> parseGenUiStyleVariables(Object? raw) {
   for (final entry in raw.entries) {
     final key = entry.key;
     final value = entry.value;
-    if (key is! String || !_styleVariablePattern.hasMatch(key) || value is! String) {
+    if (key is! String ||
+        !_styleVariablePattern.hasMatch(key) ||
+        value is! String) {
       throw FormatException('invalid style variable: $key');
     }
     out[key] = value;

@@ -152,8 +152,7 @@ String? artifactFileBadge({String? sourcePath, String? contentType}) {
     'html': 'HTML',
     'pdf': 'PDF',
   };
-  return known[subtype] ??
-      (subtype.length <= 5 ? subtype.toUpperCase() : null);
+  return known[subtype] ?? (subtype.length <= 5 ? subtype.toUpperCase() : null);
 }
 
 /// artifactDetailText: `PDF · 4.0 KB` for files (badge optional), the bare
@@ -189,7 +188,11 @@ List<T> orderArtifactsPrimaryFirst<T extends WorkflowCompletionArtifact>(
     List<T> artifacts) {
   final i = artifacts.indexWhere((a) => a.primary);
   if (i <= 0) return List.of(artifacts);
-  return [artifacts[i], ...artifacts.sublist(0, i), ...artifacts.sublist(i + 1)];
+  return [
+    artifacts[i],
+    ...artifacts.sublist(0, i),
+    ...artifacts.sublist(i + 1)
+  ];
 }
 
 /// The completion card's index cap (COMPLETION_INDEX_MAX), also the unfolded
@@ -234,7 +237,8 @@ CompletionArtifactLayout completionArtifactLayout(
       ? List.of(artifacts)
       : artifacts.where((a) => !identical(a, primary)).toList();
   final more = rest.length > completionIndexMax || truncated;
-  final lines = rest.take(more ? _completionIndexWithMore : completionIndexMax).toList();
+  final lines =
+      rest.take(more ? _completionIndexWithMore : completionIndexMax).toList();
   return CompletionArtifactLayout(
     primary: primary,
     lines: lines,

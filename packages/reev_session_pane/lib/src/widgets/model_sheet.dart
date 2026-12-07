@@ -125,8 +125,8 @@ class ModelSheet extends StatefulWidget {
           child: Align(
             alignment: Alignment.bottomRight,
             child: Padding(
-              padding: const EdgeInsets.only(
-                  left: leftEdge, bottom: bottomMargin),
+              padding:
+                  const EdgeInsets.only(left: leftEdge, bottom: bottomMargin),
               child: ModelSheet(
                 provider: provider,
                 models: models,
@@ -214,18 +214,13 @@ class _ModelSheetState extends State<ModelSheet> {
               _chip(w.provider.chip!),
             ],
             const Spacer(),
-            Icon(
-                _visitedProviders
-                    ? Icons.refresh
-                    : Icons.chevron_right,
-                size: 15,
-                color: ModelSheet._checkColor),
+            Icon(_visitedProviders ? Icons.refresh : Icons.chevron_right,
+                size: 15, color: ModelSheet._checkColor),
             const SizedBox(width: 13.2),
           ]),
         ),
       ),
-      const Divider(
-          height: 1, thickness: 1, color: ModelSheet._dividerColor),
+      const Divider(height: 1, thickness: 1, color: ModelSheet._dividerColor),
       Padding(
         padding: const EdgeInsets.fromLTRB(15.1, 9.4, 15.1, 3.8),
         child: Align(
@@ -241,37 +236,34 @@ class _ModelSheetState extends State<ModelSheet> {
         count: w.models.length,
         extent: 34.9,
         row: (i) {
-            final m = w.models[i];
-            return
-              InkWell(
-                key: Key('model-row-${m.id}'),
-                onTap: w.onModel == null ? null : () => w.onModel!(m),
-                child: SizedBox(
-                  height: 34.9,
-                  child: Row(children: [
-                    const SizedBox(width: 15.1),
-                    BidiText(m.label,
-                        style: const TextStyle(
-                            fontSize: 13.2,
-                            color: ModelSheet._titleColor)),
-                    for (final c in m.chips) ...[
-                      const SizedBox(width: 6.6),
-                      _chip(c),
-                    ],
-                    const Spacer(),
-                    if (m.id == w.selectedModelId)
-                      const Padding(
-                        padding: EdgeInsetsDirectional.only(end: 13.2),
-                        child: Icon(Icons.check,
-                            size: 15, color: ModelSheet._checkColor),
-                      ),
-                  ]),
-                ),
-              );
+          final m = w.models[i];
+          return InkWell(
+            key: Key('model-row-${m.id}'),
+            onTap: w.onModel == null ? null : () => w.onModel!(m),
+            child: SizedBox(
+              height: 34.9,
+              child: Row(children: [
+                const SizedBox(width: 15.1),
+                BidiText(m.label,
+                    style: const TextStyle(
+                        fontSize: 13.2, color: ModelSheet._titleColor)),
+                for (final c in m.chips) ...[
+                  const SizedBox(width: 6.6),
+                  _chip(c),
+                ],
+                const Spacer(),
+                if (m.id == w.selectedModelId)
+                  const Padding(
+                    padding: EdgeInsetsDirectional.only(end: 13.2),
+                    child: Icon(Icons.check,
+                        size: 15, color: ModelSheet._checkColor),
+                  ),
+              ]),
+            ),
+          );
         },
       ),
-      const Divider(
-          height: 1, thickness: 1, color: ModelSheet._dividerColor),
+      const Divider(height: 1, thickness: 1, color: ModelSheet._dividerColor),
       if (w.effortLevels.isNotEmpty) ...[
         SizedBox(
           height: 32,
@@ -327,44 +319,39 @@ class _ModelSheetState extends State<ModelSheet> {
           ]),
         ),
       ),
-      const Divider(
-          height: 1, thickness: 1, color: ModelSheet._dividerColor),
+      const Divider(height: 1, thickness: 1, color: ModelSheet._dividerColor),
       _lazyRows(
         count: w.providers.length,
         extent: 32,
         row: (i) {
-            final p = w.providers[i];
-            return
-              InkWell(
-                key: Key('provider-row-${p.id}'),
-                onTap:
-                    w.onProvider == null ? null : () => w.onProvider!(p),
-                child: SizedBox(
-                  height: 32,
-                  child: Row(children: [
-                    const SizedBox(width: 15.1),
-                    BidiText(p.label,
-                        style: const TextStyle(
-                            fontSize: 13.2,
-                            color: ModelSheet._titleColor)),
-                    if (p.chip != null) ...[
-                      const SizedBox(width: 6.6),
-                      _chip(p.chip!),
-                    ],
-                    const Spacer(),
-                    if (p.id == w.activeProviderId)
-                      const Padding(
-                        padding: EdgeInsetsDirectional.only(end: 13.2),
-                        child: Icon(Icons.check,
-                            size: 15, color: ModelSheet._checkColor),
-                      ),
-                  ]),
-                ),
-              );
+          final p = w.providers[i];
+          return InkWell(
+            key: Key('provider-row-${p.id}'),
+            onTap: w.onProvider == null ? null : () => w.onProvider!(p),
+            child: SizedBox(
+              height: 32,
+              child: Row(children: [
+                const SizedBox(width: 15.1),
+                BidiText(p.label,
+                    style: const TextStyle(
+                        fontSize: 13.2, color: ModelSheet._titleColor)),
+                if (p.chip != null) ...[
+                  const SizedBox(width: 6.6),
+                  _chip(p.chip!),
+                ],
+                const Spacer(),
+                if (p.id == w.activeProviderId)
+                  const Padding(
+                    padding: EdgeInsetsDirectional.only(end: 13.2),
+                    child: Icon(Icons.check,
+                        size: 15, color: ModelSheet._checkColor),
+                  ),
+              ]),
+            ),
+          );
         },
       ),
-      const Divider(
-          height: 1, thickness: 1, color: ModelSheet._dividerColor),
+      const Divider(height: 1, thickness: 1, color: ModelSheet._dividerColor),
       InkWell(
         key: const Key('model-manage-models'),
         onTap: w.onManageModels,
@@ -412,11 +399,9 @@ class _ModelSheetState extends State<ModelSheet> {
   Widget _chip(String text) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 5.6, vertical: 1.9),
         decoration: BoxDecoration(
-            color: ModelSheet._chipBg,
-            borderRadius: BorderRadius.circular(4)),
+            color: ModelSheet._chipBg, borderRadius: BorderRadius.circular(4)),
         child: BidiText(text,
-            style: const TextStyle(
-                fontSize: 9.4, color: ModelSheet._chipText)),
+            style: const TextStyle(fontSize: 9.4, color: ModelSheet._chipText)),
       );
 }
 
@@ -485,9 +470,9 @@ class _EffortSliderPainter extends CustomPainter {
     canvas.drawRRect(
         track,
         Paint()
-          ..shader = LinearGradient(
-                  colors: rtl ? _stops.reversed.toList() : _stops)
-              .createShader(track.outerRect));
+          ..shader =
+              LinearGradient(colors: rtl ? _stops.reversed.toList() : _stops)
+                  .createShader(track.outerRect));
     // Tick dots, evenly spaced, brighter than the track beneath.
     final dot = Paint()..color = const Color(0x66FFFFFF);
     for (var i = 1; i < levels; i++) {

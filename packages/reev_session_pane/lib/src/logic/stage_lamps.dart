@@ -15,13 +15,17 @@ StepRunStatus? stationStatus(
   bool entered,
 ) {
   if (run == null) return null;
-  if (nodeStatus == StepRunStatus.running || nodeStatus == StepRunStatus.failed) {
+  if (nodeStatus == StepRunStatus.running ||
+      nodeStatus == StepRunStatus.failed) {
     return nodeStatus;
   }
-  final live = run.status == RunStatus.running || run.status == RunStatus.pending;
+  final live =
+      run.status == RunStatus.running || run.status == RunStatus.pending;
   if (current && live) return StepRunStatus.running;
   if (current) {
-    return run.status == RunStatus.completed ? StepRunStatus.done : StepRunStatus.failed;
+    return run.status == RunStatus.completed
+        ? StepRunStatus.done
+        : StepRunStatus.failed;
   }
   if (nodeStatus != null) return nodeStatus;
   return entered ? StepRunStatus.done : StepRunStatus.pending;
@@ -47,9 +51,11 @@ List<StepRunStatus?> stageStatuses({
   };
   final n = nodeStatuses.length;
   final stage = [
-    for (var i = 0; i < n; i++) (i < hasMembers.length && hasMembers[i]) && parallel.contains(i),
+    for (var i = 0; i < n; i++)
+      (i < hasMembers.length && hasMembers[i]) && parallel.contains(i),
   ];
-  final live = run.status == RunStatus.running || run.status == RunStatus.pending;
+  final live =
+      run.status == RunStatus.running || run.status == RunStatus.pending;
   final feeders = List.generate(n, (_) => <int>[]);
   for (final s in streams) {
     if (s.to >= 0 && s.to < n) feeders[s.to].add(s.from);
@@ -59,12 +65,15 @@ List<StepRunStatus?> stageStatuses({
       stage[i] ? (nodeStatuses[i] ?? StepRunStatus.pending) : sequential[i];
   final open = [
     for (var i = 0; i < n; i++)
-      live && (own(i) == StepRunStatus.running || own(i) == StepRunStatus.pending),
+      live &&
+          (own(i) == StepRunStatus.running || own(i) == StepRunStatus.pending),
   ];
   for (var changed = true; changed;) {
     changed = false;
     for (var i = 0; i < n; i++) {
-      if (open[i] || !live || !feeders[i].any((f) => f >= 0 && f < n && open[f])) continue;
+      if (open[i] ||
+          !live ||
+          !feeders[i].any((f) => f >= 0 && f < n && open[f])) continue;
       open[i] = true;
       changed = true;
     }
@@ -102,7 +111,8 @@ List<StreamSpec> phaseStreamIndexes(
   for (final s in streams ?? const <WorkflowPhaseStream>[]) {
     final from = index[s.from];
     final to = index[s.to];
-    if (from == null || to == null || from == to || seen.contains('$from>$to')) continue;
+    if (from == null || to == null || from == to || seen.contains('$from>$to'))
+      continue;
     seen.add('$from>$to');
     out.add(StreamSpec(from, to));
   }
@@ -118,7 +128,8 @@ TimelineInk streamInk({
   required StepRunStatus? toStatus,
   required bool toHasFraction,
 }) {
-  if (fromStatus == StepRunStatus.running && toStatus == StepRunStatus.running) {
+  if (fromStatus == StepRunStatus.running &&
+      toStatus == StepRunStatus.running) {
     return TimelineInk.march;
   }
   return toHasFraction ? TimelineInk.strong : TimelineInk.faint;

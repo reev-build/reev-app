@@ -18,9 +18,7 @@ class TurnHeaderRow extends ConversationRow {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is TurnHeaderRow &&
-          other.id == id &&
-          other.turnIndex == turnIndex;
+      other is TurnHeaderRow && other.id == id && other.turnIndex == turnIndex;
 
   @override
   int get hashCode => Object.hash(TurnHeaderRow, id, turnIndex);
@@ -30,7 +28,9 @@ enum SendStatus { sent, pending, failed }
 
 class UserInputRow extends ConversationRow {
   const UserInputRow(super.id,
-      {required this.text, this.status = SendStatus.sent, this.origin = 'realUser'});
+      {required this.text,
+      this.status = SendStatus.sent,
+      this.origin = 'realUser'});
   final String text;
   final SendStatus status;
 
@@ -87,8 +87,12 @@ class AssistantTextRow extends ConversationRow {
       AssistantTextState? state,
       this.timeLabel,
       this.feedback})
-      : state = state ?? (streaming ? AssistantTextState.streaming : AssistantTextState.complete);
+      : state = state ??
+            (streaming
+                ? AssistantTextState.streaming
+                : AssistantTextState.complete);
   final String markdown;
+
   /// streaming: caret, no action row. complete: normal. interrupted: text kept,
   /// "Interrupted" note, action row kept.
   final AssistantTextState state;
@@ -127,9 +131,7 @@ class QueuedInputRow extends ConversationRow {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is QueuedInputRow &&
-          other.id == id &&
-          other.text == text;
+      other is QueuedInputRow && other.id == id && other.text == text;
 
   @override
   int get hashCode => Object.hash(QueuedInputRow, id, text);
@@ -137,7 +139,10 @@ class QueuedInputRow extends ConversationRow {
 
 class ReasoningRow extends ConversationRow {
   const ReasoningRow(super.id,
-      {required this.text, this.durationMs, this.createdAt, this.streaming = false});
+      {required this.text,
+      this.durationMs,
+      this.createdAt,
+      this.streaming = false});
   final String text;
 
   /// o125 (optional): closed reasoning duration. Null -> "a few seconds".
@@ -158,7 +163,8 @@ class ReasoningRow extends ConversationRow {
           other.streaming == streaming;
 
   @override
-  int get hashCode => Object.hash(ReasoningRow, id, text, durationMs, createdAt, streaming);
+  int get hashCode =>
+      Object.hash(ReasoningRow, id, text, durationMs, createdAt, streaming);
 }
 
 /// Tool calls are opaque to the pane: [toolName] + [payload] are handed to the
@@ -191,8 +197,7 @@ class ToolCallRow extends ConversationRow {
   /// that finished ten minutes ago. Anything else a surface starts rendering
   /// from the payload has to be added here too, or it will be read once and
   /// never again.
-  (int?, Object?, Object?, Object?, Object?, Object?)
-      get _payloadFingerprint {
+  (int?, Object?, Object?, Object?, Object?, Object?) get _payloadFingerprint {
     final out = payload['output'];
     return (
       out is String ? out.length : null,
@@ -253,7 +258,8 @@ class SubagentRow extends ConversationRow {
           other.cancellable == cancellable;
 
   @override
-  int get hashCode => Object.hash(SubagentRow, id, title, ended, startedAt, workId, cancellable);
+  int get hashCode => Object.hash(
+      SubagentRow, id, title, ended, startedAt, workId, cancellable);
 }
 
 class ArtifactRow extends ConversationRow {
@@ -263,9 +269,7 @@ class ArtifactRow extends ConversationRow {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is ArtifactRow &&
-          other.id == id &&
-          other.title == title;
+      other is ArtifactRow && other.id == id && other.title == title;
 
   @override
   int get hashCode => Object.hash(ArtifactRow, id, title);
@@ -301,9 +305,7 @@ class UnknownRow extends ConversationRow {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is UnknownRow &&
-          other.id == id &&
-          other.kind == kind;
+      other is UnknownRow && other.id == id && other.kind == kind;
 
   @override
   int get hashCode => Object.hash(UnknownRow, id, kind);
@@ -324,6 +326,7 @@ class WorkedForRow extends ConversationRow {
       this.end = WorkedTurnEnd.completed,
       this.answered = true,
       this.loadingBlocked = false});
+
   /// Seconds the group reports, or null when the turn has no measured duration
   /// (no start was ever observed). Null renders no duration at all: a zero would
   /// read as a fast turn, and a placeholder would be an invention of its own.

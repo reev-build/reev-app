@@ -90,11 +90,9 @@ Map<String, Object?>? _asMap(Object? v) =>
 
 String? _asString(Object? v) => v is String && v.isNotEmpty ? v : null;
 
-int? _asNonNegInt(Object? v) =>
-    v is num && v >= 0 ? v.toInt() : null;
+int? _asNonNegInt(Object? v) => v is num && v >= 0 ? v.toInt() : null;
 
-int? _asPositiveInt(Object? v) =>
-    v is num && v >= 1 ? v.toInt() : null;
+int? _asPositiveInt(Object? v) => v is num && v >= 1 ? v.toInt() : null;
 
 List<Object?> _asList(Object? v, int cap) =>
     v is List ? v.take(cap).toList() : const [];
@@ -131,9 +129,8 @@ WorkflowStep? _parseStep(Object? v) {
     lane: lane,
     phase: _asString(m['phase']),
     source: _asString(m['source']),
-    repeat: m['repeat'] == 'stack' || m['repeat'] == 'serial'
-        ? m['repeat']
-        : null,
+    repeat:
+        m['repeat'] == 'stack' || m['repeat'] == 'serial' ? m['repeat'] : null,
     fill: _asString(m['fill']),
     label: label,
     labelPattern: _parseNamePattern(m['labelPattern']),

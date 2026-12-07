@@ -7,19 +7,29 @@ import '../model/state.dart';
 /// system's ReevQuestionPanel (progress, option cards, Other free text,
 /// Back / Skip / Next-Submit); this widget only maps the pane model.
 class QuestionDock extends StatelessWidget {
-  const QuestionDock({super.key, required this.prompt, required this.onAnswer});
+  const QuestionDock(
+      {super.key,
+      required this.prompt,
+      required this.onAnswer,
+      this.onDismiss});
   final QuestionPrompt prompt;
   final Future<void> Function(List<QuestionAnswer> answers) onAnswer;
+
+  /// The reference's Dismiss: declines the request itself, from any question.
+  final Future<void> Function()? onDismiss;
 
   @override
   Widget build(BuildContext context) {
     final s = PaneStrings.of(context);
     return Padding(
       key: const Key('question-dock'),
-      padding: EdgeInsets.fromLTRB(10, 4, 10, MediaQuery.paddingOf(context).bottom + 12),
+      padding: EdgeInsets.fromLTRB(
+          10, 4, 10, MediaQuery.paddingOf(context).bottom + 12),
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
-        child: SingleChildScrollView(child: ReevQuestionPanel(
+        constraints:
+            BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
+        child: SingleChildScrollView(
+            child: ReevQuestionPanel(
           questions: [
             for (final it in prompt.items)
               ReevQuestionData(
@@ -29,7 +39,11 @@ class QuestionDock extends StatelessWidget {
                 allowOther: it.allowOther,
                 options: [
                   for (final o in it.options)
-                    ReevQuestionOption(id: o.id, label: o.label, description: o.description, recommended: o.recommended),
+                    ReevQuestionOption(
+                        id: o.id,
+                        label: o.label,
+                        description: o.description,
+                        recommended: o.recommended),
                 ],
               ),
           ],
@@ -39,16 +53,19 @@ class QuestionDock extends StatelessWidget {
             back: s.t('back'),
             submit: s.t('submit'),
             skip: s.t('skip'),
+            dismiss: s.t('questionDismiss'),
             otherLabel: s.t('other'),
             otherHint: s.t('otherHint'),
             multiHint: s.t('multiHint'),
             recommended: s.t('recommended'),
           ),
-          onSkip: () => onAnswer(const []),
+          onDismiss: onDismiss,
           onSubmit: (answers) => onAnswer([
             for (var i = 0; i < answers.length; i++)
               QuestionAnswer(prompt.items[i].id, answers[i].selected.toList(),
-                  otherText: answers[i].other.trim().isEmpty ? null : answers[i].other.trim()),
+                  otherText: answers[i].other.trim().isEmpty
+                      ? null
+                      : answers[i].other.trim()),
           ]),
         )),
       ),

@@ -23,7 +23,8 @@ import 'status_lamp.dart';
 
 /// WORKFLOW_CARD_ICON: the Workflow lucide glyph, size-4, subtle.
 Widget workflowCardIcon(BuildContext context) =>
-    LucideIcon(LucideGlyph.workflow, size: 16, color: context.colors.foregroundSubtle);
+    LucideIcon(LucideGlyph.workflow,
+        size: 16, color: context.colors.foregroundSubtle);
 
 /// WORKFLOW_RUN_KIND_ID: the run-linked kind words. The same run must be
 /// named the same on the card, the round-tail summary, notifications and
@@ -107,8 +108,8 @@ class _LiveGradientTextState extends State<LiveGradientText>
   Widget build(BuildContext context) {
     final base = widget.style.color ?? context.colors.foreground;
     final brightness = Theme.of(context).brightness;
-    final shine = Color.lerp(
-        base, brightness == Brightness.dark ? Colors.white : Colors.black, .55)!;
+    final shine = Color.lerp(base,
+        brightness == Brightness.dark ? Colors.white : Colors.black, .55)!;
     if (MediaQuery.disableAnimationsOf(context)) {
       return Text(widget.text, style: widget.style);
     }
@@ -223,7 +224,9 @@ class WorkflowRunStatus extends StatelessWidget {
             s.t(paneMessageKey(
                 'chat.toolCall.workflow.run.status.${effectiveStatus.name}')),
             key: testId == null ? null : Key(testId!),
-            style: t.sm.copyWith(color: lampRoleColor(context, runStatusTextRole(effectiveStatus))),
+            style: t.sm.copyWith(
+                color:
+                    lampRoleColor(context, runStatusTextRole(effectiveStatus))),
           ),
         ),
         if (reason != null) ...[
@@ -325,9 +328,12 @@ class WorkflowCardHeader extends StatelessWidget {
     final t = context.typography;
     final openLabel = s.t('chatToolCallWorkflowOpenRunDetails');
     final effToggleLabel = toggleLabel ??
-        s.t(expanded ? 'chatToolCallCollapseDetails' : 'chatToolCallExpandDetails');
+        s.t(expanded
+            ? 'chatToolCallCollapseDetails'
+            : 'chatToolCallExpandDetails');
 
-    final kindStyle = t.base.copyWith(fontWeight: FontWeight.w500, color: c.foreground);
+    final kindStyle =
+        t.base.copyWith(fontWeight: FontWeight.w500, color: c.foreground);
     final icon = workflowCardIcon(context);
     final kind = WfSwap(
       key: const Key('workflow-card-kind'),
@@ -351,52 +357,52 @@ class WorkflowCardHeader extends StatelessWidget {
     );
     // _ClusterRow applies the 8px gap itself; no interleaved spacers.
     final clusterKids = <Widget>[
-        if (leading != null) leading!,
-        if (status != null) status!,
-        if (detail != null && detail!.isNotEmpty) ...[
-          _ClusterDetail(
-            child: Builder(builder: (context) {
-              final text = Text(
-                detail!,
-                key: const Key('workflow-card-detail'),
-                style: t.base.copyWith(
-                  color: c.foregroundSubtlest,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              );
-              // Only the subagent-model detail carries a tooltip.
-              return detailTitle == null
-                  ? text
-                  : Tooltip(message: detailTitle!, child: text);
-            }),
+      if (leading != null) leading!,
+      if (status != null) status!,
+      if (detail != null && detail!.isNotEmpty) ...[
+        _ClusterDetail(
+          child: Builder(builder: (context) {
+            final text = Text(
+              detail!,
+              key: const Key('workflow-card-detail'),
+              style: t.base.copyWith(
+                color: c.foregroundSubtlest,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            );
+            // Only the subagent-model detail carries a tooltip.
+            return detailTitle == null
+                ? text
+                : Tooltip(message: detailTitle!, child: text);
+          }),
+        ),
+      ],
+      if (trailing != null) trailing!,
+      if (onOpenDetails != null)
+        GhostIconButton(
+          key: const Key('workflow-card-open-details'),
+          tooltip: openLabel,
+          onTap: onOpenDetails!,
+          child: LucideIcon(LucideGlyph.maximize2, size: 14),
+        ),
+      if (onToggle != null)
+        GhostIconButton(
+          key: const Key('workflow-card-toggle'),
+          tooltip: effToggleLabel,
+          expanded: expanded,
+          onTap: onToggle!,
+          // transition-transform on the chevron; 150ms (Tailwind's
+          // transition default). INFERRED: no CSS in the ref export.
+          child: AnimatedRotation(
+            turns: expanded ? .25 : 0,
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 150),
+            child: const LucideIcon(LucideGlyph.chevronRight, size: 16),
           ),
-        ],
-        if (trailing != null) trailing!,
-        if (onOpenDetails != null)
-          GhostIconButton(
-            key: const Key('workflow-card-open-details'),
-            tooltip: openLabel,
-            onTap: onOpenDetails!,
-            child: LucideIcon(LucideGlyph.maximize2, size: 14),
-          ),
-        if (onToggle != null)
-          GhostIconButton(
-            key: const Key('workflow-card-toggle'),
-            tooltip: effToggleLabel,
-            expanded: expanded,
-            onTap: onToggle!,
-            // transition-transform on the chevron; 150ms (Tailwind's
-            // transition default). INFERRED: no CSS in the ref export.
-            child: AnimatedRotation(
-              turns: expanded ? .25 : 0,
-              duration: MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero
-                  : const Duration(milliseconds: 150),
-              child: const LucideIcon(LucideGlyph.chevronRight, size: 16),
-            ),
-          ),
+        ),
     ];
     // min-w-0 cluster: hugs its content, only the detail gives way.
     final cluster = _ClusterRow(gap: 8, children: clusterKids);
@@ -453,8 +459,7 @@ class WorkflowCardFooter extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (i > 0) ...[
-                  Text('·',
-                      style: t.sm.copyWith(color: c.foregroundSubtlest)),
+                  Text('·', style: t.sm.copyWith(color: c.foregroundSubtlest)),
                   const SizedBox(width: 8),
                 ],
                 Text(parts[i], style: partStyle),
@@ -615,9 +620,8 @@ class _RenderFlexWrapRow extends RenderBox
           Offset(x + name.size.width + _gap, (h1 - cluster.size.height) / 2);
       y = h1;
     }
-    final width = maxW.isFinite
-        ? maxW
-        : x + name.size.width + _gap + cluster.size.width;
+    final width =
+        maxW.isFinite ? maxW : x + name.size.width + _gap + cluster.size.width;
     size = constraints.constrain(Size(width, y));
   }
 
@@ -629,7 +633,6 @@ class _RenderFlexWrapRow extends RenderBox
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
       defaultHitTestChildren(result, position: position);
 }
-
 
 /// Marks the cluster's detail child: the one slot that shrinks (CSS
 /// min-w-0 + truncate) when the cluster runs out of room.
@@ -722,8 +725,7 @@ class _RenderClusterRow extends RenderBox
     final gaps = _gap * gapCount;
     if (detail != null) {
       final remaining = maxW - fixedW - gaps;
-      detail.layout(
-          BoxConstraints(maxWidth: remaining < 0 ? 0 : remaining),
+      detail.layout(BoxConstraints(maxWidth: remaining < 0 ? 0 : remaining),
           parentUsesSize: true);
       fixedW += detail.size.width;
       if (detail.size.height > height) height = detail.size.height;

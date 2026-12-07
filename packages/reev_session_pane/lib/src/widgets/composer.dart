@@ -442,14 +442,11 @@ class ComposerState extends State<Composer> {
 
   KeyEventResult _onEarlyKey(KeyEvent e) {
     if (_handlePanelKey(e)) return KeyEventResult.handled;
-    if (!_fieldFocus.hasFocus ||
-        !widget.enterToSend ||
-        e is! KeyDownEvent) {
+    if (!_fieldFocus.hasFocus || !widget.enterToSend || e is! KeyDownEvent) {
       return KeyEventResult.ignored;
     }
     final k = e.logicalKey;
-    if (k != LogicalKeyboardKey.enter &&
-        k != LogicalKeyboardKey.numpadEnter) {
+    if (k != LogicalKeyboardKey.enter && k != LogicalKeyboardKey.numpadEnter) {
       return KeyEventResult.ignored;
     }
     if (HardwareKeyboard.instance.isShiftPressed) {

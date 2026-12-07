@@ -37,7 +37,8 @@ import 'lucide_icons.dart';
 /// The line's wrap contract: flex-wrap items-center gap-x-1.5 gap-y-1,
 /// min-h-6, text-ui-sm foregroundSubtle.
 class _AskLine extends StatelessWidget {
-  const _AskLine({required this.testId, required this.changed, required this.children});
+  const _AskLine(
+      {required this.testId, required this.changed, required this.children});
 
   final String testId;
   final bool changed;
@@ -99,7 +100,8 @@ class WorkflowAskWasTail extends StatelessWidget {
           tooltip: resetLabel,
           boxSize: 20,
           onTap: disabled ? null : onReset,
-          child: LucideIcon(LucideGlyph.undo2, size: 12, color: c.foregroundSubtlest),
+          child: LucideIcon(LucideGlyph.undo2,
+              size: 12, color: c.foregroundSubtlest),
         ),
       ],
     );
@@ -162,7 +164,9 @@ class _WorkflowAskBoundLineState extends State<WorkflowAskBoundLine> {
     final c = context.colors;
     final bound = widget.bound;
     final String? tail = widget.defaultConcurrency == null
-        ? (bound == null ? s.t('chatPermissionWorkflowSettingsLimitNone') : null)
+        ? (bound == null
+            ? s.t('chatPermissionWorkflowSettingsLimitNone')
+            : null)
         : bound == widget.defaultConcurrency
             ? s.t('chatToolCallWorkflowRunSettingsLimitAtDefault')
             : s.tf('chatToolCallWorkflowRunSettingsLimitDefault',
@@ -201,8 +205,10 @@ class _WorkflowAskBoundLineState extends State<WorkflowAskBoundLine> {
                 boxSize: 20,
                 onTap: widget.disabled || bound == null || bound <= 1
                     ? null
-                    : () => widget.onChange(clampWorkflowRunSettingsBound(bound - 1)),
-                child: LucideIcon(LucideGlyph.minus, size: 12, color: c.foregroundSubtle),
+                    : () => widget
+                        .onChange(clampWorkflowRunSettingsBound(bound - 1)),
+                child: LucideIcon(LucideGlyph.minus,
+                    size: 12, color: c.foregroundSubtle),
               ),
               SizedBox(
                 width: 30,
@@ -231,8 +237,10 @@ class _WorkflowAskBoundLineState extends State<WorkflowAskBoundLine> {
                 boxSize: 20,
                 onTap: widget.disabled || bound == null
                     ? null
-                    : () => widget.onChange(clampWorkflowRunSettingsBound(bound + 1)),
-                child: LucideIcon(LucideGlyph.plus, size: 12, color: c.foregroundSubtle),
+                    : () => widget
+                        .onChange(clampWorkflowRunSettingsBound(bound + 1)),
+                child: LucideIcon(LucideGlyph.plus,
+                    size: 12, color: c.foregroundSubtle),
               ),
             ],
           ),
@@ -369,8 +377,9 @@ class WorkflowAskSettings extends StatefulWidget {
 class _WorkflowAskSettingsState extends State<WorkflowAskSettings> {
   /// The start is fixed at mount: the parent remounts by requestId and one
   /// request's input never changes.
-  late final WorkflowRunSettingsDraft _initial = initialWorkflowAskSettingsDraft(
-      widget.input, widget.adjustable.defaultConcurrency);
+  late final WorkflowRunSettingsDraft _initial =
+      initialWorkflowAskSettingsDraft(
+          widget.input, widget.adjustable.defaultConcurrency);
   late WorkflowRunSettingsDraft _draft = _initial;
   bool? _lastBlocked;
 
@@ -387,7 +396,8 @@ class _WorkflowAskSettingsState extends State<WorkflowAskSettings> {
   }
 
   bool get _blocked {
-    final selectable = widget.adjustable.subagentModel && !widget.choices.noCatalog;
+    final selectable =
+        widget.adjustable.subagentModel && !widget.choices.noCatalog;
     return selectable && widget.choices.describe(_draft.model).unavailable;
   }
 
@@ -474,7 +484,8 @@ class _WorkflowAskSettingsState extends State<WorkflowAskSettings> {
                 ? WorkflowAskBadge(label: choices.sessionBadge)
                 : face.unavailable
                     ? WorkflowAskBadge(
-                        label: s.t('chatToolCallWorkflowRunSettingsModelUnavailable'),
+                        label: s.t(
+                            'chatToolCallWorkflowRunSettingsModelUnavailable'),
                         warning: true,
                       )
                     : null,

@@ -46,7 +46,11 @@ class TimelineFill {
   final int? filledAt;
 
   TimelineFill shifted(int by) => TimelineFill(
-      holeId: holeId, name: name, from: from - by, to: to - by, filledAt: filledAt);
+      holeId: holeId,
+      name: name,
+      from: from - by,
+      to: to - by,
+      filledAt: filledAt);
 }
 
 /// hole id -> name, supplied for static graphs with no run.
@@ -64,7 +68,9 @@ typedef HoleParents = Map<String, String>;
 /// Every hole from `id` outward along the parent table (self first); cycle safe.
 List<String> holeAncestors(String id, HoleParents parents) {
   final out = <String>[];
-  for (String? cur = id; cur != null && !out.contains(cur); cur = parents[cur]) {
+  for (String? cur = id;
+      cur != null && !out.contains(cur);
+      cur = parents[cur]) {
     if (isHoleSiteId(cur)) out.add(cur);
   }
   return out;
@@ -81,7 +87,9 @@ HoleParents holeParentsOf(WorkflowGraph graph, List<WorkflowPhase> phases) {
     }
   }
   for (final phase in phases) {
-    if (isHoleSiteId(phase.id) && phase.fill != null && phase.fill != phase.id) {
+    if (isHoleSiteId(phase.id) &&
+        phase.fill != null &&
+        phase.fill != phase.id) {
       parents[phase.id] = phase.fill!;
     }
   }
@@ -92,7 +100,9 @@ HoleParents holeParentsOf(WorkflowGraph graph, List<WorkflowPhase> phases) {
 /// with other stations in their body. Edges through them are stitched.
 WorkflowGraph withoutHeadedHolePhases(WorkflowGraph graph) {
   final phases = graph.phases ?? const <WorkflowPhase>[];
-  final open = {for (final h in graph.holes ?? const <WorkflowDisplayHole>[]) h.siteId};
+  final open = {
+    for (final h in graph.holes ?? const <WorkflowDisplayHole>[]) h.siteId
+  };
   final withMembers = {
     for (final s in graph.steps)
       if (s.phase != null) s.phase!,
@@ -104,7 +114,9 @@ WorkflowGraph withoutHeadedHolePhases(WorkflowGraph graph) {
           !open.contains(hole.id) &&
           !withMembers.contains(hole.id) &&
           phases.any((p) =>
-              p.id != hole.id && p.fill != null && fillContains(hole.id, p.fill!, parents)))
+              p.id != hole.id &&
+              p.fill != null &&
+              fillContains(hole.id, p.fill!, parents)))
         hole.id,
   };
   if (hidden.isEmpty) return graph;
@@ -181,7 +193,9 @@ HoleTable holeTable(
   HoleParents? parentsIn,
 ]) {
   final parents = parentsIn ?? holeParentsOf(graph, phases);
-  final runHoles = {for (final h in run?.holes ?? const <WorkflowRunHole>[]) h.siteId: h};
+  final runHoles = {
+    for (final h in run?.holes ?? const <WorkflowRunHole>[]) h.siteId: h
+  };
   final index = {for (var i = 0; i < phases.length; i++) phases[i].id: i};
   final byPhase = <String, TimelineHole>{};
   final open = <String>{};
@@ -218,7 +232,9 @@ HoleTable holeTable(
     final own = index[holeId];
     final body = <int>[
       for (var i = 0; i < phases.length; i++)
-        if (phases[i].fill != null && fillContains(holeId, phases[i].fill!, parents)) i,
+        if (phases[i].fill != null &&
+            fillContains(holeId, phases[i].fill!, parents))
+          i,
     ];
     if (own != null) {
       byPhase[holeId] = TimelineHole(
@@ -278,7 +294,8 @@ bool railTouchesHole(List<TimelineStation> stations, int from, int to) {
 
 /// Fill row's draft phase line: the fill's stations at full ink plus one ghost
 /// neighbour (40%) on each side. Arcs, bands and run state never carry over.
-WorkflowTimelineModel? narrowTimelineToFill(WorkflowTimelineModel model, String holeId) {
+WorkflowTimelineModel? narrowTimelineToFill(
+    WorkflowTimelineModel model, String holeId) {
   TimelineFill? fill;
   for (final f in model.fills) {
     if (f.holeId == holeId) {
@@ -291,8 +308,8 @@ WorkflowTimelineModel? narrowTimelineToFill(WorkflowTimelineModel model, String 
     from = fill.from;
     to = fill.to;
   } else {
-    final own = model.stations.indexWhere(
-        (s) => s.hole?.siteId == holeId && s.hole!.state == TimelineHoleState.filled);
+    final own = model.stations.indexWhere((s) =>
+        s.hole?.siteId == holeId && s.hole!.state == TimelineHoleState.filled);
     if (own < 0) return null;
     from = own;
     to = own;
@@ -308,7 +325,10 @@ WorkflowTimelineModel? narrowTimelineToFill(WorkflowTimelineModel model, String 
   ];
   final rails = <TimelineRail>[
     for (final rail in model.rails)
-      if (rail.kind == null && rail.from >= start && rail.to <= end && rail.to == rail.from + 1)
+      if (rail.kind == null &&
+          rail.from >= start &&
+          rail.to <= end &&
+          rail.to == rail.from + 1)
         rail.shifted(start),
   ];
   final includesLast = end == model.stations.length - 1;

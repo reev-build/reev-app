@@ -120,7 +120,9 @@ class GenUiBridgeHost {
 
   void _fail(Object error) {
     _update(_snapshot.copy(
-        phase: GenUiPhase.error, error: error.toString(), height: _snapshot.height));
+        phase: GenUiPhase.error,
+        error: error.toString(),
+        height: _snapshot.height));
   }
 
   Map<String, Object?> _hostContext() => {
@@ -132,7 +134,8 @@ class GenUiBridgeHost {
           },
         },
         genUiStyleContextKey: delegate.styleVariables,
-        if (delegate.storedState != null) genUiStateContextKey: delegate.storedState,
+        if (delegate.storedState != null)
+          genUiStateContextKey: delegate.storedState,
       };
 
   void pushHostContext() {
@@ -226,7 +229,8 @@ class GenUiBridgeHost {
     if (url is! String) throw const FormatException('url required');
     final link = Uri.tryParse(url);
     if (link == null || (link.scheme != 'http' && link.scheme != 'https')) {
-      throw const FormatException('External links require an absolute HTTP(S) URL');
+      throw const FormatException(
+          'External links require an absolute HTTP(S) URL');
     }
     // Android spec v2: user gesture AND confirm sheet.
     if (!delegate.consumeUserGesture()) {
@@ -247,12 +251,10 @@ class GenUiBridgeHost {
     final raw = params is Map ? params['state'] : null;
     final state = GenUiWidgetState.parse(raw);
     // Serialized saves: state changes never start a turn.
-    final save = _saves
-        .catchError((_) {})
-        .then((_) {
-          _assertCurrent();
-          return delegate.saveState(state);
-        });
+    final save = _saves.catchError((_) {}).then((_) {
+      _assertCurrent();
+      return delegate.saveState(state);
+    });
     _saves = save;
     await save;
     _sendResult(id, const {});

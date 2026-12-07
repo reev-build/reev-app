@@ -25,7 +25,8 @@ WorkflowSettingsAmendMeta? amendMetaFromToolInput(
   final limitSet = limit is num;
   if (!modelSet && !limitSet) return null;
   return WorkflowSettingsAmendMeta(
-    predecessorRunId: input['runId'] is String ? input['runId'] as String : null,
+    predecessorRunId:
+        input['runId'] is String ? input['runId'] as String : null,
     subagentModelFrom: modelSet ? predecessor?.subagentModel : null,
     subagentModelTo: modelSet ? model : null,
     maxConcurrencyFrom: limitSet ? predecessor?.concurrencyLimit : null,

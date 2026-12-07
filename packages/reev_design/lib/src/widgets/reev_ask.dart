@@ -9,6 +9,18 @@ import 'reev_button.dart';
 import 'reev_focus.dart';
 import 'reev_motion_widgets.dart';
 
+/// Longest note the permission dock accepts in its free-text row. The
+/// reference caps the same row (PermissionDialog.tsx:1220,
+/// MAX_PERMISSION_FEEDBACK_CHARS from @zcode/shared/zcode-protocol-v4); the
+/// numeric value of that constant was not located at the pin, so this bound is
+/// ours: long enough for a real instruction, short enough to stay inside five
+/// lines on a phone.
+const int kPermissionNoteMaxChars = 1000;
+
+/// Lines the note field grows to before it scrolls inside itself (the
+/// reference's max-h-[5lh], PermissionDialog.tsx:1247).
+const int kPermissionNoteVisibleLines = 5;
+
 /// How risky the requested action is. Drives the accent colour and icon.
 enum ReevApprovalRisk { low, medium, high }
 
@@ -60,6 +72,9 @@ class ReevApprovalDock extends StatelessWidget {
     this.freeTextHint,
     this.freeTextSendLabel,
     this.onFreeText,
+    this.pinActions = false,
+    this.keyboardHint,
+    this.originLabel,
   });
   final String title;
   final String riskLabel;
@@ -99,6 +114,21 @@ class ReevApprovalDock extends StatelessWidget {
   final String? freeTextHint;
   final String? freeTextSendLabel;
   final ValueChanged<String>? onFreeText;
+
+  /// Keep the option rows and Confirm pinned while the content above them
+  /// scrolls, the way the reference's bounded permission dialog does
+  /// (PermissionDialog.tsx:898, options pinned at :965). The caller must give
+  /// the dock a bounded height.
+  final bool pinActions;
+
+  /// The reference's chat.permission.keyboardHint (PermissionDialog.tsx:1268),
+  /// shown beside Confirm: arrows choose, Enter confirms.
+  final String? keyboardHint;
+
+  /// Names who raised the request when it is not the session in view (the
+  /// reference's InteractionRequestOriginBadge): one subtle line under the
+  /// title, wrapping rather than truncating a long subagent name.
+  final String? originLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -140,85 +170,187 @@ class ReevApprovalDock extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Container(
-                          width: 28,
-                          height: 28,
-                          decoration: BoxDecoration(
-                            color: accent.withValues(alpha: 0.14),
-                            borderRadius: context.shape.mdRadius,
+                    // The reference pins the option rows and Confirm and lets
+                    // only the content above them scroll (PermissionDialog.tsx:898
+                    // max-h + [@media(min-height:36rem)]:overflow-hidden, options
+                    // pinned at :965 shrink-0). With everything in one scroll a long
+                    // command pushed Allow and Deny out of reach.
+                    if (pinActions)
+                      Flexible(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  Container(
+                                    width: 28,
+                                    height: 28,
+                                    decoration: BoxDecoration(
+                                      color: accent.withValues(alpha: 0.14),
+                                      borderRadius: context.shape.mdRadius,
+                                    ),
+                                    child: Icon(
+                                      _riskIcon(risk),
+                                      size: 16,
+                                      color: reevLegibleOn(
+                                        accent,
+                                        c.popover,
+                                        c.foreground,
+                                        min: 3,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: ReevSpacing.s3),
+                                  Expanded(
+                                    child: BidiText(
+                                      title,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: t.base.copyWith(
+                                        color: c.popoverForeground,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: ReevSpacing.s2),
+                                  _RiskBadge(
+                                    label: riskLabel,
+                                    color: accent,
+                                    textColor: reevLegibleOn(
+                                      accent,
+                                      c.popover,
+                                      c.foreground,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (originLabel != null) ...[
+                                const SizedBox(height: ReevSpacing.s1),
+                                BidiText(
+                                  originLabel!,
+                                  style: t.sm.copyWith(
+                                    color: c.foregroundSubtle,
+                                  ),
+                                ),
+                              ],
+                              if (description != null) ...[
+                                const SizedBox(height: ReevSpacing.s2),
+                                BidiText(
+                                  description!,
+                                  style: t.sm.copyWith(
+                                    color: reevLegibleText(
+                                      c.foregroundSubtle,
+                                      c.background,
+                                      c.foreground,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              if (command != null) ...[
+                                const SizedBox(height: ReevSpacing.s3),
+                                _CommandBlock(command: command!),
+                              ],
+                              if (meta.isNotEmpty) ...[
+                                const SizedBox(height: ReevSpacing.s3),
+                                Wrap(
+                                  spacing: ReevSpacing.s2,
+                                  runSpacing: ReevSpacing.s2,
+                                  children: [
+                                    for (final m in meta) _MetaChip(m),
+                                  ],
+                                ),
+                              ],
+                            ],
                           ),
-                          child: Icon(
-                            _riskIcon(risk),
-                            size: 16,
-                            color: reevLegibleOn(
+                        ),
+                      )
+                    else ...[
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              color: accent.withValues(alpha: 0.14),
+                              borderRadius: context.shape.mdRadius,
+                            ),
+                            child: Icon(
+                              _riskIcon(risk),
+                              size: 16,
+                              color: reevLegibleOn(
+                                accent,
+                                c.popover,
+                                c.foreground,
+                                min: 3,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: ReevSpacing.s3),
+                          Expanded(
+                            child: BidiText(
+                              title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.base.copyWith(
+                                color: c.popoverForeground,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: ReevSpacing.s2),
+                          _RiskBadge(
+                            label: riskLabel,
+                            color: accent,
+                            textColor: reevLegibleOn(
                               accent,
                               c.popover,
                               c.foreground,
-                              min: 3,
                             ),
                           ),
-                        ),
-                        const SizedBox(width: ReevSpacing.s3),
-                        Expanded(
-                          child: BidiText(
-                            title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: t.base.copyWith(
-                              color: c.popoverForeground,
-                              fontWeight: FontWeight.w600,
+                        ],
+                      ),
+                      if (description != null) ...[
+                        const SizedBox(height: ReevSpacing.s2),
+                        BidiText(
+                          description!,
+                          style: t.sm.copyWith(
+                            color: reevLegibleText(
+                              c.foregroundSubtle,
+                              c.background,
+                              c.foreground,
                             ),
-                          ),
-                        ),
-                        const SizedBox(width: ReevSpacing.s2),
-                        _RiskBadge(
-                          label: riskLabel,
-                          color: accent,
-                          textColor: reevLegibleOn(
-                            accent,
-                            c.popover,
-                            c.foreground,
                           ),
                         ),
                       ],
-                    ),
-                    if (description != null) ...[
-                      const SizedBox(height: ReevSpacing.s2),
-                      BidiText(
-                        description!,
-                        style: t.sm.copyWith(
-                          color: reevLegibleText(
-                            c.foregroundSubtle,
-                            c.background,
-                            c.foreground,
-                          ),
+                      if (command != null) ...[
+                        const SizedBox(height: ReevSpacing.s3),
+                        _CommandBlock(command: command!),
+                      ],
+                      if (meta.isNotEmpty) ...[
+                        const SizedBox(height: ReevSpacing.s3),
+                        Wrap(
+                          spacing: ReevSpacing.s2,
+                          runSpacing: ReevSpacing.s2,
+                          children: [for (final m in meta) _MetaChip(m)],
                         ),
-                      ),
-                    ],
-                    if (command != null) ...[
-                      const SizedBox(height: ReevSpacing.s3),
-                      _CommandBlock(command: command!),
-                    ],
-                    if (meta.isNotEmpty) ...[
-                      const SizedBox(height: ReevSpacing.s3),
-                      Wrap(
-                        spacing: ReevSpacing.s2,
-                        runSpacing: ReevSpacing.s2,
-                        children: [for (final m in meta) _MetaChip(m)],
-                      ),
+                      ],
                     ],
                     const SizedBox(height: ReevSpacing.s3),
                     if (numberedOptions != null) ...[
                       for (var i = 0; i < numberedOptions!.length; i++)
                         _NumberedOption(
-                            index: i + 1, option: numberedOptions![i]),
+                          index: i + 1,
+                          option: numberedOptions![i],
+                        ),
                       if (onConfirm != null && confirmLabel != null)
                         Padding(
-                          padding:
-                              const EdgeInsetsDirectional.only(top: ReevSpacing.s2),
+                          padding: const EdgeInsetsDirectional.only(
+                            top: ReevSpacing.s2,
+                          ),
                           child: ReevButton(
                             key: const Key('approval-confirm'),
                             label: confirmLabel!,
@@ -232,20 +364,39 @@ class ReevApprovalDock extends StatelessWidget {
                           ),
                         ),
                     ] else ...[
-                    _Actions(
-                      allowLabel: allowLabel,
-                      denyLabel: denyLabel,
-                      alwaysLabel: alwaysLabel,
-                      pendingLabel: pendingLabel,
-                      destructive: risk == ReevApprovalRisk.high,
-                      onAllow: onAllow,
-                      onDeny: onDeny,
-                      onAlways: onAlways,
-                    ),
-                    for (final o in extraOptions) ...[
-                      const SizedBox(height: ReevSpacing.s1),
-                      _ExtraOption(o),
+                      _Actions(
+                        allowLabel: allowLabel,
+                        denyLabel: denyLabel,
+                        alwaysLabel: alwaysLabel,
+                        pendingLabel: pendingLabel,
+                        destructive: risk == ReevApprovalRisk.high,
+                        onAllow: onAllow,
+                        onDeny: onDeny,
+                        onAlways: onAlways,
+                      ),
+                      for (final o in extraOptions) ...[
+                        const SizedBox(height: ReevSpacing.s1),
+                        _ExtraOption(o),
+                      ],
                     ],
+                    if (keyboardHint != null) ...[
+                      const SizedBox(height: ReevSpacing.s2),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.info_outline,
+                            size: 14,
+                            color: c.foregroundSubtle,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: BidiText(
+                              keyboardHint!,
+                              style: t.x2s.copyWith(color: c.foregroundSubtle),
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
                     if (onFreeText != null && freeTextHint != null) ...[
                       const SizedBox(height: ReevSpacing.s2),
@@ -420,65 +571,74 @@ class _NumberedOption extends StatelessWidget {
                     color: c.foreground.withValues(alpha: 0.07),
                     borderRadius: context.shape.lgRadius,
                     border: Border.all(
-                        color: c.foreground.withValues(alpha: 0.18)),
+                      color: c.foreground.withValues(alpha: 0.18),
+                    ),
                   )
                 : const BoxDecoration(),
             child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: ReevSpacing.s2, vertical: ReevSpacing.s2),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  width: 20,
-                  child: Text('$index.',
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: ReevSpacing.s2,
+                vertical: ReevSpacing.s2,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 20,
+                    child: Text(
+                      '$index.',
                       style: t.base.copyWith(
                         color: c.foregroundSubtlest,
                         fontWeight: FontWeight.w500,
-                      )),
-                ),
-                const SizedBox(width: ReevSpacing.s2),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: ReevSpacing.s3,
-                        runSpacing: 2,
-                        children: [
-                          // Reference (PermissionDialog): every option row
-                          // draws its label in the normal foreground, a
-                          // rejection included; the only emphasis a row gets
-                          // is its background (the theme's hover wash on
-                          // press, reev_theme.dart). Painting Deny in the
-                          // destructive colour made the last row read as an
-                          // error and pulled it away from the two grants
-                          // above it.
-                          Text(option.label,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: ReevSpacing.s2),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: ReevSpacing.s3,
+                          runSpacing: 2,
+                          children: [
+                            // Reference (PermissionDialog): every option row
+                            // draws its label in the normal foreground, a
+                            // rejection included; the only emphasis a row gets
+                            // is its background (the theme's hover wash on
+                            // press, reev_theme.dart). Painting Deny in the
+                            // destructive colour made the last row read as an
+                            // error and pulled it away from the two grants
+                            // above it.
+                            Text(
+                              option.label,
                               style: t.base.copyWith(
                                 color: c.foreground,
                                 fontWeight: FontWeight.w500,
-                              )),
-                          if (option.tag != null)
-                            Text(option.tag!,
-                                style: t.sm
-                                    .copyWith(color: c.foregroundSubtle)),
-                        ],
-                      ),
-                      if (option.description != null)
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(top: 2),
-                          child: Text(option.description!,
-                              style: t.sm.copyWith(
-                                  color: c.foregroundSubtle)),
+                              ),
+                            ),
+                            if (option.tag != null)
+                              Text(
+                                option.tag!,
+                                style: t.sm.copyWith(color: c.foregroundSubtle),
+                              ),
+                          ],
                         ),
-                    ],
+                        if (option.description != null)
+                          Padding(
+                            padding: const EdgeInsetsDirectional.only(top: 2),
+                            child: Text(
+                              option.description!,
+                              style: t.sm.copyWith(color: c.foregroundSubtle),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
           ),
         ),
       ),
@@ -618,6 +778,7 @@ class ReevQuestionLabels {
     required this.back,
     required this.submit,
     required this.skip,
+    required this.dismiss,
     required this.otherLabel,
     required this.otherHint,
     required this.multiHint,
@@ -630,6 +791,10 @@ class ReevQuestionLabels {
   final String back;
   final String submit;
   final String skip;
+
+  /// The reference's chat.elicitation.dismiss: leaves the whole questionnaire
+  /// from any question, in one tap.
+  final String dismiss;
   final String otherLabel;
   final String otherHint;
   final String multiHint;
@@ -647,6 +812,7 @@ class ReevQuestionPanel extends StatefulWidget {
     required this.labels,
     required this.onSubmit,
     this.onSkip,
+    this.onDismiss,
     this.initialIndex = 0,
     this.initialAnswers,
   });
@@ -654,6 +820,10 @@ class ReevQuestionPanel extends StatefulWidget {
   final ReevQuestionLabels labels;
   final ValueChanged<List<ReevQuestionAnswer>> onSubmit;
   final VoidCallback? onSkip;
+
+  /// Decline the request itself (the wire's "decline"), as opposed to
+  /// [onSubmit] with nothing answered, which is still an accept.
+  final VoidCallback? onDismiss;
   final int initialIndex;
   final List<ReevQuestionAnswer>? initialAnswers;
 
@@ -689,7 +859,6 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
     other: _otherOn[k] ? _other[k].text : '',
   );
 
-  bool get _canContinue => !_answer(_i).isEmpty;
   bool get _last => _i == widget.questions.length - 1;
 
   void _toggle(ReevQuestionOption o) {
@@ -885,28 +1054,46 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
                       variant: ReevButtonVariant.ghost,
                       icon: const Icon(Icons.arrow_back, size: 18),
                       onPressed: () => setState(() => _i--),
-                    )
-                  else if (widget.onSkip != null)
+                    ),
+                  // The reference dismisses the whole questionnaire in one tap
+                  // from ANY question (ElicitationDialog.tsx:1148-1151, dismiss()
+                  // at :527-530 responding "decline"). Ours only offered Skip on
+                  // the first question, so declining from question 2 meant
+                  // walking Back to question 1 to reach it.
+                  if (widget.onDismiss != null) ...[
+                    if (_i > 0) const SizedBox(width: ReevSpacing.s2),
+                    ReevButton(
+                      label: l.dismiss,
+                      variant: ReevButtonVariant.secondary,
+                      onPressed: widget.onDismiss,
+                    ),
+                  ] else if (_i == 0 && widget.onSkip != null)
                     ReevButton(
                       label: l.skip,
                       variant: ReevButtonVariant.ghost,
                       onPressed: widget.onSkip,
                     ),
                   const Spacer(),
+                  // AskUserQuestion is optional clarification, not a required
+                  // form: the reference submits whatever the user actually
+                  // provided, partial or empty, and lets the agent continue
+                  // with its best judgement (ElicitationDialog.tsx:276-286,
+                  // submitWithDrafts :453). The button therefore never
+                  // disables on a missing selection - a disabled primary on a
+                  // question the user wants to skip is a dead end, and the
+                  // only other exit used to be walking Back to question 1.
                   ReevButton(
                     label: _last ? l.submit : l.next,
                     variant: ReevButtonVariant.primary,
-                    onPressed: !_canContinue
-                        ? null
-                        : () {
-                            if (_last) {
-                              widget.onSubmit([
-                                for (var k = 0; k < total; k++) _answer(k),
-                              ]);
-                            } else {
-                              setState(() => _i++);
-                            }
-                          },
+                    onPressed: () {
+                      if (_last) {
+                        widget.onSubmit([
+                          for (var k = 0; k < total; k++) _answer(k),
+                        ]);
+                      } else {
+                        setState(() => _i++);
+                      }
+                    },
                   ),
                 ],
               ),
@@ -1255,6 +1442,26 @@ class _FreeTextState extends State<_FreeText> {
             onChanged: (_) => setState(() {}),
             onSubmitted: (_) => _send(),
             textInputAction: TextInputAction.send,
+            // The reference caps its deny/refine note and holds it to five
+            // visible lines inside the row (PermissionDialog.tsx:1215-1252:
+            // maxLength={MAX_PERMISSION_FEEDBACK_CHARS}, max-h-[5lh] with the
+            // textarea scrolling inside). Uncapped, a pasted paragraph pushes
+            // the option rows and Confirm off the sheet.
+            //
+            // The character bound is OURS: the reference's constant lives in
+            // @zcode/shared/zcode-protocol-v4 and its value was not located at
+            // the pin. 1000 is a real instruction and stays inside five lines
+            // on a phone.
+            minLines: 1,
+            maxLines: kPermissionNoteVisibleLines,
+            maxLength: kPermissionNoteMaxChars,
+            buildCounter:
+                (
+                  context, {
+                  required int currentLength,
+                  required bool isFocused,
+                  int? maxLength,
+                }) => null,
             style: t.sm.copyWith(color: c.foreground),
             decoration: InputDecoration(
               hintText: widget.hint,

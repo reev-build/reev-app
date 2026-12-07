@@ -11,7 +11,8 @@ import 'thought_levels.dart';
 export 'thought_levels.dart' show ThoughtLevelLabelId, thoughtLevelLabelId;
 
 class ParsedModelPicker {
-  const ParsedModelPicker({required this.providerId, required this.modelId, this.reasoningLevel});
+  const ParsedModelPicker(
+      {required this.providerId, required this.modelId, this.reasoningLevel});
   final String providerId;
   final String modelId;
   final String? reasoningLevel;
@@ -73,8 +74,11 @@ String encodeCustomModelValue(String providerId, [String? modelName]) {
 /// throw [FormatException] and callers keep the bare string.
 ParsedModelPicker parseModelPickerValue(String value) {
   final custom = decodeCustomModelValue(value);
-  if (custom != null && custom.providerId.isNotEmpty && (custom.modelName?.isNotEmpty ?? false)) {
-    return ParsedModelPicker(providerId: custom.providerId, modelId: custom.modelName!);
+  if (custom != null &&
+      custom.providerId.isNotEmpty &&
+      (custom.modelName?.isNotEmpty ?? false)) {
+    return ParsedModelPicker(
+        providerId: custom.providerId, modelId: custom.modelName!);
   }
   final normalized = value.trim();
   final separatorIndex = normalized.indexOf('/');
@@ -93,16 +97,20 @@ ParsedModelPicker parseModelPickerValue(String value) {
     modelId = rawModelId.substring(0, reasoningIndex).trim();
     level = rawModelId.substring(reasoningIndex + 1).trim();
   }
-  if (providerId.isEmpty || modelId.isEmpty || (level != null && level.isEmpty)) {
+  if (providerId.isEmpty ||
+      modelId.isEmpty ||
+      (level != null && level.isEmpty)) {
     throw FormatException('model value has an empty segment', value);
   }
-  return ParsedModelPicker(providerId: providerId, modelId: modelId, reasoningLevel: level);
+  return ParsedModelPicker(
+      providerId: providerId, modelId: modelId, reasoningLevel: level);
 }
 
 /// formatModelPickerValue (model-selection.ts): `providerId/modelId[$level]`.
 /// Display-only, not a reversible serialization (the comment's own words).
-String formatModelPickerValue(ParsedModelPicker p) =>
-    p.reasoningLevel == null ? '${p.providerId}/${p.modelId}' : '${p.providerId}/${p.modelId}\$${p.reasoningLevel}';
+String formatModelPickerValue(ParsedModelPicker p) => p.reasoningLevel == null
+    ? '${p.providerId}/${p.modelId}'
+    : '${p.providerId}/${p.modelId}\$${p.reasoningLevel}';
 
 /// model-provider-family.ts MODEL_PROVIDER_FAMILY_ID_BY_PROVIDER_ID: the six
 /// built-in Z.ai / BigModel plan entries (BUILTIN_MODEL_PROVIDER_IDS). Their
@@ -120,7 +128,8 @@ const Set<String> builtinModelFamilyProviderIds = <String>{
 /// formatProviderModelLabel: built-in families show the model name only;
 /// custom providers show `providerName/modelId`. No resolved name falls back
 /// to the bare modelId (never the provider id).
-String formatProviderModelLabel(String providerId, String? providerName, String modelId) {
+String formatProviderModelLabel(
+    String providerId, String? providerName, String modelId) {
   if (builtinModelFamilyProviderIds.contains(providerId)) return modelId;
   final name = providerName?.trim() ?? '';
   return name.isNotEmpty ? '$name/$modelId' : modelId;

@@ -76,7 +76,8 @@ String framePath(FrameBox box, [double radius = frameRadius]) {
   final y0 = box.y0 + 0.5;
   final x1 = box.x1 - 0.5;
   final y1 = box.y1 - 0.5;
-  final r = math.max(0.0, math.min(radius, math.min((x1 - x0) / 2, (y1 - y0) / 2)));
+  final r =
+      math.max(0.0, math.min(radius, math.min((x1 - x0) / 2, (y1 - y0) / 2)));
   final start = math.min(math.max(box.start ?? x0 + r, x0 + r), x1 - r);
   String p(double a, double b) => '${_num(a)},${_num(b)}';
   return [
@@ -102,28 +103,34 @@ class FillMark {
   final int? filledAt;
 }
 
-List<FillMark> fillMarksOf(List<TimelineStation> stations, List<TimelineFill> fills) {
+List<FillMark> fillMarksOf(
+    List<TimelineStation> stations, List<TimelineFill> fills) {
   final headed = {for (final f in fills) f.holeId};
   return [
     for (var index = 0; index < stations.length; index++)
       if (stations[index].hole case final hole?
-          when hole.state == TimelineHoleState.filled && !headed.contains(hole.siteId))
+          when hole.state == TimelineHoleState.filled &&
+              !headed.contains(hole.siteId))
         FillMark(holeId: hole.siteId, index: index, filledAt: hole.filledAt),
   ];
 }
 
 /// Layers of fills that start at the same column and enclose [fill].
-int _sameStartDepth(TimelineFill fill, List<TimelineFill> fills, HoleParents parents) => fills
-    .where((o) =>
-        o.holeId != fill.holeId &&
-        o.from == fill.from &&
-        fillContains(o.holeId, fill.holeId, parents))
-    .length;
+int _sameStartDepth(
+        TimelineFill fill, List<TimelineFill> fills, HoleParents parents) =>
+    fills
+        .where((o) =>
+            o.holeId != fill.holeId &&
+            o.from == fill.from &&
+            fillContains(o.holeId, fill.holeId, parents))
+        .length;
 
 /// Layers of fills that enclose [holeId] (the side panel insets by this).
-int fillDepthOf(String holeId, List<TimelineFill> fills, HoleParents parents) => fills
-    .where((o) => o.holeId != holeId && fillContains(o.holeId, holeId, parents))
-    .length;
+int fillDepthOf(String holeId, List<TimelineFill> fills, HoleParents parents) =>
+    fills
+        .where((o) =>
+            o.holeId != holeId && fillContains(o.holeId, holeId, parents))
+        .length;
 
 /// Frames on the card. Headed fill: x from first column left - 8 to last
 /// column right + 8; y from the head row centre to 8px below its tallest pill
@@ -146,7 +153,9 @@ List<TimelineFrame> timelineFrames({
     for (var i = from; i <= to; i++) {
       tallest = math.max(tallest, columnHeight(i));
     }
-    return tallest > 0 ? layout.pillsTop + tallest + frameOutset : layout.pillsTop - 4;
+    return tallest > 0
+        ? layout.pillsTop + tallest + frameOutset
+        : layout.pillsTop - 4;
   }
 
   final frames = <TimelineFrame>[
@@ -168,7 +177,8 @@ List<TimelineFrame> timelineFrames({
   ];
   for (final mark in fillMarksOf(stations, fills)) {
     final track = mark.index < stations.length ? stations[mark.index].track : 0;
-    final rowY = track < layout.rowY.length ? layout.rowY[track] : layout.rowY[0];
+    final rowY =
+        track < layout.rowY.length ? layout.rowY[track] : layout.rowY[0];
     frames.add(TimelineFrame(
       holeId: mark.holeId,
       box: FrameBox(
@@ -185,7 +195,9 @@ List<TimelineFrame> timelineFrames({
 
 /// Gaps the head row cuts in the top edge (legend): one rectangle per row,
 /// 4px of air each side. Unmeasured (width 0) rows cut nothing.
-List<({double x, double width})> legendGaps(List<({double left, double width})> rows) => [
+List<({double x, double width})> legendGaps(
+        List<({double left, double width})> rows) =>
+    [
       for (final row in rows)
         if (row.width > 0)
           (x: row.left - frameLegendGap, width: row.width + 2 * frameLegendGap),

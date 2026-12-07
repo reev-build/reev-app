@@ -8,15 +8,19 @@
 const int fillFreshMs = 2000;
 
 /// The fresh set at [nowMs] (milliseconds epoch, like Date.now).
-Set<String> freshFillsAt(List<({String holeId, int? filledAt})> fills, int nowMs) => {
+Set<String> freshFillsAt(
+        List<({String holeId, int? filledAt})> fills, int nowMs) =>
+    {
       for (final fill in fills)
-        if (fill.filledAt != null && nowMs - fill.filledAt! < fillFreshMs) fill.holeId,
+        if (fill.filledAt != null && nowMs - fill.filledAt! < fillFreshMs)
+          fill.holeId,
     };
 
 /// When the fresh set empties itself (the latest fresh fill's expiry),
 /// relative to [nowMs]; null when nothing is fresh. The widget arms one
 /// timer for this instead of reading the clock per frame.
-int? freshFillsExpireInMs(List<({String holeId, int? filledAt})> fills, int nowMs) {
+int? freshFillsExpireInMs(
+    List<({String holeId, int? filledAt})> fills, int nowMs) {
   final fresh = freshFillsAt(fills, nowMs);
   if (fresh.isEmpty) return null;
   int? latest;

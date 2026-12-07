@@ -71,13 +71,15 @@ int _commonPrefix(String a, String b) {
 
 /// Station names changed (shorter / different prefix / fewer stations): pull
 /// the pen back to where it still holds. Unchanged: the same state.
-PenState penReconcile(PenState state, List<String> names, List<String> previous) {
+PenState penReconcile(
+    PenState state, List<String> names, List<String> previous) {
   final visible = state.visible < names.length ? state.visible : names.length;
   var changed = visible != state.visible;
   final shown = <int>[];
   for (var i = 0; i < visible; i++) {
     final count = i < state.shown.length ? state.shown[i] : 0;
-    final next = _commonPrefix(i < previous.length ? previous[i] : '', names[i]);
+    final next =
+        _commonPrefix(i < previous.length ? previous[i] : '', names[i]);
     final clamped = count < next ? count : next;
     if (clamped != count) changed = true;
     shown.add(clamped);
@@ -87,9 +89,13 @@ PenState penReconcile(PenState state, List<String> names, List<String> previous)
 
 /// Per-station written counts as rendered: under reduced motion a whole
 /// revealed station counts as written.
-List<int> penShownOf(PenState state, List<String> names, bool reducedMotion) => reducedMotion
-    ? [for (var i = 0; i < state.shown.length; i++) i < names.length ? names[i].length : 0]
-    : state.shown;
+List<int> penShownOf(PenState state, List<String> names, bool reducedMotion) =>
+    reducedMotion
+        ? [
+            for (var i = 0; i < state.shown.length; i++)
+              i < names.length ? names[i].length : 0
+          ]
+        : state.shown;
 
 /// The pen's next move. [names] is the scanner's current station-name
 /// sequence, [previous] the names the pen last saw.
@@ -103,7 +109,8 @@ List<int> penShownOf(PenState state, List<String> names, bool reducedMotion) => 
   if (!identical(pen, state)) return (step: PenStep.reconciled, state: pen);
   final at = pen.visible - 1;
   final target = at >= 0 ? names[at] : null;
-  final written = target == null ? 0 : penShownOf(pen, names, reducedMotion)[at];
+  final written =
+      target == null ? 0 : penShownOf(pen, names, reducedMotion)[at];
   if (target != null && written < target.length) {
     // Write the current station letter by letter (under reduced motion
     // `written` is already the whole station and never lands here).
@@ -112,7 +119,10 @@ List<int> penShownOf(PenState state, List<String> names, bool reducedMotion) => 
   // The current station is done (or there is none yet): reveal only when a
   // next station EXISTS; an empty draft does nothing.
   if (names.length <= pen.visible) return (step: PenStep.settled, state: pen);
-  return (step: target == null ? PenStep.revealNow : PenStep.reveal, state: pen);
+  return (
+    step: target == null ? PenStep.revealNow : PenStep.reveal,
+    state: pen
+  );
 }
 
 /// One tick of the driver: write one more character of the current station.

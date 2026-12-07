@@ -202,11 +202,10 @@ class _WorkflowRunDigestState extends State<WorkflowRunDigest> {
     // The stage line needs both a live projection and a graph: a graph
     // without a projection is all pending lamps and draws a finished run as
     // never run.
-    final model = widget.graph != null &&
-            widget.graph!.steps.isNotEmpty &&
-            run != null
-        ? buildWorkflowTimeline(widget.graph!, run, widget.holeLabels)
-        : null;
+    final model =
+        widget.graph != null && widget.graph!.steps.isNotEmpty && run != null
+            ? buildWorkflowTimeline(widget.graph!, run, widget.holeLabels)
+            : null;
     final hasRail = model != null && model.stations.isNotEmpty;
     // Collapsing hides only the agents; the stage line stays as the progress
     // overview. (No copyWith on the model classes: rebuild the two lists.)
@@ -280,8 +279,8 @@ class _WorkflowRunDigestState extends State<WorkflowRunDigest> {
               size: 12, color: c.warning),
           const SizedBox(width: 4),
           Text(label,
-              style: t.xs.copyWith(
-                  color: c.warning, fontWeight: FontWeight.w500)),
+              style:
+                  t.xs.copyWith(color: c.warning, fontWeight: FontWeight.w500)),
         ]),
       );
       questions = widget.onOpenRun == null
@@ -341,8 +340,8 @@ class _WorkflowRunDigestState extends State<WorkflowRunDigest> {
         border: Border.all(color: c.border.withValues(alpha: 0.7)),
         borderRadius: BorderRadius.circular(12),
       ),
-      padding:
-          const EdgeInsetsDirectional.only(start: 14, end: 14, top: 6, bottom: 8),
+      padding: const EdgeInsetsDirectional.only(
+          start: 14, end: 14, top: 6, bottom: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -365,7 +364,8 @@ class _WorkflowRunDigestState extends State<WorkflowRunDigest> {
             Padding(
               key: const Key('workflow-digest-cancel-refusal'),
               padding: const EdgeInsetsDirectional.only(top: 6),
-              child: Text(_cancelRefusal!, style: t.xs.copyWith(color: c.destructive)),
+              child: Text(_cancelRefusal!,
+                  style: t.xs.copyWith(color: c.destructive)),
             ),
           // A refused resume reads the same way, in the host's own words, with
           // the control that asked beside them.
@@ -515,7 +515,8 @@ class _CancelRunButtonState extends State<_CancelRunButton> {
               setState(() => _cancelling = false);
               widget.onRefused?.call(refusal);
             },
-      child: LucideIcon(LucideGlyph.square, size: 14, color: c.foregroundSubtle),
+      child:
+          LucideIcon(LucideGlyph.square, size: 14, color: c.foregroundSubtle),
     );
   }
 }

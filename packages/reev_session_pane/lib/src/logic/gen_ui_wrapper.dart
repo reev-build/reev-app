@@ -113,9 +113,8 @@ String buildGenUiWrapperHtml({
     TextDirectionLike.ltr => 'ltr',
     TextDirectionLike.auto => 'auto',
   };
-  final vars = styleVariables.entries
-      .map((e) => '${e.key}: ${e.value};')
-      .join(' ');
+  final vars =
+      styleVariables.entries.map((e) => '${e.key}: ${e.value};').join(' ');
   final buffer = StringBuffer()
     ..write('<!DOCTYPE html><html dir="$dir"><head>'
         '<meta charset="utf-8">'

@@ -16,7 +16,10 @@ import 'min_hit_target.dart';
 /// One changed file (original ZCodeTaskChangeSummary.files[]).
 class ChangeSummaryFile {
   const ChangeSummaryFile(
-      {required this.path, this.added = 0, this.removed = 0, this.hasDiff = false});
+      {required this.path,
+      this.added = 0,
+      this.removed = 0,
+      this.hasDiff = false});
   final String path;
   final int added;
   final int removed;
@@ -110,47 +113,49 @@ class _MessageChangeSummaryPanelState extends State<MessageChangeSummaryPanel> {
                       button: true,
                       label: panelToggleLabel,
                       child: Row(
-                      children: [
-                        const SizedBox(width: 8),
-                        AnimatedRotation(
-                          turns: _open ? 0.25 : 0,
-                          duration: context.motion.effective(context.motion.fast),
-                          child: Icon(Icons.chevron_right,
-                              size: 14, color: colors.foregroundSubtlest),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            filesChangedLabel,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                                color: colors.foreground),
+                        children: [
+                          const SizedBox(width: 8),
+                          AnimatedRotation(
+                            turns: _open ? 0.25 : 0,
+                            duration:
+                                context.motion.effective(context.motion.fast),
+                            child: Icon(Icons.chevron_right,
+                                size: 14, color: colors.foregroundSubtlest),
                           ),
-                        ),
-                        // Signed counts are LTR islands: in RTL the sign must
-                        // not trail the digits.
-                        LtrIsland(
-                          child: Text.rich(
-                            TextSpan(children: [
-                              TextSpan(
-                                  text: '+${summary.added} ',
-                                  style: TextStyle(color: colors.diffAdded)),
-                              TextSpan(
-                                  text: '-${summary.removed}',
-                                  style: TextStyle(color: colors.diffRemoved)),
-                            ]),
-                            style: const TextStyle(
-                                fontSize: 13,
-                                fontFeatures: [FontFeature.tabularFigures()]),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              filesChangedLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                  color: colors.foreground),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
+                          // Signed counts are LTR islands: in RTL the sign must
+                          // not trail the digits.
+                          LtrIsland(
+                            child: Text.rich(
+                              TextSpan(children: [
+                                TextSpan(
+                                    text: '+${summary.added} ',
+                                    style: TextStyle(color: colors.diffAdded)),
+                                TextSpan(
+                                    text: '-${summary.removed}',
+                                    style:
+                                        TextStyle(color: colors.diffRemoved)),
+                              ]),
+                              style: const TextStyle(
+                                  fontSize: 13,
+                                  fontFeatures: [FontFeature.tabularFigures()]),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                      ),
                     ),
-                  ),
                   ),
                 ),
                 if (widget.onToggleFiles != null && summary.fileCount > 0)
@@ -159,8 +164,7 @@ class _MessageChangeSummaryPanelState extends State<MessageChangeSummaryPanel> {
                     child: MinHitTarget(
                       child: TextButton.icon(
                         key: const Key('cs-rewind'),
-                        onPressed:
-                            canRewind ? widget.onToggleFiles : null,
+                        onPressed: canRewind ? widget.onToggleFiles : null,
                         icon: const Icon(Icons.undo, size: 14),
                         label: Text(toggleLabel),
                       ),
@@ -246,8 +250,7 @@ class _MessageChangeSummaryPanelState extends State<MessageChangeSummaryPanel> {
             MinHitTarget(
               child: TextButton(
                 key: Key('cs-review-${file.path}'),
-                onPressed:
-                    canOpen ? () => widget.onOpenDiff!(file.path) : null,
+                onPressed: canOpen ? () => widget.onOpenDiff!(file.path) : null,
                 child: Text(reviewLabel),
               ),
             ),

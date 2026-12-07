@@ -48,14 +48,16 @@ class LampSpec {
 
 /// STATUS_DOT: the lamp of a step status.
 LampSpec statusDot(StepRunStatus status) => switch (status) {
-      StepRunStatus.done =>
-        const LampSpec(shape: LampShape.solid, colorRole: LampColorRole.success),
-      StepRunStatus.failed =>
-        const LampSpec(shape: LampShape.halo, colorRole: LampColorRole.destructive),
+      StepRunStatus.done => const LampSpec(
+          shape: LampShape.solid, colorRole: LampColorRole.success),
+      StepRunStatus.failed => const LampSpec(
+          shape: LampShape.halo, colorRole: LampColorRole.destructive),
       StepRunStatus.pending => const LampSpec(
           shape: LampShape.ring, colorRole: LampColorRole.foregroundSubtlest),
       StepRunStatus.running => const LampSpec(
-          shape: LampShape.solid, colorRole: LampColorRole.warning, pulsing: true),
+          shape: LampShape.solid,
+          colorRole: LampColorRole.warning,
+          pulsing: true),
     };
 
 /// stationLampClass: a station's lamp. An open / waiting hole is a 1.5px

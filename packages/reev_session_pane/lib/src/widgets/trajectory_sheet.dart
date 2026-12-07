@@ -45,7 +45,9 @@ class _ModelTrajectorySheetState extends State<ModelTrajectorySheet> {
         ? items
         : [
             for (final item in items)
-              if (trajectorySearchText(item.record).toLowerCase().contains(query))
+              if (trajectorySearchText(item.record)
+                  .toLowerCase()
+                  .contains(query))
                 item,
           ];
     final summary = summarizeTrajectoryRecords(widget.records);
@@ -192,9 +194,7 @@ class TrajectoryCallCard extends StatelessWidget {
                   ],
                   const SizedBox(width: 6),
                   Icon(
-                    open
-                        ? Icons.keyboard_arrow_up
-                        : Icons.keyboard_arrow_down,
+                    open ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
                     size: 16,
                     color: c.foregroundSubtle,
                   ),
@@ -373,8 +373,7 @@ class TrajectoryContentPartView extends StatelessWidget {
         return Padding(
           padding: const EdgeInsets.only(bottom: 4),
           child: Text(text.trim(),
-              style: type.sm
-                  .copyWith(color: c.foreground, height: 1.5)),
+              style: type.sm.copyWith(color: c.foreground, height: 1.5)),
         );
       case TrajectoryReasoningPart(:final text):
         if (text.isEmpty) return const SizedBox.shrink();
@@ -387,14 +386,22 @@ class TrajectoryContentPartView extends StatelessWidget {
                     fontSize: 12, color: c.foregroundSubtle, height: 1.5)),
           ],
         );
-      case TrajectoryToolCallPart(:final toolCallId, :final toolName, :final input):
+      case TrajectoryToolCallPart(
+          :final toolCallId,
+          :final toolName,
+          :final input
+        ):
         return _ToolPayload(
           label: '${s.t('modelTrajectoryToolCall')} · $toolName',
           id: toolCallId,
           payloadLabel: s.t('modelTrajectoryToolInput'),
           value: input,
         );
-      case TrajectoryToolResultPart(:final toolCallId, :final toolName, :final output):
+      case TrajectoryToolResultPart(
+          :final toolCallId,
+          :final toolName,
+          :final output
+        ):
         return _ToolPayload(
           label: toolName != null
               ? '${s.t('modelTrajectoryToolResult')} · $toolName'
@@ -406,8 +413,8 @@ class TrajectoryContentPartView extends StatelessWidget {
       case TrajectoryImagePart(:final mediaType):
         return Text(
           '[image${mediaType != null ? ' · $mediaType' : ''}]',
-          style: type.sm.copyWith(
-              color: c.foregroundSubtle, fontStyle: FontStyle.italic),
+          style: type.sm
+              .copyWith(color: c.foregroundSubtle, fontStyle: FontStyle.italic),
         );
       case TrajectoryRawPart(:final raw):
         return _CodeBlock(value: formatTrajectoryValue(raw));
@@ -459,8 +466,7 @@ class _ToolPayload extends StatelessWidget {
             children: [
               Text(payloadLabel,
                   style: type.sm.copyWith(
-                      color: c.foregroundSubtle,
-                      fontWeight: FontWeight.w500)),
+                      color: c.foregroundSubtle, fontWeight: FontWeight.w500)),
               const SizedBox(height: 4),
               _CodeBlock(value: formatTrajectoryValue(value)),
             ],
@@ -516,10 +522,12 @@ class TrajectoryUsageBadges extends StatelessWidget {
     final type = context.typography;
     final parts = <String>[
       if (usage.inputTokens != null)
-        s.t('modelTrajectoryUsageInput')
+        s
+            .t('modelTrajectoryUsageInput')
             .replaceAll('{count}', _grouped(usage.inputTokens!)),
       if (usage.outputTokens != null)
-        s.t('modelTrajectoryUsageOutput')
+        s
+            .t('modelTrajectoryUsageOutput')
             .replaceAll('{count}', _grouped(usage.outputTokens!)),
     ];
     if (parts.isEmpty) return const SizedBox.shrink();
@@ -538,7 +546,8 @@ class TrajectoryUsageBadges extends StatelessWidget {
 
 /// Port of EmptyState.
 class TrajectoryEmptyState extends StatelessWidget {
-  const TrajectoryEmptyState({super.key, required this.text, this.detail, this.error = false});
+  const TrajectoryEmptyState(
+      {super.key, required this.text, this.detail, this.error = false});
 
   final String text;
   final String? detail;
@@ -555,8 +564,8 @@ class TrajectoryEmptyState extends StatelessWidget {
         children: [
           Text(text,
               textAlign: TextAlign.center,
-              style: type.base.copyWith(
-                  color: error ? c.destructive : c.foregroundSubtle)),
+              style: type.base
+                  .copyWith(color: error ? c.destructive : c.foregroundSubtle)),
           if (detail != null)
             Text(detail!,
                 textAlign: TextAlign.center,

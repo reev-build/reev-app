@@ -5,7 +5,11 @@ import 'screen_scaffold.dart';
 import 'screen_strings.dart';
 
 class ModelUsage {
-  const ModelUsage({required this.name, required this.costUsd, required this.inputTokens, required this.outputTokens});
+  const ModelUsage(
+      {required this.name,
+      required this.costUsd,
+      required this.inputTokens,
+      required this.outputTokens});
   final String name;
   final double costUsd;
   final int inputTokens;
@@ -20,7 +24,11 @@ class DayUsage {
 }
 
 class UsageBudget {
-  const UsageBudget({required this.id, required this.label, required this.spentUsd, required this.limitUsd});
+  const UsageBudget(
+      {required this.id,
+      required this.label,
+      required this.spentUsd,
+      required this.limitUsd});
   final String id;
   final String label;
   final double spentUsd;
@@ -29,7 +37,10 @@ class UsageBudget {
 }
 
 class MobileDataUsage {
-  const MobileDataUsage({required this.usedBytes, required this.capBytes, required this.wifiOnly});
+  const MobileDataUsage(
+      {required this.usedBytes,
+      required this.capBytes,
+      required this.wifiOnly});
   final int usedBytes;
   final int capBytes;
   final bool wifiOnly;
@@ -50,6 +61,7 @@ class UsageSnapshot {
   final List<DayUsage> days;
   final List<UsageBudget> budgets;
   final MobileDataUsage mobileData;
+
   /// 0..1, or null when unknown (shown as "--", never as 0%).
   final double? cacheHitRatio;
 
@@ -80,9 +92,13 @@ class MockUsageSource implements UsageSource {
       return UsageSnapshot(
         sessionCostUsd: 0,
         models: const [],
-        days: [for (var i = 6; i >= 0; i--) DayUsage(base.subtract(Duration(days: i)), 0)],
+        days: [
+          for (var i = 6; i >= 0; i--)
+            DayUsage(base.subtract(Duration(days: i)), 0)
+        ],
         budgets: const [],
-        mobileData: MobileDataUsage(usedBytes: 0, capBytes: 1 << 30, wifiOnly: wifiOnly),
+        mobileData: MobileDataUsage(
+            usedBytes: 0, capBytes: 1 << 30, wifiOnly: wifiOnly),
       );
     }
     const costs = [1.2, 3.4, 2.1, 5.0, 0.8, 4.2, 4.21];
@@ -90,16 +106,42 @@ class MockUsageSource implements UsageSource {
       sessionCostUsd: 4.21,
       cacheHitRatio: 0.87,
       models: const [
-        ModelUsage(name: 'glm-4.6', costUsd: 3.05, inputTokens: 412000, outputTokens: 38000),
-        ModelUsage(name: 'glm-4.5-air', costUsd: 1.16, inputTokens: 220000, outputTokens: 12000),
+        ModelUsage(
+            name: 'glm-4.6',
+            costUsd: 3.05,
+            inputTokens: 412000,
+            outputTokens: 38000),
+        ModelUsage(
+            name: 'glm-4.5-air',
+            costUsd: 1.16,
+            inputTokens: 220000,
+            outputTokens: 12000),
       ],
-      days: [for (var i = 0; i < 7; i++) DayUsage(base.subtract(Duration(days: 6 - i)), costs[i])],
+      days: [
+        for (var i = 0; i < 7; i++)
+          DayUsage(base.subtract(Duration(days: 6 - i)), costs[i])
+      ],
       budgets: [
-        UsageBudget(id: 'daily', label: ar ? 'الميزانية اليومية' : 'Daily budget', spentUsd: 4.21, limitUsd: 5),
-        UsageBudget(id: 'month', label: ar ? 'الميزانية الشهرية' : 'Monthly budget', spentUsd: 61.4, limitUsd: 50),
+        UsageBudget(
+            id: 'daily',
+            label: ar ? 'الميزانية اليومية' : 'Daily budget',
+            spentUsd: 4.21,
+            limitUsd: 5),
+        UsageBudget(
+            id: 'month',
+            label: ar ? 'الميزانية الشهرية' : 'Monthly budget',
+            spentUsd: 61.4,
+            limitUsd: 50),
       ],
-      mobileData: MobileDataUsage(usedBytes: 312 << 20, capBytes: 1 << 30, wifiOnly: wifiOnly),
-      recorder: ar ? const {'الأحداث': '18,204', 'المفقود': '0', 'زمن الاستجابة p95': '41 ms'} : const {'Events': '18,204', 'Dropped': '0', 'Latency p95': '41 ms'},
+      mobileData: MobileDataUsage(
+          usedBytes: 312 << 20, capBytes: 1 << 30, wifiOnly: wifiOnly),
+      recorder: ar
+          ? const {
+              'الأحداث': '18,204',
+              'المفقود': '0',
+              'زمن الاستجابة p95': '41 ms'
+            }
+          : const {'Events': '18,204', 'Dropped': '0', 'Latency p95': '41 ms'},
     );
   }
 
@@ -154,7 +196,10 @@ class _UsageScreenState extends State<UsageScreen> {
           budgets: cur.budgets,
           cacheHitRatio: cur.cacheHitRatio,
           recorder: cur.recorder,
-          mobileData: MobileDataUsage(usedBytes: cur.mobileData.usedBytes, capBytes: cur.mobileData.capBytes, wifiOnly: v),
+          mobileData: MobileDataUsage(
+              usedBytes: cur.mobileData.usedBytes,
+              capBytes: cur.mobileData.capBytes,
+              wifiOnly: v),
         ));
   }
 
@@ -172,8 +217,11 @@ class _UsageScreenState extends State<UsageScreen> {
           illustration: const ReevPanda(breathing: true),
           title: s.t('usageEmpty'),
         ),
-        error: ReevErrorState(title: s.t('usageError'), retryLabel: s.t('retry'), onRetry: _load),
-        content: _snap == null ? const SizedBox.shrink() : _content(context, s, _snap!),
+        error: ReevErrorState(
+            title: s.t('usageError'), retryLabel: s.t('retry'), onRetry: _load),
+        content: _snap == null
+            ? const SizedBox.shrink()
+            : _content(context, s, _snap!),
       ),
     );
   }
@@ -188,9 +236,20 @@ class _UsageScreenState extends State<UsageScreen> {
       children: [
         ScreenSectionTitle(s.t('session')),
         ReevUsageSummary(stats: [
-          ReevUsageStat(label: s.t('cost'), value: s.usd(v.sessionCostUsd), icon: Icons.payments_outlined),
-          ReevUsageStat(label: s.t('tokens'), value: s.compact(v.inputTokens + v.outputTokens), icon: Icons.data_object),
-          ReevUsageStat(label: s.t('cacheHit'), value: v.cacheHitRatio == null ? '--' : '${(v.cacheHitRatio! * 100).round()}%', icon: Icons.bolt_outlined),
+          ReevUsageStat(
+              label: s.t('cost'),
+              value: s.usd(v.sessionCostUsd),
+              icon: Icons.payments_outlined),
+          ReevUsageStat(
+              label: s.t('tokens'),
+              value: s.compact(v.inputTokens + v.outputTokens),
+              icon: Icons.data_object),
+          ReevUsageStat(
+              label: s.t('cacheHit'),
+              value: v.cacheHitRatio == null
+                  ? '--'
+                  : '${(v.cacheHitRatio! * 100).round()}%',
+              icon: Icons.bolt_outlined),
         ]),
         const SizedBox(height: ReevSpacing.s2),
         ReevRecorderMetrics(rows: [
@@ -200,11 +259,15 @@ class _UsageScreenState extends State<UsageScreen> {
         const SizedBox(height: ReevSpacing.s6),
         ScreenSectionTitle(s.t('models')),
         ScreenCard(
-          padding: const EdgeInsetsDirectional.symmetric(horizontal: ReevSpacing.s4, vertical: ReevSpacing.s2),
+          padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: ReevSpacing.s4, vertical: ReevSpacing.s2),
           child: Column(children: [
             for (var i = 0; i < v.models.length; i++) ...[
               if (i > 0) Divider(height: 1, color: c.border),
-              _ModelRow(m: v.models[i], share: totalCost == 0 ? 0 : v.models[i].costUsd / totalCost, s: s),
+              _ModelRow(
+                  m: v.models[i],
+                  share: totalCost == 0 ? 0 : v.models[i].costUsd / totalCost,
+                  s: s),
             ],
           ]),
         ),
@@ -215,7 +278,9 @@ class _UsageScreenState extends State<UsageScreen> {
           days: [
             for (final d in v.days)
               ReevUsageDay(
-                label: s.ar ? _arShort[d.day.weekday - 1] : s.t(_weekdayKeys[d.day.weekday - 1]),
+                label: s.ar
+                    ? _arShort[d.day.weekday - 1]
+                    : s.t(_weekdayKeys[d.day.weekday - 1]),
                 value: d.costUsd,
                 valueLabel: s.usd(d.costUsd),
               ),
@@ -232,8 +297,10 @@ class _UsageScreenState extends State<UsageScreen> {
         const SizedBox(height: ReevSpacing.s4),
         ScreenSectionTitle(s.t('mobileData')),
         ScreenCard(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(s.t('dataThisMonth'), style: ty.xs.copyWith(color: c.foregroundSubtle)),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(s.t('dataThisMonth'),
+                style: ty.xs.copyWith(color: c.foregroundSubtle)),
             const SizedBox(height: ReevSpacing.s1),
             Text(
               '${s.bytes(v.mobileData.usedBytes)} / ${s.bytes(v.mobileData.capBytes)}',
@@ -242,18 +309,30 @@ class _UsageScreenState extends State<UsageScreen> {
               style: ty.lg.copyWith(color: c.foreground),
             ),
             const SizedBox(height: ReevSpacing.s2),
-            _Bar(ratio: v.mobileData.capBytes == 0 ? 0 : v.mobileData.usedBytes / v.mobileData.capBytes),
+            _Bar(
+                ratio: v.mobileData.capBytes == 0
+                    ? 0
+                    : v.mobileData.usedBytes / v.mobileData.capBytes),
             const SizedBox(height: ReevSpacing.s2),
             ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: ReevSpacing.minTouchTarget),
+              constraints:
+                  const BoxConstraints(minHeight: ReevSpacing.minTouchTarget),
               child: Row(children: [
                 Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(s.t('wifiOnly'), style: ty.base.copyWith(color: c.foreground)),
-                    Text(s.t('wifiOnlyHint'), style: ty.xs.copyWith(color: c.foregroundSubtle)),
-                  ]),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(s.t('wifiOnly'),
+                            style: ty.base.copyWith(color: c.foreground)),
+                        Text(s.t('wifiOnlyHint'),
+                            style: ty.xs.copyWith(color: c.foregroundSubtle)),
+                      ]),
                 ),
-                ReevSwitch(key: const Key('wifi-only'), value: v.mobileData.wifiOnly, onChanged: _wifi, semanticLabel: s.t('wifiOnly')),
+                ReevSwitch(
+                    key: const Key('wifi-only'),
+                    value: v.mobileData.wifiOnly,
+                    onChanged: _wifi,
+                    semanticLabel: s.t('wifiOnly')),
               ]),
             ),
           ]),
@@ -261,7 +340,10 @@ class _UsageScreenState extends State<UsageScreen> {
         if (v.recorder.isNotEmpty) ...[
           const SizedBox(height: ReevSpacing.s6),
           ScreenSectionTitle(s.t('recorder')),
-          ReevRecorderMetrics(rows: [for (final e in v.recorder.entries) ReevUsageStat(label: e.key, value: e.value)]),
+          ReevRecorderMetrics(rows: [
+            for (final e in v.recorder.entries)
+              ReevUsageStat(label: e.key, value: e.value)
+          ]),
         ],
         const SizedBox(height: ReevSpacing.s6),
       ],
@@ -279,21 +361,40 @@ class _ModelRow extends StatelessWidget {
     final c = context.colors;
     final ty = context.typography;
     return Semantics(
-      label: '${m.name}, ${s.usd(m.costUsd)}, ${s.t('share', {'pct': (share * 100).round()})}',
+      label: '${m.name}, ${s.usd(m.costUsd)}, ${s.t('share', {
+            'pct': (share * 100).round()
+          })}',
       excludeSemantics: true,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: ReevSpacing.minTouchTarget),
+        constraints:
+            const BoxConstraints(minHeight: ReevSpacing.minTouchTarget),
         child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(vertical: ReevSpacing.s2),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          padding:
+              const EdgeInsetsDirectional.symmetric(vertical: ReevSpacing.s2),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
-              Expanded(child: Align(alignment: AlignmentDirectional.centerStart, child: Text(m.name, textDirection: TextDirection.ltr, style: ty.monoBase.copyWith(color: c.foreground)))),
-              Text(s.usd(m.costUsd), textDirection: TextDirection.ltr, style: ty.monoBase.copyWith(color: c.foreground)),
+              Expanded(
+                  child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(m.name,
+                          textDirection: TextDirection.ltr,
+                          style: ty.monoBase.copyWith(color: c.foreground)))),
+              Text(s.usd(m.costUsd),
+                  textDirection: TextDirection.ltr,
+                  style: ty.monoBase.copyWith(color: c.foreground)),
             ]),
             const SizedBox(height: ReevSpacing.s1),
             Row(children: [
-              Expanded(child: Align(alignment: AlignmentDirectional.centerStart, child: Text('${s.compact(m.inputTokens)} / ${s.compact(m.outputTokens)}', textDirection: TextDirection.ltr, style: ty.xs.copyWith(color: c.foregroundSubtle)))),
-              Text(s.t('share', {'pct': (share * 100).round()}), style: ty.xs.copyWith(color: c.foregroundSubtle)),
+              Expanded(
+                  child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                          '${s.compact(m.inputTokens)} / ${s.compact(m.outputTokens)}',
+                          textDirection: TextDirection.ltr,
+                          style: ty.xs.copyWith(color: c.foregroundSubtle)))),
+              Text(s.t('share', {'pct': (share * 100).round()}),
+                  style: ty.xs.copyWith(color: c.foregroundSubtle)),
             ]),
             const SizedBox(height: ReevSpacing.s1),
             _Bar(ratio: share),
@@ -317,20 +418,29 @@ class _BudgetBar extends StatelessWidget {
     final tone = over ? c.destructive : (near ? c.warning : c.accent);
     final status = over ? s.t('overBudget') : (near ? s.t('nearBudget') : null);
     return Semantics(
-      label: '${b.label}, ${s.t('budgetOf', {'spent': s.usd(b.spentUsd), 'limit': s.usd(b.limitUsd)})}${status == null ? '' : ', $status'}',
+      label: '${b.label}, ${s.t('budgetOf', {
+            'spent': s.usd(b.spentUsd),
+            'limit': s.usd(b.limitUsd)
+          })}${status == null ? '' : ', $status'}',
       excludeSemantics: true,
       child: ScreenCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            Expanded(child: Text(b.label, style: ty.base.copyWith(color: c.foreground))),
-            Text('${s.usd(b.spentUsd)} / ${s.usd(b.limitUsd)}', textDirection: TextDirection.ltr, style: ty.monoBase.copyWith(color: c.foregroundSubtle)),
+            Expanded(
+                child: Text(b.label,
+                    style: ty.base.copyWith(color: c.foreground))),
+            Text('${s.usd(b.spentUsd)} / ${s.usd(b.limitUsd)}',
+                textDirection: TextDirection.ltr,
+                style: ty.monoBase.copyWith(color: c.foregroundSubtle)),
           ]),
           const SizedBox(height: ReevSpacing.s2),
           _Bar(ratio: b.ratio, color: tone),
           if (status != null) ...[
             const SizedBox(height: ReevSpacing.s2),
             Row(children: [
-              Icon(over ? Icons.error_outline : Icons.warning_amber_rounded, size: 14, color: tone),
+              Icon(over ? Icons.error_outline : Icons.warning_amber_rounded,
+                  size: 14, color: tone),
               const SizedBox(width: ReevSpacing.s1),
               Expanded(child: Text(status, style: ty.xs.copyWith(color: tone))),
             ]),
@@ -355,7 +465,10 @@ class _Bar extends StatelessWidget {
         height: 6,
         child: Stack(children: [
           Positioned.fill(child: ColoredBox(color: c.border)),
-          FractionallySizedBox(alignment: AlignmentDirectional.centerStart, widthFactor: r, child: ColoredBox(color: color ?? c.accent)),
+          FractionallySizedBox(
+              alignment: AlignmentDirectional.centerStart,
+              widthFactor: r,
+              child: ColoredBox(color: color ?? c.accent)),
         ]),
       ),
     );

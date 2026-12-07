@@ -14,7 +14,8 @@ const _pdi = '\u2069';
 /// names are isolated as LTR runs so Arabic paragraphs never scramble them.
 /// The full MarkdownView from the markdown track replaces this via
 /// SessionPane.markdownBuilder.
-Widget paneMarkdown(BuildContext context, String md, bool streaming) => PaneMarkdown(md);
+Widget paneMarkdown(BuildContext context, String md, bool streaming) =>
+    PaneMarkdown(md);
 
 class PaneMarkdown extends StatelessWidget {
   const PaneMarkdown(this.md, {super.key});
@@ -29,17 +30,25 @@ class PaneMarkdown extends StatelessWidget {
     for (final m in _inline.allMatches(text)) {
       if (m.start > i) out.add(TextSpan(text: text.substring(i, m.start)));
       if (m.group(1) != null) {
-        out.add(TextSpan(text: m.group(1), style: const TextStyle(fontWeight: FontWeight.w700)));
+        out.add(TextSpan(
+            text: m.group(1),
+            style: const TextStyle(fontWeight: FontWeight.w700)));
       } else if (m.group(2) != null) {
         out.add(TextSpan(text: '$_lri${m.group(2)}$_pdi', style: c.code));
       } else if (m.group(3) != null) {
         out.add(TextSpan(
             text: '${m.group(3)}',
-            style: TextStyle(color: c.link, decoration: TextDecoration.underline, decorationColor: c.link)));
+            style: TextStyle(
+                color: c.link,
+                decoration: TextDecoration.underline,
+                decorationColor: c.link)));
       } else if (m.group(5) != null) {
         out.add(TextSpan(
             text: '$_lri${m.group(5)}$_pdi',
-            style: TextStyle(color: c.link, decoration: TextDecoration.underline, decorationColor: c.link)));
+            style: TextStyle(
+                color: c.link,
+                decoration: TextDecoration.underline,
+                decorationColor: c.link)));
       } else if (m.group(6) != null) {
         out.add(WidgetSpan(
             alignment: PlaceholderAlignment.middle,
@@ -60,7 +69,8 @@ class PaneMarkdown extends StatelessWidget {
 
   Widget _para(String text, _C c, {TextStyle? style, double v = 4}) {
     final st = style ?? TextStyle(fontSize: 13, height: 1.5, color: c.fg);
-    final d = firstStrongDirection(stripBidi(text.replaceAll(RegExp(r'[`*\[\]()]|https?://\S+'), '')));
+    final d = firstStrongDirection(
+        stripBidi(text.replaceAll(RegExp(r'[`*\[\]()]|https?://\S+'), '')));
     return Padding(
       padding: EdgeInsets.symmetric(vertical: v),
       child: Builder(builder: (ctx) {
@@ -69,7 +79,12 @@ class PaneMarkdown extends StatelessWidget {
         return SizedBox(
           width: double.infinity,
           child: Text.rich(TextSpan(style: st, children: _spans(text, st, c)),
-              textDirection: dir, textAlign: dir == app ? TextAlign.start : (dir == TextDirection.ltr ? TextAlign.left : TextAlign.right)),
+              textDirection: dir,
+              textAlign: dir == app
+                  ? TextAlign.start
+                  : (dir == TextDirection.ltr
+                      ? TextAlign.left
+                      : TextAlign.right)),
         );
       }),
     );
@@ -79,10 +94,12 @@ class PaneMarkdown extends StatelessWidget {
         width: double.infinity,
         margin: const EdgeInsets.symmetric(vertical: 8),
         padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: c.box, borderRadius: BorderRadius.circular(14)),
+        decoration: BoxDecoration(
+            color: c.box, borderRadius: BorderRadius.circular(14)),
         child: Directionality(
           textDirection: TextDirection.ltr,
-          child: Text(code.trimRight(), style: c.code.copyWith(fontSize: 12, color: c.fg)),
+          child: Text(code.trimRight(),
+              style: c.code.copyWith(fontSize: 12, color: c.fg)),
         ),
       );
 
@@ -105,7 +122,8 @@ class PaneMarkdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final rc = context.colors;
-    final c = _C(rc.foreground, rc.foregroundSubtle, rc.input, rc.border, rc.primary, context.typography.monoBase);
+    final c = _C(rc.foreground, rc.foregroundSubtle, rc.input, rc.border,
+        rc.primary, context.typography.monoBase);
     final out = <Widget>[];
     final lines = md.split('\n');
     var i = 0;
@@ -136,7 +154,9 @@ class PaneMarkdown extends StatelessWidget {
         out.add(_mathBlock(s.replaceAll(r'$$', '').trim(), c));
         continue;
       }
-      if (line.trim().startsWith('|') && i + 1 < lines.length && RegExp(r'^\s*\|[\s:|-]+\|?\s*$').hasMatch(lines[i + 1])) {
+      if (line.trim().startsWith('|') &&
+          i + 1 < lines.length &&
+          RegExp(r'^\s*\|[\s:|-]+\|?\s*$').hasMatch(lines[i + 1])) {
         final rows = <List<String>>[];
         List<String> cells(String l) {
           var t = l.trim();
@@ -144,6 +164,7 @@ class PaneMarkdown extends StatelessWidget {
           if (t.endsWith('|')) t = t.substring(0, t.length - 1);
           return t.split('|').map((e) => e.trim()).toList();
         }
+
         rows.add(cells(line));
         i += 2;
         while (i < lines.length && lines[i].trim().startsWith('|')) {
@@ -155,29 +176,40 @@ class PaneMarkdown extends StatelessWidget {
       i++;
       if (line.trim().isEmpty) continue;
       if (line.startsWith('#')) {
-        final lvl = line.length - line.replaceFirst(RegExp(r'^#+\s*'), '').length;
+        final lvl =
+            line.length - line.replaceFirst(RegExp(r'^#+\s*'), '').length;
         final t = line.replaceFirst(RegExp(r'^#+\s*'), '');
         out.add(_para(t, c,
             v: 6,
-            style: TextStyle(fontSize: lvl <= 2 ? 16 : 14, fontWeight: FontWeight.w700, height: 1.4, color: c.fg)));
+            style: TextStyle(
+                fontSize: lvl <= 2 ? 16 : 14,
+                fontWeight: FontWeight.w700,
+                height: 1.4,
+                color: c.fg)));
       } else if (RegExp(r'^\s*([-*]|\d+\.)\s+').hasMatch(line)) {
         final m = RegExp(r'^\s*([-*]|\d+\.)\s+(.*)$').firstMatch(line)!;
-        final marker = RegExp(r'^\d').hasMatch(m.group(1)!) ? m.group(1)! : '\u2022';
+        final marker =
+            RegExp(r'^\d').hasMatch(m.group(1)!) ? m.group(1)! : '\u2022';
         out.add(Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           SizedBox(
               width: 20,
               child: Padding(
                   padding: const EdgeInsets.only(top: 3),
-                  child: Text(marker, style: TextStyle(fontSize: 13, height: 1.5, color: c.sub)))),
+                  child: Text(marker,
+                      style:
+                          TextStyle(fontSize: 13, height: 1.5, color: c.sub)))),
           Expanded(child: _para(m.group(2)!, c, v: 3)),
         ]));
       } else if (line.startsWith('>')) {
         out.add(Container(
             margin: const EdgeInsets.symmetric(vertical: 6),
             padding: const EdgeInsetsDirectional.only(start: 10),
-            decoration: BoxDecoration(border: BorderDirectional(start: BorderSide(color: c.line, width: 2))),
+            decoration: BoxDecoration(
+                border: BorderDirectional(
+                    start: BorderSide(color: c.line, width: 2))),
             child: _para(line.replaceFirst(RegExp(r'^>\s?'), ''), c,
-                v: 0, style: TextStyle(fontSize: 13, height: 1.5, color: c.sub))));
+                v: 0,
+                style: TextStyle(fontSize: 13, height: 1.5, color: c.sub))));
       } else {
         out.add(_para(line, c));
       }
@@ -189,7 +221,9 @@ class PaneMarkdown extends StatelessWidget {
     final n = rows.first.length;
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 8),
-      decoration: BoxDecoration(border: Border.all(color: c.line), borderRadius: BorderRadius.circular(8)),
+      decoration: BoxDecoration(
+          border: Border.all(color: c.line),
+          borderRadius: BorderRadius.circular(8)),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(7),
         child: Table(
@@ -201,11 +235,16 @@ class PaneMarkdown extends StatelessWidget {
                 children: [
                   for (var k = 0; k < n; k++)
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
                       child: _para(k < rows[r].length ? rows[r][k] : '', c,
                           v: 0,
                           style: TextStyle(
-                              fontSize: 12.5, height: 1.4, color: c.fg, fontWeight: r == 0 ? FontWeight.w700 : FontWeight.w400)),
+                              fontSize: 12.5,
+                              height: 1.4,
+                              color: c.fg,
+                              fontWeight:
+                                  r == 0 ? FontWeight.w700 : FontWeight.w400)),
                     ),
                 ],
               ),

@@ -11,7 +11,14 @@ library;
 import 'dart:convert';
 
 /// Visual role of a trajectory message (ModelTrajectoryRoleStyles.ts).
-enum TrajectoryVisualRole { system, user, assistant, reasoning, toolCall, toolResult }
+enum TrajectoryVisualRole {
+  system,
+  user,
+  assistant,
+  reasoning,
+  toolCall,
+  toolResult
+}
 
 /// One content part of a trajectory message (ZCodeModelTrajectoryContentPart).
 sealed class TrajectoryPart {
@@ -29,7 +36,8 @@ class TrajectoryReasoningPart extends TrajectoryPart {
 }
 
 class TrajectoryToolCallPart extends TrajectoryPart {
-  const TrajectoryToolCallPart({this.toolCallId, required this.toolName, this.input});
+  const TrajectoryToolCallPart(
+      {this.toolCallId, required this.toolName, this.input});
   final String? toolCallId;
   final String toolName;
   final Object? input;
@@ -63,7 +71,8 @@ class TrajectoryMessage {
 
 /// Token usage of one call (ZCodeModelTrajectoryUsage).
 class TrajectoryUsage {
-  const TrajectoryUsage({this.inputTokens, this.outputTokens, this.totalTokens});
+  const TrajectoryUsage(
+      {this.inputTokens, this.outputTokens, this.totalTokens});
   final int? inputTokens;
   final int? outputTokens;
   final int? totalTokens;
@@ -147,11 +156,15 @@ List<TrajectoryTimelineItem> resolveTrajectoryTimelineItems(
   if (!usesDelta) {
     return (messages: messages, nextCount: previousConversationMessageCount);
   }
-  final delta = _computeDeltaMessages(messages, previousConversationMessageCount, index);
+  final delta =
+      _computeDeltaMessages(messages, previousConversationMessageCount, index);
   return (
     messages: index == 0
         ? delta
-        : [for (final m in delta) if (m.role != 'assistant') m],
+        : [
+            for (final m in delta)
+              if (m.role != 'assistant') m
+          ],
     nextCount: messages.length,
   );
 }
@@ -243,14 +256,22 @@ String trajectorySearchText(TrajectoryRecord record) {
           buffer.write(text);
         case TrajectoryReasoningPart(:final text):
           buffer.write(text);
-        case TrajectoryToolCallPart(:final toolName, :final toolCallId, :final input):
+        case TrajectoryToolCallPart(
+            :final toolName,
+            :final toolCallId,
+            :final input
+          ):
           buffer
             ..write(toolName)
             ..write(' ')
             ..write(toolCallId ?? '')
             ..write(' ')
             ..write(formatTrajectoryValue(input));
-        case TrajectoryToolResultPart(:final toolName, :final toolCallId, :final output):
+        case TrajectoryToolResultPart(
+            :final toolName,
+            :final toolCallId,
+            :final output
+          ):
           buffer
             ..write(toolName ?? '')
             ..write(' ')

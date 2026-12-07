@@ -50,7 +50,8 @@ class _AskChipShell extends StatelessWidget {
       decoration: BoxDecoration(
         color: active ? c.input : c.surface,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: active ? c.borderHover : const Color(0x00000000)),
+        border:
+            Border.all(color: active ? c.borderHover : const Color(0x00000000)),
       ),
       child: child,
     );
@@ -60,7 +61,8 @@ class _AskChipShell extends StatelessWidget {
 /// MODEL_CONFIG_SELECT_BADGE_CLASS_NAME: rounded-full bg-surface px-1 py-px
 /// text-ui-xs font-medium text-foreground-subtle.
 class WorkflowAskBadge extends StatelessWidget {
-  const WorkflowAskBadge({super.key, required this.label, this.warning = false});
+  const WorkflowAskBadge(
+      {super.key, required this.label, this.warning = false});
 
   final String label;
 
@@ -72,7 +74,8 @@ class WorkflowAskBadge extends StatelessWidget {
     final c = context.colors;
     final t = context.typography;
     return Container(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 4, vertical: 1),
+      padding:
+          const EdgeInsetsDirectional.symmetric(horizontal: 4, vertical: 1),
       decoration: BoxDecoration(
         color: c.surface,
         borderRadius: BorderRadius.circular(999),
@@ -155,12 +158,15 @@ class _WorkflowAskModelChipState extends State<WorkflowAskModelChip> {
             widget.badge!,
           ],
           const SizedBox(width: 4),
-          LucideIcon(LucideGlyph.chevronDown, size: 12, color: c.foregroundSubtle),
+          LucideIcon(LucideGlyph.chevronDown,
+              size: 12, color: c.foregroundSubtle),
         ],
       ),
     );
     if (widget.disabled) {
-      return widget.tooltip == null ? chip : Tooltip(message: widget.tooltip!, child: chip);
+      return widget.tooltip == null
+          ? chip
+          : Tooltip(message: widget.tooltip!, child: chip);
     }
     return PopupMenuButton<String>(
       key: const Key('workflow-permission-settings-model-trigger'),
@@ -240,7 +246,8 @@ class _ModelMenuEntryState extends State<_ModelMenuEntry> {
         key: Key('workflow-ask-model-item:${item.value}'),
         onTap: () => Navigator.pop(context, item.value),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: _ModelMenuEntry._itemHeight),
+          constraints:
+              const BoxConstraints(minHeight: _ModelMenuEntry._itemHeight),
           child: Padding(
             padding: const EdgeInsetsDirectional.only(start: 8, end: 8),
             child: Row(
@@ -259,7 +266,8 @@ class _ModelMenuEntryState extends State<_ModelMenuEntry> {
                 ],
                 if (selected) ...[
                   const SizedBox(width: 8),
-                  LucideIcon(LucideGlyph.check, size: 16, color: c.foregroundSubtle),
+                  LucideIcon(LucideGlyph.check,
+                      size: 16, color: c.foregroundSubtle),
                 ],
               ],
             ),
@@ -271,10 +279,16 @@ class _ModelMenuEntryState extends State<_ModelMenuEntry> {
     final rows = <Widget>[
       for (final item in widget.leadingItems) itemRow(item),
       if (widget.leadingItems.isNotEmpty && widget.groups.isNotEmpty)
-        Divider(height: _ModelMenuEntry._dividerHeight, thickness: 1, color: c.popoverBorder),
+        Divider(
+            height: _ModelMenuEntry._dividerHeight,
+            thickness: 1,
+            color: c.popoverBorder),
       for (var i = 0; i < widget.groups.length; i++) ...[
         if (i > 0)
-          Divider(height: _ModelMenuEntry._dividerHeight, thickness: 1, color: c.popoverBorder),
+          Divider(
+              height: _ModelMenuEntry._dividerHeight,
+              thickness: 1,
+              color: c.popoverBorder),
         if (widget.groups[i].label != null)
           Container(
             height: _ModelMenuEntry._labelHeight,
@@ -356,7 +370,8 @@ class _WorkflowAskThoughtChipState extends State<WorkflowAskThoughtChip> {
     final valid = selectedIndex >= 0;
     // showInvalidCurrentValue: a value the model no longer offers shows raw.
     final showInvalid = !valid && currentValue.trim().isNotEmpty;
-    final currentEntry = valid ? entries[selectedIndex < 0 ? 0 : selectedIndex] : entries[0];
+    final currentEntry =
+        valid ? entries[selectedIndex < 0 ? 0 : selectedIndex] : entries[0];
     final isFixed = entries.length == 1 && valid;
     final label = showInvalid
         ? currentValue
@@ -386,7 +401,8 @@ class _WorkflowAskThoughtChipState extends State<WorkflowAskThoughtChip> {
               ),
               if (interactive) ...[
                 const SizedBox(width: 4),
-                LucideIcon(LucideGlyph.chevronDown, size: 12, color: c.foregroundSubtle),
+                LucideIcon(LucideGlyph.chevronDown,
+                    size: 12, color: c.foregroundSubtle),
               ],
             ],
           ),
@@ -463,33 +479,36 @@ class _ThoughtMenuEntryState extends State<_ThoughtMenuEntry> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-              for (final entry in widget.entries)
-                InkWell(
-                  key: Key('workflow-ask-thought-item:${entry.value}'),
-                  onTap: () => Navigator.pop(context, entry.value),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: _ThoughtMenuEntry._itemHeight),
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.only(start: 8, end: 8),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              entry.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: t.base.copyWith(color: c.foreground),
+                for (final entry in widget.entries)
+                  InkWell(
+                    key: Key('workflow-ask-thought-item:${entry.value}'),
+                    onTap: () => Navigator.pop(context, entry.value),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                          minHeight: _ThoughtMenuEntry._itemHeight),
+                      child: Padding(
+                        padding:
+                            const EdgeInsetsDirectional.only(start: 8, end: 8),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                entry.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: t.base.copyWith(color: c.foreground),
+                              ),
                             ),
-                          ),
-                          if (entry.value == widget.currentValue) ...[
-                            const SizedBox(width: 8),
-                            LucideIcon(LucideGlyph.check, size: 16, color: c.foregroundSubtle),
+                            if (entry.value == widget.currentValue) ...[
+                              const SizedBox(width: 8),
+                              LucideIcon(LucideGlyph.check,
+                                  size: 16, color: c.foregroundSubtle),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
                     ),
                   ),
-                ),
               ],
             ),
           ),

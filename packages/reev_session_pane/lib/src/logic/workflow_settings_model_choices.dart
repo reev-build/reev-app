@@ -95,7 +95,8 @@ class WorkflowSettingsModelCatalog<T> {
   })? thoughtOptionFor;
 
   /// Registry default reasoning level for a freshly picked model.
-  final String? Function(String providerId, String modelId)? defaultThoughtLevelFor;
+  final String? Function(String providerId, String modelId)?
+      defaultThoughtLevelFor;
 }
 
 /// The choices surface shared by the settings popover and the confirmation
@@ -108,13 +109,15 @@ class WorkflowSettingsModelChoices<T> {
     ({String providerId, String modelId})? sessionModel,
   }) : _catalog = catalog {
     sessionModelName = sessionModel == null
-        ? formatMessage('chat.toolCall.workflow.run.settings.model.sessionFallback')
+        ? formatMessage(
+            'chat.toolCall.workflow.run.settings.model.sessionFallback')
         : formatProviderModelLabel(
             sessionModel.providerId,
             catalog.providerName?.call(sessionModel.providerId),
             sessionModel.modelId,
           );
-    sessionBadge = formatMessage('chat.toolCall.workflow.run.settings.model.session');
+    sessionBadge =
+        formatMessage('chat.toolCall.workflow.run.settings.model.session');
     sessionModelItem = ModelSelectGroupItem(
       key: 'workflow-settings:session-model',
       value: workflowSessionModelValue,
@@ -145,7 +148,8 @@ class WorkflowSettingsModelChoices<T> {
 
   /// providerId -> provider name (the hook's providerName read; the model
   /// line's labelOf needs it to describe a concrete canonical string).
-  String? Function(String providerId)? get providerName => _catalog.providerName;
+  String? Function(String providerId)? get providerName =>
+      _catalog.providerName;
 
   List<ModelSelectGroup> get groups => _catalog.groups;
 
@@ -153,10 +157,11 @@ class WorkflowSettingsModelChoices<T> {
   WorkflowSettingsModelFace<T> describe(WorkflowRunSettingsModel model) {
     final value = switch (model) {
       SessionSettingsModel() => workflowSessionModelValue,
-      ConcreteSettingsModel() => encodeCustomModelValue(model.providerId, model.modelId),
+      ConcreteSettingsModel() =>
+        encodeCustomModelValue(model.providerId, model.modelId),
     };
-    final listed =
-        _catalog.groups.any((group) => group.items.any((item) => item.value == value));
+    final listed = _catalog.groups
+        .any((group) => group.items.any((item) => item.value == value));
     // Catalog loaded but the model is not in it: deleted or disabled. The
     // surface waits for the user to pick another; keeping it would only have
     // the agent answer model_unavailable (the tool's "the kept model is no
@@ -195,7 +200,8 @@ class WorkflowSettingsModelChoices<T> {
 
   /// A menu pick -> the new model choice. Switching models takes the registry
   /// default thought level; picking the SAME model keeps the current level.
-  WorkflowRunSettingsModel pick(String value, WorkflowRunSettingsModel current) {
+  WorkflowRunSettingsModel pick(
+      String value, WorkflowRunSettingsModel current) {
     if (value == workflowSessionModelValue) return const SessionSettingsModel();
     final picked = parseModelPickerValue(value);
     final String? level;
@@ -204,7 +210,8 @@ class WorkflowSettingsModelChoices<T> {
         current.modelId == picked.modelId) {
       level = current.level;
     } else if (_catalog.ready) {
-      level = _catalog.defaultThoughtLevelFor?.call(picked.providerId, picked.modelId);
+      level = _catalog.defaultThoughtLevelFor
+          ?.call(picked.providerId, picked.modelId);
     } else {
       level = null;
     }
@@ -238,7 +245,8 @@ class WorkflowCatalogModel {
 /// `name: modelId`), item values the `custom:` codec. Switching models takes
 /// the registry default thought level = the LAST reasoning value
 /// (completeNewModelSelection's `values.at(-1)`).
-WorkflowSettingsModelCatalog<ThoughtLevelOption> buildWorkflowSettingsModelCatalog({
+WorkflowSettingsModelCatalog<ThoughtLevelOption>
+    buildWorkflowSettingsModelCatalog({
   required List<({String providerId, String providerName})> providers,
   required List<WorkflowCatalogModel> models,
   required String Function(String dottedId) format,

@@ -91,8 +91,7 @@ class AccessModeDropdown extends StatelessWidget {
     final selected = await showGeneralDialog<ApprovalMode>(
       context: context,
       barrierDismissible: true,
-      barrierLabel:
-          MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       // Measured scrim: 55% black over the whole conversation.
       barrierColor: const Color(0x8C000000),
       // Measured appear: no ramp; the card is fully open within one
@@ -276,7 +275,8 @@ class AccessModeTrigger extends StatelessWidget {
             widthFactor: 1,
             heightFactor: 1,
             child: CustomPaint(
-                size: const Size(18, 18), painter: _ShieldAlertPainter(shieldColor!)),
+                size: const Size(18, 18),
+                painter: _ShieldAlertPainter(shieldColor!)),
           ),
         ),
       );
@@ -399,58 +399,55 @@ class AccessModeCard extends StatelessWidget {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             for (final m in AccessModeDropdown.displayOrder) ...[
               if (m != ApprovalMode.twop || twopAvailable || current == m) ...[
-              if (m == AccessModeDropdown.displayOrder[1])
-                const Divider(height: 1, thickness: 1, color: _dividerColor),
-              InkWell(
-                key: Key('access-option-${m.name}'),
-                onTap:
-                    onSelected == null ? null : () => onSelected!(m),
-                child: ConstrainedBox(
-                  constraints:
-                      const BoxConstraints(minHeight: _rowPitch),
-                  child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: _hPad),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(top: _iconTop),
-                          child: Icon(AccessModeDropdown.iconOf(m),
-                              size: _iconSize, color: _titleColor),
-                        ),
-                        const SizedBox(width: _textGap),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              BidiText(title(m),
-                                  style: const TextStyle(
-                                      fontSize: 14.1,
-                                      fontWeight: FontWeight.w600,
-                                      color: _titleColor,
-                                      height: 1.35)),
-                              const SizedBox(height: 2),
-                              BidiText(desc(m),
-                                  style: const TextStyle(
-                                      fontSize: 11.8,
-                                      color: _subtitleColor,
-                                      height: 1.5)),
-                            ],
+                if (m == AccessModeDropdown.displayOrder[1])
+                  const Divider(height: 1, thickness: 1, color: _dividerColor),
+                InkWell(
+                  key: Key('access-option-${m.name}'),
+                  onTap: onSelected == null ? null : () => onSelected!(m),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: _rowPitch),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: _hPad),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: _iconTop),
+                            child: Icon(AccessModeDropdown.iconOf(m),
+                                size: _iconSize, color: _titleColor),
                           ),
-                        ),
-                        if (m == current)
-                          const Padding(
-                            padding: EdgeInsets.only(top: 4),
-                            child: Icon(Icons.check,
-                                size: 15, color: _checkColor),
+                          const SizedBox(width: _textGap),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                BidiText(title(m),
+                                    style: const TextStyle(
+                                        fontSize: 14.1,
+                                        fontWeight: FontWeight.w600,
+                                        color: _titleColor,
+                                        height: 1.35)),
+                                const SizedBox(height: 2),
+                                BidiText(desc(m),
+                                    style: const TextStyle(
+                                        fontSize: 11.8,
+                                        color: _subtitleColor,
+                                        height: 1.5)),
+                              ],
+                            ),
                           ),
-                      ],
+                          if (m == current)
+                            const Padding(
+                              padding: EdgeInsets.only(top: 4),
+                              child: Icon(Icons.check,
+                                  size: 15, color: _checkColor),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
               ],
             ],
           ]),

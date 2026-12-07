@@ -50,7 +50,8 @@ class ChatErrorBanner extends StatelessWidget {
 
   /// Host seams for libs pending in the source drop; see chat_error.dart.
   final String? Function(PaneUiError error)? remoteFailureMessage;
-  final String? Function(String? code, String message)? providerBusinessMessageKey;
+  final String? Function(String? code, String message)?
+      providerBusinessMessageKey;
   final bool Function(String message)? suspiciousEmptyModelResult;
 
   @override
@@ -246,8 +247,7 @@ class ChatErrorBanner extends StatelessWidget {
               ),
               child: Text(
                 error.detail ?? '',
-                style: TextStyle(
-                    fontSize: 13, color: colors.foregroundSubtle),
+                style: TextStyle(fontSize: 13, color: colors.foregroundSubtle),
               ),
             ),
           ),

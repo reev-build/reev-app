@@ -23,7 +23,11 @@ bool isCuaToolRow(ToolCallRow r) =>
 /// latest tool summary while running, "Computer Use" once complete, live
 /// event count, and a max-288px stick-to-bottom viewport of nested rows.
 class CuaGroupView extends StatefulWidget {
-  const CuaGroupView({super.key, required this.rows, required this.running, required this.childBuilder});
+  const CuaGroupView(
+      {super.key,
+      required this.rows,
+      required this.running,
+      required this.childBuilder});
   final List<ToolCallRow> rows;
   final bool running;
 
@@ -42,7 +46,8 @@ class _CuaGroupViewState extends State<CuaGroupView> {
 
   static const _threshold = 8.0;
 
-  bool get _atBottom => !_scroll.hasClients ||
+  bool get _atBottom =>
+      !_scroll.hasClients ||
       _scroll.position.maxScrollExtent - _scroll.position.pixels <= _threshold;
 
   void _follow() {
@@ -75,7 +80,8 @@ class _CuaGroupViewState extends State<CuaGroupView> {
       _open = true;
     }
     if (old.rows.length != widget.rows.length) {
-      scheduleMicrotask(() => WidgetsBinding.instance.addPostFrameCallback((_) => _follow()));
+      scheduleMicrotask(
+          () => WidgetsBinding.instance.addPostFrameCallback((_) => _follow()));
     }
   }
 
@@ -92,9 +98,7 @@ class _CuaGroupViewState extends State<CuaGroupView> {
     final s = PaneStrings.of(context);
     final locale = Localizations.localeOf(context).languageCode;
     final last = widget.rows.last;
-    final summary = widget.running
-        ? tc.cuaSummary(_adapt(last), locale)
-        : null;
+    final summary = widget.running ? tc.cuaSummary(_adapt(last), locale) : null;
     final n = widget.rows.length;
     final events = tc.cuaT(locale, 'GroupEvent', {'count': n});
     final title = widget.running

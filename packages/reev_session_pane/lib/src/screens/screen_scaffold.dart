@@ -3,7 +3,12 @@ import 'package:reev_design/reev_design.dart';
 
 /// Page frame shared by the four screens: back button at 44, wrapped title.
 class ScreenScaffold extends StatelessWidget {
-  const ScreenScaffold({super.key, required this.title, required this.backLabel, required this.body, this.actions = const []});
+  const ScreenScaffold(
+      {super.key,
+      required this.title,
+      required this.backLabel,
+      required this.body,
+      this.actions = const []});
   final String title;
   final String backLabel;
   final Widget body;
@@ -31,7 +36,9 @@ class ScreenScaffold extends StatelessWidget {
             onPressed: () => Navigator.maybePop(context),
           ),
         ),
-        title: Text(title, maxLines: 2, style: context.typography.lg.copyWith(color: c.foreground)),
+        title: Text(title,
+            maxLines: 2,
+            style: context.typography.lg.copyWith(color: c.foreground)),
         actions: actions,
       ),
       body: SafeArea(top: false, child: body),
@@ -48,14 +55,20 @@ class ScreenSectionTitle extends StatelessWidget {
         padding: const EdgeInsetsDirectional.only(bottom: ReevSpacing.s2),
         child: Semantics(
           header: true,
-          child: Text(text, style: context.typography.base.copyWith(fontWeight: FontWeight.w600, color: context.colors.foreground)),
+          child: Text(text,
+              style: context.typography.base.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: context.colors.foreground)),
         ),
       );
 }
 
 /// Glass-less card used for grouped content (solid fill, md radius).
 class ScreenCard extends StatelessWidget {
-  const ScreenCard({super.key, required this.child, this.padding = const EdgeInsetsDirectional.all(ReevSpacing.s4)});
+  const ScreenCard(
+      {super.key,
+      required this.child,
+      this.padding = const EdgeInsetsDirectional.all(ReevSpacing.s4)});
   final Widget child;
   final EdgeInsetsGeometry padding;
   @override

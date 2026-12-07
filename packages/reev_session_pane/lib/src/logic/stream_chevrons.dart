@@ -37,7 +37,8 @@ List<String> streamChevronPaths(
   ];
 }
 
-String _chevron(double x, double y, StreamDirection direction, double offset, int sign) {
+String _chevron(
+    double x, double y, StreamDirection direction, double offset, int sign) {
   if (direction == StreamDirection.down) {
     final cy = y + offset;
     return 'M${svgNum(x - _halfHeight)},${svgNum(cy - _halfWidth)} '
@@ -52,8 +53,11 @@ String _chevron(double x, double y, StreamDirection direction, double offset, in
 
 /// Bounds of a chevron group box (the DOM StreamChevronsBox): the SVG is
 /// centred on the host point, the host breaks its own line there.
-({double width, double height}) streamChevronBox(StreamDirection direction, [int count = 3]) {
+({double width, double height}) streamChevronBox(StreamDirection direction,
+    [int count = 3]) {
   final vertical = direction == StreamDirection.down;
   final long = (count - 1) * _pitch + 2 * _halfHeight + 2;
-  return vertical ? (width: 2 * _halfHeight + 2, height: long) : (width: long, height: 2 * _halfHeight + 2);
+  return vertical
+      ? (width: 2 * _halfHeight + 2, height: long)
+      : (width: long, height: 2 * _halfHeight + 2);
 }

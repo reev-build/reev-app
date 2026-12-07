@@ -64,7 +64,9 @@ class ThoughtLevelEntry {
 
   @override
   bool operator ==(Object other) =>
-      other is ThoughtLevelEntry && other.value == value && other.label == label;
+      other is ThoughtLevelEntry &&
+      other.value == value &&
+      other.label == label;
   @override
   int get hashCode => Object.hash(value, label);
 }
@@ -106,8 +108,9 @@ ThoughtLevelOption resolveThoughtLevelOption({
   required String Function(String dottedId) format,
 }) {
   return ThoughtLevelOption(
-    currentValue:
-        currentLevel != null && values.contains(currentLevel) ? currentLevel : '',
+    currentValue: currentLevel != null && values.contains(currentLevel)
+        ? currentLevel
+        : '',
     entries: [
       for (final value in values)
         ThoughtLevelEntry(

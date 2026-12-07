@@ -42,6 +42,7 @@ abstract class SessionPaneController {
   /// session + bundle digest (host-local, not persisted).
   Future<void> reviewWorkspaceHooks() async {}
   Future<void> dismissWorkspaceHooks() async {}
+
   /// Re-send a user message whose send failed.
   Future<void> retrySend(String rowId) async {}
 
@@ -66,8 +67,14 @@ abstract class SessionPaneController {
       {String? text}) async {}
 
   /// Answer (or skip, with an empty list) a docked question prompt.
-  Future<void> answerQuestion(
-      String promptId, List<QuestionAnswer> answers) async {}
+  ///
+  /// A submitted answer list is always an accept, even when it is empty:
+  /// AskUserQuestion is optional clarification, and the agent continues with
+  /// whatever it was given. [decline] is the dismiss path (the reference's
+  /// chat.elicitation.dismiss, which responds "decline"), never an empty
+  /// submit.
+  Future<void> answerQuestion(String promptId, List<QuestionAnswer> answers,
+      {bool decline = false}) async {}
 }
 
 /// Mount point for tool cards (built by the tool-renderer track). Return null

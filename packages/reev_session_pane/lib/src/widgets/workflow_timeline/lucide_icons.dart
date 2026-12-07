@@ -73,9 +73,7 @@ class LucideGlyphPainter extends CustomPainter {
       case LucideGlyph.loaderCircle:
         path.moveTo(21, 12);
         path.arcToPoint(const Offset(14.781, 3.44),
-            radius: const Radius.circular(9),
-            largeArc: true,
-            clockwise: true);
+            radius: const Radius.circular(9), largeArc: true, clockwise: true);
       case LucideGlyph.arrowUpRight:
         path.moveTo(7, 7);
         path.lineTo(17, 7);
@@ -279,9 +277,7 @@ class LucideGlyphPainter extends CustomPainter {
         path.lineTo(16, 10);
         path.moveTo(3.34, 19);
         path.arcToPoint(const Offset(20.66, 19),
-            radius: const Radius.circular(10),
-            largeArc: true,
-            clockwise: true);
+            radius: const Radius.circular(10), largeArc: true, clockwise: true);
       case LucideGlyph.messageCircleQuestion:
         path.moveTo(2.992, 16.342);
         path.arcToPoint(const Offset(3.086, 17.509),

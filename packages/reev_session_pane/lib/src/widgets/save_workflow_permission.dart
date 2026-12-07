@@ -76,7 +76,10 @@ class _ClampedTextState extends State<ClampedText> {
 
 class _MetadataRow extends StatelessWidget {
   const _MetadataRow(
-      {required this.label, required this.value, this.mono = false, this.clamp = false});
+      {required this.label,
+      required this.value,
+      this.mono = false,
+      this.clamp = false});
   final String label;
   final String value;
   final bool mono;
@@ -147,16 +150,15 @@ class _WorkflowArgsTable extends StatelessWidget {
                     color: colors.foregroundSubtle))),
         Padding(
             padding: const EdgeInsetsDirectional.only(top: 6, end: 12),
-            child:
-                Text(arg.type ?? _noValuePlaceholder, style: cellSubtle)),
+            child: Text(arg.type ?? _noValuePlaceholder, style: cellSubtle)),
         Padding(
             padding: const EdgeInsetsDirectional.only(top: 6, end: 12),
             child: Text(
                 arg.required
                     ? s.t('wfSaveArgsRequiredYes')
                     : s.t('wfSaveArgsRequiredNo'),
-                style: TextStyle(
-                    fontSize: 13, color: colors.foregroundSubtlest))),
+                style:
+                    TextStyle(fontSize: 13, color: colors.foregroundSubtlest))),
         Padding(
             padding: const EdgeInsetsDirectional.only(top: 6),
             child: Text(
@@ -229,8 +231,7 @@ class _SaveWorkflowPermissionBlockState
     final s = PaneStrings.of(context);
     final colors = context.colors;
     final input = readSaveWorkflowInput(widget.input);
-    final title =
-        s.t(input.overwrite ? 'wfSaveOverwriteTitle' : 'wfSaveTitle');
+    final title = s.t(input.overwrite ? 'wfSaveOverwriteTitle' : 'wfSaveTitle');
 
     return Column(
       key: const Key('save-workflow-permission-block'),
@@ -261,12 +262,11 @@ class _SaveWorkflowPermissionBlockState
             // Original SaveWorkflowOverwriteBadge: warning, engraved mono
             // uppercase micro-label.
             Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(2),
-                border: Border.all(
-                    color: colors.warning.withValues(alpha: 0.4)),
+                border:
+                    Border.all(color: colors.warning.withValues(alpha: 0.4)),
               ),
               child: Text(s.t('wfTcWorkflowSaveOverwrite').toUpperCase(),
                   style: TextStyle(
@@ -287,12 +287,10 @@ class _SaveWorkflowPermissionBlockState
             decoration: BoxDecoration(
               color: colors.warning.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(8),
-              border:
-                  Border.all(color: colors.warning.withValues(alpha: 0.4)),
+              border: Border.all(color: colors.warning.withValues(alpha: 0.4)),
             ),
             child: Text(s.t('wfSaveOverwriteHint'),
-                style: TextStyle(
-                    fontSize: 13, color: colors.foregroundSubtle)),
+                style: TextStyle(fontSize: 13, color: colors.foregroundSubtle)),
           ),
         ],
         const SizedBox(height: 12),
@@ -345,8 +343,7 @@ class _SaveWorkflowPermissionBlockState
             GestureDetector(
               key: const Key('wf-save-args-toggle'),
               behavior: HitTestBehavior.opaque,
-              onTap: () =>
-                  setState(() => _allArgsShown = !_allArgsShown),
+              onTap: () => setState(() => _allArgsShown = !_allArgsShown),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 2),
                 child: Text(
@@ -371,8 +368,7 @@ class _SaveWorkflowPermissionBlockState
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               AnimatedRotation(
                 turns: _scriptOpen ? 0.25 : 0,
-                duration:
-                    context.motion.effective(context.motion.fast),
+                duration: context.motion.effective(context.motion.fast),
                 child: Icon(Icons.chevron_right,
                     size: 14, color: colors.foregroundSubtlest),
               ),
@@ -406,8 +402,7 @@ class _SaveWorkflowPermissionBlockState
                       style: TextStyle(
                           fontSize: 12,
                           height: 1.5,
-                          fontFamily:
-                              context.typography.monoBase.fontFamily,
+                          fontFamily: context.typography.monoBase.fontFamily,
                           color: colors.foregroundSubtle)),
                 ),
               ),

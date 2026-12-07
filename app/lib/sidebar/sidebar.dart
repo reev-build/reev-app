@@ -36,6 +36,8 @@ class SidebarTask {
       this.interactionKind = ReevInteractionKind.permission,
       this.countdownVisibleAtMs,
       this.countdownDeadlineAtMs,
+      this.sessionFilePath,
+      this.eventLogPath,
       this.time,
       this.statusColor,
       this.pinned = false,
@@ -77,6 +79,11 @@ class SidebarTask {
   /// The prompt's auto-resolution window, epoch millis, when it will answer
   /// itself. Both null = no countdown.
   final int? countdownVisibleAtMs, countdownDeadlineAtMs;
+
+  /// The session's transcript and event-log files, as the host derives them
+  /// (backend/crates/reev-index/src/types.rs:154-166). Null when the summary
+  /// carried none; the menu then omits the copy entry rather than copying ''.
+  final String? sessionFilePath, eventLogPath;
 
   /// Preformatted relative-time label (original formatTaskRelativeTime).
   final String? time;

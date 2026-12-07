@@ -254,6 +254,8 @@ class ConnectedSidebar extends ConsumerWidget {
                 },
           onGoToConfig: () => go(Routes.settingsModels),
           workspacePath: taskWorkspacePath[id],
+          taskFilePath: t?.sessionFilePath,
+          logFilePath: t?.eventLogPath,
         );
       },
     );
@@ -522,6 +524,8 @@ SidebarTask taskOf(Map<String, dynamic> s, BuildContext context,
         countdown ? (autoMap['visibleAt'] as num?)?.toInt() : null,
     countdownDeadlineAtMs:
         countdown ? (autoMap['deadlineAt'] as num?)?.toInt() : null,
+    sessionFilePath: s['sessionFilePath'] as String?,
+    eventLogPath: s['eventLogPath'] as String?,
     pinned: s['pinned'] == true,
     // A deleted session is hidden the same way an archived one is; the list
     // is the only reader of this flag.

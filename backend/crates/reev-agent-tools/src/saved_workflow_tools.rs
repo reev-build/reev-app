@@ -179,8 +179,12 @@ impl Tool for SaveWorkflow {
                 if !args.is_empty() {
                     text.push_str(&format!(" It takes: {args}."));
                 }
+                // The call shape the contract declares and the one ListSavedWorkflows documents:
+                // `saved: {name, args}`. The flat `saved_name`/`saved_args` spelling the adapter also
+                // accepts is not what the schema the model reads declares, and two surfaces naming
+                // two spellings for one call is how a model learns the wrong one.
                 text.push_str(&format!(
-                    " Run it with CreateWorkflow({{\"saved_name\": \"{name}\"}}) (add \"saved_args\" for its arguments)."
+                    " Run it with CreateWorkflow({{\"saved\": {{\"name\": \"{name}\"}}}}) (add \"args\" inside that object for its arguments)."
                 ));
                 Ok(ToolOutput::ok(text.clone()).with_meta(json!({
                     "ok": true,

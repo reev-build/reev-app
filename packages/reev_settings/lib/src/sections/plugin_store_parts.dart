@@ -615,20 +615,47 @@ class StoreSegmentPill extends StatelessWidget {
   }
 }
 
-/// The reference's hero band: a themed gradient with the listing's example
-/// prompts stacked on it as dark translucent capsules. A prompt capsule starts
-/// a new task with that prompt, which is the only thing the band is for, so it
-/// is absent when the page cannot start one.
-class StoreHeroSection extends StatelessWidget {
+/// Test hook, in the spirit of Flutter's own `debugNetworkImageHttpClientProvider`:
+/// while it is set, the hero band loads the listing's banner through it instead
+/// of the network, so a golden can show a real image with no HTTP client. Null
+/// in production, where the band uses [NetworkImage].
+@visibleForTesting
+ImageProvider Function(String url)? debugStoreHeroImageProvider;
+
+/// The reference's hero band (`PluginStoreDetailView.tsx` HeroSection): the
+/// page's own theme gradient, the listing's banner over it at 80% opacity, a
+/// black 15% wash so the capsules read over any artwork, and the example
+/// prompts stacked as dark translucent capsules. The band draws when there is a
+/// banner or a prompt to show, and not otherwise.
+///
+/// A prompt capsule starts a new task with that prompt, so capsules only appear
+/// when the page can start one; the banner and its enlarge button do not depend
+/// on that.
+class StoreHeroSection extends StatefulWidget {
   const StoreHeroSection({
     super.key,
     required this.item,
     required this.prompts,
     required this.onUsePrompt,
+    this.heroImageUrl,
   });
   final StorePluginItem item;
   final List<String> prompts;
   final void Function(String prompt) onUsePrompt;
+
+  /// The listing's own banner ([PluginStoreListing.heroImageUrl], https only).
+  /// Null when the listing has none, which is not an error.
+  final String? heroImageUrl;
+
+  @override
+  State<StoreHeroSection> createState() => _StoreHeroSectionState();
+}
+
+class _StoreHeroSectionState extends State<StoreHeroSection> {
+  /// Reference `heroFailed`: a banner that fails to load is gone, and with it
+  /// the enlarge button - the reference hides both together rather than showing
+  /// a button that would open a broken image.
+  bool _heroFailed = false;
 
   /// Reference `resolveExamplePromptDocumentIcon`: a prompt that names a pdf
   /// gets the pdf glyph, a spreadsheet extension gets the sheet, everything
@@ -642,6 +669,11 @@ class StoreHeroSection extends StatelessWidget {
     return Icons.description_outlined;
   }
 
+  void _failed() {
+    if (!mounted) return;
+    setState(() => _heroFailed = true);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.typography;
@@ -649,8 +681,8 @@ class StoreHeroSection extends StatelessWidget {
     final locale = Localizations.localeOf(context).toLanguageTag();
     final name = resolveLocalizedText(
       locale,
-      item.displayName,
-      item.listing?.displayNameI18n ?? const {},
+      widget.item.displayName,
+      widget.item.listing?.displayNameI18n ?? const {},
     );
     // Reference getThemeHeroPalette, zai-dark / zai-light rows: the band is the
     // page's own theme, not the plugin's, so it cannot be mistaken for the
@@ -658,10 +690,17 @@ class StoreHeroSection extends StatelessWidget {
     final base = dark ? const Color(0xFF161616) : const Color(0xFFFFFFFF);
     final mid = dark ? const Color(0xFF202020) : const Color(0xFFF8F8F8);
     final end = dark ? const Color(0xFF001D3D) : const Color(0xFFEBF4FF);
+    final url = widget.heroImageUrl;
+    final hero = url == null || _heroFailed
+        ? null
+        : (debugStoreHeroImageProvider ?? NetworkImage.new)(url);
     return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
+      // Reference `rounded-xl`: 12, not the 16 a card uses.
+      borderRadius: BorderRadius.circular(12),
       child: Container(
-        constraints: const BoxConstraints(minHeight: 180),
+        // Reference `min-h-72` on a phone; on a wide layout it becomes a 3:1
+        // banner, which this page does not reach at phone widths.
+        height: 288,
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
@@ -688,28 +727,112 @@ class StoreHeroSection extends StatelessWidget {
                 size: 200,
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  for (final p in prompts)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: _PromptPill(
-                        key: ValueKey('store-prompt-$p'),
-                        icon: _iconFor(p),
-                        name: name,
-                        prompt: p,
-                        onTap: () => onUsePrompt(p),
-                        style: t,
+            if (hero != null)
+              Positioned.fill(
+                child: Opacity(
+                  opacity: 0.8,
+                  child: Image(
+                    key: const ValueKey('store-hero-image'),
+                    image: hero,
+                    fit: BoxFit.cover,
+                    // A broken banner hides itself and the enlarge button, and
+                    // leaves the gradient behind.
+                    errorBuilder: (_, _, _) {
+                      WidgetsBinding.instance.addPostFrameCallback(
+                        (_) => _failed(),
+                      );
+                      return const SizedBox.shrink();
+                    },
+                  ),
+                ),
+              ),
+            // Reference `bg-black/15` wash between the artwork and the text.
+            const Positioned.fill(child: ColoredBox(color: Color(0x26000000))),
+            if (widget.prompts.isNotEmpty)
+              Positioned.fill(
+                child: Padding(
+                  // Reference `p-5`.
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    spacing: 16,
+                    children: [
+                      for (final p in widget.prompts)
+                        _PromptPill(
+                          key: ValueKey('store-prompt-$p'),
+                          icon: _iconFor(p),
+                          name: name,
+                          prompt: p,
+                          onTap: () => widget.onUsePrompt(p),
+                          style: t,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            if (hero != null)
+              Positioned(
+                // Reference `right-3 top-3`, physical, not directional.
+                right: 12,
+                top: 12,
+                // Reference `variant="secondary"` on a 36dp icon button: an
+                // opaque chip in the page's own surface colour, so it keeps
+                // its contrast over whatever artwork the listing ships.
+                child: Material(
+                  color: dark
+                      ? const Color(0xFF2A2A2A)
+                      : const Color(0xFFFFFFFF),
+                  shape: const CircleBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    key: const ValueKey('store-hero-preview'),
+                    onTap: () => _preview(context, hero, name),
+                    customBorder: const CircleBorder(),
+                    child: SizedBox(
+                      width: 36,
+                      height: 36,
+                      child: Icon(
+                        Icons.open_in_full,
+                        size: 16,
+                        color: dark
+                            ? const Color(0xFFEDEDED)
+                            : const Color(0xFF1A1A1A),
                       ),
                     ),
-                ],
+                  ),
+                ),
               ),
-            ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// Reference DialogContent: the banner alone at up to 80% of the viewport
+  /// height, contained rather than cropped, titled with the plugin's name.
+  void _preview(BuildContext context, ImageProvider hero, String name) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                name,
+                style: Theme.of(
+                  ctx,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 12),
+              Flexible(
+                child: Image(image: hero, fit: BoxFit.contain),
+              ),
+            ],
+          ),
         ),
       ),
     );

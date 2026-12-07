@@ -27,21 +27,29 @@ import 'plugin_store_parts.dart';
 ///   installed card carries Update and a "…" menu (enable/disable, uninstall);
 ///   an uninstalled one carries Install. The row opens the detail page.
 /// - Detail: avatar, name with the paid-plan badge, Update / "…" / Try now (or
-///   Install), description, the missing-source warning, the hero band with the
-///   listing's example prompts as capsules that start a task, and the
-///   Information block (developer, category, version, website, privacy policy,
-///   terms of service - https only).
+///   Install), description, the missing-source warning, the hero band (the
+///   listing's banner at 80% over the theme gradient, an enlarge button that
+///   opens it full-height, and the listing's example prompts as capsules that
+///   start a task), and the Information block (developer, category, version,
+///   website, privacy policy, terms of service - https only).
 ///
-/// Still cut vs the reference, and why:
-/// - The "App plugins" section and the plugin-UI capability block: they need
-///   the component kinds a plugin ships, and plugins/overview does not carry
-///   them for catalog entries. Drawing an empty section would claim a plugin
-///   ships no interface when we simply did not ask.
-/// - Component groups on the detail page (MCP servers, skills, commands,
-///   subagents, hooks): plugins/describe answers only for an installed plugin,
-///   so a catalog entry cannot be described. The hook is a separate change.
-/// - Paid-plan gating, OAuth, config editing, remote sync, marketplace
-///   drag-drop: not part of this page.
+/// Still cut vs the reference, and why. These are decisions, not absences:
+/// - The "App plugins" section and the plugin-UI capability block
+///   (`PluginStorePage.tsx:812-820` and the `useMarketPluginUi` surfaces): they
+///   are built from the component kinds a plugin ships, and `plugins/overview`
+///   does not carry them for catalog entries (`plugins_agent.rs` `summary()`).
+///   Drawing an empty section would claim a plugin ships no interface when we
+///   simply did not ask. Needs a hub change first.
+/// - Component groups on the detail page - MCP servers, skills, commands,
+///   subagents, hooks (`PluginStoreDetailView.tsx:121-127`, built from
+///   `item.info`): `plugins/describe` answers only for an installed plugin, so
+///   a catalog entry cannot be described. Same hub change.
+/// - The reference's "Manage installed" header action and its manage view
+///   (`PluginStorePage.tsx:636-645`, `:657`): our Plugins tab is that view and
+///   the store closes back onto it, so the button would duplicate a screen the
+///   reader already has.
+/// - Paid-plan gating at install, OAuth, config editing, remote sync,
+///   marketplace drag-drop: not part of this page.
 class PluginsStoreSection extends StatefulWidget {
   const PluginsStoreSection({super.key, required this.scope, this.onClose});
   final SectionScope scope;
@@ -892,6 +900,11 @@ class _PluginsStoreSectionState extends State<PluginsStoreSection> {
     );
     final prompts = listing?.examplePrompts ?? const <String>[];
     final canTry = _c.onPluginTry != null;
+    // The listing's banner, https only; '' means the listing has none.
+    final banner = switch (listing?.heroImageUrl) {
+      final u? when u.isNotEmpty => u,
+      _ => null,
+    };
     final busy = _busy.contains(item.id);
 
     final developer = listing?.author ?? '';
@@ -1051,10 +1064,14 @@ class _PluginsStoreSectionState extends State<PluginsStoreSection> {
               ),
             ],
           ),
-        if (canTry && prompts.isNotEmpty)
+        // Reference HeroSection: draws when there is a banner or a prompt.
+        // Capsules need somewhere to go, so they follow canTry; the banner and
+        // its enlarge button do not.
+        if (banner != null || (canTry && prompts.isNotEmpty))
           StoreHeroSection(
             item: item,
-            prompts: prompts,
+            prompts: canTry ? prompts : const [],
+            heroImageUrl: banner,
             onUsePrompt: (p) => _try(item, p),
           ),
         if (hasInfo)

@@ -1,6 +1,15 @@
 import 'package:flutter/widgets.dart';
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart'
-    show FilledButton, Icons, MaterialApp, TextField;
+    show
+        Dialog,
+        FilledButton,
+        Icons,
+        Image,
+        MaterialApp,
+        MemoryImage,
+        TextField;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_settings/reev_settings.dart';
@@ -74,6 +83,7 @@ const _catalog = <Map<String, Object?>>[
       'privacyPolicy': 'https://zcode.z.ai/privacy',
       'termsOfService': 'https://zcode.z.ai/terms',
       'examplePrompts': ['Summarize this pdf', 'Turn this csv into a table'],
+      'heroImage': 'https://zcode.z.ai/hero-documents.png',
     },
   },
   {
@@ -88,6 +98,8 @@ const _catalog = <Map<String, Object?>>[
       'displayName': 'PDF',
       'category': 'productivity',
       'author': 'ZCode Labs',
+      // Plain http: the band must refuse it, so this entry draws no banner.
+      'heroImage': 'http://insecure.example.com/hero-pdf.png',
     },
   },
   {
@@ -733,6 +745,85 @@ void main() {
     expect(_card('Journal@zcode-official'), findsOneWidget);
     expect(find.text('Show less'), findsOneWidget);
     expect(find.text('See Glyph, Harbor, and 2 more'), findsNothing);
+  });
+
+  // 8x8 two-tone PNG: left half deep blue, right half sand. Small on purpose -
+  // the band crops it to cover, so all a golden needs is two colours that
+  // cannot be mistaken for the gradient behind them.
+  final _heroPng = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFklEQVR4nGOQtsqGo5uLo+GIYWhJAACWmVLhrLgj+wAAAABJRU5ErkJggg==',
+  );
+
+  testWidgets('the hero band draws the listing banner and enlarges it', (
+    t,
+  ) async {
+    debugStoreHeroImageProvider = (url) => MemoryImage(_heroPng);
+    addTearDown(() => debugStoreHeroImageProvider = null);
+    await _openStore(t, _ctl());
+    await t.tap(_cardFirst('Documents@zcode-official'));
+    await t.pumpAndSettle();
+
+    // The banner is drawn behind the capsules, from an https url only.
+    expect(find.byKey(const ValueKey('store-hero-image')), findsOneWidget);
+
+    await t.tap(find.byKey(const ValueKey('store-hero-preview')));
+    await t.pumpAndSettle();
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(Dialog), matching: find.byType(Image)),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a plain-http banner is refused, so the band is capsules only', (
+    t,
+  ) async {
+    final seen = <String>[];
+    debugStoreHeroImageProvider = (url) {
+      seen.add(url);
+      return MemoryImage(_heroPng);
+    };
+    addTearDown(() => debugStoreHeroImageProvider = null);
+    await _openStore(t, _ctl());
+    await t.tap(_cardFirst('PDF@zcode-official'));
+    await t.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('store-hero-image')), findsNothing);
+    // Nothing asked the loader for the insecure url.
+    expect(seen.where((u) => u.contains('insecure.example.com')), isEmpty);
+  });
+
+  testWidgets('golden: store detail with the listing banner, en dark 390', (
+    t,
+  ) async {
+    debugStoreHeroImageProvider = (url) => MemoryImage(_heroPng);
+    addTearDown(() => debugStoreHeroImageProvider = null);
+    final c = _ctl();
+    c.onPluginTry = (item, prompt) async {};
+    c.onLaunchUrl = (url) async {};
+    await _openStore(t, c);
+    await t.tap(_cardFirst('Documents@zcode-official'));
+    await t.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp).first,
+      matchesGoldenFile('goldens/plugins_store_detail_hero_en_dark_390.png'),
+    );
+  });
+
+  testWidgets('golden: store hero enlarged, en dark 390', (t) async {
+    debugStoreHeroImageProvider = (url) => MemoryImage(_heroPng);
+    addTearDown(() => debugStoreHeroImageProvider = null);
+    final c = _ctl();
+    c.onPluginTry = (item, prompt) async {};
+    await _openStore(t, c);
+    await t.tap(_cardFirst('Documents@zcode-official'));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('store-hero-preview')));
+    await t.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp).first,
+      matchesGoldenFile('goldens/plugins_store_hero_preview_en_dark_390.png'),
+    );
   });
 
   testWidgets('golden: long category collapsed, en dark 390', (t) async {

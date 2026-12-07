@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import '../l10n/strings.dart';
@@ -38,6 +39,91 @@ class _PermissionDockState extends State<PermissionDock> {
     if (old.prompt.id != widget.prompt.id) _picked = null;
   }
 
+  /// True when the note field owns the keyboard: a digit typed there is text,
+  /// never an answer. The reference keeps the textarea's own key handler and
+  /// stops propagation (PermissionDialog.tsx:735-744), so the shortcut scope
+  /// here is the option rows only.
+  bool _noteOwnsKeyboard() {
+    final f = FocusManager.instance.primaryFocus;
+    if (f == null) return false;
+    // The text field's focus node sits inside its EditableText: the widget at
+    // the node is a Focus with debugLabel "EditableText", so check the label
+    // and the ancestor, not the widget type.
+    if (f.debugLabel == 'EditableText') return true;
+    return f.context?.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  static int? _digitOf(LogicalKeyboardKey k) {
+    const digits = [
+      LogicalKeyboardKey.digit1,
+      LogicalKeyboardKey.digit2,
+      LogicalKeyboardKey.digit3,
+      LogicalKeyboardKey.digit4,
+      LogicalKeyboardKey.digit5,
+      LogicalKeyboardKey.digit6,
+      LogicalKeyboardKey.digit7,
+      LogicalKeyboardKey.digit8,
+      LogicalKeyboardKey.digit9,
+      LogicalKeyboardKey.numpad1,
+      LogicalKeyboardKey.numpad2,
+      LogicalKeyboardKey.numpad3,
+      LogicalKeyboardKey.numpad4,
+      LogicalKeyboardKey.numpad5,
+      LogicalKeyboardKey.numpad6,
+      LogicalKeyboardKey.numpad7,
+      LogicalKeyboardKey.numpad8,
+      LogicalKeyboardKey.numpad9,
+    ];
+    final i = digits.indexOf(k);
+    if (i < 0) return null;
+    return (i % 9) + 1;
+  }
+
+  void _move(int delta, List<PermissionOption> rows) {
+    if (rows.isEmpty) return;
+    final cur = rows.indexWhere((e) => e.id == _picked);
+    var i = cur < 0 ? (delta > 0 ? 0 : rows.length - 1) : cur + delta;
+    for (var n = 0; n < rows.length; n++) {
+      i = (i + rows.length) % rows.length;
+      if (rows[i].enabled) break;
+    }
+    setState(() => _picked = rows[i].id);
+  }
+
+  /// The reference's option shortcuts (PermissionDialog.tsx:765-810): a digit
+  /// answers that row, arrows move the selection, Enter confirms it.
+  KeyEventResult _onKey(KeyEvent ev, List<PermissionOption> rows) {
+    if (ev is KeyUpEvent) return KeyEventResult.ignored;
+    if (_noteOwnsKeyboard()) return KeyEventResult.ignored;
+    final k = ev.logicalKey;
+    final d = _digitOf(k);
+    if (d != null) {
+      if (d <= rows.length && rows[d - 1].enabled) {
+        ReevHaptics.fire(ReevHapticKind.medium);
+        widget.onAnswer(rows[d - 1].id, null);
+      }
+      return KeyEventResult.handled;
+    }
+    if (k == LogicalKeyboardKey.arrowDown ||
+        k == LogicalKeyboardKey.arrowRight) {
+      _move(1, rows);
+      return KeyEventResult.handled;
+    }
+    if (k == LogicalKeyboardKey.arrowUp || k == LogicalKeyboardKey.arrowLeft) {
+      _move(-1, rows);
+      return KeyEventResult.handled;
+    }
+    if (k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter) {
+      final p = _picked;
+      if (p != null) {
+        ReevHaptics.fire(ReevHapticKind.medium);
+        widget.onAnswer(p, null);
+      }
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   void _pick(PermissionOption e) {
     if (!e.enabled) return;
     if (_picked == e.id) {
@@ -56,6 +142,11 @@ class _PermissionDockState extends State<PermissionDock> {
     // A pick that the current prompt no longer offers answers nothing.
     final picked =
         o.any((e) => !e.freeText && e.id == _picked) ? _picked : null;
+    // The rows the number keys address, in wire order.
+    final numberedOnly = [
+      for (final e in o)
+        if (!e.freeText) e
+    ];
     final deny = o.where(_isReject).firstOrNull;
     final free = o.where((e) => e.freeText).firstOrNull;
     // Reference (PermissionDialog): one numbered row per option, in wire
@@ -118,41 +209,48 @@ class _PermissionDockState extends State<PermissionDock> {
                     child: prompt.header),
               _PinSlot(
                 pin: pin,
-                child: ReevApprovalDock(
-                  pinActions: pin,
-                  title: prompt.subject,
-                  riskLabel: riskLabel,
-                  risk: risk,
-                  // Reference: the card's subtitle is the awaiting line; each
-                  // option carries its own description in its row.
-                  description: s.t('awaiting'),
-                  command: prompt.command,
-                  // Backend may send the engine detail or raw tool input here
-                  // (v4_bridge): collapse any newlines so the chip stays one
-                  // line; the kit chip ellipsizes overflow.
-                  meta: [
-                    if (prompt.detail != null)
-                      ReevApprovalMeta(
-                          prompt.detail!
-                              .trim()
-                              .replaceAll(RegExp(r'\s*\n+\s*'), ' '),
-                          icon: Icons.folder_outlined)
-                  ],
-                  // Unused while numberedOptions is set; kept for the ctor.
-                  allowLabel: s.t('confirm'),
-                  denyLabel: deny?.label ?? s.t('cancel'),
-                  numberedOptions: numbered,
-                  // The reference's Confirm (common.confirm): answers the picked
-                  // row. Disabled-looking until something is picked, because it has
-                  // nothing to confirm yet.
-                  confirmLabel: s.t('confirm'),
-                  onConfirm:
-                      picked == null ? null : () => onAnswer(picked, null),
-                  freeTextHint: free == null ? null : s.t('permFree'),
-                  freeTextSendLabel: free == null ? null : s.t('send'),
-                  onFreeText: free == null
-                      ? null
-                      : (text) => onAnswer(free.id, text.trim()),
+                // The shortcut scope is the dock itself, never the pane, and
+                // _onKey ignores keys while the note field has focus.
+                child: Focus(
+                  autofocus: true,
+                  onKeyEvent: (n, ev) => _onKey(ev, numberedOnly),
+                  child: ReevApprovalDock(
+                    pinActions: pin,
+                    keyboardHint: s.t('permHint'),
+                    title: prompt.subject,
+                    riskLabel: riskLabel,
+                    risk: risk,
+                    // Reference: the card's subtitle is the awaiting line; each
+                    // option carries its own description in its row.
+                    description: s.t('awaiting'),
+                    command: prompt.command,
+                    // Backend may send the engine detail or raw tool input here
+                    // (v4_bridge): collapse any newlines so the chip stays one
+                    // line; the kit chip ellipsizes overflow.
+                    meta: [
+                      if (prompt.detail != null)
+                        ReevApprovalMeta(
+                            prompt.detail!
+                                .trim()
+                                .replaceAll(RegExp(r'\s*\n+\s*'), ' '),
+                            icon: Icons.folder_outlined)
+                    ],
+                    // Unused while numberedOptions is set; kept for the ctor.
+                    allowLabel: s.t('confirm'),
+                    denyLabel: deny?.label ?? s.t('cancel'),
+                    numberedOptions: numbered,
+                    // The reference's Confirm (common.confirm): answers the picked
+                    // row. Disabled-looking until something is picked, because it has
+                    // nothing to confirm yet.
+                    confirmLabel: s.t('confirm'),
+                    onConfirm:
+                        picked == null ? null : () => onAnswer(picked, null),
+                    freeTextHint: free == null ? null : s.t('permFree'),
+                    freeTextSendLabel: free == null ? null : s.t('send'),
+                    onFreeText: free == null
+                        ? null
+                        : (text) => onAnswer(free.id, text.trim()),
+                  ),
                 ),
               ),
             ],

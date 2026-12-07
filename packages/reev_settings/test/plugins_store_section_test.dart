@@ -183,6 +183,50 @@ const _installed = <Map<String, Object?>>[
   },
 ];
 
+/// Ten entries in one category, so the reference's collapse branch actually
+/// runs: six cards, then "See A, B, and N more". With one-to-three-item groups
+/// the branch was drawn by code no image ever showed.
+const _collapseNames = [
+  'Atlas',
+  'Beacon',
+  'Canvas',
+  'Draft',
+  'Ember',
+  'Field',
+  'Glyph',
+  'Harbor',
+  'Inkwell',
+  'Journal',
+];
+
+SettingsController _collapseCtl() {
+  final c = SettingsController.fixture();
+  c.update((s) {
+    s.availablePlugins = [
+      for (final n in _collapseNames)
+        storePluginItemFromOverview({
+          'id': '$n@zcode-official',
+          'name': n,
+          'marketplace': 'zcode-official',
+          'installed': false,
+          'description': '$n for the desk.',
+          'version': '1.0.0',
+          'listing': {
+            'publisherType': 'official',
+            'displayName': n,
+            'category': 'productivity',
+            'author': 'ZCode Labs',
+          },
+        }),
+    ];
+    s.plugins = const [];
+    s.marketplaces = [
+      for (final e in _marketplaces) marketplaceFromOverview(e),
+    ];
+  });
+  return c;
+}
+
 SettingsController _ctl() {
   final c = SettingsController.fixture();
   c.update((s) {
@@ -658,6 +702,55 @@ void main() {
     await t.tap(find.text('Add marketplace'));
     await t.pumpAndSettle();
     expect(added, 'https://example.com/m/marketplace.json');
+  });
+
+  testWidgets('a long category collapses to six and names the rest', (t) async {
+    await _openStore(t, _collapseCtl(), size: const Size(390, 1800));
+    // The reference opens every group expanded: all ten cards, and the toggle
+    // reads "Show less".
+    for (final n in _collapseNames) {
+      expect(_card('$n@zcode-official'), findsOneWidget);
+    }
+    expect(find.text('Show less'), findsOneWidget);
+
+    await t.tap(find.text('Show less'));
+    await t.pumpAndSettle();
+    // Six cards, and the four after them are not drawn.
+    expect(_card('Field@zcode-official'), findsOneWidget);
+    expect(_card('Glyph@zcode-official'), findsNothing);
+
+    // The reference's own message, settings.plugins.store.viewMore:
+    // "{count, plural, =0{See {names}} other{See {names}, and {count} more}}",
+    // with the first two hidden names and common.listSeparator between them.
+    final toggle = find.byKey(
+      const ValueKey('store-more-category:productivity'),
+    );
+    expect(toggle, findsOneWidget);
+    expect(find.text('See Glyph, Harbor, and 2 more'), findsOneWidget);
+
+    await t.tap(toggle);
+    await t.pumpAndSettle();
+    expect(_card('Journal@zcode-official'), findsOneWidget);
+    expect(find.text('Show less'), findsOneWidget);
+    expect(find.text('See Glyph, Harbor, and 2 more'), findsNothing);
+  });
+
+  testWidgets('golden: long category collapsed, en dark 390', (t) async {
+    await _openStore(t, _collapseCtl(), size: const Size(390, 1500));
+    await t.tap(find.text('Show less'));
+    await t.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp).first,
+      matchesGoldenFile('goldens/plugins_store_collapsed_en_dark_390.png'),
+    );
+  });
+
+  testWidgets('golden: long category expanded, en dark 390', (t) async {
+    await _openStore(t, _collapseCtl(), size: const Size(390, 1500));
+    await expectLater(
+      find.byType(MaterialApp).first,
+      matchesGoldenFile('goldens/plugins_store_expanded_en_dark_390.png'),
+    );
   });
 
   testWidgets('golden: store list, en dark 390', (t) async {

@@ -817,12 +817,9 @@ class _PluginsStoreSectionState extends State<PluginsStoreSection> {
     final t = context.typography;
     return Row(
       children: [
-        if (widget.onClose != null)
-          IconButton(
-            tooltip: l.commonBack,
-            icon: Icon(Icons.arrow_back, size: 20, color: c.foreground),
-            onPressed: widget.onClose,
-          ),
+        // No page-level back chevron: on a phone the settings page's own app
+        // bar carries back, and a second one a row below reads as a mistake.
+        // The title row keeps the title and the actions only.
         Expanded(
           child: Text(
             // The reference's store header title is workspace.openPluginsSettings
@@ -950,16 +947,9 @@ class _PluginsStoreSectionState extends State<PluginsStoreSection> {
                 constraints: const BoxConstraints(
                   minHeight: ReevSpacing.minTouchTarget,
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.arrow_back, size: 18, color: c.foregroundSubtle),
-                    const SizedBox(width: 6),
-                    Text(
-                      l.settingsPluginsStoreBrowseAll,
-                      style: t.base.copyWith(color: c.foregroundSubtle),
-                    ),
-                  ],
+                child: Text(
+                  l.settingsPluginsStoreBrowseAll,
+                  style: t.base.copyWith(color: c.foregroundSubtle),
                 ),
               ),
             ),

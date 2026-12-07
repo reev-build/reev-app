@@ -81,9 +81,13 @@ ExplorerStrings explorerStringsOf(ReevL10n r) => ExplorerStrings(
     );
 
 /// Markdown labels from the catalogs. image/file/openImage/tableWrap are
-/// ScreensL10n keys (no reference id). PINNED: tableCopyFailed keeps the
-/// package default; the reference key takes {error}, the field is a plain
-/// string and nothing reads it, so it is not wired.
+/// ScreensL10n keys (no reference id).
+///
+/// tableCopyFailed goes through the package's builder hook, not its plain
+/// string: the catalog's sentence carries the reason ({error}), so an Arabic
+/// reader gets "فشل نسخ الجدول: `<reason>`" instead of the package's bare
+/// Arabic default with no reason. [MdLabels.tableCopyFailed] stays set as the
+/// fallback for a host that passes no hook.
 MdLabels mdLabelsOf(Locale locale) {
   final r = lookupReevL10n(locale);
   final sc = lookupScreensL10n(locale);
@@ -104,6 +108,7 @@ MdLabels mdLabelsOf(Locale locale) {
     tablePreviewDescription: r.markdownTablePreviewDescription,
     tableCopied: r.markdownTableCopySucceeded,
     tableCopyFailed: base.tableCopyFailed,
+    tableCopyFailedOf: r.markdownTableCopyFailed,
     tableDownloadFailed: r.markdownTableDownloadFailed,
     close: r.commonClose,
   );

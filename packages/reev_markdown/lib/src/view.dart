@@ -1450,8 +1450,8 @@ class _TableFrameState extends State<_TableFrame> {
         ),
       );
       if (mounted) _notify(l.tableCopied);
-    } catch (_) {
-      if (mounted) _notify(l.tableCopyFailed);
+    } catch (e) {
+      if (mounted) _notify(l.tableCopyFailedOf?.call('$e') ?? l.tableCopyFailed);
     }
   }
 

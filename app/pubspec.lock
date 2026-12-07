@@ -685,6 +685,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  reev_test_support:
+    dependency: "direct dev"
+    description:
+      path: "../packages/reev_test_support"
+      relative: true
+    source: path
+    version: "0.1.0"
   reev_timeline_rows:
     dependency: "direct main"
     description:

@@ -141,14 +141,14 @@ class _StorageUsagePageState extends State<StorageUsagePage> {
         if (u.partial)
           Padding(
             padding: const EdgeInsets.only(top: ReevSpacing.s2),
-            child: Text('${u.totalFiles} files counted, walk stopped at the '
-                'entry budget: these are floors, not totals.', style: mono),
+            child: Text(r.storageFilesCounted(u.totalFiles), style: mono),
           ),
       ],
     );
   }
 
   Widget _entry(BuildContext context, StorageEntry e, TextStyle mono) {
+    final r = ReevL10n.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: ReevSpacing.s2),
       child: Column(
@@ -156,11 +156,15 @@ class _StorageUsagePageState extends State<StorageUsagePage> {
         children: [
           Row(
             children: [
-              Expanded(child: Text(e.label)),
+              Expanded(
+                child: Text(e.label == kUnattributedLabel
+                    ? r.storageUnattributed
+                    : e.label),
+              ),
               Text('${e.partial ? '≥ ' : ''}${formatBytes(e.bytes)}'),
             ],
           ),
-          Text('${e.path}  ·  ${e.files} files', style: mono),
+          Text('${e.path}  ·  ${r.storageEntryFiles(e.files)}', style: mono),
         ],
       ),
     );

@@ -25,6 +25,8 @@ dependencies:
   reev_code:
     path: ../reev_code
 dev_dependencies:
+  reev_test_support:
+    path: ../reev_test_support
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0

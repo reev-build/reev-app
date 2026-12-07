@@ -176,7 +176,7 @@ ToolCardSpec buildExecute(ToolCallRow r, ToolContext c) {
   final rawOut = preview?.fullText ?? failureText ?? resultText;
   // original ExecuteOutput prepends "Exit code N" for non-zero exits
   final out = (d != null && d.exitCode != null && d.exitCode != 0)
-      ? 'Exit code ${d.exitCode}${rawOut.isEmpty ? '' : '\n$rawOut'}'
+      ? '${c.l10n.t('exitCode', {'code': '${d.exitCode}'})}${rawOut.isEmpty ? '' : '\n$rawOut'}'
       : rawOut;
   var st = cardStatusOf(r.status);
   // The host's own accounting of the capture: `stdoutBytes` is what the command

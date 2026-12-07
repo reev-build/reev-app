@@ -870,12 +870,22 @@ void main() {
   for (final (dn, dir) in [('ltr', TextDirection.ltr), ('rtl', TextDirection.rtl)]) {
     testWidgets('golden model menu pills $dn', (tester) async {
       final h = H();
-      await h.mount(tester, dir: dir);
+      // Mounted with the locale: the model menu's search row draws only when
+      // the catalog is installed (its placeholder and empty line are catalog
+      // strings, never Dart stand-ins), and a golden of a state the app never
+      // has would pass forever.
+      await h.mount(tester, dir: dir,
+          locale: const Locale('en'),
+          delegates: const [
+            ...ReevL10n.localizationsDelegates,
+            ...GlobalMaterialLocalizations.delegates,
+          ]);
       await tester.tap(find.text('GLM-4.6'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       // Rows are plain now, not pills: level 1 lists the providers only.
       expect(find.byType(ReevPillRow), findsNothing);
+      expect(find.byKey(const ValueKey('composer.menu.search')), findsOneWidget);
       expect(find.text('Z.ai'), findsOneWidget);
       expect(find.text('OpenAI'), findsOneWidget);
       expect(find.text('GPT-5'), findsNothing);

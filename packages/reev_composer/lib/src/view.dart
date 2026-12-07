@@ -1157,6 +1157,10 @@ class _State extends ConsumerState<ReevComposerView> {
               // Arabic gets its own placeholder and empty line.
               searchHint: menuL10n?.chatToolbarModelSearchPlaceholder,
               searchEmptyText: menuL10n?.chatToolbarModelEmpty,
+              // The reference namespaces this chat.toolbar.model.clearSearch;
+              // the sentence is the same sentence, and two keys with identical
+              // English and identical Arabic are two places to translate and
+              // two places to get wrong. Split them if they ever diverge.
               searchClearLabel: menuL10n?.settingsSearchClear,
               footer: widget.onManageModels != null && manageLabel != null
                   ? ReevOption(value: manageValue, label: manageLabel)

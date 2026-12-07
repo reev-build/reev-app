@@ -388,11 +388,13 @@ class ReevPendingInteractionCard extends StatelessWidget {
 
 /// One row of the status panel's works section.
 ///
-/// Read-only on purpose: the row has no tap target and no cancel control.
-/// Our ws client has no `cancelBackgroundWork` command, and the reference
-/// hides its Stop button when no cancel handler is wired, so nothing here
-/// looks actionable. [workId] is the join key against `workflowRuns`
-/// (`workId` ≡ `runId` in the v4 protocol).
+/// The row has no tap target, but it does carry Stop: the panel draws one per
+/// cancellable work whenever it has an `onCancelWork` handler, and that handler
+/// is the app's `cancelBackgroundWork {workId}` over the ws transport
+/// (app/lib/screens/state_session_controller.dart:629-647). The reference
+/// hides its Stop button when no cancel handler is wired, and so do we - the
+/// row keeps its height either way. [workId] is the join key against
+/// `workflowRuns` (`workId` ≡ `runId` in the v4 protocol).
 class ReevBackgroundWorkItem {
   const ReevBackgroundWorkItem({
     required this.workId,

@@ -1323,7 +1323,9 @@ class StateSessionController implements pane.SessionPaneController {
   /// node has not dispatched). A running work with no run row (a CLI old
   /// enough not to send `workflowRuns`) still shows, appended after the joined
   /// rows; a work that is neither joined nor running is not shown at all.
-  /// Read-only: no cancel, no open target.
+  /// No open target, but not read-only: the panel draws Stop on a cancellable
+  /// work and sends `cancelBackgroundWork {workId}` (cancelBackgroundWork
+  /// below).
   static List<pane.BackgroundWorkItem> _backgroundWorkItems(
       rs.ConversationSnapshot? snap) {
     if (snap == null) return const [];

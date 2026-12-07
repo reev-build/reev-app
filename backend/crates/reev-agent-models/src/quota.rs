@@ -17,8 +17,18 @@ pub struct QuotaNotice {
     pub ts: i64,
 }
 impl QuotaNotice {
+    /// What the banner shows: the provider's text, plus the one thing a reader cannot infer - a reset time written with
+    /// no zone was read as UTC, and someone in another zone will take it as local time. `resetTimezoneAssumed` was
+    /// published and read by nobody; this is its reader.
+    fn shown_message(&self) -> String {
+        if self.tz_assumed && self.resets_at_ms.is_some() {
+            format!("{} (the reset time was read as UTC: the provider gave no zone)", self.message)
+        } else {
+            self.message.clone()
+        }
+    }
     pub fn to_json(&self) -> Value {
-        json!({"kind":self.kind,"message":self.message,"resetsAtMs":self.resets_at_ms,"resetTimezoneAssumed":self.tz_assumed,"providerId":self.provider_id,"ts":self.ts})
+        json!({"kind":self.kind,"message":self.shown_message(),"resetsAtMs":self.resets_at_ms,"resetTimezoneAssumed":self.tz_assumed,"providerId":self.provider_id,"ts":self.ts})
     }
 }
 

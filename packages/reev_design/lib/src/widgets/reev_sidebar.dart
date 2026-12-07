@@ -59,6 +59,8 @@ class ReevSidebarTaskRow extends StatelessWidget {
     this.status,
     this.pinned = false,
     this.unread = false,
+    this.waiting = false,
+    this.waitingLabel,
     this.selected = false,
     this.onTap,
     this.onLongPress,
@@ -81,6 +83,16 @@ class ReevSidebarTaskRow extends StatelessWidget {
   final Color? status;
   final bool pinned;
   final bool unread;
+
+  /// The session is blocked on the user's Allow/Deny answer (the engine's
+  /// `waiting_permission`). The leading slot then carries
+  /// [ReevTaskAttentionGlyph] instead of a status dot: it is the one state the
+  /// user has to act on, so it outranks unread and the status color.
+  final bool waiting;
+
+  /// The catalog's words for [waiting], appended to the row's semantics label.
+  /// The design package carries no strings, so the app passes its own.
+  final String? waitingLabel;
   final bool selected;
   final VoidCallback? onTap;
 
@@ -100,14 +112,17 @@ class ReevSidebarTaskRow extends StatelessWidget {
         : (unread ? unreadDotColor : status);
     final t = context.typography;
     final r = context.shape.lgRadius;
+    final baseLabel = projectName == null
+        ? stripBidiControls(title)
+        : '${stripBidiControls(title)}, ${stripBidiControls(projectName!)}';
+    final label = semanticLabel ??
+        (waiting && waitingLabel != null
+            ? '$baseLabel, ${stripBidiControls(waitingLabel!)}'
+            : baseLabel);
     return Semantics(
       button: true,
       selected: selected,
-      label:
-          semanticLabel ??
-          (projectName == null
-              ? stripBidiControls(title)
-              : '${stripBidiControls(title)}, ${stripBidiControls(projectName!)}'),
+      label: label,
       onTap: onTap,
       excludeSemantics: true,
 
@@ -158,21 +173,23 @@ class ReevSidebarTaskRow extends StatelessWidget {
                       // error case here.
                       SizedBox(
                         width: 16,
-                        child: leading == null
-                            ? null
-                            : Center(
-                                child: Container(
-                                  key: leading == unreadDotColor
-                                      ? const ValueKey('sb.task.unread')
-                                      : null,
-                                  width: 6,
-                                  height: 6,
-                                  decoration: BoxDecoration(
-                                    color: leading,
-                                    shape: BoxShape.circle,
+                        child: waiting
+                            ? const Center(child: ReevTaskAttentionGlyph())
+                            : leading == null
+                                ? null
+                                : Center(
+                                    child: Container(
+                                      key: leading == unreadDotColor
+                                          ? const ValueKey('sb.task.unread')
+                                          : null,
+                                      width: 6,
+                                      height: 6,
+                                      decoration: BoxDecoration(
+                                        color: leading,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              ),
                       ),
                       const SizedBox(width: ReevSpacing.s2),
                       Expanded(
@@ -260,6 +277,26 @@ class ReevSidebarTaskRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The sidebar's attention glyph: this session is waiting for the user's answer
+/// to an Allow/Deny prompt (the engine's `waiting_permission`). Amber, and
+/// deliberately none of the other slot states: not the running spinner, not the
+/// blue unread dot, not the destructive error dot. It is drawn only while the
+/// engine reports that status and disappears when the answer flips it back, so
+/// it needs no timer and no local latch. The 14px mark sits inside the row's
+/// fixed 16px leading slot, so the title's left edge does not move.
+class ReevTaskAttentionGlyph extends StatelessWidget {
+  const ReevTaskAttentionGlyph({super.key, this.size = 14});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Icon(
+        Icons.warning_amber_rounded,
+        key: const ValueKey('sb.task.needsYou'),
+        size: size,
+        color: context.colors.warning,
+      );
 }
 
 /// Project header in the grouped list (original project row: 36 high on
@@ -749,6 +786,8 @@ class ReevSidebarTaskData {
     this.status,
     this.pinned = false,
     this.unread = false,
+    this.waiting = false,
+    this.waitingLabel,
     this.projectName,
   });
   final String id;
@@ -757,6 +796,10 @@ class ReevSidebarTaskData {
   final Color? status;
   final bool pinned;
   final bool unread;
+
+  /// Session blocked on an Allow/Deny answer; see [ReevSidebarTaskRow.waiting].
+  final bool waiting;
+  final String? waitingLabel;
 
   /// Set for rows listed outside their project (search, recents).
   final String? projectName;
@@ -848,6 +891,8 @@ class _ReevSidebarGroupedListState extends State<ReevSidebarGroupedList> {
         status: t.status,
         pinned: t.pinned,
         unread: t.unread,
+        waiting: t.waiting,
+        waitingLabel: t.waitingLabel,
         projectName: t.projectName,
         selected: t.id == widget.selectedTaskId,
         dragHandle: dragHandle,

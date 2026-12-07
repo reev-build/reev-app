@@ -454,11 +454,19 @@ void _clearUnreadOnOpen(WidgetRef ref, String sessionId) {
 
 SidebarTask taskOf(Map<String, dynamic> s, BuildContext context,
     {int? nowMs, bool remoteUnavailable = false}) {
-  final running = s['status'] == 'running';
+  // The engine reports an unanswered Allow/Deny prompt as waiting_permission on
+  // state.updated and flips it back on the same wire line when the answer lands
+  // (backend/crates/reev-agent-core/src/wire.rs:900-906). Read it as its own
+  // state: before this, the row fell through to "no state" and a session that
+  // was blocked on the user looked stopped.
+  final status = s['status'];
+  final running = status == 'running';
+  final waiting = status == 'waiting_permission';
   return SidebarTask(
     id: '${s['sessionId']}',
     title: sanitizeSessionTitle('${s['title'] ?? ''}'),
     running: running,
+    waiting: waiting,
     pinned: s['pinned'] == true,
     // A deleted session is hidden the same way an archived one is; the list
     // is the only reader of this flag.
@@ -473,9 +481,14 @@ SidebarTask taskOf(Map<String, dynamic> s, BuildContext context,
         nowMs: nowMs),
     statusColor: running
         ? context.colors.brand
-        : s['status'] == 'error'
+        : status == 'error'
             ? context.colors.destructive
-            : null,
+            // The grouped list and the search sheet draw this color as a dot;
+            // amber is the attention token, so the same session reads the same
+            // way in both lists.
+            : waiting
+                ? context.colors.warning
+                : null,
     createdAtMs: (s['createdAt'] as num?)?.toInt(),
     updatedAtMs: (s['lastActivityAt'] as num?)?.toInt(),
   );

@@ -32,6 +32,7 @@ class SidebarTask {
       this.running = false,
       this.unread = false,
       this.error = false,
+      this.waiting = false,
       this.time,
       this.statusColor,
       this.pinned = false,
@@ -56,6 +57,13 @@ class SidebarTask {
   final bool running;
   final bool unread;
   final bool error;
+
+  /// The session is blocked on the user's Allow/Deny answer: the engine reports
+  /// `waiting_permission` and flips it back when the answer lands
+  /// (backend/crates/reev-agent-core/src/wire.rs:900-906), so this flag is the
+  /// wire status and nothing else. No client-side timeout, no latch: an
+  /// approval that is answered stops showing it on the next state.updated.
+  final bool waiting;
 
   /// Preformatted relative-time label (original formatTaskRelativeTime).
   final String? time;
@@ -87,12 +95,14 @@ class SidebarProject {
 }
 
 /// SidebarTask -> design-package row data for the grouped list.
-ReevSidebarTaskData _groupTask(SidebarTask t) => ReevSidebarTaskData(
+ReevSidebarTaskData _groupTask(SidebarTask t, String waitingLabel) => ReevSidebarTaskData(
       id: t.id,
       title: t.title,
       time: t.time,
       status: t.statusColor,
       unread: t.unread,
+      waiting: t.waiting,
+      waitingLabel: waitingLabel,
     );
 
 /// Original MobileProjectSidebar composition, top to bottom:
@@ -285,7 +295,10 @@ class ReevSidebar extends StatelessWidget {
                               name: p.name,
                               hostTag: p.hostTag,
                               pinned: p.pinned,
-                              tasks: [for (final t in p.tasks) _groupTask(t)],
+                              tasks: [
+                                for (final t in p.tasks)
+                                  _groupTask(t, r.taskListWaitingForApproval)
+                              ],
                             ),
                         ],
                         looseTasks: const [],
@@ -477,6 +490,13 @@ class _TaskCard extends StatelessWidget {
           ),
         );
     Widget status() {
+      // A session waiting on Allow/Deny outranks every other slot state: it is
+      // the only one the user has to act on, and an unanswered prompt is what
+      // the row must not hide. The engine clears the status itself when the
+      // answer lands, so this glyph needs no timer of its own.
+      if (task.waiting) {
+        return const ReevTaskAttentionGlyph();
+      }
       if (task.error) {
         return Container(
             width: 6, height: 6, decoration: BoxDecoration(color: c.destructive, shape: BoxShape.circle));
@@ -499,7 +519,12 @@ class _TaskCard extends StatelessWidget {
       container: true,
       button: true,
       selected: selected,
-      label: title,
+      // The glyph is inside a row whose children semantics are excluded, so the
+      // waiting words ride on the row's own label: a screen reader hears the
+      // title and then why the row wants attention.
+      label: task.waiting
+          ? '${stripBidiControls(title)}, ${stripBidiControls(context.r.taskListWaitingForApproval)}'
+          : title,
       onTap: onTap,
       onLongPress: onLongPress,
       excludeSemantics: true,

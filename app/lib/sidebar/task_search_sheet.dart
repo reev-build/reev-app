@@ -301,6 +301,10 @@ class _TaskSearchSheetState extends State<_TaskSearchSheet> {
       time: row.time,
       status: task?.statusColor,
       unread: task?.unread ?? false,
+      // A hit in a session that is blocked on an Allow/Deny answer says so here
+      // too: the row widget draws the same attention glyph the list does.
+      waiting: task?.waiting ?? false,
+      waitingLabel: r.taskListWaitingForApproval,
       projectName: row.project,
       onTap: () => widget.onOpenTask(row.sessionId),
     );

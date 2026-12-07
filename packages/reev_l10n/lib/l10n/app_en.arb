@@ -11879,6 +11879,10 @@
   "@taskListRemoteConnectionUnknown": {
     "description": "Source key: taskList.remoteConnectionUnknown"
   },
+  "taskListWaitingForApproval": "Waiting for your approval",
+  "@taskListWaitingForApproval": {
+    "description": "Session row in the task list: the engine reports waiting_permission, so the agent is blocked on the user's Allow/Deny answer. New key with no source: the reference task list has no waiting state. A screen reader reads it after the session title, and it is what the row's amber glyph means."
+  },
   "taskListShowMore": "Show more",
   "@taskListShowMore": {
     "description": "Source key: taskList.showMore"

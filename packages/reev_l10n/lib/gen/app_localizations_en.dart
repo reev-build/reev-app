@@ -8976,6 +8976,9 @@ class ReevL10nEn extends ReevL10n {
   String get taskListRemoteConnectionUnknown => 'Remote connection unavailable';
 
   @override
+  String get taskListWaitingForApproval => 'Waiting for your approval';
+
+  @override
   String get taskListShowMore => 'Show more';
 
   @override

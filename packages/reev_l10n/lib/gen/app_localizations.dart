@@ -15673,6 +15673,12 @@ abstract class ReevL10n {
   /// **'Remote connection unavailable'**
   String get taskListRemoteConnectionUnknown;
 
+  /// Session row in the task list: the engine reports waiting_permission, so the agent is blocked on the user's Allow/Deny answer. New key with no source: the reference task list has no waiting state. A screen reader reads it after the session title, and it is what the row's amber glyph means.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for your approval'**
+  String get taskListWaitingForApproval;
+
   /// Source key: taskList.showMore
   ///
   /// In en, this message translates to:

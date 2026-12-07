@@ -8962,6 +8962,9 @@ class ReevL10nAr extends ReevL10n {
   String get taskListRemoteConnectionUnknown => 'الاتصال البعيد غير متاح';
 
   @override
+  String get taskListWaitingForApproval => 'بانتظار موافقتك';
+
+  @override
   String get taskListShowMore => 'عرض المزيد';
 
   @override

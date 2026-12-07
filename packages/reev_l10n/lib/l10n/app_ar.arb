@@ -5617,6 +5617,7 @@
   "fileTreeLoading": "جارٍ التحميل...",
   "fileTreeError": "فشل التحميل",
   "taskListRemoteConnectionUnknown": "الاتصال البعيد غير متاح",
+  "taskListWaitingForApproval": "بانتظار موافقتك",
   "v4PaneRenamePlaceholder": "إعادة تسمية الجلسة…",
   "v4PaneRenameSession": "إعادة تسمية الجلسة",
   "v4PaneDeleteSession": "حذف الجلسة",

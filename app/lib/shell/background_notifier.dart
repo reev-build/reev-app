@@ -15,6 +15,7 @@ import 'host_services.dart';
 import 'host_terminal.dart' show hostEventsProvider, hostConnectionStatesProvider;
 import 'notifications_center.dart';
 import 'notifications_feed.dart';
+import 'pending_approvals.dart';
 import 'runtime_channel.dart';
 
 final reevRuntimeChannelProvider =
@@ -298,7 +299,22 @@ class _BgState extends ConsumerState<ReevBackgroundHost>
         rpc: rpc,
         events: ref.read(hostEventsProvider),
         connectionStates: ref.read(hostConnectionStatesProvider),
-        onApprovalNeeded: (e) => n.onApprovalEvent(e.interactionId),
+        onApprovalNeeded: (e) {
+          n.onApprovalEvent(e.interactionId);
+          // The notifications channel is the only place the app is told a request is waiting AND what
+          // answers it offered, so it is what feeds the row's Allow and Deny. The ids ride through
+          // untouched: resolve_interaction refuses any id that request did not offer.
+          ref.read(pendingApprovalsProvider.notifier).upsert(PendingApproval(
+                sessionId: e.sessionId,
+                interactionId: e.interactionId,
+                toolName: e.toolName,
+                title: e.title,
+                options: e.options,
+              ));
+        },
+        // Answered here, from the notification, or by the request's own timeout: the row goes with it.
+        onApprovalResolved: (_, id) =>
+            ref.read(pendingApprovalsProvider.notifier).remove(id),
         onRunCompleted: (e) => n.onRunCompletedEvent(e.phase),
       );
       unawaited(_feed!.subscribe());

@@ -6,6 +6,8 @@ import 'package:reev_state/reev_state.dart';
 
 import '../l10n/app_localization.dart';
 import '../router.dart';
+import 'approval_card.dart';
+import 'pending_approvals.dart';
 
 /// Notifications center (Main 2026-12-02, option b): client-side aggregation
 /// over existing signals; no hub feed. v1 source is the workspace's pending
@@ -79,11 +81,18 @@ class NotificationsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final r = context.r;
     final items = ref.watch(notificationsCenterProvider(workspace));
+    final approvals = ref.watch(pendingApprovalsProvider);
     return Scaffold(
       backgroundColor: context.colors.background,
       appBar: AppBar(title: Text(r.browserPermissionNotifications)),
       body: SafeArea(
-        child: ReevNotificationsView(
+        child: Column(
+          children: [
+            // Requests waiting for an answer, with the answers the request itself offered. Above the
+            // list, because a request with a countdown behind it is the one thing here that expires.
+            for (final a in approvals) ApprovalAnswerCard(approval: a),
+            Expanded(
+              child: ReevNotificationsView(
           state: items.isEmpty ? ReevViewState.empty : ReevViewState.content,
           offlineLabel: r.screensOffline,
           emptyTitle: r.notificationsEmptyTitle,
@@ -92,14 +101,17 @@ class NotificationsScreen extends ConsumerWidget {
           permissionsLabel: r.notificationsPermissions,
           systemLabel: r.notificationsSystem,
           notifications: [for (final i in items) i.notification],
-          onOpen: (id) {
-            final hit =
-                items.where((i) => i.notification.id == id).firstOrNull;
-            final task = hit?.taskId;
-            if (task != null && task.isNotEmpty) {
-              context.pushReplacement(Routes.session(task));
-            }
-          },
+                onOpen: (id) {
+                  final hit =
+                      items.where((i) => i.notification.id == id).firstOrNull;
+                  final task = hit?.taskId;
+                  if (task != null && task.isNotEmpty) {
+                    context.pushReplacement(Routes.session(task));
+                  }
+                },
+              ),
+            ),
+          ],
         ),
       ),
     );

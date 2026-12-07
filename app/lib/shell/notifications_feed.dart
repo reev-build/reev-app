@@ -3,13 +3,15 @@ import 'dart:async';
 import 'package:reev_state/reev_state.dart' as rs;
 
 import 'host_services.dart';
+import 'pending_approvals.dart';
 
 /// Hub `notifications` channel client: `host/_subscribe {channels:
 /// ["notifications"]}` on start and on every return to ready (the hub drops
 /// subscriptions on disconnect). Push events arrive as
 /// `host/event {channel:'notifications', event, data}`:
 ///   runCompleted   {sessionId, phase: completedSuccess|completedInterrupted|error, title}
-///   approvalNeeded {sessionId, interactionId, interactionKind, toolName, title}
+///   approvalNeeded {sessionId, interactionId, interactionKind, toolName, title, options[]}
+///   approvalResolved {sessionId, interactionId}
 /// "Running" has no start event: it is control.phase == "running" in session state.
 /// Only connected, subscribed clients get these; the JNI notifier callback
 /// (HubConfig.notifier -> ReevNotifier) covers the backgrounded/no-websocket
@@ -21,6 +23,7 @@ class NotificationsFeed {
     Stream<rs.ReevConnectionState>? connectionStates,
     this.onRunCompleted,
     this.onApprovalNeeded,
+    this.onApprovalResolved,
   }) : _rpc = rpc {
     _eventsSub = events?.listen(_onEvent);
     _stateSub = connectionStates?.listen((s) {
@@ -31,6 +34,10 @@ class NotificationsFeed {
   final HostRpc _rpc;
   final void Function(RunCompleted e)? onRunCompleted;
   final void Function(ApprovalNeeded e)? onApprovalNeeded;
+
+  /// The request left the host's pending set - answered here, by the notification, or by its timeout.
+  /// The row has to go with it, or a tap a minute later is refused (interactionNotPending).
+  final void Function(String sessionId, String interactionId)? onApprovalResolved;
   StreamSubscription<rs.ReevEvent>? _eventsSub;
   StreamSubscription<rs.ReevConnectionState>? _stateSub;
 
@@ -66,7 +73,14 @@ class NotificationsFeed {
           sessionId: '${data['sessionId'] ?? ''}',
           interactionId: id,
           interactionKind: data['interactionKind'] as String?,
+          toolName: data['toolName'] as String?,
+          title: data['title'] as String?,
+          options: approvalOptionsFrom(data['options']),
         ));
+      case 'approvalResolved':
+        final id = '${data['interactionId'] ?? ''}';
+        if (id.isEmpty) return;
+        onApprovalResolved?.call('${data['sessionId'] ?? ''}', id);
     }
   }
 
@@ -82,9 +96,28 @@ class RunCompleted {
   final String? title;
 }
 
+/// The event's own options, as ids and kinds. An entry without both is dropped: an option that cannot
+/// be named is one that cannot be answered, and half an id is worse than no button.
+List<ApprovalOption> approvalOptionsFrom(Object? raw) {
+  if (raw is! List) return const [];
+  return [
+    for (final o in raw)
+      if (o is Map && o['optionId'] is String && (o['optionId'] as String).isNotEmpty && o['kind'] is String)
+        ApprovalOption(optionId: o['optionId'] as String, kind: o['kind'] as String)
+  ];
+}
+
 class ApprovalNeeded {
   const ApprovalNeeded(
-      {required this.sessionId, required this.interactionId, this.interactionKind});
+      {required this.sessionId,
+      required this.interactionId,
+      this.interactionKind,
+      this.toolName,
+      this.title,
+      this.options = const []});
   final String sessionId, interactionId;
-  final String? interactionKind;
+  final String? interactionKind, toolName, title;
+
+  /// What the request offered. Empty means the host sent none, and the row then has no answer buttons.
+  final List<ApprovalOption> options;
 }

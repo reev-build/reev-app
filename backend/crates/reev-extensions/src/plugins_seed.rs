@@ -187,10 +187,14 @@ fn seed_one(
     source: &Path,
     d: &OfficialDefinition,
 ) -> Result<bool, String> {
-    let tree = source.join(format!("{}-plugin", d.name));
-    if !tree.is_dir() {
-        return Err("missing-tree".into());
-    }
+    // The reference's rootCandidates are not uniform: most trees are
+    // `<name>-plugin`, node-repl-host is a bare `<name>`. Try both rather than
+    // rename a shipped directory.
+    let tree = [format!("{}-plugin", d.name), d.name.to_string()]
+        .into_iter()
+        .map(|d| source.join(d))
+        .find(|p| p.is_dir())
+        .ok_or_else(|| "missing-tree".to_string())?;
     for p in d.required_paths {
         if !tree.join(p).exists() {
             return Err(format!("incomplete: {p}"));
@@ -375,6 +379,27 @@ mod tests {
         };
         assert!(enabled("zcode-guide@zcode-plugins-official"));
         assert!(!enabled("android-emulator@zcode-plugins-official"));
+    }
+
+    #[test]
+    fn a_tree_without_the_plugin_suffix_is_found() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("assets");
+        let storage = tmp.path().join("home/.zcode");
+        // node-repl-host ships as `node-repl-host`, not `node-repl-host-plugin`.
+        let dir = src.join("node-repl-host");
+        fs::create_dir_all(dir.join(".zcode-plugin")).unwrap();
+        fs::write(
+            dir.join(".zcode-plugin/plugin.json"),
+            json!({"name": "node-repl-host", "version": "0.6.1", "description": "d"}).to_string(),
+        )
+        .unwrap();
+
+        let r = seed(&storage, &src);
+        assert_eq!(r.seeded, vec![("node-repl-host".to_string(), "0.6.1".to_string())]);
+        assert!(storage
+            .join("plugins/cache/zcode-plugins-official/node-repl-host/0.6.1")
+            .is_dir());
     }
 
     #[test]

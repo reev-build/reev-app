@@ -1,0 +1,22 @@
+{
+  "name": "office-tools",
+  "version": "0.1.0",
+  "description": "Advanced Office creation tools — Word/Excel/PowerPoint/PDF generated entirely on-device with pure Node libraries. No Termux, no SSH target, no external toolchain required.",
+  "description_i18n": {
+    "en": "Advanced Office creation tools — Word/Excel/PowerPoint/PDF generated entirely on-device with pure Node libraries. No Termux, no SSH target, no external toolchain required.",
+    "zh-CN": "高级 Office 创建工具 — 使用纯 Node 库在设备端生成 Word/Excel/PowerPoint/PDF，无需 Termux 或外部工具链。"
+  },
+  "author": { "name": "Reev" },
+  "license": "Apache-2.0",
+  "mcpServers": {
+    "office-tools": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${ZCODE_PLUGIN_ROOT}/dist/server.cjs"],
+      "cwd": "${ZCODE_PROJECT_DIR}",
+      "env": {
+        "ZCODE_WORKSPACE_ROOT": "${ZCODE_PROJECT_DIR}"
+      }
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "engineering-skills",
+  "version": "0.1.0",
+  "description": "Bundled engineering skills: frontend design/UI-UX, web artifacts, webapp testing, codebase exploration (giant projects), architecture (frontend/backend), design patterns, security review/threat modeling, code review, performance, React, Python, document processing (PDF/Word/Excel/Office), media handling, deep research, and agent token efficiency. Ships with the app so the agent can invoke proven methodologies without installing anything.",
+  "author": {
+    "name": "Reev",
+    "url": "https://github.com/anthropics/skills"
+  },
+  "license": "MIT AND Apache-2.0 (per-skill; see skills/THIRD_PARTY_NOTICES.md)",
+  "skills": "skills"
+}

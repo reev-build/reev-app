@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "@zcode/engineering-skills-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT AND Apache-2.0",
+  "description": "Bundled engineering skills (frontend design, architecture, security, performance, React, agent efficiency) shipped with the app."
+}

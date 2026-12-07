@@ -265,6 +265,19 @@ class ReevSidebar extends StatelessWidget {
               ]),
             ),
           ),
+          // Reference project-sidebar/index.tsx:419-423 renders a failed index
+          // as a role="alert" line in the list area and keeps the rows that
+          // already loaded. Ours used to swap the whole list area for that
+          // text, so a refresh failure either hid the sessions or said nothing
+          // at all when there were rows. The line lives here, under the header
+          // band, so it is visible without scrolling; the reference puts the
+          // same line after the rows.
+          if (indexError)
+            _IndexErrorNotice(
+              message: r.taskListRemoteConnectionUnknown,
+              retry: r.commonRetry,
+              onRetry: onRetry,
+            ),
           Expanded(
             child: loading
                 ? ListView(
@@ -277,13 +290,7 @@ class ReevSidebar extends StatelessWidget {
                       ),
                     ],
                   )
-                : indexError && tasks.isEmpty && projects.isEmpty
-                    ? _SidebarError(
-                        message: r.taskListRemoteConnectionUnknown,
-                        retry: r.commonRetry,
-                        onRetry: onRetry,
-                      )
-                    : projects.isNotEmpty
+                : projects.isNotEmpty
                     ? ReevSidebarGroupedList(
                         scrollable: true,
                         padding:
@@ -712,11 +719,13 @@ class _IconTap extends StatelessWidget {
 }
 
 
-/// The list area when the sessions index is in error: one line saying the
-/// connection is unavailable, and Retry when the caller can reconnect. Shown
-/// only when there is nothing else to show, so it never covers real rows.
-class _SidebarError extends StatelessWidget {
-  const _SidebarError({required this.message, required this.retry, this.onRetry});
+/// The sessions index is in error: one destructive line with Retry, drawn
+/// under the header band. The rows that already loaded keep their place
+/// (reference project-sidebar/index.tsx:419-423 keeps the list and adds the
+/// alert line), so a failed refresh reads as "this list may be stale" rather
+/// than as an empty sidebar.
+class _IndexErrorNotice extends StatelessWidget {
+  const _IndexErrorNotice({required this.message, required this.retry, this.onRetry});
   final String message;
   final String retry;
   final VoidCallback? onRetry;
@@ -727,27 +736,23 @@ class _SidebarError extends StatelessWidget {
     return Semantics(
       liveRegion: true,
       child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(16, 24, 16, 16),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.start,
-          children: [
-            Text(
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 8, 0),
+        child: Row(children: [
+          Expanded(
+            child: Text(
               message,
               key: const ValueKey('sb.indexError'),
-              textAlign: TextAlign.center,
               style: context.typography.sm.copyWith(color: colors.destructive),
             ),
-            if (onRetry != null) ...[
-              const SizedBox(height: 8),
-              TextButton(
-                key: const ValueKey('sb.indexRetry'),
-                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-                onPressed: onRetry,
-                child: Text(retry),
-              ),
-            ],
-          ],
-        ),
+          ),
+          if (onRetry != null)
+            TextButton(
+              key: const ValueKey('sb.indexRetry'),
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: onRetry,
+              child: Text(retry),
+            ),
+        ]),
       ),
     );
   }

@@ -37,6 +37,40 @@ String attachmentMimeFor(String? extension) {
   return (e == null ? null : _mimeByExt[e]) ?? 'application/octet-stream';
 }
 
+const _extByMime = <String, String>{
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'image/heic': 'heic',
+};
+
+/// A chip name for pasted content. The keyboard hands a `content://` URI and a
+/// mime type, never a file name, so the name is built from the type.
+String pastedAttachmentName(String mime) {
+  final ext = _extByMime[mime];
+  return ext == null ? 'pasted-file.bin' : 'pasted-image.$ext';
+}
+
+/// A paste the keyboard delivered as bytes rather than as a picked file
+/// (reference handlePaste, useComposerAttachments.ts:854-900 @82a618d4). The
+/// bytes register under a fresh upload id like any other pick, so the chip, the
+/// upload and the send path are the same ones a file takes.
+Future<void> pasteIntoComposer(
+    WidgetRef ref, ComposerKey key, KeyboardInsertedContent content) async {
+  final bytes = content.data;
+  if (bytes == null || bytes.isEmpty) return;
+  final mime =
+      content.mimeType.isEmpty ? 'application/octet-stream' : content.mimeType;
+  final id = 'up-${ref.read(composerPortProvider).newCommandId()}';
+  ref
+      .read(attachmentRegistryProvider)
+      .register(id, bytes, sessionId: () => key.sessionId, mime: mime);
+  await ref
+      .read(composerFlowProvider(key).notifier)
+      .addAttachment(id, pastedAttachmentName(mime));
+}
+
 /// True when a pick must be rejected without loading it (size known up front).
 bool attachmentOversized(int sizeBytes) => sizeBytes > attachmentMaxBytes;
 

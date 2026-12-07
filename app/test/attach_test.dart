@@ -177,4 +177,12 @@ void main() {
     expect(capPickedFiles(four, existing: attachmentMaxCount + 3), isEmpty,
         reason: 'an over-full composer never goes further over');
   });
+
+  test('a pasted image gets a name built from its type', () {
+    expect(pastedAttachmentName('image/png'), 'pasted-image.png');
+    expect(pastedAttachmentName('image/jpeg'), 'pasted-image.jpg');
+    expect(pastedAttachmentName('image/webp'), 'pasted-image.webp');
+    expect(pastedAttachmentName('application/pdf'), 'pasted-file.bin',
+        reason: 'an unknown type still gets an honest name, not a fake image');
+  });
 }

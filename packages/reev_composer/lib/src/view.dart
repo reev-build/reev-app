@@ -187,6 +187,7 @@ class ReevComposerView extends ConsumerStatefulWidget {
     required this.composerKey,
     required this.labels,
     this.onAttach,
+    this.onContentInserted,
     this.focusNode,
     this.accessControl,
     this.header,
@@ -228,6 +229,13 @@ class ReevComposerView extends ConsumerStatefulWidget {
   /// Opens the platform picker; the app then calls
   /// `composerFlowProvider(key).notifier.addAttachment(id, name)`.
   final VoidCallback? onAttach;
+
+  /// Content the keyboard inserts instead of typing: a pasted or dropped image
+  /// arrives as bytes plus a mime type, not as a file (reference handlePaste,
+  /// useComposerAttachments.ts:854-900 @82a618d4, turns clipboard files into
+  /// attachments). Null leaves the field's insertion hook unwired, which is
+  /// why a pasted image used to be dropped.
+  final ValueChanged<KeyboardInsertedContent>? onContentInserted;
   final FocusNode? focusNode;
 
   /// Delta-39: invoked with the hub-intercepted client action
@@ -1496,6 +1504,7 @@ class _State extends ConsumerState<ReevComposerView> {
       // "+" opens the ADD action menu (original ChatPromptActionMenu);
       // the menu's Attachments row calls widget.onAttach.
       onAttach: _toggleActionMenu,
+      onContentInserted: widget.onContentInserted,
       suggestionsFor: _src.suggestionsFor,
       toolbar: toolbar,
       header: widget.header,

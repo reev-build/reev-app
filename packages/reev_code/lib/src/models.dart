@@ -81,10 +81,121 @@ class InMemoryLineSource implements CodeLineSource {
 /// Dependency-free stand-in used by tests and as the fallback when the hub
 /// service is offline: keywords, strings, line comments and numbers.
 class KeywordHighlighter implements CodeHighlighter {
-  KeywordHighlighter(this.lines, {Set<String>? keywords})
-    : keywords = keywords ?? _defaultKeywords;
+  /// [language] picks a keyword set for that language; an unknown language, or
+  /// none at all, keeps [_defaultKeywords], which is what every caller did
+  /// before this parameter existed. [keywords] still wins over both.
+  KeywordHighlighter(this.lines, {Set<String>? keywords, String? language})
+    : keywords = keywords ?? keywordsFor(language) ?? _defaultKeywords,
+      language = language;
   final List<String> lines;
   final Set<String> keywords;
+
+  /// The language this highlighter colours for, when the caller named one.
+  final String? language;
+
+  /// Keywords for [language] - a language name or a file extension - or null
+  /// when this package has no set for it.
+  ///
+  /// These are keyword lists, not grammars: the reference's diff preview runs
+  /// Shiki, which parses, and this colours reserved words, strings, numbers and
+  /// comments. The visible difference is small and the fidelity gap is real.
+  static Set<String>? keywordsFor(String? language) {
+    if (language == null) return null;
+    return _languageKeywords[language.toLowerCase().trim()];
+  }
+
+  /// The language of [path] from its extension, or null. The diff preview has
+  /// only the file path to go on, the same input the reference's
+  /// inferCodeLanguage receives.
+  static String? languageForPath(String? path) {
+    if (path == null) return null;
+    final dot = path.lastIndexOf('.');
+    if (dot < 0 || dot == path.length - 1) return null;
+    final ext = path.substring(dot + 1).toLowerCase();
+    return _extensions[ext];
+  }
+
+  static const _extensions = <String, String>{
+    'dart': 'dart',
+    'ts': 'typescript',
+    'tsx': 'typescript',
+    'mts': 'typescript',
+    'cts': 'typescript',
+    'js': 'javascript',
+    'jsx': 'javascript',
+    'mjs': 'javascript',
+    'cjs': 'javascript',
+    'py': 'python',
+    'pyi': 'python',
+    'rs': 'rust',
+    'go': 'go',
+    'json': 'json',
+    'yaml': 'yaml',
+    'yml': 'yaml',
+    'sql': 'sql',
+  };
+
+  static const _languageKeywords = <String, Set<String>>{
+    'dart': {
+      'abstract', 'as', 'assert', 'async', 'await', 'base', 'break', 'case',
+      'catch', 'class', 'const', 'continue', 'covariant', 'default', 'deferred',
+      'do', 'dynamic', 'else', 'enum', 'export', 'extends', 'extension',
+      'external', 'factory', 'false', 'final', 'finally', 'for', 'get', 'hide',
+      'if', 'implements', 'import', 'in', 'interface', 'is', 'late', 'library',
+      'mixin', 'new', 'null', 'on', 'operator', 'part', 'required', 'rethrow',
+      'return', 'sealed', 'set', 'show', 'static', 'super', 'switch', 'sync',
+      'this', 'throw', 'true', 'try', 'typedef', 'var', 'void', 'when', 'while',
+      'with', 'yield',
+    },
+    'typescript': {
+      'abstract', 'as', 'async', 'await', 'break', 'case', 'catch', 'class',
+      'const', 'continue', 'declare', 'default', 'delete', 'do', 'else', 'enum',
+      'export', 'extends', 'false', 'finally', 'for', 'from', 'function', 'get',
+      'if', 'implements', 'import', 'in', 'instanceof', 'interface', 'keyof',
+      'let', 'new', 'null', 'of', 'private', 'protected', 'public', 'readonly',
+      'return', 'satisfies', 'set', 'static', 'super', 'switch', 'this',
+      'throw', 'true', 'try', 'type', 'typeof', 'undefined', 'var', 'void',
+      'while', 'yield',
+    },
+    'javascript': {
+      'async', 'await', 'break', 'case', 'catch', 'class', 'const', 'continue',
+      'debugger', 'default', 'delete', 'do', 'else', 'export', 'extends',
+      'false', 'finally', 'for', 'from', 'function', 'get', 'if', 'import',
+      'in', 'instanceof', 'let', 'new', 'null', 'of', 'return', 'set', 'static',
+      'super', 'switch', 'this', 'throw', 'true', 'try', 'typeof', 'undefined',
+      'var', 'void', 'while', 'yield',
+    },
+    'python': {
+      'and', 'as', 'assert', 'async', 'await', 'break', 'class', 'continue',
+      'def', 'del', 'elif', 'else', 'except', 'False', 'finally', 'for', 'from',
+      'global', 'if', 'import', 'in', 'is', 'lambda', 'None', 'nonlocal', 'not',
+      'or', 'pass', 'raise', 'return', 'True', 'try', 'while', 'with', 'yield',
+    },
+    'rust': {
+      'as', 'async', 'await', 'break', 'const', 'continue', 'crate', 'dyn',
+      'else', 'enum', 'extern', 'false', 'fn', 'for', 'if', 'impl', 'in', 'let',
+      'loop', 'match', 'mod', 'move', 'mut', 'pub', 'ref', 'return', 'self',
+      'static', 'struct', 'super', 'trait', 'true', 'type', 'unsafe', 'use',
+      'where', 'while',
+    },
+    'go': {
+      'break', 'case', 'chan', 'const', 'continue', 'default', 'defer', 'else',
+      'fallthrough', 'false', 'for', 'func', 'go', 'goto', 'if', 'import',
+      'interface', 'map', 'nil', 'package', 'range', 'return', 'select',
+      'struct', 'switch', 'true', 'type', 'var',
+    },
+    'json': {'true', 'false', 'null'},
+    'yaml': {'true', 'false', 'null', 'yes', 'no', 'on', 'off'},
+    'sql': {
+      'add', 'all', 'alter', 'and', 'as', 'asc', 'begin', 'between', 'by',
+      'case', 'column', 'commit', 'constraint', 'create', 'delete', 'desc',
+      'distinct', 'drop', 'else', 'end', 'exists', 'from', 'group', 'having',
+      'if', 'in', 'index', 'inner', 'insert', 'into', 'is', 'join', 'key',
+      'left', 'like', 'limit', 'not', 'null', 'on', 'or', 'order', 'outer',
+      'primary', 'references', 'right', 'rollback', 'select', 'set', 'table',
+      'then', 'union', 'unique', 'update', 'values', 'when', 'where', 'with',
+    },
+  };
 
   static const _defaultKeywords = {
     'final',

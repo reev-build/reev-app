@@ -9,6 +9,7 @@ TextEditingValue v(String t, [int? caret]) => TextEditingValue(
 );
 
 void main() {
+  _languageSets();
   hubTests();
   hubChannelTests();
   bidiTests();
@@ -210,4 +211,46 @@ void hubChannelTests() {
       expect(r[1].single.kind, CodeTokenKind.plain);
     },
   );
+}
+
+void _languageSets() {
+  group('KeywordHighlighter language sets', () {
+    test('a named language colours its own keywords', () {
+      final py = KeywordHighlighter(['def f(): pass'], language: 'python');
+      expect(py.keywords.contains('def'), isTrue);
+      expect(py.keywords.contains('final'), isFalse);
+      expect(py.highlightLine('def f(): pass').map((s) => s.kind), contains(CodeTokenKind.keyword));
+    });
+
+    test('no language keeps the default set, so old callers are unchanged', () {
+      final d = KeywordHighlighter(['final x = 1;']);
+      expect(d.keywords, KeywordHighlighter(['x']).keywords);
+      expect(d.keywords.contains('final'), isTrue);
+      expect(KeywordHighlighter(['x'], keywords: const {'only'}).keywords, const {'only'});
+    });
+
+    test('an unknown language falls back to the default set', () {
+      expect(KeywordHighlighter(['x'], language: 'cobol').keywords.contains('final'), isTrue);
+    });
+
+    test('the language comes from the path extension', () {
+      expect(KeywordHighlighter.languageForPath('lib/src/main.dart'), 'dart');
+      expect(KeywordHighlighter.languageForPath('/ws/a/b.tsx'), 'typescript');
+      expect(KeywordHighlighter.languageForPath('Cargo.rs'), 'rust');
+      expect(KeywordHighlighter.languageForPath('conf/app.YAML'), 'yaml');
+      expect(KeywordHighlighter.languageForPath('README'), isNull);
+      expect(KeywordHighlighter.languageForPath('a.'), isNull);
+      expect(KeywordHighlighter.languageForPath(null), isNull);
+      expect(KeywordHighlighter.keywordsFor('python'), isNotNull);
+      expect(KeywordHighlighter.keywordsFor('cobol'), isNull);
+    });
+
+    test('every mapped extension resolves to a keyword set', () {
+      for (final ext in ['dart', 'ts', 'tsx', 'js', 'jsx', 'py', 'rs', 'go', 'json', 'yaml', 'yml', 'sql']) {
+        final lang = KeywordHighlighter.languageForPath('x.$ext');
+        expect(lang, isNotNull, reason: ext);
+        expect(KeywordHighlighter.keywordsFor(lang), isNotNull, reason: ext);
+      }
+    });
+  });
 }

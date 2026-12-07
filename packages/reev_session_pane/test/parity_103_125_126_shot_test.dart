@@ -30,12 +30,19 @@ SessionPaneHost headerHost() => SessionPaneHost(
     );
 
 void main() {
-  for (final (name, locale) in [('en', const Locale('en')), ('ar', const Locale('ar'))]) {
+  // en uses the English fixture; ar uses the package's Arabic one, so an RTL
+  // frame cannot show our prose in English (englishFixture's modelChange label
+  // is a hardcoded string; the Arabic fixture has no such row).
+  for (final (name, locale, fixture) in [
+    ('en', const Locale('en'), englishFixture()),
+    ('ar', const Locale('ar'), arabicFixture()),
+  ]) {
     testWidgets('header and inline task list $name', (t) async {
       t.view.physicalSize = const Size(390, 844);
       t.view.devicePixelRatio = 1.0;
       addTearDown(t.view.reset);
-      await t.pumpWidget(app(FixtureController(englishFixture()), locale, headerHost()));
+      await t.pumpWidget(
+          app(FixtureController(fixture), locale, headerHost()));
       await t.pump();
       await expectLater(find.byType(SessionPane),
           matchesGoldenFile('shots/parity_103_125_126_header_$name.png'));

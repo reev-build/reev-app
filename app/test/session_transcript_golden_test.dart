@@ -58,10 +58,61 @@ List<Row> _rows() => [
     ];
 
 
+
+const _mdAr = """## الملخص
+
+يستخدم هذا الملف inline code ورابطاً.
+
+```python
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+```
+
+| الوحدة | الحالة | الاختبارات |
+| --- | --- | --- |
+| app.py | سليم | 12 |
+| util.py | تحذير | 3 |
+
+- النقطة الأولى
+- النقطة الثانية
+""";
+
+List<Row> _rowsAr() => [
+      {'rowId': 1, 'kind': 'turnHeader', 'turnIndex': 1, 'turnId': 't1'},
+      {'rowId': 2, 'kind': 'userInput', 'origin': 'realUser', 'text': 'حلّل المشروع واعرض الأدوات من فضلك', 'turnId': 't1'},
+      {'rowId': 3, 'kind': 'assistantText', 'text': 'سأفحص المشروع أولاً.', 'turnId': 't1'},
+      {'rowId': 4, 'kind': 'assistantText', 'text': _mdAr, 'turnId': 't1'},
+    ];
+
+List<Row> _rowsTools() => [
+      {'rowId': 1, 'kind': 'turnHeader', 'turnIndex': 1, 'turnId': 't1'},
+      {'rowId': 2, 'kind': 'userInput', 'origin': 'realUser', 'text': 'Analyze the project and show tools please', 'turnId': 't1'},
+      {'rowId': 3, 'kind': 'assistantText', 'text': "I'll inspect the project first.", 'turnId': 't1'},
+      {'rowId': 4, 'kind': 'toolCall', 'toolName': 'Bash', 'status': 'success', 'inputText': 'ls -la && cat README.md', 'turnId': 't1'},
+      {'rowId': 5, 'kind': 'toolCall', 'toolName': 'Read', 'status': 'success', 'inputText': 'pubspec.yaml', 'turnId': 't1'},
+      {'rowId': 6, 'kind': 'toolCall', 'toolName': 'Bash', 'status': 'running', 'inputText': 'flutter test', 'turnId': 't1'},
+    ];
+
+Map<String, dynamic> _ask() => {
+      'interactionId': 'i1',
+      'kind': 'permission',
+      'createdAt': 1,
+      'payload': {
+        'kind': 'permission',
+        'toolName': 'Bash',
+        'reason': 'Run command: echo stability-check-1',
+        'detail': {'command': 'echo stability-check-1'},
+        'options': [
+          {'optionId': 'a1', 'label': 'Allow once', 'kind': 'allowOnce'},
+          {'optionId': 'd', 'label': 'Deny', 'kind': 'deny'},
+        ],
+      },
+    };
+
 void main() {
   setUpAll(loadReevTestFonts);
 
-Future<FakeTransport> mountTr(WidgetTester t, {String lang = 'en', double w = 390, double h = 844, double scale = 1, List<Map<String, dynamic>> pending = const [], List<Map<String, dynamic>> queue = const [], Map<String, dynamic> rest = const {}, bool hookGate = false}) async {
+Future<FakeTransport> mountTr(WidgetTester t, {List<Row>? rowsIn, String lang = 'en', double w = 390, double h = 844, double scale = 1, List<Map<String, dynamic>> pending = const [], List<Map<String, dynamic>> queue = const [], Map<String, dynamic> rest = const {}, bool hookGate = false}) async {
     t.view.physicalSize = Size(w * 2, h * 2);
     t.view.devicePixelRatio = 2;
     addTearDown(t.view.reset);
@@ -85,7 +136,7 @@ Future<FakeTransport> mountTr(WidgetTester t, {String lang = 'en', double w = 39
     for (var i = 0; i < 3; i++) {
       await t.pump(const Duration(milliseconds: 100));
     }
-    final rows = _rows();
+    final rows = rowsIn ?? _rows();
     tr.onFrame!(
         'sub1',
         ConversationFrame.snapshot(
@@ -124,5 +175,35 @@ Future<FakeTransport> mountTr(WidgetTester t, {String lang = 'en', double w = 39
     await mountTr(t, lang: 'ar');
     await expectLater(find.byType(ReevApp),
         matchesGoldenFile('goldens/session_transcript_ar_390x844.png'));
+  });
+
+  testWidgets('shipped transcript: tool call group', (t) async {
+    await mountTr(t, rowsIn: _rowsTools());
+    await expectLater(find.byType(ReevApp),
+        matchesGoldenFile('goldens/session_transcript_tools_en_390x844.png'));
+  });
+
+  testWidgets('shipped transcript: tool call group, RTL', (t) async {
+    await mountTr(t, rowsIn: _rowsTools(), lang: 'ar');
+    await expectLater(find.byType(ReevApp),
+        matchesGoldenFile('goldens/session_transcript_tools_ar_390x844.png'));
+  });
+
+  testWidgets('shipped transcript: permission dock', (t) async {
+    await mountTr(t, pending: [_ask()]);
+    await expectLater(find.byType(ReevApp),
+        matchesGoldenFile('goldens/session_transcript_permission_en_390x844.png'));
+  });
+
+  testWidgets('shipped transcript: permission dock, RTL', (t) async {
+    await mountTr(t, pending: [_ask()], lang: 'ar');
+    await expectLater(find.byType(ReevApp),
+        matchesGoldenFile('goldens/session_transcript_permission_ar_390x844.png'));
+  });
+
+  testWidgets('shipped transcript: Arabic body text', (t) async {
+    await mountTr(t, rowsIn: _rowsAr(), lang: 'ar');
+    await expectLater(find.byType(ReevApp),
+        matchesGoldenFile('goldens/session_transcript_body_ar_390x844.png'));
   });
 }

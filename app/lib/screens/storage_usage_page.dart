@@ -108,7 +108,8 @@ class _StorageUsagePageState extends State<StorageUsagePage> {
         // than a blank, because a missing line and a missing pass look alike.
         Padding(
           padding: const EdgeInsets.symmetric(vertical: ReevSpacing.s2),
-          child: Text(maintenanceLine(u.maintenance, DateTime.now()), style: mono),
+          child: Text(maintenanceLine(u.maintenance, DateTime.now(), r),
+              style: mono),
         ),
         const Divider(height: ReevSpacing.s6),
         _entry(context, u.files, mono),
@@ -194,10 +195,7 @@ class _CacheTrimLine extends StatelessWidget {
         builder: (context, result, child) {
           final String? text;
           if (unverified) {
-            // Batch key: CacheNotTrimmed. English until the batch lands; the
-            // Arabic comes with the six storage strings.
-            text = 'Could not tell which files a message still uses, so nothing '
-                'was trimmed.';
+            text = r.storageCacheTrimUnverified;
           } else if (result == null) {
             // The pruner has not run in this process yet: no claim either way.
             text = null;

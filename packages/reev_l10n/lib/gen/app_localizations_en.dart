@@ -27805,4 +27805,121 @@ class ReevL10nEn extends ReevL10n {
     );
     return '$_temp0, walk stopped at the entry budget: these are floors, not totals.';
   }
+
+  @override
+  String commonDaysAgo(int count) {
+    return '${count}d ago';
+  }
+
+  @override
+  String get commonAnd => 'and';
+
+  @override
+  String get storageMaintenanceRunUnknown => 'unknown';
+
+  @override
+  String storageMaintenanceNewerBuild(String build, String expected) {
+    return 'the status was written by a newer build (version $build); this build reads version $expected';
+  }
+
+  @override
+  String get storageMaintenanceNeverRan =>
+      'the pass has not run on this device';
+
+  @override
+  String storageMaintenanceCouldNotFinish(String ago, String error) {
+    return 'last run $ago, could not finish: $error';
+  }
+
+  @override
+  String storageMaintenanceNoPassYet(int seconds) {
+    return 'no pass yet: the loop is looking every ${seconds}s';
+  }
+
+  @override
+  String storageMaintenanceNothingToDo(String ago) {
+    return 'last run $ago, nothing to do';
+  }
+
+  @override
+  String storageMaintenanceDid(String ago, String did) {
+    return 'last run $ago, $did';
+  }
+
+  @override
+  String get storageMaintenanceChangedNothing => 'changed nothing';
+
+  @override
+  String get storageMaintenanceFoldedIndex => 'folded the search index';
+
+  @override
+  String storageMaintenanceRemovedSnapshots(int count, String size) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'removed $count snapshots ($size)',
+      one: 'removed 1 snapshot ($size)',
+      zero: 'removed no snapshots ($size)',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String storageMaintenanceRemovedAttachments(int count, String size) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'removed $count attachment copies ($size)',
+      one: 'removed 1 attachment copy ($size)',
+      zero: 'removed no attachment copies ($size)',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String storageMaintenanceStaleLoop(String ago) {
+    return ' (the loop last looked $ago and has not since)';
+  }
+
+  @override
+  String storageCachePruneHead(
+      String before, String after, String cap, String freed, int files) {
+    return 'Cache $before -> $after (cap $cap): freed $freed across $files files.';
+  }
+
+  @override
+  String storageCachePruneKeptReferenced(int count) {
+    return '$count still used by a message';
+  }
+
+  @override
+  String storageCachePruneKeptRecent(int count) {
+    return '$count written in the last 10 minutes';
+  }
+
+  @override
+  String storageCachePruneKept(String list) {
+    return 'Kept $list.';
+  }
+
+  @override
+  String storageCachePruneFailedDeletes(int count) {
+    return '$count could not be deleted.';
+  }
+
+  @override
+  String get storageCachePruneStillOverCap =>
+      'Still over the cap: the files left are all in use or protected, so nothing else was deleted.';
+
+  @override
+  String storageMaintenancePrefix(String body) {
+    return 'maintenance: $body';
+  }
+
+  @override
+  String get storageCacheTrimUnverified =>
+      'Could not tell which files a message still uses, so nothing was trimmed.';
+
+  @override
+  String get commonListAnd => ' and ';
 }

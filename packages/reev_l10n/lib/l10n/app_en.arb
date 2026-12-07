@@ -35207,5 +35207,199 @@
         "type": "int"
       }
     }
+  },
+  "commonDaysAgo": "{count}d ago",
+  "@commonDaysAgo": {
+    "description": "Bare age token: days, with 'ago'.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "commonAnd": "and",
+  "@commonAnd": {
+    "description": "Conjunction joining two short lists in one sentence."
+  },
+  "storageMaintenanceRunUnknown": "unknown",
+  "@storageMaintenanceRunUnknown": {
+    "description": "The maintenance pass has no recorded run time."
+  },
+  "storageMaintenanceNewerBuild": "the status was written by a newer build (version {build}); this build reads version {expected}",
+  "@storageMaintenanceNewerBuild": {
+    "description": "Storage page: the maintenance status file is from a newer build.",
+    "placeholders": {
+      "build": {
+        "type": "String"
+      },
+      "expected": {
+        "type": "String"
+      }
+    }
+  },
+  "storageMaintenanceNeverRan": "the pass has not run on this device",
+  "@storageMaintenanceNeverRan": {
+    "description": "Storage page: no maintenance pass has run yet."
+  },
+  "storageMaintenanceCouldNotFinish": "last run {ago}, could not finish: {error}",
+  "@storageMaintenanceCouldNotFinish": {
+    "description": "Storage page: the last pass stopped with an error.",
+    "placeholders": {
+      "ago": {
+        "type": "String"
+      },
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "storageMaintenanceNoPassYet": "no pass yet: the loop is looking every {seconds}s",
+  "@storageMaintenanceNoPassYet": {
+    "description": "Storage page: the loop is running but no pass has completed.",
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "storageMaintenanceNothingToDo": "last run {ago}, nothing to do",
+  "@storageMaintenanceNothingToDo": {
+    "description": "Storage page: the last pass found nothing to clean.",
+    "placeholders": {
+      "ago": {
+        "type": "String"
+      }
+    }
+  },
+  "storageMaintenanceDid": "last run {ago}, {did}",
+  "@storageMaintenanceDid": {
+    "description": "Storage page: what the last pass did, as a list.",
+    "placeholders": {
+      "ago": {
+        "type": "String"
+      },
+      "did": {
+        "type": "String"
+      }
+    }
+  },
+  "storageMaintenanceChangedNothing": "changed nothing",
+  "@storageMaintenanceChangedNothing": {
+    "description": "Storage page: the pass ran and had nothing to change."
+  },
+  "storageMaintenanceFoldedIndex": "folded the search index",
+  "@storageMaintenanceFoldedIndex": {
+    "description": "Storage page: the pass compacted the search index."
+  },
+  "storageMaintenanceRemovedSnapshots": "{count, plural, =0{removed no snapshots ({size})} one{removed 1 snapshot ({size})} other{removed {count} snapshots ({size})}}",
+  "@storageMaintenanceRemovedSnapshots": {
+    "description": "Storage page: snapshots the pass deleted.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "storageMaintenanceRemovedAttachments": "{count, plural, =0{removed no attachment copies ({size})} one{removed 1 attachment copy ({size})} other{removed {count} attachment copies ({size})}}",
+  "@storageMaintenanceRemovedAttachments": {
+    "description": "Storage page: attachment copies the pass deleted.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "storageMaintenanceStaleLoop": " (the loop last looked {ago} and has not since)",
+  "@storageMaintenanceStaleLoop": {
+    "description": "Storage page: the loop has stopped ticking.",
+    "placeholders": {
+      "ago": {
+        "type": "String"
+      }
+    }
+  },
+  "storageCachePruneHead": "Cache {before} -> {after} (cap {cap}): freed {freed} across {files} files.",
+  "@storageCachePruneHead": {
+    "description": "Storage page: one prune pass, before and after.",
+    "placeholders": {
+      "before": {
+        "type": "String"
+      },
+      "after": {
+        "type": "String"
+      },
+      "cap": {
+        "type": "String"
+      },
+      "freed": {
+        "type": "String"
+      },
+      "files": {
+        "type": "int"
+      }
+    }
+  },
+  "storageCachePruneKeptReferenced": "{count} still used by a message",
+  "@storageCachePruneKeptReferenced": {
+    "description": "Storage page: files the prune kept because a message refers to them.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "storageCachePruneKeptRecent": "{count} written in the last 10 minutes",
+  "@storageCachePruneKeptRecent": {
+    "description": "Storage page: files the prune kept because they are recent.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "storageCachePruneKept": "Kept {list}.",
+  "@storageCachePruneKept": {
+    "description": "Storage page: the list of files the prune kept.",
+    "placeholders": {
+      "list": {
+        "type": "String"
+      }
+    }
+  },
+  "storageCachePruneFailedDeletes": "{count} could not be deleted.",
+  "@storageCachePruneFailedDeletes": {
+    "description": "Storage page: files the prune tried and failed to delete.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "storageCachePruneStillOverCap": "Still over the cap: the files left are all in use or protected, so nothing else was deleted.",
+  "@storageCachePruneStillOverCap": {
+    "description": "Storage page: the prune could not get under the cap."
+  },
+  "storageMaintenancePrefix": "maintenance: {body}",
+  "@storageMaintenancePrefix": {
+    "description": "Storage page: the line the maintenance pass reports.",
+    "placeholders": {
+      "body": {
+        "type": "String"
+      }
+    }
+  },
+  "storageCacheTrimUnverified": "Could not tell which files a message still uses, so nothing was trimmed.",
+  "@storageCacheTrimUnverified": {
+    "description": "Storage page: the trim could not tell which files a message still uses."
+  },
+  "commonListAnd": " and ",
+  "@commonListAnd": {
+    "description": "Joins two short lists in one sentence, with the conjunction."
   }
 }

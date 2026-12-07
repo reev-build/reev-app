@@ -26,6 +26,8 @@ library;
 
 import 'dart:convert';
 
+import 'package:reev_l10n/reev_l10n.dart';
+
 /// `Future<Object?> Function(String method, Map<String, dynamic> params)`,
 /// the same shape as `HostRpc`, so a test can pass a fake.
 typedef StorageRpc = Future<Object?> Function(
@@ -457,42 +459,49 @@ String formatBytes(int bytes) {
 /// nothing to do. A stopped loop is said on top of whichever of those is true,
 /// because "the pass last ran an hour ago" and "the loop is still looking" are
 /// two different facts and a reader needs both.
-String maintenanceLine(MaintenanceReadout readout, DateTime now) {
+String maintenanceLine(MaintenanceReadout readout, DateTime now, ReevL10n l) {
   String ago(int ms) {
     final d = now.millisecondsSinceEpoch - ms;
-    if (d < 60000) return 'just now';
-    if (d < 3600000) return '${d ~/ 60000} min ago';
-    if (d < 86400000) return '${d ~/ 3600000} h ago';
-    return '${d ~/ 86400000} d ago';
+    if (d < 60000) return l.commonJustNow;
+    if (d < 3600000) return l.commonMinutesAgo(d ~/ 60000);
+    if (d < 86400000) return l.commonHoursAgo(d ~/ 3600000);
+    return l.commonDaysAgo(d ~/ 86400000);
   }
 
   final tooNew = readout.tooNewVersion;
   if (tooNew != null) {
-    return 'maintenance: the status was written by a newer build (version '
-        '$tooNew); this build reads version $maintenanceStatusVersion';
+    return l.storageMaintenancePrefix(l.storageMaintenanceNewerBuild(
+        '$tooNew', '$maintenanceStatusVersion'));
   }
   final s = readout.status;
-  if (s == null) return 'maintenance: the pass has not run on this device';
+  if (s == null) return l.storageMaintenancePrefix(l.storageMaintenanceNeverRan);
   final last = s.lastRunMs;
   final String body;
   if (s.errors.isNotEmpty) {
-    body = 'last run ${last == null ? 'unknown' : ago(last)}, could not finish: ${s.errors.first}';
+    body = l.storageMaintenanceCouldNotFinish(
+        last == null ? l.storageMaintenanceRunUnknown : ago(last),
+        s.errors.first);
   } else if (last == null) {
-    body = 'no pass yet: the loop is looking every ${s.intervalS}s';
+    body = l.storageMaintenanceNoPassYet(s.intervalS);
   } else if (s.nothingToDo) {
-    body = 'last run ${ago(last)}, nothing to do';
+    body = l.storageMaintenanceNothingToDo(ago(last));
   } else {
     final did = <String>[
-      if (s.ftsMaintained) 'folded the search index',
+      if (s.ftsMaintained) l.storageMaintenanceFoldedIndex,
       if (s.snapshotsRemoved > 0)
-        'removed ${s.snapshotsRemoved} snapshots (${formatBytes(s.snapshotBytesFreed)})',
+        l.storageMaintenanceRemovedSnapshots(
+            s.snapshotsRemoved, formatBytes(s.snapshotBytesFreed)),
       if (s.attachmentsRemoved > 0)
-        'removed ${s.attachmentsRemoved} attachment copies (${formatBytes(s.attachmentsBytes)})',
+        l.storageMaintenanceRemovedAttachments(
+            s.attachmentsRemoved, formatBytes(s.attachmentsBytes)),
     ];
-    body = 'last run ${ago(last)}, ${did.isEmpty ? 'changed nothing' : did.join(', ')}';
+    body = l.storageMaintenanceDid(
+        ago(last),
+        did.isEmpty
+            ? l.storageMaintenanceChangedNothing
+            : did.join(l.commonListSeparator));
   }
   final stale = now.millisecondsSinceEpoch - s.tickMs > s.intervalS * 2000;
-  final heartbeat =
-      stale ? ' (the loop last looked ${ago(s.tickMs)} and has not since)' : '';
-  return 'maintenance: $body$heartbeat';
+  final heartbeat = stale ? l.storageMaintenanceStaleLoop(ago(s.tickMs)) : '';
+  return l.storageMaintenancePrefix('$body$heartbeat');
 }

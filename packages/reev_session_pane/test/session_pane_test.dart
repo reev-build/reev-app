@@ -127,7 +127,7 @@ void main() {
     await t.pumpWidget(host(c));
     await t.tap(find.byKey(const Key('tasks-toggle')));
     await t.pump(const Duration(milliseconds: 400));
-    // The chip itself truncates (compact design); the popover rows wrap fully.
+    // The chip itself truncates (compact design); the expanded rows wrap fully.
     final longFinder = find.descendant(
         of: find.byKey(const Key('tasks-list')),
         matching: find.textContaining('without truncation'));
@@ -147,7 +147,10 @@ void main() {
     await t.pumpWidget(host(FixtureController(many)));
     await t.tap(find.byKey(const Key('tasks-toggle')));
     await t.pump(const Duration(milliseconds: 400));
-    expect(t.getSize(find.byType(TaskListPanel)).height, lessThanOrEqualTo(915 * 0.4 + 10 + 0.5));
+    // The cap applies to the expanded list itself; the chip above it owns its
+    // own 44pt row (row 103 made the panel a column instead of a popup).
+    expect(t.getSize(find.byKey(const Key('tasks-list'))).height,
+        lessThanOrEqualTo(915 * 0.4 + 0.5));
     expect(find.byKey(const Key('composer-field')), findsOneWidget);
   });
 
@@ -304,10 +307,15 @@ void main() {
     await t.tap(find.byKey(const Key('tasks-toggle')));
     await t.pump(const Duration(milliseconds: 400));
     expect(find.byKey(const Key('tasks-list')), findsOneWidget);
-    await t.tapAt(const Offset(390 / 2, 800)); // barrier dismisses the popup
+    // Row 103: expanded in place, so a tap elsewhere is not a dismissal
+    // (the popup this replaced closed on any outside tap or scroll).
+    await t.tapAt(const Offset(390 / 2, 800));
     await t.pump(const Duration(milliseconds: 400));
-    expect(find.byKey(const Key('tasks-list')), findsNothing);
+    expect(find.byKey(const Key('tasks-list')), findsOneWidget);
     expect(find.byKey(const Key('glass-tasks')), findsOneWidget);
+    await t.tap(find.byKey(const Key('tasks-toggle')));
+    await t.pump();
+    expect(find.byKey(const Key('tasks-list')), findsNothing);
   });
 
   testWidgets('header buttons render only when host callbacks exist', (t) async {

@@ -8,12 +8,15 @@ import 'pane_glass.dart';
 /// the default state is a compact, content-width chip tucked to the leading
 /// side under the header — status icon + active task title + done/total count
 /// + chevron — that does NOT take layout space beyond its own row. Tapping it
-/// opens an anchored popover listing only the incomplete tasks (the original
-/// filters completed steps out). The panel hides entirely once every task is
-/// done (original behaviour). Titles in the list always wrap, never
+/// expands the list in place, below the chip, and it stays expanded while the
+/// transcript scrolls and new rows arrive (reference TodoPanel.tsx:51,85
+/// @82a618d4: `const [isOpen, setIsOpen] = useState(false)` on an inline
+/// `Plan`, not a popup). The list shows only the incomplete tasks (the
+/// original filters completed steps out). The panel hides entirely once every
+/// task is done (original behaviour). Titles in the list always wrap, never
 /// ellipsize (settled decision R4); the chip title truncates like the
 /// original collapsed header.
-class TaskListPanel extends StatelessWidget {
+class TaskListPanel extends StatefulWidget {
   const TaskListPanel(
       {super.key,
       required this.tasks,
@@ -28,7 +31,20 @@ class TaskListPanel extends StatelessWidget {
   final double maxHeightFraction;
 
   @override
+  State<TaskListPanel> createState() => _TaskListPanelState();
+}
+
+class _TaskListPanelState extends State<TaskListPanel> {
+  /// Expanded in place, like the reference's Plan. State lives here, not in a
+  /// popup route, so scrolling the transcript or a new row arriving cannot
+  /// close it; only the chip toggles it.
+  bool _open = false;
+
+  @override
   Widget build(BuildContext context) {
+    final tasks = widget.tasks;
+    final streaming = widget.streaming;
+    final maxHeightFraction = widget.maxHeightFraction;
     final visible = tasks.where((t) => t.status != TaskStatus.done).toList();
     if (visible.isEmpty) return const SizedBox.shrink();
     final s = PaneStrings.of(context);
@@ -65,7 +81,8 @@ class TaskListPanel extends StatelessWidget {
           Text('$done/${tasks.length}',
               key: const Key('tasks-count'), style: countStyle),
           const SizedBox(width: 4),
-          Icon(Icons.unfold_more, size: 18, color: colors.foregroundSubtle),
+          Icon(_open ? Icons.unfold_less : Icons.unfold_more,
+              size: 18, color: colors.foregroundSubtle),
           const SizedBox(width: 8),
         ]),
       ),
@@ -75,37 +92,43 @@ class TaskListPanel extends StatelessWidget {
       alignment: AlignmentDirectional.centerStart,
       child: Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 10, 0),
-        child: Semantics(
-          button: true,
-          expanded: false,
-          label: '${s.t('tasks')} $done/${tasks.length}',
-          child: PopupMenuButton<int>(
-            key: const Key('tasks-toggle'),
-            tooltip: s.t('showAll'),
-            color: Colors.transparent,
-            elevation: 0,
-            padding: EdgeInsets.zero,
-            position: PopupMenuPosition.under,
-            constraints: BoxConstraints(maxWidth: screenW * 0.9),
-            itemBuilder: (context) => [
-              _TaskListEntry(
-                tasks: visible,
-                done: done,
-                total: tasks.length,
-                maxHeight:
-                    MediaQuery.sizeOf(context).height * maxHeightFraction,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Semantics(
+              button: true,
+              expanded: _open,
+              label: '${s.t('tasks')} $done/${tasks.length}',
+              child: Tooltip(
+                message: s.t(_open ? 'collapse' : 'showAll'),
+                child: InkWell(
+                  key: const Key('tasks-toggle'),
+                  onTap: () => setState(() => _open = !_open),
+                  child: chip,
+                ),
               ),
-            ],
-            child: chip,
-          ),
+            ),
+            if (_open)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(top: 6),
+                child: _TaskListBody(
+                  tasks: visible,
+                  done: done,
+                  total: tasks.length,
+                  maxHeight:
+                      MediaQuery.sizeOf(context).height * maxHeightFraction,
+                ),
+              ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _TaskListEntry extends PopupMenuEntry<int> {
-  const _TaskListEntry(
+class _TaskListBody extends StatelessWidget {
+  const _TaskListBody(
       {required this.tasks,
       required this.done,
       required this.total,
@@ -116,23 +139,12 @@ class _TaskListEntry extends PopupMenuEntry<int> {
   final double maxHeight;
 
   @override
-  double get height => 0;
-
-  @override
-  bool represents(int? value) => false;
-
-  @override
-  State<_TaskListEntry> createState() => _TaskListEntryState();
-}
-
-class _TaskListEntryState extends State<_TaskListEntry> {
-  @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final type = context.typography;
     final s = PaneStrings.of(context);
     return Container(
-      constraints: BoxConstraints(maxHeight: widget.maxHeight),
+      constraints: BoxConstraints(maxHeight: maxHeight),
       decoration: BoxDecoration(
         color: colors.popover,
         borderRadius: context.shape.xlRadius,
@@ -152,11 +164,11 @@ class _TaskListEntryState extends State<_TaskListEntry> {
                     style: type.base.copyWith(
                         fontWeight: FontWeight.w500, color: colors.foreground)),
               ),
-              Text('${widget.done}/${widget.total}',
+              Text('$done/$total',
                   style: type.caption.copyWith(color: colors.foregroundSubtle)),
             ]),
           ),
-          for (final t in widget.tasks) _TaskRow(item: t),
+          for (final t in tasks) _TaskRow(item: t),
         ]),
       ),
     );

@@ -206,4 +206,20 @@ void main() {
           matchesGoldenFile('goldens/pane_${name}_dark_mode_dropdown_390x844.png'));
     });
   }
+
+  // The fixture's own prose in Arabic, on the row that started a hunt for a
+  // defect the app does not have: production builds this divider from the
+  // catalog (reev_timeline_rows' chat.modelChange keys), so a fixture cut for
+  // an Arabic frame has to carry the Arabic label or the frame lies.
+  testWidgets('AR RTL dark model-change divider 390x844', (t) async {
+    await shot(t, const Size(390, 844), arabicFixture(), const Locale('ar'),
+        Brightness.dark, 'pane_ar_rtl_dark_marker');
+  });
+
+  testWidgets('the Arabic fixture draws its divider in Arabic', (t) async {
+    await t.pumpWidget(app(arabicFixture(), const Locale('ar'), Brightness.dark));
+    await t.pump(const Duration(milliseconds: 200));
+    expect(find.text('تم تبديل النموذج'), findsOneWidget);
+    expect(find.text('Model changed'), findsNothing);
+  });
 }

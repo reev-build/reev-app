@@ -134,7 +134,16 @@ class FixtureController implements SessionPaneController {
 const _longTask =
     'Migrate the session pane to Flutter, keeping every task title fully visible on a narrow phone screen without truncation';
 
-SessionPaneState englishFixture() => const SessionPaneState(
+/// The transcript fixtures, with their own prose in one language each.
+///
+/// [modelChangedLabel] is the one string in a fixture that reads like a missed
+/// catalog entry, so it is a parameter rather than a constant: production
+/// builds that divider from the catalog (reev_timeline_rows' chat.modelChange
+/// keys, in both languages), and a fixture cut for an Arabic frame has to carry
+/// the Arabic label. Leaving 'Model changed' in an RTL shot makes a reader
+/// chase a string the app already translates.
+SessionPaneState englishFixture({String modelChangedLabel = 'Model changed'}) =>
+    SessionPaneState(
       title: 'Fix login bug',
       modelLabel: 'GLM 4.6',
       contextUsage: 0.35,
@@ -154,13 +163,15 @@ SessionPaneState englishFixture() => const SessionPaneState(
         AssistantTextRow('a1',
             markdown: 'The refresh token is never persisted.'),
         TimelineMarkerRow('m1',
-            type: MarkerType.modelChange, label: 'Model changed'),
+            type: MarkerType.modelChange, label: modelChangedLabel),
         ToolCallRow('c2', toolName: 'Bash', running: true),
         UnknownRow('x1', 'futureKind'),
       ],
     );
 
-SessionPaneState arabicFixture() => const SessionPaneState(
+SessionPaneState arabicFixture(
+        {String modelChangedLabel = 'تم تبديل النموذج'}) =>
+    SessionPaneState(
       title: 'إصلاح مشكلة تسجيل الدخول',
       modelLabel: 'GLM 4.6',
       contextUsage: 0.35,
@@ -177,6 +188,8 @@ SessionPaneState arabicFixture() => const SessionPaneState(
         UserInputRow('u1', text: 'لماذا يفشل تسجيل الدخول على أندرويد؟'),
         ToolCallRow('c1', toolName: 'Read'),
         AssistantTextRow('a1', markdown: 'رمز التحديث لا يتم حفظه أبدا.'),
+        TimelineMarkerRow('m1',
+            type: MarkerType.modelChange, label: modelChangedLabel),
       ],
     );
 

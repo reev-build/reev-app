@@ -1737,10 +1737,20 @@ fn held_new_tool_answers_not_available_yet() {
 
 #[test]
 fn pending_toolset_change_without_more_requests_is_harmless() {
-    let (e, m, t) = switch_engine(vec![vec![ModelEvent::Text("a".into())]], 3_600_000);
+    let (e, m, t) = switch_engine(vec![vec![ModelEvent::Text("a".into())], vec![ModelEvent::Text("b".into())]], 3_600_000);
     let id = new_session(&e);
     send_wait(&e, &id, "one");
     t.add("mcp_late");
+    // A held change only exists once a request has run inside the cache TTL. Without this second turn the
+    // session carries no pending change at all, and a close that "does not fail" proves nothing.
+    send_wait(&e, &id, "two");
+    {
+        let reqs = m.requests.lock().unwrap();
+        assert!(reqs.len() >= 2, "two turns each made a request: {}", reqs.len());
+        let held = reqs.last().unwrap();
+        let names: Vec<String> = held.tools.iter().map(|t| t.name.clone()).collect();
+        assert!(!names.iter().any(|n| n == "mcp_late"), "the change is held inside the cache TTL, not applied mid-conversation: {names:?}");
+    }
     // "harmless" is a claim about close and about the next session, so both are asserted: the held change
     // must not fail the close and must not vanish from the session that starts after it.
     if let Err(x) = e.handle("session/close", json!({"sessionId": id})) {

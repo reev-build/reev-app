@@ -45,11 +45,19 @@ class SessionPane extends StatelessWidget {
     this.genUiHost,
     this.genUiWorkspacePath,
     this.genUiSessionId,
+    this.memoryKey,
   });
   final RowBuilder? rowBuilder;
 
   /// Find's scroll request: the row id to bring into view, read once per change.
   final ValueListenable<String?>? revealRow;
+
+  /// Stable per-session identity for the timeline's reading position. The
+  /// reference builds one from workspace::pane::session
+  /// (chatSessionScrollMemory.ts @82a618d4); the host passes ours, because the
+  /// pane state carries no session id. Null means the timeline always opens on
+  /// the newest row, as it did before.
+  final String? memoryKey;
   final ComposerBuilder? composerBuilder;
 
   /// Session status card above the composer dock (reference
@@ -126,7 +134,8 @@ class SessionPane extends StatelessWidget {
             headerStyle: headerStyle,
             topNoticeBuilder: topNoticeBuilder,
             emptyStateBuilder: emptyStateBuilder,
-            revealRow: revealRow),
+            revealRow: revealRow,
+            memoryKey: memoryKey),
       ),
     );
   }
@@ -147,7 +156,8 @@ class _Body extends StatefulWidget {
       this.mentionSource,
       this.slashSource,
       this.onWhiteboardMentionSelected,
-      this.revealRow});
+      this.revealRow,
+      this.memoryKey});
   final bool showTaskList;
   final bool embedded;
   final PaneHeaderStyle? headerStyle;
@@ -159,6 +169,7 @@ class _Body extends StatefulWidget {
   final ComposerSlashSource? slashSource;
   final void Function(String boardId)? onWhiteboardMentionSelected;
   final ValueListenable<String?>? revealRow;
+  final String? memoryKey;
   final SessionPaneController controller;
   final SessionPaneState st;
   final ChipSource? chipSource;
@@ -299,6 +310,7 @@ class _BodyState extends State<_Body> {
                         onReconnect: c.reconnect,
                       )
                     : TimelineView(
+                        memoryKey: widget.memoryKey,
                         trailing: _apiRetryLine(context, s),
                         // Rows as they will be read: engine system-reminder
                         // blocks hidden, a row that was only a block dropped.

@@ -1442,7 +1442,7 @@ class PaneStrings {
     'questionDismiss': 'إغلاق',
     // app_localizations_ar.dart:21148, :21155.
     'originSubagent': 'وكيل فرعي',
-    'originSubagentNamed': 'وكيل فرعي · ⁨{description}⁩',
+    'originSubagentNamed': 'وكيل فرعي · \u2068{description}\u2069',
     'back': 'رجوع',
     'next': 'التالي',
     'submit': 'إرسال',

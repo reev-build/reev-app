@@ -45,6 +45,9 @@ class ComposerContextUsage extends StatelessWidget {
     this.showEmpty = false,
     this.cacheHitRateTitle = 'Average cache hit rate',
     this.contextBreakdown,
+    this.compressLabel,
+    this.compressDescription,
+    this.onCompress,
     this.breakdownUnavailableLabel = 'Not counted',
     this.breakdownFailedLabel = 'Could not load the breakdown',
     this.breakdownEstimateLabel = 'Estimated from the last step',
@@ -67,6 +70,13 @@ class ComposerContextUsage extends StatelessWidget {
   /// as a broken app.
   final bool showEmpty;
   final String title, description;
+
+  /// Row 30: the popup's compression action. The reference offers it here
+  /// (contextUsage.tsx:237 getContextCompressionCommand -> "/compact", wired at
+  /// :280-281 and V4ComposerToolbar.tsx:1312-1313); ours made the user type the
+  /// command by hand. Null hides the action.
+  final String? compressLabel, compressDescription;
+  final VoidCallback? onCompress;
 
   /// Label of the cache hit rate row in the popup.
   final String cacheHitRateTitle;
@@ -124,6 +134,9 @@ class ComposerContextUsage extends StatelessWidget {
           unavailableLabel: breakdownUnavailableLabel,
           failedLabel: breakdownFailedLabel,
           estimateLabel: breakdownEstimateLabel,
+          compressLabel: compressLabel,
+          compressDescription: compressDescription,
+          onCompress: onCompress,
         )
       ],
       child: Semantics(
@@ -177,7 +190,10 @@ class _UsageEntry extends PopupMenuEntry<void> {
       this.panelMax = ComposerContextUsage.kBreakdownPanelMin,
       required this.unavailableLabel,
       required this.failedLabel,
-      required this.estimateLabel});
+      required this.estimateLabel,
+      this.compressLabel,
+      this.compressDescription,
+      this.onCompress});
   final String title, description, cacheTitle;
 
   /// The measured line ("12.3K/200K (6.2%)"), or the used count alone when the window is unknown, or
@@ -191,14 +207,18 @@ class _UsageEntry extends PopupMenuEntry<void> {
 
   final ContextBreakdownLoad? load;
   final String unavailableLabel, failedLabel, estimateLabel;
+  final String? compressLabel, compressDescription;
+  final VoidCallback? onCompress;
 
   /// How much room the panel was given, decided once in the popup's
   /// itemBuilder where the window is known.
   final double panelMax;
 
   @override
-  double get height => (summary == null ? 84 : (cacheValue == null ? 120 : 148)) +
-      (load == null ? 0 : panelMax);
+  double get height =>
+      (summary == null ? 84 : (cacheValue == null ? 120 : 148)) +
+      (load == null ? 0 : panelMax) +
+      (compressLabel == null ? 0 : 56);
   @override
   bool represents(void value) => false;
   @override
@@ -258,6 +278,26 @@ class _UsageEntryState extends State<_UsageEntry> {
           // The per-source breakdown, under the cache row: the reference
           // draws it in the same popup, and it fetches when the popup opens
           // because this entry only builds then.
+          if (widget.compressLabel != null) ...[
+            const SizedBox(height: ReevSpacing.s2),
+            ReevButton(
+              key: const ValueKey('context-compress'),
+              label: widget.compressLabel!,
+              variant: ReevButtonVariant.secondary,
+              size: ReevButtonSize.compact,
+              onPressed: widget.onCompress == null
+                  ? null
+                  : () {
+                      Navigator.of(context).pop();
+                      widget.onCompress!();
+                    },
+            ),
+            if (widget.compressDescription != null) ...[
+              const SizedBox(height: 4),
+              Text(widget.compressDescription!,
+                  style: type.sm.copyWith(color: colors.foregroundSubtle)),
+            ],
+          ],
           if (widget.load != null) ...[
             const SizedBox(height: ReevSpacing.s2),
             ConstrainedBox(

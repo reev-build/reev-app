@@ -1100,15 +1100,31 @@ class _State extends ConsumerState<ReevComposerView> {
       Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ComposerContextUsage(
-            usage: usage,
-            title: l.contextTitle,
-            description: l.contextDescription,
-            semanticLabel: l.contextUsage,
-            cacheHitRateTitle: l.contextCacheHitRate,
-            contextBreakdown: widget.contextBreakdown,
-            showEmpty: widget.cardStyle?.compactModelGlyph == true,
-          ),
+          Builder(builder: (ctx) {
+            // Row 30: the reference offers the compression command in this
+            // popup (contextUsage.tsx:237 getContextCompressionCommand ->
+            // "/compact", :280-281 onSendCompressionCommand, disabled while a
+            // send is in flight). Ours made the user type it by hand.
+            final popupL10n = Localizations.of<ReevL10n>(ctx, ReevL10n);
+            return ComposerContextUsage(
+              usage: usage,
+              title: l.contextTitle,
+              description: l.contextDescription,
+              semanticLabel: l.contextUsage,
+              cacheHitRateTitle: l.contextCacheHitRate,
+              contextBreakdown: widget.contextBreakdown,
+              showEmpty: widget.cardStyle?.compactModelGlyph == true,
+              compressLabel: popupL10n?.chatContextUsageCompress,
+              compressDescription: popupL10n
+                  ?.chatContextUsageCompressDescription('/compact'),
+              onCompress: flowState.submitting
+                  ? null
+                  : () => unawaited(flow.submit(
+                        commandText: '/compact',
+                        delivery: Delivery.startNow,
+                      )),
+            );
+          }),
           _buildMic(context),
         ],
       ),

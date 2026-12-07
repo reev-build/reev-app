@@ -768,7 +768,6 @@ fn schema_cron_update() -> Value {
             "cron": {"type": "string", "description": "Replacement 5-field cron in the user's local timezone. Omit to keep the schedule."},
             "every": {"type": "integer", "description": "Repeat every N units (1-200). Must pair with `unit`."},
             "unit": {"type": "string", "enum": CRON_UNITS, "description": "Interval unit paired with `every`."},
-            "delay_minutes": {"type": "integer", "description": "Replacement one-shot relative delay in whole minutes."},
             "prompt": {"type": "string", "description": "Replacement prompt. Omit to keep it."},
             "title": {"type": "string", "description": "Required: title matching the updated schedule/prompt."},
             "recurring": {"type": "boolean", "description": "true repeats indefinitely, false is finite."},
@@ -1306,5 +1305,26 @@ mod tests {
         assert!(e.contains("args.depth needs `type`"), "{e}");
         let ok = adapt_input("SaveWorkflow", &json!({"name": "n", "description": "d", "scope": "global", "script": "x", "args": {"depth": {"type": "number", "default": 2}}})).unwrap();
         assert_eq!(ok["args"]["depth"]["type"], "number");
+    }
+
+    #[test]
+    fn cron_update_does_not_offer_a_delay_it_cannot_take() {
+        // `delay_minutes` is a CronCreate field: the adapter turns it into `delayMinutes`, CronCreate's
+        // contract has that key, and CronUpdate's does not - CronUpdate's call parses the contract
+        // (additionalProperties false, no delayMinutes), so a model that asked to move a reminder to
+        // "in 30 minutes" was handed a refusal naming a field the schema had just offered it.
+        let update = (find("CronUpdate").expect("model-facing entry").schema)();
+        assert!(
+            update["properties"].get("delay_minutes").is_none(),
+            "CronUpdate must not offer a field its contract cannot take: {update}"
+        );
+        let canonical = crate::contract::get("CronUpdate").expect("contract row").input_schema.clone();
+        assert!(canonical["properties"].get("delayMinutes").is_none(), "and the contract still has no such key");
+        // the create path keeps it, which is where it works
+        let create = (find("CronCreate").expect("model-facing entry").schema)();
+        assert!(create["properties"].get("delay_minutes").is_some(), "CronCreate keeps its relative delay");
+        // and a call that passes it anyway is refused by name rather than dropped
+        let e = adapt_input("CronUpdate", &json!({"id": "auto_1", "title": "t", "delay_minutes": 30})).unwrap_err();
+        assert!(e.contains("delay_minutes"), "{e}");
     }
 }

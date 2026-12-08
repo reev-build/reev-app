@@ -1190,7 +1190,7 @@ mod tests {
     // we tell what he inherited from what he added: a difference from upstream is not a defect, it
     // is a place his app diverged, and this tree follows his app.
     //
-    // Comparing our contract against upstream 3.16.2 itself (package.json 3.16.2, commit 3c5b227)
+    // Comparing our contract against upstream 3.16.2 itself (package.json 3.16.2)
     // turns up exactly four such divergences. Each one is his app's own contract, read off the
     // snapshot's `export` field above rather than inferred from it:
     //   AskUserQuestion  answers, annotations and metadata are absent. Upstream declares all three

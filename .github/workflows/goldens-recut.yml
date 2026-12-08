@@ -79,6 +79,15 @@ jobs:
           flutter-version: ${{ steps.pin.outputs.version }}
           cache: true
 
+      - name: record the renderer
+        # The masters this job cuts are only as good as the engine that cut them.
+        # Two Flutter 3.50.2s with different engine content hashes agree on the
+        # version string and disagree on pixels, so the hash is the line that
+        # tells tonight's failure apart from a real one. The gate records it on
+        # every run; this job cuts the masters, so it records it too, or a recut
+        # nobody can compare against the gate is a recut nobody can audit.
+        run: flutter --version --machine
+
       - name: pub get
         run: |
           set -e

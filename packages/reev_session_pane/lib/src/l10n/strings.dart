@@ -1088,7 +1088,7 @@ class PaneStrings {
     'modelTrajectoryToolId': 'المعرّف',
     'modelTrajectoryUsageInput': 'دخل {count}',
     'modelTrajectoryUsageOutput': 'خرج {count}',
-    'modelTrajectorySummaryTokens': 'إجمالي استهلاك الرموز',
+    'modelTrajectorySummaryTokens': 'إجمالي استخدام الرموز',
     'modelTrajectoryInputSection': 'المدخلات',
     'modelTrajectoryOutputSection': 'المخرجات',
     'modelTrajectorySourceMain': 'الجلسة الرئيسية',

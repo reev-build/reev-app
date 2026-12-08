@@ -19,7 +19,7 @@ Map<String, String> _map(String name) {
   final body = _src.substring(open, close < 0 ? _src.length : close);
   return {
     for (final m in RegExp(r"'((?:[^'\\]|\\.)*)'\s*:\s*'((?:[^'\\]|\\.)*)'").allMatches(body))
-      m.group(1)!: m.group(2)!,
+      m.group(1)!: _unescape(m.group(2)!),
   };
 }
 
@@ -190,6 +190,57 @@ void main() {
     expect(gaps, isEmpty, reason: 'plural tables drifted from the arb: $gaps');
   });
 
+  // A plain key duplicated between this table and the app catalog drifts in
+  // silence. check_i18n only reads the arbs, the plural test above only compares
+  // the plural tables, and the key-set tests never look at a value. So a key
+  // that says one thing here and another in the shipped catalog renders
+  // differently depending on which catalog the screen happens to ask, and
+  // nothing notices. modelTrajectorySummaryTokens did exactly that: "إجمالي
+  // استخدام الرموز" in app_ar.arb, "إجمالي استهلاك الرموز" here.
+  test('every key shared with the app catalog says the same thing in both languages',
+      () {
+    final arbEn = jsonDecode(
+        File('../reev_l10n/lib/l10n/app_en.arb').readAsStringSync())
+        as Map<String, dynamic>;
+    final arbAr = jsonDecode(
+        File('../reev_l10n/lib/l10n/app_ar.arb').readAsStringSync())
+        as Map<String, dynamic>;
+    final drift = <String>[];
+    final heal = <String>[];
+    var compared = 0;
+    en.forEach((k, v) {
+      final wantEn = arbEn[k];
+      if (wantEn is! String) return; // pane-only key: no catalog copy to agree with
+      compared++;
+      if (v != wantEn) drift.add('en $k: table "$v", catalog "$wantEn"');
+      final wantAr = arbAr[k];
+      final gotAr = ar[k];
+      if (gotAr != wantAr) {
+        drift.add('ar $k: table "$gotAr", catalog "$wantAr"');
+      }
+      if (v == wantEn && gotAr == wantAr && _knownDrift.contains(k)) {
+        heal.add(k);
+      }
+    });
+    expect(compared, greaterThan(150),
+        reason: 'only $compared keys are shared with the app catalog - the '
+            'comparison is not reading both catalogs');
+    final unexpected = drift.where((d) {
+      final name = d.split(':').first.split(' ').last;
+      return !_knownDrift.contains(name) &&
+          !_structurallyDifferent.contains(name);
+    }).toList();
+    expect(unexpected, isEmpty,
+        reason: 'the pane and the shipped catalog disagree on these keys. '
+            'Either copy the catalog value here, or add the key to _knownDrift '
+            'with the reason it differs: $unexpected');
+    // The list may only shrink: a key that agrees again must come off it, so the
+    // exceptions cannot quietly become the permanent wording.
+    expect(heal, isEmpty,
+        reason: 'these keys now agree with the app catalog; remove them from '
+            '_knownDrift: $heal');
+  });
+
   test('no arabic value is still the english string', () {
     final same = <String>[];
     en.forEach((k, v) {
@@ -211,6 +262,58 @@ void main() {
 // defect: it is a value that disappears from the screen, or a format call that
 // throws. The pane's flat maps use brace placeholders; its counts live in the
 // nested _pluralMap('_pluralsEn')/_pluralMap('_pluralsAr') tables, where the CLDR category is the inner key.
+/// Source text as the UI sees it: the maps are Dart source, so an ellipsis can be
+/// written `\u2026` here and as a literal character in the arb, and two equal
+/// strings would compare unequal.
+String _unescape(String v) => v
+    .replaceAllMapped(RegExp(r'\\u([0-9a-fA-F]{4})'),
+        (m) => String.fromCharCode(int.parse(m.group(1)!, radix: 16)))
+    .replaceAll(r"\'", "'")
+    .replaceAll(r'\"', '"');
+
+/// Keys whose pane copy and catalog copy are known to disagree, grouped by why.
+/// Remove a name when the two copies are made to match: the test above fails
+/// when a listed key starts agreeing, so this list is a ratchet, not a licence.
+const _knownDrift = <String>{
+  // The genUi* family was renamed in the catalog ("Generated UI" -> "Interactive
+  // view"); the pane still carries the older wording, in both languages.
+  'genUiTitle',
+  'genUiLoading',
+  'genUiFailed',
+  'genUiOffline',
+  'genUiConfirm',
+  'genUiWaiting',
+  'genUiIncomplete',
+  'genUiInvalidDetail',
+  // Arabic only: the catalog's wording was revised (thought level "استدلال",
+  // "متوقف"/"مفعّل" for the on/off values, and the workflow run/settings lines)
+  // and the pane's Arabic predates the revision.
+  'genUiCollapse',
+  'chatToolbarThoughtLevelPlaceholder',
+  'chatToolbarThoughtLevelValueOff',
+  'chatToolbarThoughtLevelValueOn',
+  'chatToolbarThoughtLevelValueHigh',
+  'chatToolbarThoughtLevelValueXhigh',
+  'chatToolbarThoughtLevelValueMax',
+  'chatToolCallWorkflowRunArtifactsKindChart',
+  'chatToolCallWorkflowRunArtifactsVersion',
+  'chatToolCallWorkflowRunArtifactsVersionTail',
+  'chatToolCallWorkflowRunSettingsTitle',
+  'chatToolCallWorkflowRunStopHint',
+  'chatToolCallWorkflowSettingsChangeKind',
+  'chatToolCallWorkflowSettingsChangeLimit',
+  'chatToolCallWorkflowSettingsChangeModel',
+  'chatWorkflowLaunchSettingsDefaultLimit',
+  'chatWorkflowLaunchSettingsDefaultLimitValue',
+};
+
+/// Not comparable value-for-value: the catalog stores this one as an ICU plural
+/// and the pane's flat map cannot hold one, so it carries the `other` form
+/// flattened. Its forms live in _pluralsEn/_pluralsAr if it ever needs them.
+const _structurallyDifferent = <String>{
+  'chatToolCallWorkflowRunTruncated',
+};
+
 /// Dart sets compare by identity, so two equal sets are `!=`. Compare contents.
 bool _sameSet(Set<String> a, Set<String> b) =>
     a.difference(b).isEmpty && b.difference(a).isEmpty;

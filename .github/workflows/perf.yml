@@ -119,6 +119,11 @@ jobs:
           build home     --dart-define=REEV_DEMO=true --dart-define=REEV_DEMO_ROUTE=sidebar --dart-define=REEV_DEMO_STRESS=60
           build session  --dart-define=REEV_DEMO=true --dart-define=REEV_DEMO_ROUTE=session --dart-define=REEV_DEMO_STRESS=60
           build settings --dart-define=REEV_DEMO=true --dart-define=REEV_DEMO_ROUTE=settings
+          # Bisect the black session screen: same route, a tenth of the rows.
+          # If this one paints, the transcript screen stops painting somewhere
+          # between 51 and 483 rows; if it does not, the stress path itself is
+          # the problem and the row count is innocent.
+          build session8 --dart-define=REEV_DEMO=true --dart-define=REEV_DEMO_ROUTE=session --dart-define=REEV_DEMO_STRESS=8
           ls -la ../reev-perf-*.apk
       - uses: actions/upload-artifact@v4
         with: { name: perf-apk-real, path: reev-perf-real.apk, retention-days: 7 }
@@ -128,6 +133,8 @@ jobs:
         with: { name: perf-apk-session, path: reev-perf-session.apk, retention-days: 7 }
       - uses: actions/upload-artifact@v4
         with: { name: perf-apk-settings, path: reev-perf-settings.apk, retention-days: 7 }
+      - uses: actions/upload-artifact@v4
+        with: { name: perf-apk-session8, path: reev-perf-session8.apk, retention-days: 7 }
 
   measure:
     needs: build
@@ -141,6 +148,7 @@ jobs:
           - { name: home, mode: demo }
           - { name: session, mode: demo }
           - { name: settings, mode: demo }
+          - { name: session8, mode: demo }
     steps:
       - uses: actions/checkout@v4
       - name: enable KVM

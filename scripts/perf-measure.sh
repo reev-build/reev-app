@@ -41,7 +41,7 @@ pull() {
   # REEV carries the engine's own boot line (REEV_BOOT_EXTRACT: ms and archive
   # bytes for the first-boot unpack, which runs on its own thread after the hub
   # listener binds, so it is not part of hub-ready and must be read separately).
-  adb logcat -d -s REEVPERF:I REEV:I flutter:I > "$out/logcat-$1.txt" 2>/dev/null || true
+  adb logcat -d -s REEVPERF:I REEV:I flutter:V > "$out/logcat-$1.txt" 2>/dev/null || true
   adb shell run-as "$pkg" cat files/rootfs-extract.json > "$out/rootfs-extract-$1.json" 2>/dev/null || true
 }
 

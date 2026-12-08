@@ -50,6 +50,7 @@ bool chosen(WidgetTester t, String label) {
 }
 
 void main() {
+  cursorTests();
   testWidgets('nothing is focused at rest, arrows move focus, Space answers '
       'the row it is on, Enter submits', (t) async {
     final answers = <List<ReevQuestionAnswer>>[];
@@ -137,5 +138,68 @@ void main() {
     await t.sendKeyEvent(LogicalKeyboardKey.escape);
     await t.pumpAndSettle();
     expect(dismissed, 1, reason: 'on the first question Escape declines');
+  });
+}
+
+/// The ring the user sees on a row is the card's own border: 2px brand when the
+/// cursor is on it, 1.5px when it is merely chosen, 1px otherwise (row 108).
+double? ringWidth(WidgetTester t, String label) {
+  final m = t.widget<Material>(
+      find.ancestor(of: find.text(label), matching: find.byType(Material)).first);
+  final shape = m.shape;
+  if (shape is! RoundedRectangleBorder) return null;
+  return shape.side.width;
+}
+
+Widget twoQuestions() => app(ReevQuestionPanel(
+      questions: const [
+        ReevQuestionData(
+            header: 'H1',
+            question: 'First?',
+            allowOther: false,
+            options: twoOptions),
+        ReevQuestionData(
+            header: 'H2',
+            question: 'Second?',
+            allowOther: false,
+            options: twoOptions),
+      ],
+      labels: labels(),
+      onSubmit: (_) {},
+    ));
+
+void cursorTests() {
+  testWidgets('advancing to a question with no answer leaves no row ringed',
+      (t) async {
+    await t.pumpWidget(twoQuestions());
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await t.pumpAndSettle();
+    await t.sendKeyEvent(LogicalKeyboardKey.space);
+    await t.pumpAndSettle();
+    await t.sendKeyEvent(LogicalKeyboardKey.enter); // Next
+    await t.pumpAndSettle();
+    expect(ringWidth(t, 'First option'), 1.0,
+        reason: 'the new question has no answer, so nothing carries the ring');
+    expect(focusedRow(), isNot('question-row-0'));
+  });
+
+  testWidgets('going back rings the row the earlier question was answered on',
+      (t) async {
+    await t.pumpWidget(twoQuestions());
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await t.pumpAndSettle();
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await t.pumpAndSettle();
+    await t.sendKeyEvent(LogicalKeyboardKey.space);
+    await t.pumpAndSettle();
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pumpAndSettle();
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pumpAndSettle();
+    expect(ringWidth(t, 'Second option'), 2.0,
+        reason: 'back on question one, the cursor sits on the answered row');
+    expect(ringWidth(t, 'First option'), 1.0);
   });
 }

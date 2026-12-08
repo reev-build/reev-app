@@ -855,6 +855,7 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
     for (final n in _nodes) {
       n.dispose();
     }
+    _scope.dispose();
     super.dispose();
   }
 
@@ -875,6 +876,11 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
   /// ElicitationDialog.tsx:408-419 @82a618d4); the ring the user sees is that
   /// focus, not a painted highlight of ours.
   final List<FocusNode> _nodes = <FocusNode>[];
+
+  /// The panel's own scope. The reference focuses the card container whenever
+  /// nothing is active (ElicitationDialog.tsx:421-430 @82a618d4), so the keys
+  /// arrive even after a question change has cleared the cursor.
+  final FocusScopeNode _scope = FocusScopeNode(debugLabel: 'question-panel');
 
   FocusNode _nodeFor(int i) {
     while (_nodes.length <= i) {
@@ -905,6 +911,38 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
   }
 
   /// Next / Submit, shared by the button and Enter.
+  /// Where the cursor lands when the question changes. The reference re-seeds
+  /// it to the row the new question already has an answer on, and to nothing
+  /// when it has none - `getPreferredActiveOptionIndex` in advanceFromQuestion
+  /// (ElicitationDialog.tsx:464-475 @82a618d4) and in goBack (:512-521). Only
+  /// plan approval forces the first row. Landing on row 0 unconditionally drew
+  /// a ring the reference does not draw, and moved six pane goldens (row 108).
+  int _preferredCursor(int qi) {
+    final q = widget.questions[qi];
+    final sel = _sel[qi];
+    for (var i = 0; i < q.options.length; i++) {
+      if (sel.contains(q.options[i].id)) return i;
+    }
+    if (q.allowOther && _otherOn[qi]) return q.options.length;
+    return -1;
+  }
+
+  /// Put the keyboard where the cursor is: the row when there is one, the panel
+  /// itself when there is not.
+  void _seedFocus() {
+    if (_cursor < 0) {
+      // A scope keeps its focused child, so asking the scope for focus is not
+      // enough: clear the row first, then park focus on the panel itself.
+      final f = FocusManager.instance.primaryFocus;
+      if (f != null && f != _scope) {
+        f.unfocus(disposition: UnfocusDisposition.scope);
+      }
+      _scope.requestFocus();
+    } else {
+      _nodeFor(_cursor).requestFocus();
+    }
+  }
+
   void _advance() {
     if (_last) {
       widget.onSubmit([
@@ -913,8 +951,9 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
     } else {
       setState(() {
         _i++;
-        _cursor = 0;
+        _cursor = _preferredCursor(_i);
       });
+      _seedFocus();
     }
   }
 
@@ -922,8 +961,9 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
     if (_i == 0) return;
     setState(() {
       _i--;
-      _cursor = 0;
+      _cursor = _preferredCursor(_i);
     });
+    _seedFocus();
   }
 
   /// The reference's questionnaire keys (ElicitationDialog.tsx:605-660):
@@ -1009,6 +1049,7 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
     // @82a618d4, with activeOptionIndex at -1), and a scope takes focus without
     // drawing a ring of its own.
     return FocusScope(
+      node: _scope,
       autofocus: true,
       onKeyEvent: (_, ev) => _onKey(ev),
       child: Semantics(

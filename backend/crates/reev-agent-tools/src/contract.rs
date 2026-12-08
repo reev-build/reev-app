@@ -905,7 +905,6 @@ mod tests {
     /// this port that the reference's does not make. They are named here with their tool and path so
     /// the set is visible and each one is a decision rather than a drift.
     const DIFFERING_PROPERTY_DESCRIPTIONS: &[(&str, &str, &str)] = &[
-        ("Bash", "/properties/description", "paraphrase: the contract's last three worked examples are dropped"),
         ("Bash", "/properties/dangerouslyDisableSandbox", "port truth: this runtime has a workspace sandbox and no way to disable it, so the flag is refused by name"),
         ("DbQuery", "/properties/sql", "port truth: states the contract's own maxLength (100000) in the sentence"),
         ("DbSchema", "/properties/scope", "port truth: the enum is enforced here, the rest is the host's decision (db_tools.rs:114)"),

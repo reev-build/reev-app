@@ -611,13 +611,15 @@ impl Tool for Bash {
         d
     }
     fn input_schema(&self) -> Value {
-        json!({"type":"object","properties":{
+        let mut schema = json!({"type":"object","properties":{
             "command":{"type":"string","description":"The command to execute"},
             "timeout":{"type":"number","description":"Optional timeout in milliseconds (max 600000)"},
-            "description":{"type":"string","description":"Clear, concise description of what this command does in active voice. Never use words like \"complex\" or \"risk\" in the description - just describe what it does.\n\nFor simple commands (git, npm, standard CLI tools), keep it brief (5-10 words):\n- ls → \"List files in current directory\"\n- git status → \"Show working tree status\"\n- npm install → \"Install package dependencies\"\n\nFor commands that are harder to parse at a glance (piped commands, obscure flags, etc.), add enough context to clarify what it does."},
+            "description":{"type":"string"},
             "run_in_background":{"type":"boolean","description":"Set to true to run this command in the background."},
             "dangerouslyDisableSandbox":{"type":"boolean","description":"Not supported on this runtime; ignored."}
-        },"required":["command"],"additionalProperties":false})
+        },"required":["command"],"additionalProperties":false});
+        crate::contract::fill_property_descriptions(&mut schema, "Bash");
+        schema
     }
     fn kind(&self) -> ToolKind {
         ToolKind::Exec

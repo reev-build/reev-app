@@ -7652,6 +7652,7 @@
   "storageMaintenanceChangedNothing": "لم يتغيّر شيء",
   "storageMaintenanceFoldedIndex": "طُوي فهرس البحث",
   "storageMaintenanceRemovedSnapshots": "{count, plural, zero{لم تُحذف لقطات ({size})} one{حُذفت لقطة واحدة ({size})} two{حُذفت لقطتان ({size})} few{حُذفت {count} لقطات ({size})} many{حُذف {count} لقطة ({size})} other{حُذف {count} لقطة ({size})}}",
+  "storageMaintenanceTrimmedTranscripts": "{count, plural, zero{لم تُقَصّ مخرجات أدوات ({size})} one{قُصّ أقدم مخرجات الأدوات في جلسة واحدة ({size})} two{قُصّ أقدم مخرجات الأدوات في جلستين ({size})} few{قُصّ أقدم مخرجات الأدوات في {count} جلسات ({size})} many{قُصّ أقدم مخرجات الأدوات في {count} جلسة ({size})} other{قُصّ أقدم مخرجات الأدوات في {count} جلسة ({size})}}",
   "storageMaintenanceRemovedAttachments": "{count, plural, zero{لم تُحذف نسخ مرفقات ({size})} one{حُذفت نسخة مرفق واحدة ({size})} two{حُذفت نسختا مرفق ({size})} few{حُذفت {count} نسخ مرفقات ({size})} many{حُذف {count} نسخة مرفق ({size})} other{حُذف {count} نسخة مرفق ({size})}}",
   "storageMaintenanceStaleLoop": " (آخر نظرة للحلقة {ago} ولم تَعُد منذ ذلك الحين)",
   "storageMaintenancePrefix": "الصيانة: {body}",

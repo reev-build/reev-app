@@ -45840,6 +45840,12 @@ abstract class ReevL10n {
   /// **'{count, plural, =0{removed no snapshots ({size})} one{removed 1 snapshot ({size})} other{removed {count} snapshots ({size})}}'**
   String storageMaintenanceRemovedSnapshots(int count, String size);
 
+  /// Storage page: sessions whose oldest tool output the pass degraded to fit the transcript budget, and the bytes that freed.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{trimmed no transcripts ({size})} one{trimmed the oldest tool output in 1 session ({size})} other{trimmed the oldest tool output in {count} sessions ({size})}}'**
+  String storageMaintenanceTrimmedTranscripts(int count, String size);
+
   /// Storage page: attachment copies the pass deleted.
   ///
   /// In en, this message translates to:

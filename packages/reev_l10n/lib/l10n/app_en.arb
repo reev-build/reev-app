@@ -35323,6 +35323,18 @@
       }
     }
   },
+  "storageMaintenanceTrimmedTranscripts": "{count, plural, =0{trimmed no transcripts ({size})} one{trimmed the oldest tool output in 1 session ({size})} other{trimmed the oldest tool output in {count} sessions ({size})}}",
+  "@storageMaintenanceTrimmedTranscripts": {
+    "description": "Storage page: sessions whose oldest tool output the pass degraded to fit the transcript budget, and the bytes that freed.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
   "storageMaintenanceRemovedAttachments": "{count, plural, =0{removed no attachment copies ({size})} one{removed 1 attachment copy ({size})} other{removed {count} attachment copies ({size})}}",
   "@storageMaintenanceRemovedAttachments": {
     "description": "Storage page: attachment copies the pass deleted.",

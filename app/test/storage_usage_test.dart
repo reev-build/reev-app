@@ -211,6 +211,8 @@ void main() {
     int snapshots = 0,
     int attachments = 0,
     int attachmentsBytes = 0,
+    int? transcriptBytes,
+    int? transcripts,
     List<String> errors = const [],
   }) =>
       jsonEncode({
@@ -226,6 +228,10 @@ void main() {
         'attachments_removed': attachments,
         'attachments_bytes': attachmentsBytes,
         'errors': errors,
+        // Absent unless a test asks for them: a hub from before the transcript
+        // budget writes no such field, and that is the shape to start from.
+        'transcript_bytes_freed': ?transcriptBytes,
+        'transcripts_trimmed': ?transcripts,
       });
 
   test('the maintenance line says the pass has not run when there is no file',
@@ -267,6 +273,86 @@ void main() {
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
     expect(maintenanceLine(u.maintenance, now, l),
         'maintenance: last run 1m ago, nothing to do');
+  });
+
+  test('a document without the transcript fields does not read as a zero',
+      () async {
+    // The trap this guards: a `?? 0` on a field the document does not carry
+    // turns "the hub never measured this" into "the pass freed 0 bytes", which
+    // reads like a pass that looked and found nothing. Absent stays absent, and
+    // the sentence says nothing about transcripts rather than saying zero.
+    final now = DateTime.fromMillisecondsSinceEpoch(1000 + 60000);
+    final fs = FakeFs(
+      dirs: {'/files': []},
+      sizes: {},
+      contents: {'/files/maintenance.json': statusJson()},
+    );
+    final u = await loadStorageUsage(
+        rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
+    expect(u.maintenance.status!.transcriptsTrimmed, isNull,
+        reason: 'absent is not zero');
+    expect(u.maintenance.status!.transcriptBytesFreed, isNull,
+        reason: 'absent is not zero');
+    final line = maintenanceLine(u.maintenance, now, l);
+    expect(line, 'maintenance: last run 1m ago, folded the search index');
+    expect(line, isNot(contains('0 B')), reason: 'no invented zero');
+    expect(line, isNot(contains('session')));
+  });
+
+  test('a pass that trimmed transcripts says how many and how much',
+      () async {
+    final now = DateTime.fromMillisecondsSinceEpoch(1000 + 60000);
+    final fs = FakeFs(
+      dirs: {'/files': []},
+      sizes: {},
+      contents: {
+        '/files/maintenance.json':
+            statusJson(transcripts: 3, transcriptBytes: 4096),
+      },
+    );
+    final u = await loadStorageUsage(
+        rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
+    final line = maintenanceLine(u.maintenance, now, l);
+    expect(line,
+        contains('trimmed the oldest tool output in 3 sessions '
+            '(${formatBytes(4096)})'));
+    expect(line, startsWith('maintenance: last run 1m ago, folded the search '
+        'index, trimmed'));
+  });
+
+  test('a document with the count and not the bytes says nothing, not 0 B',
+      () async {
+    // A half-written document (count present, bytes absent) must not become
+    // "trimmed 2 sessions (0 B)": the size would be a number nothing reported.
+    final now = DateTime.fromMillisecondsSinceEpoch(1000 + 60000);
+    final fs = FakeFs(
+      dirs: {'/files': []},
+      sizes: {},
+      contents: {'/files/maintenance.json': statusJson(transcripts: 2)},
+    );
+    final u = await loadStorageUsage(
+        rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
+    final line = maintenanceLine(u.maintenance, now, l);
+    expect(line, isNot(contains('session')));
+    expect(line, isNot(contains('0 B')));
+  });
+
+  test('a pass that trimmed only transcripts is not read as nothing to do',
+      () async {
+    final now = DateTime.fromMillisecondsSinceEpoch(1000 + 60000);
+    final fs = FakeFs(
+      dirs: {'/files': []},
+      sizes: {},
+      contents: {
+        '/files/maintenance.json':
+            statusJson(fts: false, transcripts: 1, transcriptBytes: 2048),
+      },
+    );
+    final u = await loadStorageUsage(
+        rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
+    final line = maintenanceLine(u.maintenance, now, l);
+    expect(line, contains('trimmed the oldest tool output in 1 session'));
+    expect(line, isNot(contains('nothing to do')));
   });
 
   test('a pass that could not finish carries the store\'s own words', () async {

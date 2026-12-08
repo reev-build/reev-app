@@ -92,6 +92,8 @@ class MaintenanceStatus {
     required this.attachmentsRemoved,
     required this.attachmentsBytes,
     required this.errors,
+    this.transcriptBytesFreed,
+    this.transcriptsTrimmed,
     this.lastRunMs,
   });
 
@@ -113,6 +115,20 @@ class MaintenanceStatus {
   final bool ftsMaintained;
   final int snapshotsRemoved;
   final int snapshotBytesFreed;
+
+  /// Transcript bytes the per-session budget reclaimed, or null when the
+  /// document does not carry the field.
+  ///
+  /// Null is not zero: a hub from before the transcript budget existed reports
+  /// nothing here, and a reader that folded that into zero would tell the user
+  /// the pass freed no bytes when the pass was never asked to.
+  final int? transcriptBytesFreed;
+
+  /// Sessions whose oldest tool output was degraded to fit the budget, or null
+  /// when the document does not carry the field. Null is not zero, for the same
+  /// reason as [transcriptBytesFreed].
+  final int? transcriptsTrimmed;
+
   final int attachmentsRemoved;
   final int attachmentsBytes;
   final List<String> errors;
@@ -139,6 +155,12 @@ class MaintenanceStatus {
       ftsMaintained: raw['fts_maintained'] == true,
       snapshotsRemoved: (raw['snapshots_removed'] as num?)?.toInt() ?? 0,
       snapshotBytesFreed: (raw['snapshot_bytes_freed'] as num?)?.toInt() ?? 0,
+      // No `?? 0` on these two: absent has to stay absent so the sentence can
+      // say nothing instead of saying zero. The document is written by a hub
+      // that may predate the transcript budget, and a zero it never measured is
+      // the one reading that would look like a pass that found nothing.
+      transcriptBytesFreed: (raw['transcript_bytes_freed'] as num?)?.toInt(),
+      transcriptsTrimmed: (raw['transcripts_trimmed'] as num?)?.toInt(),
       attachmentsRemoved: (raw['attachments_removed'] as num?)?.toInt() ?? 0,
       attachmentsBytes: (raw['attachments_bytes'] as num?)?.toInt() ?? 0,
       errors: errors is List ? errors.map((e) => '$e').toList() : const [],
@@ -150,6 +172,11 @@ class MaintenanceStatus {
   bool get nothingToDo =>
       !ftsMaintained &&
       snapshotsRemoved == 0 &&
+      // A document that predates the transcript budget did not trim anything,
+      // so an absent field is a zero here and not a claim: the pass could not
+      // have done transcript work it has no field for.
+      (transcriptsTrimmed ?? 0) == 0 &&
+      (transcriptBytesFreed ?? 0) == 0 &&
       attachmentsRemoved == 0 &&
       attachmentsBytes == 0 &&
       errors.isEmpty;
@@ -532,6 +559,13 @@ String maintenanceLine(MaintenanceReadout readout, DateTime now, ReevL10n l) {
       if (s.snapshotsRemoved > 0)
         l.storageMaintenanceRemovedSnapshots(
             s.snapshotsRemoved, formatBytes(s.snapshotBytesFreed)),
+      // Both numbers or neither: a document carrying the count and not the
+      // bytes would otherwise print "0 B" for a pass that did free bytes.
+      if (s.transcriptsTrimmed != null &&
+          s.transcriptsTrimmed! > 0 &&
+          s.transcriptBytesFreed != null)
+        l.storageMaintenanceTrimmedTranscripts(
+            s.transcriptsTrimmed!, formatBytes(s.transcriptBytesFreed!)),
       if (s.attachmentsRemoved > 0)
         l.storageMaintenanceRemovedAttachments(
             s.attachmentsRemoved, formatBytes(s.attachmentsBytes)),

@@ -28500,6 +28500,21 @@ class ReevL10nAr extends ReevL10n {
   }
 
   @override
+  String storageMaintenanceTrimmedTranscripts(int count, String size) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'قُصّ أقدم مخرجات الأدوات في $count جلسة ($size)',
+      many: 'قُصّ أقدم مخرجات الأدوات في $count جلسة ($size)',
+      few: 'قُصّ أقدم مخرجات الأدوات في $count جلسات ($size)',
+      two: 'قُصّ أقدم مخرجات الأدوات في جلستين ($size)',
+      one: 'قُصّ أقدم مخرجات الأدوات في جلسة واحدة ($size)',
+      zero: 'لم تُقَصّ مخرجات أدوات ($size)',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String storageMaintenanceRemovedAttachments(int count, String size) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

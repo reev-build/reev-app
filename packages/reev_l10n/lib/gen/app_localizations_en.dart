@@ -27883,6 +27883,18 @@ class ReevL10nEn extends ReevL10n {
   }
 
   @override
+  String storageMaintenanceTrimmedTranscripts(int count, String size) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'trimmed the oldest tool output in $count sessions ($size)',
+      one: 'trimmed the oldest tool output in 1 session ($size)',
+      zero: 'trimmed no transcripts ($size)',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String storageMaintenanceRemovedAttachments(int count, String size) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

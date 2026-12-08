@@ -30,6 +30,8 @@ void main() {
       ftsMaintained: true,
       snapshotsRemoved: 3,
       snapshotBytesFreed: 2048,
+      transcriptBytesFreed: 4096,
+      transcriptsTrimmed: 2,
       attachmentsRemoved: 2,
       attachmentsBytes: 4096,
       errors: const [],
@@ -43,6 +45,7 @@ void main() {
     expect(line, contains('آخر تشغيل منذ 28 د'));
     expect(line, contains('طُوي فهرس البحث'));
     expect(line, contains('حُذفت 3 لقطات'));
+    expect(line, contains('قُصّ أقدم مخرجات الأدوات في جلستين'));
     expect(line, contains('حُذفت نسختا مرفق'));
     expect(line, contains('آخر نظرة للحلقة'));
 

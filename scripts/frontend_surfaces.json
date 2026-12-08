@@ -58,6 +58,23 @@
       "note": "Three tests enter through the router at /session/s1 and assert what the screen sends: a paged history read, a retry command, and the subscription for the chat that was tapped."
     },
     {
+      "id": "diff",
+      "kind": "screen",
+      "route": "/diff/:path",
+      "route_anchor": "/diff/:path",
+      "widget_file": "app/lib/screens/diff_screen.dart",
+      "status": "covered",
+      "evidence": [
+        {
+          "mode": "A",
+          "test_file": "app/test/diff_route_test.dart",
+          "test_name": "the diff route reads the linked file and draws its patch",
+          "effect": "the route asks git for the linked file's working-tree diff and the real viewer draws the patch"
+        }
+      ],
+      "note": "Mounted by the route as the same DiffPane the side-pane tab mounts, over gitServiceProvider; a link carries only a path, so the source is the working tree. Lands with the route fix, which is why the row arrives with it."
+    },
+    {
       "id": "settings",
       "kind": "screen",
       "route": "/settings",
@@ -275,11 +292,6 @@
       "path": "/review",
       "status": "alias",
       "note": "the second path for the review screen (no turn id): same screen, same row, so it needs no row of its own"
-    },
-    {
-      "path": "/diff/:path",
-      "status": "known_unrouted",
-      "note": "falls through to SlotPlaceholder today; the real viewer is the side-pane diff tab. Flips to a covered surface row when the route fix lands"
     }
   ]
 }

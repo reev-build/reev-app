@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart' as intl;
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_design/reev_design.dart';
@@ -462,8 +463,7 @@ String? replyTimeLabel(BuildContext context, int? createdAtMs, {DateTime? now}) 
   final at = DateTime.fromMillisecondsSinceEpoch(createdAtMs);
   final n = now ?? DateTime.now();
   final m = MaterialLocalizations.of(context);
-  final time = m.formatTimeOfDay(TimeOfDay.fromDateTime(at),
-      alwaysUse24HourFormat: false);
+  final time = clockTime(context, at);
   bool sameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
   if (sameDay(at, n)) return time;
@@ -472,6 +472,26 @@ String? replyTimeLabel(BuildContext context, int? createdAtMs, {DateTime? now}) 
   }
   if (at.year == n.year) return '${m.formatShortMonthDay(at)}, $time';
   return '${m.formatFullDate(at)}, $time';
+}
+
+/// The time of day in the reader's own clock.
+///
+/// The reference reads the hour cycle from the locale and pads the hour only
+/// where the locale uses a 24-hour clock (v4/messageTimeLabel.ts
+/// `resolveHourDigits`: h11/h12 get `numeric`, everything else `2-digit`). A
+/// hard-coded 12-hour clock printed "2:05 PM" to every reader, including the
+/// ones whose locale says "14:05".
+String clockTime(BuildContext context, DateTime at) {
+  final locale = Localizations.localeOf(context).toLanguageTag();
+  try {
+    return intl.DateFormat.jm(locale).format(at);
+  } catch (_) {
+    // A locale intl has no data for keeps the old behaviour rather than
+    // throwing inside a row build.
+    return MaterialLocalizations.of(context)
+        .formatTimeOfDay(TimeOfDay.fromDateTime(at),
+            alwaysUse24HourFormat: false);
+  }
 }
 
 /// The like / dislike pair on a complete reply.

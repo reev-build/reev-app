@@ -11,6 +11,7 @@ dependencies:
   cupertino_ui: ^1.1.0
   flutter_localizations:
     sdk: flutter
+  intl: any
   reev_l10n: {path: ../reev_l10n}
   reev_design:
     path: ../reev_design

@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use reev_agent_core::filechanges::{FileChangeTracker, OverCapFile, SessionChanges};
+use reev_agent_core::filechanges::{line_change_stat, FileChangeTracker, FileState, OverCapFile, SessionChanges};
 
 use crate::fs_tools::EDIT_MAX_FILE_SIZE_BYTES;
 use crate::ports::FileHistoryPort;
@@ -110,6 +110,73 @@ impl ChangeRecorder {
     }
 }
 
+/// One file's contribution to a turn.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TurnFile {
+    pub path: String,
+    pub added: usize,
+    pub removed: usize,
+    pub write_count: u32,
+}
+
+/// What one turn changed, counted with the same line counter the session summary uses, so a turn's
+/// numbers can never disagree with the session's numbers for the same file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TurnSummary {
+    pub turn_id: String,
+    pub files: Vec<TurnFile>,
+    pub file_count: usize,
+    pub added: usize,
+    pub removed: usize,
+    pub state: FileState,
+}
+
+/// The answer to "what did this turn change", as two facts that must not be merged.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TurnLookup {
+    /// The recorder observed this turn. An empty `files` here is a real answer: the turn ran and its
+    /// snapshots are gone (a rewind drops them) or its edits produced no textual change.
+    Known(TurnSummary),
+    /// The recorder never observed this turn: a different process recorded it, or this process
+    /// restarted since. Deliberately NOT an empty summary - "I did not observe it" and "it changed
+    /// nothing" are different claims, and only one of them is true here.
+    NotObserved,
+}
+
+impl ChangeRecorder {
+    /// One turn's changes, read from the tracker that already holds them.
+    ///
+    /// A read rather than per-turn entries in `changes.json`: that file is rewritten on every edit by
+    /// design (a cancelled turn must not lose its diff), so per-turn sections there would re-serialize
+    /// every turn of the session on each edit - the hottest path in a session. The tracker keeps the
+    /// per-turn snapshots already and `Session::turns` maps port turn ids to them, so this reads what
+    /// exists instead of writing it twice. The cost, stated: per-turn data does not survive a process
+    /// restart, which is exactly why [`TurnLookup::NotObserved`] exists.
+    pub fn turn_summary(&self, session_id: &str, turn_id: &str) -> TurnLookup {
+        let turn = turn_id.trim();
+        let g = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(s) = g.get(session_id) else { return TurnLookup::NotObserved };
+        let Some(&idx) = s.turns.get(turn) else { return TurnLookup::NotObserved };
+        let mut files = Vec::new();
+        let (mut added, mut removed) = (0usize, 0usize);
+        for sn in s.tracker.changes_for_turn(idx) {
+            let (a, r) = line_change_stat(sn.before_content.as_deref(), &sn.after_content);
+            added += a;
+            removed += r;
+            files.push(TurnFile { path: sn.path.clone(), added: a, removed: r, write_count: sn.write_count });
+        }
+        files.sort_by(|x, y| x.path.cmp(&y.path));
+        TurnLookup::Known(TurnSummary {
+            turn_id: turn.to_string(),
+            file_count: files.len(),
+            added,
+            removed,
+            state: s.tracker.file_state_for_turn(idx),
+            files,
+        })
+    }
+}
+
 impl FileHistoryPort for ChangeRecorder {
     fn before_edit(&self, session_id: &str, turn_id: &str, workspace_root: &Path, paths: &[PathBuf]) -> Result<(), String> {
         let dir = self.session_dir(session_id)?;
@@ -171,6 +238,56 @@ mod tests {
         let d = std::env::temp_dir().join(format!("chg-{tag}-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn a_turn_reports_its_own_changes_and_an_unseen_turn_is_not_an_empty_one() {
+        // What this breaks to fail: merging the two answers. If a turn nobody recorded came back as an
+        // empty summary, a surface would draw "this turn changed nothing" over a turn it never saw.
+        let root = tmp("turnlookup");
+        let ws = root.join("ws");
+        std::fs::create_dir_all(&ws).unwrap();
+        let f = ws.join("a.txt");
+        std::fs::write(&f, "one\ntwo\n").unwrap();
+        let rec = ChangeRecorder::new(root.join("sessions"));
+
+        rec.before_edit("s1", "t1", &ws, &[f.clone()]).unwrap();
+        std::fs::write(&f, "one\ntwo\nthree\n").unwrap();
+        rec.after_edit("s1", "t1", &ws, &[f.clone()]).unwrap();
+
+        match rec.turn_summary("s1", "t1") {
+            TurnLookup::Known(s) => {
+                assert_eq!(s.turn_id, "t1");
+                assert_eq!(s.file_count, 1, "{s:?}");
+                assert_eq!(s.files[0].path, "a.txt");
+                assert_eq!((s.files[0].added, s.files[0].removed), (1, 0), "{s:?}");
+                assert_eq!(s.state, FileState::Applied);
+            }
+            other => panic!("t1 was recorded, so it is Known: {other:?}"),
+        }
+
+        assert_eq!(rec.turn_summary("s1", "t9"), TurnLookup::NotObserved, "a turn nobody recorded is not an empty one");
+        assert_eq!(rec.turn_summary("s9", "t1"), TurnLookup::NotObserved, "nor is a turn of a session nobody recorded");
+    }
+
+    #[test]
+    fn a_known_turn_whose_edit_changed_no_lines_is_known_and_empty() {
+        let root = tmp("turnnochange");
+        let ws = root.join("ws");
+        std::fs::create_dir_all(&ws).unwrap();
+        let f = ws.join("a.txt");
+        std::fs::write(&f, "same\n").unwrap();
+        let rec = ChangeRecorder::new(root.join("sessions"));
+        rec.before_edit("s1", "t1", &ws, &[f.clone()]).unwrap();
+        rec.after_edit("s1", "t1", &ws, &[f.clone()]).unwrap();
+
+        match rec.turn_summary("s1", "t1") {
+            TurnLookup::Known(s) => {
+                assert_eq!(s.file_count, 1);
+                assert_eq!((s.added, s.removed), (0, 0));
+            }
+            other => panic!("the turn was observed: {other:?}"),
+        }
     }
 
     #[test]

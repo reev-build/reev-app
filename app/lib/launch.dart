@@ -212,7 +212,12 @@ class LaunchSplash extends StatelessWidget {
     };
     return Directionality(
       textDirection: Directionality.of(context),
-      child: ColoredBox(
+      // A Material, not a bare ColoredBox: this screen is painted before the
+      // app's own MaterialApp exists, so without it every line of text here is
+      // drawn with Flutter's debug marker for text outside a Material (red,
+      // double-underlined) - the first frame of a debug build, and the first
+      // thing anyone sees. The colour is the same one the box carried.
+      child: Material(
         color: colors.background,
         child: Center(
           child: Padding(

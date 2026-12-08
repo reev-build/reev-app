@@ -78,8 +78,7 @@ abstract class ReevPseudoL10n {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -87,9 +86,7 @@ abstract class ReevPseudoL10n {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
     delegate,
-    GlobalMaterialLocalizations.delegate,
-    GlobalCupertinoLocalizations.delegate,
-    GlobalWidgetsLocalizations.delegate,
+    ...GlobalMaterialLocalizations.delegates,
   ];
 
   /// A list of this localizations delegate's supported locales.
@@ -99,6 +96,18 @@ abstract class ReevPseudoL10n {
     Locale('en'),
     Locale('en', 'XA')
   ];
+
+  /// Source key: fileViewer.truncated.chip
+  ///
+  /// In en, this message translates to:
+  /// **'Truncated'**
+  String get fileViewerTruncatedChip;
+
+  /// Source key: fileViewer.truncated.detail
+  ///
+  /// In en, this message translates to:
+  /// **'Showing the first {size}'**
+  String fileViewerTruncatedDetail(String size);
 
   /// Source key: preview.image.copy
   ///
@@ -214,12 +223,6 @@ abstract class ReevPseudoL10n {
   /// **'Removed'**
   String get archivesRemoved;
 
-  /// Source key: archives.count
-  ///
-  /// In en, this message translates to:
-  /// **'{count} sessions'**
-  String archivesCount(num count);
-
   /// Source key: archives.groupActions
   ///
   /// In en, this message translates to:
@@ -255,12 +258,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Show more'**
   String get archivesShowMore;
-
-  /// Source key: archives.deleteTitle
-  ///
-  /// In en, this message translates to:
-  /// **'Delete {count} archived sessions?'**
-  String archivesDeleteTitle(num count);
 
   /// Source key: archives.deleteDescription
   ///
@@ -2050,6 +2047,12 @@ abstract class ReevPseudoL10n {
   /// **'Encrypt connection (TLS)'**
   String get settingsDbEncrypt;
 
+  /// REEV only: the TLS switch is off, so the connection is encrypted but not authenticated
+  ///
+  /// In en, this message translates to:
+  /// **'Off still encrypts the connection, but the server certificate is not verified, so the server identity is not proven.'**
+  String get settingsDbEncryptHint;
+
   /// Source key: settings.db.systemPrompt
   ///
   /// In en, this message translates to:
@@ -2071,7 +2074,7 @@ abstract class ReevPseudoL10n {
   /// Source key: settings.db.saved
   ///
   /// In en, this message translates to:
-  /// **'Saved ✓'**
+  /// **'Saved'**
   String get settingsDbSaved;
 
   /// Source key: settings.db.saveFailed
@@ -2089,7 +2092,7 @@ abstract class ReevPseudoL10n {
   /// Source key: settings.db.testOk
   ///
   /// In en, this message translates to:
-  /// **'Connected ✓ {latency}ms — SQL Server {version}'**
+  /// **'Connected {latency}ms — SQL Server {version}'**
   String settingsDbTestOk(String latency, String version);
 
   /// Source key: settings.db.testFailed
@@ -2097,6 +2100,12 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Connection failed'**
   String get settingsDbTestFailed;
+
+  /// REEV only: shown instead of the raw TLS error when the server certificate does not validate
+  ///
+  /// In en, this message translates to:
+  /// **'The server certificate did not validate against the public CAs built into the app. Public CAs work; a self-signed or internal CA is not supported yet.'**
+  String get settingsDbTestCertFailed;
 
   /// Source key: settings.db.clear
   ///
@@ -2110,16 +2119,17 @@ abstract class ReevPseudoL10n {
   /// **'Password not saved yet — 2P Mode stays hidden until a test succeeds and the password is saved.'**
   String get settingsDbPasswordMissing;
 
-  /// Source key: settings.execution.subtitle
-  ///
-  /// In en, this message translates to:
-  /// **'Where agent commands run on this device. Auto mode uses Termux directly; saved changes restart the engine automatically.'**
-
   /// Source key: settings.execution.status
   ///
   /// In en, this message translates to:
   /// **'Bridge status'**
   String get settingsExecutionStatus;
+
+  /// Shown under Bridge status when the Debian guest failed to start. Consequence first, then the reason. The error is a raw diagnostic and is never translated; there is no fix line until the app can tell a transient failure from a permanent one.
+  ///
+  /// In en, this message translates to:
+  /// **'Commands are running in the built-in shell. The Debian container did not start: {error}.'**
+  String settingsExecutionStatusGuestFailed(String error);
 
   /// Source key: settings.execution.mode.auto
   ///
@@ -2130,7 +2140,7 @@ abstract class ReevPseudoL10n {
   /// Source key: settings.execution.mode.autoHint
   ///
   /// In en, this message translates to:
-  /// **'Username is derived automatically from the Termux app — nothing to type'**
+  /// **'Not in this build - needs an SSH client the app does not have yet.'**
   String get settingsExecutionModeAutoHint;
 
   /// Source key: settings.execution.mode.custom
@@ -2142,7 +2152,7 @@ abstract class ReevPseudoL10n {
   /// Source key: settings.execution.mode.customHint
   ///
   /// In en, this message translates to:
-  /// **'Another device or server — you provide host, port and user'**
+  /// **'Not in this build - needs an SSH client the app does not have yet.'**
   String get settingsExecutionModeCustomHint;
 
   /// Source key: settings.execution.mode.local
@@ -2154,7 +2164,7 @@ abstract class ReevPseudoL10n {
   /// Source key: settings.execution.mode.localHint
   ///
   /// In en, this message translates to:
-  /// **'Runs directly on the phone with the built-in bash/git — fastest, works even without Termux'**
+  /// **'Runs directly on the phone with the built-in shell. Always available, no download, works offline. No apt, no gcc, no root.'**
   String get settingsExecutionModeLocalHint;
 
   /// Source key: settings.execution.mode.localDebian
@@ -2166,7 +2176,7 @@ abstract class ReevPseudoL10n {
   /// Source key: settings.execution.mode.localDebianHint
   ///
   /// In en, this message translates to:
-  /// **'Debian 13 with glibc, apt and Python — downloads on first use and runs slower through proot'**
+  /// **'Debian 13 with real apt, gcc and Python, running in a container inside the app. The container is root inside itself only - the app itself has no root and cannot reach other apps\'\' data. Slower than Local.'**
   String get settingsExecutionModeLocalDebianHint;
 
   /// Source key: settings.execution.host
@@ -2232,7 +2242,7 @@ abstract class ReevPseudoL10n {
   /// Source key: settings.execution.testAuthenticated
   ///
   /// In en, this message translates to:
-  /// **'✓ SSH login succeeded to {host}:{port} and executed a command ({latency}ms) — authentication works'**
+  /// **'SSH login succeeded to {host}:{port} and executed a command ({latency}ms) — authentication works'**
   String settingsExecutionTestAuthenticated(
       String host, String latency, String port);
 
@@ -2245,7 +2255,7 @@ abstract class ReevPseudoL10n {
   /// Source key: settings.execution.passwordSavedHint
   ///
   /// In en, this message translates to:
-  /// **'Saved ✓ — type a new password to replace it'**
+  /// **'Saved — type a new password to replace it'**
   String get settingsExecutionPasswordSavedHint;
 
   /// Source key: settings.execution.connect
@@ -2263,7 +2273,7 @@ abstract class ReevPseudoL10n {
   /// Source key: settings.execution.connectOk
   ///
   /// In en, this message translates to:
-  /// **'✓ App-level connection established and verified ({latency}ms) — agent commands run through it'**
+  /// **'App-level connection established and verified ({latency}ms) — agent commands run through it'**
   String settingsExecutionConnectOk(String latency);
 
   /// Source key: settings.execution.connectStill
@@ -2289,11 +2299,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Save'**
   String get settingsExecutionSave;
-
-  /// Source key: settings.execution.saved
-  ///
-  /// In en, this message translates to:
-  /// **'Saved — the engine restarts automatically with the new settings'**
 
   /// Source key: settings.execution.saveFailed
   ///
@@ -3087,12 +3092,6 @@ abstract class ReevPseudoL10n {
   /// **'{name} · Selection'**
   String chatSelectionsFile(String name);
 
-  /// Source key: chat.selections.mixedCount
-  ///
-  /// In en, this message translates to:
-  /// **'{count} selections'**
-  String chatSelectionsMixedCount(num count);
-
   /// Source key: chat.previewCards.openExternalFailed
   ///
   /// In en, this message translates to:
@@ -3362,18 +3361,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Context is unavailable. Try again later.'**
   String get botsTopicUnavailable;
-
-  /// Source key: bots.topic.coverage
-  ///
-  /// In en, this message translates to:
-  /// **'{count} discussion messages archived; only the read range is covered.'**
-  String botsTopicCoverage(num count);
-
-  /// Source key: bots.topic.gap
-  ///
-  /// In en, this message translates to:
-  /// **'{count} discussion messages archived; some history is not covered.'**
-  String botsTopicGap(num count);
 
   /// Source key: bots.topic.historyOn
   ///
@@ -3892,12 +3879,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'{count} selected'**
   String conversationShareRangeSelected(num count);
-
-  /// Source key: conversationShare.range.exceeded
-  ///
-  /// In en, this message translates to:
-  /// **'{count} rows over limit'**
-  String conversationShareRangeExceeded(num count);
 
   /// Source key: conversationShare.range.locate
   ///
@@ -4603,13 +4584,14 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'{artifactDisplayName} is {actual}, above the per-file limit of {limit}. Deselect the turn or regenerate a smaller file.'**
   String conversationShareIssueArtifactSizeLimit(
-      String actual, String artifactDisplayName, num limit);
+      String actual, String artifactDisplayName, String limit);
 
   /// Source key: conversationShare.issue.artifactTotalSizeLimit
   ///
   /// In en, this message translates to:
   /// **'Artifacts total {actual}, above the limit of {limit}. Reduce artifacts or deselect the affected turn(s).'**
-  String conversationShareIssueArtifactTotalSizeLimit(String actual, num limit);
+  String conversationShareIssueArtifactTotalSizeLimit(
+      String actual, String limit);
 
   /// Source key: conversationShare.issue.payloadSizeLimit
   ///
@@ -4622,6 +4604,12 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'The preview artifact manifest is duplicated or incomplete. Regenerate files and refresh the share panel.'**
   String get conversationShareIssueArtifactManifest;
+
+  /// Source key: conversationShare.issue.artifactProtocolNotReady
+  ///
+  /// In en, this message translates to:
+  /// **'Turn {turnOrdinal}: a file in this turn could not be opened for sharing. Regenerate it or deselect the turn.'**
+  String conversationShareIssueArtifactProtocolNotReady(String turnOrdinal);
 
   /// Source key: conversationShare.issue.uploadIncomplete
   ///
@@ -5212,12 +5200,6 @@ abstract class ReevPseudoL10n {
   /// **'Search messages and file changes in the current task.'**
   String get quickPickFindDescription;
 
-  /// Source key: quickPick.find.results
-  ///
-  /// In en, this message translates to:
-  /// **'{current} / {total} results'**
-  String quickPickFindResults(String current, num total);
-
   /// Source key: quickPick.find.placeholder.conversation
   ///
   /// In en, this message translates to:
@@ -5668,23 +5650,11 @@ abstract class ReevPseudoL10n {
   /// **'Archive actions'**
   String get taskListArchivedActions;
 
-  /// Source key: taskList.archivedTaskCount
-  ///
-  /// In en, this message translates to:
-  /// **'{count} archived tasks'**
-  String taskListArchivedTaskCount(num count);
-
   /// Source key: taskList.deleteAllArchivedMenu
   ///
   /// In en, this message translates to:
   /// **'Delete all archived tasks…'**
   String get taskListDeleteAllArchivedMenu;
-
-  /// Source key: taskList.deleteAllArchivedTitle
-  ///
-  /// In en, this message translates to:
-  /// **'Delete {count} archived tasks?'**
-  String taskListDeleteAllArchivedTitle(num count);
 
   /// Source key: taskList.deleteAllArchivedBusy
   ///
@@ -7043,12 +7013,6 @@ abstract class ReevPseudoL10n {
   /// **'This bot can use any configured project.'**
   String get botsAllowedWorkspacesAllDescription;
 
-  /// Source key: bots.allowedWorkspaces.selectedDescription
-  ///
-  /// In en, this message translates to:
-  /// **'This bot can use {count} selected projects.'**
-  String botsAllowedWorkspacesSelectedDescription(num count);
-
   /// Source key: bots.botMeta
   ///
   /// In en, this message translates to:
@@ -7060,12 +7024,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'{users} users · {workspaces} workspaces · {workspace}'**
   String botsBotSummary(String users, String workspace, String workspaces);
-
-  /// Source key: bots.userCount
-  ///
-  /// In en, this message translates to:
-  /// **'{count} users'**
-  String botsUserCount(num count);
 
   /// Source key: bots.editDescription
   ///
@@ -8339,6 +8297,54 @@ abstract class ReevPseudoL10n {
   /// **'Unable to load subagents.'**
   String get subagentDirectoryLoadFailed;
 
+  /// Source key: subagentDirectory.phasePrewarming
+  ///
+  /// In en, this message translates to:
+  /// **'Starting up'**
+  String get subagentDirectoryPhasePrewarming;
+
+  /// Source key: subagentDirectory.phaseRunning
+  ///
+  /// In en, this message translates to:
+  /// **'Working'**
+  String get subagentDirectoryPhaseRunning;
+
+  /// Source key: subagentDirectory.phaseCompletedSuccess
+  ///
+  /// In en, this message translates to:
+  /// **'Finished'**
+  String get subagentDirectoryPhaseCompletedSuccess;
+
+  /// Source key: subagentDirectory.phaseCompletedInterrupted
+  ///
+  /// In en, this message translates to:
+  /// **'Interrupted'**
+  String get subagentDirectoryPhaseCompletedInterrupted;
+
+  /// Source key: subagentDirectory.phaseError
+  ///
+  /// In en, this message translates to:
+  /// **'Failed'**
+  String get subagentDirectoryPhaseError;
+
+  /// Source key: subagentDirectory.phaseDraft
+  ///
+  /// In en, this message translates to:
+  /// **'Draft'**
+  String get subagentDirectoryPhaseDraft;
+
+  /// Source key: subagentDirectory.phaseIdle
+  ///
+  /// In en, this message translates to:
+  /// **'Idle'**
+  String get subagentDirectoryPhaseIdle;
+
+  /// Source key: subagentDirectory.queued
+  ///
+  /// In en, this message translates to:
+  /// **'{count} queued'**
+  String subagentDirectoryQueued(Object count);
+
   /// Source key: subagentDirectory.status.running
   ///
   /// In en, this message translates to:
@@ -8435,12 +8441,6 @@ abstract class ReevPseudoL10n {
   /// **'No workflow has run in this conversation yet'**
   String get workflowDirectoryEmpty;
 
-  /// Source key: workflowDirectory.truncated
-  ///
-  /// In en, this message translates to:
-  /// **'Showing the {count} most recent runs only'**
-  String workflowDirectoryTruncated(num count);
-
   /// Source key: workflowDirectory.unavailable
   ///
   /// In en, this message translates to:
@@ -8464,12 +8464,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Resolve the side conversation request before adding another selection.'**
   String get chatSelectionsSideBlocked;
-
-  /// Source key: chat.selections.count
-  ///
-  /// In en, this message translates to:
-  /// **'{count} conversation selections'**
-  String chatSelectionsCount(num count);
 
   /// Source key: chat.selections.remove
   ///
@@ -9065,59 +9059,17 @@ abstract class ReevPseudoL10n {
   /// **'Model configuration failed to load.'**
   String get rootModelSelectionLoadFailed;
 
-  /// Source key: modelTrajectory.openSourceDirectory
-  ///
-  /// In en, this message translates to:
-  /// **'Open source folder'**
-  String get modelTrajectoryOpenSourceDirectory;
-
-  /// Source key: modelTrajectory.refresh
-  ///
-  /// In en, this message translates to:
-  /// **'Refresh'**
-  String get modelTrajectoryRefresh;
-
-  /// Source key: modelTrajectory.close
-  ///
-  /// In en, this message translates to:
-  /// **'Close'**
-  String get modelTrajectoryClose;
-
-  /// Source key: modelTrajectory.loading
-  ///
-  /// In en, this message translates to:
-  /// **'Loading trajectory…'**
-  String get modelTrajectoryLoading;
-
   /// Source key: modelTrajectory.empty
   ///
   /// In en, this message translates to:
   /// **'No model calls recorded (only Reev Agent writes model-io)'**
   String get modelTrajectoryEmpty;
 
-  /// Source key: modelTrajectory.error
-  ///
-  /// In en, this message translates to:
-  /// **'Failed to load trajectory'**
-  String get modelTrajectoryError;
-
-  /// Source key: modelTrajectory.summaryCalls
-  ///
-  /// In en, this message translates to:
-  /// **'{count} calls'**
-  String modelTrajectorySummaryCalls(num count);
-
   /// Source key: modelTrajectory.summaryTokens
   ///
   /// In en, this message translates to:
   /// **'Total token usage'**
   String get modelTrajectorySummaryTokens;
-
-  /// Source key: modelTrajectory.attempt
-  ///
-  /// In en, this message translates to:
-  /// **'Attempt {attempt}'**
-  String modelTrajectoryAttempt(String attempt);
 
   /// Source key: modelTrajectory.finish.stop
   ///
@@ -9209,89 +9161,11 @@ abstract class ReevPseudoL10n {
   /// **'Reasoning'**
   String get modelTrajectoryReasoning;
 
-  /// Source key: modelTrajectory.message
-  ///
-  /// In en, this message translates to:
-  /// **'Message'**
-  String get modelTrajectoryMessage;
-
-  /// Source key: modelTrajectory.expand
-  ///
-  /// In en, this message translates to:
-  /// **'Expand'**
-  String get modelTrajectoryExpand;
-
-  /// Source key: modelTrajectory.collapse
-  ///
-  /// In en, this message translates to:
-  /// **'Collapse'**
-  String get modelTrajectoryCollapse;
-
-  /// Source key: modelTrajectory.expandAll
-  ///
-  /// In en, this message translates to:
-  /// **'Expand all'**
-  String get modelTrajectoryExpandAll;
-
-  /// Source key: modelTrajectory.collapseAll
-  ///
-  /// In en, this message translates to:
-  /// **'Collapse all'**
-  String get modelTrajectoryCollapseAll;
-
-  /// Source key: modelTrajectory.customExpansion
-  ///
-  /// In en, this message translates to:
-  /// **'Custom expansion'**
-  String get modelTrajectoryCustomExpansion;
-
-  /// Source key: modelTrajectory.search
-  ///
-  /// In en, this message translates to:
-  /// **'Search trajectory'**
-  String get modelTrajectorySearch;
-
   /// Source key: modelTrajectory.searchPlaceholder
   ///
   /// In en, this message translates to:
   /// **'Search trajectory content…'**
   String get modelTrajectorySearchPlaceholder;
-
-  /// Source key: modelTrajectory.searchPrevious
-  ///
-  /// In en, this message translates to:
-  /// **'Previous match'**
-  String get modelTrajectorySearchPrevious;
-
-  /// Source key: modelTrajectory.searchNext
-  ///
-  /// In en, this message translates to:
-  /// **'Next match'**
-  String get modelTrajectorySearchNext;
-
-  /// Source key: modelTrajectory.searchClose
-  ///
-  /// In en, this message translates to:
-  /// **'Close search'**
-  String get modelTrajectorySearchClose;
-
-  /// Source key: modelTrajectory.copyContent
-  ///
-  /// In en, this message translates to:
-  /// **'Copy content'**
-  String get modelTrajectoryCopyContent;
-
-  /// Source key: modelTrajectory.showAll
-  ///
-  /// In en, this message translates to:
-  /// **'Expand'**
-  String get modelTrajectoryShowAll;
-
-  /// Source key: modelTrajectory.collapseContent
-  ///
-  /// In en, this message translates to:
-  /// **'Collapse'**
-  String get modelTrajectoryCollapseContent;
 
   /// Source key: modelTrajectory.toolCall
   ///
@@ -9430,12 +9304,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Viewed only'**
   String get treemappingChangeViewed;
-
-  /// Source key: treemapping.detail.directoryFiles
-  ///
-  /// In en, this message translates to:
-  /// **'{count} files'**
-  String treemappingDetailDirectoryFiles(num count);
 
   /// Source key: diff.placeholder.badge
   ///
@@ -9640,12 +9508,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Please try again later. Current error: {message}'**
   String diffErrorDescription(String message);
-
-  /// Source key: diff.preview.truncatedLines
-  ///
-  /// In en, this message translates to:
-  /// **'Diff preview truncated: {count} lines omitted to keep UI responsive.'**
-  String diffPreviewTruncatedLines(num count);
 
   /// Source key: sidePane.tabOverview
   ///
@@ -9896,13 +9758,13 @@ abstract class ReevPseudoL10n {
   /// Source key: git.empty.gitUnavailableTitle
   ///
   /// In en, this message translates to:
-  /// **'Git is not available in this environment'**
+  /// **'Git is not available on this device'**
   String get gitEmptyGitUnavailableTitle;
 
   /// Source key: git.empty.gitUnavailableDescription
   ///
   /// In en, this message translates to:
-  /// **'Install Git first, or make sure the current runtime environment can execute the git command.'**
+  /// **'File review still works, but git operations are disabled.'**
   String get gitEmptyGitUnavailableDescription;
 
   /// Source key: git.empty.notRepositoryTitle
@@ -10006,12 +9868,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Changes'**
   String get gitActionMenuCommitDialogChangesLabel;
-
-  /// Source key: git.actionMenu.commitDialog.changesValue
-  ///
-  /// In en, this message translates to:
-  /// **'{count} files'**
-  String gitActionMenuCommitDialogChangesValue(num count);
 
   /// Source key: git.actionMenu.commitDialog.messageLabel
   ///
@@ -10259,12 +10115,6 @@ abstract class ReevPseudoL10n {
   /// **'No matching branches'**
   String get gitBranchSwitcherEmpty;
 
-  /// Source key: git.branchSwitcher.currentDirty
-  ///
-  /// In en, this message translates to:
-  /// **'Uncommitted changes: {count} files'**
-  String gitBranchSwitcherCurrentDirty(num count);
-
   /// Source key: git.branchSwitcher.createAction
   ///
   /// In en, this message translates to:
@@ -10373,12 +10223,6 @@ abstract class ReevPseudoL10n {
   /// **'Changes'**
   String get gitBranchSwitcherCommitDialogChangesLabel;
 
-  /// Source key: git.branchSwitcher.commitDialog.changesValue
-  ///
-  /// In en, this message translates to:
-  /// **'{count} files'**
-  String gitBranchSwitcherCommitDialogChangesValue(num count);
-
   /// Source key: git.branchSwitcher.commitDialog.messageLabel
   ///
   /// In en, this message translates to:
@@ -10459,12 +10303,6 @@ abstract class ReevPseudoL10n {
   String gitBranchSwitcherErrorUntrackedOverwrite(
       String extraPaths, String paths);
 
-  /// Source key: git.branchSwitcher.error.moreFiles
-  ///
-  /// In en, this message translates to:
-  /// **' and {count} more files'**
-  String gitBranchSwitcherErrorMoreFiles(num count);
-
   /// Source key: git.branchSwitcher.error.conflictsPresent
   ///
   /// In en, this message translates to:
@@ -10504,26 +10342,14 @@ abstract class ReevPseudoL10n {
   /// Source key: gitGraph.subtitle
   ///
   /// In en, this message translates to:
-  /// **'{count} commits across {lanes} lanes'**
-  String gitGraphSubtitle(num count, String lanes);
+  /// **'{commits} across {lanes}'**
+  String gitGraphSubtitle(String commits, String lanes);
 
   /// Source key: gitGraph.subtitle.hasMore
   ///
   /// In en, this message translates to:
-  /// **'Latest {count} commits across {lanes} lanes'**
-  String gitGraphSubtitleHasMore(num count, String lanes);
-
-  /// Source key: gitGraph.metric.merges
-  ///
-  /// In en, this message translates to:
-  /// **'{count} merges'**
-  String gitGraphMetricMerges(num count);
-
-  /// Source key: gitGraph.metric.refs
-  ///
-  /// In en, this message translates to:
-  /// **'{count} refs'**
-  String gitGraphMetricRefs(num count);
+  /// **'{commits} across {lanes}'**
+  String gitGraphSubtitleHasMore(String commits, String lanes);
 
   /// Source key: gitGraph.graphAriaLabel
   ///
@@ -10764,6 +10590,12 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'This file changed elsewhere. Reload it before saving.'**
   String get codeViewerEditConflict;
+
+  /// Source key: codeViewer.tooLargeToEdit
+  ///
+  /// In en, this message translates to:
+  /// **'This file is too large to edit here. Only the first {size} is loaded.'**
+  String codeViewerTooLargeToEdit(String size);
 
   /// Source key: codeViewer.unsavedChanges
   ///
@@ -11364,12 +11196,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Remove code comments'**
   String get chatCodeCommentsRemove;
-
-  /// Source key: chat.codeCommentCards.expandAll
-  ///
-  /// In en, this message translates to:
-  /// **'Show {count} comments'**
-  String chatCodeCommentCardsExpandAll(num count);
 
   /// Source key: chat.codeCommentCards.collapseAll
   ///
@@ -12282,6 +12108,12 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Created'**
   String get workspaceSidebarSortByCreated;
+
+  /// Source key: workspaceSidebar.sortByManual
+  ///
+  /// In en, this message translates to:
+  /// **'Custom'**
+  String get workspaceSidebarSortByManual;
 
   /// Source key: workspaceSidebar.sortByUpdated
   ///
@@ -15724,6 +15556,12 @@ abstract class ReevPseudoL10n {
   /// **'Remote connection unavailable'**
   String get taskListRemoteConnectionUnknown;
 
+  /// Session row in the task list: the engine reports waiting_permission, so the agent is blocked on the user's Allow/Deny answer. New key with no source: the reference task list has no waiting state. A screen reader reads it after the session title, and it is what the row's amber glyph means.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for your approval'**
+  String get taskListWaitingForApproval;
+
   /// Source key: taskList.showMore
   ///
   /// In en, this message translates to:
@@ -15988,12 +15826,6 @@ abstract class ReevPseudoL10n {
   /// **'No tasks found'**
   String get taskSearchNoResults;
 
-  /// Source key: taskSearch.expandMoreSnippets
-  ///
-  /// In en, this message translates to:
-  /// **'Show {count} more snippets'**
-  String taskSearchExpandMoreSnippets(num count);
-
   /// Source key: taskTimeline.today
   ///
   /// In en, this message translates to:
@@ -16005,12 +15837,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Yesterday'**
   String get taskTimelineYesterday;
-
-  /// Source key: taskTimeline.daysAgo
-  ///
-  /// In en, this message translates to:
-  /// **'{days} days ago'**
-  String taskTimelineDaysAgo(num days);
 
   /// Source key: taskTimeline.thisWeek
   ///
@@ -16768,6 +16594,12 @@ abstract class ReevPseudoL10n {
   /// **'Scope'**
   String get settingsShortcutsColumnHeaderScope;
 
+  /// Source key: settings.shortcuts.empty
+  ///
+  /// In en, this message translates to:
+  /// **'This build has no keyboard shortcuts.'**
+  String get settingsShortcutsEmpty;
+
   /// Source key: settings.shortcuts.notSet
   ///
   /// In en, this message translates to:
@@ -17137,7 +16969,7 @@ abstract class ReevPseudoL10n {
   /// Source key: settings.toolSearchDescription
   ///
   /// In en, this message translates to:
-  /// **'Auto selects native or local search for the model. Local loads tools on demand. Off sends the full tool catalog. Applies to new sessions and sessions restored after an app restart; active sessions keep their settings.'**
+  /// **'Auto and Local both load tools on demand. Off sends the full tool catalog. Applies to new sessions and sessions restored after an app restart; active sessions keep their settings.'**
   String get settingsToolSearchDescription;
 
   /// Source key: settings.toolSearchExperimentalNotice
@@ -17531,6 +17363,36 @@ abstract class ReevPseudoL10n {
   /// **'Task completed'**
   String get notificationCompletedBody;
 
+  /// Source key: notification.runningTitle
+  ///
+  /// In en, this message translates to:
+  /// **'REEV is running'**
+  String get notificationRunningTitle;
+
+  /// Source key: notification.stopLabel
+  ///
+  /// In en, this message translates to:
+  /// **'Stop'**
+  String get notificationStopLabel;
+
+  /// Source key: notification.channelRun
+  ///
+  /// In en, this message translates to:
+  /// **'Running'**
+  String get notificationChannelRun;
+
+  /// Source key: notification.channelApproval
+  ///
+  /// In en, this message translates to:
+  /// **'Approvals'**
+  String get notificationChannelApproval;
+
+  /// Source key: notification.channelDone
+  ///
+  /// In en, this message translates to:
+  /// **'Completed'**
+  String get notificationChannelDone;
+
   /// Source key: notification.error
   ///
   /// In en, this message translates to:
@@ -17764,18 +17626,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Could not save the dynamic workflow setting'**
   String get settingsDynamicWorkflowSaveError;
-
-  /// Source key: settings.modelIoFullRetention
-  ///
-  /// In en, this message translates to:
-  /// **'Keep complete model I/O'**
-  String get settingsModelIoFullRetention;
-
-  /// Source key: settings.modelIoFullRetentionDescription
-  ///
-  /// In en, this message translates to:
-  /// **'Keep complete model requests and responses without compression, size limits, or automatic deletion.'**
-  String get settingsModelIoFullRetentionDescription;
 
   /// Source key: settings.performanceMode
   ///
@@ -18047,6 +17897,18 @@ abstract class ReevPseudoL10n {
   /// **'Source directory'**
   String get settingsMigrationSourceDirectory;
 
+  /// New id, not in the reference catalog: the reference hides this section wherever isDesktop is false, so it has no words for a host that can look and finds nothing. English ships now; the Arabic is on the native review list (tool/todo-translate.csv) and this key is pending-review in tool/key-status.json, so CI warns instead of requiring a translation nobody approved.
+  ///
+  /// In en, this message translates to:
+  /// **'No Claude Code history was found on this device. REEV looks in ~/.claude/projects under the home directory.'**
+  String get settingsMigrationSourceMissing;
+
+  /// New id, not in the reference catalog: same reason as settingsMigrationSourceMissing. Says nothing was looked at, which is a different sentence from finding nothing.
+  ///
+  /// In en, this message translates to:
+  /// **'Migration needs the host on this device, and the app is not connected to it.'**
+  String get settingsMigrationHostUnreachable;
+
   /// Source key: settings.migration.noticeTitle
   ///
   /// In en, this message translates to:
@@ -18173,12 +18035,6 @@ abstract class ReevPseudoL10n {
   /// **'Select one or more sessions to import. Each imported session is written back into the task list for its own workspace.'**
   String get settingsMigrationCandidatesDescription;
 
-  /// Source key: settings.migration.candidatesCount
-  ///
-  /// In en, this message translates to:
-  /// **'{count} candidates'**
-  String settingsMigrationCandidatesCount(num count);
-
   /// Source key: settings.migration.selectedCount
   ///
   /// In en, this message translates to:
@@ -18276,6 +18132,36 @@ abstract class ReevPseudoL10n {
   /// **'Usage stats'**
   String get settingsUsageTitle;
 
+  /// Source key: none - added for the host usage store
+  ///
+  /// In en, this message translates to:
+  /// **'Most expensive sessions'**
+  String get settingsUsageTopSessionsTitle;
+
+  /// Source key: none - usage store reason
+  ///
+  /// In en, this message translates to:
+  /// **'Low cache hit rate'**
+  String get settingsUsageWhyLowCacheHit;
+
+  /// Source key: none - usage store reason
+  ///
+  /// In en, this message translates to:
+  /// **'Retry or error loops'**
+  String get settingsUsageWhyRetryLoops;
+
+  /// Source key: none - usage store reason
+  ///
+  /// In en, this message translates to:
+  /// **'Very large prompts'**
+  String get settingsUsageWhyLargePrompts;
+
+  /// Source key: none - added for the host usage store
+  ///
+  /// In en, this message translates to:
+  /// **'Raw records are kept for 90 days. Older days keep token and cost totals only.'**
+  String get settingsUsageRetentionNote;
+
   /// Source key: settings.usageDescription
   ///
   /// In en, this message translates to:
@@ -18348,35 +18234,11 @@ abstract class ReevPseudoL10n {
   /// **'Data directories'**
   String get resourceManagerStorageRoots;
 
-  /// Source key: resourceManager.storage.legendMore
-  ///
-  /// In en, this message translates to:
-  /// **'{count} other categories'**
-  String resourceManagerStorageLegendMore(num count);
-
   /// Source key: resourceManager.storage.estimate
   ///
   /// In en, this message translates to:
   /// **'Sizes are estimates; hard links and cloned files may be counted twice.'**
   String get resourceManagerStorageEstimate;
-
-  /// Source key: resourceManager.storage.errors
-  ///
-  /// In en, this message translates to:
-  /// **'{count} directories could not be read; totals may be low.'**
-  String resourceManagerStorageErrors(num count);
-
-  /// Source key: resourceManager.storage.filesCount
-  ///
-  /// In en, this message translates to:
-  /// **'{count} files'**
-  String resourceManagerStorageFilesCount(num count);
-
-  /// Source key: resourceManager.storage.moreEntries
-  ///
-  /// In en, this message translates to:
-  /// **'{count} more items'**
-  String resourceManagerStorageMoreEntries(num count);
 
   /// Source key: resourceManager.storage.reveal
   ///
@@ -18407,12 +18269,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Freed {size}'**
   String resourceManagerStorageCleanSuccess(num size);
-
-  /// Source key: resourceManager.storage.cleanPartial
-  ///
-  /// In en, this message translates to:
-  /// **'Freed {size}; {count} items could not be deleted'**
-  String resourceManagerStorageCleanPartial(num count, num size);
 
   /// Source key: resourceManager.storage.cleanNothing
   ///
@@ -19438,12 +19294,6 @@ abstract class ReevPseudoL10n {
   /// **'Failed to refresh MCP status: {error}'**
   String settingsMcpRefreshFailed(String error);
 
-  /// Source key: settings.mcp.status.toolCount
-  ///
-  /// In en, this message translates to:
-  /// **'{count} tools'**
-  String settingsMcpStatusToolCount(num count);
-
   /// Source key: settings.mcp.status.connectedReason
   ///
   /// In en, this message translates to:
@@ -19786,12 +19636,6 @@ abstract class ReevPseudoL10n {
   /// **'No importable MCP servers found. Check the external agent MCP config files and scan again.'**
   String get settingsMcpServersImportEmpty;
 
-  /// Source key: settings.mcpServers.import.summary
-  ///
-  /// In en, this message translates to:
-  /// **'Found {count} importable MCP servers'**
-  String settingsMcpServersImportSummary(num count);
-
   /// Source key: settings.mcpServers.import.scopeLabel
   ///
   /// In en, this message translates to:
@@ -19857,12 +19701,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Deselect all MCP servers from this source'**
   String get settingsMcpServersImportDeselectSource;
-
-  /// Source key: settings.mcpServers.import.itemCount
-  ///
-  /// In en, this message translates to:
-  /// **'{count} MCP servers'**
-  String settingsMcpServersImportItemCount(num count);
 
   /// Source key: settings.mcpServers.import.skipReason.sameNameExists
   ///
@@ -20353,6 +20191,18 @@ abstract class ReevPseudoL10n {
   /// **'Google Live API'**
   String get settingsModelProviderApiFormatTitleGoogleLiveApi;
 
+  /// Toggle label for api.audioTranscription on a google-liveapi provider
+  ///
+  /// In en, this message translates to:
+  /// **'Audio transcription'**
+  String get settingsModelProviderAudioTranscription;
+
+  /// Hint under the audio transcription toggle
+  ///
+  /// In en, this message translates to:
+  /// **'Transcribe spoken input to text. Off by default. Only used by Google Live API providers.'**
+  String get settingsModelProviderAudioTranscriptionHint;
+
   /// Source key: settings.modelProvider.anthropicEndpoint
   ///
   /// In en, this message translates to:
@@ -20454,6 +20304,12 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Unknown'**
   String get settingsModelProviderDiscoveryUnknown;
+
+  /// Source key: settings.modelProvider.discoveryContextUnset
+  ///
+  /// In en, this message translates to:
+  /// **'not reported'**
+  String get settingsModelProviderDiscoveryContextUnset;
 
   /// Source key: settings.modelProvider.discoveryTest
   ///
@@ -20604,12 +20460,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'No available plan'**
   String get settingsModelProviderConnectionModeNoAvailablePlan;
-
-  /// Source key: settings.modelProvider.accountProviderConfigMissing
-  ///
-  /// In en, this message translates to:
-  /// **'The account provider configuration is unavailable. Refresh and try again.'**
-  String get settingsModelProviderAccountProviderConfigMissing;
 
   /// Source key: settings.modelProvider.startPlan.login
   ///
@@ -22309,12 +22159,6 @@ abstract class ReevPseudoL10n {
   /// **'Seats'**
   String get settingsModelProviderCodingPlanEnterpriseSeatQuantity;
 
-  /// Source key: settings.modelProvider.codingPlan.enterprise.seatCountValue
-  ///
-  /// In en, this message translates to:
-  /// **'{count} seats'**
-  String settingsModelProviderCodingPlanEnterpriseSeatCountValue(num count);
-
   /// Source key: settings.modelProvider.codingPlan.enterprise.orderOriginalAmount
   ///
   /// In en, this message translates to:
@@ -23197,6 +23041,12 @@ abstract class ReevPseudoL10n {
   /// **'Smart configuration'**
   String get settingsModelProviderFollowRecommendedConfig;
 
+  /// Caption under the disabled smart-configuration switch when the host has no recommendation for this provider (sign-in account providers).
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to an account to use recommended values.'**
+  String get settingsModelProviderSmartConfigSignIn;
+
   /// Source key: settings.modelProvider.restoreConfig
   ///
   /// In en, this message translates to:
@@ -23386,8 +23236,20 @@ abstract class ReevPseudoL10n {
   /// Source key: settings.modelProvider.reasoningLevelsOrdered
   ///
   /// In en, this message translates to:
-  /// **'Reasoning levels (low to high)'**
+  /// **'Reasoning levels'**
   String get settingsModelProviderReasoningLevelsOrdered;
+
+  /// Banner when the engine rejects a send because the model does not offer the selected reasoning level (reasoning-level-missing).
+  ///
+  /// In en, this message translates to:
+  /// **'This model cannot run the selected reasoning level. Choose a level or another model.'**
+  String get chatModelReasoningLevelMissing;
+
+  /// Banner when the engine rejects a send because the model has no reasoning levels (reasoning-level-not-supported).
+  ///
+  /// In en, this message translates to:
+  /// **'This model does not support reasoning levels. Choose another model.'**
+  String get chatModelReasoningLevelNotSupported;
 
   /// Source key: settings.modelProvider.reasoningLevelAdd
   ///
@@ -23400,6 +23262,12 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Reasoning parameter mapping'**
   String get settingsModelProviderReasoningLevelMapping;
+
+  /// Source key: settings.modelProvider.reasoningLevelMappingHint
+  ///
+  /// In en, this message translates to:
+  /// **'Example: \'{\"reasoning_effort\": reasoningLevel}\''**
+  String get settingsModelProviderReasoningLevelMappingHint;
 
   /// Source key: settings.modelProvider.reasoningLevelDelete
   ///
@@ -23545,12 +23413,6 @@ abstract class ReevPseudoL10n {
   /// **'One model name per line'**
   String get settingsModelProviderModelsPlaceholder;
 
-  /// Source key: settings.modelProvider.modelsCount
-  ///
-  /// In en, this message translates to:
-  /// **'{count} models'**
-  String settingsModelProviderModelsCount(num count);
-
   /// Source key: settings.modelProvider.claudeMapping
   ///
   /// In en, this message translates to:
@@ -23611,125 +23473,17 @@ abstract class ReevPseudoL10n {
   /// **'Built from local app session history.'**
   String get settingsUsageSectionDescription;
 
-  /// Source key: settings.usage.tab.appUsage
-  ///
-  /// In en, this message translates to:
-  /// **'App usage'**
-  String get settingsUsageTabAppUsage;
-
-  /// Source key: settings.usage.tab.codingPlan
-  ///
-  /// In en, this message translates to:
-  /// **'Individual Plan'**
-  String get settingsUsageTabCodingPlan;
-
   /// Source key: settings.usage.sectionDescriptionRemote
   ///
   /// In en, this message translates to:
   /// **'Synced from the selected provider monitor API for real token and tool usage.'**
   String get settingsUsageSectionDescriptionRemote;
 
-  /// Source key: settings.usage.remoteTokenHint
-  ///
-  /// In en, this message translates to:
-  /// **'From the selected provider model-usage API'**
-  String get settingsUsageRemoteTokenHint;
-
   /// Source key: settings.usage.calls
   ///
   /// In en, this message translates to:
   /// **'Calls'**
   String get settingsUsageCalls;
-
-  /// Source key: settings.usage.toolCallsTotal
-  ///
-  /// In en, this message translates to:
-  /// **'Tool calls'**
-  String get settingsUsageToolCallsTotal;
-
-  /// Source key: settings.usage.toolCallsEmpty
-  ///
-  /// In en, this message translates to:
-  /// **'No tool calls in this window'**
-  String get settingsUsageToolCallsEmpty;
-
-  /// Source key: settings.usage.toolCallsUnit
-  ///
-  /// In en, this message translates to:
-  /// **'calls'**
-  String get settingsUsageToolCallsUnit;
-
-  /// Source key: settings.usage.toolChartTitle
-  ///
-  /// In en, this message translates to:
-  /// **'Tool usage breakdown'**
-  String get settingsUsageToolChartTitle;
-
-  /// Source key: settings.usage.toolChartDescription
-  ///
-  /// In en, this message translates to:
-  /// **'From the selected provider tool-usage API: Network Search / Web Reader / Zread call counts.'**
-  String get settingsUsageToolChartDescription;
-
-  /// Source key: settings.usage.sourceProvider
-  ///
-  /// In en, this message translates to:
-  /// **'Source: {provider}'**
-  String settingsUsageSourceProvider(String provider);
-
-  /// Source key: settings.usage.billingBanner.title
-  ///
-  /// In en, this message translates to:
-  /// **'{provider} Coding Plan'**
-  String settingsUsageBillingBannerTitle(String provider);
-
-  /// Source key: settings.usage.billingBanner.description
-  ///
-  /// In en, this message translates to:
-  /// **'Connect your {provider} account to query Coding Plan entitlement, then keep coding in Reev after purchase or setup.'**
-  String settingsUsageBillingBannerDescription(String provider);
-
-  /// Source key: settings.usage.billingBanner.compactDescription
-  ///
-  /// In en, this message translates to:
-  /// **'Connect your {provider} account to sync usage.'**
-  String settingsUsageBillingBannerCompactDescription(String provider);
-
-  /// Source key: settings.usage.billingBanner.buy
-  ///
-  /// In en, this message translates to:
-  /// **'Buy Coding Plan'**
-  String get settingsUsageBillingBannerBuy;
-
-  /// Source key: settings.usage.billingBanner.apiKeys
-  ///
-  /// In en, this message translates to:
-  /// **'API keys'**
-  String get settingsUsageBillingBannerApiKeys;
-
-  /// Source key: settings.usage.billingBanner.usageDetails
-  ///
-  /// In en, this message translates to:
-  /// **'Usage details'**
-  String get settingsUsageBillingBannerUsageDetails;
-
-  /// Source key: settings.usage.entitlementTitle
-  ///
-  /// In en, this message translates to:
-  /// **'Coding Plan entitlement'**
-  String get settingsUsageEntitlementTitle;
-
-  /// Source key: settings.usage.entitlementDescription
-  ///
-  /// In en, this message translates to:
-  /// **'Sync exact plan level, 5-hour prompt pool, weekly quota, and monthly tool quota from the connected Coding Plan account.'**
-  String get settingsUsageEntitlementDescription;
-
-  /// Source key: settings.usage.entitlementError
-  ///
-  /// In en, this message translates to:
-  /// **'Unable to load Coding Plan entitlement. Try again later or check the provider configuration.'**
-  String get settingsUsageEntitlementError;
 
   /// Source key: usage.error.entitlement.credential
   ///
@@ -23742,72 +23496,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Unable to load Coding Plan entitlement. Try again later or check the provider configuration.'**
   String get usageErrorEntitlementGeneric;
-
-  /// Source key: settings.usage.entitlementRemaining
-  ///
-  /// In en, this message translates to:
-  /// **'Tool usage'**
-  String get settingsUsageEntitlementRemaining;
-
-  /// Source key: settings.usage.entitlementRealtime
-  ///
-  /// In en, this message translates to:
-  /// **'Synced from the provider quota api'**
-  String get settingsUsageEntitlementRealtime;
-
-  /// Source key: settings.usage.entitlementHidden
-  ///
-  /// In en, this message translates to:
-  /// **'Provider marked this balance as hidden'**
-  String get settingsUsageEntitlementHidden;
-
-  /// Source key: settings.usage.entitlementPlan
-  ///
-  /// In en, this message translates to:
-  /// **'Active plan'**
-  String get settingsUsageEntitlementPlan;
-
-  /// Source key: settings.usage.entitlementPlanLevel
-  ///
-  /// In en, this message translates to:
-  /// **'Plan level'**
-  String get settingsUsageEntitlementPlanLevel;
-
-  /// Source key: settings.usage.entitlementNoPlan
-  ///
-  /// In en, this message translates to:
-  /// **'No active Coding Plan'**
-  String get settingsUsageEntitlementNoPlan;
-
-  /// Source key: settings.usage.entitlementExpires
-  ///
-  /// In en, this message translates to:
-  /// **'Expires {date}'**
-  String settingsUsageEntitlementExpires(String date);
-
-  /// Source key: settings.usage.entitlementResetTime
-  ///
-  /// In en, this message translates to:
-  /// **'Next reset'**
-  String get settingsUsageEntitlementResetTime;
-
-  /// Source key: settings.usage.entitlementTokenUsage
-  ///
-  /// In en, this message translates to:
-  /// **'5-hour prompt pool used {percent}'**
-  String settingsUsageEntitlementTokenUsage(num percent);
-
-  /// Source key: settings.usage.quotaTitle
-  ///
-  /// In en, this message translates to:
-  /// **'Quota remaining'**
-  String get settingsUsageQuotaTitle;
-
-  /// Source key: codingPlan.quotaReset.openDialog
-  ///
-  /// In en, this message translates to:
-  /// **'Get {count} reset quotas'**
-  String codingPlanQuotaResetOpenDialog(num count);
 
   /// Source key: codingPlan.quotaReset.countdown.daysHours
   ///
@@ -23988,132 +23676,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Usage trends'**
   String get settingsUsageTrendsTitle;
-
-  /// Source key: settings.usage.entitlementFiveHourUsage
-  ///
-  /// In en, this message translates to:
-  /// **'5-hour remaining'**
-  String get settingsUsageEntitlementFiveHourUsage;
-
-  /// Source key: settings.usage.entitlementWeeklyUsage
-  ///
-  /// In en, this message translates to:
-  /// **'Weekly remaining'**
-  String get settingsUsageEntitlementWeeklyUsage;
-
-  /// Source key: settings.usage.entitlementMonthlyMcpUsage
-  ///
-  /// In en, this message translates to:
-  /// **'Tool calls'**
-  String get settingsUsageEntitlementMonthlyMcpUsage;
-
-  /// Source key: settings.usage.entitlementServerMcpUsage
-  ///
-  /// In en, this message translates to:
-  /// **'Reev MCP'**
-  String get settingsUsageEntitlementServerMcpUsage;
-
-  /// Source key: settings.usage.entitlementResetAt
-  ///
-  /// In en, this message translates to:
-  /// **'Resets {time}'**
-  String settingsUsageEntitlementResetAt(String time);
-
-  /// Source key: settings.usage.entitlementUsageDetails
-  ///
-  /// In en, this message translates to:
-  /// **'Tool usage detail'**
-  String get settingsUsageEntitlementUsageDetails;
-
-  /// Source key: settings.usage.entitlementPromptCap
-  ///
-  /// In en, this message translates to:
-  /// **'5-hour prompt pool'**
-  String get settingsUsageEntitlementPromptCap;
-
-  /// Source key: settings.usage.entitlementPromptCapValue
-  ///
-  /// In en, this message translates to:
-  /// **'{value} prompts'**
-  String settingsUsageEntitlementPromptCapValue(String value);
-
-  /// Source key: settings.usage.entitlementToolCap
-  ///
-  /// In en, this message translates to:
-  /// **'Monthly MCP/tool quota'**
-  String get settingsUsageEntitlementToolCap;
-
-  /// Source key: settings.usage.entitlementToolCapValue
-  ///
-  /// In en, this message translates to:
-  /// **'{value}/month'**
-  String settingsUsageEntitlementToolCapValue(String value);
-
-  /// Source key: settings.usage.entitlementConcurrency
-  ///
-  /// In en, this message translates to:
-  /// **'Concurrency priority'**
-  String get settingsUsageEntitlementConcurrency;
-
-  /// Source key: settings.usage.entitlementConcurrencyValue
-  ///
-  /// In en, this message translates to:
-  /// **'{value}'**
-  String settingsUsageEntitlementConcurrencyValue(String value);
-
-  /// Source key: settings.usage.entitlementPolicyHint
-  ///
-  /// In en, this message translates to:
-  /// **'Quota values follow the current usage guide and may change with platform policy.'**
-  String get settingsUsageEntitlementPolicyHint;
-
-  /// Source key: settings.usage.entitlementLoginRequired
-  ///
-  /// In en, this message translates to:
-  /// **'Login required'**
-  String get settingsUsageEntitlementLoginRequired;
-
-  /// Source key: settings.usage.entitlementNotConfigured
-  ///
-  /// In en, this message translates to:
-  /// **'No connected Z.ai or BigModel Coding Plan account is available for quota lookup. Connect a Coding Plan account first.'**
-  String get settingsUsageEntitlementNotConfigured;
-
-  /// Source key: settings.usage.entitlementStatusActive
-  ///
-  /// In en, this message translates to:
-  /// **'Active'**
-  String get settingsUsageEntitlementStatusActive;
-
-  /// Source key: settings.usage.entitlementStatusError
-  ///
-  /// In en, this message translates to:
-  /// **'Error'**
-  String get settingsUsageEntitlementStatusError;
-
-  /// Source key: settings.usage.entitlementStatusLoading
-  ///
-  /// In en, this message translates to:
-  /// **'Loading'**
-  String get settingsUsageEntitlementStatusLoading;
-
-  /// Source key: settings.usage.entitlementStatusLoginRequired
-  ///
-  /// In en, this message translates to:
-  /// **'Login required'**
-  String get settingsUsageEntitlementStatusLoginRequired;
-
-  /// Source key: settings.usage.entitlementStatusNoPlan
-  ///
-  /// In en, this message translates to:
-  /// **'Not subscribed'**
-  String get settingsUsageEntitlementStatusNoPlan;
-
-  /// Source key: settings.usage.entitlementStatusNotConfigured
-  ///
-  /// In en, this message translates to:
-  /// **'Not configured'**
-  String get settingsUsageEntitlementStatusNotConfigured;
 
   /// Source key: sidebar.usage.summaryTitle
   ///
@@ -24487,60 +24049,6 @@ abstract class ReevPseudoL10n {
   /// **'Time range'**
   String get settingsUsageAppUsageRangeTitle;
 
-  /// Source key: settings.usage.codingPlanRange.today
-  ///
-  /// In en, this message translates to:
-  /// **'Today'**
-  String get settingsUsageCodingPlanRangeToday;
-
-  /// Source key: settings.usage.codingPlanRange.7d
-  ///
-  /// In en, this message translates to:
-  /// **'7 days'**
-  String get settingsUsageCodingPlanRange7d;
-
-  /// Source key: settings.usage.codingPlanRange.30d
-  ///
-  /// In en, this message translates to:
-  /// **'30 days'**
-  String get settingsUsageCodingPlanRange30d;
-
-  /// Source key: settings.usage.codingPlanRange.custom
-  ///
-  /// In en, this message translates to:
-  /// **'Custom'**
-  String get settingsUsageCodingPlanRangeCustom;
-
-  /// Source key: settings.usage.codingPlanMetric.credits
-  ///
-  /// In en, this message translates to:
-  /// **'Credits'**
-  String get settingsUsageCodingPlanMetricCredits;
-
-  /// Source key: settings.usage.codingPlanMetric.usage
-  ///
-  /// In en, this message translates to:
-  /// **'Usage'**
-  String get settingsUsageCodingPlanMetricUsage;
-
-  /// Source key: settings.usage.codingPlanSubject.model
-  ///
-  /// In en, this message translates to:
-  /// **'Models'**
-  String get settingsUsageCodingPlanSubjectModel;
-
-  /// Source key: settings.usage.codingPlanSubject.tool
-  ///
-  /// In en, this message translates to:
-  /// **'Tools'**
-  String get settingsUsageCodingPlanSubjectTool;
-
-  /// Source key: settings.usage.codingPlanLegendTotal
-  ///
-  /// In en, this message translates to:
-  /// **'Total'**
-  String get settingsUsageCodingPlanLegendTotal;
-
   /// Source key: settings.usage.healthTitle
   ///
   /// In en, this message translates to:
@@ -24552,18 +24060,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Last 7 days'**
   String get settingsUsageHealthRange7d;
-
-  /// Source key: settings.usage.healthProMaxDecode
-  ///
-  /// In en, this message translates to:
-  /// **'Max&Pro peak average decode speed'**
-  String get settingsUsageHealthProMaxDecode;
-
-  /// Source key: settings.usage.healthLiteDecode
-  ///
-  /// In en, this message translates to:
-  /// **'Lite peak average decode speed'**
-  String get settingsUsageHealthLiteDecode;
 
   /// Source key: settings.usage.refresh
   ///
@@ -24583,12 +24079,6 @@ abstract class ReevPseudoL10n {
   /// **'Reading local app session history, so it can take a moment.'**
   String get settingsUsageAppUsageLoadingDescription;
 
-  /// Source key: settings.usage.codingPlanLoadingDescription
-  ///
-  /// In en, this message translates to:
-  /// **'Reading the selected provider monitor API, so it can take a moment.'**
-  String get settingsUsageCodingPlanLoadingDescription;
-
   /// Source key: settings.usage.lastRefreshTime
   ///
   /// In en, this message translates to:
@@ -24600,12 +24090,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Unable to load usage stats. Try again later or check the network and provider configuration.'**
   String get settingsUsageError;
-
-  /// Source key: settings.usage.checkApiKey
-  ///
-  /// In en, this message translates to:
-  /// **'Check account'**
-  String get settingsUsageCheckApiKey;
 
   /// Source key: usage.error.stats.credential
   ///
@@ -24628,7 +24112,7 @@ abstract class ReevPseudoL10n {
   /// Source key: settings.usage.emptyDescription
   ///
   /// In en, this message translates to:
-  /// **'The selected range has no usage data yet.'**
+  /// **'No model calls have been recorded on this device yet.'**
   String get settingsUsageEmptyDescription;
 
   /// Source key: settings.usage.estimationHint
@@ -24648,12 +24132,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'tokens'**
   String get settingsUsageTokenUnit;
-
-  /// Source key: settings.usage.creditUnit
-  ///
-  /// In en, this message translates to:
-  /// **'credits'**
-  String get settingsUsageCreditUnit;
 
   /// Source key: settings.usage.sessions
   ///
@@ -24733,18 +24211,6 @@ abstract class ReevPseudoL10n {
   /// **'Cache hit rate'**
   String get settingsUsageCacheHitRate;
 
-  /// Source key: settings.usage.creditsTotal
-  ///
-  /// In en, this message translates to:
-  /// **'Credits total'**
-  String get settingsUsageCreditsTotal;
-
-  /// Source key: settings.usage.averageDailyCredits
-  ///
-  /// In en, this message translates to:
-  /// **'Average daily credits'**
-  String get settingsUsageAverageDailyCredits;
-
   /// Source key: settings.usage.peakHour
   ///
   /// In en, this message translates to:
@@ -24768,45 +24234,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Token activity'**
   String get settingsUsageHeatmapTitle;
-
-  /// Source key: settings.usage.heatmapCell
-  ///
-  /// In en, this message translates to:
-  /// **'{date}\n{tokens} tokens · {turns} messages'**
-  String settingsUsageHeatmapCell(String date, num tokens, String turns);
-
-  /// Source key: settings.usage.heatmapToolCell
-  ///
-  /// In en, this message translates to:
-  /// **'{date}\n{tokens} tokens · {tools} tools'**
-  String settingsUsageHeatmapToolCell(String date, num tokens, String tools);
-
-  /// Source key: settings.usage.heatmapWeeklyCell
-  ///
-  /// In en, this message translates to:
-  /// **'{date} week\n{tokens} tokens · {turns} messages'**
-  String settingsUsageHeatmapWeeklyCell(String date, num tokens, String turns);
-
-  /// Source key: settings.usage.heatmapWeeklyToolCell
-  ///
-  /// In en, this message translates to:
-  /// **'{date} week\n{tokens} tokens · {tools} tools'**
-  String settingsUsageHeatmapWeeklyToolCell(
-      String date, num tokens, String tools);
-
-  /// Source key: settings.usage.heatmapCumulativeCell
-  ///
-  /// In en, this message translates to:
-  /// **'Through {date} week cumulative\n{tokens} tokens · {turns} messages'**
-  String settingsUsageHeatmapCumulativeCell(
-      String date, num tokens, String turns);
-
-  /// Source key: settings.usage.heatmapCumulativeToolCell
-  ///
-  /// In en, this message translates to:
-  /// **'Through {date} week cumulative\n{tokens} tokens · {tools} tools'**
-  String settingsUsageHeatmapCumulativeToolCell(
-      String date, num tokens, String tools);
 
   /// Source key: settings.usage.heatmapDescription
   ///
@@ -24856,12 +24283,6 @@ abstract class ReevPseudoL10n {
   /// **'Daily token trend chart'**
   String get settingsUsageDailyChartTitle;
 
-  /// Source key: settings.usage.dailyChartDescription
-  ///
-  /// In en, this message translates to:
-  /// **'Token usage trend by day across {days} days.'**
-  String settingsUsageDailyChartDescription(num days);
-
   /// Source key: settings.usage.dailyChart.peak
   ///
   /// In en, this message translates to:
@@ -24886,12 +24307,6 @@ abstract class ReevPseudoL10n {
   /// **'Model usage'**
   String get settingsUsageModelUsageTitle;
 
-  /// Source key: settings.usage.toolUsageTitle
-  ///
-  /// In en, this message translates to:
-  /// **'Tool usage'**
-  String get settingsUsageToolUsageTitle;
-
   /// Source key: settings.usage.tokenTotal
   ///
   /// In en, this message translates to:
@@ -24903,30 +24318,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **' times'**
   String get settingsUsageTimesUnit;
-
-  /// Source key: settings.usage.codingPlanNotConfiguredTitle
-  ///
-  /// In en, this message translates to:
-  /// **'Coding Plan is not connected'**
-  String get settingsUsageCodingPlanNotConfiguredTitle;
-
-  /// Source key: settings.usage.codingPlanNotConfiguredDescription
-  ///
-  /// In en, this message translates to:
-  /// **'Connect a Z.ai or BigModel Coding Plan provider in Model Settings to view plan quota, model usage, and tool usage.'**
-  String get settingsUsageCodingPlanNotConfiguredDescription;
-
-  /// Source key: settings.usage.codingPlanCurrentConnectionTitle
-  ///
-  /// In en, this message translates to:
-  /// **'Current connection is not using Coding Plan'**
-  String get settingsUsageCodingPlanCurrentConnectionTitle;
-
-  /// Source key: settings.usage.codingPlanCurrentConnectionDescription
-  ///
-  /// In en, this message translates to:
-  /// **'Switch the workspace model connection to an Individual Plan or Team Plan to view its quota and usage here.'**
-  String get settingsUsageCodingPlanCurrentConnectionDescription;
 
   /// Source key: settings.usage.modelChartDescription
   ///
@@ -25078,6 +24469,43 @@ abstract class ReevPseudoL10n {
   /// **'Delete provider'**
   String get settingsModelProviderDeleteConfirmAction;
 
+  /// Source key: settings.modelProvider.removeKey
+  ///
+  /// In en, this message translates to:
+  /// **'Remove key'**
+  String get settingsModelProviderRemoveKey;
+
+  /// Source key: settings.modelProvider.testConnection
+  ///
+  /// In en, this message translates to:
+  /// **'Test connection'**
+  String get settingsModelProviderTestConnection;
+
+  /// Source key: settings.modelProvider.testConnection.running
+  ///
+  /// In en, this message translates to:
+  /// **'Testing connection…'**
+  String get settingsModelProviderTestConnectionRunning;
+
+  /// Source key: settings.modelProvider.testConnection.success
+  ///
+  /// In en, this message translates to:
+  /// **'Connected to {provider}'**
+  String settingsModelProviderTestConnectionSuccess(String provider);
+
+  /// Source key: settings.modelProvider.testConnection.failed
+  ///
+  /// In en, this message translates to:
+  /// **'Connection failed for {provider}: {reason}'**
+  String settingsModelProviderTestConnectionFailed(
+      String provider, String reason);
+
+  /// Source key: settings.modelProvider.baseUrlInvalid
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a full URL, like https://api.example.com/v1'**
+  String get settingsModelProviderBaseUrlInvalid;
+
   /// Source key: settings.modelProvider.testModel
   ///
   /// In en, this message translates to:
@@ -25218,12 +24646,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'No skills found'**
   String get settingsSkillsEmpty;
-
-  /// Source key: settings.skills.footerSummary
-  ///
-  /// In en, this message translates to:
-  /// **'{total} skills · {enabled} enabled'**
-  String settingsSkillsFooterSummary(String enabled, num total);
 
   /// Source key: settings.skills.noDescription
   ///
@@ -25399,12 +24821,6 @@ abstract class ReevPseudoL10n {
   /// **'No importable skills found. Check the external agent skills directories and scan again.'**
   String get settingsSkillsImportEmpty;
 
-  /// Source key: settings.skills.import.summary
-  ///
-  /// In en, this message translates to:
-  /// **'Found {count} importable skills'**
-  String settingsSkillsImportSummary(num count);
-
   /// Source key: settings.skills.import.scopeLabel
   ///
   /// In en, this message translates to:
@@ -25471,23 +24887,11 @@ abstract class ReevPseudoL10n {
   /// **'Deselect all skills from this source'**
   String get settingsSkillsImportDeselectSource;
 
-  /// Source key: settings.skills.import.skillCount
-  ///
-  /// In en, this message translates to:
-  /// **'{count} skills'**
-  String settingsSkillsImportSkillCount(num count);
-
   /// Source key: settings.skills.import.skillDetailsEmpty
   ///
   /// In en, this message translates to:
   /// **'No skill details available. Scan again after the app services refresh.'**
   String get settingsSkillsImportSkillDetailsEmpty;
-
-  /// Source key: settings.skills.import.itemCount
-  ///
-  /// In en, this message translates to:
-  /// **'{count} skills'**
-  String settingsSkillsImportItemCount(num count);
 
   /// Source key: settings.skills.import.importable
   ///
@@ -26135,18 +25539,6 @@ abstract class ReevPseudoL10n {
   /// **'Enabled'**
   String get settingsSubagentsTableEnabled;
 
-  /// Source key: settings.subagents.footerSummary
-  ///
-  /// In en, this message translates to:
-  /// **'{total} subagents · {enabled} enabled'**
-  String settingsSubagentsFooterSummary(String enabled, num total);
-
-  /// Source key: settings.subagents.toolsCount
-  ///
-  /// In en, this message translates to:
-  /// **'{count} tools'**
-  String settingsSubagentsToolsCount(num count);
-
   /// Source key: settings.subagents.tools.inherit
   ///
   /// In en, this message translates to:
@@ -26600,7 +25992,7 @@ abstract class ReevPseudoL10n {
   /// Source key: settings.plugin.mcp.emptyInstalledDescription
   ///
   /// In en, this message translates to:
-  /// **'Add a server manually or import an existing configuration.'**
+  /// **'Add a server to connect its tools to Reev Agent.'**
   String get settingsPluginMcpEmptyInstalledDescription;
 
   /// Source key: settings.plugin.mcp.newServer
@@ -26885,18 +26277,6 @@ abstract class ReevPseudoL10n {
   /// **'Other'**
   String get settingsPluginsStoreCategoryOther;
 
-  /// Source key: settings.plugins.store.viewMore
-  ///
-  /// In en, this message translates to:
-  /// **'See {names}, and {count} more'**
-  String settingsPluginsStoreViewMore(num count, String names);
-
-  /// Source key: settings.plugins.store.viewMoreFew
-  ///
-  /// In en, this message translates to:
-  /// **'See {names}'**
-  String settingsPluginsStoreViewMoreFew(String names);
-
   /// Source key: settings.plugins.store.showLess
   ///
   /// In en, this message translates to:
@@ -26980,12 +26360,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'No marketplace sources registered yet'**
   String get settingsPluginsStoreSourcesEmpty;
-
-  /// Source key: settings.plugins.store.sources.pluginCount
-  ///
-  /// In en, this message translates to:
-  /// **'{count} plugins'**
-  String settingsPluginsStoreSourcesPluginCount(num count);
 
   /// Source key: settings.plugins.store.sources.lastUpdated
   ///
@@ -27095,12 +26469,6 @@ abstract class ReevPseudoL10n {
   /// **'Status filter'**
   String get settingsPluginsFilterLabel;
 
-  /// Source key: settings.plugins.footerSummary
-  ///
-  /// In en, this message translates to:
-  /// **'{total} plugins · {enabled} enabled'**
-  String settingsPluginsFooterSummary(String enabled, num total);
-
   /// Source key: settings.plugins.searchPlaceholder
   ///
   /// In en, this message translates to:
@@ -27174,12 +26542,6 @@ abstract class ReevPseudoL10n {
   /// **'Marketplaces'**
   String get settingsPluginsMarketplacesTitle;
 
-  /// Source key: settings.plugins.marketplaces.count
-  ///
-  /// In en, this message translates to:
-  /// **'{count} marketplaces'**
-  String settingsPluginsMarketplacesCount(num count);
-
   /// Source key: settings.plugins.marketplaces.source
   ///
   /// In en, this message translates to:
@@ -27233,12 +26595,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Official'**
   String get settingsPluginsMarketplacesOfficial;
-
-  /// Source key: settings.plugins.marketplaces.plugins
-  ///
-  /// In en, this message translates to:
-  /// **'{count} plugins'**
-  String settingsPluginsMarketplacesPlugins(num count);
 
   /// Source key: settings.plugins.marketplaces.refreshCatalogHint
   ///
@@ -27311,18 +26667,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Make sure this workspace can reach GitHub. Plugin catalogs, details, and installs may fail when GitHub is unavailable.'**
   String get settingsPluginsMarketplaceSourceInfoDescription;
-
-  /// Source key: settings.plugins.marketplace.searchResults
-  ///
-  /// In en, this message translates to:
-  /// **'{count} matching plugins'**
-  String settingsPluginsMarketplaceSearchResults(num count);
-
-  /// Source key: settings.plugins.marketplace.groupCount
-  ///
-  /// In en, this message translates to:
-  /// **'{count} plugins'**
-  String settingsPluginsMarketplaceGroupCount(num count);
 
   /// Source key: settings.plugins.marketplace.expandGroup
   ///
@@ -27503,12 +26847,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Warnings'**
   String get settingsPluginsDetailWarnings;
-
-  /// Source key: settings.plugins.detail.items
-  ///
-  /// In en, this message translates to:
-  /// **'{count} items'**
-  String settingsPluginsDetailItems(num count);
 
   /// Source key: settings.plugins.detail.installation
   ///
@@ -27858,12 +27196,6 @@ abstract class ReevPseudoL10n {
   /// **'No importable plugins found. Check the external agent plugins directories and scan again.'**
   String get settingsPluginsImportEmpty;
 
-  /// Source key: settings.plugins.import.summary
-  ///
-  /// In en, this message translates to:
-  /// **'Found {count} importable plugins'**
-  String settingsPluginsImportSummary(num count);
-
   /// Source key: settings.plugins.import.scopeLabel
   ///
   /// In en, this message translates to:
@@ -27929,12 +27261,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Deselect all plugins from this source'**
   String get settingsPluginsImportDeselectSource;
-
-  /// Source key: settings.plugins.import.itemCount
-  ///
-  /// In en, this message translates to:
-  /// **'{count} plugins'**
-  String settingsPluginsImportItemCount(num count);
 
   /// Source key: settings.plugins.import.skipReason.targetExists
   ///
@@ -28254,12 +27580,6 @@ abstract class ReevPseudoL10n {
   /// **'No importable commands found. Check the external agent commands directories and scan again.'**
   String get settingsCommandsImportEmpty;
 
-  /// Source key: settings.commands.import.summary
-  ///
-  /// In en, this message translates to:
-  /// **'Found {count} importable commands'**
-  String settingsCommandsImportSummary(num count);
-
   /// Source key: settings.commands.import.scopeLabel
   ///
   /// In en, this message translates to:
@@ -28325,12 +27645,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Deselect all commands from this source'**
   String get settingsCommandsImportDeselectSource;
-
-  /// Source key: settings.commands.import.itemCount
-  ///
-  /// In en, this message translates to:
-  /// **'{count} commands'**
-  String settingsCommandsImportItemCount(num count);
 
   /// Source key: settings.commands.import.skipReason.targetExists
   ///
@@ -29082,18 +28396,6 @@ abstract class ReevPseudoL10n {
   /// **'Importable settings.'**
   String get settingsSyncCategoryDefaultDescription;
 
-  /// Source key: settingsSync.unit.categoryCount
-  ///
-  /// In en, this message translates to:
-  /// **'{count} categories'**
-  String settingsSyncUnitCategoryCount(num count);
-
-  /// Source key: settingsSync.unit.itemCount
-  ///
-  /// In en, this message translates to:
-  /// **'{count} items'**
-  String settingsSyncUnitItemCount(num count);
-
   /// Source key: settingsSync.selection.selectedCategoryCount
   ///
   /// In en, this message translates to:
@@ -29395,12 +28697,6 @@ abstract class ReevPseudoL10n {
   /// **'No workspaces yet. Scan local history, then pick workspaces to migrate.'**
   String get onboardingSessionsEmpty;
 
-  /// Source key: onboarding.sessions.count
-  ///
-  /// In en, this message translates to:
-  /// **'{count} sessions'**
-  String onboardingSessionsCount(num count);
-
   /// Source key: onboarding.sessions.unlimited
   ///
   /// In en, this message translates to:
@@ -29508,18 +28804,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Skip anytime and resume migration from Settings later.'**
   String get onboardingFooterHelper;
-
-  /// Source key: onboarding.footer.selection
-  ///
-  /// In en, this message translates to:
-  /// **'{count} items selected'**
-  String onboardingFooterSelection(num count);
-
-  /// Source key: onboarding.footer.workspaceSelection
-  ///
-  /// In en, this message translates to:
-  /// **'{count} workspaces selected'**
-  String onboardingFooterWorkspaceSelection(num count);
 
   /// Source key: onboarding.action.continue
   ///
@@ -29943,7 +29227,7 @@ abstract class ReevPseudoL10n {
   /// Source key: chat.placeholder.newTaskMobile
   ///
   /// In en, this message translates to:
-  /// **'Ask Reev anything…'**
+  /// **'Ask Reev anything, @ to add context, / for commands or capabilities'**
   String get chatPlaceholderNewTaskMobile;
 
   /// Source key: chat.placeholder.followUpAsk
@@ -30053,6 +29337,18 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Fork'**
   String get chatMessageFork;
+
+  /// Source key: chat.message.readAloud
+  ///
+  /// In en, this message translates to:
+  /// **'Read aloud'**
+  String get chatMessageReadAloud;
+
+  /// Source key: chat.message.stopReading
+  ///
+  /// In en, this message translates to:
+  /// **'Stop reading'**
+  String get chatMessageStopReading;
 
   /// Source key: chat.message.forking
   ///
@@ -30215,12 +29511,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Load failed, retry'**
   String get chatMessageBodyPreviewRetry;
-
-  /// Source key: chat.message.toolSlice.notice
-  ///
-  /// In en, this message translates to:
-  /// **'Showing {shown} / {total} tool calls.'**
-  String chatMessageToolSliceNotice(String shown, num total);
 
   /// Source key: chat.message.toolSlice.loadMore
   ///
@@ -30523,12 +29813,6 @@ abstract class ReevPseudoL10n {
   /// **'Send message?'**
   String get chatQueueSendConfirmTitle;
 
-  /// Source key: chat.queue.sendConfirm.description
-  ///
-  /// In en, this message translates to:
-  /// **'You\'\'re about to send a message. Clear the {count} previously queued messages?'**
-  String chatQueueSendConfirmDescription(num count);
-
   /// Source key: chat.queue.sendConfirm.clear
   ///
   /// In en, this message translates to:
@@ -30607,12 +29891,6 @@ abstract class ReevPseudoL10n {
   /// **'a few seconds'**
   String get chatReasoningDurationFewSeconds;
 
-  /// Source key: chat.reasoning.durationSeconds
-  ///
-  /// In en, this message translates to:
-  /// **'{seconds} seconds'**
-  String chatReasoningDurationSeconds(num seconds);
-
   /// Source key: chat.contextUsage
   ///
   /// In en, this message translates to:
@@ -30684,6 +29962,48 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'MCP tools'**
   String get chatContextUsageBreakdownMcpTools;
+
+  /// Breakdown row for the memory and instruction block the engine assembles. New id: the reference has no source of this name.
+  ///
+  /// In en, this message translates to:
+  /// **'Memory and instructions'**
+  String get chatContextUsageBreakdownMemoryInstructions;
+
+  /// Breakdown row for the summary that replaces compacted turns. New id: the reference has no source of this name.
+  ///
+  /// In en, this message translates to:
+  /// **'Summary'**
+  String get chatContextUsageBreakdownSummary;
+
+  /// Value column of a breakdown row the wire carries no number for. A zero there would claim the source is empty, which is a different statement.
+  ///
+  /// In en, this message translates to:
+  /// **'Not counted'**
+  String get chatContextUsageBreakdownUnavailable;
+
+  /// The whole breakdown block when the call failed or the answer was not an object.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the breakdown'**
+  String get chatContextUsageBreakdownFailed;
+
+  /// Caption under the breakdown rows: session/contextBreakdown estimates locally at chars/3, unlike the provider-reported count above it.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimated from the assembled request, not a provider count'**
+  String get chatContextUsageBreakdownEstimate;
+
+  /// Caption under the used/total line, naming where that number comes from (engine.rs:1907). New id, no reference source key.
+  ///
+  /// In en, this message translates to:
+  /// **'Used in the last request, as counted by the provider (input + cache read + cache write)'**
+  String get chatContextUsageProviderCaption;
+
+  /// Stands in for the used/total line before the first response, when usedTokens is absent rather than zero. New id, no reference source key.
+  ///
+  /// In en, this message translates to:
+  /// **'No provider count yet. Nothing has been measured in this session'**
+  String get chatContextUsageNoProviderCount;
 
   /// Source key: chat.contextUsage.compress
   ///
@@ -31129,18 +30449,6 @@ abstract class ReevPseudoL10n {
   /// **'Running background tasks'**
   String get chatSummaryPanelRunningBackgroundTasks;
 
-  /// Source key: chat.summaryPanel.runningBackgroundTasksMiniValue
-  ///
-  /// In en, this message translates to:
-  /// **'{count} background'**
-  String chatSummaryPanelRunningBackgroundTasksMiniValue(num count);
-
-  /// Source key: chat.summaryPanel.runningBackgroundTasksMiniValuePlural
-  ///
-  /// In en, this message translates to:
-  /// **'{count} background'**
-  String chatSummaryPanelRunningBackgroundTasksMiniValuePlural(num count);
-
   /// Source key: chat.summaryPanel.stopRunningBackgroundTask
   ///
   /// In en, this message translates to:
@@ -31321,30 +30629,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Workflows'**
   String get chatStatusPanelWorkflows;
-
-  /// Source key: chat.statusPanel.runningStatusValue
-  ///
-  /// In en, this message translates to:
-  /// **'{count} in background'**
-  String chatStatusPanelRunningStatusValue(num count);
-
-  /// Source key: chat.statusPanel.runningStatusValuePlural
-  ///
-  /// In en, this message translates to:
-  /// **'{count} in background'**
-  String chatStatusPanelRunningStatusValuePlural(num count);
-
-  /// Source key: chat.statusPanel.runningAgentsValue
-  ///
-  /// In en, this message translates to:
-  /// **'{count} running'**
-  String chatStatusPanelRunningAgentsValue(num count);
-
-  /// Source key: chat.statusPanel.runningAgentsValuePlural
-  ///
-  /// In en, this message translates to:
-  /// **'{count} running'**
-  String chatStatusPanelRunningAgentsValuePlural(num count);
 
   /// Source key: chat.statusPanel.runningStop
   ///
@@ -31761,12 +31045,6 @@ abstract class ReevPseudoL10n {
   /// **'Collapse tool details'**
   String get chatToolCallCollapseDetails;
 
-  /// Source key: chat.toolCall.childCount
-  ///
-  /// In en, this message translates to:
-  /// **'{count} child tools'**
-  String chatToolCallChildCount(num count);
-
   /// Source key: chat.toolCall.previewFailed
   ///
   /// In en, this message translates to:
@@ -31844,18 +31122,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Read'**
   String get chatToolCallKindRead;
-
-  /// Source key: chat.toolCall.explore.bucket.fetch.one
-  ///
-  /// In en, this message translates to:
-  /// **'fetch'**
-  String get chatToolCallExploreBucketFetchOne;
-
-  /// Source key: chat.toolCall.explore.bucket.fetch.other
-  ///
-  /// In en, this message translates to:
-  /// **'fetches'**
-  String get chatToolCallExploreBucketFetchOther;
 
   /// Source key: chat.toolCall.kind.webFetch
   ///
@@ -32000,12 +31266,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Edited'**
   String get chatToolCallEditEdited;
-
-  /// Source key: chat.toolCall.edit.multipleFiles
-  ///
-  /// In en, this message translates to:
-  /// **'{count} files'**
-  String chatToolCallEditMultipleFiles(num count);
 
   /// Source key: chat.toolCall.snapshot.notice
   ///
@@ -32698,18 +31958,6 @@ abstract class ReevPseudoL10n {
   /// **'Anonymous Subagent {index}'**
   String chatToolCallWorkflowGraphLaneAnonymousIndexed(String index);
 
-  /// Source key: chat.toolCall.workflow.graph.card.tasks
-  ///
-  /// In en, this message translates to:
-  /// **'{count} tasks'**
-  String chatToolCallWorkflowGraphCardTasks(num count);
-
-  /// Source key: chat.toolCall.workflow.graph.card.reads
-  ///
-  /// In en, this message translates to:
-  /// **'{count} reads'**
-  String chatToolCallWorkflowGraphCardReads(num count);
-
   /// Source key: chat.toolCall.workflow.graph.status.running
   ///
   /// In en, this message translates to:
@@ -32745,12 +31993,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Workflow'**
   String get chatToolCallWorkflowGraphPhaseWorkflow;
-
-  /// Source key: chat.toolCall.workflow.timeline.rounds
-  ///
-  /// In en, this message translates to:
-  /// **'visited {count} times'**
-  String chatToolCallWorkflowTimelineRounds(num count);
 
   /// Source key: chat.toolCall.workflow.timeline.openAgent
   ///
@@ -32793,24 +32035,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'{count} more'**
   String chatToolCallWorkflowTimelineRosterMore(num count);
-
-  /// Source key: chat.toolCall.workflow.timeline.roster.moreTitle
-  ///
-  /// In en, this message translates to:
-  /// **'{count} more subagents · list everyone in the run pane'**
-  String chatToolCallWorkflowTimelineRosterMoreTitle(num count);
-
-  /// Source key: chat.toolCall.workflow.timeline.roster.door.list
-  ///
-  /// In en, this message translates to:
-  /// **'{count} more subagents · list them here'**
-  String chatToolCallWorkflowTimelineRosterDoorList(num count);
-
-  /// Source key: chat.toolCall.workflow.timeline.roster.door.fold
-  ///
-  /// In en, this message translates to:
-  /// **'{count} more subagents · fold'**
-  String chatToolCallWorkflowTimelineRosterDoorFold(num count);
 
   /// Source key: chat.toolCall.workflow.timeline.ledge.earlier
   ///
@@ -32872,23 +32096,11 @@ abstract class ReevPseudoL10n {
   /// **'Workflow ended'**
   String get chatToolCallWorkflowCardEnded;
 
-  /// Source key: chat.toolCall.workflow.card.steps
-  ///
-  /// In en, this message translates to:
-  /// **'{done}/{total} steps'**
-  String chatToolCallWorkflowCardSteps(String done, num total);
-
   /// Source key: chat.toolCall.workflow.card.phase
   ///
   /// In en, this message translates to:
   /// **'{count} phase'**
   String chatToolCallWorkflowCardPhase(num count);
-
-  /// Source key: chat.toolCall.workflow.card.phases
-  ///
-  /// In en, this message translates to:
-  /// **'{count} phases'**
-  String chatToolCallWorkflowCardPhases(num count);
 
   /// Source key: chat.toolCall.workflow.card.agent
   ///
@@ -32896,23 +32108,11 @@ abstract class ReevPseudoL10n {
   /// **'{count} agent'**
   String chatToolCallWorkflowCardAgent(num count);
 
-  /// Source key: chat.toolCall.workflow.card.agents
-  ///
-  /// In en, this message translates to:
-  /// **'{count} agents'**
-  String chatToolCallWorkflowCardAgents(num count);
-
   /// Source key: chat.toolCall.workflow.card.agentWorking
   ///
   /// In en, this message translates to:
   /// **'{count} agent working'**
   String chatToolCallWorkflowCardAgentWorking(num count);
-
-  /// Source key: chat.toolCall.workflow.card.agentsWorking
-  ///
-  /// In en, this message translates to:
-  /// **'{count} agents working'**
-  String chatToolCallWorkflowCardAgentsWorking(num count);
 
   /// Source key: chat.toolCall.workflow.card.tokens
   ///
@@ -32926,23 +32126,11 @@ abstract class ReevPseudoL10n {
   /// **'round {count}'**
   String chatToolCallWorkflowCardRound(num count);
 
-  /// Source key: chat.toolCall.workflow.card.rounds
-  ///
-  /// In en, this message translates to:
-  /// **'{count} rounds'**
-  String chatToolCallWorkflowCardRounds(num count);
-
   /// Source key: chat.toolCall.workflow.card.artifact
   ///
   /// In en, this message translates to:
   /// **'{count} artifact'**
   String chatToolCallWorkflowCardArtifact(num count);
-
-  /// Source key: chat.toolCall.workflow.card.artifacts
-  ///
-  /// In en, this message translates to:
-  /// **'{count} artifacts'**
-  String chatToolCallWorkflowCardArtifacts(num count);
 
   /// Source key: chat.toolCall.workflow.digest.question
   ///
@@ -32950,35 +32138,17 @@ abstract class ReevPseudoL10n {
   /// **'{count} question'**
   String chatToolCallWorkflowDigestQuestion(num count);
 
-  /// Source key: chat.toolCall.workflow.digest.questions
-  ///
-  /// In en, this message translates to:
-  /// **'{count} questions'**
-  String chatToolCallWorkflowDigestQuestions(num count);
-
   /// Source key: chat.toolCall.workflow.digest.hole
   ///
   /// In en, this message translates to:
   /// **'{count} hole to fill'**
   String chatToolCallWorkflowDigestHole(num count);
 
-  /// Source key: chat.toolCall.workflow.digest.holes
-  ///
-  /// In en, this message translates to:
-  /// **'{count} holes to fill'**
-  String chatToolCallWorkflowDigestHoles(num count);
-
   /// Source key: chat.toolCall.workflow.card.hole
   ///
   /// In en, this message translates to:
   /// **'{count} hole'**
   String chatToolCallWorkflowCardHole(num count);
-
-  /// Source key: chat.toolCall.workflow.card.holes
-  ///
-  /// In en, this message translates to:
-  /// **'{count} holes'**
-  String chatToolCallWorkflowCardHoles(num count);
 
   /// Source key: chat.toolCall.workflow.hole.waiting
   ///
@@ -33039,12 +32209,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Hole filled'**
   String get chatToolCallWorkflowHoleFilled;
-
-  /// Source key: chat.toolCall.workflow.hole.phasesAdded
-  ///
-  /// In en, this message translates to:
-  /// **'{count} phases'**
-  String chatToolCallWorkflowHolePhasesAdded(num count);
 
   /// Source key: chat.toolCall.workflow.hole.stands.between
   ///
@@ -34018,12 +33182,6 @@ abstract class ReevPseudoL10n {
   /// **'Checking workflow status'**
   String get chatToolCallWorkflowGetRunFetching;
 
-  /// Source key: chat.toolCall.workflow.getRun.runningNodes
-  ///
-  /// In en, this message translates to:
-  /// **'{count} running nodes'**
-  String chatToolCallWorkflowGetRunRunningNodes(num count);
-
   /// Source key: chat.toolCall.workflow.getRun.fetched
   ///
   /// In en, this message translates to:
@@ -34655,18 +33813,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'{tokens} tokens'**
   String chatToolCallWorkflowRunUsageTokens(num tokens);
-
-  /// Source key: chat.toolCall.workflow.run.usage.value
-  ///
-  /// In en, this message translates to:
-  /// **'{tokens} tokens · {steps} steps'**
-  String chatToolCallWorkflowRunUsageValue(String steps, num tokens);
-
-  /// Source key: chat.toolCall.workflow.run.truncated
-  ///
-  /// In en, this message translates to:
-  /// **'Details shown for {shown} of {total} steps'**
-  String chatToolCallWorkflowRunTruncated(String shown, num total);
 
   /// Source key: chat.toolCall.workflow.run.cancel
   ///
@@ -35406,12 +34552,6 @@ abstract class ReevPseudoL10n {
   /// **'No data yet'**
   String get chatToolCallWorkflowRunArtifactsPresetEmpty;
 
-  /// Source key: chat.toolCall.workflow.run.artifacts.preset.items
-  ///
-  /// In en, this message translates to:
-  /// **'{count} items'**
-  String chatToolCallWorkflowRunArtifactsPresetItems(num count);
-
   /// Source key: chat.toolCall.workflow.run.questions.title
   ///
   /// In en, this message translates to:
@@ -35453,30 +34593,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Reads, searches and commands appear here the moment the script touches the project.'**
   String get chatToolCallWorkflowScriptNotStartedBody;
-
-  /// Source key: chat.toolCall.workflow.script.summary.phases
-  ///
-  /// In en, this message translates to:
-  /// **'{count} phases'**
-  String chatToolCallWorkflowScriptSummaryPhases(num count);
-
-  /// Source key: chat.toolCall.workflow.script.summary.phases.one
-  ///
-  /// In en, this message translates to:
-  /// **'1 phase'**
-  String get chatToolCallWorkflowScriptSummaryPhasesOne;
-
-  /// Source key: chat.toolCall.workflow.script.summary.steps
-  ///
-  /// In en, this message translates to:
-  /// **'{count} steps'**
-  String chatToolCallWorkflowScriptSummarySteps(num count);
-
-  /// Source key: chat.toolCall.workflow.script.summary.steps.one
-  ///
-  /// In en, this message translates to:
-  /// **'1 step'**
-  String get chatToolCallWorkflowScriptSummaryStepsOne;
 
   /// Source key: chat.toolCall.workflow.script.verb.read
   ///
@@ -35526,12 +34642,6 @@ abstract class ReevPseudoL10n {
   /// **'Could not load the script\'\'s steps: {error}'**
   String chatToolCallWorkflowScriptLoadFailed(String error);
 
-  /// Source key: chat.toolCall.workflow.script.listTruncated
-  ///
-  /// In en, this message translates to:
-  /// **'Only the first {count} steps are shown.'**
-  String chatToolCallWorkflowScriptListTruncated(num count);
-
   /// Source key: chat.toolCall.workflow.script.kind.step
   ///
   /// In en, this message translates to:
@@ -35561,24 +34671,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Replayed from the journal of an earlier run; the command did not run again.'**
   String get chatToolCallWorkflowScriptStatusReplayedHint;
-
-  /// Source key: chat.toolCall.workflow.script.result.files
-  ///
-  /// In en, this message translates to:
-  /// **'{count} files'**
-  String chatToolCallWorkflowScriptResultFiles(num count);
-
-  /// Source key: chat.toolCall.workflow.script.result.matches
-  ///
-  /// In en, this message translates to:
-  /// **'{count} matches'**
-  String chatToolCallWorkflowScriptResultMatches(num count);
-
-  /// Source key: chat.toolCall.workflow.script.result.lines
-  ///
-  /// In en, this message translates to:
-  /// **'{count} lines'**
-  String chatToolCallWorkflowScriptResultLines(num count);
 
   /// Source key: chat.toolCall.workflow.script.result.empty
   ///
@@ -35931,42 +35023,6 @@ abstract class ReevPseudoL10n {
   /// **'Explore'**
   String get chatToolCallExploreLabel;
 
-  /// Source key: chat.toolCall.explore.bucket.search.one
-  ///
-  /// In en, this message translates to:
-  /// **'search'**
-  String get chatToolCallExploreBucketSearchOne;
-
-  /// Source key: chat.toolCall.explore.bucket.search.other
-  ///
-  /// In en, this message translates to:
-  /// **'searches'**
-  String get chatToolCallExploreBucketSearchOther;
-
-  /// Source key: chat.toolCall.explore.bucket.list.one
-  ///
-  /// In en, this message translates to:
-  /// **'list'**
-  String get chatToolCallExploreBucketListOne;
-
-  /// Source key: chat.toolCall.explore.bucket.list.other
-  ///
-  /// In en, this message translates to:
-  /// **'lists'**
-  String get chatToolCallExploreBucketListOther;
-
-  /// Source key: chat.toolCall.explore.bucket.file.one
-  ///
-  /// In en, this message translates to:
-  /// **'file'**
-  String get chatToolCallExploreBucketFileOne;
-
-  /// Source key: chat.toolCall.explore.bucket.file.other
-  ///
-  /// In en, this message translates to:
-  /// **'files'**
-  String get chatToolCallExploreBucketFileOther;
-
   /// Source key: chat.toolCall.explore.bucket.items
   ///
   /// In en, this message translates to:
@@ -36099,12 +35155,6 @@ abstract class ReevPseudoL10n {
   /// **'Latest {visible} rows / {total} total'**
   String chatToolCallAgentOutputRecentRows(num total, String visible);
 
-  /// Source key: chat.toolCall.agent.output.hiddenRows
-  ///
-  /// In en, this message translates to:
-  /// **'{count} earlier rows omitted; open split view for full output'**
-  String chatToolCallAgentOutputHiddenRows(num count);
-
   /// Source key: chat.toolCall.agent.output.empty
   ///
   /// In en, this message translates to:
@@ -36140,12 +35190,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Remove attachment'**
   String get chatAttachmentsRemove;
-
-  /// Source key: chat.attachments.maxFiles
-  ///
-  /// In en, this message translates to:
-  /// **'You can attach up to {count} attachments'**
-  String chatAttachmentsMaxFiles(num count);
 
   /// Source key: chat.attachments.maxFileSize
   ///
@@ -36227,12 +35271,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Open text attachment'**
   String get chatAttachmentsPreviewOpenText;
-
-  /// Source key: chat.attachments.topicHistory
-  ///
-  /// In en, this message translates to:
-  /// **'Topic history · {count} messages'**
-  String chatAttachmentsTopicHistory(num count);
 
   /// Source key: chat.attachments.preview.openPdf
   ///
@@ -36517,12 +35555,6 @@ abstract class ReevPseudoL10n {
   /// **'Searching...'**
   String get chatMentionCategoryLoading;
 
-  /// Source key: chat.mention.category.results
-  ///
-  /// In en, this message translates to:
-  /// **'{count} matches'**
-  String chatMentionCategoryResults(num count);
-
   /// Source key: chat.mention.files.title
   ///
   /// In en, this message translates to:
@@ -36576,12 +35608,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'No matching whiteboards'**
   String get chatMentionWhiteboardsEmpty;
-
-  /// Source key: chat.mention.whiteboards.strokeCount
-  ///
-  /// In en, this message translates to:
-  /// **'{count} strokes'**
-  String chatMentionWhiteboardsStrokeCount(num count);
 
   /// Source key: chat.mention.plugins.title
   ///
@@ -37090,12 +36116,6 @@ abstract class ReevPseudoL10n {
   /// **'script unchanged'**
   String get chatPermissionWorkflowAmendsScriptUnchanged;
 
-  /// Source key: chat.permission.workflow.maxConcurrency
-  ///
-  /// In en, this message translates to:
-  /// **'At most {count} subagents at once'**
-  String chatPermissionWorkflowMaxConcurrency(num count);
-
   /// Source key: chat.permission.workflow.subagentModel
   ///
   /// In en, this message translates to:
@@ -37275,12 +36295,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Default'**
   String get chatPermissionWorkflowSaveArgsDefault;
-
-  /// Source key: chat.permission.workflow.save.args.showAll
-  ///
-  /// In en, this message translates to:
-  /// **'Show all {count} arguments'**
-  String chatPermissionWorkflowSaveArgsShowAll(num count);
 
   /// Source key: chat.permission.workflow.save.args.showFewer
   ///
@@ -37474,12 +36488,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Asked'**
   String get chatAskQuestionAsked;
-
-  /// Source key: chat.askQuestion.questionsCount
-  ///
-  /// In en, this message translates to:
-  /// **'{count} questions'**
-  String chatAskQuestionQuestionsCount(num count);
 
   /// Source key: chat.askQuestion.noAnswerProvided
   ///
@@ -37985,12 +36993,6 @@ abstract class ReevPseudoL10n {
   /// **'Resource manager bridge is unavailable'**
   String get resourceManagerUnavailable;
 
-  /// Source key: resourceManager.processCount
-  ///
-  /// In en, this message translates to:
-  /// **'{count} processes'**
-  String resourceManagerProcessCount(num count);
-
   /// Source key: resourceManager.cpu
   ///
   /// In en, this message translates to:
@@ -38032,12 +37034,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Network requests are unavailable'**
   String get resourceManagerNetworkUnavailable;
-
-  /// Source key: resourceManager.network.count
-  ///
-  /// In en, this message translates to:
-  /// **'{count} requests · {dropped} evicted or dropped'**
-  String resourceManagerNetworkCount(num count, String dropped);
 
   /// Source key: resourceManager.network.previous
   ///
@@ -38819,12 +37815,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'You can add reproduction steps, screenshot notes, log snippets, or new clues while viewing the process.'**
   String get feedbackSupplementContinueDescription;
-
-  /// Source key: feedback.supplement.attachmentLimit
-  ///
-  /// In en, this message translates to:
-  /// **'You can add up to {count} attachments'**
-  String feedbackSupplementAttachmentLimit(num count);
 
   /// Source key: feedback.supplement.attachmentTooLarge
   ///
@@ -39684,12 +38674,6 @@ abstract class ReevPseudoL10n {
   /// **'Submit feedback'**
   String get feedbackSubmitSubmit;
 
-  /// Source key: feedback.submit.screenshotLimit
-  ///
-  /// In en, this message translates to:
-  /// **'You can add up to {count} screenshots'**
-  String feedbackSubmitScreenshotLimit(num count);
-
   /// Source key: feedback.featureRequest.title
   ///
   /// In en, this message translates to:
@@ -40019,12 +39003,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'+{count}'**
   String taskListWorkflowRunMoreStations(num count);
-
-  /// Source key: taskList.workflowRun.liveCount
-  ///
-  /// In en, this message translates to:
-  /// **'{count} workflows running'**
-  String taskListWorkflowRunLiveCount(num count);
 
   /// Source key: taskGroup.cronGroupName
   ///
@@ -40728,12 +39706,6 @@ abstract class ReevPseudoL10n {
   /// **'Could not create the task. Try again.'**
   String get automationsErrorCreate;
 
-  /// Source key: automations.error.createLimit
-  ///
-  /// In en, this message translates to:
-  /// **'You can keep up to {limit} scheduled tasks, including paused, completed, and failed tasks. Delete one before creating another.'**
-  String automationsErrorCreateLimit(num limit);
-
   /// Source key: automations.error.update
   ///
   /// In en, this message translates to:
@@ -40812,10 +39784,10 @@ abstract class ReevPseudoL10n {
   /// **'e.g. Review commits from the last 24 hours and summarize likely bugs and fixes'**
   String get automationsEditPromptPlaceholder;
 
-  /// Source key: automations.empty.title
+  /// No description provided for @automationsEmptyTitle.
   ///
   /// In en, this message translates to:
-  /// **'No scheduled tasks yet.'**
+  /// **'No automations yet'**
   String get automationsEmptyTitle;
 
   /// Source key: automations.empty.description
@@ -40865,12 +39837,6 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Next run {whenValue}'**
   String automationsNextRun(String whenValue);
-
-  /// Source key: automations.runCount
-  ///
-  /// In en, this message translates to:
-  /// **'Ran {count} times'**
-  String automationsRunCount(num count);
 
   /// Source key: automations.runCountLimited
   ///
@@ -41656,12 +40622,6 @@ abstract class ReevPseudoL10n {
   /// **'List app windows'**
   String get chatToolCallCuaListWindows;
 
-  /// Source key: chat.toolCall.cua.listWindowsCount
-  ///
-  /// In en, this message translates to:
-  /// **'{count} windows'**
-  String chatToolCallCuaListWindowsCount(num count);
-
   /// Source key: chat.toolCall.cua.screenshot
   ///
   /// In en, this message translates to:
@@ -41908,12 +40868,6 @@ abstract class ReevPseudoL10n {
   /// **'Action failed'**
   String get chatToolCallCuaDetailsFailed;
 
-  /// Source key: chat.toolCall.cua.details.typed
-  ///
-  /// In en, this message translates to:
-  /// **'Typed {count} characters'**
-  String chatToolCallCuaDetailsTyped(num count);
-
   /// Source key: chat.toolCall.cua.details.keyPressed
   ///
   /// In en, this message translates to:
@@ -41932,23 +40886,11 @@ abstract class ReevPseudoL10n {
   /// **'App interface read'**
   String get chatToolCallCuaDetailsObserved;
 
-  /// Source key: chat.toolCall.cua.details.appsFound
-  ///
-  /// In en, this message translates to:
-  /// **'Found {count} running apps'**
-  String chatToolCallCuaDetailsAppsFound(num count);
-
   /// Source key: chat.toolCall.cua.details.noApps
   ///
   /// In en, this message translates to:
   /// **'No running apps found'**
   String get chatToolCallCuaDetailsNoApps;
-
-  /// Source key: chat.toolCall.cua.details.windowsFound
-  ///
-  /// In en, this message translates to:
-  /// **'Found {count} windows'**
-  String chatToolCallCuaDetailsWindowsFound(num count);
 
   /// Source key: chat.toolCall.cua.details.noWindows
   ///
@@ -42772,6 +41714,732 @@ abstract class ReevPseudoL10n {
   /// **'The model returned no content (often caused by an expired token or plan issues). Please send again.'**
   String get zcodeErrorModelSuspiciousEmpty;
 
+  /// Source key: chat.quota.close
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get chatQuotaClose;
+
+  /// Source key: chat.row.turn
+  ///
+  /// In en, this message translates to:
+  /// **'turn'**
+  String get chatRowTurn;
+
+  /// Source key: chat.row.guided
+  ///
+  /// In en, this message translates to:
+  /// **'Guided'**
+  String get chatRowGuided;
+
+  /// Source key: chat.row.epilogue.show
+  ///
+  /// In en, this message translates to:
+  /// **'Show details'**
+  String get chatRowEpilogueShow;
+
+  /// Source key: chat.row.epilogue.hide
+  ///
+  /// In en, this message translates to:
+  /// **'Hide details'**
+  String get chatRowEpilogueHide;
+
+  /// Source key: chat.row.origin.backgroundResult
+  ///
+  /// In en, this message translates to:
+  /// **'Background result'**
+  String get chatRowOriginBackgroundResult;
+
+  /// Source key: chat.row.origin.goalContinuation
+  ///
+  /// In en, this message translates to:
+  /// **'Goal continuation'**
+  String get chatRowOriginGoalContinuation;
+
+  /// Source key: chat.row.origin.mailbox
+  ///
+  /// In en, this message translates to:
+  /// **'Message from another session'**
+  String get chatRowOriginMailbox;
+
+  /// Source key: chat.row.origin.synthetic
+  ///
+  /// In en, this message translates to:
+  /// **'System'**
+  String get chatRowOriginSynthetic;
+
+  /// Source key: chat.row.origin.workflowLaunch
+  ///
+  /// In en, this message translates to:
+  /// **'Workflow'**
+  String get chatRowOriginWorkflowLaunch;
+
+  /// Source key: chat.row.state.interrupted
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped'**
+  String get chatRowStateInterrupted;
+
+  /// Source key: chat.row.state.failed
+  ///
+  /// In en, this message translates to:
+  /// **'Failed'**
+  String get chatRowStateFailed;
+
+  /// Source key: chat.row.tool.status.inputStreaming
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing'**
+  String get chatRowToolStatusInputStreaming;
+
+  /// Source key: chat.row.tool.status.pendingApproval
+  ///
+  /// In en, this message translates to:
+  /// **'Needs approval'**
+  String get chatRowToolStatusPendingApproval;
+
+  /// Source key: chat.row.tool.status.running
+  ///
+  /// In en, this message translates to:
+  /// **'Running'**
+  String get chatRowToolStatusRunning;
+
+  /// Source key: chat.row.tool.status.success
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get chatRowToolStatusSuccess;
+
+  /// Source key: chat.row.tool.status.error
+  ///
+  /// In en, this message translates to:
+  /// **'Error'**
+  String get chatRowToolStatusError;
+
+  /// Source key: chat.row.tool.status.cancelled
+  ///
+  /// In en, this message translates to:
+  /// **'Cancelled'**
+  String get chatRowToolStatusCancelled;
+
+  /// Source key: chat.row.subagent.running
+  ///
+  /// In en, this message translates to:
+  /// **'Running'**
+  String get chatRowSubagentRunning;
+
+  /// Source key: chat.row.subagent.success
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get chatRowSubagentSuccess;
+
+  /// Source key: chat.row.subagent.failed
+  ///
+  /// In en, this message translates to:
+  /// **'Failed'**
+  String get chatRowSubagentFailed;
+
+  /// Source key: chat.row.subagent.cancelled
+  ///
+  /// In en, this message translates to:
+  /// **'Cancelled'**
+  String get chatRowSubagentCancelled;
+
+  /// Source key: chat.row.bytes
+  ///
+  /// In en, this message translates to:
+  /// **'{count} bytes'**
+  String chatRowBytes(num count);
+
+  /// Source key: chat.row.pending.title
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for your answer'**
+  String get chatRowPendingTitle;
+
+  /// Source key: chat.row.status.running
+  ///
+  /// In en, this message translates to:
+  /// **'Working'**
+  String get chatRowStatusRunning;
+
+  /// Source key: chat.row.status.idle
+  ///
+  /// In en, this message translates to:
+  /// **'Idle'**
+  String get chatRowStatusIdle;
+
+  /// Source key: explorer.workspaceTitle
+  ///
+  /// In en, this message translates to:
+  /// **'Workspace'**
+  String get explorerWorkspaceTitle;
+
+  /// Source key: explorer.backToTasks
+  ///
+  /// In en, this message translates to:
+  /// **'Back to tasks'**
+  String get explorerBackToTasks;
+
+  /// Source key: explorer.refresh
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh file tree'**
+  String get explorerRefresh;
+
+  /// Source key: explorer.empty
+  ///
+  /// In en, this message translates to:
+  /// **'This directory is empty.'**
+  String get explorerEmpty;
+
+  /// Source key: explorer.noResults
+  ///
+  /// In en, this message translates to:
+  /// **'No matching files.'**
+  String get explorerNoResults;
+
+  /// Source key: explorer.searchLabel
+  ///
+  /// In en, this message translates to:
+  /// **'Search files'**
+  String get explorerSearchLabel;
+
+  /// Source key: explorer.searchPlaceholder
+  ///
+  /// In en, this message translates to:
+  /// **'Search files...'**
+  String get explorerSearchPlaceholder;
+
+  /// Source key: explorer.clearSearch
+  ///
+  /// In en, this message translates to:
+  /// **'Clear file search'**
+  String get explorerClearSearch;
+
+  /// Source key: explorer.showChangedFiles
+  ///
+  /// In en, this message translates to:
+  /// **'Show changed files only'**
+  String get explorerShowChangedFiles;
+
+  /// Source key: explorer.showAllFiles
+  ///
+  /// In en, this message translates to:
+  /// **'Show all files'**
+  String get explorerShowAllFiles;
+
+  /// Source key: explorer.readFailed
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to read directory'**
+  String get explorerReadFailed;
+
+  /// Source key: explorer.openWith
+  ///
+  /// In en, this message translates to:
+  /// **'Open with'**
+  String get explorerOpenWith;
+
+  /// Source key: explorer.openInBrowser
+  ///
+  /// In en, this message translates to:
+  /// **'Open in built-in browser'**
+  String get explorerOpenInBrowser;
+
+  /// Source key: explorer.addToChat
+  ///
+  /// In en, this message translates to:
+  /// **'Add to chat'**
+  String get explorerAddToChat;
+
+  /// Source key: explorer.open
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get explorerOpen;
+
+  /// Source key: explorer.reveal
+  ///
+  /// In en, this message translates to:
+  /// **'Open in file manager'**
+  String get explorerReveal;
+
+  /// Source key: explorer.copyAbsolutePath
+  ///
+  /// In en, this message translates to:
+  /// **'Copy absolute path'**
+  String get explorerCopyAbsolutePath;
+
+  /// Source key: explorer.copyRelativePath
+  ///
+  /// In en, this message translates to:
+  /// **'Copy relative path'**
+  String get explorerCopyRelativePath;
+
+  /// Source key: explorer.copyPath
+  ///
+  /// In en, this message translates to:
+  /// **'Copy path'**
+  String get explorerCopyPath;
+
+  /// Source key: explorer.more
+  ///
+  /// In en, this message translates to:
+  /// **'More'**
+  String get explorerMore;
+
+  /// Source key: explorer.loading
+  ///
+  /// In en, this message translates to:
+  /// **'Loading...'**
+  String get explorerLoading;
+
+  /// Source key: explorer.gitIgnored
+  ///
+  /// In en, this message translates to:
+  /// **'Ignored'**
+  String get explorerGitIgnored;
+
+  /// Source key: explorer.gitModified
+  ///
+  /// In en, this message translates to:
+  /// **'Modified'**
+  String get explorerGitModified;
+
+  /// Source key: explorer.gitAdded
+  ///
+  /// In en, this message translates to:
+  /// **'Added'**
+  String get explorerGitAdded;
+
+  /// Source key: explorer.gitDeleted
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted'**
+  String get explorerGitDeleted;
+
+  /// Source key: explorer.gitRenamed
+  ///
+  /// In en, this message translates to:
+  /// **'Renamed'**
+  String get explorerGitRenamed;
+
+  /// Source key: explorer.gitUntracked
+  ///
+  /// In en, this message translates to:
+  /// **'Untracked'**
+  String get explorerGitUntracked;
+
+  /// Source key: explorer.fileManagerTitle
+  ///
+  /// In en, this message translates to:
+  /// **'Files'**
+  String get explorerFileManagerTitle;
+
+  /// Source key: explorer.showNavigation
+  ///
+  /// In en, this message translates to:
+  /// **'Show file navigation'**
+  String get explorerShowNavigation;
+
+  /// Source key: explorer.hideNavigation
+  ///
+  /// In en, this message translates to:
+  /// **'Hide file navigation'**
+  String get explorerHideNavigation;
+
+  /// Source key: explorer.fileManagerEmpty
+  ///
+  /// In en, this message translates to:
+  /// **'Select a file from the navigation'**
+  String get explorerFileManagerEmpty;
+
+  /// Source key: explorer.resizeNavigation
+  ///
+  /// In en, this message translates to:
+  /// **'Resize file navigation'**
+  String get explorerResizeNavigation;
+
+  /// Source key: explorer.dirTitle
+  ///
+  /// In en, this message translates to:
+  /// **'Choose directory'**
+  String get explorerDirTitle;
+
+  /// Source key: explorer.dirPathPlaceholder
+  ///
+  /// In en, this message translates to:
+  /// **'Enter path'**
+  String get explorerDirPathPlaceholder;
+
+  /// Source key: explorer.dirGo
+  ///
+  /// In en, this message translates to:
+  /// **'Jump'**
+  String get explorerDirGo;
+
+  /// Source key: explorer.dirShowHidden
+  ///
+  /// In en, this message translates to:
+  /// **'Show hidden directories'**
+  String get explorerDirShowHidden;
+
+  /// Source key: explorer.dirHideHidden
+  ///
+  /// In en, this message translates to:
+  /// **'Hide hidden directories'**
+  String get explorerDirHideHidden;
+
+  /// Source key: explorer.dirNoSubdirs
+  ///
+  /// In en, this message translates to:
+  /// **'No subdirectories'**
+  String get explorerDirNoSubdirs;
+
+  /// Source key: explorer.dirSelect
+  ///
+  /// In en, this message translates to:
+  /// **'Open workspace here'**
+  String get explorerDirSelect;
+
+  /// Source key: explorer.dirOpening
+  ///
+  /// In en, this message translates to:
+  /// **'Opening…'**
+  String get explorerDirOpening;
+
+  /// Source key: explorer.cancel
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get explorerCancel;
+
+  /// Source key: explorer.tabClose
+  ///
+  /// In en, this message translates to:
+  /// **'Close tab'**
+  String get explorerTabClose;
+
+  /// Source key: explorer.tabCloseOthers
+  ///
+  /// In en, this message translates to:
+  /// **'Close other tabs'**
+  String get explorerTabCloseOthers;
+
+  /// Source key: explorer.tabCloseAll
+  ///
+  /// In en, this message translates to:
+  /// **'Close all tabs'**
+  String get explorerTabCloseAll;
+
+  /// Source key: explorer.tabAdd
+  ///
+  /// In en, this message translates to:
+  /// **'Add tab'**
+  String get explorerTabAdd;
+
+  /// Source key: explorer.tabOverview
+  ///
+  /// In en, this message translates to:
+  /// **'Search tabs'**
+  String get explorerTabOverview;
+
+  /// Source key: explorer.tabSearch
+  ///
+  /// In en, this message translates to:
+  /// **'Search tabs...'**
+  String get explorerTabSearch;
+
+  /// Source key: explorer.tabsOpen
+  ///
+  /// In en, this message translates to:
+  /// **'Open tabs'**
+  String get explorerTabsOpen;
+
+  /// Source key: explorer.tabsRecentlyClosed
+  ///
+  /// In en, this message translates to:
+  /// **'Recently closed tabs'**
+  String get explorerTabsRecentlyClosed;
+
+  /// Source key: explorer.tabNew
+  ///
+  /// In en, this message translates to:
+  /// **'New tab'**
+  String get explorerTabNew;
+
+  /// Source key: explorer.tabReview
+  ///
+  /// In en, this message translates to:
+  /// **'Review'**
+  String get explorerTabReview;
+
+  /// Source key: explorer.tabCodeViewer
+  ///
+  /// In en, this message translates to:
+  /// **'Code viewer'**
+  String get explorerTabCodeViewer;
+
+  /// Source key: explorer.tabDiff
+  ///
+  /// In en, this message translates to:
+  /// **'Diff'**
+  String get explorerTabDiff;
+
+  /// Source key: explorer.viewerClose
+  ///
+  /// In en, this message translates to:
+  /// **'Close code viewer'**
+  String get explorerViewerClose;
+
+  /// Source key: explorer.viewerLoading
+  ///
+  /// In en, this message translates to:
+  /// **'Loading file...'**
+  String get explorerViewerLoading;
+
+  /// Source key: explorer.viewerMissing
+  ///
+  /// In en, this message translates to:
+  /// **'The file does not exist, or this environment cannot access that path.'**
+  String get explorerViewerMissing;
+
+  /// Source key: explorer.viewerBinary
+  ///
+  /// In en, this message translates to:
+  /// **'This file looks like binary data and cannot be previewed as code yet.'**
+  String get explorerViewerBinary;
+
+  /// Source key: explorer.viewerImageUnavailable
+  ///
+  /// In en, this message translates to:
+  /// **'This image preview is currently unavailable.'**
+  String get explorerViewerImageUnavailable;
+
+  /// Source key: explorer.viewerEdit
+  ///
+  /// In en, this message translates to:
+  /// **'Edit file'**
+  String get explorerViewerEdit;
+
+  /// Source key: explorer.viewerOpenExternal
+  ///
+  /// In en, this message translates to:
+  /// **'Open in another app'**
+  String get explorerViewerOpenExternal;
+
+  /// Source key: explorer.viewerOpenExternalFailed
+  ///
+  /// In en, this message translates to:
+  /// **'No app was found to open this file.'**
+  String get explorerViewerOpenExternalFailed;
+
+  /// Source key: purchase.dialog.title
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade plan'**
+  String get purchaseDialogTitle;
+
+  /// Source key: purchase.loadError.goToWebsite
+  ///
+  /// In en, this message translates to:
+  /// **'The purchase page could not be loaded in the app. Continue on the website to finish your purchase.'**
+  String get purchaseLoadErrorGoToWebsite;
+
+  /// Source key: purchase.openWebsite
+  ///
+  /// In en, this message translates to:
+  /// **'Open website'**
+  String get purchaseOpenWebsite;
+
+  /// Source key: composer.remove
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {name}'**
+  String composerRemove(String name);
+
+  /// Source key: composer.attachmentFailed
+  ///
+  /// In en, this message translates to:
+  /// **'{name}, failed'**
+  String composerAttachmentFailed(String name);
+
+  /// Source key: composer.attach
+  ///
+  /// In en, this message translates to:
+  /// **'Attach'**
+  String get composerAttach;
+
+  /// Shown when a picked attachment exceeds the 20 MB upload limit
+  ///
+  /// In en, this message translates to:
+  /// **'File is too large. The limit is 20 MB.'**
+  String get composerAttachmentTooLarge;
+
+  /// Source key: composer.model
+  ///
+  /// In en, this message translates to:
+  /// **'Model'**
+  String get composerModel;
+
+  /// Source key: composer.heldTitle
+  ///
+  /// In en, this message translates to:
+  /// **'Queued messages are paused'**
+  String get composerHeldTitle;
+
+  /// Source key: composer.heldClear
+  ///
+  /// In en, this message translates to:
+  /// **'Clear queue and send'**
+  String get composerHeldClear;
+
+  /// Source key: composer.heldKeep
+  ///
+  /// In en, this message translates to:
+  /// **'Keep queue and send'**
+  String get composerHeldKeep;
+
+  /// Source key: composer.sendFailed
+  ///
+  /// In en, this message translates to:
+  /// **'Could not send. Your text is restored.'**
+  String get composerSendFailed;
+
+  /// Source key: composer.blocked
+  ///
+  /// In en, this message translates to:
+  /// **'Not allowed right now.'**
+  String get composerBlocked;
+
+  /// Composer: the selected model has thinking levels and none is chosen yet
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a thinking level'**
+  String get composerChooseThought;
+
+  /// Composer toolbar pill: short form of composerChooseThought
+  ///
+  /// In en, this message translates to:
+  /// **'Choose level'**
+  String get composerChooseLevel;
+
+  /// Source key: composer.connectionLost
+  ///
+  /// In en, this message translates to:
+  /// **'Connection lost. Reconnecting…'**
+  String get composerConnectionLost;
+
+  /// No description provided for @runtimeHubStoppedBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The hub is stopped, so nothing runs until you start it.'**
+  String get runtimeHubStoppedBody;
+
+  /// No description provided for @runtimeHubStoppedStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Start'**
+  String get runtimeHubStoppedStart;
+
+  /// Source key: composer.noWorkspace
+  ///
+  /// In en, this message translates to:
+  /// **'No folder selected for this chat.'**
+  String get composerNoWorkspace;
+
+  /// Source key: runtime.runtimeStartFailed
+  ///
+  /// In en, this message translates to:
+  /// **'The local engine could not start.'**
+  String get runtimeStartFailed;
+
+  /// Source key: runtime.runtimeStartFailedTimedOut
+  ///
+  /// In en, this message translates to:
+  /// **'The local engine did not answer in time.'**
+  String get runtimeStartFailedTimedOut;
+
+  /// Source key: runtime.runtimeStartFailedReported
+  ///
+  /// In en, this message translates to:
+  /// **'The local engine reported a failure while starting.'**
+  String get runtimeStartFailedReported;
+
+  /// Source key: runtime.runtimeStartFailedPlatform
+  ///
+  /// In en, this message translates to:
+  /// **'Android refused to start the local engine.'**
+  String get runtimeStartFailedPlatform;
+
+  /// Source key: runtime.runtimeStartFailedNoPlugin
+  ///
+  /// In en, this message translates to:
+  /// **'This build has no local engine to start.'**
+  String get runtimeStartFailedNoPlugin;
+
+  /// Source key: runtime.runtimeStartFailedUnknown
+  ///
+  /// In en, this message translates to:
+  /// **'Something stopped the local engine from starting.'**
+  String get runtimeStartFailedUnknown;
+
+  /// Source key: runtime.runtimeErrorDetails
+  ///
+  /// In en, this message translates to:
+  /// **'Details'**
+  String get runtimeErrorDetails;
+
+  /// Source key: runtime.runtimeResetLabel
+  ///
+  /// In en, this message translates to:
+  /// **'Reset local engine'**
+  String get runtimeResetLabel;
+
+  /// Source key: runtime.runtimeResetConfirmTitle
+  ///
+  /// In en, this message translates to:
+  /// **'Reset local engine?'**
+  String get runtimeResetConfirmTitle;
+
+  /// Source key: runtime.runtimeResetConfirmBody
+  ///
+  /// In en, this message translates to:
+  /// **'This clears the local engine state and caches on this phone so it can start fresh. Your chats, files, settings and sign-ins stay. To erase everything, use Android\'\'s Clear data.'**
+  String get runtimeResetConfirmBody;
+
+  /// Source key: runtime.runtimeResetConfirmAction
+  ///
+  /// In en, this message translates to:
+  /// **'Reset and restart'**
+  String get runtimeResetConfirmAction;
+
+  /// Source key: runtime.runtimeResetFailed
+  ///
+  /// In en, this message translates to:
+  /// **'Could not reset local data.'**
+  String get runtimeResetFailed;
+
+  /// Source key: git.changeContext.openFile
+  ///
+  /// In en, this message translates to:
+  /// **'Open file'**
+  String get gitChangeContextOpenFile;
+
+  /// Source key: chat.row.tasksChip
+  ///
+  /// In en, this message translates to:
+  /// **'Tasks {done}/{total}'**
+  String chatRowTasksChip(String done, num total);
+
+  /// Source key: chat.row.workedForTools
+  ///
+  /// In en, this message translates to:
+  /// **'Worked for {seconds} s · {tools}'**
+  String chatRowWorkedForTools(num seconds, String tools);
+
   /// Source key: bots.boundGroups.count
   ///
   /// In en, this message translates to:
@@ -42819,6 +42487,30 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'{count, plural, one{{count} memory} other{{count} memories}}'**
   String settingsMemoryViewerMemoryCount(int count);
+
+  /// Source key: chat.summaryPanel.runningBackgroundTasksMiniValue
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} background} other{{count} background}}'**
+  String chatSummaryPanelRunningBackgroundTasksMiniValue(int count);
+
+  /// Source key: chat.statusPanel.runningStatusValue
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} in background} other{{count} in background}}'**
+  String chatStatusPanelRunningStatusValue(int count);
+
+  /// Source key: chat.statusPanel.runningAgentsValue
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} running} other{{count} running}}'**
+  String chatStatusPanelRunningAgentsValue(int count);
+
+  /// Source key: chat.toolCall.explore.bucket.fetch
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} fetch} other{{count} fetches}}'**
+  String chatToolCallExploreBucketFetch(int count);
 
   /// Source key: chat.toolCall.changesGroup.file
   ///
@@ -42916,6 +42608,36 @@ abstract class ReevPseudoL10n {
   /// **'{count, plural, one{{count} run} other{{count} runs}}'**
   String chatToolCallWorkflowListRunsCount(int count);
 
+  /// Source key: chat.toolCall.workflow.script.summary.phases
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{1 phase} other{{count} phases}}'**
+  String chatToolCallWorkflowScriptSummaryPhases(int count);
+
+  /// Source key: chat.toolCall.workflow.script.summary.steps
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{1 step} other{{count} steps}}'**
+  String chatToolCallWorkflowScriptSummarySteps(int count);
+
+  /// Source key: chat.toolCall.explore.bucket.search
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} search} other{{count} searches}}'**
+  String chatToolCallExploreBucketSearch(int count);
+
+  /// Source key: chat.toolCall.explore.bucket.list
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} list} other{{count} lists}}'**
+  String chatToolCallExploreBucketList(int count);
+
+  /// Source key: chat.toolCall.explore.bucket.file
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} file} other{{count} files}}'**
+  String chatToolCallExploreBucketFile(int count);
+
   /// Source key: chat.toolCall.cua.group.event
   ///
   /// In en, this message translates to:
@@ -42927,6 +42649,3211 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'{count, plural, one{{count} message} other{{count} messages}}'**
   String chatToolCallCuaGroupMessage(int count);
+
+  /// Source key: chat.row.status.files
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} file} other{{count} files}}'**
+  String chatRowStatusFiles(int count);
+
+  /// Source key: git.plural.files
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} file} other{{count} files}}'**
+  String gitPluralFiles(int count);
+
+  /// Source key: git.plural.moreFiles
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{ and {count} more file} other{ and {count} more files}}'**
+  String gitPluralMoreFiles(int count);
+
+  /// Source key: git.plural.omittedLines
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} line omitted} other{{count} lines omitted}}'**
+  String gitPluralOmittedLines(int count);
+
+  /// Source key: git.plural.unmodifiedLines
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} unmodified line} other{{count} unmodified lines}}'**
+  String gitPluralUnmodifiedLines(int count);
+
+  /// Source key: gitGraph.subtitleCommits
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} commit} other{{count} commits}}'**
+  String gitGraphSubtitleCommits(int count);
+
+  /// Source key: gitGraph.subtitleLatestCommits
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Latest {count} commit} other{Latest {count} commits}}'**
+  String gitGraphSubtitleLatestCommits(int count);
+
+  /// Source key: gitGraph.subtitleLanes
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} lane} other{{count} lanes}}'**
+  String gitGraphSubtitleLanes(int count);
+
+  /// Source key: chat.row.toolCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} tool} other{{count} tools}}'**
+  String chatRowToolCount(int count);
+
+  /// Source key: settings.mcp.status.toolCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} tool} other{{count} tools}}'**
+  String settingsMcpStatusToolCount(int count);
+
+  /// Source key: settings.subagents.toolsCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} tool} other{{count} tools}}'**
+  String settingsSubagentsToolsCount(int count);
+
+  /// Source key: chat.toolCall.childCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} child tool} other{{count} child tools}}'**
+  String chatToolCallChildCount(int count);
+
+  /// Source key: onboarding.sessions.count
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} session} other{{count} sessions}}'**
+  String onboardingSessionsCount(int count);
+
+  /// Source key: onboarding.footer.workspaceSelection
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} workspace selected} other{{count} workspaces selected}}'**
+  String onboardingFooterWorkspaceSelection(int count);
+
+  /// Source key: archives.count
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} session} other{{count} sessions}}'**
+  String archivesCount(int count);
+
+  /// Source key: archives.deleteTitle
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Delete {count} archived session?} other{Delete {count} archived sessions?}}'**
+  String archivesDeleteTitle(int count);
+
+  /// Source key: chat.selections.mixedCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} selection} other{{count} selections}}'**
+  String chatSelectionsMixedCount(int count);
+
+  /// Source key: bots.topic.coverage
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} discussion message archived; only the read range is covered.} other{{count} discussion messages archived; only the read range is covered.}}'**
+  String botsTopicCoverage(int count);
+
+  /// Source key: bots.topic.gap
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} discussion message archived; some history is not covered.} other{{count} discussion messages archived; some history is not covered.}}'**
+  String botsTopicGap(int count);
+
+  /// Source key: conversationShare.range.exceeded
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} row over limit} other{{count} rows over limit}}'**
+  String conversationShareRangeExceeded(int count);
+
+  /// Source key: taskList.archivedTaskCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} archived task} other{{count} archived tasks}}'**
+  String taskListArchivedTaskCount(int count);
+
+  /// Source key: taskList.deleteAllArchivedTitle
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Delete {count} archived task?} other{Delete {count} archived tasks?}}'**
+  String taskListDeleteAllArchivedTitle(int count);
+
+  /// Source key: bots.allowedWorkspaces.selectedDescription
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{This bot can use {count} selected project.} other{This bot can use {count} selected projects.}}'**
+  String botsAllowedWorkspacesSelectedDescription(int count);
+
+  /// Source key: bots.userCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} user} other{{count} users}}'**
+  String botsUserCount(int count);
+
+  /// Source key: workflowDirectory.truncated
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Showing the {count} most recent run only} other{Showing the {count} most recent runs only}}'**
+  String workflowDirectoryTruncated(int count);
+
+  /// Source key: chat.selections.count
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} conversation selection} other{{count} conversation selections}}'**
+  String chatSelectionsCount(int count);
+
+  /// Source key: modelTrajectory.summaryCalls
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} call} other{{count} calls}}'**
+  String modelTrajectorySummaryCalls(int count);
+
+  /// Source key: treemapping.detail.directoryFiles
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} file} other{{count} files}}'**
+  String treemappingDetailDirectoryFiles(int count);
+
+  /// Source key: git.actionMenu.commitDialog.changesValue
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} file} other{{count} files}}'**
+  String gitActionMenuCommitDialogChangesValue(int count);
+
+  /// Source key: git.branchSwitcher.commitDialog.changesValue
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} file} other{{count} files}}'**
+  String gitBranchSwitcherCommitDialogChangesValue(int count);
+
+  /// Source key: git.branchSwitcher.currentDirty
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Uncommitted changes: {count} file} other{Uncommitted changes: {count} files}}'**
+  String gitBranchSwitcherCurrentDirty(int count);
+
+  /// Source key: resourceManager.storage.filesCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} file} other{{count} files}}'**
+  String resourceManagerStorageFilesCount(int count);
+
+  /// Source key: chat.toolCall.edit.multipleFiles
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} file} other{{count} files}}'**
+  String chatToolCallEditMultipleFiles(int count);
+
+  /// Source key: chat.toolCall.workflow.script.result.files
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} file} other{{count} files}}'**
+  String chatToolCallWorkflowScriptResultFiles(int count);
+
+  /// Source key: git.branchSwitcher.error.moreFiles
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{ and {count} more file} other{ and {count} more files}}'**
+  String gitBranchSwitcherErrorMoreFiles(int count);
+
+  /// Source key: diff.preview.truncatedLines
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Diff preview truncated: {count} line omitted to keep UI responsive.} other{Diff preview truncated: {count} lines omitted to keep UI responsive.}}'**
+  String diffPreviewTruncatedLines(int count);
+
+  /// Source key: gitGraph.metric.merges
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} merge} other{{count} merges}}'**
+  String gitGraphMetricMerges(int count);
+
+  /// Source key: gitGraph.metric.refs
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} ref} other{{count} refs}}'**
+  String gitGraphMetricRefs(int count);
+
+  /// Source key: chat.codeCommentCards.expandAll
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Show {count} comment} other{Show {count} comments}}'**
+  String chatCodeCommentCardsExpandAll(int count);
+
+  /// Source key: taskSearch.expandMoreSnippets
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Show {count} more snippet} other{Show {count} more snippets}}'**
+  String taskSearchExpandMoreSnippets(int count);
+
+  /// Source key: taskTimeline.daysAgo
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} day ago} other{{count} days ago}}'**
+  String taskTimelineDaysAgo(int count);
+
+  /// Source key: settings.migration.candidatesCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} candidate} other{{count} candidates}}'**
+  String settingsMigrationCandidatesCount(int count);
+
+  /// Source key: resourceManager.storage.legendMore
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} other category} other{{count} other categories}}'**
+  String resourceManagerStorageLegendMore(int count);
+
+  /// Source key: resourceManager.storage.errors
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} directory could not be read; totals may be low.} other{{count} directories could not be read; totals may be low.}}'**
+  String resourceManagerStorageErrors(int count);
+
+  /// Source key: resourceManager.storage.moreEntries
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} more item} other{{count} more items}}'**
+  String resourceManagerStorageMoreEntries(int count);
+
+  /// Source key: resourceManager.storage.cleanPartial
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Freed {size}; {count} item could not be deleted} other{Freed {size}; {count} items could not be deleted}}'**
+  String resourceManagerStorageCleanPartial(int count, num size);
+
+  /// Source key: settings.mcpServers.import.summary
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Found {count} importable MCP server} other{Found {count} importable MCP servers}}'**
+  String settingsMcpServersImportSummary(int count);
+
+  /// Source key: settings.mcpServers.import.itemCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} MCP server} other{{count} MCP servers}}'**
+  String settingsMcpServersImportItemCount(int count);
+
+  /// Source key: settings.modelProvider.codingPlan.enterprise.seatCountValue
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} seat} other{{count} seats}}'**
+  String settingsModelProviderCodingPlanEnterpriseSeatCountValue(int count);
+
+  /// Source key: settings.modelProvider.modelsCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} model} other{{count} models}}'**
+  String settingsModelProviderModelsCount(int count);
+
+  /// Source key: codingPlan.quotaReset.openDialog
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Get {count} reset quota} other{Get {count} reset quotas}}'**
+  String codingPlanQuotaResetOpenDialog(int count);
+
+  /// Source key: settings.skills.import.summary
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Found {count} importable skill} other{Found {count} importable skills}}'**
+  String settingsSkillsImportSummary(int count);
+
+  /// Source key: settings.skills.import.skillCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} skill} other{{count} skills}}'**
+  String settingsSkillsImportSkillCount(int count);
+
+  /// Source key: settings.skills.import.itemCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} skill} other{{count} skills}}'**
+  String settingsSkillsImportItemCount(int count);
+
+  /// Source key: settings.plugins.store.sources.pluginCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} plugin} other{{count} plugins}}'**
+  String settingsPluginsStoreSourcesPluginCount(int count);
+
+  /// Source key: settings.plugins.marketplaces.plugins
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} plugin} other{{count} plugins}}'**
+  String settingsPluginsMarketplacesPlugins(int count);
+
+  /// Source key: settings.plugins.marketplace.groupCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} plugin} other{{count} plugins}}'**
+  String settingsPluginsMarketplaceGroupCount(int count);
+
+  /// Source key: settings.plugins.import.itemCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} plugin} other{{count} plugins}}'**
+  String settingsPluginsImportItemCount(int count);
+
+  /// Source key: settings.plugins.marketplaces.count
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} marketplace} other{{count} marketplaces}}'**
+  String settingsPluginsMarketplacesCount(int count);
+
+  /// Source key: settings.plugins.marketplace.searchResults
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} matching plugin} other{{count} matching plugins}}'**
+  String settingsPluginsMarketplaceSearchResults(int count);
+
+  /// Source key: settings.plugins.detail.items
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} item} other{{count} items}}'**
+  String settingsPluginsDetailItems(int count);
+
+  /// Source key: settingsSync.unit.itemCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} item} other{{count} items}}'**
+  String settingsSyncUnitItemCount(int count);
+
+  /// Source key: chat.toolCall.workflow.run.artifacts.preset.items
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} item} other{{count} items}}'**
+  String chatToolCallWorkflowRunArtifactsPresetItems(int count);
+
+  /// Source key: settings.plugins.import.summary
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Found {count} importable plugin} other{Found {count} importable plugins}}'**
+  String settingsPluginsImportSummary(int count);
+
+  /// Source key: settings.commands.import.summary
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Found {count} importable command} other{Found {count} importable commands}}'**
+  String settingsCommandsImportSummary(int count);
+
+  /// Source key: settings.commands.import.itemCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} command} other{{count} commands}}'**
+  String settingsCommandsImportItemCount(int count);
+
+  /// Source key: settingsSync.unit.categoryCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} category} other{{count} categories}}'**
+  String settingsSyncUnitCategoryCount(int count);
+
+  /// Source key: onboarding.footer.selection
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} item selected} other{{count} items selected}}'**
+  String onboardingFooterSelection(int count);
+
+  /// Source key: chat.queue.sendConfirm.description
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{You\'\'re about to send a message. Clear the {count} previously queued message?} other{You\'\'re about to send a message. Clear the {count} previously queued messages?}}'**
+  String chatQueueSendConfirmDescription(int count);
+
+  /// Source key: chat.reasoning.durationSeconds
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} second} other{{count} seconds}}'**
+  String chatReasoningDurationSeconds(int count);
+
+  /// Source key: chat.toolCall.workflow.graph.card.tasks
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} task} other{{count} tasks}}'**
+  String chatToolCallWorkflowGraphCardTasks(int count);
+
+  /// Source key: chat.toolCall.workflow.graph.card.reads
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} read} other{{count} reads}}'**
+  String chatToolCallWorkflowGraphCardReads(int count);
+
+  /// Source key: chat.toolCall.workflow.timeline.rounds
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{visited {count} time} other{visited {count} times}}'**
+  String chatToolCallWorkflowTimelineRounds(int count);
+
+  /// Source key: chat.toolCall.workflow.timeline.roster.moreTitle
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} more subagent · list everyone in the run pane} other{{count} more subagents · list everyone in the run pane}}'**
+  String chatToolCallWorkflowTimelineRosterMoreTitle(int count);
+
+  /// Source key: chat.toolCall.workflow.timeline.roster.door.list
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} more subagent · list them here} other{{count} more subagents · list them here}}'**
+  String chatToolCallWorkflowTimelineRosterDoorList(int count);
+
+  /// Source key: chat.toolCall.workflow.timeline.roster.door.fold
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} more subagent · fold} other{{count} more subagents · fold}}'**
+  String chatToolCallWorkflowTimelineRosterDoorFold(int count);
+
+  /// Source key: chat.toolCall.workflow.card.phases
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} phase} other{{count} phases}}'**
+  String chatToolCallWorkflowCardPhases(int count);
+
+  /// Source key: chat.toolCall.workflow.hole.phasesAdded
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} phase} other{{count} phases}}'**
+  String chatToolCallWorkflowHolePhasesAdded(int count);
+
+  /// Source key: chat.toolCall.workflow.card.agents
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} agent} other{{count} agents}}'**
+  String chatToolCallWorkflowCardAgents(int count);
+
+  /// Source key: chat.toolCall.workflow.card.agentsWorking
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} agent working} other{{count} agents working}}'**
+  String chatToolCallWorkflowCardAgentsWorking(int count);
+
+  /// Source key: chat.toolCall.workflow.card.rounds
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} round} other{{count} rounds}}'**
+  String chatToolCallWorkflowCardRounds(int count);
+
+  /// Source key: chat.toolCall.workflow.card.artifacts
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} artifact} other{{count} artifacts}}'**
+  String chatToolCallWorkflowCardArtifacts(int count);
+
+  /// Source key: chat.toolCall.workflow.digest.questions
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} question} other{{count} questions}}'**
+  String chatToolCallWorkflowDigestQuestions(int count);
+
+  /// Source key: chat.askQuestion.questionsCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} question} other{{count} questions}}'**
+  String chatAskQuestionQuestionsCount(int count);
+
+  /// Source key: chat.toolCall.workflow.digest.holes
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} hole to fill} other{{count} holes to fill}}'**
+  String chatToolCallWorkflowDigestHoles(int count);
+
+  /// Source key: chat.toolCall.workflow.card.holes
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} hole} other{{count} holes}}'**
+  String chatToolCallWorkflowCardHoles(int count);
+
+  /// Source key: chat.toolCall.workflow.getRun.runningNodes
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} running node} other{{count} running nodes}}'**
+  String chatToolCallWorkflowGetRunRunningNodes(int count);
+
+  /// Source key: chat.toolCall.workflow.script.listTruncated
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Only the first {count} step is shown.} other{Only the first {count} steps are shown.}}'**
+  String chatToolCallWorkflowScriptListTruncated(int count);
+
+  /// Source key: chat.toolCall.workflow.script.result.matches
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} match} other{{count} matches}}'**
+  String chatToolCallWorkflowScriptResultMatches(int count);
+
+  /// Source key: chat.toolCall.workflow.script.result.lines
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} line} other{{count} lines}}'**
+  String chatToolCallWorkflowScriptResultLines(int count);
+
+  /// Source key: chat.toolCall.agent.output.hiddenRows
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} earlier row omitted; open split view for full output} other{{count} earlier rows omitted; open split view for full output}}'**
+  String chatToolCallAgentOutputHiddenRows(int count);
+
+  /// Source key: chat.attachments.maxFiles
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{You can attach up to {count} attachment} other{You can attach up to {count} attachments}}'**
+  String chatAttachmentsMaxFiles(int count);
+
+  /// Source key: feedback.supplement.attachmentLimit
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{You can add up to {count} attachment} other{You can add up to {count} attachments}}'**
+  String feedbackSupplementAttachmentLimit(int count);
+
+  /// Source key: feedback.submit.screenshotLimit
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{You can add up to {count} screenshot} other{You can add up to {count} screenshots}}'**
+  String feedbackSubmitScreenshotLimit(int count);
+
+  /// Source key: chat.attachments.topicHistory
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Topic history · {count} message} other{Topic history · {count} messages}}'**
+  String chatAttachmentsTopicHistory(int count);
+
+  /// Source key: chat.mention.category.results
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} match} other{{count} matches}}'**
+  String chatMentionCategoryResults(int count);
+
+  /// Source key: chat.mention.whiteboards.strokeCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} stroke} other{{count} strokes}}'**
+  String chatMentionWhiteboardsStrokeCount(int count);
+
+  /// Source key: chat.permission.workflow.maxConcurrency
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{At most {count} subagent at once} other{At most {count} subagents at once}}'**
+  String chatPermissionWorkflowMaxConcurrency(int count);
+
+  /// Source key: chat.permission.workflow.save.args.showAll
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Show all {count} argument} other{Show all {count} arguments}}'**
+  String chatPermissionWorkflowSaveArgsShowAll(int count);
+
+  /// Source key: resourceManager.processCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} process} other{{count} processes}}'**
+  String resourceManagerProcessCount(int count);
+
+  /// Source key: resourceManager.network.count
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} request · {dropped} evicted or dropped} other{{count} requests · {dropped} evicted or dropped}}'**
+  String resourceManagerNetworkCount(int count, String dropped);
+
+  /// Source key: taskList.workflowRun.liveCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} workflow running} other{{count} workflows running}}'**
+  String taskListWorkflowRunLiveCount(int count);
+
+  /// Source key: automations.error.createLimit
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{You can keep up to {count} scheduled task, including paused, completed, and failed tasks. Delete one before creating another.} other{You can keep up to {count} scheduled tasks, including paused, completed, and failed tasks. Delete one before creating another.}}'**
+  String automationsErrorCreateLimit(int count);
+
+  /// Source key: automations.runCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Ran {count} time} other{Ran {count} times}}'**
+  String automationsRunCount(int count);
+
+  /// Source key: chat.toolCall.cua.listWindowsCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} window} other{{count} windows}}'**
+  String chatToolCallCuaListWindowsCount(int count);
+
+  /// Source key: chat.toolCall.cua.details.windowsFound
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Found {count} window} other{Found {count} windows}}'**
+  String chatToolCallCuaDetailsWindowsFound(int count);
+
+  /// Source key: chat.toolCall.cua.details.typed
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Typed {count} character} other{Typed {count} characters}}'**
+  String chatToolCallCuaDetailsTyped(int count);
+
+  /// Source key: chat.toolCall.cua.details.appsFound
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Found {count} running app} other{Found {count} running apps}}'**
+  String chatToolCallCuaDetailsAppsFound(int count);
+
+  /// Source key: settings.usage.dailyChartDescription
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Token usage trend by day across {count} day.} other{Token usage trend by day across {count} days.}}'**
+  String settingsUsageDailyChartDescription(int count);
+
+  /// Source key: settings.usage.heatmapCell
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{date}\n{tokens} tokens · {count} message} other{{date}\n{tokens} tokens · {count} messages}}'**
+  String settingsUsageHeatmapCell(int count, String date, num tokens);
+
+  /// Source key: settings.usage.heatmapWeeklyCell
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{date} week\n{tokens} tokens · {count} message} other{{date} week\n{tokens} tokens · {count} messages}}'**
+  String settingsUsageHeatmapWeeklyCell(int count, String date, num tokens);
+
+  /// Source key: settings.usage.heatmapCumulativeCell
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Through {date} week cumulative\n{tokens} tokens · {count} message} other{Through {date} week cumulative\n{tokens} tokens · {count} messages}}'**
+  String settingsUsageHeatmapCumulativeCell(int count, String date, num tokens);
+
+  /// Source key: settings.usage.heatmapToolCell
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{date}\n{tokens} tokens · {count} tool} other{{date}\n{tokens} tokens · {count} tools}}'**
+  String settingsUsageHeatmapToolCell(int count, String date, num tokens);
+
+  /// Source key: settings.usage.heatmapWeeklyToolCell
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{date} week\n{tokens} tokens · {count} tool} other{{date} week\n{tokens} tokens · {count} tools}}'**
+  String settingsUsageHeatmapWeeklyToolCell(int count, String date, num tokens);
+
+  /// Source key: settings.usage.heatmapCumulativeToolCell
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Through {date} week cumulative\n{tokens} tokens · {count} tool} other{Through {date} week cumulative\n{tokens} tokens · {count} tools}}'**
+  String settingsUsageHeatmapCumulativeToolCell(
+      int count, String date, num tokens);
+
+  /// Source key: chat.toolCall.workflow.run.usage.value
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{tokens} tokens · {count} step} other{{tokens} tokens · {count} steps}}'**
+  String chatToolCallWorkflowRunUsageValue(int count, num tokens);
+
+  /// Source key: settings.skills.footerSummary
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} skill · {enabled} enabled} other{{count} skills · {enabled} enabled}}'**
+  String settingsSkillsFooterSummary(int count, String enabled);
+
+  /// No description provided for @settingsSubagentsSaveConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'A subagent with this name already exists.'**
+  String get settingsSubagentsSaveConflict;
+
+  /// No description provided for @settingsSubagentsSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save the subagent. Try again.'**
+  String get settingsSubagentsSaveFailed;
+
+  /// Source key: settings.subagents.footerSummary
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} subagent · {enabled} enabled} other{{count} subagents · {enabled} enabled}}'**
+  String settingsSubagentsFooterSummary(int count, String enabled);
+
+  /// Source key: settings.plugins.footerSummary
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} plugin · {enabled} enabled} other{{count} plugins · {enabled} enabled}}'**
+  String settingsPluginsFooterSummary(int count, String enabled);
+
+  /// Source key: quickPick.find.results
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{current} / {count} result} other{{current} / {count} results}}'**
+  String quickPickFindResults(int count, String current);
+
+  /// Source key: chat.message.toolSlice.notice
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Showing {shown} / {count} tool call.} other{Showing {shown} / {count} tool calls.}}'**
+  String chatMessageToolSliceNotice(int count, String shown);
+
+  /// Source key: chat.toolCall.workflow.card.steps
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{done}/{count} step} other{{done}/{count} steps}}'**
+  String chatToolCallWorkflowCardSteps(int count, String done);
+
+  /// Source key: chat.toolCall.workflow.run.truncated
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Details shown for {shown} of {count} step} other{Details shown for {shown} of {count} steps}}'**
+  String chatToolCallWorkflowRunTruncated(int count, String shown);
+
+  /// Source key: settings.plugins.store.viewMore
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{See {names}} other{See {names}, and {count} more}}'**
+  String settingsPluginsStoreViewMore(int count, String names);
+
+  /// No description provided for @cmdNotSupportedYet.
+  ///
+  /// In en, this message translates to:
+  /// **'This server doesn\'\'t support that command yet. Update the server or try again later.'**
+  String get cmdNotSupportedYet;
+
+  /// No description provided for @sidebarProjects.
+  ///
+  /// In en, this message translates to:
+  /// **'Projects'**
+  String get sidebarProjects;
+
+  /// No description provided for @sidebarChats.
+  ///
+  /// In en, this message translates to:
+  /// **'Chats'**
+  String get sidebarChats;
+
+  /// No description provided for @taskListDeleteFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not delete task'**
+  String get taskListDeleteFailed;
+
+  /// No description provided for @screensRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry'**
+  String get screensRetry;
+
+  /// No description provided for @screensCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get screensCancel;
+
+  /// No description provided for @screensEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit'**
+  String get screensEdit;
+
+  /// No description provided for @screensOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline - showing cached data'**
+  String get screensOffline;
+
+  /// No description provided for @screensExpand.
+  ///
+  /// In en, this message translates to:
+  /// **'Expand'**
+  String get screensExpand;
+
+  /// No description provided for @screensCollapse.
+  ///
+  /// In en, this message translates to:
+  /// **'Collapse'**
+  String get screensCollapse;
+
+  /// No description provided for @automationsErrorTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load automations'**
+  String get automationsErrorTitle;
+
+  /// No description provided for @automationsHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Run history'**
+  String get automationsHistory;
+
+  /// No description provided for @automationsEditTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit {name}'**
+  String automationsEditTooltip(String name);
+
+  /// No description provided for @automationsRunSuccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Success'**
+  String get automationsRunSuccess;
+
+  /// No description provided for @automationsRunFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed'**
+  String get automationsRunFailed;
+
+  /// No description provided for @automationsRunRunning.
+  ///
+  /// In en, this message translates to:
+  /// **'Running'**
+  String get automationsRunRunning;
+
+  /// No description provided for @automationsRunSkipped.
+  ///
+  /// In en, this message translates to:
+  /// **'Skipped'**
+  String get automationsRunSkipped;
+
+  /// No description provided for @automationsScheduleNext.
+  ///
+  /// In en, this message translates to:
+  /// **'{schedule} - {next}'**
+  String automationsScheduleNext(String schedule, String next);
+
+  /// No description provided for @rewindEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing to rewind'**
+  String get rewindEmptyTitle;
+
+  /// No description provided for @rewindErrorTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load turns'**
+  String get rewindErrorTitle;
+
+  /// No description provided for @rewindTurn.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn {n}'**
+  String rewindTurn(int n);
+
+  /// No description provided for @rewindTurnDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get rewindTurnDone;
+
+  /// No description provided for @rewindTurnCurrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Current'**
+  String get rewindTurnCurrent;
+
+  /// No description provided for @rewindTurnUpcoming.
+  ///
+  /// In en, this message translates to:
+  /// **'Upcoming'**
+  String get rewindTurnUpcoming;
+
+  /// No description provided for @rewindTurnFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed'**
+  String get rewindTurnFailed;
+
+  /// No description provided for @rewindTurnSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'Selected'**
+  String get rewindTurnSelected;
+
+  /// No description provided for @rewindConflictTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Newer local changes'**
+  String get rewindConflictTitle;
+
+  /// No description provided for @rewindConflictKeep.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep both'**
+  String get rewindConflictKeep;
+
+  /// No description provided for @rewindConflictOverwrite.
+  ///
+  /// In en, this message translates to:
+  /// **'Overwrite local'**
+  String get rewindConflictOverwrite;
+
+  /// No description provided for @rewindChangeAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'Added'**
+  String get rewindChangeAdded;
+
+  /// No description provided for @rewindChangeModified.
+  ///
+  /// In en, this message translates to:
+  /// **'Modified'**
+  String get rewindChangeModified;
+
+  /// No description provided for @rewindChangeDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted'**
+  String get rewindChangeDeleted;
+
+  /// No description provided for @rewindLines.
+  ///
+  /// In en, this message translates to:
+  /// **'+{added} -{removed}'**
+  String rewindLines(int added, int removed);
+
+  /// No description provided for @rewindFilesWillChange.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} file will be restored} other{{count} files will be restored}}'**
+  String rewindFilesWillChange(int count);
+
+  /// No description provided for @subagentsEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No subagents running'**
+  String get subagentsEmptyTitle;
+
+  /// No description provided for @subagentsErrorTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load subagents'**
+  String get subagentsErrorTitle;
+
+  /// No description provided for @subagentsCancelTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel {name}'**
+  String subagentsCancelTooltip(String name);
+
+  /// No description provided for @subagentQueued.
+  ///
+  /// In en, this message translates to:
+  /// **'Queued'**
+  String get subagentQueued;
+
+  /// No description provided for @subagentRunning.
+  ///
+  /// In en, this message translates to:
+  /// **'Running'**
+  String get subagentRunning;
+
+  /// No description provided for @subagentDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get subagentDone;
+
+  /// No description provided for @subagentFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed'**
+  String get subagentFailed;
+
+  /// No description provided for @subagentCanceled.
+  ///
+  /// In en, this message translates to:
+  /// **'Canceled'**
+  String get subagentCanceled;
+
+  /// No description provided for @usageEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No usage yet'**
+  String get usageEmptyTitle;
+
+  /// No description provided for @usageErrorTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load usage'**
+  String get usageErrorTitle;
+
+  /// No description provided for @usageSectionDaily.
+  ///
+  /// In en, this message translates to:
+  /// **'Daily'**
+  String get usageSectionDaily;
+
+  /// No description provided for @usageSectionSession.
+  ///
+  /// In en, this message translates to:
+  /// **'Session metrics'**
+  String get usageSectionSession;
+
+  /// No description provided for @usageChartDailyCost.
+  ///
+  /// In en, this message translates to:
+  /// **'Daily cost'**
+  String get usageChartDailyCost;
+
+  /// No description provided for @usageStatTokens.
+  ///
+  /// In en, this message translates to:
+  /// **'Tokens'**
+  String get usageStatTokens;
+
+  /// No description provided for @usageStatCost.
+  ///
+  /// In en, this message translates to:
+  /// **'Cost'**
+  String get usageStatCost;
+
+  /// No description provided for @usageStatSessions.
+  ///
+  /// In en, this message translates to:
+  /// **'Sessions'**
+  String get usageStatSessions;
+
+  /// No description provided for @usageStatRequests.
+  ///
+  /// In en, this message translates to:
+  /// **'Requests'**
+  String get usageStatRequests;
+
+  /// No description provided for @notificationsSystem.
+  ///
+  /// In en, this message translates to:
+  /// **'System'**
+  String get notificationsSystem;
+
+  /// No description provided for @notificationsPermissions.
+  ///
+  /// In en, this message translates to:
+  /// **'Permissions'**
+  String get notificationsPermissions;
+
+  /// No description provided for @notificationsEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No notifications'**
+  String get notificationsEmptyTitle;
+
+  /// No description provided for @notificationsErrorTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load notifications'**
+  String get notificationsErrorTitle;
+
+  /// No description provided for @integrationsConnect.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect'**
+  String get integrationsConnect;
+
+  /// No description provided for @integrationsDisconnect.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnect'**
+  String get integrationsDisconnect;
+
+  /// No description provided for @integrationsConnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected'**
+  String get integrationsConnected;
+
+  /// No description provided for @integrationsConnecting.
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting'**
+  String get integrationsConnecting;
+
+  /// No description provided for @integrationsFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed'**
+  String get integrationsFailed;
+
+  /// No description provided for @integrationsDisconnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnected'**
+  String get integrationsDisconnected;
+
+  /// No description provided for @integrationsEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing here yet'**
+  String get integrationsEmptyTitle;
+
+  /// No description provided for @integrationsErrorTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load'**
+  String get integrationsErrorTitle;
+
+  /// No description provided for @integrationsToolsCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} tool} other{{count} tools}}'**
+  String integrationsToolsCount(int count);
+
+  /// No description provided for @hubErrorOauthFlowExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'Login expired. Please try again.'**
+  String get hubErrorOauthFlowExpired;
+
+  /// No description provided for @hubErrorOauthFlowSuperseded.
+  ///
+  /// In en, this message translates to:
+  /// **'Replaced by a newer login request.'**
+  String get hubErrorOauthFlowSuperseded;
+
+  /// No description provided for @hubErrorOauthNoActiveProvider.
+  ///
+  /// In en, this message translates to:
+  /// **'No login provider is available.'**
+  String get hubErrorOauthNoActiveProvider;
+
+  /// No description provided for @hubErrorNotSignedIn.
+  ///
+  /// In en, this message translates to:
+  /// **'You are not signed in.'**
+  String get hubErrorNotSignedIn;
+
+  /// No description provided for @hubErrorOauthNoRefreshToken.
+  ///
+  /// In en, this message translates to:
+  /// **'Please sign in again.'**
+  String get hubErrorOauthNoRefreshToken;
+
+  /// No description provided for @hubErrorOauthInitInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not start login. Please try again.'**
+  String get hubErrorOauthInitInvalid;
+
+  /// No description provided for @hubErrorOauthCallbackInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'The login response is incomplete. Please try again.'**
+  String get hubErrorOauthCallbackInvalid;
+
+  /// No description provided for @hubErrorOauthRefreshUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'{displayName} cannot be refreshed. Please sign in again.'**
+  String hubErrorOauthRefreshUnsupported(String displayName);
+
+  /// No description provided for @hubErrorTokenExchangeFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not complete sign-in with the provider.'**
+  String get hubErrorTokenExchangeFailed;
+
+  /// No description provided for @hubErrorBigmodelExchangeFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not complete sign-in with the provider (code {code}).'**
+  String hubErrorBigmodelExchangeFailed(String code);
+
+  /// No description provided for @hubErrorAccountSettingsChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Account settings changed. Please try again.'**
+  String get hubErrorAccountSettingsChanged;
+
+  /// No description provided for @hubErrorDeviceNameLength.
+  ///
+  /// In en, this message translates to:
+  /// **'The device name must be 1 to 80 characters.'**
+  String get hubErrorDeviceNameLength;
+
+  /// No description provided for @hubErrorWidgetStateInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'The widget state is not valid.'**
+  String get hubErrorWidgetStateInvalid;
+
+  /// No description provided for @hubErrorInternal.
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong. Please try again later.'**
+  String get hubErrorInternal;
+
+  /// No description provided for @hubErrorZaiOauthRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to Z.ai first.'**
+  String get hubErrorZaiOauthRequired;
+
+  /// No description provided for @hubErrorNoBigmodelApiKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a BigModel API key first.'**
+  String get hubErrorNoBigmodelApiKey;
+
+  /// No description provided for @signInStartTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in with {provider}'**
+  String signInStartTitle(String provider);
+
+  /// No description provided for @signInStartBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Use your existing plan instead of an API key. Your browser opens to finish.'**
+  String get signInStartBody;
+
+  /// No description provided for @signInStartAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in with {provider}'**
+  String signInStartAction(String provider);
+
+  /// No description provided for @signInStartingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing sign-in'**
+  String get signInStartingTitle;
+
+  /// No description provided for @signInWaitingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for {provider} authentication...'**
+  String signInWaitingTitle(String provider);
+
+  /// No description provided for @signInWaitingBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Finish signing in in your browser. The app continues on its own.'**
+  String get signInWaitingBody;
+
+  /// No description provided for @signInLoopbackCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'Listening for the browser on'**
+  String get signInLoopbackCaption;
+
+  /// No description provided for @signInOpenAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Open browser again'**
+  String get signInOpenAgain;
+
+  /// No description provided for @signInCopyLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy link'**
+  String get signInCopyLink;
+
+  /// No description provided for @signInLinkCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Copied'**
+  String get signInLinkCopied;
+
+  /// No description provided for @signInPasteToggle.
+  ///
+  /// In en, this message translates to:
+  /// **'Browser did not return? Paste the redirect URL'**
+  String get signInPasteToggle;
+
+  /// No description provided for @signInPasteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Redirect URL'**
+  String get signInPasteTitle;
+
+  /// No description provided for @signInPasteBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy the full address from the browser bar after signing in and paste it here.'**
+  String get signInPasteBody;
+
+  /// No description provided for @signInPasteSubmit.
+  ///
+  /// In en, this message translates to:
+  /// **'Finish sign-in'**
+  String get signInPasteSubmit;
+
+  /// No description provided for @signInCompletingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Finishing sign-in'**
+  String get signInCompletingTitle;
+
+  /// No description provided for @signInSuccessTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Signed in'**
+  String get signInSuccessTitle;
+
+  /// No description provided for @signInSuccessBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Account linked'**
+  String get signInSuccessBody;
+
+  /// No description provided for @signInDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get signInDone;
+
+  /// No description provided for @signInErrorTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign-in failed'**
+  String get signInErrorTitle;
+
+  /// No description provided for @signInErrorDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Technical details'**
+  String get signInErrorDetails;
+
+  /// No description provided for @signInErrorNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'Network error during sign-in'**
+  String get signInErrorNetwork;
+
+  /// No description provided for @signInErrorDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign-in was declined'**
+  String get signInErrorDenied;
+
+  /// No description provided for @signInErrorExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign-in expired, try again'**
+  String get signInErrorExpired;
+
+  /// No description provided for @signInErrorInvalidState.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign-in session mismatch, try again'**
+  String get signInErrorInvalidState;
+
+  /// No description provided for @signInErrorNotEntitled.
+  ///
+  /// In en, this message translates to:
+  /// **'This account has no eligible plan'**
+  String get signInErrorNotEntitled;
+
+  /// No description provided for @signInErrorListenerUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not start the local sign-in listener'**
+  String get signInErrorListenerUnavailable;
+
+  /// No description provided for @signInRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get signInRetry;
+
+  /// No description provided for @signInProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting'**
+  String get signInProgress;
+
+  /// No description provided for @accountName.
+  ///
+  /// In en, this message translates to:
+  /// **'{provider} account'**
+  String accountName(String provider);
+
+  /// No description provided for @accountSignedIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Signed in'**
+  String get accountSignedIn;
+
+  /// No description provided for @accountSignedOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Signed out'**
+  String get accountSignedOut;
+
+  /// No description provided for @accountExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'Expired'**
+  String get accountExpired;
+
+  /// No description provided for @accountActionSignIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in'**
+  String get accountActionSignIn;
+
+  /// No description provided for @accountActionSignOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign out'**
+  String get accountActionSignOut;
+
+  /// No description provided for @accountActionSignInAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in again'**
+  String get accountActionSignInAgain;
+
+  /// No description provided for @subagentsPageActiveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Active subagents'**
+  String get subagentsPageActiveTitle;
+
+  /// No description provided for @subagentsPageSettingsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Context management'**
+  String get subagentsPageSettingsTitle;
+
+  /// No description provided for @subagentsPageThresholdTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Context threshold'**
+  String get subagentsPageThresholdTitle;
+
+  /// No description provided for @subagentsPageThresholdHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The chosen action runs when a run reaches this share of its window.'**
+  String get subagentsPageThresholdHint;
+
+  /// No description provided for @subagentsPageActionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'At the threshold'**
+  String get subagentsPageActionTitle;
+
+  /// No description provided for @subagentsPageCompactTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Compact early'**
+  String get subagentsPageCompactTitle;
+
+  /// No description provided for @subagentsPageCompactBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The agent summarizes its context and continues in place.'**
+  String get subagentsPageCompactBody;
+
+  /// No description provided for @subagentsPageHandoffTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Close and hand off'**
+  String get subagentsPageHandoffTitle;
+
+  /// No description provided for @subagentsPageHandoffBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The agent closes and a new subagent starts with a summary.'**
+  String get subagentsPageHandoffBody;
+
+  /// No description provided for @subagentsPageOffTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get subagentsPageOffTitle;
+
+  /// No description provided for @subagentsPageOffBody.
+  ///
+  /// In en, this message translates to:
+  /// **'No automatic action at the threshold.'**
+  String get subagentsPageOffBody;
+
+  /// No description provided for @subagentsPageMaxDepthTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Max nesting depth'**
+  String get subagentsPageMaxDepthTitle;
+
+  /// No description provided for @subagentsPageMaxDepthHint.
+  ///
+  /// In en, this message translates to:
+  /// **'How many levels of subagents may nest.'**
+  String get subagentsPageMaxDepthHint;
+
+  /// No description provided for @mediaPreviewPlay.
+  ///
+  /// In en, this message translates to:
+  /// **'Play'**
+  String get mediaPreviewPlay;
+
+  /// No description provided for @mediaPreviewPause.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause'**
+  String get mediaPreviewPause;
+
+  /// No description provided for @mediaPreviewSeek.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback position'**
+  String get mediaPreviewSeek;
+
+  /// No description provided for @subagentsPageMaxConcurrentTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Max concurrent subagents'**
+  String get subagentsPageMaxConcurrentTitle;
+
+  /// No description provided for @subagentsPageMaxConcurrentHint.
+  ///
+  /// In en, this message translates to:
+  /// **'How many subagents may run at the same time.'**
+  String get subagentsPageMaxConcurrentHint;
+
+  /// No description provided for @subagentsPageDecrease.
+  ///
+  /// In en, this message translates to:
+  /// **'Decrease'**
+  String get subagentsPageDecrease;
+
+  /// No description provided for @subagentsPageIncrease.
+  ///
+  /// In en, this message translates to:
+  /// **'Increase'**
+  String get subagentsPageIncrease;
+
+  /// No description provided for @subagentsPageStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop'**
+  String get subagentsPageStop;
+
+  /// No description provided for @subagentsPageHandoff.
+  ///
+  /// In en, this message translates to:
+  /// **'Hand off'**
+  String get subagentsPageHandoff;
+
+  /// No description provided for @stopConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop this subagent?'**
+  String get stopConfirmTitle;
+
+  /// No description provided for @stopConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'{runName} stops now and cannot resume where it left off.'**
+  String stopConfirmBody(String runName);
+
+  /// No description provided for @stopConfirmAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop'**
+  String get stopConfirmAction;
+
+  /// No description provided for @stopConfirmCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get stopConfirmCancel;
+
+  /// No description provided for @subagentsPageContextUsed.
+  ///
+  /// In en, this message translates to:
+  /// **'Context used'**
+  String get subagentsPageContextUsed;
+
+  /// No description provided for @subagentsPageTokens.
+  ///
+  /// In en, this message translates to:
+  /// **'Tokens'**
+  String get subagentsPageTokens;
+
+  /// No description provided for @subagentsPageOverThreshold.
+  ///
+  /// In en, this message translates to:
+  /// **'Over threshold'**
+  String get subagentsPageOverThreshold;
+
+  /// No description provided for @subagentsPageStateRunning.
+  ///
+  /// In en, this message translates to:
+  /// **'Running'**
+  String get subagentsPageStateRunning;
+
+  /// No description provided for @subagentsPageStateStopping.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopping'**
+  String get subagentsPageStateStopping;
+
+  /// No description provided for @subagentsPageStateStopped.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped'**
+  String get subagentsPageStateStopped;
+
+  /// No description provided for @subagentsPageStateHandedOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Handed off'**
+  String get subagentsPageStateHandedOff;
+
+  /// No description provided for @subagentsPageStateDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get subagentsPageStateDone;
+
+  /// No description provided for @subagentsPageStateFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed'**
+  String get subagentsPageStateFailed;
+
+  /// No description provided for @subagentsPageEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No active subagents'**
+  String get subagentsPageEmptyTitle;
+
+  /// No description provided for @subagentsPageErrorTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load subagents'**
+  String get subagentsPageErrorTitle;
+
+  /// No description provided for @subagentsPageOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline'**
+  String get subagentsPageOffline;
+
+  /// No description provided for @reviewScanSecrets.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan secrets'**
+  String get reviewScanSecrets;
+
+  /// No description provided for @reviewCreatePr.
+  ///
+  /// In en, this message translates to:
+  /// **'Create PR'**
+  String get reviewCreatePr;
+
+  /// No description provided for @reviewOpenPr.
+  ///
+  /// In en, this message translates to:
+  /// **'Open PR'**
+  String get reviewOpenPr;
+
+  /// No description provided for @reviewCiLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'CI'**
+  String get reviewCiLabel;
+
+  /// No description provided for @reviewCiNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No checks'**
+  String get reviewCiNone;
+
+  /// No description provided for @reviewCiPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Pending'**
+  String get reviewCiPending;
+
+  /// No description provided for @reviewCiPassing.
+  ///
+  /// In en, this message translates to:
+  /// **'Passing'**
+  String get reviewCiPassing;
+
+  /// No description provided for @reviewCiFailing.
+  ///
+  /// In en, this message translates to:
+  /// **'Failing'**
+  String get reviewCiFailing;
+
+  /// No description provided for @reviewCiStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'CI: {status}'**
+  String reviewCiStatus(String status);
+
+  /// No description provided for @reviewSecretsScanFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Secret scan failed; commit is disabled'**
+  String get reviewSecretsScanFailed;
+
+  /// No description provided for @reviewSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} file changed} other{{count} files changed}}, +{added} -{removed}'**
+  String reviewSummary(int count, int added, int removed);
+
+  /// No description provided for @reviewSummaryCounts.
+  ///
+  /// In en, this message translates to:
+  /// **'+{added} -{removed}'**
+  String reviewSummaryCounts(int added, int removed);
+
+  /// No description provided for @reviewTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Review'**
+  String get reviewTitle;
+
+  /// No description provided for @reviewFilesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Changed files'**
+  String get reviewFilesTitle;
+
+  /// No description provided for @reviewKindAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'Added'**
+  String get reviewKindAdded;
+
+  /// No description provided for @reviewKindModified.
+  ///
+  /// In en, this message translates to:
+  /// **'Modified'**
+  String get reviewKindModified;
+
+  /// No description provided for @reviewKindDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted'**
+  String get reviewKindDeleted;
+
+  /// No description provided for @reviewKindRenamed.
+  ///
+  /// In en, this message translates to:
+  /// **'Renamed'**
+  String get reviewKindRenamed;
+
+  /// No description provided for @reviewKindBinary.
+  ///
+  /// In en, this message translates to:
+  /// **'Binary'**
+  String get reviewKindBinary;
+
+  /// No description provided for @reviewApply.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply'**
+  String get reviewApply;
+
+  /// No description provided for @reviewDiscard.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard'**
+  String get reviewDiscard;
+
+  /// No description provided for @reviewDecisionApplied.
+  ///
+  /// In en, this message translates to:
+  /// **'Applied'**
+  String get reviewDecisionApplied;
+
+  /// No description provided for @reviewDecisionDiscarded.
+  ///
+  /// In en, this message translates to:
+  /// **'Discarded'**
+  String get reviewDecisionDiscarded;
+
+  /// No description provided for @reviewDiscardConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard changes?'**
+  String get reviewDiscardConfirmTitle;
+
+  /// No description provided for @reviewDiscardConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Changes to {path} will be discarded and cannot be recovered.'**
+  String reviewDiscardConfirmBody(String path);
+
+  /// No description provided for @reviewDiscardConfirmAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard'**
+  String get reviewDiscardConfirmAction;
+
+  /// No description provided for @reviewShowChanges.
+  ///
+  /// In en, this message translates to:
+  /// **'Show changes'**
+  String get reviewShowChanges;
+
+  /// No description provided for @reviewHideChanges.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide changes'**
+  String get reviewHideChanges;
+
+  /// No description provided for @reviewBinaryNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Binary file, no diff to show.'**
+  String get reviewBinaryNote;
+
+  /// No description provided for @reviewGitUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Git is not available on this device. File review still works, but git operations are disabled.'**
+  String get reviewGitUnavailable;
+
+  /// No description provided for @reviewNoHunksNote.
+  ///
+  /// In en, this message translates to:
+  /// **'No changes to show.'**
+  String get reviewNoHunksNote;
+
+  /// No description provided for @reviewLineAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'Added line'**
+  String get reviewLineAdded;
+
+  /// No description provided for @reviewLineRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Removed line'**
+  String get reviewLineRemoved;
+
+  /// No description provided for @reviewSecretsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Possible secrets found'**
+  String get reviewSecretsTitle;
+
+  /// No description provided for @reviewSecretsBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove these values before committing. Commit stays disabled until then.'**
+  String get reviewSecretsBody;
+
+  /// No description provided for @reviewSecretLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Line {n}'**
+  String reviewSecretLine(int n);
+
+  /// No description provided for @reviewCommitBlockedNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Commit is blocked by the secrets above.'**
+  String get reviewCommitBlockedNote;
+
+  /// No description provided for @reviewPageCreatePr.
+  ///
+  /// In en, this message translates to:
+  /// **'Create pull request'**
+  String get reviewPageCreatePr;
+
+  /// No description provided for @reviewPagePrCreated.
+  ///
+  /// In en, this message translates to:
+  /// **'Pull request created'**
+  String get reviewPagePrCreated;
+
+  /// No description provided for @reviewPageOpenPr.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in browser'**
+  String get reviewPageOpenPr;
+
+  /// No description provided for @reviewPageCiNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No checks'**
+  String get reviewPageCiNone;
+
+  /// No description provided for @reviewPageCiPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Checks running'**
+  String get reviewPageCiPending;
+
+  /// No description provided for @reviewPageCiPassing.
+  ///
+  /// In en, this message translates to:
+  /// **'Checks passing'**
+  String get reviewPageCiPassing;
+
+  /// No description provided for @reviewPageCiFailing.
+  ///
+  /// In en, this message translates to:
+  /// **'A check failed'**
+  String get reviewPageCiFailing;
+
+  /// No description provided for @reviewCiLogTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed log tail'**
+  String get reviewCiLogTitle;
+
+  /// No description provided for @reviewEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing to review'**
+  String get reviewEmptyTitle;
+
+  /// No description provided for @reviewErrorTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the review'**
+  String get reviewErrorTitle;
+
+  /// No description provided for @reviewOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline'**
+  String get reviewOffline;
+
+  /// No description provided for @reviewProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'Working'**
+  String get reviewProgress;
+
+  /// No description provided for @reviewPrSheetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Create pull request'**
+  String get reviewPrSheetTitle;
+
+  /// No description provided for @reviewPrTitleField.
+  ///
+  /// In en, this message translates to:
+  /// **'Title'**
+  String get reviewPrTitleField;
+
+  /// No description provided for @reviewPrBodyField.
+  ///
+  /// In en, this message translates to:
+  /// **'Description'**
+  String get reviewPrBodyField;
+
+  /// No description provided for @reviewPrBaseField.
+  ///
+  /// In en, this message translates to:
+  /// **'Base branch'**
+  String get reviewPrBaseField;
+
+  /// No description provided for @reviewPrHeadField.
+  ///
+  /// In en, this message translates to:
+  /// **'Head branch'**
+  String get reviewPrHeadField;
+
+  /// No description provided for @reviewPrSubmit.
+  ///
+  /// In en, this message translates to:
+  /// **'Create'**
+  String get reviewPrSubmit;
+
+  /// No description provided for @reviewPrBusy.
+  ///
+  /// In en, this message translates to:
+  /// **'Creating pull request...'**
+  String get reviewPrBusy;
+
+  /// No description provided for @reviewPrError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not create the pull request. Try again.'**
+  String get reviewPrError;
+
+  /// No description provided for @reviewRestoreTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore files?'**
+  String get reviewRestoreTitle;
+
+  /// No description provided for @reviewRestoreBody.
+  ///
+  /// In en, this message translates to:
+  /// **'These changes will be made to the files in your workspace.'**
+  String get reviewRestoreBody;
+
+  /// No description provided for @reviewRestoreEdited.
+  ///
+  /// In en, this message translates to:
+  /// **'Edited'**
+  String get reviewRestoreEdited;
+
+  /// No description provided for @reviewRestoreDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted'**
+  String get reviewRestoreDeleted;
+
+  /// No description provided for @reviewRestoreCreated.
+  ///
+  /// In en, this message translates to:
+  /// **'Created'**
+  String get reviewRestoreCreated;
+
+  /// No description provided for @reviewRestoreEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No file changes to restore'**
+  String get reviewRestoreEmpty;
+
+  /// No description provided for @pluginPaneRefresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh'**
+  String get pluginPaneRefresh;
+
+  /// No description provided for @pluginPaneExpand.
+  ///
+  /// In en, this message translates to:
+  /// **'Expand pane'**
+  String get pluginPaneExpand;
+
+  /// No description provided for @pluginPaneCollapse.
+  ///
+  /// In en, this message translates to:
+  /// **'Collapse pane'**
+  String get pluginPaneCollapse;
+
+  /// No description provided for @pluginPaneClose.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get pluginPaneClose;
+
+  /// No description provided for @pluginPaneSandbox.
+  ///
+  /// In en, this message translates to:
+  /// **'Sandboxed'**
+  String get pluginPaneSandbox;
+
+  /// No description provided for @pluginPaneLoadingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading app...'**
+  String get pluginPaneLoadingTitle;
+
+  /// No description provided for @pluginPaneProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading'**
+  String get pluginPaneProgress;
+
+  /// No description provided for @pluginPaneInstallTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'This app needs to be installed'**
+  String get pluginPaneInstallTitle;
+
+  /// No description provided for @pluginPaneInstallBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The app is downloaded and runs in a sandbox. It cannot reach your files.'**
+  String get pluginPaneInstallBody;
+
+  /// No description provided for @pluginPaneInstall.
+  ///
+  /// In en, this message translates to:
+  /// **'Install'**
+  String get pluginPaneInstall;
+
+  /// No description provided for @pluginPaneInstalling.
+  ///
+  /// In en, this message translates to:
+  /// **'Installing...'**
+  String get pluginPaneInstalling;
+
+  /// No description provided for @pluginPaneErrorTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not show the app'**
+  String get pluginPaneErrorTitle;
+
+  /// No description provided for @pluginPaneRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get pluginPaneRetry;
+
+  /// No description provided for @pluginPaneEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing to show yet'**
+  String get pluginPaneEmptyTitle;
+
+  /// No description provided for @pluginPaneEmptyBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The plugin UI appears here when its tool runs.'**
+  String get pluginPaneEmptyBody;
+
+  /// No description provided for @pluginPaneErrorTimeout.
+  ///
+  /// In en, this message translates to:
+  /// **'The app UI took too long to load.'**
+  String get pluginPaneErrorTimeout;
+
+  /// No description provided for @pluginPaneSourceFrom.
+  ///
+  /// In en, this message translates to:
+  /// **'From plugin {name}'**
+  String pluginPaneSourceFrom(String name);
+
+  /// No description provided for @pluginPaneSizeBytes.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} B'**
+  String pluginPaneSizeBytes(String value);
+
+  /// No description provided for @pluginPaneSizeKb.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} KB'**
+  String pluginPaneSizeKb(String value);
+
+  /// No description provided for @pluginPaneSizeMb.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} MB'**
+  String pluginPaneSizeMb(String value);
+
+  /// No description provided for @pluginPaneSizeGb.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} GB'**
+  String pluginPaneSizeGb(String value);
+
+  /// No description provided for @pluginPaneInstallSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} package} other{{count} packages}} · {size}'**
+  String pluginPaneInstallSummary(int count, String size);
+
+  /// Files access / model removal (approved 2026-12-02)
+  ///
+  /// In en, this message translates to:
+  /// **'All files access'**
+  String get filesAccessTitle;
+
+  /// Files access / model removal (approved 2026-12-02)
+  ///
+  /// In en, this message translates to:
+  /// **'Lets Reev read and edit files in folders you choose on this device.'**
+  String get filesAccessDescription;
+
+  /// Files access / model removal (approved 2026-12-02)
+  ///
+  /// In en, this message translates to:
+  /// **'Grant access'**
+  String get filesAccessGrant;
+
+  /// Files access / model removal (approved 2026-12-02)
+  ///
+  /// In en, this message translates to:
+  /// **'Access granted'**
+  String get filesAccessGranted;
+
+  /// Files access / model removal (approved 2026-12-02)
+  ///
+  /// In en, this message translates to:
+  /// **'Allow access to your files?'**
+  String get filesAccessPromptTitle;
+
+  /// Files access / model removal (approved 2026-12-02)
+  ///
+  /// In en, this message translates to:
+  /// **'Reev needs all files access to work with the folders you pick. You can change this in Settings anytime.'**
+  String get filesAccessPromptBody;
+
+  /// Files access / model removal (approved 2026-12-02)
+  ///
+  /// In en, this message translates to:
+  /// **'This model was removed. Pick another.'**
+  String get modelRemovedPickAnother;
+
+  /// Files panel (approved 2026-12-02)
+  ///
+  /// In en, this message translates to:
+  /// **'New file'**
+  String get filesNewFile;
+
+  /// No description provided for @homeSuggestionWeeklySummaryLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Weekly Summary'**
+  String get homeSuggestionWeeklySummaryLabel;
+
+  /// No description provided for @homeSuggestionWeeklySummaryPrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Summarize this week\'\'s changes, completed work, risks, and next steps.'**
+  String get homeSuggestionWeeklySummaryPrompt;
+
+  /// No description provided for @homeSuggestionErrorFixLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Error Fix'**
+  String get homeSuggestionErrorFixLabel;
+
+  /// No description provided for @homeSuggestionErrorFixPrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Find the reported errors, identify their root causes, and apply focused fixes.'**
+  String get homeSuggestionErrorFixPrompt;
+
+  /// No description provided for @homeSuggestionPptLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'PPT Creation'**
+  String get homeSuggestionPptLabel;
+
+  /// No description provided for @homeSuggestionPptPrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Create a clean PowerPoint presentation from the requested topic and key points.'**
+  String get homeSuggestionPptPrompt;
+
+  /// No description provided for @homeSuggestionIdleTaskLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Idle-time task'**
+  String get homeSuggestionIdleTaskLabel;
+
+  /// No description provided for @settingsMcpPinsPendingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} tool waiting for approval} other{{count} tools waiting for approval}}'**
+  String settingsMcpPinsPendingTitle(int count);
+
+  /// No description provided for @settingsMcpPinsPendingDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'A connected MCP server offers tools you have not approved yet. Nothing runs until you approve it.'**
+  String get settingsMcpPinsPendingDescription;
+
+  /// No description provided for @settingsMcpPinsStatusNew.
+  ///
+  /// In en, this message translates to:
+  /// **'New'**
+  String get settingsMcpPinsStatusNew;
+
+  /// No description provided for @settingsMcpPinsStatusChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Changed'**
+  String get settingsMcpPinsStatusChanged;
+
+  /// No description provided for @settingsMcpPinsApprove.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve'**
+  String get settingsMcpPinsApprove;
+
+  /// No description provided for @settingsMcpPinsDismiss.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss'**
+  String get settingsMcpPinsDismiss;
+
+  /// 2P Mode available (db-profile availability.available)
+  ///
+  /// In en, this message translates to:
+  /// **'2P Mode ready'**
+  String get settingsDbStatusReady;
+
+  /// 2P Mode not available yet
+  ///
+  /// In en, this message translates to:
+  /// **'2P Mode unavailable'**
+  String get settingsDbStatusUnavailable;
+
+  /// Remote database form validation
+  ///
+  /// In en, this message translates to:
+  /// **'Host, port (1-65535), username and database are required.'**
+  String get settingsDbValidation;
+
+  /// No description provided for @composerOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'You\'\'re offline. Your text is kept.'**
+  String get composerOffline;
+
+  /// No description provided for @appOfflineStrip.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline. Sending needs a network.'**
+  String get appOfflineStrip;
+
+  /// No description provided for @settingsBudgetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Spending budget'**
+  String get settingsBudgetTitle;
+
+  /// No description provided for @settingsBudgetDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'A hard stop. Model calls are refused once spending reaches the daily limit, until you approve an overrun.'**
+  String get settingsBudgetDescription;
+
+  /// No description provided for @settingsBudgetCurrentLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Daily limit'**
+  String get settingsBudgetCurrentLimit;
+
+  /// No description provided for @settingsBudgetNoLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'No daily limit set'**
+  String get settingsBudgetNoLimit;
+
+  /// No description provided for @settingsBudgetSpent.
+  ///
+  /// In en, this message translates to:
+  /// **'Spent'**
+  String get settingsBudgetSpent;
+
+  /// No description provided for @settingsBudgetLimitField.
+  ///
+  /// In en, this message translates to:
+  /// **'Daily limit in USD'**
+  String get settingsBudgetLimitField;
+
+  /// No description provided for @settingsBudgetSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save daily limit'**
+  String get settingsBudgetSave;
+
+  /// No description provided for @settingsBudgetRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove daily limit'**
+  String get settingsBudgetRemove;
+
+  /// No description provided for @settingsBudgetSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Budget saved. Earlier overrun approvals were cleared.'**
+  String get settingsBudgetSaved;
+
+  /// No description provided for @settingsBudgetInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter an amount greater than zero'**
+  String get settingsBudgetInvalid;
+
+  /// No description provided for @settingsBudgetUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Budget is not available on this device'**
+  String get settingsBudgetUnavailable;
+
+  /// No description provided for @settingsBudgetExceededTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Budget reached'**
+  String get settingsBudgetExceededTitle;
+
+  /// No description provided for @settingsBudgetApprove.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve overrun'**
+  String get settingsBudgetApprove;
+
+  /// No description provided for @settingsBudgetApproved.
+  ///
+  /// In en, this message translates to:
+  /// **'Overrun approved'**
+  String get settingsBudgetApproved;
+
+  /// No description provided for @settingsBudgetApprovedNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Overrun approved. Model calls are allowed past the limit.'**
+  String get settingsBudgetApprovedNote;
+
+  /// No description provided for @settingsBudgetExceededMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Spending budget reached, so the model call was stopped. Approve an overrun in Settings > Usage stats to continue.'**
+  String get settingsBudgetExceededMessage;
+
+  /// No description provided for @settingsBudgetExceededMessageWithAmounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Spending budget reached ({spent} of {limit}), so the model call was stopped. Approve an overrun in Settings > Usage stats to continue.'**
+  String settingsBudgetExceededMessageWithAmounts(String spent, String limit);
+
+  /// No description provided for @settingsBudgetCostLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Total cost'**
+  String get settingsBudgetCostLabel;
+
+  /// No description provided for @settingsBudgetCostEstimatedLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimated cost'**
+  String get settingsBudgetCostEstimatedLabel;
+
+  /// No description provided for @settingsBudgetCostUnpriced.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} call has no price} other{{count} calls have no price}}'**
+  String settingsBudgetCostUnpriced(int count);
+
+  /// No description provided for @shareIntakeFileRevoked.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'\'t add {name}: the app that shared it no longer allows access.'**
+  String shareIntakeFileRevoked(String name);
+
+  /// No description provided for @shareIntakeFileTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'\'t add {name}: the shared files together are over 64 MB.'**
+  String shareIntakeFileTooLarge(String name);
+
+  /// No description provided for @composerMic.
+  ///
+  /// In en, this message translates to:
+  /// **'Dictate'**
+  String get composerMic;
+
+  /// No description provided for @composerMicStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop dictation'**
+  String get composerMicStop;
+
+  /// No description provided for @composerSpeechFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Voice input failed.'**
+  String get composerSpeechFailed;
+
+  /// No description provided for @reviewCommentTitleLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Comment on line {line}'**
+  String reviewCommentTitleLine(String line);
+
+  /// No description provided for @reviewCommentHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tell the agent what to change'**
+  String get reviewCommentHint;
+
+  /// No description provided for @reviewCommentSend.
+  ///
+  /// In en, this message translates to:
+  /// **'Send to agent'**
+  String get reviewCommentSend;
+
+  /// No description provided for @reviewCommentCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get reviewCommentCancel;
+
+  /// No description provided for @reviewCommentSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Comment sent to the agent'**
+  String get reviewCommentSent;
+
+  /// No description provided for @reviewCommentFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The comment could not be sent.'**
+  String get reviewCommentFailed;
+
+  /// No description provided for @codeHeaderComment.
+  ///
+  /// In en, this message translates to:
+  /// **'Comment'**
+  String get codeHeaderComment;
+
+  /// No description provided for @settingsBudgetDailyLiftWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Approving also lifts the daily limit: spending is allowed past it for the rest of the day, until you save the limits again.'**
+  String get settingsBudgetDailyLiftWarning;
+
+  /// No description provided for @settingsBudgetDailyLifted.
+  ///
+  /// In en, this message translates to:
+  /// **'Approved. The daily limit is lifted for the rest of the day.'**
+  String get settingsBudgetDailyLifted;
+
+  /// No description provided for @settingsBudgetNoSession.
+  ///
+  /// In en, this message translates to:
+  /// **'Open a session first, then approve the overrun from there.'**
+  String get settingsBudgetNoSession;
+
+  /// No description provided for @settingsModelProviderAccountSignedIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Signed in'**
+  String get settingsModelProviderAccountSignedIn;
+
+  /// No description provided for @settingsModelProviderAccountSignedInAs.
+  ///
+  /// In en, this message translates to:
+  /// **'Signed in as {email}'**
+  String settingsModelProviderAccountSignedInAs(String email);
+
+  /// No description provided for @settingsModelProviderAccountUsageNotLoaded.
+  ///
+  /// In en, this message translates to:
+  /// **'Usage not loaded yet'**
+  String get settingsModelProviderAccountUsageNotLoaded;
+
+  /// No description provided for @settingsModelProviderAccountUsageSession.
+  ///
+  /// In en, this message translates to:
+  /// **'Session: {percent}% left'**
+  String settingsModelProviderAccountUsageSession(String percent);
+
+  /// No description provided for @settingsModelProviderAccountUsageSessionLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Session: limit reached'**
+  String get settingsModelProviderAccountUsageSessionLimit;
+
+  /// No description provided for @settingsModelProviderAccountUsageWeekly.
+  ///
+  /// In en, this message translates to:
+  /// **'Weekly: {percent}% left'**
+  String settingsModelProviderAccountUsageWeekly(String percent);
+
+  /// No description provided for @settingsModelProviderAccountUsageWeeklyLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Weekly: limit reached'**
+  String get settingsModelProviderAccountUsageWeeklyLimit;
+
+  /// No description provided for @settingsModelProviderAccountResetsIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Resets in {time}'**
+  String settingsModelProviderAccountResetsIn(String time);
+
+  /// No description provided for @settingsModelProviderAccountSignOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign out'**
+  String get settingsModelProviderAccountSignOut;
+
+  /// No description provided for @settingsModelProviderAccountNoModelsYet.
+  ///
+  /// In en, this message translates to:
+  /// **'No models yet. Discover what this account can use.'**
+  String get settingsModelProviderAccountNoModelsYet;
+
+  /// No description provided for @settingsModelProviderDiscoveryNoneFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Discovery found no models for this account.'**
+  String get settingsModelProviderDiscoveryNoneFound;
+
+  /// No description provided for @settingsModelProviderDiscoveryNotSignedIn.
+  ///
+  /// In en, this message translates to:
+  /// **'This account is not signed in, so no models could be loaded.'**
+  String get settingsModelProviderDiscoveryNotSignedIn;
+
+  /// No description provided for @settingsModelProviderDiscoveryNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not reach the server. Check the connection and try again.'**
+  String get settingsModelProviderDiscoveryNetwork;
+
+  /// No description provided for @settingsModelProviderDiscoveryNotJson.
+  ///
+  /// In en, this message translates to:
+  /// **'The reply from the server could not be read. Try again.'**
+  String get settingsModelProviderDiscoveryNotJson;
+
+  /// No description provided for @settingsModelProviderDiscoveryHttp.
+  ///
+  /// In en, this message translates to:
+  /// **'The server returned {status} while listing models.'**
+  String settingsModelProviderDiscoveryHttp(String status);
+
+  /// No description provided for @settingsModelProviderAccountDiscoveryFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Discovery failed. Try again.'**
+  String get settingsModelProviderAccountDiscoveryFailed;
+
+  /// No description provided for @settingsModelProviderRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry'**
+  String get settingsModelProviderRetry;
+
+  /// No description provided for @connectTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to your server'**
+  String get connectTitle;
+
+  /// No description provided for @connectBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the address and access token of your Reev server.'**
+  String get connectBody;
+
+  /// No description provided for @connectUrlLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Server address'**
+  String get connectUrlLabel;
+
+  /// No description provided for @connectTokenLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Access token'**
+  String get connectTokenLabel;
+
+  /// No description provided for @connectOriginLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Origin (optional)'**
+  String get connectOriginLabel;
+
+  /// No description provided for @connectErrEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the server address.'**
+  String get connectErrEmpty;
+
+  /// No description provided for @connectErrUrl.
+  ///
+  /// In en, this message translates to:
+  /// **'That is not a valid address.'**
+  String get connectErrUrl;
+
+  /// No description provided for @connectErrScheme.
+  ///
+  /// In en, this message translates to:
+  /// **'Use a ws://, wss://, http:// or https:// address.'**
+  String get connectErrScheme;
+
+  /// No description provided for @connectErrToken.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the access token.'**
+  String get connectErrToken;
+
+  /// No description provided for @connectRelayUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Hosted-relay links aren\'\'t supported in this build. Use your server\'\'s direct address and token.'**
+  String get connectRelayUnsupported;
+
+  /// No description provided for @homeWorkspacesLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading workspaces…'**
+  String get homeWorkspacesLoading;
+
+  /// No description provided for @homeWorkspacesEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'This server has no workspaces.'**
+  String get homeWorkspacesEmpty;
+
+  /// No description provided for @homeWorkspacesFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load workspaces.'**
+  String get homeWorkspacesFailed;
+
+  /// No description provided for @homeChangeServer.
+  ///
+  /// In en, this message translates to:
+  /// **'Change server'**
+  String get homeChangeServer;
+
+  /// No description provided for @sidePaneNoWorkspace.
+  ///
+  /// In en, this message translates to:
+  /// **'No active workspace'**
+  String get sidePaneNoWorkspace;
+
+  /// No description provided for @sidePaneTabUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'This tab type is not available yet'**
+  String get sidePaneTabUnavailable;
+
+  /// No description provided for @sidePaneNoFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'No files to show'**
+  String get sidePaneNoFiles;
+
+  /// No description provided for @sidePaneNoFilesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Workspace files appear here once connected'**
+  String get sidePaneNoFilesHint;
+
+  /// No description provided for @sidePaneSemantics.
+  ///
+  /// In en, this message translates to:
+  /// **'Side pane'**
+  String get sidePaneSemantics;
+
+  /// No description provided for @terminalStartFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not start the terminal'**
+  String get terminalStartFailed;
+
+  /// No description provided for @terminalUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Terminal unavailable'**
+  String get terminalUnavailable;
+
+  /// No description provided for @terminalLocalShellHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Interactive local shell. The agent\'\'s command runs appear in the chat, not here.'**
+  String get terminalLocalShellHint;
+
+  /// No description provided for @terminalRun.
+  ///
+  /// In en, this message translates to:
+  /// **'Run'**
+  String get terminalRun;
+
+  /// No description provided for @tableSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved {name}'**
+  String tableSaved(Object name);
+
+  /// No description provided for @userInputHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Type your answer'**
+  String get userInputHint;
+
+  /// No description provided for @userInputSkip.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip'**
+  String get userInputSkip;
+
+  /// No description provided for @userInputOther.
+  ///
+  /// In en, this message translates to:
+  /// **'Other'**
+  String get userInputOther;
+
+  /// No description provided for @userInputDismiss.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss'**
+  String get userInputDismiss;
+
+  /// No description provided for @mdImageLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Image'**
+  String get mdImageLabel;
+
+  /// No description provided for @mdFileLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'File'**
+  String get mdFileLabel;
+
+  /// No description provided for @mdOpenImage.
+  ///
+  /// In en, this message translates to:
+  /// **'Open image full screen'**
+  String get mdOpenImage;
+
+  /// No description provided for @mdTableWrap.
+  ///
+  /// In en, this message translates to:
+  /// **'Toggle cell wrap'**
+  String get mdTableWrap;
+
+  /// How old the usage reading is. {age} arrives pre-formatted by the caller (5m, 2h).
+  ///
+  /// In en, this message translates to:
+  /// **'Updated {age} ago'**
+  String settingsModelProviderAccountUsageAge(String age);
+
+  /// Settings row title: how long an unanswered permission prompt waits before it denies itself.
+  ///
+  /// In en, this message translates to:
+  /// **'Permission timeout'**
+  String get settingsPermissionTimeoutTitle;
+
+  /// Settings row subtitle under the permission-timeout title.
+  ///
+  /// In en, this message translates to:
+  /// **'How long an unanswered permission request waits before it is denied.'**
+  String get settingsPermissionTimeoutSubtitle;
+
+  /// Shown under the permission-timeout field when the settings file holds no value of its own.
+  ///
+  /// In en, this message translates to:
+  /// **'Default: {seconds} seconds'**
+  String settingsPermissionTimeoutDefaultLabel(String seconds);
+
+  /// Refusal for a non-number in the permission-timeout field; the accepted range comes from the engine.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a whole number from {min} to {max} seconds.'**
+  String settingsPermissionTimeoutInvalidRange(String min, String max);
+
+  /// Shown when the settings route is unreachable; the field must not silently revert.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot save right now. The current timeout is unchanged.'**
+  String get settingsPermissionTimeoutCannotSave;
+
+  /// State label: the value was written and the file holds it.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved'**
+  String get commonSaved;
+
+  /// Unit label beside a whole-number field that holds a count of seconds.
+  ///
+  /// In en, this message translates to:
+  /// **'seconds'**
+  String get commonUnitSeconds;
+
+  /// Settings row title: how long a warm database connection may sit unused before the worker closes it.
+  ///
+  /// In en, this message translates to:
+  /// **'Warm connection idle timeout'**
+  String get settingsDbPoolIdleTitle;
+
+  /// Settings row subtitle for the warm-connection idle window.
+  ///
+  /// In en, this message translates to:
+  /// **'Close a warm 2P database connection after it sits unused this long. 0 keeps it open until the app closes.'**
+  String get settingsDbPoolIdleSubtitle;
+
+  /// Shown under the db-pool field when the settings file holds no value of its own.
+  ///
+  /// In en, this message translates to:
+  /// **'Default: {minutes} minutes'**
+  String settingsDbPoolIdleDefaultLabel(String minutes);
+
+  /// Shown when the stored value is 0: the connection is kept until the app closes.
+  ///
+  /// In en, this message translates to:
+  /// **'Never closes by age'**
+  String get settingsDbPoolIdleNeverClosesLabel;
+
+  /// Refusal for a non-number in the db-pool field; the accepted range comes from the worker.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a whole number of minutes from {min} to {max}.'**
+  String settingsDbPoolIdleInvalidNumber(String min, String max);
+
+  /// Shown when the settings route is unreachable; the field must not silently revert.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot save right now. The idle timeout is unchanged.'**
+  String get settingsDbPoolIdleCannotSave;
+
+  /// Shown when the file holds something the rule cannot use.
+  ///
+  /// In en, this message translates to:
+  /// **'The stored value is not a usable number of minutes, so the default applies.'**
+  String get settingsDbPoolIdleIgnored;
+
+  /// Unit label beside a whole-number field that holds a count of minutes.
+  ///
+  /// In en, this message translates to:
+  /// **'minutes'**
+  String get commonUnitMinutes;
+
+  /// Memory proposal dock
+  ///
+  /// In en, this message translates to:
+  /// **'Save to memory?'**
+  String get memoryApprovalTitle;
+
+  /// Memory proposal dock
+  ///
+  /// In en, this message translates to:
+  /// **'The agent wants to keep this in workspace memory. Nothing is written until you allow it.'**
+  String get memoryApprovalDescription;
+
+  /// Memory proposal dock
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get memoryApprovalSave;
+
+  /// Memory proposal dock
+  ///
+  /// In en, this message translates to:
+  /// **'Do not save'**
+  String get memoryApprovalDiscard;
+
+  /// Memory proposal dock
+  ///
+  /// In en, this message translates to:
+  /// **'Redacted secrets: {count}'**
+  String memoryApprovalRedacted(int count);
+
+  /// Memory proposal dock
+  ///
+  /// In en, this message translates to:
+  /// **'Saved to memory'**
+  String get memoryApprovalSaved;
+
+  /// Memory proposal dock
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get memoryApprovalUndo;
+
+  /// Memory proposal dock
+  ///
+  /// In en, this message translates to:
+  /// **'Undo failed: {message}'**
+  String memoryApprovalUndoFailed(String message);
+
+  /// Memory proposal dock
+  ///
+  /// In en, this message translates to:
+  /// **'The memory update failed: {message}'**
+  String memoryApprovalFailed(String message);
+
+  /// Memory proposal dock
+  ///
+  /// In en, this message translates to:
+  /// **'Memory approvals'**
+  String get memoryApprovalsEntry;
+
+  /// Memory proposal dock
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting: {count}'**
+  String memoryApprovalsWaiting(int count);
+
+  /// Memory proposal dock
+  ///
+  /// In en, this message translates to:
+  /// **'Writes to {place}'**
+  String memoryApprovalsPlace(String place);
+
+  /// Bare duration token: minutes only, no 'ago'. Arabic uses the single-letter unit so an Arabic line never carries a Latin m.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}m'**
+  String commonDurationMinutes(int count);
+
+  /// Bare duration token: hours only, no 'ago'.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}h'**
+  String commonDurationHours(int count);
+
+  /// Bare duration token: days only, no 'ago'.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}d'**
+  String commonDurationDays(int count);
+
+  /// Storage page row for bytes the walk could not attribute to a directory.
+  ///
+  /// In en, this message translates to:
+  /// **'unattributed'**
+  String get storageUnattributed;
+
+  /// Storage page: the file count under one entry.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{no files} one{1 file} other{{count} files}}'**
+  String storageEntryFiles(int count);
+
+  /// Storage page: the walk hit its budget, so the counts are lower bounds.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{no files counted} one{1 file counted} other{{count} files counted}}, walk stopped at the entry budget: these are floors, not totals.'**
+  String storageFilesCounted(int count);
+
+  /// Bare age token: days, with 'ago'.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}d ago'**
+  String commonDaysAgo(int count);
+
+  /// Conjunction joining two short lists in one sentence.
+  ///
+  /// In en, this message translates to:
+  /// **'and'**
+  String get commonAnd;
+
+  /// The maintenance pass has no recorded run time.
+  ///
+  /// In en, this message translates to:
+  /// **'unknown'**
+  String get storageMaintenanceRunUnknown;
+
+  /// Storage page: the maintenance status file is from a newer build.
+  ///
+  /// In en, this message translates to:
+  /// **'the status was written by a newer build (version {build}); this build reads version {expected}'**
+  String storageMaintenanceNewerBuild(String build, String expected);
+
+  /// Storage page: no maintenance pass has run yet.
+  ///
+  /// In en, this message translates to:
+  /// **'the pass has not run on this device'**
+  String get storageMaintenanceNeverRan;
+
+  /// Storage page: the last pass stopped with an error.
+  ///
+  /// In en, this message translates to:
+  /// **'last run {ago}, could not finish: {error}'**
+  String storageMaintenanceCouldNotFinish(String ago, String error);
+
+  /// Storage page: the loop is running but no pass has completed.
+  ///
+  /// In en, this message translates to:
+  /// **'no pass yet: the loop is looking every {seconds}s'**
+  String storageMaintenanceNoPassYet(int seconds);
+
+  /// Storage page: the last pass found nothing to clean.
+  ///
+  /// In en, this message translates to:
+  /// **'last run {ago}, nothing to do'**
+  String storageMaintenanceNothingToDo(String ago);
+
+  /// Storage page: what the last pass did, as a list.
+  ///
+  /// In en, this message translates to:
+  /// **'last run {ago}, {did}'**
+  String storageMaintenanceDid(String ago, String did);
+
+  /// Storage page: the pass ran and had nothing to change.
+  ///
+  /// In en, this message translates to:
+  /// **'changed nothing'**
+  String get storageMaintenanceChangedNothing;
+
+  /// Storage page: the pass compacted the search index.
+  ///
+  /// In en, this message translates to:
+  /// **'folded the search index'**
+  String get storageMaintenanceFoldedIndex;
+
+  /// Storage page: snapshots the pass deleted.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{removed no snapshots ({size})} one{removed 1 snapshot ({size})} other{removed {count} snapshots ({size})}}'**
+  String storageMaintenanceRemovedSnapshots(int count, String size);
+
+  /// Storage page: sessions whose oldest tool output the pass degraded to fit the transcript budget, and the bytes that freed.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{trimmed no transcripts ({size})} one{trimmed the oldest tool output in 1 session ({size})} other{trimmed the oldest tool output in {count} sessions ({size})}}'**
+  String storageMaintenanceTrimmedTranscripts(int count, String size);
+
+  /// Storage page: attachment copies the pass deleted.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{removed no attachment copies ({size})} one{removed 1 attachment copy ({size})} other{removed {count} attachment copies ({size})}}'**
+  String storageMaintenanceRemovedAttachments(int count, String size);
+
+  /// Storage page: the loop has stopped ticking.
+  ///
+  /// In en, this message translates to:
+  /// **' (the loop last looked {ago} and has not since)'**
+  String storageMaintenanceStaleLoop(String ago);
+
+  /// Storage page: the line the maintenance pass reports.
+  ///
+  /// In en, this message translates to:
+  /// **'maintenance: {body}'**
+  String storageMaintenancePrefix(String body);
+
+  /// Storage page: the trim could not tell which files a message still uses.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not tell which files a message still uses, so nothing was trimmed.'**
+  String get storageCacheTrimUnverified;
+
+  /// Plugin review group title: installed plugins whose hooks, MCP servers or scripts are waiting for the user to allow them.
+  ///
+  /// In en, this message translates to:
+  /// **'Awaiting review'**
+  String get settingsPluginsReviewAwaiting;
+
+  /// Plugin review group title and status badge: the plugin kinds the user has already allowed.
+  ///
+  /// In en, this message translates to:
+  /// **'Approved'**
+  String get settingsPluginsReviewApproved;
+
+  /// Plugin review: the hooks component kind.
+  ///
+  /// In en, this message translates to:
+  /// **'Hooks'**
+  String get settingsPluginsReviewHooks;
+
+  /// Plugin review: the MCP server component kind.
+  ///
+  /// In en, this message translates to:
+  /// **'MCP servers'**
+  String get settingsPluginsReviewMcp;
+
+  /// Plugin review: the script component kind.
+  ///
+  /// In en, this message translates to:
+  /// **'Scripts'**
+  String get settingsPluginsReviewScripts;
+
+  /// Plugin review row: the plugin ships hooks, which stay off until the user allows them.
+  ///
+  /// In en, this message translates to:
+  /// **'This plugin runs hooks, awaiting your review'**
+  String get settingsPluginsReviewPendingHooks;
+
+  /// Plugin review row: the plugin ships MCP servers, which stay off until the user allows them.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{This plugin ships 1 MCP server ({names}), awaiting your review} other{This plugin ships {count} MCP servers ({names}), awaiting your review}}'**
+  String settingsPluginsReviewPendingServers(int count, String names);
+
+  /// Plugin review row: the plugin ships scripts, which stay off until the user allows them.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{This plugin ships 1 script ({names}), awaiting your review} other{This plugin ships {count} scripts ({names}), awaiting your review}}'**
+  String settingsPluginsReviewPendingScripts(int count, String names);
+
+  /// Plugin review row for an approved plugin: which component kinds the user allowed.
+  ///
+  /// In en, this message translates to:
+  /// **'Allowed: {kinds}'**
+  String settingsPluginsReviewAllowed(String kinds);
 }
 
 class _ReevPseudoL10nDelegate extends LocalizationsDelegate<ReevPseudoL10n> {

@@ -9,6 +9,14 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   ReevPseudoL10nEn([String locale = 'en']) : super(locale);
 
   @override
+  String get fileViewerTruncatedChip => 'Truncated';
+
+  @override
+  String fileViewerTruncatedDetail(String size) {
+    return 'Showing the first $size';
+  }
+
+  @override
   String get previewImageCopy => 'Copy image';
 
   @override
@@ -68,11 +76,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get archivesRemoved => 'Removed';
 
   @override
-  String archivesCount(num count) {
-    return '$count sessions';
-  }
-
-  @override
   String archivesGroupActions(String name) {
     return 'Archive actions for $name';
   }
@@ -93,11 +96,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get archivesShowMore => 'Show more';
-
-  @override
-  String archivesDeleteTitle(num count) {
-    return 'Delete $count archived sessions?';
-  }
 
   @override
   String get archivesDeleteDescription =>
@@ -1086,6 +1084,10 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get settingsDbEncrypt => 'Encrypt connection (TLS)';
 
   @override
+  String get settingsDbEncryptHint =>
+      'Off still encrypts the connection, but the server certificate is not verified, so the server identity is not proven.';
+
+  @override
   String get settingsDbSystemPrompt => 'Custom system prompt';
 
   @override
@@ -1096,7 +1098,7 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get settingsDbSave => 'Save';
 
   @override
-  String get settingsDbSaved => 'Saved ✓';
+  String get settingsDbSaved => 'Saved';
 
   @override
   String get settingsDbSaveFailed => 'Save failed';
@@ -1106,11 +1108,15 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String settingsDbTestOk(String latency, String version) {
-    return 'Connected ✓ ${latency}ms — SQL Server $version';
+    return 'Connected ${latency}ms — SQL Server $version';
   }
 
   @override
   String get settingsDbTestFailed => 'Connection failed';
+
+  @override
+  String get settingsDbTestCertFailed =>
+      'The server certificate did not validate against the public CAs built into the app. Public CAs work; a self-signed or internal CA is not supported yet.';
 
   @override
   String get settingsDbClear => 'Clear profile';
@@ -1120,37 +1126,40 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'Password not saved yet — 2P Mode stays hidden until a test succeeds and the password is saved.';
 
   @override
+  String get settingsExecutionStatus => 'Bridge status';
 
   @override
-  String get settingsExecutionStatus => 'Bridge status';
+  String settingsExecutionStatusGuestFailed(String error) {
+    return 'Commands are running in the built-in shell. The Debian container did not start: $error.';
+  }
 
   @override
   String get settingsExecutionModeAuto => 'Auto (Termux on this device)';
 
   @override
   String get settingsExecutionModeAutoHint =>
-      'Username is derived automatically from the Termux app — nothing to type';
+      'Not in this build - needs an SSH client the app does not have yet.';
 
   @override
   String get settingsExecutionModeCustom => 'Custom SSH target';
 
   @override
   String get settingsExecutionModeCustomHint =>
-      'Another device or server — you provide host, port and user';
+      'Not in this build - needs an SSH client the app does not have yet.';
 
   @override
   String get settingsExecutionModeLocal => 'Local (on-device, no SSH)';
 
   @override
   String get settingsExecutionModeLocalHint =>
-      'Runs directly on the phone with the built-in bash/git — fastest, works even without Termux';
+      'Runs directly on the phone with the built-in shell. Always available, no download, works offline. No apt, no gcc, no root.';
 
   @override
   String get settingsExecutionModeLocalDebian => 'Local Debian (on-device)';
 
   @override
   String get settingsExecutionModeLocalDebianHint =>
-      'Debian 13 with glibc, apt and Python — downloads on first use and runs slower through proot';
+      'Debian 13 with real apt, gcc and Python, running in a container inside the app. The container is root inside itself only - the app itself has no root and cannot reach other apps\' data. Slower than Local.';
 
   @override
   String get settingsExecutionHost => 'Host';
@@ -1186,7 +1195,7 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String settingsExecutionTestAuthenticated(
       String host, String latency, String port) {
-    return '✓ SSH login succeeded to $host:$port and executed a command (${latency}ms) — authentication works';
+    return 'SSH login succeeded to $host:$port and executed a command (${latency}ms) — authentication works';
   }
 
   @override
@@ -1196,7 +1205,7 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get settingsExecutionPasswordSavedHint =>
-      'Saved ✓ — type a new password to replace it';
+      'Saved — type a new password to replace it';
 
   @override
   String get settingsExecutionConnect => 'Connect app';
@@ -1207,7 +1216,7 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String settingsExecutionConnectOk(String latency) {
-    return '✓ App-level connection established and verified (${latency}ms) — agent commands run through it';
+    return 'App-level connection established and verified (${latency}ms) — agent commands run through it';
   }
 
   @override
@@ -1224,8 +1233,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get settingsExecutionSave => 'Save';
-
-  @override
 
   @override
   String get settingsExecutionSaveFailed => 'Save failed';
@@ -1683,11 +1690,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   }
 
   @override
-  String chatSelectionsMixedCount(num count) {
-    return '$count selections';
-  }
-
-  @override
   String get chatPreviewCardsOpenExternalFailed =>
       'Could not open this file in the browser';
 
@@ -1848,16 +1850,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get botsTopicUnavailable => 'Context is unavailable. Try again later.';
-
-  @override
-  String botsTopicCoverage(num count) {
-    return '$count discussion messages archived; only the read range is covered.';
-  }
-
-  @override
-  String botsTopicGap(num count) {
-    return '$count discussion messages archived; some history is not covered.';
-  }
 
   @override
   String get botsTopicHistoryOn =>
@@ -2152,11 +2144,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String conversationShareRangeSelected(num count) {
     return '$count selected';
-  }
-
-  @override
-  String conversationShareRangeExceeded(num count) {
-    return '$count rows over limit';
   }
 
   @override
@@ -2607,13 +2594,13 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String conversationShareIssueArtifactSizeLimit(
-      String actual, String artifactDisplayName, num limit) {
+      String actual, String artifactDisplayName, String limit) {
     return '$artifactDisplayName is $actual, above the per-file limit of $limit. Deselect the turn or regenerate a smaller file.';
   }
 
   @override
   String conversationShareIssueArtifactTotalSizeLimit(
-      String actual, num limit) {
+      String actual, String limit) {
     return 'Artifacts total $actual, above the limit of $limit. Reduce artifacts or deselect the affected turn(s).';
   }
 
@@ -2625,6 +2612,11 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String get conversationShareIssueArtifactManifest =>
       'The preview artifact manifest is duplicated or incomplete. Regenerate files and refresh the share panel.';
+
+  @override
+  String conversationShareIssueArtifactProtocolNotReady(String turnOrdinal) {
+    return 'Turn $turnOrdinal: a file in this turn could not be opened for sharing. Regenerate it or deselect the turn.';
+  }
 
   @override
   String conversationShareIssueUploadIncomplete(String artifactDisplayName) {
@@ -3001,11 +2993,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'Search messages and file changes in the current task.';
 
   @override
-  String quickPickFindResults(String current, num total) {
-    return '$current / $total results';
-  }
-
-  @override
   String get quickPickFindPlaceholderConversation => 'Search messages...';
 
   @override
@@ -3236,17 +3223,7 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get taskListArchivedActions => 'Archive actions';
 
   @override
-  String taskListArchivedTaskCount(num count) {
-    return '$count archived tasks';
-  }
-
-  @override
   String get taskListDeleteAllArchivedMenu => 'Delete all archived tasks…';
-
-  @override
-  String taskListDeleteAllArchivedTitle(num count) {
-    return 'Delete $count archived tasks?';
-  }
 
   @override
   String get taskListDeleteAllArchivedBusy => 'Processing…';
@@ -4046,11 +4023,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'This bot can use any configured project.';
 
   @override
-  String botsAllowedWorkspacesSelectedDescription(num count) {
-    return 'This bot can use $count selected projects.';
-  }
-
-  @override
   String botsBotMeta(String users, String workspace) {
     return '$users bound users · workspace $workspace';
   }
@@ -4058,11 +4030,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String botsBotSummary(String users, String workspace, String workspaces) {
     return '$users users · $workspaces workspaces · $workspace';
-  }
-
-  @override
-  String botsUserCount(num count) {
-    return '$count users';
   }
 
   @override
@@ -4775,6 +4742,32 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get subagentDirectoryLoadFailed => 'Unable to load subagents.';
 
   @override
+  String get subagentDirectoryPhasePrewarming => 'Starting up';
+
+  @override
+  String get subagentDirectoryPhaseRunning => 'Working';
+
+  @override
+  String get subagentDirectoryPhaseCompletedSuccess => 'Finished';
+
+  @override
+  String get subagentDirectoryPhaseCompletedInterrupted => 'Interrupted';
+
+  @override
+  String get subagentDirectoryPhaseError => 'Failed';
+
+  @override
+  String get subagentDirectoryPhaseDraft => 'Draft';
+
+  @override
+  String get subagentDirectoryPhaseIdle => 'Idle';
+
+  @override
+  String subagentDirectoryQueued(Object count) {
+    return '$count queued';
+  }
+
+  @override
   String get subagentDirectoryStatusRunning => 'Running';
 
   @override
@@ -4826,11 +4819,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'No workflow has run in this conversation yet';
 
   @override
-  String workflowDirectoryTruncated(num count) {
-    return 'Showing the $count most recent runs only';
-  }
-
-  @override
   String get workflowDirectoryUnavailable =>
       'Workflow runs can\'t be listed for this conversation';
 
@@ -4843,11 +4831,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String get chatSelectionsSideBlocked =>
       'Resolve the side conversation request before adding another selection.';
-
-  @override
-  String chatSelectionsCount(num count) {
-    return '$count conversation selections';
-  }
 
   @override
   String get chatSelectionsRemove => 'Remove conversation selection';
@@ -5177,36 +5160,11 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'Model configuration failed to load.';
 
   @override
-  String get modelTrajectoryOpenSourceDirectory => 'Open source folder';
-
-  @override
-  String get modelTrajectoryRefresh => 'Refresh';
-
-  @override
-  String get modelTrajectoryClose => 'Close';
-
-  @override
-  String get modelTrajectoryLoading => 'Loading trajectory…';
-
-  @override
   String get modelTrajectoryEmpty =>
       'No model calls recorded (only Reev Agent writes model-io)';
 
   @override
-  String get modelTrajectoryError => 'Failed to load trajectory';
-
-  @override
-  String modelTrajectorySummaryCalls(num count) {
-    return '$count calls';
-  }
-
-  @override
   String get modelTrajectorySummaryTokens => 'Total token usage';
-
-  @override
-  String modelTrajectoryAttempt(String attempt) {
-    return 'Attempt $attempt';
-  }
 
   @override
   String get modelTrajectoryFinishStop => 'Stopped';
@@ -5254,46 +5212,7 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get modelTrajectoryReasoning => 'Reasoning';
 
   @override
-  String get modelTrajectoryMessage => 'Message';
-
-  @override
-  String get modelTrajectoryExpand => 'Expand';
-
-  @override
-  String get modelTrajectoryCollapse => 'Collapse';
-
-  @override
-  String get modelTrajectoryExpandAll => 'Expand all';
-
-  @override
-  String get modelTrajectoryCollapseAll => 'Collapse all';
-
-  @override
-  String get modelTrajectoryCustomExpansion => 'Custom expansion';
-
-  @override
-  String get modelTrajectorySearch => 'Search trajectory';
-
-  @override
   String get modelTrajectorySearchPlaceholder => 'Search trajectory content…';
-
-  @override
-  String get modelTrajectorySearchPrevious => 'Previous match';
-
-  @override
-  String get modelTrajectorySearchNext => 'Next match';
-
-  @override
-  String get modelTrajectorySearchClose => 'Close search';
-
-  @override
-  String get modelTrajectoryCopyContent => 'Copy content';
-
-  @override
-  String get modelTrajectoryShowAll => 'Expand';
-
-  @override
-  String get modelTrajectoryCollapseContent => 'Collapse';
 
   @override
   String get modelTrajectoryToolCall => 'Tool call';
@@ -5368,11 +5287,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get treemappingChangeViewed => 'Viewed only';
-
-  @override
-  String treemappingDetailDirectoryFiles(num count) {
-    return '$count files';
-  }
 
   @override
   String get diffPlaceholderBadge => 'UI placeholder';
@@ -5486,11 +5400,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String diffErrorDescription(String message) {
     return 'Please try again later. Current error: $message';
-  }
-
-  @override
-  String diffPreviewTruncatedLines(num count) {
-    return 'Diff preview truncated: $count lines omitted to keep UI responsive.';
   }
 
   @override
@@ -5642,11 +5551,11 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get gitEmptyGitUnavailableTitle =>
-      'Git is not available in this environment';
+      'Git is not available on this device';
 
   @override
   String get gitEmptyGitUnavailableDescription =>
-      'Install Git first, or make sure the current runtime environment can execute the git command.';
+      'File review still works, but git operations are disabled.';
 
   @override
   String get gitEmptyNotRepositoryTitle =>
@@ -5707,11 +5616,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get gitActionMenuCommitDialogChangesLabel => 'Changes';
-
-  @override
-  String gitActionMenuCommitDialogChangesValue(num count) {
-    return '$count files';
-  }
 
   @override
   String get gitActionMenuCommitDialogMessageLabel => 'Commit message';
@@ -5863,11 +5767,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get gitBranchSwitcherEmpty => 'No matching branches';
 
   @override
-  String gitBranchSwitcherCurrentDirty(num count) {
-    return 'Uncommitted changes: $count files';
-  }
-
-  @override
   String get gitBranchSwitcherCreateAction =>
       'Create and switch to new branch...';
 
@@ -5935,11 +5834,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get gitBranchSwitcherCommitDialogChangesLabel => 'Changes';
 
   @override
-  String gitBranchSwitcherCommitDialogChangesValue(num count) {
-    return '$count files';
-  }
-
-  @override
   String get gitBranchSwitcherCommitDialogMessageLabel => 'Commit message';
 
   @override
@@ -5997,11 +5891,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   }
 
   @override
-  String gitBranchSwitcherErrorMoreFiles(num count) {
-    return ' and $count more files';
-  }
-
-  @override
   String get gitBranchSwitcherErrorConflictsPresent =>
       'The repository still has unresolved conflicts. Resolve them before switching branches.';
 
@@ -6026,23 +5915,13 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get gitGraphTitle => 'Git Graph';
 
   @override
-  String gitGraphSubtitle(num count, String lanes) {
-    return '$count commits across $lanes lanes';
+  String gitGraphSubtitle(String commits, String lanes) {
+    return '$commits across $lanes';
   }
 
   @override
-  String gitGraphSubtitleHasMore(num count, String lanes) {
-    return 'Latest $count commits across $lanes lanes';
-  }
-
-  @override
-  String gitGraphMetricMerges(num count) {
-    return '$count merges';
-  }
-
-  @override
-  String gitGraphMetricRefs(num count) {
-    return '$count refs';
+  String gitGraphSubtitleHasMore(String commits, String lanes) {
+    return '$commits across $lanes';
   }
 
   @override
@@ -6175,6 +6054,11 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String get codeViewerEditConflict =>
       'This file changed elsewhere. Reload it before saving.';
+
+  @override
+  String codeViewerTooLargeToEdit(String size) {
+    return 'This file is too large to edit here. Only the first $size is loaded.';
+  }
 
   @override
   String get codeViewerUnsavedChanges => 'Discard unsaved changes?';
@@ -6506,11 +6390,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get chatCodeCommentsRemove => 'Remove code comments';
-
-  @override
-  String chatCodeCommentCardsExpandAll(num count) {
-    return 'Show $count comments';
-  }
 
   @override
   String get chatCodeCommentCardsCollapseAll => 'Collapse comments';
@@ -7042,6 +6921,9 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get workspaceSidebarSortByCreated => 'Created';
+
+  @override
+  String get workspaceSidebarSortByManual => 'Custom';
 
   @override
   String get workspaceSidebarSortByUpdated => 'Updated';
@@ -9031,6 +8913,9 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get taskListRemoteConnectionUnknown => 'Remote connection unavailable';
 
   @override
+  String get taskListWaitingForApproval => 'Waiting for your approval';
+
+  @override
   String get taskListShowMore => 'Show more';
 
   @override
@@ -9175,20 +9060,10 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get taskSearchNoResults => 'No tasks found';
 
   @override
-  String taskSearchExpandMoreSnippets(num count) {
-    return 'Show $count more snippets';
-  }
-
-  @override
   String get taskTimelineToday => 'Today';
 
   @override
   String get taskTimelineYesterday => 'Yesterday';
-
-  @override
-  String taskTimelineDaysAgo(num days) {
-    return '$days days ago';
-  }
 
   @override
   String get taskTimelineThisWeek => 'This week';
@@ -9623,6 +9498,9 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get settingsShortcutsColumnHeaderScope => 'Scope';
 
   @override
+  String get settingsShortcutsEmpty => 'This build has no keyboard shortcuts.';
+
+  @override
   String get settingsShortcutsNotSet => 'Unassigned';
 
   @override
@@ -9837,7 +9715,7 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get settingsToolSearchDescription =>
-      'Auto selects native or local search for the model. Local loads tools on demand. Off sends the full tool catalog. Applies to new sessions and sessions restored after an app restart; active sessions keep their settings.';
+      'Auto and Local both load tools on demand. Off sends the full tool catalog. Applies to new sessions and sessions restored after an app restart; active sessions keep their settings.';
 
   @override
   String get settingsToolSearchExperimentalNotice =>
@@ -10079,6 +9957,21 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get notificationCompletedBody => 'Task completed';
 
   @override
+  String get notificationRunningTitle => 'REEV is running';
+
+  @override
+  String get notificationStopLabel => 'Stop';
+
+  @override
+  String get notificationChannelRun => 'Running';
+
+  @override
+  String get notificationChannelApproval => 'Approvals';
+
+  @override
+  String get notificationChannelDone => 'Completed';
+
+  @override
   String get notificationError => 'Task error occurred';
 
   @override
@@ -10215,13 +10108,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String get settingsDynamicWorkflowSaveError =>
       'Could not save the dynamic workflow setting';
-
-  @override
-  String get settingsModelIoFullRetention => 'Keep complete model I/O';
-
-  @override
-  String get settingsModelIoFullRetentionDescription =>
-      'Keep complete model requests and responses without compression, size limits, or automatic deletion.';
 
   @override
   String get settingsPerformanceMode => 'Performance mode';
@@ -10373,6 +10259,14 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get settingsMigrationSourceDirectory => 'Source directory';
 
   @override
+  String get settingsMigrationSourceMissing =>
+      'No Claude Code history was found on this device. REEV looks in ~/.claude/projects under the home directory.';
+
+  @override
+  String get settingsMigrationHostUnreachable =>
+      'Migration needs the host on this device, and the app is not connected to it.';
+
+  @override
   String get settingsMigrationNoticeTitle => 'How migration works';
 
   @override
@@ -10446,11 +10340,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'Select one or more sessions to import. Each imported session is written back into the task list for its own workspace.';
 
   @override
-  String settingsMigrationCandidatesCount(num count) {
-    return '$count candidates';
-  }
-
-  @override
   String settingsMigrationSelectedCount(num count) {
     return '$count selected';
   }
@@ -10510,6 +10399,22 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get settingsUsageTitle => 'Usage stats';
 
   @override
+  String get settingsUsageTopSessionsTitle => 'Most expensive sessions';
+
+  @override
+  String get settingsUsageWhyLowCacheHit => 'Low cache hit rate';
+
+  @override
+  String get settingsUsageWhyRetryLoops => 'Retry or error loops';
+
+  @override
+  String get settingsUsageWhyLargePrompts => 'Very large prompts';
+
+  @override
+  String get settingsUsageRetentionNote =>
+      'Raw records are kept for 90 days. Older days keep token and cost totals only.';
+
+  @override
   String get settingsUsageDescription =>
       'Review rough activity and model usage aggregated from local sessions.';
 
@@ -10553,28 +10458,8 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get resourceManagerStorageRoots => 'Data directories';
 
   @override
-  String resourceManagerStorageLegendMore(num count) {
-    return '$count other categories';
-  }
-
-  @override
   String get resourceManagerStorageEstimate =>
       'Sizes are estimates; hard links and cloned files may be counted twice.';
-
-  @override
-  String resourceManagerStorageErrors(num count) {
-    return '$count directories could not be read; totals may be low.';
-  }
-
-  @override
-  String resourceManagerStorageFilesCount(num count) {
-    return '$count files';
-  }
-
-  @override
-  String resourceManagerStorageMoreEntries(num count) {
-    return '$count more items';
-  }
 
   @override
   String get resourceManagerStorageReveal => 'Show in file manager';
@@ -10591,11 +10476,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String resourceManagerStorageCleanSuccess(num size) {
     return 'Freed $size';
-  }
-
-  @override
-  String resourceManagerStorageCleanPartial(num count, num size) {
-    return 'Freed $size; $count items could not be deleted';
   }
 
   @override
@@ -11229,11 +11109,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   }
 
   @override
-  String settingsMcpStatusToolCount(num count) {
-    return '$count tools';
-  }
-
-  @override
   String get settingsMcpStatusConnectedReason => 'Connected and available.';
 
   @override
@@ -11437,11 +11312,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'No importable MCP servers found. Check the external agent MCP config files and scan again.';
 
   @override
-  String settingsMcpServersImportSummary(num count) {
-    return 'Found $count importable MCP servers';
-  }
-
-  @override
   String get settingsMcpServersImportScopeLabel => 'Scope';
 
   @override
@@ -11478,11 +11348,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String get settingsMcpServersImportDeselectSource =>
       'Deselect all MCP servers from this source';
-
-  @override
-  String settingsMcpServersImportItemCount(num count) {
-    return '$count MCP servers';
-  }
 
   @override
   String get settingsMcpServersImportSkipReasonSameNameExists =>
@@ -11792,6 +11657,13 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'Google Live API';
 
   @override
+  String get settingsModelProviderAudioTranscription => 'Audio transcription';
+
+  @override
+  String get settingsModelProviderAudioTranscriptionHint =>
+      'Transcribe spoken input to text. Off by default. Only used by Google Live API providers.';
+
+  @override
   String get settingsModelProviderAnthropicEndpoint => 'Anthropic endpoint';
 
   @override
@@ -11846,6 +11718,9 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get settingsModelProviderDiscoveryUnknown => 'Unknown';
+
+  @override
+  String get settingsModelProviderDiscoveryContextUnset => 'not reported';
 
   @override
   String get settingsModelProviderDiscoveryTest => 'Test';
@@ -11928,10 +11803,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String get settingsModelProviderConnectionModeNoAvailablePlan =>
       'No available plan';
-
-  @override
-  String get settingsModelProviderAccountProviderConfigMissing =>
-      'The account provider configuration is unavailable. Refresh and try again.';
 
   @override
   String get settingsModelProviderStartPlanLogin => 'Log in';
@@ -13022,11 +12893,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get settingsModelProviderCodingPlanEnterpriseSeatQuantity => 'Seats';
 
   @override
-  String settingsModelProviderCodingPlanEnterpriseSeatCountValue(num count) {
-    return '$count seats';
-  }
-
-  @override
   String get settingsModelProviderCodingPlanEnterpriseOrderOriginalAmount =>
       'Original order amount';
 
@@ -13608,6 +13474,10 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'Smart configuration';
 
   @override
+  String get settingsModelProviderSmartConfigSignIn =>
+      'Sign in to an account to use recommended values.';
+
+  @override
   String get settingsModelProviderRestoreConfig => 'Restore';
 
   @override
@@ -13722,8 +13592,15 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'Reasoning level option spec JSON';
 
   @override
-  String get settingsModelProviderReasoningLevelsOrdered =>
-      'Reasoning levels (low to high)';
+  String get settingsModelProviderReasoningLevelsOrdered => 'Reasoning levels';
+
+  @override
+  String get chatModelReasoningLevelMissing =>
+      'This model cannot run the selected reasoning level. Choose a level or another model.';
+
+  @override
+  String get chatModelReasoningLevelNotSupported =>
+      'This model does not support reasoning levels. Choose another model.';
 
   @override
   String get settingsModelProviderReasoningLevelAdd => 'Add reasoning level';
@@ -13731,6 +13608,10 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String get settingsModelProviderReasoningLevelMapping =>
       'Reasoning parameter mapping';
+
+  @override
+  String get settingsModelProviderReasoningLevelMappingHint =>
+      'Example: {\"reasoning_effort\": reasoningLevel}';
 
   @override
   String get settingsModelProviderReasoningLevelDelete =>
@@ -13816,11 +13697,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'One model name per line';
 
   @override
-  String settingsModelProviderModelsCount(num count) {
-    return '$count models';
-  }
-
-  @override
   String get settingsModelProviderClaudeMapping => 'Claude model mapping';
 
   @override
@@ -13854,77 +13730,11 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'Built from local app session history.';
 
   @override
-  String get settingsUsageTabAppUsage => 'App usage';
-
-  @override
-  String get settingsUsageTabCodingPlan => 'Individual Plan';
-
-  @override
   String get settingsUsageSectionDescriptionRemote =>
       'Synced from the selected provider monitor API for real token and tool usage.';
 
   @override
-  String get settingsUsageRemoteTokenHint =>
-      'From the selected provider model-usage API';
-
-  @override
   String get settingsUsageCalls => 'Calls';
-
-  @override
-  String get settingsUsageToolCallsTotal => 'Tool calls';
-
-  @override
-  String get settingsUsageToolCallsEmpty => 'No tool calls in this window';
-
-  @override
-  String get settingsUsageToolCallsUnit => 'calls';
-
-  @override
-  String get settingsUsageToolChartTitle => 'Tool usage breakdown';
-
-  @override
-  String get settingsUsageToolChartDescription =>
-      'From the selected provider tool-usage API: Network Search / Web Reader / Zread call counts.';
-
-  @override
-  String settingsUsageSourceProvider(String provider) {
-    return 'Source: $provider';
-  }
-
-  @override
-  String settingsUsageBillingBannerTitle(String provider) {
-    return '$provider Coding Plan';
-  }
-
-  @override
-  String settingsUsageBillingBannerDescription(String provider) {
-    return 'Connect your $provider account to query Coding Plan entitlement, then keep coding in Reev after purchase or setup.';
-  }
-
-  @override
-  String settingsUsageBillingBannerCompactDescription(String provider) {
-    return 'Connect your $provider account to sync usage.';
-  }
-
-  @override
-  String get settingsUsageBillingBannerBuy => 'Buy Coding Plan';
-
-  @override
-  String get settingsUsageBillingBannerApiKeys => 'API keys';
-
-  @override
-  String get settingsUsageBillingBannerUsageDetails => 'Usage details';
-
-  @override
-  String get settingsUsageEntitlementTitle => 'Coding Plan entitlement';
-
-  @override
-  String get settingsUsageEntitlementDescription =>
-      'Sync exact plan level, 5-hour prompt pool, weekly quota, and monthly tool quota from the connected Coding Plan account.';
-
-  @override
-  String get settingsUsageEntitlementError =>
-      'Unable to load Coding Plan entitlement. Try again later or check the provider configuration.';
 
   @override
   String get usageErrorEntitlementCredential =>
@@ -13933,47 +13743,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String get usageErrorEntitlementGeneric =>
       'Unable to load Coding Plan entitlement. Try again later or check the provider configuration.';
-
-  @override
-  String get settingsUsageEntitlementRemaining => 'Tool usage';
-
-  @override
-  String get settingsUsageEntitlementRealtime =>
-      'Synced from the provider quota api';
-
-  @override
-  String get settingsUsageEntitlementHidden =>
-      'Provider marked this balance as hidden';
-
-  @override
-  String get settingsUsageEntitlementPlan => 'Active plan';
-
-  @override
-  String get settingsUsageEntitlementPlanLevel => 'Plan level';
-
-  @override
-  String get settingsUsageEntitlementNoPlan => 'No active Coding Plan';
-
-  @override
-  String settingsUsageEntitlementExpires(String date) {
-    return 'Expires $date';
-  }
-
-  @override
-  String get settingsUsageEntitlementResetTime => 'Next reset';
-
-  @override
-  String settingsUsageEntitlementTokenUsage(num percent) {
-    return '5-hour prompt pool used $percent';
-  }
-
-  @override
-  String get settingsUsageQuotaTitle => 'Quota remaining';
-
-  @override
-  String codingPlanQuotaResetOpenDialog(num count) {
-    return 'Get $count reset quotas';
-  }
 
   @override
   String codingPlanQuotaResetCountdownDaysHours(num days, String hours) {
@@ -14088,79 +13857,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get settingsUsageTrendsTitle => 'Usage trends';
-
-  @override
-  String get settingsUsageEntitlementFiveHourUsage => '5-hour remaining';
-
-  @override
-  String get settingsUsageEntitlementWeeklyUsage => 'Weekly remaining';
-
-  @override
-  String get settingsUsageEntitlementMonthlyMcpUsage => 'Tool calls';
-
-  @override
-  String get settingsUsageEntitlementServerMcpUsage => 'Reev MCP';
-
-  @override
-  String settingsUsageEntitlementResetAt(String time) {
-    return 'Resets $time';
-  }
-
-  @override
-  String get settingsUsageEntitlementUsageDetails => 'Tool usage detail';
-
-  @override
-  String get settingsUsageEntitlementPromptCap => '5-hour prompt pool';
-
-  @override
-  String settingsUsageEntitlementPromptCapValue(String value) {
-    return '$value prompts';
-  }
-
-  @override
-  String get settingsUsageEntitlementToolCap => 'Monthly MCP/tool quota';
-
-  @override
-  String settingsUsageEntitlementToolCapValue(String value) {
-    return '$value/month';
-  }
-
-  @override
-  String get settingsUsageEntitlementConcurrency => 'Concurrency priority';
-
-  @override
-  String settingsUsageEntitlementConcurrencyValue(String value) {
-    return '$value';
-  }
-
-  @override
-  String get settingsUsageEntitlementPolicyHint =>
-      'Quota values follow the current usage guide and may change with platform policy.';
-
-  @override
-  String get settingsUsageEntitlementLoginRequired => 'Login required';
-
-  @override
-  String get settingsUsageEntitlementNotConfigured =>
-      'No connected Z.ai or BigModel Coding Plan account is available for quota lookup. Connect a Coding Plan account first.';
-
-  @override
-  String get settingsUsageEntitlementStatusActive => 'Active';
-
-  @override
-  String get settingsUsageEntitlementStatusError => 'Error';
-
-  @override
-  String get settingsUsageEntitlementStatusLoading => 'Loading';
-
-  @override
-  String get settingsUsageEntitlementStatusLoginRequired => 'Login required';
-
-  @override
-  String get settingsUsageEntitlementStatusNoPlan => 'Not subscribed';
-
-  @override
-  String get settingsUsageEntitlementStatusNotConfigured => 'Not configured';
 
   @override
   String get sidebarUsageSummaryTitle => 'Last 30 days';
@@ -14376,44 +14072,10 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get settingsUsageAppUsageRangeTitle => 'Time range';
 
   @override
-  String get settingsUsageCodingPlanRangeToday => 'Today';
-
-  @override
-  String get settingsUsageCodingPlanRange7d => '7 days';
-
-  @override
-  String get settingsUsageCodingPlanRange30d => '30 days';
-
-  @override
-  String get settingsUsageCodingPlanRangeCustom => 'Custom';
-
-  @override
-  String get settingsUsageCodingPlanMetricCredits => 'Credits';
-
-  @override
-  String get settingsUsageCodingPlanMetricUsage => 'Usage';
-
-  @override
-  String get settingsUsageCodingPlanSubjectModel => 'Models';
-
-  @override
-  String get settingsUsageCodingPlanSubjectTool => 'Tools';
-
-  @override
-  String get settingsUsageCodingPlanLegendTotal => 'Total';
-
-  @override
   String get settingsUsageHealthTitle => 'System health';
 
   @override
   String get settingsUsageHealthRange7d => 'Last 7 days';
-
-  @override
-  String get settingsUsageHealthProMaxDecode =>
-      'Max&Pro peak average decode speed';
-
-  @override
-  String get settingsUsageHealthLiteDecode => 'Lite peak average decode speed';
 
   @override
   String get settingsUsageRefresh => 'Refresh';
@@ -14426,10 +14088,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'Reading local app session history, so it can take a moment.';
 
   @override
-  String get settingsUsageCodingPlanLoadingDescription =>
-      'Reading the selected provider monitor API, so it can take a moment.';
-
-  @override
   String settingsUsageLastRefreshTime(String time) {
     return 'Last refreshed: $time';
   }
@@ -14437,9 +14095,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String get settingsUsageError =>
       'Unable to load usage stats. Try again later or check the network and provider configuration.';
-
-  @override
-  String get settingsUsageCheckApiKey => 'Check account';
 
   @override
   String get usageErrorStatsCredential =>
@@ -14454,7 +14109,7 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get settingsUsageEmptyDescription =>
-      'The selected range has no usage data yet.';
+      'No model calls have been recorded on this device yet.';
 
   @override
   String get settingsUsageEstimationHint =>
@@ -14465,9 +14120,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get settingsUsageTokenUnit => 'tokens';
-
-  @override
-  String get settingsUsageCreditUnit => 'credits';
 
   @override
   String get settingsUsageSessions => 'Sessions';
@@ -14511,12 +14163,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get settingsUsageCacheHitRate => 'Cache hit rate';
 
   @override
-  String get settingsUsageCreditsTotal => 'Credits total';
-
-  @override
-  String get settingsUsageAverageDailyCredits => 'Average daily credits';
-
-  @override
   String get settingsUsagePeakHour => 'Peak hour';
 
   @override
@@ -14529,39 +14175,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get settingsUsageHeatmapTitle => 'Token activity';
-
-  @override
-  String settingsUsageHeatmapCell(String date, num tokens, String turns) {
-    return '$date\n$tokens tokens · $turns messages';
-  }
-
-  @override
-  String settingsUsageHeatmapToolCell(String date, num tokens, String tools) {
-    return '$date\n$tokens tokens · $tools tools';
-  }
-
-  @override
-  String settingsUsageHeatmapWeeklyCell(String date, num tokens, String turns) {
-    return '$date week\n$tokens tokens · $turns messages';
-  }
-
-  @override
-  String settingsUsageHeatmapWeeklyToolCell(
-      String date, num tokens, String tools) {
-    return '$date week\n$tokens tokens · $tools tools';
-  }
-
-  @override
-  String settingsUsageHeatmapCumulativeCell(
-      String date, num tokens, String turns) {
-    return 'Through $date week cumulative\n$tokens tokens · $turns messages';
-  }
-
-  @override
-  String settingsUsageHeatmapCumulativeToolCell(
-      String date, num tokens, String tools) {
-    return 'Through $date week cumulative\n$tokens tokens · $tools tools';
-  }
 
   @override
   String settingsUsageHeatmapDescription(String day, num tokens) {
@@ -14590,11 +14203,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get settingsUsageDailyChartTitle => 'Daily token trend chart';
 
   @override
-  String settingsUsageDailyChartDescription(num days) {
-    return 'Token usage trend by day across $days days.';
-  }
-
-  @override
   String get settingsUsageDailyChartPeak => 'Peak day';
 
   @override
@@ -14607,29 +14215,10 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get settingsUsageModelUsageTitle => 'Model usage';
 
   @override
-  String get settingsUsageToolUsageTitle => 'Tool usage';
-
-  @override
   String get settingsUsageTokenTotal => 'Total token usage';
 
   @override
   String get settingsUsageTimesUnit => ' times';
-
-  @override
-  String get settingsUsageCodingPlanNotConfiguredTitle =>
-      'Coding Plan is not connected';
-
-  @override
-  String get settingsUsageCodingPlanNotConfiguredDescription =>
-      'Connect a Z.ai or BigModel Coding Plan provider in Model Settings to view plan quota, model usage, and tool usage.';
-
-  @override
-  String get settingsUsageCodingPlanCurrentConnectionTitle =>
-      'Current connection is not using Coding Plan';
-
-  @override
-  String get settingsUsageCodingPlanCurrentConnectionDescription =>
-      'Switch the workspace model connection to an Individual Plan or Team Plan to view its quota and usage here.';
 
   @override
   String settingsUsageModelChartDescription(String model, String share) {
@@ -14714,6 +14303,31 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get settingsModelProviderDeleteConfirmAction => 'Delete provider';
+
+  @override
+  String get settingsModelProviderRemoveKey => 'Remove key';
+
+  @override
+  String get settingsModelProviderTestConnection => 'Test connection';
+
+  @override
+  String get settingsModelProviderTestConnectionRunning =>
+      'Testing connection…';
+
+  @override
+  String settingsModelProviderTestConnectionSuccess(String provider) {
+    return 'Connected to $provider';
+  }
+
+  @override
+  String settingsModelProviderTestConnectionFailed(
+      String provider, String reason) {
+    return 'Connection failed for $provider: $reason';
+  }
+
+  @override
+  String get settingsModelProviderBaseUrlInvalid =>
+      'Enter a full URL, like https://api.example.com/v1';
 
   @override
   String get settingsModelProviderTestModel => 'Test model';
@@ -14801,11 +14415,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get settingsSkillsEmpty => 'No skills found';
-
-  @override
-  String settingsSkillsFooterSummary(String enabled, num total) {
-    return '$total skills · $enabled enabled';
-  }
 
   @override
   String get settingsSkillsNoDescription => 'No description';
@@ -14900,11 +14509,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'No importable skills found. Check the external agent skills directories and scan again.';
 
   @override
-  String settingsSkillsImportSummary(num count) {
-    return 'Found $count importable skills';
-  }
-
-  @override
   String get settingsSkillsImportScopeLabel => 'Scope';
 
   @override
@@ -14942,18 +14546,8 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'Deselect all skills from this source';
 
   @override
-  String settingsSkillsImportSkillCount(num count) {
-    return '$count skills';
-  }
-
-  @override
   String get settingsSkillsImportSkillDetailsEmpty =>
       'No skill details available. Scan again after the app services refresh.';
-
-  @override
-  String settingsSkillsImportItemCount(num count) {
-    return '$count skills';
-  }
 
   @override
   String get settingsSkillsImportImportable => 'Importable';
@@ -15323,16 +14917,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get settingsSubagentsTableEnabled => 'Enabled';
 
   @override
-  String settingsSubagentsFooterSummary(String enabled, num total) {
-    return '$total subagents · $enabled enabled';
-  }
-
-  @override
-  String settingsSubagentsToolsCount(num count) {
-    return '$count tools';
-  }
-
-  @override
   String get settingsSubagentsToolsInherit => 'Inherit tools';
 
   @override
@@ -15581,7 +15165,7 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get settingsPluginMcpEmptyInstalledDescription =>
-      'Add a server manually or import an existing configuration.';
+      'Add a server to connect its tools to Reev Agent.';
 
   @override
   String get settingsPluginMcpNewServer => 'New MCP server';
@@ -15739,16 +15323,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get settingsPluginsStoreCategoryOther => 'Other';
 
   @override
-  String settingsPluginsStoreViewMore(num count, String names) {
-    return 'See $names, and $count more';
-  }
-
-  @override
-  String settingsPluginsStoreViewMoreFew(String names) {
-    return 'See $names';
-  }
-
-  @override
   String get settingsPluginsStoreShowLess => 'Show less';
 
   @override
@@ -15792,11 +15366,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String get settingsPluginsStoreSourcesEmpty =>
       'No marketplace sources registered yet';
-
-  @override
-  String settingsPluginsStoreSourcesPluginCount(num count) {
-    return '$count plugins';
-  }
 
   @override
   String settingsPluginsStoreSourcesLastUpdated(String time) {
@@ -15858,11 +15427,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get settingsPluginsFilterLabel => 'Status filter';
 
   @override
-  String settingsPluginsFooterSummary(String enabled, num total) {
-    return '$total plugins · $enabled enabled';
-  }
-
-  @override
   String get settingsPluginsSearchPlaceholder => 'Search plugins...';
 
   @override
@@ -15905,11 +15469,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get settingsPluginsMarketplacesTitle => 'Marketplaces';
 
   @override
-  String settingsPluginsMarketplacesCount(num count) {
-    return '$count marketplaces';
-  }
-
-  @override
   String get settingsPluginsMarketplacesSource =>
       'GitHub repo, git URL, file, or directory';
 
@@ -15937,11 +15496,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get settingsPluginsMarketplacesOfficial => 'Official';
-
-  @override
-  String settingsPluginsMarketplacesPlugins(num count) {
-    return '$count plugins';
-  }
 
   @override
   String get settingsPluginsMarketplacesRefreshCatalogHint =>
@@ -15985,16 +15539,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String get settingsPluginsMarketplaceSourceInfoDescription =>
       'Make sure this workspace can reach GitHub. Plugin catalogs, details, and installs may fail when GitHub is unavailable.';
-
-  @override
-  String settingsPluginsMarketplaceSearchResults(num count) {
-    return '$count matching plugins';
-  }
-
-  @override
-  String settingsPluginsMarketplaceGroupCount(num count) {
-    return '$count plugins';
-  }
 
   @override
   String settingsPluginsMarketplaceExpandGroup(num count) {
@@ -16105,11 +15649,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get settingsPluginsDetailWarnings => 'Warnings';
-
-  @override
-  String settingsPluginsDetailItems(num count) {
-    return '$count items';
-  }
 
   @override
   String get settingsPluginsDetailInstallation => 'Installation';
@@ -16295,11 +15834,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'No importable plugins found. Check the external agent plugins directories and scan again.';
 
   @override
-  String settingsPluginsImportSummary(num count) {
-    return 'Found $count importable plugins';
-  }
-
-  @override
   String get settingsPluginsImportScopeLabel => 'Scope';
 
   @override
@@ -16336,11 +15870,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String get settingsPluginsImportDeselectSource =>
       'Deselect all plugins from this source';
-
-  @override
-  String settingsPluginsImportItemCount(num count) {
-    return '$count plugins';
-  }
 
   @override
   String get settingsPluginsImportSkipReasonTargetExists => 'Directory exists';
@@ -16521,11 +16050,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'No importable commands found. Check the external agent commands directories and scan again.';
 
   @override
-  String settingsCommandsImportSummary(num count) {
-    return 'Found $count importable commands';
-  }
-
-  @override
   String get settingsCommandsImportScopeLabel => 'Scope';
 
   @override
@@ -16562,11 +16086,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String get settingsCommandsImportDeselectSource =>
       'Deselect all commands from this source';
-
-  @override
-  String settingsCommandsImportItemCount(num count) {
-    return '$count commands';
-  }
 
   @override
   String get settingsCommandsImportSkipReasonTargetExists => 'File exists';
@@ -16978,16 +16497,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get settingsSyncCategoryDefaultDescription => 'Importable settings.';
 
   @override
-  String settingsSyncUnitCategoryCount(num count) {
-    return '$count categories';
-  }
-
-  @override
-  String settingsSyncUnitItemCount(num count) {
-    return '$count items';
-  }
-
-  @override
   String settingsSyncSelectionSelectedCategoryCount(num count) {
     return 'Selected $count';
   }
@@ -17170,11 +16679,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'No workspaces yet. Scan local history, then pick workspaces to migrate.';
 
   @override
-  String onboardingSessionsCount(num count) {
-    return '$count sessions';
-  }
-
-  @override
   String get onboardingSessionsUnlimited => 'Unlimited';
 
   @override
@@ -17237,16 +16741,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String get onboardingFooterHelper =>
       'Skip anytime and resume migration from Settings later.';
-
-  @override
-  String onboardingFooterSelection(num count) {
-    return '$count items selected';
-  }
-
-  @override
-  String onboardingFooterWorkspaceSelection(num count) {
-    return '$count workspaces selected';
-  }
 
   @override
   String get onboardingActionContinue => 'Continue';
@@ -17506,7 +17000,8 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'Ask Reev anything, @ to add context, / for commands or capabilities';
 
   @override
-  String get chatPlaceholderNewTaskMobile => 'Ask Reev anything…';
+  String get chatPlaceholderNewTaskMobile =>
+      'Ask Reev anything, @ to add context, / for commands or capabilities';
 
   @override
   String get chatPlaceholderFollowUpAsk => 'Ask for follow-up changes';
@@ -17563,6 +17058,12 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get chatMessageFork => 'Fork';
+
+  @override
+  String get chatMessageReadAloud => 'Read aloud';
+
+  @override
+  String get chatMessageStopReading => 'Stop reading';
 
   @override
   String get chatMessageForking => 'Forking...';
@@ -17654,11 +17155,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get chatMessageBodyPreviewRetry => 'Load failed, retry';
-
-  @override
-  String chatMessageToolSliceNotice(String shown, num total) {
-    return 'Showing $shown / $total tool calls.';
-  }
 
   @override
   String get chatMessageToolSliceLoadMore => 'Load more tool calls';
@@ -17834,11 +17330,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get chatQueueSendConfirmTitle => 'Send message?';
 
   @override
-  String chatQueueSendConfirmDescription(num count) {
-    return 'You\'re about to send a message. Clear the $count previously queued messages?';
-  }
-
-  @override
   String get chatQueueSendConfirmClear => 'Clear queue';
 
   @override
@@ -17880,11 +17371,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get chatReasoningDurationFewSeconds => 'a few seconds';
 
   @override
-  String chatReasoningDurationSeconds(num seconds) {
-    return '$seconds seconds';
-  }
-
-  @override
   String chatContextUsage(num total, String used) {
     return 'Context usage $used of $total';
   }
@@ -17922,6 +17408,31 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get chatContextUsageBreakdownMcpTools => 'MCP tools';
+
+  @override
+  String get chatContextUsageBreakdownMemoryInstructions =>
+      'Memory and instructions';
+
+  @override
+  String get chatContextUsageBreakdownSummary => 'Summary';
+
+  @override
+  String get chatContextUsageBreakdownUnavailable => 'Not counted';
+
+  @override
+  String get chatContextUsageBreakdownFailed => 'Could not load the breakdown';
+
+  @override
+  String get chatContextUsageBreakdownEstimate =>
+      'Estimated from the assembled request, not a provider count';
+
+  @override
+  String get chatContextUsageProviderCaption =>
+      'Used in the last request, as counted by the provider (input + cache read + cache write)';
+
+  @override
+  String get chatContextUsageNoProviderCount =>
+      'No provider count yet. Nothing has been measured in this session';
 
   @override
   String get chatContextUsageCompress => 'Compress';
@@ -18167,16 +17678,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'Running background tasks';
 
   @override
-  String chatSummaryPanelRunningBackgroundTasksMiniValue(num count) {
-    return '$count background';
-  }
-
-  @override
-  String chatSummaryPanelRunningBackgroundTasksMiniValuePlural(num count) {
-    return '$count background';
-  }
-
-  @override
   String get chatSummaryPanelStopRunningBackgroundTask =>
       'Stop running background task';
 
@@ -18292,26 +17793,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get chatStatusPanelWorkflows => 'Workflows';
-
-  @override
-  String chatStatusPanelRunningStatusValue(num count) {
-    return '$count in background';
-  }
-
-  @override
-  String chatStatusPanelRunningStatusValuePlural(num count) {
-    return '$count in background';
-  }
-
-  @override
-  String chatStatusPanelRunningAgentsValue(num count) {
-    return '$count running';
-  }
-
-  @override
-  String chatStatusPanelRunningAgentsValuePlural(num count) {
-    return '$count running';
-  }
 
   @override
   String get chatStatusPanelRunningStop => 'Stop';
@@ -18556,11 +18037,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get chatToolCallCollapseDetails => 'Collapse tool details';
 
   @override
-  String chatToolCallChildCount(num count) {
-    return '$count child tools';
-  }
-
-  @override
   String get chatToolCallPreviewFailed => 'Could not load preview';
 
   @override
@@ -18598,12 +18074,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get chatToolCallKindRead => 'Read';
-
-  @override
-  String get chatToolCallExploreBucketFetchOne => 'fetch';
-
-  @override
-  String get chatToolCallExploreBucketFetchOther => 'fetches';
 
   @override
   String get chatToolCallKindWebFetch => 'Fetch';
@@ -18676,11 +18146,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get chatToolCallEditEdited => 'Edited';
-
-  @override
-  String chatToolCallEditMultipleFiles(num count) {
-    return '$count files';
-  }
 
   @override
   String chatToolCallSnapshotNotice(
@@ -19055,16 +18520,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   }
 
   @override
-  String chatToolCallWorkflowGraphCardTasks(num count) {
-    return '$count tasks';
-  }
-
-  @override
-  String chatToolCallWorkflowGraphCardReads(num count) {
-    return '$count reads';
-  }
-
-  @override
   String get chatToolCallWorkflowGraphStatusRunning => 'running';
 
   @override
@@ -19081,11 +18536,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get chatToolCallWorkflowGraphPhaseWorkflow => 'Workflow';
-
-  @override
-  String chatToolCallWorkflowTimelineRounds(num count) {
-    return 'visited $count times';
-  }
 
   @override
   String chatToolCallWorkflowTimelineOpenAgent(String name) {
@@ -19120,21 +18570,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String chatToolCallWorkflowTimelineRosterMore(num count) {
     return '$count more';
-  }
-
-  @override
-  String chatToolCallWorkflowTimelineRosterMoreTitle(num count) {
-    return '$count more subagents · list everyone in the run pane';
-  }
-
-  @override
-  String chatToolCallWorkflowTimelineRosterDoorList(num count) {
-    return '$count more subagents · list them here';
-  }
-
-  @override
-  String chatToolCallWorkflowTimelineRosterDoorFold(num count) {
-    return '$count more subagents · fold';
   }
 
   @override
@@ -19173,18 +18608,8 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get chatToolCallWorkflowCardEnded => 'Workflow ended';
 
   @override
-  String chatToolCallWorkflowCardSteps(String done, num total) {
-    return '$done/$total steps';
-  }
-
-  @override
   String chatToolCallWorkflowCardPhase(num count) {
     return '$count phase';
-  }
-
-  @override
-  String chatToolCallWorkflowCardPhases(num count) {
-    return '$count phases';
   }
 
   @override
@@ -19193,18 +18618,8 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   }
 
   @override
-  String chatToolCallWorkflowCardAgents(num count) {
-    return '$count agents';
-  }
-
-  @override
   String chatToolCallWorkflowCardAgentWorking(num count) {
     return '$count agent working';
-  }
-
-  @override
-  String chatToolCallWorkflowCardAgentsWorking(num count) {
-    return '$count agents working';
   }
 
   @override
@@ -19218,18 +18633,8 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   }
 
   @override
-  String chatToolCallWorkflowCardRounds(num count) {
-    return '$count rounds';
-  }
-
-  @override
   String chatToolCallWorkflowCardArtifact(num count) {
     return '$count artifact';
-  }
-
-  @override
-  String chatToolCallWorkflowCardArtifacts(num count) {
-    return '$count artifacts';
   }
 
   @override
@@ -19238,28 +18643,13 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   }
 
   @override
-  String chatToolCallWorkflowDigestQuestions(num count) {
-    return '$count questions';
-  }
-
-  @override
   String chatToolCallWorkflowDigestHole(num count) {
     return '$count hole to fill';
   }
 
   @override
-  String chatToolCallWorkflowDigestHoles(num count) {
-    return '$count holes to fill';
-  }
-
-  @override
   String chatToolCallWorkflowCardHole(num count) {
     return '$count hole';
-  }
-
-  @override
-  String chatToolCallWorkflowCardHoles(num count) {
-    return '$count holes';
   }
 
   @override
@@ -19298,11 +18688,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get chatToolCallWorkflowHoleFilled => 'Hole filled';
-
-  @override
-  String chatToolCallWorkflowHolePhasesAdded(num count) {
-    return '$count phases';
-  }
 
   @override
   String chatToolCallWorkflowHoleStandsBetween(String after, String before) {
@@ -19882,11 +19267,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get chatToolCallWorkflowGetRunFetching => 'Checking workflow status';
 
   @override
-  String chatToolCallWorkflowGetRunRunningNodes(num count) {
-    return '$count running nodes';
-  }
-
-  @override
   String get chatToolCallWorkflowGetRunFetched => 'Workflow status';
 
   @override
@@ -20261,16 +19641,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String chatToolCallWorkflowRunUsageTokens(num tokens) {
     return '$tokens tokens';
-  }
-
-  @override
-  String chatToolCallWorkflowRunUsageValue(String steps, num tokens) {
-    return '$tokens tokens · $steps steps';
-  }
-
-  @override
-  String chatToolCallWorkflowRunTruncated(String shown, num total) {
-    return 'Details shown for $shown of $total steps';
   }
 
   @override
@@ -20728,11 +20098,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get chatToolCallWorkflowRunArtifactsPresetEmpty => 'No data yet';
 
   @override
-  String chatToolCallWorkflowRunArtifactsPresetItems(num count) {
-    return '$count items';
-  }
-
-  @override
   String get chatToolCallWorkflowRunQuestionsTitle => 'Waiting on an answer';
 
   @override
@@ -20756,22 +20121,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String get chatToolCallWorkflowScriptNotStartedBody =>
       'Reads, searches and commands appear here the moment the script touches the project.';
-
-  @override
-  String chatToolCallWorkflowScriptSummaryPhases(num count) {
-    return '$count phases';
-  }
-
-  @override
-  String get chatToolCallWorkflowScriptSummaryPhasesOne => '1 phase';
-
-  @override
-  String chatToolCallWorkflowScriptSummarySteps(num count) {
-    return '$count steps';
-  }
-
-  @override
-  String get chatToolCallWorkflowScriptSummaryStepsOne => '1 step';
 
   @override
   String get chatToolCallWorkflowScriptVerbRead => 'Read';
@@ -20805,11 +20154,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   }
 
   @override
-  String chatToolCallWorkflowScriptListTruncated(num count) {
-    return 'Only the first $count steps are shown.';
-  }
-
-  @override
   String get chatToolCallWorkflowScriptKindStep => 'Step';
 
   @override
@@ -20826,21 +20170,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String get chatToolCallWorkflowScriptStatusReplayedHint =>
       'Replayed from the journal of an earlier run; the command did not run again.';
-
-  @override
-  String chatToolCallWorkflowScriptResultFiles(num count) {
-    return '$count files';
-  }
-
-  @override
-  String chatToolCallWorkflowScriptResultMatches(num count) {
-    return '$count matches';
-  }
-
-  @override
-  String chatToolCallWorkflowScriptResultLines(num count) {
-    return '$count lines';
-  }
 
   @override
   String get chatToolCallWorkflowScriptResultEmpty => 'Nothing matched.';
@@ -21062,24 +20391,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get chatToolCallExploreLabel => 'Explore';
 
   @override
-  String get chatToolCallExploreBucketSearchOne => 'search';
-
-  @override
-  String get chatToolCallExploreBucketSearchOther => 'searches';
-
-  @override
-  String get chatToolCallExploreBucketListOne => 'list';
-
-  @override
-  String get chatToolCallExploreBucketListOther => 'lists';
-
-  @override
-  String get chatToolCallExploreBucketFileOne => 'file';
-
-  @override
-  String get chatToolCallExploreBucketFileOther => 'files';
-
-  @override
   String get chatToolCallExploreBucketItems => 'items';
 
   @override
@@ -21154,11 +20465,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   }
 
   @override
-  String chatToolCallAgentOutputHiddenRows(num count) {
-    return '$count earlier rows omitted; open split view for full output';
-  }
-
-  @override
   String get chatToolCallAgentOutputEmpty => 'No output yet';
 
   @override
@@ -21176,11 +20482,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get chatAttachmentsRemove => 'Remove attachment';
-
-  @override
-  String chatAttachmentsMaxFiles(num count) {
-    return 'You can attach up to $count attachments';
-  }
 
   @override
   String chatAttachmentsMaxFileSize(String sizeMb) {
@@ -21241,11 +20542,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get chatAttachmentsPreviewOpenText => 'Open text attachment';
-
-  @override
-  String chatAttachmentsTopicHistory(num count) {
-    return 'Topic history · $count messages';
-  }
 
   @override
   String get chatAttachmentsPreviewOpenPdf => 'Open PDF preview';
@@ -21412,11 +20708,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get chatMentionCategoryLoading => 'Searching...';
 
   @override
-  String chatMentionCategoryResults(num count) {
-    return '$count matches';
-  }
-
-  @override
   String get chatMentionFilesTitle => 'Files';
 
   @override
@@ -21442,11 +20733,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get chatMentionWhiteboardsEmpty => 'No matching whiteboards';
-
-  @override
-  String chatMentionWhiteboardsStrokeCount(num count) {
-    return '$count strokes';
-  }
 
   @override
   String get chatMentionPluginsTitle => 'Plugins';
@@ -21741,11 +21027,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get chatPermissionWorkflowAmendsScriptUnchanged => 'script unchanged';
 
   @override
-  String chatPermissionWorkflowMaxConcurrency(num count) {
-    return 'At most $count subagents at once';
-  }
-
-  @override
   String chatPermissionWorkflowSubagentModel(String model) {
     return 'Subagents run on $model';
   }
@@ -21850,11 +21131,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get chatPermissionWorkflowSaveArgsDefault => 'Default';
-
-  @override
-  String chatPermissionWorkflowSaveArgsShowAll(num count) {
-    return 'Show all $count arguments';
-  }
 
   @override
   String get chatPermissionWorkflowSaveArgsShowFewer => 'Show fewer arguments';
@@ -21965,11 +21241,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get chatAskQuestionAsked => 'Asked';
-
-  @override
-  String chatAskQuestionQuestionsCount(num count) {
-    return '$count questions';
-  }
 
   @override
   String get chatAskQuestionNoAnswerProvided => 'No answer provided';
@@ -22267,11 +21538,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'Resource manager bridge is unavailable';
 
   @override
-  String resourceManagerProcessCount(num count) {
-    return '$count processes';
-  }
-
-  @override
   String get resourceManagerCpu => 'CPU';
 
   @override
@@ -22294,11 +21560,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String get resourceManagerNetworkUnavailable =>
       'Network requests are unavailable';
-
-  @override
-  String resourceManagerNetworkCount(num count, String dropped) {
-    return '$count requests · $dropped evicted or dropped';
-  }
 
   @override
   String get resourceManagerNetworkPrevious => 'Previous';
@@ -22740,11 +22001,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String get feedbackSupplementContinueDescription =>
       'You can add reproduction steps, screenshot notes, log snippets, or new clues while viewing the process.';
-
-  @override
-  String feedbackSupplementAttachmentLimit(num count) {
-    return 'You can add up to $count attachments';
-  }
 
   @override
   String feedbackSupplementAttachmentTooLarge(String name) {
@@ -23246,11 +22502,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get feedbackSubmitSubmit => 'Submit feedback';
 
   @override
-  String feedbackSubmitScreenshotLimit(num count) {
-    return 'You can add up to $count screenshots';
-  }
-
-  @override
   String get feedbackFeatureRequestTitle => 'Request a feature';
 
   @override
@@ -23444,11 +22695,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String taskListWorkflowRunMoreStations(num count) {
     return '+$count';
-  }
-
-  @override
-  String taskListWorkflowRunLiveCount(num count) {
-    return '$count workflows running';
   }
 
   @override
@@ -23856,11 +23102,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get automationsErrorCreate => 'Could not create the task. Try again.';
 
   @override
-  String automationsErrorCreateLimit(num limit) {
-    return 'You can keep up to $limit scheduled tasks, including paused, completed, and failed tasks. Delete one before creating another.';
-  }
-
-  @override
   String get automationsErrorUpdate => 'Could not save changes. Try again.';
 
   @override
@@ -23906,7 +23147,7 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'e.g. Review commits from the last 24 hours and summarize likely bugs and fixes';
 
   @override
-  String get automationsEmptyTitle => 'No scheduled tasks yet.';
+  String get automationsEmptyTitle => 'No automations yet';
 
   @override
   String get automationsEmptyDescription =>
@@ -23935,11 +23176,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String automationsNextRun(String whenValue) {
     return 'Next run $whenValue';
-  }
-
-  @override
-  String automationsRunCount(num count) {
-    return 'Ran $count times';
   }
 
   @override
@@ -24400,11 +23636,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get chatToolCallCuaListWindows => 'List app windows';
 
   @override
-  String chatToolCallCuaListWindowsCount(num count) {
-    return '$count windows';
-  }
-
-  @override
   String get chatToolCallCuaScreenshot => 'Capture full screen';
 
   @override
@@ -24554,11 +23785,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get chatToolCallCuaDetailsFailed => 'Action failed';
 
   @override
-  String chatToolCallCuaDetailsTyped(num count) {
-    return 'Typed $count characters';
-  }
-
-  @override
   String get chatToolCallCuaDetailsKeyPressed => 'Shortcut sent';
 
   @override
@@ -24568,17 +23794,7 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get chatToolCallCuaDetailsObserved => 'App interface read';
 
   @override
-  String chatToolCallCuaDetailsAppsFound(num count) {
-    return 'Found $count running apps';
-  }
-
-  @override
   String get chatToolCallCuaDetailsNoApps => 'No running apps found';
-
-  @override
-  String chatToolCallCuaDetailsWindowsFound(num count) {
-    return 'Found $count windows';
-  }
 
   @override
   String get chatToolCallCuaDetailsNoWindows => 'No windows found';
@@ -25061,6 +24277,392 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'The model returned no content (often caused by an expired token or plan issues). Please send again.';
 
   @override
+  String get chatQuotaClose => 'Close';
+
+  @override
+  String get chatRowTurn => 'turn';
+
+  @override
+  String get chatRowGuided => 'Guided';
+
+  @override
+  String get chatRowEpilogueShow => 'Show details';
+
+  @override
+  String get chatRowEpilogueHide => 'Hide details';
+
+  @override
+  String get chatRowOriginBackgroundResult => 'Background result';
+
+  @override
+  String get chatRowOriginGoalContinuation => 'Goal continuation';
+
+  @override
+  String get chatRowOriginMailbox => 'Message from another session';
+
+  @override
+  String get chatRowOriginSynthetic => 'System';
+
+  @override
+  String get chatRowOriginWorkflowLaunch => 'Workflow';
+
+  @override
+  String get chatRowStateInterrupted => 'Stopped';
+
+  @override
+  String get chatRowStateFailed => 'Failed';
+
+  @override
+  String get chatRowToolStatusInputStreaming => 'Preparing';
+
+  @override
+  String get chatRowToolStatusPendingApproval => 'Needs approval';
+
+  @override
+  String get chatRowToolStatusRunning => 'Running';
+
+  @override
+  String get chatRowToolStatusSuccess => 'Done';
+
+  @override
+  String get chatRowToolStatusError => 'Error';
+
+  @override
+  String get chatRowToolStatusCancelled => 'Cancelled';
+
+  @override
+  String get chatRowSubagentRunning => 'Running';
+
+  @override
+  String get chatRowSubagentSuccess => 'Done';
+
+  @override
+  String get chatRowSubagentFailed => 'Failed';
+
+  @override
+  String get chatRowSubagentCancelled => 'Cancelled';
+
+  @override
+  String chatRowBytes(num count) {
+    return '$count bytes';
+  }
+
+  @override
+  String get chatRowPendingTitle => 'Waiting for your answer';
+
+  @override
+  String get chatRowStatusRunning => 'Working';
+
+  @override
+  String get chatRowStatusIdle => 'Idle';
+
+  @override
+  String get explorerWorkspaceTitle => 'Workspace';
+
+  @override
+  String get explorerBackToTasks => 'Back to tasks';
+
+  @override
+  String get explorerRefresh => 'Refresh file tree';
+
+  @override
+  String get explorerEmpty => 'This directory is empty.';
+
+  @override
+  String get explorerNoResults => 'No matching files.';
+
+  @override
+  String get explorerSearchLabel => 'Search files';
+
+  @override
+  String get explorerSearchPlaceholder => 'Search files...';
+
+  @override
+  String get explorerClearSearch => 'Clear file search';
+
+  @override
+  String get explorerShowChangedFiles => 'Show changed files only';
+
+  @override
+  String get explorerShowAllFiles => 'Show all files';
+
+  @override
+  String get explorerReadFailed => 'Failed to read directory';
+
+  @override
+  String get explorerOpenWith => 'Open with';
+
+  @override
+  String get explorerOpenInBrowser => 'Open in built-in browser';
+
+  @override
+  String get explorerAddToChat => 'Add to chat';
+
+  @override
+  String get explorerOpen => 'Open';
+
+  @override
+  String get explorerReveal => 'Open in file manager';
+
+  @override
+  String get explorerCopyAbsolutePath => 'Copy absolute path';
+
+  @override
+  String get explorerCopyRelativePath => 'Copy relative path';
+
+  @override
+  String get explorerCopyPath => 'Copy path';
+
+  @override
+  String get explorerMore => 'More';
+
+  @override
+  String get explorerLoading => 'Loading...';
+
+  @override
+  String get explorerGitIgnored => 'Ignored';
+
+  @override
+  String get explorerGitModified => 'Modified';
+
+  @override
+  String get explorerGitAdded => 'Added';
+
+  @override
+  String get explorerGitDeleted => 'Deleted';
+
+  @override
+  String get explorerGitRenamed => 'Renamed';
+
+  @override
+  String get explorerGitUntracked => 'Untracked';
+
+  @override
+  String get explorerFileManagerTitle => 'Files';
+
+  @override
+  String get explorerShowNavigation => 'Show file navigation';
+
+  @override
+  String get explorerHideNavigation => 'Hide file navigation';
+
+  @override
+  String get explorerFileManagerEmpty => 'Select a file from the navigation';
+
+  @override
+  String get explorerResizeNavigation => 'Resize file navigation';
+
+  @override
+  String get explorerDirTitle => 'Choose directory';
+
+  @override
+  String get explorerDirPathPlaceholder => 'Enter path';
+
+  @override
+  String get explorerDirGo => 'Jump';
+
+  @override
+  String get explorerDirShowHidden => 'Show hidden directories';
+
+  @override
+  String get explorerDirHideHidden => 'Hide hidden directories';
+
+  @override
+  String get explorerDirNoSubdirs => 'No subdirectories';
+
+  @override
+  String get explorerDirSelect => 'Open workspace here';
+
+  @override
+  String get explorerDirOpening => 'Opening…';
+
+  @override
+  String get explorerCancel => 'Cancel';
+
+  @override
+  String get explorerTabClose => 'Close tab';
+
+  @override
+  String get explorerTabCloseOthers => 'Close other tabs';
+
+  @override
+  String get explorerTabCloseAll => 'Close all tabs';
+
+  @override
+  String get explorerTabAdd => 'Add tab';
+
+  @override
+  String get explorerTabOverview => 'Search tabs';
+
+  @override
+  String get explorerTabSearch => 'Search tabs...';
+
+  @override
+  String get explorerTabsOpen => 'Open tabs';
+
+  @override
+  String get explorerTabsRecentlyClosed => 'Recently closed tabs';
+
+  @override
+  String get explorerTabNew => 'New tab';
+
+  @override
+  String get explorerTabReview => 'Review';
+
+  @override
+  String get explorerTabCodeViewer => 'Code viewer';
+
+  @override
+  String get explorerTabDiff => 'Diff';
+
+  @override
+  String get explorerViewerClose => 'Close code viewer';
+
+  @override
+  String get explorerViewerLoading => 'Loading file...';
+
+  @override
+  String get explorerViewerMissing =>
+      'The file does not exist, or this environment cannot access that path.';
+
+  @override
+  String get explorerViewerBinary =>
+      'This file looks like binary data and cannot be previewed as code yet.';
+
+  @override
+  String get explorerViewerImageUnavailable =>
+      'This image preview is currently unavailable.';
+
+  @override
+  String get explorerViewerEdit => 'Edit file';
+
+  @override
+  String get explorerViewerOpenExternal => 'Open in another app';
+
+  @override
+  String get explorerViewerOpenExternalFailed =>
+      'No app was found to open this file.';
+
+  @override
+  String get purchaseDialogTitle => 'Upgrade plan';
+
+  @override
+  String get purchaseLoadErrorGoToWebsite =>
+      'The purchase page could not be loaded in the app. Continue on the website to finish your purchase.';
+
+  @override
+  String get purchaseOpenWebsite => 'Open website';
+
+  @override
+  String composerRemove(String name) {
+    return 'Remove $name';
+  }
+
+  @override
+  String composerAttachmentFailed(String name) {
+    return '$name, failed';
+  }
+
+  @override
+  String get composerAttach => 'Attach';
+
+  @override
+  String get composerAttachmentTooLarge =>
+      'File is too large. The limit is 20 MB.';
+
+  @override
+  String get composerModel => 'Model';
+
+  @override
+  String get composerHeldTitle => 'Queued messages are paused';
+
+  @override
+  String get composerHeldClear => 'Clear queue and send';
+
+  @override
+  String get composerHeldKeep => 'Keep queue and send';
+
+  @override
+  String get composerSendFailed => 'Could not send. Your text is restored.';
+
+  @override
+  String get composerBlocked => 'Not allowed right now.';
+
+  @override
+  String get composerChooseThought => 'Choose a thinking level';
+
+  @override
+  String get composerChooseLevel => 'Choose level';
+
+  @override
+  String get composerConnectionLost => 'Connection lost. Reconnecting…';
+
+  @override
+  String get runtimeHubStoppedBody =>
+      'The hub is stopped, so nothing runs until you start it.';
+
+  @override
+  String get runtimeHubStoppedStart => 'Start';
+
+  @override
+  String get composerNoWorkspace => 'No folder selected for this chat.';
+
+  @override
+  String get runtimeStartFailed => 'The local engine could not start.';
+
+  @override
+  String get runtimeStartFailedTimedOut =>
+      'The local engine did not answer in time.';
+
+  @override
+  String get runtimeStartFailedReported =>
+      'The local engine reported a failure while starting.';
+
+  @override
+  String get runtimeStartFailedPlatform =>
+      'Android refused to start the local engine.';
+
+  @override
+  String get runtimeStartFailedNoPlugin =>
+      'This build has no local engine to start.';
+
+  @override
+  String get runtimeStartFailedUnknown =>
+      'Something stopped the local engine from starting.';
+
+  @override
+  String get runtimeErrorDetails => 'Details';
+
+  @override
+  String get runtimeResetLabel => 'Reset local engine';
+
+  @override
+  String get runtimeResetConfirmTitle => 'Reset local engine?';
+
+  @override
+  String get runtimeResetConfirmBody =>
+      'This clears the local engine state and caches on this phone so it can start fresh. Your chats, files, settings and sign-ins stay. To erase everything, use Android\'s Clear data.';
+
+  @override
+  String get runtimeResetConfirmAction => 'Reset and restart';
+
+  @override
+  String get runtimeResetFailed => 'Could not reset local data.';
+
+  @override
+  String get gitChangeContextOpenFile => 'Open file';
+
+  @override
+  String chatRowTasksChip(String done, num total) {
+    return 'Tasks $done/$total';
+  }
+
+  @override
+  String chatRowWorkedForTools(num seconds, String tools) {
+    return 'Worked for $seconds s · $tools';
+  }
+
+  @override
   String botsBoundGroupsCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -25144,6 +24746,50 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       locale: localeName,
       other: '$count memories',
       one: '$count memory',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatSummaryPanelRunningBackgroundTasksMiniValue(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count background',
+      one: '$count background',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatStatusPanelRunningStatusValue(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count in background',
+      one: '$count in background',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatStatusPanelRunningAgentsValue(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count running',
+      one: '$count running',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallExploreBucketFetch(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count fetches',
+      one: '$count fetch',
     );
     return '$_temp0';
   }
@@ -25327,6 +24973,61 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   }
 
   @override
+  String chatToolCallWorkflowScriptSummaryPhases(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count phases',
+      one: '1 phase',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowScriptSummarySteps(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count steps',
+      one: '1 step',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallExploreBucketSearch(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count searches',
+      one: '$count search',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallExploreBucketList(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count lists',
+      one: '$count list',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallExploreBucketFile(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count files',
+      one: '$count file',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String chatToolCallCuaGroupEvent(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -25347,11 +25048,2905 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
     );
     return '$_temp0';
   }
+
+  @override
+  String chatRowStatusFiles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count files',
+      one: '$count file',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitPluralFiles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count files',
+      one: '$count file',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitPluralMoreFiles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: ' and $count more files',
+      one: ' and $count more file',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitPluralOmittedLines(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count lines omitted',
+      one: '$count line omitted',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitPluralUnmodifiedLines(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count unmodified lines',
+      one: '$count unmodified line',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitGraphSubtitleCommits(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count commits',
+      one: '$count commit',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitGraphSubtitleLatestCommits(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Latest $count commits',
+      one: 'Latest $count commit',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitGraphSubtitleLanes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count lanes',
+      one: '$count lane',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatRowToolCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count tools',
+      one: '$count tool',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsMcpStatusToolCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count tools',
+      one: '$count tool',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsSubagentsToolsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count tools',
+      one: '$count tool',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallChildCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count child tools',
+      one: '$count child tool',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String onboardingSessionsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count sessions',
+      one: '$count session',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String onboardingFooterWorkspaceSelection(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count workspaces selected',
+      one: '$count workspace selected',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String archivesCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count sessions',
+      one: '$count session',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String archivesDeleteTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Delete $count archived sessions?',
+      one: 'Delete $count archived session?',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatSelectionsMixedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count selections',
+      one: '$count selection',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String botsTopicCoverage(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count discussion messages archived; only the read range is covered.',
+      one:
+          '$count discussion message archived; only the read range is covered.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String botsTopicGap(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count discussion messages archived; some history is not covered.',
+      one: '$count discussion message archived; some history is not covered.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String conversationShareRangeExceeded(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count rows over limit',
+      one: '$count row over limit',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String taskListArchivedTaskCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count archived tasks',
+      one: '$count archived task',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String taskListDeleteAllArchivedTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Delete $count archived tasks?',
+      one: 'Delete $count archived task?',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String botsAllowedWorkspacesSelectedDescription(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'This bot can use $count selected projects.',
+      one: 'This bot can use $count selected project.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String botsUserCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count users',
+      one: '$count user',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String workflowDirectoryTruncated(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Showing the $count most recent runs only',
+      one: 'Showing the $count most recent run only',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatSelectionsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count conversation selections',
+      one: '$count conversation selection',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String modelTrajectorySummaryCalls(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count calls',
+      one: '$count call',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String treemappingDetailDirectoryFiles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count files',
+      one: '$count file',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitActionMenuCommitDialogChangesValue(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count files',
+      one: '$count file',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitBranchSwitcherCommitDialogChangesValue(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count files',
+      one: '$count file',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitBranchSwitcherCurrentDirty(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Uncommitted changes: $count files',
+      one: 'Uncommitted changes: $count file',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String resourceManagerStorageFilesCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count files',
+      one: '$count file',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallEditMultipleFiles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count files',
+      one: '$count file',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowScriptResultFiles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count files',
+      one: '$count file',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitBranchSwitcherErrorMoreFiles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: ' and $count more files',
+      one: ' and $count more file',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String diffPreviewTruncatedLines(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Diff preview truncated: $count lines omitted to keep UI responsive.',
+      one: 'Diff preview truncated: $count line omitted to keep UI responsive.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitGraphMetricMerges(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count merges',
+      one: '$count merge',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitGraphMetricRefs(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count refs',
+      one: '$count ref',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatCodeCommentCardsExpandAll(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Show $count comments',
+      one: 'Show $count comment',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String taskSearchExpandMoreSnippets(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Show $count more snippets',
+      one: 'Show $count more snippet',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String taskTimelineDaysAgo(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count days ago',
+      one: '$count day ago',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsMigrationCandidatesCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count candidates',
+      one: '$count candidate',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String resourceManagerStorageLegendMore(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count other categories',
+      one: '$count other category',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String resourceManagerStorageErrors(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count directories could not be read; totals may be low.',
+      one: '$count directory could not be read; totals may be low.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String resourceManagerStorageMoreEntries(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count more items',
+      one: '$count more item',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String resourceManagerStorageCleanPartial(int count, num size) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Freed $size; $count items could not be deleted',
+      one: 'Freed $size; $count item could not be deleted',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsMcpServersImportSummary(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Found $count importable MCP servers',
+      one: 'Found $count importable MCP server',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsMcpServersImportItemCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count MCP servers',
+      one: '$count MCP server',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsModelProviderCodingPlanEnterpriseSeatCountValue(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count seats',
+      one: '$count seat',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsModelProviderModelsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count models',
+      one: '$count model',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String codingPlanQuotaResetOpenDialog(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Get $count reset quotas',
+      one: 'Get $count reset quota',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsSkillsImportSummary(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Found $count importable skills',
+      one: 'Found $count importable skill',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsSkillsImportSkillCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count skills',
+      one: '$count skill',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsSkillsImportItemCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count skills',
+      one: '$count skill',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsStoreSourcesPluginCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count plugins',
+      one: '$count plugin',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsMarketplacesPlugins(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count plugins',
+      one: '$count plugin',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsMarketplaceGroupCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count plugins',
+      one: '$count plugin',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsImportItemCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count plugins',
+      one: '$count plugin',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsMarketplacesCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count marketplaces',
+      one: '$count marketplace',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsMarketplaceSearchResults(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count matching plugins',
+      one: '$count matching plugin',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsDetailItems(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items',
+      one: '$count item',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsSyncUnitItemCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items',
+      one: '$count item',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowRunArtifactsPresetItems(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items',
+      one: '$count item',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsImportSummary(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Found $count importable plugins',
+      one: 'Found $count importable plugin',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsCommandsImportSummary(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Found $count importable commands',
+      one: 'Found $count importable command',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsCommandsImportItemCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count commands',
+      one: '$count command',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsSyncUnitCategoryCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count categories',
+      one: '$count category',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String onboardingFooterSelection(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items selected',
+      one: '$count item selected',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatQueueSendConfirmDescription(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'You\'re about to send a message. Clear the $count previously queued messages?',
+      one:
+          'You\'re about to send a message. Clear the $count previously queued message?',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatReasoningDurationSeconds(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count seconds',
+      one: '$count second',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowGraphCardTasks(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count tasks',
+      one: '$count task',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowGraphCardReads(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count reads',
+      one: '$count read',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowTimelineRounds(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'visited $count times',
+      one: 'visited $count time',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowTimelineRosterMoreTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count more subagents · list everyone in the run pane',
+      one: '$count more subagent · list everyone in the run pane',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowTimelineRosterDoorList(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count more subagents · list them here',
+      one: '$count more subagent · list them here',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowTimelineRosterDoorFold(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count more subagents · fold',
+      one: '$count more subagent · fold',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowCardPhases(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count phases',
+      one: '$count phase',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowHolePhasesAdded(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count phases',
+      one: '$count phase',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowCardAgents(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count agents',
+      one: '$count agent',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowCardAgentsWorking(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count agents working',
+      one: '$count agent working',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowCardRounds(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count rounds',
+      one: '$count round',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowCardArtifacts(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count artifacts',
+      one: '$count artifact',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowDigestQuestions(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count questions',
+      one: '$count question',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatAskQuestionQuestionsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count questions',
+      one: '$count question',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowDigestHoles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count holes to fill',
+      one: '$count hole to fill',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowCardHoles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count holes',
+      one: '$count hole',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowGetRunRunningNodes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count running nodes',
+      one: '$count running node',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowScriptListTruncated(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Only the first $count steps are shown.',
+      one: 'Only the first $count step is shown.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowScriptResultMatches(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count matches',
+      one: '$count match',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowScriptResultLines(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count lines',
+      one: '$count line',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallAgentOutputHiddenRows(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count earlier rows omitted; open split view for full output',
+      one: '$count earlier row omitted; open split view for full output',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatAttachmentsMaxFiles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'You can attach up to $count attachments',
+      one: 'You can attach up to $count attachment',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String feedbackSupplementAttachmentLimit(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'You can add up to $count attachments',
+      one: 'You can add up to $count attachment',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String feedbackSubmitScreenshotLimit(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'You can add up to $count screenshots',
+      one: 'You can add up to $count screenshot',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatAttachmentsTopicHistory(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Topic history · $count messages',
+      one: 'Topic history · $count message',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatMentionCategoryResults(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count matches',
+      one: '$count match',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatMentionWhiteboardsStrokeCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count strokes',
+      one: '$count stroke',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatPermissionWorkflowMaxConcurrency(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'At most $count subagents at once',
+      one: 'At most $count subagent at once',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatPermissionWorkflowSaveArgsShowAll(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Show all $count arguments',
+      one: 'Show all $count argument',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String resourceManagerProcessCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count processes',
+      one: '$count process',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String resourceManagerNetworkCount(int count, String dropped) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count requests · $dropped evicted or dropped',
+      one: '$count request · $dropped evicted or dropped',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String taskListWorkflowRunLiveCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count workflows running',
+      one: '$count workflow running',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String automationsErrorCreateLimit(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'You can keep up to $count scheduled tasks, including paused, completed, and failed tasks. Delete one before creating another.',
+      one:
+          'You can keep up to $count scheduled task, including paused, completed, and failed tasks. Delete one before creating another.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String automationsRunCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Ran $count times',
+      one: 'Ran $count time',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallCuaListWindowsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count windows',
+      one: '$count window',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallCuaDetailsWindowsFound(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Found $count windows',
+      one: 'Found $count window',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallCuaDetailsTyped(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Typed $count characters',
+      one: 'Typed $count character',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallCuaDetailsAppsFound(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Found $count running apps',
+      one: 'Found $count running app',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsUsageDailyChartDescription(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Token usage trend by day across $count days.',
+      one: 'Token usage trend by day across $count day.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsUsageHeatmapCell(int count, String date, num tokens) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$date\n$tokens tokens · $count messages',
+      one: '$date\n$tokens tokens · $count message',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsUsageHeatmapWeeklyCell(int count, String date, num tokens) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$date week\n$tokens tokens · $count messages',
+      one: '$date week\n$tokens tokens · $count message',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsUsageHeatmapCumulativeCell(
+      int count, String date, num tokens) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Through $date week cumulative\n$tokens tokens · $count messages',
+      one: 'Through $date week cumulative\n$tokens tokens · $count message',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsUsageHeatmapToolCell(int count, String date, num tokens) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$date\n$tokens tokens · $count tools',
+      one: '$date\n$tokens tokens · $count tool',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsUsageHeatmapWeeklyToolCell(
+      int count, String date, num tokens) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$date week\n$tokens tokens · $count tools',
+      one: '$date week\n$tokens tokens · $count tool',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsUsageHeatmapCumulativeToolCell(
+      int count, String date, num tokens) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Through $date week cumulative\n$tokens tokens · $count tools',
+      one: 'Through $date week cumulative\n$tokens tokens · $count tool',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowRunUsageValue(int count, num tokens) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$tokens tokens · $count steps',
+      one: '$tokens tokens · $count step',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsSkillsFooterSummary(int count, String enabled) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count skills · $enabled enabled',
+      one: '$count skill · $enabled enabled',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get settingsSubagentsSaveConflict =>
+      'A subagent with this name already exists.';
+
+  @override
+  String get settingsSubagentsSaveFailed =>
+      'Could not save the subagent. Try again.';
+
+  @override
+  String settingsSubagentsFooterSummary(int count, String enabled) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count subagents · $enabled enabled',
+      one: '$count subagent · $enabled enabled',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsFooterSummary(int count, String enabled) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count plugins · $enabled enabled',
+      one: '$count plugin · $enabled enabled',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String quickPickFindResults(int count, String current) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$current / $count results',
+      one: '$current / $count result',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatMessageToolSliceNotice(int count, String shown) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Showing $shown / $count tool calls.',
+      one: 'Showing $shown / $count tool call.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowCardSteps(int count, String done) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$done/$count steps',
+      one: '$done/$count step',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowRunTruncated(int count, String shown) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Details shown for $shown of $count steps',
+      one: 'Details shown for $shown of $count step',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsStoreViewMore(int count, String names) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'See $names, and $count more',
+      zero: 'See $names',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get cmdNotSupportedYet =>
+      'This server doesn\'t support that command yet. Update the server or try again later.';
+
+  @override
+  String get sidebarProjects => 'Projects';
+
+  @override
+  String get sidebarChats => 'Chats';
+
+  @override
+  String get taskListDeleteFailed => 'Could not delete task';
+
+  @override
+  String get screensRetry => 'Retry';
+
+  @override
+  String get screensCancel => 'Cancel';
+
+  @override
+  String get screensEdit => 'Edit';
+
+  @override
+  String get screensOffline => 'Offline - showing cached data';
+
+  @override
+  String get screensExpand => 'Expand';
+
+  @override
+  String get screensCollapse => 'Collapse';
+
+  @override
+  String get automationsErrorTitle => 'Could not load automations';
+
+  @override
+  String get automationsHistory => 'Run history';
+
+  @override
+  String automationsEditTooltip(String name) {
+    return 'Edit $name';
+  }
+
+  @override
+  String get automationsRunSuccess => 'Success';
+
+  @override
+  String get automationsRunFailed => 'Failed';
+
+  @override
+  String get automationsRunRunning => 'Running';
+
+  @override
+  String get automationsRunSkipped => 'Skipped';
+
+  @override
+  String automationsScheduleNext(String schedule, String next) {
+    return '$schedule - $next';
+  }
+
+  @override
+  String get rewindEmptyTitle => 'Nothing to rewind';
+
+  @override
+  String get rewindErrorTitle => 'Could not load turns';
+
+  @override
+  String rewindTurn(int n) {
+    return 'Turn $n';
+  }
+
+  @override
+  String get rewindTurnDone => 'Done';
+
+  @override
+  String get rewindTurnCurrent => 'Current';
+
+  @override
+  String get rewindTurnUpcoming => 'Upcoming';
+
+  @override
+  String get rewindTurnFailed => 'Failed';
+
+  @override
+  String get rewindTurnSelected => 'Selected';
+
+  @override
+  String get rewindConflictTitle => 'Newer local changes';
+
+  @override
+  String get rewindConflictKeep => 'Keep both';
+
+  @override
+  String get rewindConflictOverwrite => 'Overwrite local';
+
+  @override
+  String get rewindChangeAdded => 'Added';
+
+  @override
+  String get rewindChangeModified => 'Modified';
+
+  @override
+  String get rewindChangeDeleted => 'Deleted';
+
+  @override
+  String rewindLines(int added, int removed) {
+    return '+$added -$removed';
+  }
+
+  @override
+  String rewindFilesWillChange(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count files will be restored',
+      one: '$count file will be restored',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get subagentsEmptyTitle => 'No subagents running';
+
+  @override
+  String get subagentsErrorTitle => 'Could not load subagents';
+
+  @override
+  String subagentsCancelTooltip(String name) {
+    return 'Cancel $name';
+  }
+
+  @override
+  String get subagentQueued => 'Queued';
+
+  @override
+  String get subagentRunning => 'Running';
+
+  @override
+  String get subagentDone => 'Done';
+
+  @override
+  String get subagentFailed => 'Failed';
+
+  @override
+  String get subagentCanceled => 'Canceled';
+
+  @override
+  String get usageEmptyTitle => 'No usage yet';
+
+  @override
+  String get usageErrorTitle => 'Could not load usage';
+
+  @override
+  String get usageSectionDaily => 'Daily';
+
+  @override
+  String get usageSectionSession => 'Session metrics';
+
+  @override
+  String get usageChartDailyCost => 'Daily cost';
+
+  @override
+  String get usageStatTokens => 'Tokens';
+
+  @override
+  String get usageStatCost => 'Cost';
+
+  @override
+  String get usageStatSessions => 'Sessions';
+
+  @override
+  String get usageStatRequests => 'Requests';
+
+  @override
+  String get notificationsSystem => 'System';
+
+  @override
+  String get notificationsPermissions => 'Permissions';
+
+  @override
+  String get notificationsEmptyTitle => 'No notifications';
+
+  @override
+  String get notificationsErrorTitle => 'Could not load notifications';
+
+  @override
+  String get integrationsConnect => 'Connect';
+
+  @override
+  String get integrationsDisconnect => 'Disconnect';
+
+  @override
+  String get integrationsConnected => 'Connected';
+
+  @override
+  String get integrationsConnecting => 'Connecting';
+
+  @override
+  String get integrationsFailed => 'Failed';
+
+  @override
+  String get integrationsDisconnected => 'Disconnected';
+
+  @override
+  String get integrationsEmptyTitle => 'Nothing here yet';
+
+  @override
+  String get integrationsErrorTitle => 'Could not load';
+
+  @override
+  String integrationsToolsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count tools',
+      one: '$count tool',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get hubErrorOauthFlowExpired => 'Login expired. Please try again.';
+
+  @override
+  String get hubErrorOauthFlowSuperseded =>
+      'Replaced by a newer login request.';
+
+  @override
+  String get hubErrorOauthNoActiveProvider => 'No login provider is available.';
+
+  @override
+  String get hubErrorNotSignedIn => 'You are not signed in.';
+
+  @override
+  String get hubErrorOauthNoRefreshToken => 'Please sign in again.';
+
+  @override
+  String get hubErrorOauthInitInvalid =>
+      'Could not start login. Please try again.';
+
+  @override
+  String get hubErrorOauthCallbackInvalid =>
+      'The login response is incomplete. Please try again.';
+
+  @override
+  String hubErrorOauthRefreshUnsupported(String displayName) {
+    return '$displayName cannot be refreshed. Please sign in again.';
+  }
+
+  @override
+  String get hubErrorTokenExchangeFailed =>
+      'Could not complete sign-in with the provider.';
+
+  @override
+  String hubErrorBigmodelExchangeFailed(String code) {
+    return 'Could not complete sign-in with the provider (code $code).';
+  }
+
+  @override
+  String get hubErrorAccountSettingsChanged =>
+      'Account settings changed. Please try again.';
+
+  @override
+  String get hubErrorDeviceNameLength =>
+      'The device name must be 1 to 80 characters.';
+
+  @override
+  String get hubErrorWidgetStateInvalid => 'The widget state is not valid.';
+
+  @override
+  String get hubErrorInternal =>
+      'Something went wrong. Please try again later.';
+
+  @override
+  String get hubErrorZaiOauthRequired => 'Sign in to Z.ai first.';
+
+  @override
+  String get hubErrorNoBigmodelApiKey => 'Add a BigModel API key first.';
+
+  @override
+  String signInStartTitle(String provider) {
+    return 'Sign in with $provider';
+  }
+
+  @override
+  String get signInStartBody =>
+      'Use your existing plan instead of an API key. Your browser opens to finish.';
+
+  @override
+  String signInStartAction(String provider) {
+    return 'Sign in with $provider';
+  }
+
+  @override
+  String get signInStartingTitle => 'Preparing sign-in';
+
+  @override
+  String signInWaitingTitle(String provider) {
+    return 'Waiting for $provider authentication...';
+  }
+
+  @override
+  String get signInWaitingBody =>
+      'Finish signing in in your browser. The app continues on its own.';
+
+  @override
+  String get signInLoopbackCaption => 'Listening for the browser on';
+
+  @override
+  String get signInOpenAgain => 'Open browser again';
+
+  @override
+  String get signInCopyLink => 'Copy link';
+
+  @override
+  String get signInLinkCopied => 'Copied';
+
+  @override
+  String get signInPasteToggle =>
+      'Browser did not return? Paste the redirect URL';
+
+  @override
+  String get signInPasteTitle => 'Redirect URL';
+
+  @override
+  String get signInPasteBody =>
+      'Copy the full address from the browser bar after signing in and paste it here.';
+
+  @override
+  String get signInPasteSubmit => 'Finish sign-in';
+
+  @override
+  String get signInCompletingTitle => 'Finishing sign-in';
+
+  @override
+  String get signInSuccessTitle => 'Signed in';
+
+  @override
+  String get signInSuccessBody => 'Account linked';
+
+  @override
+  String get signInDone => 'Done';
+
+  @override
+  String get signInErrorTitle => 'Sign-in failed';
+
+  @override
+  String get signInErrorDetails => 'Technical details';
+
+  @override
+  String get signInErrorNetwork => 'Network error during sign-in';
+
+  @override
+  String get signInErrorDenied => 'Sign-in was declined';
+
+  @override
+  String get signInErrorExpired => 'Sign-in expired, try again';
+
+  @override
+  String get signInErrorInvalidState => 'Sign-in session mismatch, try again';
+
+  @override
+  String get signInErrorNotEntitled => 'This account has no eligible plan';
+
+  @override
+  String get signInErrorListenerUnavailable =>
+      'Could not start the local sign-in listener';
+
+  @override
+  String get signInRetry => 'Try again';
+
+  @override
+  String get signInProgress => 'Waiting';
+
+  @override
+  String accountName(String provider) {
+    return '$provider account';
+  }
+
+  @override
+  String get accountSignedIn => 'Signed in';
+
+  @override
+  String get accountSignedOut => 'Signed out';
+
+  @override
+  String get accountExpired => 'Expired';
+
+  @override
+  String get accountActionSignIn => 'Sign in';
+
+  @override
+  String get accountActionSignOut => 'Sign out';
+
+  @override
+  String get accountActionSignInAgain => 'Sign in again';
+
+  @override
+  String get subagentsPageActiveTitle => 'Active subagents';
+
+  @override
+  String get subagentsPageSettingsTitle => 'Context management';
+
+  @override
+  String get subagentsPageThresholdTitle => 'Context threshold';
+
+  @override
+  String get subagentsPageThresholdHint =>
+      'The chosen action runs when a run reaches this share of its window.';
+
+  @override
+  String get subagentsPageActionTitle => 'At the threshold';
+
+  @override
+  String get subagentsPageCompactTitle => 'Compact early';
+
+  @override
+  String get subagentsPageCompactBody =>
+      'The agent summarizes its context and continues in place.';
+
+  @override
+  String get subagentsPageHandoffTitle => 'Close and hand off';
+
+  @override
+  String get subagentsPageHandoffBody =>
+      'The agent closes and a new subagent starts with a summary.';
+
+  @override
+  String get subagentsPageOffTitle => 'Off';
+
+  @override
+  String get subagentsPageOffBody => 'No automatic action at the threshold.';
+
+  @override
+  String get subagentsPageMaxDepthTitle => 'Max nesting depth';
+
+  @override
+  String get subagentsPageMaxDepthHint =>
+      'How many levels of subagents may nest.';
+
+  @override
+  String get mediaPreviewPlay => 'Play';
+
+  @override
+  String get mediaPreviewPause => 'Pause';
+
+  @override
+  String get mediaPreviewSeek => 'Playback position';
+
+  @override
+  String get subagentsPageMaxConcurrentTitle => 'Max concurrent subagents';
+
+  @override
+  String get subagentsPageMaxConcurrentHint =>
+      'How many subagents may run at the same time.';
+
+  @override
+  String get subagentsPageDecrease => 'Decrease';
+
+  @override
+  String get subagentsPageIncrease => 'Increase';
+
+  @override
+  String get subagentsPageStop => 'Stop';
+
+  @override
+  String get subagentsPageHandoff => 'Hand off';
+
+  @override
+  String get stopConfirmTitle => 'Stop this subagent?';
+
+  @override
+  String stopConfirmBody(String runName) {
+    return '$runName stops now and cannot resume where it left off.';
+  }
+
+  @override
+  String get stopConfirmAction => 'Stop';
+
+  @override
+  String get stopConfirmCancel => 'Cancel';
+
+  @override
+  String get subagentsPageContextUsed => 'Context used';
+
+  @override
+  String get subagentsPageTokens => 'Tokens';
+
+  @override
+  String get subagentsPageOverThreshold => 'Over threshold';
+
+  @override
+  String get subagentsPageStateRunning => 'Running';
+
+  @override
+  String get subagentsPageStateStopping => 'Stopping';
+
+  @override
+  String get subagentsPageStateStopped => 'Stopped';
+
+  @override
+  String get subagentsPageStateHandedOff => 'Handed off';
+
+  @override
+  String get subagentsPageStateDone => 'Done';
+
+  @override
+  String get subagentsPageStateFailed => 'Failed';
+
+  @override
+  String get subagentsPageEmptyTitle => 'No active subagents';
+
+  @override
+  String get subagentsPageErrorTitle => 'Could not load subagents';
+
+  @override
+  String get subagentsPageOffline => 'Offline';
+
+  @override
+  String get reviewScanSecrets => 'Scan secrets';
+
+  @override
+  String get reviewCreatePr => 'Create PR';
+
+  @override
+  String get reviewOpenPr => 'Open PR';
+
+  @override
+  String get reviewCiLabel => 'CI';
+
+  @override
+  String get reviewCiNone => 'No checks';
+
+  @override
+  String get reviewCiPending => 'Pending';
+
+  @override
+  String get reviewCiPassing => 'Passing';
+
+  @override
+  String get reviewCiFailing => 'Failing';
+
+  @override
+  String reviewCiStatus(String status) {
+    return 'CI: $status';
+  }
+
+  @override
+  String get reviewSecretsScanFailed =>
+      'Secret scan failed; commit is disabled';
+
+  @override
+  String reviewSummary(int count, int added, int removed) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count files changed',
+      one: '$count file changed',
+    );
+    return '$_temp0, +$added -$removed';
+  }
+
+  @override
+  String reviewSummaryCounts(int added, int removed) {
+    return '+$added -$removed';
+  }
+
+  @override
+  String get reviewTitle => 'Review';
+
+  @override
+  String get reviewFilesTitle => 'Changed files';
+
+  @override
+  String get reviewKindAdded => 'Added';
+
+  @override
+  String get reviewKindModified => 'Modified';
+
+  @override
+  String get reviewKindDeleted => 'Deleted';
+
+  @override
+  String get reviewKindRenamed => 'Renamed';
+
+  @override
+  String get reviewKindBinary => 'Binary';
+
+  @override
+  String get reviewApply => 'Apply';
+
+  @override
+  String get reviewDiscard => 'Discard';
+
+  @override
+  String get reviewDecisionApplied => 'Applied';
+
+  @override
+  String get reviewDecisionDiscarded => 'Discarded';
+
+  @override
+  String get reviewDiscardConfirmTitle => 'Discard changes?';
+
+  @override
+  String reviewDiscardConfirmBody(String path) {
+    return 'Changes to $path will be discarded and cannot be recovered.';
+  }
+
+  @override
+  String get reviewDiscardConfirmAction => 'Discard';
+
+  @override
+  String get reviewShowChanges => 'Show changes';
+
+  @override
+  String get reviewHideChanges => 'Hide changes';
+
+  @override
+  String get reviewBinaryNote => 'Binary file, no diff to show.';
+
+  @override
+  String get reviewGitUnavailable =>
+      'Git is not available on this device. File review still works, but git operations are disabled.';
+
+  @override
+  String get reviewNoHunksNote => 'No changes to show.';
+
+  @override
+  String get reviewLineAdded => 'Added line';
+
+  @override
+  String get reviewLineRemoved => 'Removed line';
+
+  @override
+  String get reviewSecretsTitle => 'Possible secrets found';
+
+  @override
+  String get reviewSecretsBody =>
+      'Remove these values before committing. Commit stays disabled until then.';
+
+  @override
+  String reviewSecretLine(int n) {
+    return 'Line $n';
+  }
+
+  @override
+  String get reviewCommitBlockedNote =>
+      'Commit is blocked by the secrets above.';
+
+  @override
+  String get reviewPageCreatePr => 'Create pull request';
+
+  @override
+  String get reviewPagePrCreated => 'Pull request created';
+
+  @override
+  String get reviewPageOpenPr => 'Open in browser';
+
+  @override
+  String get reviewPageCiNone => 'No checks';
+
+  @override
+  String get reviewPageCiPending => 'Checks running';
+
+  @override
+  String get reviewPageCiPassing => 'Checks passing';
+
+  @override
+  String get reviewPageCiFailing => 'A check failed';
+
+  @override
+  String get reviewCiLogTitle => 'Failed log tail';
+
+  @override
+  String get reviewEmptyTitle => 'Nothing to review';
+
+  @override
+  String get reviewErrorTitle => 'Could not load the review';
+
+  @override
+  String get reviewOffline => 'Offline';
+
+  @override
+  String get reviewProgress => 'Working';
+
+  @override
+  String get reviewPrSheetTitle => 'Create pull request';
+
+  @override
+  String get reviewPrTitleField => 'Title';
+
+  @override
+  String get reviewPrBodyField => 'Description';
+
+  @override
+  String get reviewPrBaseField => 'Base branch';
+
+  @override
+  String get reviewPrHeadField => 'Head branch';
+
+  @override
+  String get reviewPrSubmit => 'Create';
+
+  @override
+  String get reviewPrBusy => 'Creating pull request...';
+
+  @override
+  String get reviewPrError => 'Could not create the pull request. Try again.';
+
+  @override
+  String get reviewRestoreTitle => 'Restore files?';
+
+  @override
+  String get reviewRestoreBody =>
+      'These changes will be made to the files in your workspace.';
+
+  @override
+  String get reviewRestoreEdited => 'Edited';
+
+  @override
+  String get reviewRestoreDeleted => 'Deleted';
+
+  @override
+  String get reviewRestoreCreated => 'Created';
+
+  @override
+  String get reviewRestoreEmpty => 'No file changes to restore';
+
+  @override
+  String get pluginPaneRefresh => 'Refresh';
+
+  @override
+  String get pluginPaneExpand => 'Expand pane';
+
+  @override
+  String get pluginPaneCollapse => 'Collapse pane';
+
+  @override
+  String get pluginPaneClose => 'Close';
+
+  @override
+  String get pluginPaneSandbox => 'Sandboxed';
+
+  @override
+  String get pluginPaneLoadingTitle => 'Loading app...';
+
+  @override
+  String get pluginPaneProgress => 'Loading';
+
+  @override
+  String get pluginPaneInstallTitle => 'This app needs to be installed';
+
+  @override
+  String get pluginPaneInstallBody =>
+      'The app is downloaded and runs in a sandbox. It cannot reach your files.';
+
+  @override
+  String get pluginPaneInstall => 'Install';
+
+  @override
+  String get pluginPaneInstalling => 'Installing...';
+
+  @override
+  String get pluginPaneErrorTitle => 'Could not show the app';
+
+  @override
+  String get pluginPaneRetry => 'Try again';
+
+  @override
+  String get pluginPaneEmptyTitle => 'Nothing to show yet';
+
+  @override
+  String get pluginPaneEmptyBody =>
+      'The plugin UI appears here when its tool runs.';
+
+  @override
+  String get pluginPaneErrorTimeout => 'The app UI took too long to load.';
+
+  @override
+  String pluginPaneSourceFrom(String name) {
+    return 'From plugin $name';
+  }
+
+  @override
+  String pluginPaneSizeBytes(String value) {
+    return '$value B';
+  }
+
+  @override
+  String pluginPaneSizeKb(String value) {
+    return '$value KB';
+  }
+
+  @override
+  String pluginPaneSizeMb(String value) {
+    return '$value MB';
+  }
+
+  @override
+  String pluginPaneSizeGb(String value) {
+    return '$value GB';
+  }
+
+  @override
+  String pluginPaneInstallSummary(int count, String size) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count packages',
+      one: '$count package',
+    );
+    return '$_temp0 · $size';
+  }
+
+  @override
+  String get filesAccessTitle => 'All files access';
+
+  @override
+  String get filesAccessDescription =>
+      'Lets Reev read and edit files in folders you choose on this device.';
+
+  @override
+  String get filesAccessGrant => 'Grant access';
+
+  @override
+  String get filesAccessGranted => 'Access granted';
+
+  @override
+  String get filesAccessPromptTitle => 'Allow access to your files?';
+
+  @override
+  String get filesAccessPromptBody =>
+      'Reev needs all files access to work with the folders you pick. You can change this in Settings anytime.';
+
+  @override
+  String get modelRemovedPickAnother => 'This model was removed. Pick another.';
+
+  @override
+  String get filesNewFile => 'New file';
+
+  @override
+  String get homeSuggestionWeeklySummaryLabel => 'Weekly Summary';
+
+  @override
+  String get homeSuggestionWeeklySummaryPrompt =>
+      'Summarize this week\'s changes, completed work, risks, and next steps.';
+
+  @override
+  String get homeSuggestionErrorFixLabel => 'Error Fix';
+
+  @override
+  String get homeSuggestionErrorFixPrompt =>
+      'Find the reported errors, identify their root causes, and apply focused fixes.';
+
+  @override
+  String get homeSuggestionPptLabel => 'PPT Creation';
+
+  @override
+  String get homeSuggestionPptPrompt =>
+      'Create a clean PowerPoint presentation from the requested topic and key points.';
+
+  @override
+  String get homeSuggestionIdleTaskLabel => 'Idle-time task';
+
+  @override
+  String settingsMcpPinsPendingTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count tools waiting for approval',
+      one: '$count tool waiting for approval',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get settingsMcpPinsPendingDescription =>
+      'A connected MCP server offers tools you have not approved yet. Nothing runs until you approve it.';
+
+  @override
+  String get settingsMcpPinsStatusNew => 'New';
+
+  @override
+  String get settingsMcpPinsStatusChanged => 'Changed';
+
+  @override
+  String get settingsMcpPinsApprove => 'Approve';
+
+  @override
+  String get settingsMcpPinsDismiss => 'Dismiss';
+
+  @override
+  String get settingsDbStatusReady => '2P Mode ready';
+
+  @override
+  String get settingsDbStatusUnavailable => '2P Mode unavailable';
+
+  @override
+  String get settingsDbValidation =>
+      'Host, port (1-65535), username and database are required.';
+
+  @override
+  String get composerOffline => 'You\'re offline. Your text is kept.';
+
+  @override
+  String get appOfflineStrip => 'Offline. Sending needs a network.';
+
+  @override
+  String get settingsBudgetTitle => 'Spending budget';
+
+  @override
+  String get settingsBudgetDescription =>
+      'A hard stop. Model calls are refused once spending reaches the daily limit, until you approve an overrun.';
+
+  @override
+  String get settingsBudgetCurrentLimit => 'Daily limit';
+
+  @override
+  String get settingsBudgetNoLimit => 'No daily limit set';
+
+  @override
+  String get settingsBudgetSpent => 'Spent';
+
+  @override
+  String get settingsBudgetLimitField => 'Daily limit in USD';
+
+  @override
+  String get settingsBudgetSave => 'Save daily limit';
+
+  @override
+  String get settingsBudgetRemove => 'Remove daily limit';
+
+  @override
+  String get settingsBudgetSaved =>
+      'Budget saved. Earlier overrun approvals were cleared.';
+
+  @override
+  String get settingsBudgetInvalid => 'Enter an amount greater than zero';
+
+  @override
+  String get settingsBudgetUnavailable =>
+      'Budget is not available on this device';
+
+  @override
+  String get settingsBudgetExceededTitle => 'Budget reached';
+
+  @override
+  String get settingsBudgetApprove => 'Approve overrun';
+
+  @override
+  String get settingsBudgetApproved => 'Overrun approved';
+
+  @override
+  String get settingsBudgetApprovedNote =>
+      'Overrun approved. Model calls are allowed past the limit.';
+
+  @override
+  String get settingsBudgetExceededMessage =>
+      'Spending budget reached, so the model call was stopped. Approve an overrun in Settings > Usage stats to continue.';
+
+  @override
+  String settingsBudgetExceededMessageWithAmounts(String spent, String limit) {
+    return 'Spending budget reached ($spent of $limit), so the model call was stopped. Approve an overrun in Settings > Usage stats to continue.';
+  }
+
+  @override
+  String get settingsBudgetCostLabel => 'Total cost';
+
+  @override
+  String get settingsBudgetCostEstimatedLabel => 'Estimated cost';
+
+  @override
+  String settingsBudgetCostUnpriced(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count calls have no price',
+      one: '$count call has no price',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String shareIntakeFileRevoked(String name) {
+    return 'Couldn\'t add $name: the app that shared it no longer allows access.';
+  }
+
+  @override
+  String shareIntakeFileTooLarge(String name) {
+    return 'Couldn\'t add $name: the shared files together are over 64 MB.';
+  }
+
+  @override
+  String get composerMic => 'Dictate';
+
+  @override
+  String get composerMicStop => 'Stop dictation';
+
+  @override
+  String get composerSpeechFailed => 'Voice input failed.';
+
+  @override
+  String reviewCommentTitleLine(String line) {
+    return 'Comment on line $line';
+  }
+
+  @override
+  String get reviewCommentHint => 'Tell the agent what to change';
+
+  @override
+  String get reviewCommentSend => 'Send to agent';
+
+  @override
+  String get reviewCommentCancel => 'Cancel';
+
+  @override
+  String get reviewCommentSent => 'Comment sent to the agent';
+
+  @override
+  String get reviewCommentFailed => 'The comment could not be sent.';
+
+  @override
+  String get codeHeaderComment => 'Comment';
+
+  @override
+  String get settingsBudgetDailyLiftWarning =>
+      'Approving also lifts the daily limit: spending is allowed past it for the rest of the day, until you save the limits again.';
+
+  @override
+  String get settingsBudgetDailyLifted =>
+      'Approved. The daily limit is lifted for the rest of the day.';
+
+  @override
+  String get settingsBudgetNoSession =>
+      'Open a session first, then approve the overrun from there.';
+
+  @override
+  String get settingsModelProviderAccountSignedIn => 'Signed in';
+
+  @override
+  String settingsModelProviderAccountSignedInAs(String email) {
+    return 'Signed in as $email';
+  }
+
+  @override
+  String get settingsModelProviderAccountUsageNotLoaded =>
+      'Usage not loaded yet';
+
+  @override
+  String settingsModelProviderAccountUsageSession(String percent) {
+    return 'Session: $percent% left';
+  }
+
+  @override
+  String get settingsModelProviderAccountUsageSessionLimit =>
+      'Session: limit reached';
+
+  @override
+  String settingsModelProviderAccountUsageWeekly(String percent) {
+    return 'Weekly: $percent% left';
+  }
+
+  @override
+  String get settingsModelProviderAccountUsageWeeklyLimit =>
+      'Weekly: limit reached';
+
+  @override
+  String settingsModelProviderAccountResetsIn(String time) {
+    return 'Resets in $time';
+  }
+
+  @override
+  String get settingsModelProviderAccountSignOut => 'Sign out';
+
+  @override
+  String get settingsModelProviderAccountNoModelsYet =>
+      'No models yet. Discover what this account can use.';
+
+  @override
+  String get settingsModelProviderDiscoveryNoneFound =>
+      'Discovery found no models for this account.';
+
+  @override
+  String get settingsModelProviderDiscoveryNotSignedIn =>
+      'This account is not signed in, so no models could be loaded.';
+
+  @override
+  String get settingsModelProviderDiscoveryNetwork =>
+      'Could not reach the server. Check the connection and try again.';
+
+  @override
+  String get settingsModelProviderDiscoveryNotJson =>
+      'The reply from the server could not be read. Try again.';
+
+  @override
+  String settingsModelProviderDiscoveryHttp(String status) {
+    return 'The server returned $status while listing models.';
+  }
+
+  @override
+  String get settingsModelProviderAccountDiscoveryFailed =>
+      'Discovery failed. Try again.';
+
+  @override
+  String get settingsModelProviderRetry => 'Retry';
+
+  @override
+  String get connectTitle => 'Connect to your server';
+
+  @override
+  String get connectBody =>
+      'Enter the address and access token of your Reev server.';
+
+  @override
+  String get connectUrlLabel => 'Server address';
+
+  @override
+  String get connectTokenLabel => 'Access token';
+
+  @override
+  String get connectOriginLabel => 'Origin (optional)';
+
+  @override
+  String get connectErrEmpty => 'Enter the server address.';
+
+  @override
+  String get connectErrUrl => 'That is not a valid address.';
+
+  @override
+  String get connectErrScheme =>
+      'Use a ws://, wss://, http:// or https:// address.';
+
+  @override
+  String get connectErrToken => 'Enter the access token.';
+
+  @override
+  String get connectRelayUnsupported =>
+      'Hosted-relay links aren\'t supported in this build. Use your server\'s direct address and token.';
+
+  @override
+  String get homeWorkspacesLoading => 'Loading workspaces…';
+
+  @override
+  String get homeWorkspacesEmpty => 'This server has no workspaces.';
+
+  @override
+  String get homeWorkspacesFailed => 'Could not load workspaces.';
+
+  @override
+  String get homeChangeServer => 'Change server';
+
+  @override
+  String get sidePaneNoWorkspace => 'No active workspace';
+
+  @override
+  String get sidePaneTabUnavailable => 'This tab type is not available yet';
+
+  @override
+  String get sidePaneNoFiles => 'No files to show';
+
+  @override
+  String get sidePaneNoFilesHint =>
+      'Workspace files appear here once connected';
+
+  @override
+  String get sidePaneSemantics => 'Side pane';
+
+  @override
+  String get terminalStartFailed => 'Could not start the terminal';
+
+  @override
+  String get terminalUnavailable => 'Terminal unavailable';
+
+  @override
+  String get terminalLocalShellHint =>
+      'Interactive local shell. The agent\'s command runs appear in the chat, not here.';
+
+  @override
+  String get terminalRun => 'Run';
+
+  @override
+  String tableSaved(Object name) {
+    return 'Saved $name';
+  }
+
+  @override
+  String get userInputHint => 'Type your answer';
+
+  @override
+  String get userInputSkip => 'Skip';
+
+  @override
+  String get userInputOther => 'Other';
+
+  @override
+  String get userInputDismiss => 'Dismiss';
+
+  @override
+  String get mdImageLabel => 'Image';
+
+  @override
+  String get mdFileLabel => 'File';
+
+  @override
+  String get mdOpenImage => 'Open image full screen';
+
+  @override
+  String get mdTableWrap => 'Toggle cell wrap';
+
+  @override
+  String settingsModelProviderAccountUsageAge(String age) {
+    return 'Updated $age ago';
+  }
+
+  @override
+  String get settingsPermissionTimeoutTitle => 'Permission timeout';
+
+  @override
+  String get settingsPermissionTimeoutSubtitle =>
+      'How long an unanswered permission request waits before it is denied.';
+
+  @override
+  String settingsPermissionTimeoutDefaultLabel(String seconds) {
+    return 'Default: $seconds seconds';
+  }
+
+  @override
+  String settingsPermissionTimeoutInvalidRange(String min, String max) {
+    return 'Enter a whole number from $min to $max seconds.';
+  }
+
+  @override
+  String get settingsPermissionTimeoutCannotSave =>
+      'Cannot save right now. The current timeout is unchanged.';
+
+  @override
+  String get commonSaved => 'Saved';
+
+  @override
+  String get commonUnitSeconds => 'seconds';
+
+  @override
+  String get settingsDbPoolIdleTitle => 'Warm connection idle timeout';
+
+  @override
+  String get settingsDbPoolIdleSubtitle =>
+      'Close a warm 2P database connection after it sits unused this long. 0 keeps it open until the app closes.';
+
+  @override
+  String settingsDbPoolIdleDefaultLabel(String minutes) {
+    return 'Default: $minutes minutes';
+  }
+
+  @override
+  String get settingsDbPoolIdleNeverClosesLabel => 'Never closes by age';
+
+  @override
+  String settingsDbPoolIdleInvalidNumber(String min, String max) {
+    return 'Enter a whole number of minutes from $min to $max.';
+  }
+
+  @override
+  String get settingsDbPoolIdleCannotSave =>
+      'Cannot save right now. The idle timeout is unchanged.';
+
+  @override
+  String get settingsDbPoolIdleIgnored =>
+      'The stored value is not a usable number of minutes, so the default applies.';
+
+  @override
+  String get commonUnitMinutes => 'minutes';
+
+  @override
+  String get memoryApprovalTitle => 'Save to memory?';
+
+  @override
+  String get memoryApprovalDescription =>
+      'The agent wants to keep this in workspace memory. Nothing is written until you allow it.';
+
+  @override
+  String get memoryApprovalSave => 'Save';
+
+  @override
+  String get memoryApprovalDiscard => 'Do not save';
+
+  @override
+  String memoryApprovalRedacted(int count) {
+    return 'Redacted secrets: $count';
+  }
+
+  @override
+  String get memoryApprovalSaved => 'Saved to memory';
+
+  @override
+  String get memoryApprovalUndo => 'Undo';
+
+  @override
+  String memoryApprovalUndoFailed(String message) {
+    return 'Undo failed: $message';
+  }
+
+  @override
+  String memoryApprovalFailed(String message) {
+    return 'The memory update failed: $message';
+  }
+
+  @override
+  String get memoryApprovalsEntry => 'Memory approvals';
+
+  @override
+  String memoryApprovalsWaiting(int count) {
+    return 'Waiting: $count';
+  }
+
+  @override
+  String memoryApprovalsPlace(String place) {
+    return 'Writes to $place';
+  }
+
+  @override
+  String commonDurationMinutes(int count) {
+    return '${count}m';
+  }
+
+  @override
+  String commonDurationHours(int count) {
+    return '${count}h';
+  }
+
+  @override
+  String commonDurationDays(int count) {
+    return '${count}d';
+  }
+
+  @override
+  String get storageUnattributed => 'unattributed';
+
+  @override
+  String storageEntryFiles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count files',
+      one: '1 file',
+      zero: 'no files',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String storageFilesCounted(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count files counted',
+      one: '1 file counted',
+      zero: 'no files counted',
+    );
+    return '$_temp0, walk stopped at the entry budget: these are floors, not totals.';
+  }
+
+  @override
+  String commonDaysAgo(int count) {
+    return '${count}d ago';
+  }
+
+  @override
+  String get commonAnd => 'and';
+
+  @override
+  String get storageMaintenanceRunUnknown => 'unknown';
+
+  @override
+  String storageMaintenanceNewerBuild(String build, String expected) {
+    return 'the status was written by a newer build (version $build); this build reads version $expected';
+  }
+
+  @override
+  String get storageMaintenanceNeverRan =>
+      'the pass has not run on this device';
+
+  @override
+  String storageMaintenanceCouldNotFinish(String ago, String error) {
+    return 'last run $ago, could not finish: $error';
+  }
+
+  @override
+  String storageMaintenanceNoPassYet(int seconds) {
+    return 'no pass yet: the loop is looking every ${seconds}s';
+  }
+
+  @override
+  String storageMaintenanceNothingToDo(String ago) {
+    return 'last run $ago, nothing to do';
+  }
+
+  @override
+  String storageMaintenanceDid(String ago, String did) {
+    return 'last run $ago, $did';
+  }
+
+  @override
+  String get storageMaintenanceChangedNothing => 'changed nothing';
+
+  @override
+  String get storageMaintenanceFoldedIndex => 'folded the search index';
+
+  @override
+  String storageMaintenanceRemovedSnapshots(int count, String size) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'removed $count snapshots ($size)',
+      one: 'removed 1 snapshot ($size)',
+      zero: 'removed no snapshots ($size)',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String storageMaintenanceTrimmedTranscripts(int count, String size) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'trimmed the oldest tool output in $count sessions ($size)',
+      one: 'trimmed the oldest tool output in 1 session ($size)',
+      zero: 'trimmed no transcripts ($size)',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String storageMaintenanceRemovedAttachments(int count, String size) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'removed $count attachment copies ($size)',
+      one: 'removed 1 attachment copy ($size)',
+      zero: 'removed no attachment copies ($size)',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String storageMaintenanceStaleLoop(String ago) {
+    return ' (the loop last looked $ago and has not since)';
+  }
+
+  @override
+  String storageMaintenancePrefix(String body) {
+    return 'maintenance: $body';
+  }
+
+  @override
+  String get storageCacheTrimUnverified =>
+      'Could not tell which files a message still uses, so nothing was trimmed.';
+
+  @override
+  String get settingsPluginsReviewAwaiting => 'Awaiting review';
+
+  @override
+  String get settingsPluginsReviewApproved => 'Approved';
+
+  @override
+  String get settingsPluginsReviewHooks => 'Hooks';
+
+  @override
+  String get settingsPluginsReviewMcp => 'MCP servers';
+
+  @override
+  String get settingsPluginsReviewScripts => 'Scripts';
+
+  @override
+  String get settingsPluginsReviewPendingHooks =>
+      'This plugin runs hooks, awaiting your review';
+
+  @override
+  String settingsPluginsReviewPendingServers(int count, String names) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'This plugin ships $count MCP servers ($names), awaiting your review',
+      one: 'This plugin ships 1 MCP server ($names), awaiting your review',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsReviewPendingScripts(int count, String names) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'This plugin ships $count scripts ($names), awaiting your review',
+      one: 'This plugin ships 1 script ($names), awaiting your review',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsReviewAllowed(String kinds) {
+    return 'Allowed: $kinds';
+  }
 }
 
 /// The translations for English (`en_XA`).
 class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   ReevPseudoL10nEnXa() : super('en_XA');
+
+  @override
+  String get fileViewerTruncatedChip => '[Ŧrüñçàŧéđ···]';
+
+  @override
+  String fileViewerTruncatedDetail(String size) {
+    return '[Šhõwîñg ŧhé fîršŧ ····~$size]';
+  }
 
   @override
   String get previewImageCopy => '[Çõpý îmàgé···]';
@@ -25413,11 +28008,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get archivesRemoved => '[Rémõvéđ··]';
 
   @override
-  String archivesCount(num count) {
-    return '[$count šéššîõñš··]';
-  }
-
-  @override
   String archivesGroupActions(String name) {
     return '[Àrçhîvé àçŧîõñš fõr ····~$name]';
   }
@@ -25438,11 +28028,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get archivesShowMore => '[Šhõw mõré··]';
-
-  @override
-  String archivesDeleteTitle(num count) {
-    return '[Đéłéŧé ··$count àrçhîvéđ šéššîõñš?····~]';
-  }
 
   @override
   String get archivesDeleteDescription =>
@@ -26453,6 +29038,10 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get settingsDbEncrypt => '[Éñçrýpŧ çõññéçŧîõñ (ŦŁŠ)····~~~]';
 
   @override
+  String get settingsDbEncryptHint =>
+      '[Õff šŧîłł éñçrýpŧš ŧhé çõññéçŧîõñ, büŧ ŧhé šérvér çérŧîfîçàŧé îš ñõŧ vérîfîéđ, šõ ŧhé šérvér îđéñŧîŧý îš ñõŧ prõvéñ.····~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]';
+
+  @override
   String get settingsDbSystemPrompt => '[Çüšŧõm šýšŧém prõmpŧ····~~]';
 
   @override
@@ -26463,7 +29052,7 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get settingsDbSave => '[Šàvé·]';
 
   @override
-  String get settingsDbSaved => '[Šàvéđ ✓·]';
+  String get settingsDbSaved => '[Šàvéđ·]';
 
   @override
   String get settingsDbSaveFailed => '[Šàvé fàîłéđ···]';
@@ -26473,11 +29062,15 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String settingsDbTestOk(String latency, String version) {
-    return '[Çõññéçŧéđ ✓ ···${latency}mš — ŠQŁ Šérvér ···$version]';
+    return '[Çõññéçŧéđ ···${latency}mš — ŠQŁ Šérvér ···$version]';
   }
 
   @override
   String get settingsDbTestFailed => '[Çõññéçŧîõñ fàîłéđ····~]';
+
+  @override
+  String get settingsDbTestCertFailed =>
+      '[Ŧhé šérvér çérŧîfîçàŧé đîđ ñõŧ vàłîđàŧé àgàîñšŧ ŧhé pübłîç ÇÀš büîłŧ îñŧõ ŧhé àpp. Pübłîç ÇÀš wõrk; à šéłf-šîgñéđ õr îñŧérñàł ÇÀ îš ñõŧ šüppõrŧéđ ýéŧ.····~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]';
 
   @override
   String get settingsDbClear => '[Çłéàr prõfîłé····]';
@@ -26487,9 +29080,12 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Pàššwõrđ ñõŧ šàvéđ ýéŧ — 2P Mõđé šŧàýš hîđđéñ üñŧîł à ŧéšŧ šüççééđš àñđ ŧhé pàššwõrđ îš šàvéđ.····~~~~~~~~~~~~~~~~~~~~~~]';
 
   @override
+  String get settingsExecutionStatus => '[Brîđgé šŧàŧüš····]';
 
   @override
-  String get settingsExecutionStatus => '[Brîđgé šŧàŧüš····]';
+  String settingsExecutionStatusGuestFailed(String error) {
+    return '[Çõmmàñđš àré rüññîñg îñ ŧhé büîłŧ-îñ šhéłł. Ŧhé Đébîàñ çõñŧàîñér đîđ ñõŧ šŧàrŧ: ····~~~~~~~~~~~~~~~~~~$error.·]';
+  }
 
   @override
   String get settingsExecutionModeAuto =>
@@ -26497,21 +29093,21 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get settingsExecutionModeAutoHint =>
-      '[Üšérñàmé îš đérîvéđ àüŧõmàŧîçàłłý frõm ŧhé Ŧérmüx àpp — ñõŧhîñg ŧõ ŧýpé····~~~~~~~~~~~~~~~~]';
+      '[Ñõŧ îñ ŧhîš büîłđ - ñééđš àñ ŠŠH çłîéñŧ ŧhé àpp đõéš ñõŧ hàvé ýéŧ.····~~~~~~~~~~~~~]';
 
   @override
   String get settingsExecutionModeCustom => '[Çüšŧõm ŠŠH ŧàrgéŧ····~]';
 
   @override
   String get settingsExecutionModeCustomHint =>
-      '[Àñõŧhér đévîçé õr šérvér — ýõü prõvîđé hõšŧ, põrŧ àñđ üšér····~~~~~~~~~~~~]';
+      '[Ñõŧ îñ ŧhîš büîłđ - ñééđš àñ ŠŠH çłîéñŧ ŧhé àpp đõéš ñõŧ hàvé ýéŧ.····~~~~~~~~~~~~~]';
 
   @override
   String get settingsExecutionModeLocal => '[Łõçàł (õñ-đévîçé, ñõ ŠŠH)····~~]';
 
   @override
   String get settingsExecutionModeLocalHint =>
-      '[Rüñš đîréçŧłý õñ ŧhé phõñé wîŧh ŧhé büîłŧ-îñ bàšh/gîŧ — fàšŧéšŧ, wõrkš évéñ wîŧhõüŧ Ŧérmüx····~~~~~~~~~~~~~~~~~~~~~]';
+      '[Rüñš đîréçŧłý õñ ŧhé phõñé wîŧh ŧhé büîłŧ-îñ šhéłł. Àłwàýš àvàîłàbłé, ñõ đõwñłõàđ, wõrkš õffłîñé. Ñõ àpŧ, ñõ gçç, ñõ rõõŧ.····~~~~~~~~~~~~~~~~~~~~~~~~~~~~]';
 
   @override
   String get settingsExecutionModeLocalDebian =>
@@ -26519,7 +29115,7 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get settingsExecutionModeLocalDebianHint =>
-      '[Đébîàñ 13 wîŧh głîbç, àpŧ àñđ Pýŧhõñ — đõwñłõàđš õñ fîršŧ üšé àñđ rüñš šłõwér ŧhrõügh prõõŧ····~~~~~~~~~~~~~~~~~~~~~]';
+      '[Đébîàñ 13 wîŧh réàł àpŧ, gçç àñđ Pýŧhõñ, rüññîñg îñ à çõñŧàîñér îñšîđé ŧhé àpp. Ŧhé çõñŧàîñér îš rõõŧ îñšîđé îŧšéłf õñłý - ŧhé àpp îŧšéłf hàš ñõ rõõŧ àñđ çàññõŧ réàçh õŧhér àppš····~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\' đàŧà. Šłõwér ŧhàñ Łõçàł.····~~]';
 
   @override
   String get settingsExecutionHost => '[Hõšŧ·]';
@@ -26557,7 +29153,7 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String settingsExecutionTestAuthenticated(
       String host, String latency, String port) {
-    return '[✓ ŠŠH łõgîñ šüççééđéđ ŧõ ····~~$host:·$port àñđ éxéçüŧéđ à çõmmàñđ (····~~${latency}mš) — àüŧhéñŧîçàŧîõñ wõrkš····~~~]';
+    return '[ŠŠH łõgîñ šüççééđéđ ŧõ ····~~$host:·$port àñđ éxéçüŧéđ à çõmmàñđ (····~~${latency}mš) — àüŧhéñŧîçàŧîõñ wõrkš····~~~]';
   }
 
   @override
@@ -26567,7 +29163,7 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get settingsExecutionPasswordSavedHint =>
-      '[Šàvéđ ✓ — ŧýpé à ñéw pàššwõrđ ŧõ répłàçé îŧ····~~~~~~~]';
+      '[Šàvéđ — ŧýpé à ñéw pàššwõrđ ŧõ répłàçé îŧ····~~~~~~~]';
 
   @override
   String get settingsExecutionConnect => '[Çõññéçŧ àpp···]';
@@ -26578,7 +29174,7 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String settingsExecutionConnectOk(String latency) {
-    return '[✓ Àpp-łévéł çõññéçŧîõñ éšŧàbłîšhéđ àñđ vérîfîéđ (····~~~~~~~~~~${latency}mš) — àgéñŧ çõmmàñđš rüñ ŧhrõügh îŧ····~~~~~]';
+    return '[Àpp-łévéł çõññéçŧîõñ éšŧàbłîšhéđ àñđ vérîfîéđ (····~~~~~~~~~~${latency}mš) — àgéñŧ çõmmàñđš rüñ ŧhrõügh îŧ····~~~~~]';
   }
 
   @override
@@ -26596,8 +29192,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get settingsExecutionSave => '[Šàvé·]';
-
-  @override
 
   @override
   String get settingsExecutionSaveFailed => '[Šàvé fàîłéđ···]';
@@ -27073,11 +29667,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   }
 
   @override
-  String chatSelectionsMixedCount(num count) {
-    return '[$count šéłéçŧîõñš···]';
-  }
-
-  @override
   String get chatPreviewCardsOpenExternalFailed =>
       '[Çõüłđ ñõŧ õpéñ ŧhîš fîłé îñ ŧhé brõwšér····~~~~~~~]';
 
@@ -27241,16 +29830,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String get botsTopicUnavailable =>
       '[Çõñŧéxŧ îš üñàvàîłàbłé. Ŧrý àgàîñ łàŧér.····~~~~~~~]';
-
-  @override
-  String botsTopicCoverage(num count) {
-    return '[$count đîšçüššîõñ méššàgéš àrçhîvéđ; õñłý ŧhé réàđ ràñgé îš çõvéréđ.····~~~~~~~~~~~~~]';
-  }
-
-  @override
-  String botsTopicGap(num count) {
-    return '[$count đîšçüššîõñ méššàgéš àrçhîvéđ; šõmé hîšŧõrý îš ñõŧ çõvéréđ.····~~~~~~~~~~~~~]';
-  }
 
   @override
   String get botsTopicHistoryOn =>
@@ -27552,11 +30131,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String conversationShareRangeSelected(num count) {
     return '[$count šéłéçŧéđ··]';
-  }
-
-  @override
-  String conversationShareRangeExceeded(num count) {
-    return '[$count rõwš õvér łîmîŧ····]';
   }
 
   @override
@@ -28015,13 +30589,13 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String conversationShareIssueArtifactSizeLimit(
-      String actual, String artifactDisplayName, num limit) {
+      String actual, String artifactDisplayName, String limit) {
     return '[$artifactDisplayName îš ·$actual, àbõvé ŧhé pér-fîłé łîmîŧ õf ····~~~$limit. Đéšéłéçŧ ŧhé ŧürñ õr régéñéràŧé à šmàłłér fîłé.····~~~~~~~~~]';
   }
 
   @override
   String conversationShareIssueArtifactTotalSizeLimit(
-      String actual, num limit) {
+      String actual, String limit) {
     return '[Àrŧîfàçŧš ŧõŧàł ····$actual, àbõvé ŧhé łîmîŧ õf ····~$limit. Réđüçé àrŧîfàçŧš õr đéšéłéçŧ ŧhé àfféçŧéđ ŧürñ(š).····~~~~~~~~~~]';
   }
 
@@ -28033,6 +30607,11 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String get conversationShareIssueArtifactManifest =>
       '[Ŧhé prévîéw àrŧîfàçŧ màñîféšŧ îš đüpłîçàŧéđ õr îñçõmpłéŧé. Régéñéràŧé fîłéš àñđ réfréšh ŧhé šhàré pàñéł.····~~~~~~~~~~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String conversationShareIssueArtifactProtocolNotReady(String turnOrdinal) {
+    return '[Ŧürñ ·$turnOrdinal: à fîłé îñ ŧhîš ŧürñ çõüłđ ñõŧ bé õpéñéđ fõr šhàrîñg. Régéñéràŧé îŧ õr đéšéłéçŧ ŧhé ŧürñ.····~~~~~~~~~~~~~~~~~~~~]';
+  }
 
   @override
   String conversationShareIssueUploadIncomplete(String artifactDisplayName) {
@@ -28419,11 +30998,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Šéàrçh méššàgéš àñđ fîłé çhàñgéš îñ ŧhé çürréñŧ ŧàšk.····~~~~~~~~~~~]';
 
   @override
-  String quickPickFindResults(String current, num total) {
-    return '[$current / ·$total réšüłŧš··]';
-  }
-
-  @override
   String get quickPickFindPlaceholderConversation => '[Šéàrçh méššàgéš...····]';
 
   @override
@@ -28660,18 +31234,8 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get taskListArchivedActions => '[Àrçhîvé àçŧîõñš····]';
 
   @override
-  String taskListArchivedTaskCount(num count) {
-    return '[$count àrçhîvéđ ŧàškš····]';
-  }
-
-  @override
   String get taskListDeleteAllArchivedMenu =>
       '[Đéłéŧé àłł àrçhîvéđ ŧàškš…····~~~]';
-
-  @override
-  String taskListDeleteAllArchivedTitle(num count) {
-    return '[Đéłéŧé ··$count àrçhîvéđ ŧàškš?····]';
-  }
 
   @override
   String get taskListDeleteAllArchivedBusy => '[Prõçéššîñg…···]';
@@ -29491,11 +32055,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Ŧhîš bõŧ çàñ üšé àñý çõñfîgüréđ prõjéçŧ.····~~~~~~~]';
 
   @override
-  String botsAllowedWorkspacesSelectedDescription(num count) {
-    return '[Ŧhîš bõŧ çàñ üšé ····$count šéłéçŧéđ prõjéçŧš.····~]';
-  }
-
-  @override
   String botsBotMeta(String users, String workspace) {
     return '[$users bõüñđ üšérš · wõrkšpàçé ····~~$workspace]';
   }
@@ -29503,11 +32062,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String botsBotSummary(String users, String workspace, String workspaces) {
     return '[$users üšérš · ·$workspaces wõrkšpàçéš · ···$workspace]';
-  }
-
-  @override
-  String botsUserCount(num count) {
-    return '[$count üšérš·]';
   }
 
   @override
@@ -30239,6 +32793,32 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Üñàbłé ŧõ łõàđ šübàgéñŧš.····~~~]';
 
   @override
+  String get subagentDirectoryPhasePrewarming => '[Šŧàrŧîñg üp···]';
+
+  @override
+  String get subagentDirectoryPhaseRunning => '[Wõrkîñg··]';
+
+  @override
+  String get subagentDirectoryPhaseCompletedSuccess => '[Fîñîšhéđ··]';
+
+  @override
+  String get subagentDirectoryPhaseCompletedInterrupted => '[Îñŧérrüpŧéđ···]';
+
+  @override
+  String get subagentDirectoryPhaseError => '[Fàîłéđ··]';
+
+  @override
+  String get subagentDirectoryPhaseDraft => '[Đràfŧ·]';
+
+  @override
+  String get subagentDirectoryPhaseIdle => '[Îđłé·]';
+
+  @override
+  String subagentDirectoryQueued(Object count) {
+    return '[$count qüéüéđ··]';
+  }
+
+  @override
   String get subagentDirectoryStatusRunning => '[Rüññîñg··]';
 
   @override
@@ -30292,11 +32872,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Ñõ wõrkfłõw hàš rüñ îñ ŧhîš çõñvéršàŧîõñ ýéŧ····~~~~~~~~]';
 
   @override
-  String workflowDirectoryTruncated(num count) {
-    return '[Šhõwîñg ŧhé ···$count mõšŧ réçéñŧ rüñš õñłý····~~]';
-  }
-
-  @override
   String get workflowDirectoryUnavailable =>
       '[Wõrkfłõw rüñš çàñ····~\'ŧ bé łîšŧéđ fõr ŧhîš çõñvéršàŧîõñ····~~~~~]';
 
@@ -30309,11 +32884,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String get chatSelectionsSideBlocked =>
       '[Réšõłvé ŧhé šîđé çõñvéršàŧîõñ réqüéšŧ béfõré àđđîñg àñõŧhér šéłéçŧîõñ.····~~~~~~~~~~~~~~~~~]';
-
-  @override
-  String chatSelectionsCount(num count) {
-    return '[$count çõñvéršàŧîõñ šéłéçŧîõñš····~~~]';
-  }
 
   @override
   String get chatSelectionsRemove => '[Rémõvé çõñvéršàŧîõñ šéłéçŧîõñ····~~~~~]';
@@ -30655,36 +33225,11 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Mõđéł çõñfîgüràŧîõñ fàîłéđ ŧõ łõàđ.····~~~~~~]';
 
   @override
-  String get modelTrajectoryOpenSourceDirectory => '[Õpéñ šõürçé fõłđér····~]';
-
-  @override
-  String get modelTrajectoryRefresh => '[Réfréšh··]';
-
-  @override
-  String get modelTrajectoryClose => '[Çłõšé·]';
-
-  @override
-  String get modelTrajectoryLoading => '[Łõàđîñg ŧràjéçŧõrý…····~]';
-
-  @override
   String get modelTrajectoryEmpty =>
       '[Ñõ mõđéł çàłłš réçõrđéđ (õñłý Réév Àgéñŧ wrîŧéš mõđéł-îõ)····~~~~~~~~~~~~]';
 
   @override
-  String get modelTrajectoryError => '[Fàîłéđ ŧõ łõàđ ŧràjéçŧõrý····~~~]';
-
-  @override
-  String modelTrajectorySummaryCalls(num count) {
-    return '[$count çàłłš·]';
-  }
-
-  @override
   String get modelTrajectorySummaryTokens => '[Ŧõŧàł ŧõkéñ üšàgé····~]';
-
-  @override
-  String modelTrajectoryAttempt(String attempt) {
-    return '[Àŧŧémpŧ ··$attempt]';
-  }
 
   @override
   String get modelTrajectoryFinishStop => '[Šŧõppéđ··]';
@@ -30732,47 +33277,8 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get modelTrajectoryReasoning => '[Réàšõñîñg···]';
 
   @override
-  String get modelTrajectoryMessage => '[Méššàgé··]';
-
-  @override
-  String get modelTrajectoryExpand => '[Éxpàñđ··]';
-
-  @override
-  String get modelTrajectoryCollapse => '[Çõłłàpšé··]';
-
-  @override
-  String get modelTrajectoryExpandAll => '[Éxpàñđ àłł···]';
-
-  @override
-  String get modelTrajectoryCollapseAll => '[Çõłłàpšé àłł···]';
-
-  @override
-  String get modelTrajectoryCustomExpansion => '[Çüšŧõm éxpàñšîõñ····~]';
-
-  @override
-  String get modelTrajectorySearch => '[Šéàrçh ŧràjéçŧõrý····~]';
-
-  @override
   String get modelTrajectorySearchPlaceholder =>
       '[Šéàrçh ŧràjéçŧõrý çõñŧéñŧ…····~~~~]';
-
-  @override
-  String get modelTrajectorySearchPrevious => '[Prévîõüš màŧçh····]';
-
-  @override
-  String get modelTrajectorySearchNext => '[Ñéxŧ màŧçh···]';
-
-  @override
-  String get modelTrajectorySearchClose => '[Çłõšé šéàrçh···]';
-
-  @override
-  String get modelTrajectoryCopyContent => '[Çõpý çõñŧéñŧ···]';
-
-  @override
-  String get modelTrajectoryShowAll => '[Éxpàñđ··]';
-
-  @override
-  String get modelTrajectoryCollapseContent => '[Çõłłàpšé··]';
 
   @override
   String get modelTrajectoryToolCall => '[Ŧõõł çàłł··]';
@@ -30847,11 +33353,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get treemappingChangeViewed => '[Vîéwéđ õñłý···]';
-
-  @override
-  String treemappingDetailDirectoryFiles(num count) {
-    return '[$count fîłéš·]';
-  }
 
   @override
   String get diffPlaceholderBadge => '[ÜÎ płàçéhõłđér····]';
@@ -30968,11 +33469,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String diffErrorDescription(String message) {
     return '[Płéàšé ŧrý àgàîñ łàŧér. Çürréñŧ érrõr: ····~~~~~~$message]';
-  }
-
-  @override
-  String diffPreviewTruncatedLines(num count) {
-    return '[Đîff prévîéw ŧrüñçàŧéđ: ····~~~$count łîñéš õmîŧŧéđ ŧõ kéép ÜÎ réšpõñšîvé.····~~~~~~]';
   }
 
   @override
@@ -31127,11 +33623,11 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get gitEmptyGitUnavailableTitle =>
-      '[Gîŧ îš ñõŧ àvàîłàbłé îñ ŧhîš éñvîrõñméñŧ····~~~~~~~]';
+      '[Gîŧ îš ñõŧ àvàîłàbłé õñ ŧhîš đévîçé····~~~~~~]';
 
   @override
   String get gitEmptyGitUnavailableDescription =>
-      '[Îñšŧàłł Gîŧ fîršŧ, õr màké šüré ŧhé çürréñŧ rüñŧîmé éñvîrõñméñŧ çàñ éxéçüŧé ŧhé gîŧ çõmmàñđ.····~~~~~~~~~~~~~~~~~~~~~~]';
+      '[Fîłé révîéw šŧîłł wõrkš, büŧ gîŧ õpéràŧîõñš àré đîšàbłéđ.····~~~~~~~~~~~~]';
 
   @override
   String get gitEmptyNotRepositoryTitle =>
@@ -31193,11 +33689,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get gitActionMenuCommitDialogChangesLabel => '[Çhàñgéš··]';
-
-  @override
-  String gitActionMenuCommitDialogChangesValue(num count) {
-    return '[$count fîłéš·]';
-  }
 
   @override
   String get gitActionMenuCommitDialogMessageLabel => '[Çõmmîŧ méššàgé····]';
@@ -31350,11 +33841,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get gitBranchSwitcherEmpty => '[Ñõ màŧçhîñg bràñçhéš····~~]';
 
   @override
-  String gitBranchSwitcherCurrentDirty(num count) {
-    return '[Üñçõmmîŧŧéđ çhàñgéš: ····~~$count fîłéš·]';
-  }
-
-  @override
   String get gitBranchSwitcherCreateAction =>
       '[Çréàŧé àñđ šwîŧçh ŧõ ñéw bràñçh...····~~~~~]';
 
@@ -31423,11 +33909,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get gitBranchSwitcherCommitDialogChangesLabel => '[Çhàñgéš··]';
 
   @override
-  String gitBranchSwitcherCommitDialogChangesValue(num count) {
-    return '[$count fîłéš·]';
-  }
-
-  @override
   String get gitBranchSwitcherCommitDialogMessageLabel =>
       '[Çõmmîŧ méššàgé····]';
 
@@ -31487,11 +33968,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   }
 
   @override
-  String gitBranchSwitcherErrorMoreFiles(num count) {
-    return '[ àñđ ·$count mõré fîłéš···]';
-  }
-
-  @override
   String get gitBranchSwitcherErrorConflictsPresent =>
       '[Ŧhé répõšîŧõrý šŧîłł hàš üñréšõłvéđ çõñfłîçŧš. Réšõłvé ŧhém béfõré šwîŧçhîñg bràñçhéš.····~~~~~~~~~~~~~~~~~~~~~]';
 
@@ -31516,23 +33992,13 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get gitGraphTitle => '[Gîŧ Gràph··]';
 
   @override
-  String gitGraphSubtitle(num count, String lanes) {
-    return '[$count çõmmîŧš àçrõšš ····$lanes łàñéš·]';
+  String gitGraphSubtitle(String commits, String lanes) {
+    return '[$commits àçrõšš ··$lanes]';
   }
 
   @override
-  String gitGraphSubtitleHasMore(num count, String lanes) {
-    return '[Łàŧéšŧ ··$count çõmmîŧš àçrõšš ····$lanes łàñéš·]';
-  }
-
-  @override
-  String gitGraphMetricMerges(num count) {
-    return '[$count mérgéš··]';
-  }
-
-  @override
-  String gitGraphMetricRefs(num count) {
-    return '[$count réfš·]';
+  String gitGraphSubtitleHasMore(String commits, String lanes) {
+    return '[$commits àçrõšš ··$lanes]';
   }
 
   @override
@@ -31665,6 +34131,11 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String get codeViewerEditConflict =>
       '[Ŧhîš fîłé çhàñgéđ éłšéwhéré. Réłõàđ îŧ béfõré šàvîñg.····~~~~~~~~~~~]';
+
+  @override
+  String codeViewerTooLargeToEdit(String size) {
+    return '[Ŧhîš fîłé îš ŧõõ łàrgé ŧõ éđîŧ héré. Õñłý ŧhé fîršŧ ····~~~~~~~~~~$size îš łõàđéđ.··]';
+  }
 
   @override
   String get codeViewerUnsavedChanges => '[Đîšçàrđ üñšàvéđ çhàñgéš?····~~~]';
@@ -32002,11 +34473,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get chatCodeCommentsRemove => '[Rémõvé çõđé çõmméñŧš····~~]';
-
-  @override
-  String chatCodeCommentCardsExpandAll(num count) {
-    return '[Šhõw ·$count çõmméñŧš··]';
-  }
 
   @override
   String get chatCodeCommentCardsCollapseAll => '[Çõłłàpšé çõmméñŧš····~]';
@@ -32546,6 +35012,9 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get workspaceSidebarSortByCreated => '[Çréàŧéđ··]';
+
+  @override
+  String get workspaceSidebarSortByManual => '[Çüšŧõm··]';
 
   @override
   String get workspaceSidebarSortByUpdated => '[Üpđàŧéđ··]';
@@ -34602,6 +37071,9 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Rémõŧé çõññéçŧîõñ üñàvàîłàbłé····~~~~~]';
 
   @override
+  String get taskListWaitingForApproval => '[Wàîŧîñg fõr ýõür àpprõvàł····~~~]';
+
+  @override
   String get taskListShowMore => '[Šhõw mõré··]';
 
   @override
@@ -34748,20 +37220,10 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get taskSearchNoResults => '[Ñõ ŧàškš fõüñđ····]';
 
   @override
-  String taskSearchExpandMoreSnippets(num count) {
-    return '[Šhõw ·$count mõré šñîppéŧš····]';
-  }
-
-  @override
   String get taskTimelineToday => '[Ŧõđàý·]';
 
   @override
   String get taskTimelineYesterday => '[Ýéšŧérđàý···]';
-
-  @override
-  String taskTimelineDaysAgo(num days) {
-    return '[$days đàýš àgõ··]';
-  }
 
   @override
   String get taskTimelineThisWeek => '[Ŧhîš wéék··]';
@@ -35203,6 +37665,10 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get settingsShortcutsColumnHeaderScope => '[Šçõpé·]';
 
   @override
+  String get settingsShortcutsEmpty =>
+      '[Ŧhîš büîłđ hàš ñõ kéýbõàrđ šhõrŧçüŧš.····~~~~~~]';
+
+  @override
   String get settingsShortcutsNotSet => '[Üñàššîgñéđ···]';
 
   @override
@@ -35426,7 +37892,7 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get settingsToolSearchDescription =>
-      '[Àüŧõ šéłéçŧš ñàŧîvé õr łõçàł šéàrçh fõr ŧhé mõđéł. Łõçàł łõàđš ŧõõłš õñ đémàñđ. Õff šéñđš ŧhé füłł ŧõõł çàŧàłõg. Àppłîéš ŧõ ñéw šéššîõñš àñđ šéššîõñš réšŧõréđ àfŧér àñ àpp réšŧàrŧ; àçŧîvé šéššîõñš kéép ŧhéîr šéŧŧîñgš.····~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]';
+      '[Àüŧõ àñđ Łõçàł bõŧh łõàđ ŧõõłš õñ đémàñđ. Õff šéñđš ŧhé füłł ŧõõł çàŧàłõg. Àppłîéš ŧõ ñéw šéššîõñš àñđ šéššîõñš réšŧõréđ àfŧér àñ àpp réšŧàrŧ; àçŧîvé šéššîõñš kéép ŧhéîr šéŧŧîñgš.····~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]';
 
   @override
   String get settingsToolSearchExperimentalNotice =>
@@ -35676,6 +38142,21 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get notificationCompletedBody => '[Ŧàšk çõmpłéŧéđ····]';
 
   @override
+  String get notificationRunningTitle => '[RÉÉV îš rüññîñg····]';
+
+  @override
+  String get notificationStopLabel => '[Šŧõp·]';
+
+  @override
+  String get notificationChannelRun => '[Rüññîñg··]';
+
+  @override
+  String get notificationChannelApproval => '[Àpprõvàłš···]';
+
+  @override
+  String get notificationChannelDone => '[Çõmpłéŧéđ···]';
+
+  @override
   String get notificationError => '[Ŧàšk érrõr õççürréđ····~]';
 
   @override
@@ -35816,13 +38297,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String get settingsDynamicWorkflowSaveError =>
       '[Çõüłđ ñõŧ šàvé ŧhé đýñàmîç wõrkfłõw šéŧŧîñg····~~~~~~~~]';
-
-  @override
-  String get settingsModelIoFullRetention => '[Kéép çõmpłéŧé mõđéł Î/Õ····~~]';
-
-  @override
-  String get settingsModelIoFullRetentionDescription =>
-      '[Kéép çõmpłéŧé mõđéł réqüéšŧš àñđ réšpõñšéš wîŧhõüŧ çõmpréššîõñ, šîzé łîmîŧš, õr àüŧõmàŧîç đéłéŧîõñ.····~~~~~~~~~~~~~~~~~~~~~~~~~]';
 
   @override
   String get settingsPerformanceMode => '[Pérfõrmàñçé mõđé····~]';
@@ -35983,6 +38457,14 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get settingsMigrationSourceDirectory => '[Šõürçé đîréçŧõrý····~]';
 
   @override
+  String get settingsMigrationSourceMissing =>
+      '[Ñõ Çłàüđé Çõđé hîšŧõrý wàš fõüñđ õñ ŧhîš đévîçé. RÉÉV łõõkš îñ ~/.çłàüđé/prõjéçŧš üñđér ŧhé hõmé đîréçŧõrý.····~~~~~~~~~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String get settingsMigrationHostUnreachable =>
+      '[Mîgràŧîõñ ñééđš ŧhé hõšŧ õñ ŧhîš đévîçé, àñđ ŧhé àpp îš ñõŧ çõññéçŧéđ ŧõ îŧ.····~~~~~~~~~~~~~~~~~]';
+
+  @override
   String get settingsMigrationNoticeTitle => '[Hõw mîgràŧîõñ wõrkš····~]';
 
   @override
@@ -36056,11 +38538,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Šéłéçŧ õñé õr mõré šéššîõñš ŧõ împõrŧ. Éàçh împõrŧéđ šéššîõñ îš wrîŧŧéñ bàçk îñŧõ ŧhé ŧàšk łîšŧ fõr îŧš õwñ wõrkšpàçé.····~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]';
 
   @override
-  String settingsMigrationCandidatesCount(num count) {
-    return '[$count çàñđîđàŧéš···]';
-  }
-
-  @override
   String settingsMigrationSelectedCount(num count) {
     return '[$count šéłéçŧéđ··]';
   }
@@ -36121,6 +38598,23 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get settingsUsageTitle => '[Üšàgé šŧàŧš···]';
 
   @override
+  String get settingsUsageTopSessionsTitle =>
+      '[Mõšŧ éxpéñšîvé šéššîõñš····~~~]';
+
+  @override
+  String get settingsUsageWhyLowCacheHit => '[Łõw çàçhé hîŧ ràŧé····~]';
+
+  @override
+  String get settingsUsageWhyRetryLoops => '[Réŧrý õr érrõr łõõpš····~]';
+
+  @override
+  String get settingsUsageWhyLargePrompts => '[Vérý łàrgé prõmpŧš····~]';
+
+  @override
+  String get settingsUsageRetentionNote =>
+      '[Ràw réçõrđš àré képŧ fõr 90 đàýš. Õłđér đàýš kéép ŧõkéñ àñđ çõšŧ ŧõŧàłš õñłý.····~~~~~~~~~~~~~~~~~]';
+
+  @override
   String get settingsUsageDescription =>
       '[Révîéw rõügh àçŧîvîŧý àñđ mõđéł üšàgé àggrégàŧéđ frõm łõçàł šéššîõñš.····~~~~~~~~~~~~~~~~]';
 
@@ -36165,28 +38659,8 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get resourceManagerStorageRoots => '[Đàŧà đîréçŧõrîéš····~]';
 
   @override
-  String resourceManagerStorageLegendMore(num count) {
-    return '[$count õŧhér çàŧégõrîéš····~]';
-  }
-
-  @override
   String get resourceManagerStorageEstimate =>
       '[Šîzéš àré éšŧîmàŧéš; hàrđ łîñkš àñđ çłõñéđ fîłéš màý bé çõüñŧéđ ŧwîçé.····~~~~~~~~~~~~~~~]';
-
-  @override
-  String resourceManagerStorageErrors(num count) {
-    return '[$count đîréçŧõrîéš çõüłđ ñõŧ bé réàđ; ŧõŧàłš màý bé łõw.····~~~~~~~~~]';
-  }
-
-  @override
-  String resourceManagerStorageFilesCount(num count) {
-    return '[$count fîłéš·]';
-  }
-
-  @override
-  String resourceManagerStorageMoreEntries(num count) {
-    return '[$count mõré îŧémš···]';
-  }
 
   @override
   String get resourceManagerStorageReveal => '[Šhõw îñ fîłé màñàgér····~]';
@@ -36203,11 +38677,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String resourceManagerStorageCleanSuccess(num size) {
     return '[Frééđ ·$size]';
-  }
-
-  @override
-  String resourceManagerStorageCleanPartial(num count, num size) {
-    return '[Frééđ ·$size; ·$count îŧémš çõüłđ ñõŧ bé đéłéŧéđ····~~~]';
   }
 
   @override
@@ -36855,11 +39324,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   }
 
   @override
-  String settingsMcpStatusToolCount(num count) {
-    return '[$count ŧõõłš·]';
-  }
-
-  @override
   String get settingsMcpStatusConnectedReason =>
       '[Çõññéçŧéđ àñđ àvàîłàbłé.····~~~]';
 
@@ -37066,11 +39530,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Ñõ împõrŧàbłé MÇP šérvérš fõüñđ. Çhéçk ŧhé éxŧérñàł àgéñŧ MÇP çõñfîg fîłéš àñđ šçàñ àgàîñ.····~~~~~~~~~~~~~~~~~~~~~]';
 
   @override
-  String settingsMcpServersImportSummary(num count) {
-    return '[Fõüñđ ·$count împõrŧàbłé MÇP šérvérš····~~~]';
-  }
-
-  @override
   String get settingsMcpServersImportScopeLabel => '[Šçõpé·]';
 
   @override
@@ -37107,11 +39566,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String get settingsMcpServersImportDeselectSource =>
       '[Đéšéłéçŧ àłł MÇP šérvérš frõm ŧhîš šõürçé····~~~~~~~~]';
-
-  @override
-  String settingsMcpServersImportItemCount(num count) {
-    return '[$count MÇP šérvérš···]';
-  }
 
   @override
   String get settingsMcpServersImportSkipReasonSameNameExists =>
@@ -37430,6 +39884,14 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Gõõgłé Łîvé ÀPÎ····]';
 
   @override
+  String get settingsModelProviderAudioTranscription =>
+      '[Àüđîõ ŧràñšçrîpŧîõñ····~~]';
+
+  @override
+  String get settingsModelProviderAudioTranscriptionHint =>
+      '[Ŧràñšçrîbé špõkéñ îñpüŧ ŧõ ŧéxŧ. Õff bý đéfàüłŧ. Õñłý üšéđ bý Gõõgłé Łîvé ÀPÎ prõvîđérš.····~~~~~~~~~~~~~~~~~~~~]';
+
+  @override
   String get settingsModelProviderAnthropicEndpoint =>
       '[Àñŧhrõpîç éñđpõîñŧ····~]';
 
@@ -37487,6 +39949,9 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get settingsModelProviderDiscoveryUnknown => '[Üñkñõwñ··]';
+
+  @override
+  String get settingsModelProviderDiscoveryContextUnset => '[ñõŧ répõrŧéđ···]';
 
   @override
   String get settingsModelProviderDiscoveryTest => '[Ŧéšŧ·]';
@@ -37571,10 +40036,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String get settingsModelProviderConnectionModeNoAvailablePlan =>
       '[Ñõ àvàîłàbłé płàñ····~]';
-
-  @override
-  String get settingsModelProviderAccountProviderConfigMissing =>
-      '[Ŧhé àççõüñŧ prõvîđér çõñfîgüràŧîõñ îš üñàvàîłàbłé. Réfréšh àñđ ŧrý àgàîñ.····~~~~~~~~~~~~~~~~~]';
 
   @override
   String get settingsModelProviderStartPlanLogin => '[Łõg îñ·]';
@@ -38694,11 +41155,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Šéàŧš·]';
 
   @override
-  String settingsModelProviderCodingPlanEnterpriseSeatCountValue(num count) {
-    return '[$count šéàŧš·]';
-  }
-
-  @override
   String get settingsModelProviderCodingPlanEnterpriseOrderOriginalAmount =>
       '[Õrîgîñàł õrđér àmõüñŧ····~~]';
 
@@ -39288,6 +41744,10 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Šmàrŧ çõñfîgüràŧîõñ····~~]';
 
   @override
+  String get settingsModelProviderSmartConfigSignIn =>
+      '[Šîgñ îñ ŧõ àñ àççõüñŧ ŧõ üšé réçõmméñđéđ vàłüéš.····~~~~~~~~~]';
+
+  @override
   String get settingsModelProviderRestoreConfig => '[Réšŧõré··]';
 
   @override
@@ -39404,7 +41864,15 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get settingsModelProviderReasoningLevelsOrdered =>
-      '[Réàšõñîñg łévéłš (łõw ŧõ hîgh)····~~~~]';
+      '[Réàšõñîñg łévéłš····~]';
+
+  @override
+  String get chatModelReasoningLevelMissing =>
+      '[Ŧhîš mõđéł çàññõŧ rüñ ŧhé šéłéçŧéđ réàšõñîñg łévéł. Çhõõšé à łévéł õr àñõŧhér mõđéł.····~~~~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String get chatModelReasoningLevelNotSupported =>
+      '[Ŧhîš mõđéł đõéš ñõŧ šüppõrŧ réàšõñîñg łévéłš. Çhõõšé àñõŧhér mõđéł.····~~~~~~~~~~~~~~~]';
 
   @override
   String get settingsModelProviderReasoningLevelAdd =>
@@ -39413,6 +41881,10 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String get settingsModelProviderReasoningLevelMapping =>
       '[Réàšõñîñg pàràméŧér màppîñg····~~~~]';
+
+  @override
+  String get settingsModelProviderReasoningLevelMappingHint =>
+      '[Éxàmpłé: ··{\"reasoning_effort\": reasoningLevel}·]';
 
   @override
   String get settingsModelProviderReasoningLevelDelete =>
@@ -39498,11 +41970,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Õñé mõđéł ñàmé pér łîñé····~~]';
 
   @override
-  String settingsModelProviderModelsCount(num count) {
-    return '[$count mõđéłš··]';
-  }
-
-  @override
   String get settingsModelProviderClaudeMapping =>
       '[Çłàüđé mõđéł màppîñg····~~]';
 
@@ -39538,79 +42005,11 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Büîłŧ frõm łõçàł àpp šéššîõñ hîšŧõrý.····~~~~~~]';
 
   @override
-  String get settingsUsageTabAppUsage => '[Àpp üšàgé··]';
-
-  @override
-  String get settingsUsageTabCodingPlan => '[Îñđîvîđüàł Płàñ····]';
-
-  @override
   String get settingsUsageSectionDescriptionRemote =>
       '[Šýñçéđ frõm ŧhé šéłéçŧéđ prõvîđér mõñîŧõr ÀPÎ fõr réàł ŧõkéñ àñđ ŧõõł üšàgé.····~~~~~~~~~~~~~~~~~~]';
 
   @override
-  String get settingsUsageRemoteTokenHint =>
-      '[Frõm ŧhé šéłéçŧéđ prõvîđér mõđéł-üšàgé ÀPÎ····~~~~~~~~]';
-
-  @override
   String get settingsUsageCalls => '[Çàłłš·]';
-
-  @override
-  String get settingsUsageToolCallsTotal => '[Ŧõõł çàłłš···]';
-
-  @override
-  String get settingsUsageToolCallsEmpty =>
-      '[Ñõ ŧõõł çàłłš îñ ŧhîš wîñđõw····~~~~]';
-
-  @override
-  String get settingsUsageToolCallsUnit => '[çàłłš·]';
-
-  @override
-  String get settingsUsageToolChartTitle => '[Ŧõõł üšàgé bréàkđõwñ····~~]';
-
-  @override
-  String get settingsUsageToolChartDescription =>
-      '[Frõm ŧhé šéłéçŧéđ prõvîđér ŧõõł-üšàgé ÀPÎ: Ñéŧwõrk Šéàrçh / Wéb Réàđér / Zréàđ çàłł çõüñŧš.····~~~~~~~~~~~~~~~~~~~~~]';
-
-  @override
-  String settingsUsageSourceProvider(String provider) {
-    return '[Šõürçé: ··$provider]';
-  }
-
-  @override
-  String settingsUsageBillingBannerTitle(String provider) {
-    return '[$provider Çõđîñg Płàñ···]';
-  }
-
-  @override
-  String settingsUsageBillingBannerDescription(String provider) {
-    return '[Çõññéçŧ ýõür ···$provider àççõüñŧ ŧõ qüérý Çõđîñg Płàñ éñŧîŧłéméñŧ, ŧhéñ kéép çõđîñg îñ Réév àfŧér pürçhàšé õr šéŧüp.····~~~~~~~~~~~~~~~~~~~~~~]';
-  }
-
-  @override
-  String settingsUsageBillingBannerCompactDescription(String provider) {
-    return '[Çõññéçŧ ýõür ···$provider àççõüñŧ ŧõ šýñç üšàgé.····~~]';
-  }
-
-  @override
-  String get settingsUsageBillingBannerBuy => '[Büý Çõđîñg Płàñ····]';
-
-  @override
-  String get settingsUsageBillingBannerApiKeys => '[ÀPÎ kéýš··]';
-
-  @override
-  String get settingsUsageBillingBannerUsageDetails => '[Üšàgé đéŧàîłš····]';
-
-  @override
-  String get settingsUsageEntitlementTitle =>
-      '[Çõđîñg Płàñ éñŧîŧłéméñŧ····~~~]';
-
-  @override
-  String get settingsUsageEntitlementDescription =>
-      '[Šýñç éxàçŧ płàñ łévéł, 5-hõür prõmpŧ põõł, wéékłý qüõŧà, àñđ mõñŧhłý ŧõõł qüõŧà frõm ŧhé çõññéçŧéđ Çõđîñg Płàñ àççõüñŧ.····~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]';
-
-  @override
-  String get settingsUsageEntitlementError =>
-      '[Üñàbłé ŧõ łõàđ Çõđîñg Płàñ éñŧîŧłéméñŧ. Ŧrý àgàîñ łàŧér õr çhéçk ŧhé prõvîđér çõñfîgüràŧîõñ.····~~~~~~~~~~~~~~~~~~~~~~]';
 
   @override
   String get usageErrorEntitlementCredential =>
@@ -39619,47 +42018,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String get usageErrorEntitlementGeneric =>
       '[Üñàbłé ŧõ łõàđ Çõđîñg Płàñ éñŧîŧłéméñŧ. Ŧrý àgàîñ łàŧér õr çhéçk ŧhé prõvîđér çõñfîgüràŧîõñ.····~~~~~~~~~~~~~~~~~~~~~~]';
-
-  @override
-  String get settingsUsageEntitlementRemaining => '[Ŧõõł üšàgé···]';
-
-  @override
-  String get settingsUsageEntitlementRealtime =>
-      '[Šýñçéđ frõm ŧhé prõvîđér qüõŧà àpî····~~~~~~]';
-
-  @override
-  String get settingsUsageEntitlementHidden =>
-      '[Prõvîđér màrkéđ ŧhîš bàłàñçé àš hîđđéñ····~~~~~~~]';
-
-  @override
-  String get settingsUsageEntitlementPlan => '[Àçŧîvé płàñ···]';
-
-  @override
-  String get settingsUsageEntitlementPlanLevel => '[Płàñ łévéł···]';
-
-  @override
-  String get settingsUsageEntitlementNoPlan => '[Ñõ àçŧîvé Çõđîñg Płàñ····~~]';
-
-  @override
-  String settingsUsageEntitlementExpires(String date) {
-    return '[Éxpîréš ··$date]';
-  }
-
-  @override
-  String get settingsUsageEntitlementResetTime => '[Ñéxŧ réšéŧ···]';
-
-  @override
-  String settingsUsageEntitlementTokenUsage(num percent) {
-    return '[5-hõür prõmpŧ põõł üšéđ ····~~$percent]';
-  }
-
-  @override
-  String get settingsUsageQuotaTitle => '[Qüõŧà rémàîñîñg····]';
-
-  @override
-  String codingPlanQuotaResetOpenDialog(num count) {
-    return '[Géŧ ·$count réšéŧ qüõŧàš···]';
-  }
 
   @override
   String codingPlanQuotaResetCountdownDaysHours(num days, String hours) {
@@ -39779,83 +42137,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get settingsUsageTrendsTitle => '[Üšàgé ŧréñđš···]';
-
-  @override
-  String get settingsUsageEntitlementFiveHourUsage => '[5-hõür rémàîñîñg····]';
-
-  @override
-  String get settingsUsageEntitlementWeeklyUsage => '[Wéékłý rémàîñîñg····~]';
-
-  @override
-  String get settingsUsageEntitlementMonthlyMcpUsage => '[Ŧõõł çàłłš···]';
-
-  @override
-  String get settingsUsageEntitlementServerMcpUsage => '[Réév MÇP··]';
-
-  @override
-  String settingsUsageEntitlementResetAt(String time) {
-    return '[Réšéŧš ··$time]';
-  }
-
-  @override
-  String get settingsUsageEntitlementUsageDetails => '[Ŧõõł üšàgé đéŧàîł····~]';
-
-  @override
-  String get settingsUsageEntitlementPromptCap => '[5-hõür prõmpŧ põõł····~]';
-
-  @override
-  String settingsUsageEntitlementPromptCapValue(String value) {
-    return '[$value prõmpŧš··]';
-  }
-
-  @override
-  String get settingsUsageEntitlementToolCap =>
-      '[Mõñŧhłý MÇP/ŧõõł qüõŧà····~~]';
-
-  @override
-  String settingsUsageEntitlementToolCapValue(String value) {
-    return '[$value/mõñŧh·]';
-  }
-
-  @override
-  String get settingsUsageEntitlementConcurrency =>
-      '[Çõñçürréñçý prîõrîŧý····~~]';
-
-  @override
-  String settingsUsageEntitlementConcurrencyValue(String value) {
-    return '[$value]';
-  }
-
-  @override
-  String get settingsUsageEntitlementPolicyHint =>
-      '[Qüõŧà vàłüéš fõłłõw ŧhé çürréñŧ üšàgé güîđé àñđ màý çhàñgé wîŧh płàŧfõrm põłîçý.····~~~~~~~~~~~~~~~~~~~]';
-
-  @override
-  String get settingsUsageEntitlementLoginRequired => '[Łõgîñ réqüîréđ····]';
-
-  @override
-  String get settingsUsageEntitlementNotConfigured =>
-      '[Ñõ çõññéçŧéđ Z.àî õr BîgMõđéł Çõđîñg Płàñ àççõüñŧ îš àvàîłàbłé fõr qüõŧà łõõküp. Çõññéçŧ à Çõđîñg Płàñ àççõüñŧ fîršŧ.····~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]';
-
-  @override
-  String get settingsUsageEntitlementStatusActive => '[Àçŧîvé··]';
-
-  @override
-  String get settingsUsageEntitlementStatusError => '[Érrõr·]';
-
-  @override
-  String get settingsUsageEntitlementStatusLoading => '[Łõàđîñg··]';
-
-  @override
-  String get settingsUsageEntitlementStatusLoginRequired =>
-      '[Łõgîñ réqüîréđ····]';
-
-  @override
-  String get settingsUsageEntitlementStatusNoPlan => '[Ñõŧ šübšçrîbéđ····]';
-
-  @override
-  String get settingsUsageEntitlementStatusNotConfigured =>
-      '[Ñõŧ çõñfîgüréđ····]';
 
   @override
   String get sidebarUsageSummaryTitle => '[Łàšŧ 30 đàýš···]';
@@ -40073,45 +42354,10 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get settingsUsageAppUsageRangeTitle => '[Ŧîmé ràñgé···]';
 
   @override
-  String get settingsUsageCodingPlanRangeToday => '[Ŧõđàý·]';
-
-  @override
-  String get settingsUsageCodingPlanRange7d => '[7 đàýš·]';
-
-  @override
-  String get settingsUsageCodingPlanRange30d => '[30 đàýš··]';
-
-  @override
-  String get settingsUsageCodingPlanRangeCustom => '[Çüšŧõm··]';
-
-  @override
-  String get settingsUsageCodingPlanMetricCredits => '[Çréđîŧš··]';
-
-  @override
-  String get settingsUsageCodingPlanMetricUsage => '[Üšàgé·]';
-
-  @override
-  String get settingsUsageCodingPlanSubjectModel => '[Mõđéłš··]';
-
-  @override
-  String get settingsUsageCodingPlanSubjectTool => '[Ŧõõłš·]';
-
-  @override
-  String get settingsUsageCodingPlanLegendTotal => '[Ŧõŧàł·]';
-
-  @override
   String get settingsUsageHealthTitle => '[Šýšŧém héàłŧh····]';
 
   @override
   String get settingsUsageHealthRange7d => '[Łàšŧ 7 đàýš···]';
-
-  @override
-  String get settingsUsageHealthProMaxDecode =>
-      '[Màx&Prõ péàk àvéràgé đéçõđé špééđ····~~~~~]';
-
-  @override
-  String get settingsUsageHealthLiteDecode =>
-      '[Łîŧé péàk àvéràgé đéçõđé špééđ····~~~~~]';
 
   @override
   String get settingsUsageRefresh => '[Réfréšh··]';
@@ -40124,10 +42370,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Réàđîñg łõçàł àpp šéššîõñ hîšŧõrý, šõ îŧ çàñ ŧàké à mõméñŧ.····~~~~~~~~~~~~]';
 
   @override
-  String get settingsUsageCodingPlanLoadingDescription =>
-      '[Réàđîñg ŧhé šéłéçŧéđ prõvîđér mõñîŧõr ÀPÎ, šõ îŧ çàñ ŧàké à mõméñŧ.····~~~~~~~~~~~~~~]';
-
-  @override
   String settingsUsageLastRefreshTime(String time) {
     return '[Łàšŧ réfréšhéđ: ····$time]';
   }
@@ -40135,9 +42377,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String get settingsUsageError =>
       '[Üñàbłé ŧõ łõàđ üšàgé šŧàŧš. Ŧrý àgàîñ łàŧér õr çhéçk ŧhé ñéŧwõrk àñđ prõvîđér çõñfîgüràŧîõñ.····~~~~~~~~~~~~~~~~~~~~~~]';
-
-  @override
-  String get settingsUsageCheckApiKey => '[Çhéçk àççõüñŧ····]';
 
   @override
   String get usageErrorStatsCredential =>
@@ -40152,7 +42391,7 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get settingsUsageEmptyDescription =>
-      '[Ŧhé šéłéçŧéđ ràñgé hàš ñõ üšàgé đàŧà ýéŧ.····~~~~~~~]';
+      '[Ñõ mõđéł çàłłš hàvé bééñ réçõrđéđ õñ ŧhîš đévîçé ýéŧ.····~~~~~~~~~~~]';
 
   @override
   String get settingsUsageEstimationHint =>
@@ -40163,9 +42402,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get settingsUsageTokenUnit => '[ŧõkéñš··]';
-
-  @override
-  String get settingsUsageCreditUnit => '[çréđîŧš··]';
 
   @override
   String get settingsUsageSessions => '[Šéššîõñš··]';
@@ -40209,13 +42445,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get settingsUsageCacheHitRate => '[Çàçhé hîŧ ràŧé····]';
 
   @override
-  String get settingsUsageCreditsTotal => '[Çréđîŧš ŧõŧàł····]';
-
-  @override
-  String get settingsUsageAverageDailyCredits =>
-      '[Àvéràgé đàîłý çréđîŧš····~~]';
-
-  @override
   String get settingsUsagePeakHour => '[Péàk hõür··]';
 
   @override
@@ -40228,39 +42457,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get settingsUsageHeatmapTitle => '[Ŧõkéñ àçŧîvîŧý····]';
-
-  @override
-  String settingsUsageHeatmapCell(String date, num tokens, String turns) {
-    return '[$date\n$tokens ŧõkéñš · ··$turns méššàgéš··]';
-  }
-
-  @override
-  String settingsUsageHeatmapToolCell(String date, num tokens, String tools) {
-    return '[$date\n$tokens ŧõkéñš · ··$tools ŧõõłš·]';
-  }
-
-  @override
-  String settingsUsageHeatmapWeeklyCell(String date, num tokens, String turns) {
-    return '[$date wéék\n·$tokens ŧõkéñš · ··$turns méššàgéš··]';
-  }
-
-  @override
-  String settingsUsageHeatmapWeeklyToolCell(
-      String date, num tokens, String tools) {
-    return '[$date wéék\n·$tokens ŧõkéñš · ··$tools ŧõõłš·]';
-  }
-
-  @override
-  String settingsUsageHeatmapCumulativeCell(
-      String date, num tokens, String turns) {
-    return '[Ŧhrõügh ··$date wéék çümüłàŧîvé\n····$tokens ŧõkéñš · ··$turns méššàgéš··]';
-  }
-
-  @override
-  String settingsUsageHeatmapCumulativeToolCell(
-      String date, num tokens, String tools) {
-    return '[Ŧhrõügh ··$date wéék çümüłàŧîvé\n····$tokens ŧõkéñš · ··$tools ŧõõłš·]';
-  }
 
   @override
   String settingsUsageHeatmapDescription(String day, num tokens) {
@@ -40289,11 +42485,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get settingsUsageDailyChartTitle => '[Đàîłý ŧõkéñ ŧréñđ çhàrŧ····~~~]';
 
   @override
-  String settingsUsageDailyChartDescription(num days) {
-    return '[Ŧõkéñ üšàgé ŧréñđ bý đàý àçrõšš ····~~~~~$days đàýš.·]';
-  }
-
-  @override
   String get settingsUsageDailyChartPeak => '[Péàk đàý··]';
 
   @override
@@ -40306,29 +42497,10 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get settingsUsageModelUsageTitle => '[Mõđéł üšàgé···]';
 
   @override
-  String get settingsUsageToolUsageTitle => '[Ŧõõł üšàgé···]';
-
-  @override
   String get settingsUsageTokenTotal => '[Ŧõŧàł ŧõkéñ üšàgé····~]';
 
   @override
   String get settingsUsageTimesUnit => '[ ŧîméš·]';
-
-  @override
-  String get settingsUsageCodingPlanNotConfiguredTitle =>
-      '[Çõđîñg Płàñ îš ñõŧ çõññéçŧéđ····~~~~]';
-
-  @override
-  String get settingsUsageCodingPlanNotConfiguredDescription =>
-      '[Çõññéçŧ à Z.àî õr BîgMõđéł Çõđîñg Płàñ prõvîđér îñ Mõđéł Šéŧŧîñgš ŧõ vîéw płàñ qüõŧà, mõđéł üšàgé, àñđ ŧõõł üšàgé.····~~~~~~~~~~~~~~~~~~~~~~~~~~~]';
-
-  @override
-  String get settingsUsageCodingPlanCurrentConnectionTitle =>
-      '[Çürréñŧ çõññéçŧîõñ îš ñõŧ üšîñg Çõđîñg Płàñ····~~~~~~~~]';
-
-  @override
-  String get settingsUsageCodingPlanCurrentConnectionDescription =>
-      '[Šwîŧçh ŧhé wõrkšpàçé mõđéł çõññéçŧîõñ ŧõ àñ Îñđîvîđüàł Płàñ õr Ŧéàm Płàñ ŧõ vîéw îŧš qüõŧà àñđ üšàgé héré.····~~~~~~~~~~~~~~~~~~~~~~~~~~]';
 
   @override
   String settingsUsageModelChartDescription(String model, String share) {
@@ -40420,6 +42592,31 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Đéłéŧé prõvîđér····]';
 
   @override
+  String get settingsModelProviderRemoveKey => '[Rémõvé kéý···]';
+
+  @override
+  String get settingsModelProviderTestConnection => '[Ŧéšŧ çõññéçŧîõñ····]';
+
+  @override
+  String get settingsModelProviderTestConnectionRunning =>
+      '[Ŧéšŧîñg çõññéçŧîõñ…····~]';
+
+  @override
+  String settingsModelProviderTestConnectionSuccess(String provider) {
+    return '[Çõññéçŧéđ ŧõ ···$provider]';
+  }
+
+  @override
+  String settingsModelProviderTestConnectionFailed(
+      String provider, String reason) {
+    return '[Çõññéçŧîõñ fàîłéđ fõr ····~~$provider: ·$reason]';
+  }
+
+  @override
+  String get settingsModelProviderBaseUrlInvalid =>
+      '[Éñŧér à füłł ÜRŁ, łîké hŧŧpš://àpî.éxàmpłé.çõm/v1····~~~~~~~~]';
+
+  @override
   String get settingsModelProviderTestModel => '[Ŧéšŧ mõđéł···]';
 
   @override
@@ -40508,11 +42705,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get settingsSkillsEmpty => '[Ñõ škîłłš fõüñđ····]';
-
-  @override
-  String settingsSkillsFooterSummary(String enabled, num total) {
-    return '[$total škîłłš · ··$enabled éñàbłéđ··]';
-  }
 
   @override
   String get settingsSkillsNoDescription => '[Ñõ đéšçrîpŧîõñ····]';
@@ -40613,11 +42805,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Ñõ împõrŧàbłé škîłłš fõüñđ. Çhéçk ŧhé éxŧérñàł àgéñŧ škîłłš đîréçŧõrîéš àñđ šçàñ àgàîñ.····~~~~~~~~~~~~~~~~~~~~~]';
 
   @override
-  String settingsSkillsImportSummary(num count) {
-    return '[Fõüñđ ·$count împõrŧàbłé škîłłš····~]';
-  }
-
-  @override
   String get settingsSkillsImportScopeLabel => '[Šçõpé·]';
 
   @override
@@ -40656,18 +42843,8 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Đéšéłéçŧ àłł škîłłš frõm ŧhîš šõürçé····~~~~~~]';
 
   @override
-  String settingsSkillsImportSkillCount(num count) {
-    return '[$count škîłłš··]';
-  }
-
-  @override
   String get settingsSkillsImportSkillDetailsEmpty =>
       '[Ñõ škîłł đéŧàîłš àvàîłàbłé. Šçàñ àgàîñ àfŧér ŧhé àpp šérvîçéš réfréšh.····~~~~~~~~~~~~~~~~]';
-
-  @override
-  String settingsSkillsImportItemCount(num count) {
-    return '[$count škîłłš··]';
-  }
 
   @override
   String get settingsSkillsImportImportable => '[Împõrŧàbłé···]';
@@ -41045,16 +43222,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get settingsSubagentsTableEnabled => '[Éñàbłéđ··]';
 
   @override
-  String settingsSubagentsFooterSummary(String enabled, num total) {
-    return '[$total šübàgéñŧš · ···$enabled éñàbłéđ··]';
-  }
-
-  @override
-  String settingsSubagentsToolsCount(num count) {
-    return '[$count ŧõõłš·]';
-  }
-
-  @override
   String get settingsSubagentsToolsInherit => '[Îñhérîŧ ŧõõłš····]';
 
   @override
@@ -41310,7 +43477,7 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get settingsPluginMcpEmptyInstalledDescription =>
-      '[Àđđ à šérvér màñüàłłý õr împõrŧ àñ éxîšŧîñg çõñfîgüràŧîõñ.····~~~~~~~~~~~~~]';
+      '[Àđđ à šérvér ŧõ çõññéçŧ îŧš ŧõõłš ŧõ Réév Àgéñŧ.····~~~~~~~~~]';
 
   @override
   String get settingsPluginMcpNewServer => '[Ñéw MÇP šérvér····]';
@@ -41476,16 +43643,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get settingsPluginsStoreCategoryOther => '[Õŧhér·]';
 
   @override
-  String settingsPluginsStoreViewMore(num count, String names) {
-    return '[Šéé ·$names, àñđ ·$count mõré·]';
-  }
-
-  @override
-  String settingsPluginsStoreViewMoreFew(String names) {
-    return '[Šéé ·$names]';
-  }
-
-  @override
   String get settingsPluginsStoreShowLess => '[Šhõw łéšš··]';
 
   @override
@@ -41530,11 +43687,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String get settingsPluginsStoreSourcesEmpty =>
       '[Ñõ màrkéŧpłàçé šõürçéš régîšŧéréđ ýéŧ····~~~~~~~]';
-
-  @override
-  String settingsPluginsStoreSourcesPluginCount(num count) {
-    return '[$count płügîñš··]';
-  }
 
   @override
   String settingsPluginsStoreSourcesLastUpdated(String time) {
@@ -41598,11 +43750,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get settingsPluginsFilterLabel => '[Šŧàŧüš fîłŧér····]';
 
   @override
-  String settingsPluginsFooterSummary(String enabled, num total) {
-    return '[$total płügîñš · ··$enabled éñàbłéđ··]';
-  }
-
-  @override
   String get settingsPluginsSearchPlaceholder => '[Šéàrçh płügîñš...····]';
 
   @override
@@ -41645,11 +43792,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get settingsPluginsMarketplacesTitle => '[Màrkéŧpłàçéš····]';
 
   @override
-  String settingsPluginsMarketplacesCount(num count) {
-    return '[$count màrkéŧpłàçéš····]';
-  }
-
-  @override
   String get settingsPluginsMarketplacesSource =>
       '[GîŧHüb répõ, gîŧ ÜRŁ, fîłé, õr đîréçŧõrý····~~~~~~]';
 
@@ -41680,11 +43822,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get settingsPluginsMarketplacesOfficial => '[Õffîçîàł··]';
-
-  @override
-  String settingsPluginsMarketplacesPlugins(num count) {
-    return '[$count płügîñš··]';
-  }
 
   @override
   String get settingsPluginsMarketplacesRefreshCatalogHint =>
@@ -41730,16 +43867,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String get settingsPluginsMarketplaceSourceInfoDescription =>
       '[Màké šüré ŧhîš wõrkšpàçé çàñ réàçh GîŧHüb. Płügîñ çàŧàłõgš, đéŧàîłš, àñđ îñšŧàłłš màý fàîł whéñ GîŧHüb îš üñàvàîłàbłé.····~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]';
-
-  @override
-  String settingsPluginsMarketplaceSearchResults(num count) {
-    return '[$count màŧçhîñg płügîñš····~]';
-  }
-
-  @override
-  String settingsPluginsMarketplaceGroupCount(num count) {
-    return '[$count płügîñš··]';
-  }
 
   @override
   String settingsPluginsMarketplaceExpandGroup(num count) {
@@ -41852,11 +43979,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get settingsPluginsDetailWarnings => '[Wàrñîñgš··]';
-
-  @override
-  String settingsPluginsDetailItems(num count) {
-    return '[$count îŧémš·]';
-  }
 
   @override
   String get settingsPluginsDetailInstallation => '[Îñšŧàłłàŧîõñ····]';
@@ -42049,11 +44171,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Ñõ împõrŧàbłé płügîñš fõüñđ. Çhéçk ŧhé éxŧérñàł àgéñŧ płügîñš đîréçŧõrîéš àñđ šçàñ àgàîñ.····~~~~~~~~~~~~~~~~~~~~~~]';
 
   @override
-  String settingsPluginsImportSummary(num count) {
-    return '[Fõüñđ ·$count împõrŧàbłé płügîñš····~]';
-  }
-
-  @override
   String get settingsPluginsImportScopeLabel => '[Šçõpé·]';
 
   @override
@@ -42090,11 +44207,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String get settingsPluginsImportDeselectSource =>
       '[Đéšéłéçŧ àłł płügîñš frõm ŧhîš šõürçé····~~~~~~~]';
-
-  @override
-  String settingsPluginsImportItemCount(num count) {
-    return '[$count płügîñš··]';
-  }
 
   @override
   String get settingsPluginsImportSkipReasonTargetExists =>
@@ -42281,11 +44393,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Ñõ împõrŧàbłé çõmmàñđš fõüñđ. Çhéçk ŧhé éxŧérñàł àgéñŧ çõmmàñđš đîréçŧõrîéš àñđ šçàñ àgàîñ.····~~~~~~~~~~~~~~~~~~~~~~]';
 
   @override
-  String settingsCommandsImportSummary(num count) {
-    return '[Fõüñđ ·$count împõrŧàbłé çõmmàñđš····~~]';
-  }
-
-  @override
   String get settingsCommandsImportScopeLabel => '[Šçõpé·]';
 
   @override
@@ -42322,11 +44429,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String get settingsCommandsImportDeselectSource =>
       '[Đéšéłéçŧ àłł çõmmàñđš frõm ŧhîš šõürçé····~~~~~~~]';
-
-  @override
-  String settingsCommandsImportItemCount(num count) {
-    return '[$count çõmmàñđš··]';
-  }
 
   @override
   String get settingsCommandsImportSkipReasonTargetExists => '[Fîłé éxîšŧš···]';
@@ -42748,16 +44850,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Împõrŧàbłé šéŧŧîñgš.····~~]';
 
   @override
-  String settingsSyncUnitCategoryCount(num count) {
-    return '[$count çàŧégõrîéš···]';
-  }
-
-  @override
-  String settingsSyncUnitItemCount(num count) {
-    return '[$count îŧémš·]';
-  }
-
-  @override
   String settingsSyncSelectionSelectedCategoryCount(num count) {
     return '[Šéłéçŧéđ ··$count]';
   }
@@ -42943,11 +45035,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Ñõ wõrkšpàçéš ýéŧ. Šçàñ łõçàł hîšŧõrý, ŧhéñ pîçk wõrkšpàçéš ŧõ mîgràŧé.····~~~~~~~~~~~~~~~~]';
 
   @override
-  String onboardingSessionsCount(num count) {
-    return '[$count šéššîõñš··]';
-  }
-
-  @override
   String get onboardingSessionsUnlimited => '[Üñłîmîŧéđ···]';
 
   @override
@@ -43013,16 +45100,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String get onboardingFooterHelper =>
       '[Škîp àñýŧîmé àñđ réšümé mîgràŧîõñ frõm Šéŧŧîñgš łàŧér.····~~~~~~~~~~~~]';
-
-  @override
-  String onboardingFooterSelection(num count) {
-    return '[$count îŧémš šéłéçŧéđ····]';
-  }
-
-  @override
-  String onboardingFooterWorkspaceSelection(num count) {
-    return '[$count wõrkšpàçéš šéłéçŧéđ····~~]';
-  }
 
   @override
   String get onboardingActionContinue => '[Çõñŧîñüé··]';
@@ -43289,7 +45366,8 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Àšk Réév àñýŧhîñg, @ ŧõ àđđ çõñŧéxŧ, / fõr çõmmàñđš õr çàpàbîłîŧîéš····~~~~~~~~~~~~~~]';
 
   @override
-  String get chatPlaceholderNewTaskMobile => '[Àšk Réév àñýŧhîñg…····~]';
+  String get chatPlaceholderNewTaskMobile =>
+      '[Àšk Réév àñýŧhîñg, @ ŧõ àđđ çõñŧéxŧ, / fõr çõmmàñđš õr çàpàbîłîŧîéš····~~~~~~~~~~~~~~]';
 
   @override
   String get chatPlaceholderFollowUpAsk => '[Àšk fõr fõłłõw-üp çhàñgéš····~~~]';
@@ -43347,6 +45425,12 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get chatMessageFork => '[Fõrk·]';
+
+  @override
+  String get chatMessageReadAloud => '[Réàđ àłõüđ···]';
+
+  @override
+  String get chatMessageStopReading => '[Šŧõp réàđîñg···]';
 
   @override
   String get chatMessageForking => '[Fõrkîñg...··]';
@@ -43440,11 +45524,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get chatMessageBodyPreviewRetry => '[Łõàđ fàîłéđ, réŧrý····~]';
-
-  @override
-  String chatMessageToolSliceNotice(String shown, num total) {
-    return '[Šhõwîñg ··$shown / ·$total ŧõõł çàłłš.···]';
-  }
 
   @override
   String get chatMessageToolSliceLoadMore => '[Łõàđ mõré ŧõõł çàłłš····~]';
@@ -43624,11 +45703,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get chatQueueSendConfirmTitle => '[Šéñđ méššàgé?···]';
 
   @override
-  String chatQueueSendConfirmDescription(num count) {
-    return '[Ýõü·\'ré àbõüŧ ŧõ šéñđ à méššàgé. Çłéàr ŧhé ····~~~~~~$count prévîõüšłý qüéüéđ méššàgéš?····~~~~]';
-  }
-
-  @override
   String get chatQueueSendConfirmClear => '[Çłéàr qüéüé···]';
 
   @override
@@ -43672,11 +45746,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get chatReasoningDurationFewSeconds => '[à féw šéçõñđš···]';
 
   @override
-  String chatReasoningDurationSeconds(num seconds) {
-    return '[$seconds šéçõñđš··]';
-  }
-
-  @override
   String chatContextUsage(num total, String used) {
     return '[Çõñŧéxŧ üšàgé ····$used õf ·$total]';
   }
@@ -43714,6 +45783,32 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get chatContextUsageBreakdownMcpTools => '[MÇP ŧõõłš··]';
+
+  @override
+  String get chatContextUsageBreakdownMemoryInstructions =>
+      '[Mémõrý àñđ îñšŧrüçŧîõñš····~~~]';
+
+  @override
+  String get chatContextUsageBreakdownSummary => '[Šümmàrý··]';
+
+  @override
+  String get chatContextUsageBreakdownUnavailable => '[Ñõŧ çõüñŧéđ···]';
+
+  @override
+  String get chatContextUsageBreakdownFailed =>
+      '[Çõüłđ ñõŧ łõàđ ŧhé bréàkđõwñ····~~~~]';
+
+  @override
+  String get chatContextUsageBreakdownEstimate =>
+      '[Éšŧîmàŧéđ frõm ŧhé àššémbłéđ réqüéšŧ, ñõŧ à prõvîđér çõüñŧ····~~~~~~~~~~~~~]';
+
+  @override
+  String get chatContextUsageProviderCaption =>
+      '[Üšéđ îñ ŧhé łàšŧ réqüéšŧ, àš çõüñŧéđ bý ŧhé prõvîđér (îñpüŧ + çàçhé réàđ + çàçhé wrîŧé)····~~~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String get chatContextUsageNoProviderCount =>
+      '[Ñõ prõvîđér çõüñŧ ýéŧ. Ñõŧhîñg hàš bééñ méàšüréđ îñ ŧhîš šéššîõñ····~~~~~~~~~~~~~~]';
 
   @override
   String get chatContextUsageCompress => '[Çõmpréšš··]';
@@ -43964,16 +46059,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Rüññîñg bàçkgrõüñđ ŧàškš····~~~]';
 
   @override
-  String chatSummaryPanelRunningBackgroundTasksMiniValue(num count) {
-    return '[$count bàçkgrõüñđ···]';
-  }
-
-  @override
-  String chatSummaryPanelRunningBackgroundTasksMiniValuePlural(num count) {
-    return '[$count bàçkgrõüñđ···]';
-  }
-
-  @override
   String get chatSummaryPanelStopRunningBackgroundTask =>
       '[Šŧõp rüññîñg bàçkgrõüñđ ŧàšk····~~~~]';
 
@@ -44090,26 +46175,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get chatStatusPanelWorkflows => '[Wõrkfłõwš···]';
-
-  @override
-  String chatStatusPanelRunningStatusValue(num count) {
-    return '[$count îñ bàçkgrõüñđ····]';
-  }
-
-  @override
-  String chatStatusPanelRunningStatusValuePlural(num count) {
-    return '[$count îñ bàçkgrõüñđ····]';
-  }
-
-  @override
-  String chatStatusPanelRunningAgentsValue(num count) {
-    return '[$count rüññîñg··]';
-  }
-
-  @override
-  String chatStatusPanelRunningAgentsValuePlural(num count) {
-    return '[$count rüññîñg··]';
-  }
 
   @override
   String get chatStatusPanelRunningStop => '[Šŧõp·]';
@@ -44357,11 +46422,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get chatToolCallCollapseDetails => '[Çõłłàpšé ŧõõł đéŧàîłš····~~]';
 
   @override
-  String chatToolCallChildCount(num count) {
-    return '[$count çhîłđ ŧõõłš···]';
-  }
-
-  @override
   String get chatToolCallPreviewFailed => '[Çõüłđ ñõŧ łõàđ prévîéw····~~]';
 
   @override
@@ -44399,12 +46459,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get chatToolCallKindRead => '[Réàđ·]';
-
-  @override
-  String get chatToolCallExploreBucketFetchOne => '[féŧçh·]';
-
-  @override
-  String get chatToolCallExploreBucketFetchOther => '[féŧçhéš··]';
 
   @override
   String get chatToolCallKindWebFetch => '[Féŧçh·]';
@@ -44477,11 +46531,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get chatToolCallEditEdited => '[Éđîŧéđ··]';
-
-  @override
-  String chatToolCallEditMultipleFiles(num count) {
-    return '[$count fîłéš·]';
-  }
 
   @override
   String chatToolCallSnapshotNotice(
@@ -44864,16 +46913,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   }
 
   @override
-  String chatToolCallWorkflowGraphCardTasks(num count) {
-    return '[$count ŧàškš·]';
-  }
-
-  @override
-  String chatToolCallWorkflowGraphCardReads(num count) {
-    return '[$count réàđš·]';
-  }
-
-  @override
   String get chatToolCallWorkflowGraphStatusRunning => '[rüññîñg··]';
 
   @override
@@ -44890,11 +46929,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get chatToolCallWorkflowGraphPhaseWorkflow => '[Wõrkfłõw··]';
-
-  @override
-  String chatToolCallWorkflowTimelineRounds(num count) {
-    return '[vîšîŧéđ ··$count ŧîméš·]';
-  }
 
   @override
   String chatToolCallWorkflowTimelineOpenAgent(String name) {
@@ -44929,21 +46963,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String chatToolCallWorkflowTimelineRosterMore(num count) {
     return '[$count mõré·]';
-  }
-
-  @override
-  String chatToolCallWorkflowTimelineRosterMoreTitle(num count) {
-    return '[$count mõré šübàgéñŧš · łîšŧ évérýõñé îñ ŧhé rüñ pàñé····~~~~~~~~]';
-  }
-
-  @override
-  String chatToolCallWorkflowTimelineRosterDoorList(num count) {
-    return '[$count mõré šübàgéñŧš · łîšŧ ŧhém héré····~~~~]';
-  }
-
-  @override
-  String chatToolCallWorkflowTimelineRosterDoorFold(num count) {
-    return '[$count mõré šübàgéñŧš · fõłđ····~]';
   }
 
   @override
@@ -44983,18 +47002,8 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get chatToolCallWorkflowCardEnded => '[Wõrkfłõw éñđéđ····]';
 
   @override
-  String chatToolCallWorkflowCardSteps(String done, num total) {
-    return '[$done/·$total šŧépš·]';
-  }
-
-  @override
   String chatToolCallWorkflowCardPhase(num count) {
     return '[$count phàšé·]';
-  }
-
-  @override
-  String chatToolCallWorkflowCardPhases(num count) {
-    return '[$count phàšéš··]';
   }
 
   @override
@@ -45003,18 +47012,8 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   }
 
   @override
-  String chatToolCallWorkflowCardAgents(num count) {
-    return '[$count àgéñŧš··]';
-  }
-
-  @override
   String chatToolCallWorkflowCardAgentWorking(num count) {
     return '[$count àgéñŧ wõrkîñg····]';
-  }
-
-  @override
-  String chatToolCallWorkflowCardAgentsWorking(num count) {
-    return '[$count àgéñŧš wõrkîñg····]';
   }
 
   @override
@@ -45028,18 +47027,8 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   }
 
   @override
-  String chatToolCallWorkflowCardRounds(num count) {
-    return '[$count rõüñđš··]';
-  }
-
-  @override
   String chatToolCallWorkflowCardArtifact(num count) {
     return '[$count àrŧîfàçŧ··]';
-  }
-
-  @override
-  String chatToolCallWorkflowCardArtifacts(num count) {
-    return '[$count àrŧîfàçŧš···]';
   }
 
   @override
@@ -45048,28 +47037,13 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   }
 
   @override
-  String chatToolCallWorkflowDigestQuestions(num count) {
-    return '[$count qüéšŧîõñš···]';
-  }
-
-  @override
   String chatToolCallWorkflowDigestHole(num count) {
     return '[$count hõłé ŧõ fîłł···]';
   }
 
   @override
-  String chatToolCallWorkflowDigestHoles(num count) {
-    return '[$count hõłéš ŧõ fîłł···]';
-  }
-
-  @override
   String chatToolCallWorkflowCardHole(num count) {
     return '[$count hõłé·]';
-  }
-
-  @override
-  String chatToolCallWorkflowCardHoles(num count) {
-    return '[$count hõłéš·]';
   }
 
   @override
@@ -45108,11 +47082,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get chatToolCallWorkflowHoleFilled => '[Hõłé fîłłéđ···]';
-
-  @override
-  String chatToolCallWorkflowHolePhasesAdded(num count) {
-    return '[$count phàšéš··]';
-  }
 
   @override
   String chatToolCallWorkflowHoleStandsBetween(String after, String before) {
@@ -45699,11 +47668,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Çhéçkîñg wõrkfłõw šŧàŧüš····~~~]';
 
   @override
-  String chatToolCallWorkflowGetRunRunningNodes(num count) {
-    return '[$count rüññîñg ñõđéš····]';
-  }
-
-  @override
   String get chatToolCallWorkflowGetRunFetched => '[Wõrkfłõw šŧàŧüš····]';
 
   @override
@@ -46092,16 +48056,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String chatToolCallWorkflowRunUsageTokens(num tokens) {
     return '[$tokens ŧõkéñš··]';
-  }
-
-  @override
-  String chatToolCallWorkflowRunUsageValue(String steps, num tokens) {
-    return '[$tokens ŧõkéñš · ··$steps šŧépš·]';
-  }
-
-  @override
-  String chatToolCallWorkflowRunTruncated(String shown, num total) {
-    return '[Đéŧàîłš šhõwñ fõr ····~$shown õf ·$total šŧépš·]';
   }
 
   @override
@@ -46569,11 +48523,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get chatToolCallWorkflowRunArtifactsPresetEmpty => '[Ñõ đàŧà ýéŧ···]';
 
   @override
-  String chatToolCallWorkflowRunArtifactsPresetItems(num count) {
-    return '[$count îŧémš·]';
-  }
-
-  @override
   String get chatToolCallWorkflowRunQuestionsTitle =>
       '[Wàîŧîñg õñ àñ àñšwér····~]';
 
@@ -46599,22 +48548,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String get chatToolCallWorkflowScriptNotStartedBody =>
       '[Réàđš, šéàrçhéš àñđ çõmmàñđš àppéàr héré ŧhé mõméñŧ ŧhé šçrîpŧ ŧõüçhéš ŧhé prõjéçŧ.····~~~~~~~~~~~~~~~~~~~~]';
-
-  @override
-  String chatToolCallWorkflowScriptSummaryPhases(num count) {
-    return '[$count phàšéš··]';
-  }
-
-  @override
-  String get chatToolCallWorkflowScriptSummaryPhasesOne => '[1 phàšé··]';
-
-  @override
-  String chatToolCallWorkflowScriptSummarySteps(num count) {
-    return '[$count šŧépš·]';
-  }
-
-  @override
-  String get chatToolCallWorkflowScriptSummaryStepsOne => '[1 šŧép·]';
 
   @override
   String get chatToolCallWorkflowScriptVerbRead => '[Réàđ·]';
@@ -46648,11 +48581,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   }
 
   @override
-  String chatToolCallWorkflowScriptListTruncated(num count) {
-    return '[Õñłý ŧhé fîršŧ ····$count šŧépš àré šhõwñ.····]';
-  }
-
-  @override
   String get chatToolCallWorkflowScriptKindStep => '[Šŧép·]';
 
   @override
@@ -46669,21 +48597,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String get chatToolCallWorkflowScriptStatusReplayedHint =>
       '[Répłàýéđ frõm ŧhé jõürñàł õf àñ éàrłîér rüñ; ŧhé çõmmàñđ đîđ ñõŧ rüñ àgàîñ.····~~~~~~~~~~~~~~~~~]';
-
-  @override
-  String chatToolCallWorkflowScriptResultFiles(num count) {
-    return '[$count fîłéš·]';
-  }
-
-  @override
-  String chatToolCallWorkflowScriptResultMatches(num count) {
-    return '[$count màŧçhéš··]';
-  }
-
-  @override
-  String chatToolCallWorkflowScriptResultLines(num count) {
-    return '[$count łîñéš·]';
-  }
 
   @override
   String get chatToolCallWorkflowScriptResultEmpty => '[Ñõŧhîñg màŧçhéđ.····]';
@@ -46912,24 +48825,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get chatToolCallExploreLabel => '[Éxpłõré··]';
 
   @override
-  String get chatToolCallExploreBucketSearchOne => '[šéàrçh··]';
-
-  @override
-  String get chatToolCallExploreBucketSearchOther => '[šéàrçhéš··]';
-
-  @override
-  String get chatToolCallExploreBucketListOne => '[łîšŧ·]';
-
-  @override
-  String get chatToolCallExploreBucketListOther => '[łîšŧš·]';
-
-  @override
-  String get chatToolCallExploreBucketFileOne => '[fîłé·]';
-
-  @override
-  String get chatToolCallExploreBucketFileOther => '[fîłéš·]';
-
-  @override
   String get chatToolCallExploreBucketItems => '[îŧémš·]';
 
   @override
@@ -47005,11 +48900,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   }
 
   @override
-  String chatToolCallAgentOutputHiddenRows(num count) {
-    return '[$count éàrłîér rõwš õmîŧŧéđ; õpéñ špłîŧ vîéw fõr füłł õüŧpüŧ····~~~~~~~~~~~]';
-  }
-
-  @override
   String get chatToolCallAgentOutputEmpty => '[Ñõ õüŧpüŧ ýéŧ···]';
 
   @override
@@ -47027,11 +48917,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get chatAttachmentsRemove => '[Rémõvé àŧŧàçhméñŧ····~]';
-
-  @override
-  String chatAttachmentsMaxFiles(num count) {
-    return '[Ýõü çàñ àŧŧàçh üp ŧõ ····~$count àŧŧàçhméñŧš···]';
-  }
 
   @override
   String chatAttachmentsMaxFileSize(String sizeMb) {
@@ -47092,11 +48977,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get chatAttachmentsPreviewOpenText => '[Õpéñ ŧéxŧ àŧŧàçhméñŧ····~~]';
-
-  @override
-  String chatAttachmentsTopicHistory(num count) {
-    return '[Ŧõpîç hîšŧõrý · ····$count méššàgéš··]';
-  }
 
   @override
   String get chatAttachmentsPreviewOpenPdf => '[Õpéñ PĐF prévîéw····]';
@@ -47268,11 +49148,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get chatMentionCategoryLoading => '[Šéàrçhîñg...···]';
 
   @override
-  String chatMentionCategoryResults(num count) {
-    return '[$count màŧçhéš··]';
-  }
-
-  @override
   String get chatMentionFilesTitle => '[Fîłéš·]';
 
   @override
@@ -47298,11 +49173,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get chatMentionWhiteboardsEmpty => '[Ñõ màŧçhîñg whîŧébõàrđš····~~~]';
-
-  @override
-  String chatMentionWhiteboardsStrokeCount(num count) {
-    return '[$count šŧrõkéš··]';
-  }
 
   @override
   String get chatMentionPluginsTitle => '[Płügîñš··]';
@@ -47604,11 +49474,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[šçrîpŧ üñçhàñgéđ····~]';
 
   @override
-  String chatPermissionWorkflowMaxConcurrency(num count) {
-    return '[Àŧ mõšŧ ··$count šübàgéñŧš àŧ õñçé····~]';
-  }
-
-  @override
   String chatPermissionWorkflowSubagentModel(String model) {
     return '[Šübàgéñŧš rüñ õñ ····$model]';
   }
@@ -47716,11 +49581,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get chatPermissionWorkflowSaveArgsDefault => '[Đéfàüłŧ··]';
-
-  @override
-  String chatPermissionWorkflowSaveArgsShowAll(num count) {
-    return '[Šhõw àłł ··$count àrgüméñŧš···]';
-  }
 
   @override
   String get chatPermissionWorkflowSaveArgsShowFewer =>
@@ -47835,11 +49695,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get chatAskQuestionAsked => '[Àškéđ·]';
-
-  @override
-  String chatAskQuestionQuestionsCount(num count) {
-    return '[$count qüéšŧîõñš···]';
-  }
 
   @override
   String get chatAskQuestionNoAnswerProvided => '[Ñõ àñšwér prõvîđéđ····~]';
@@ -48141,11 +49996,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Réšõürçé màñàgér brîđgé îš üñàvàîłàbłé····~~~~~~~]';
 
   @override
-  String resourceManagerProcessCount(num count) {
-    return '[$count prõçéššéš···]';
-  }
-
-  @override
   String get resourceManagerCpu => '[ÇPÜ·]';
 
   @override
@@ -48168,11 +50018,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String get resourceManagerNetworkUnavailable =>
       '[Ñéŧwõrk réqüéšŧš àré üñàvàîłàbłé····~~~~~~]';
-
-  @override
-  String resourceManagerNetworkCount(num count, String dropped) {
-    return '[$count réqüéšŧš · ··$dropped évîçŧéđ õr đrõppéđ····~]';
-  }
 
   @override
   String get resourceManagerNetworkPrevious => '[Prévîõüš··]';
@@ -48627,11 +50472,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String get feedbackSupplementContinueDescription =>
       '[Ýõü çàñ àđđ réprõđüçŧîõñ šŧépš, šçrééñšhõŧ ñõŧéš, łõg šñîppéŧš, õr ñéw çłüéš whîłé vîéwîñg ŧhé prõçéšš.····~~~~~~~~~~~~~~~~~~~~~~~~~]';
-
-  @override
-  String feedbackSupplementAttachmentLimit(num count) {
-    return '[Ýõü çàñ àđđ üp ŧõ ····$count àŧŧàçhméñŧš···]';
-  }
 
   @override
   String feedbackSupplementAttachmentTooLarge(String name) {
@@ -49145,11 +50985,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get feedbackSubmitSubmit => '[Šübmîŧ fééđbàçk····]';
 
   @override
-  String feedbackSubmitScreenshotLimit(num count) {
-    return '[Ýõü çàñ àđđ üp ŧõ ····$count šçrééñšhõŧš···]';
-  }
-
-  @override
   String get feedbackFeatureRequestTitle => '[Réqüéšŧ à féàŧüré····~]';
 
   @override
@@ -49357,11 +51192,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String taskListWorkflowRunMoreStations(num count) {
     return '[+·$count]';
-  }
-
-  @override
-  String taskListWorkflowRunLiveCount(num count) {
-    return '[$count wõrkfłõwš rüññîñg····~]';
   }
 
   @override
@@ -49776,11 +51606,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Çõüłđ ñõŧ çréàŧé ŧhé ŧàšk. Ŧrý àgàîñ.····~~~~~~]';
 
   @override
-  String automationsErrorCreateLimit(num limit) {
-    return '[Ýõü çàñ kéép üp ŧõ ····$limit šçhéđüłéđ ŧàškš, îñçłüđîñg pàüšéđ, çõmpłéŧéđ, àñđ fàîłéđ ŧàškš. Đéłéŧé õñé béfõré çréàŧîñg àñõŧhér.····~~~~~~~~~~~~~~~~~~~~~~~~]';
-  }
-
-  @override
   String get automationsErrorUpdate =>
       '[Çõüłđ ñõŧ šàvé çhàñgéš. Ŧrý àgàîñ.····~~~~~]';
 
@@ -49828,7 +51653,7 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[é.g. Révîéw çõmmîŧš frõm ŧhé łàšŧ 24 hõürš àñđ šümmàrîzé łîkéłý bügš àñđ fîxéš····~~~~~~~~~~~~~~~~~~]';
 
   @override
-  String get automationsEmptyTitle => '[Ñõ šçhéđüłéđ ŧàškš ýéŧ.····~~]';
+  String get automationsEmptyTitle => '[Ñõ àüŧõmàŧîõñš ýéŧ····~]';
 
   @override
   String get automationsEmptyDescription =>
@@ -49857,11 +51682,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String automationsNextRun(String whenValue) {
     return '[Ñéxŧ rüñ ··$whenValue]';
-  }
-
-  @override
-  String automationsRunCount(num count) {
-    return '[Ràñ ·$count ŧîméš·]';
   }
 
   @override
@@ -50328,11 +52148,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get chatToolCallCuaListWindows => '[Łîšŧ àpp wîñđõwš····]';
 
   @override
-  String chatToolCallCuaListWindowsCount(num count) {
-    return '[$count wîñđõwš··]';
-  }
-
-  @override
   String get chatToolCallCuaScreenshot => '[Çàpŧüré füłł šçrééñ····~]';
 
   @override
@@ -50482,11 +52297,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get chatToolCallCuaDetailsFailed => '[Àçŧîõñ fàîłéđ····]';
 
   @override
-  String chatToolCallCuaDetailsTyped(num count) {
-    return '[Ŧýpéđ ·$count çhàràçŧérš···]';
-  }
-
-  @override
   String get chatToolCallCuaDetailsKeyPressed => '[Šhõrŧçüŧ šéñŧ····]';
 
   @override
@@ -50496,17 +52306,7 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get chatToolCallCuaDetailsObserved => '[Àpp îñŧérfàçé réàđ····~]';
 
   @override
-  String chatToolCallCuaDetailsAppsFound(num count) {
-    return '[Fõüñđ ·$count rüññîñg àppš···]';
-  }
-
-  @override
   String get chatToolCallCuaDetailsNoApps => '[Ñõ rüññîñg àppš fõüñđ····~~]';
-
-  @override
-  String chatToolCallCuaDetailsWindowsFound(num count) {
-    return '[Fõüñđ ·$count wîñđõwš··]';
-  }
 
   @override
   String get chatToolCallCuaDetailsNoWindows => '[Ñõ wîñđõwš fõüñđ····]';
@@ -51001,6 +52801,397 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       '[Ŧhé mõđéł réŧürñéđ ñõ çõñŧéñŧ (õfŧéñ çàüšéđ bý àñ éxpîréđ ŧõkéñ õr płàñ îššüéš). Płéàšé šéñđ àgàîñ.····~~~~~~~~~~~~~~~~~~~~~~~]';
 
   @override
+  String get chatQuotaClose => '[Çłõšé·]';
+
+  @override
+  String get chatRowTurn => '[ŧürñ·]';
+
+  @override
+  String get chatRowGuided => '[Güîđéđ··]';
+
+  @override
+  String get chatRowEpilogueShow => '[Šhõw đéŧàîłš···]';
+
+  @override
+  String get chatRowEpilogueHide => '[Hîđé đéŧàîłš···]';
+
+  @override
+  String get chatRowOriginBackgroundResult => '[Bàçkgrõüñđ réšüłŧ····~]';
+
+  @override
+  String get chatRowOriginGoalContinuation => '[Gõàł çõñŧîñüàŧîõñ····~]';
+
+  @override
+  String get chatRowOriginMailbox => '[Méššàgé frõm àñõŧhér šéššîõñ····~~~~]';
+
+  @override
+  String get chatRowOriginSynthetic => '[Šýšŧém··]';
+
+  @override
+  String get chatRowOriginWorkflowLaunch => '[Wõrkfłõw··]';
+
+  @override
+  String get chatRowStateInterrupted => '[Šŧõppéđ··]';
+
+  @override
+  String get chatRowStateFailed => '[Fàîłéđ··]';
+
+  @override
+  String get chatRowToolStatusInputStreaming => '[Prépàrîñg···]';
+
+  @override
+  String get chatRowToolStatusPendingApproval => '[Ñééđš àpprõvàł····]';
+
+  @override
+  String get chatRowToolStatusRunning => '[Rüññîñg··]';
+
+  @override
+  String get chatRowToolStatusSuccess => '[Đõñé·]';
+
+  @override
+  String get chatRowToolStatusError => '[Érrõr·]';
+
+  @override
+  String get chatRowToolStatusCancelled => '[Çàñçéłłéđ···]';
+
+  @override
+  String get chatRowSubagentRunning => '[Rüññîñg··]';
+
+  @override
+  String get chatRowSubagentSuccess => '[Đõñé·]';
+
+  @override
+  String get chatRowSubagentFailed => '[Fàîłéđ··]';
+
+  @override
+  String get chatRowSubagentCancelled => '[Çàñçéłłéđ···]';
+
+  @override
+  String chatRowBytes(num count) {
+    return '[$count býŧéš·]';
+  }
+
+  @override
+  String get chatRowPendingTitle => '[Wàîŧîñg fõr ýõür àñšwér····~~~]';
+
+  @override
+  String get chatRowStatusRunning => '[Wõrkîñg··]';
+
+  @override
+  String get chatRowStatusIdle => '[Îđłé·]';
+
+  @override
+  String get explorerWorkspaceTitle => '[Wõrkšpàçé···]';
+
+  @override
+  String get explorerBackToTasks => '[Bàçk ŧõ ŧàškš···]';
+
+  @override
+  String get explorerRefresh => '[Réfréšh fîłé ŧréé····~]';
+
+  @override
+  String get explorerEmpty => '[Ŧhîš đîréçŧõrý îš émpŧý.····~~~]';
+
+  @override
+  String get explorerNoResults => '[Ñõ màŧçhîñg fîłéš.····~]';
+
+  @override
+  String get explorerSearchLabel => '[Šéàrçh fîłéš···]';
+
+  @override
+  String get explorerSearchPlaceholder => '[Šéàrçh fîłéš...···]';
+
+  @override
+  String get explorerClearSearch => '[Çłéàr fîłé šéàrçh····~]';
+
+  @override
+  String get explorerShowChangedFiles => '[Šhõw çhàñgéđ fîłéš õñłý····~~~]';
+
+  @override
+  String get explorerShowAllFiles => '[Šhõw àłł fîłéš····]';
+
+  @override
+  String get explorerReadFailed => '[Fàîłéđ ŧõ réàđ đîréçŧõrý····~~~]';
+
+  @override
+  String get explorerOpenWith => '[Õpéñ wîŧh··]';
+
+  @override
+  String get explorerOpenInBrowser => '[Õpéñ îñ büîłŧ-îñ brõwšér····~~~]';
+
+  @override
+  String get explorerAddToChat => '[Àđđ ŧõ çhàŧ···]';
+
+  @override
+  String get explorerOpen => '[Õpéñ·]';
+
+  @override
+  String get explorerReveal => '[Õpéñ îñ fîłé màñàgér····~]';
+
+  @override
+  String get explorerCopyAbsolutePath => '[Çõpý àbšõłüŧé pàŧh····~]';
+
+  @override
+  String get explorerCopyRelativePath => '[Çõpý réłàŧîvé pàŧh····~]';
+
+  @override
+  String get explorerCopyPath => '[Çõpý pàŧh··]';
+
+  @override
+  String get explorerMore => '[Mõré·]';
+
+  @override
+  String get explorerLoading => '[Łõàđîñg...··]';
+
+  @override
+  String get explorerGitIgnored => '[Îgñõréđ··]';
+
+  @override
+  String get explorerGitModified => '[Mõđîfîéđ··]';
+
+  @override
+  String get explorerGitAdded => '[Àđđéđ·]';
+
+  @override
+  String get explorerGitDeleted => '[Đéłéŧéđ··]';
+
+  @override
+  String get explorerGitRenamed => '[Réñàméđ··]';
+
+  @override
+  String get explorerGitUntracked => '[Üñŧràçkéđ···]';
+
+  @override
+  String get explorerFileManagerTitle => '[Fîłéš·]';
+
+  @override
+  String get explorerShowNavigation => '[Šhõw fîłé ñàvîgàŧîõñ····~~]';
+
+  @override
+  String get explorerHideNavigation => '[Hîđé fîłé ñàvîgàŧîõñ····~~]';
+
+  @override
+  String get explorerFileManagerEmpty =>
+      '[Šéłéçŧ à fîłé frõm ŧhé ñàvîgàŧîõñ····~~~~~]';
+
+  @override
+  String get explorerResizeNavigation => '[Réšîzé fîłé ñàvîgàŧîõñ····~~~]';
+
+  @override
+  String get explorerDirTitle => '[Çhõõšé đîréçŧõrý····~]';
+
+  @override
+  String get explorerDirPathPlaceholder => '[Éñŧér pàŧh···]';
+
+  @override
+  String get explorerDirGo => '[Jümp·]';
+
+  @override
+  String get explorerDirShowHidden => '[Šhõw hîđđéñ đîréçŧõrîéš····~~~]';
+
+  @override
+  String get explorerDirHideHidden => '[Hîđé hîđđéñ đîréçŧõrîéš····~~~]';
+
+  @override
+  String get explorerDirNoSubdirs => '[Ñõ šübđîréçŧõrîéš····~]';
+
+  @override
+  String get explorerDirSelect => '[Õpéñ wõrkšpàçé héré····~]';
+
+  @override
+  String get explorerDirOpening => '[Õpéñîñg…··]';
+
+  @override
+  String get explorerCancel => '[Çàñçéł··]';
+
+  @override
+  String get explorerTabClose => '[Çłõšé ŧàb··]';
+
+  @override
+  String get explorerTabCloseOthers => '[Çłõšé õŧhér ŧàbš····]';
+
+  @override
+  String get explorerTabCloseAll => '[Çłõšé àłł ŧàbš····]';
+
+  @override
+  String get explorerTabAdd => '[Àđđ ŧàb··]';
+
+  @override
+  String get explorerTabOverview => '[Šéàrçh ŧàbš···]';
+
+  @override
+  String get explorerTabSearch => '[Šéàrçh ŧàbš...···]';
+
+  @override
+  String get explorerTabsOpen => '[Õpéñ ŧàbš··]';
+
+  @override
+  String get explorerTabsRecentlyClosed => '[Réçéñŧłý çłõšéđ ŧàbš····~~]';
+
+  @override
+  String get explorerTabNew => '[Ñéw ŧàb··]';
+
+  @override
+  String get explorerTabReview => '[Révîéw··]';
+
+  @override
+  String get explorerTabCodeViewer => '[Çõđé vîéwér···]';
+
+  @override
+  String get explorerTabDiff => '[Đîff·]';
+
+  @override
+  String get explorerViewerClose => '[Çłõšé çõđé vîéwér····~]';
+
+  @override
+  String get explorerViewerLoading => '[Łõàđîñg fîłé...···]';
+
+  @override
+  String get explorerViewerMissing =>
+      '[Ŧhé fîłé đõéš ñõŧ éxîšŧ, õr ŧhîš éñvîrõñméñŧ çàññõŧ àççéšš ŧhàŧ pàŧh.····~~~~~~~~~~~~~~~]';
+
+  @override
+  String get explorerViewerBinary =>
+      '[Ŧhîš fîłé łõõkš łîké bîñàrý đàŧà àñđ çàññõŧ bé prévîéwéđ àš çõđé ýéŧ.····~~~~~~~~~~~~~~~]';
+
+  @override
+  String get explorerViewerImageUnavailable =>
+      '[Ŧhîš îmàgé prévîéw îš çürréñŧłý üñàvàîłàbłé.····~~~~~~~~~]';
+
+  @override
+  String get explorerViewerEdit => '[Éđîŧ fîłé··]';
+
+  @override
+  String get explorerViewerOpenExternal => '[Õpéñ îñ àñõŧhér àpp····~]';
+
+  @override
+  String get explorerViewerOpenExternalFailed =>
+      '[Ñõ àpp wàš fõüñđ ŧõ õpéñ ŧhîš fîłé.····~~~~~]';
+
+  @override
+  String get purchaseDialogTitle => '[Üpgràđé płàñ···]';
+
+  @override
+  String get purchaseLoadErrorGoToWebsite =>
+      '[Ŧhé pürçhàšé pàgé çõüłđ ñõŧ bé łõàđéđ îñ ŧhé àpp. Çõñŧîñüé õñ ŧhé wébšîŧé ŧõ fîñîšh ýõür pürçhàšé.····~~~~~~~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String get purchaseOpenWebsite => '[Õpéñ wébšîŧé···]';
+
+  @override
+  String composerRemove(String name) {
+    return '[Rémõvé ··$name]';
+  }
+
+  @override
+  String composerAttachmentFailed(String name) {
+    return '[$name, fàîłéđ··]';
+  }
+
+  @override
+  String get composerAttach => '[Àŧŧàçh··]';
+
+  @override
+  String get composerAttachmentTooLarge =>
+      '[Fîłé îš ŧõõ łàrgé. Ŧhé łîmîŧ îš 20 MB.····~~~~~]';
+
+  @override
+  String get composerModel => '[Mõđéł·]';
+
+  @override
+  String get composerHeldTitle => '[Qüéüéđ méššàgéš àré pàüšéđ····~~~~]';
+
+  @override
+  String get composerHeldClear => '[Çłéàr qüéüé àñđ šéñđ····~]';
+
+  @override
+  String get composerHeldKeep => '[Kéép qüéüé àñđ šéñđ····~]';
+
+  @override
+  String get composerSendFailed =>
+      '[Çõüłđ ñõŧ šéñđ. Ýõür ŧéxŧ îš réšŧõréđ.····~~~~~~]';
+
+  @override
+  String get composerBlocked => '[Ñõŧ àłłõwéđ rîghŧ ñõw.····~~]';
+
+  @override
+  String get composerChooseThought => '[Çhõõšé à ŧhîñkîñg łévéł····~~~]';
+
+  @override
+  String get composerChooseLevel => '[Çhõõšé łévéł···]';
+
+  @override
+  String get composerConnectionLost =>
+      '[Çõññéçŧîõñ łõšŧ. Réçõññéçŧîñg…····~~~~~]';
+
+  @override
+  String get runtimeHubStoppedBody =>
+      '[Ŧhé hüb îš šŧõppéđ, šõ ñõŧhîñg rüñš üñŧîł ýõü šŧàrŧ îŧ.····~~~~~~~~~~~]';
+
+  @override
+  String get runtimeHubStoppedStart => '[Šŧàrŧ·]';
+
+  @override
+  String get composerNoWorkspace =>
+      '[Ñõ fõłđér šéłéçŧéđ fõr ŧhîš çhàŧ.····~~~~~]';
+
+  @override
+  String get runtimeStartFailed =>
+      '[Ŧhé łõçàł éñgîñé çõüłđ ñõŧ šŧàrŧ.····~~~~~]';
+
+  @override
+  String get runtimeStartFailedTimedOut =>
+      '[Ŧhé łõçàł éñgîñé đîđ ñõŧ àñšwér îñ ŧîmé.····~~~~~~~]';
+
+  @override
+  String get runtimeStartFailedReported =>
+      '[Ŧhé łõçàł éñgîñé répõrŧéđ à fàîłüré whîłé šŧàrŧîñg.····~~~~~~~~~~~]';
+
+  @override
+  String get runtimeStartFailedPlatform =>
+      '[Àñđrõîđ réfüšéđ ŧõ šŧàrŧ ŧhé łõçàł éñgîñé.····~~~~~~~~]';
+
+  @override
+  String get runtimeStartFailedNoPlugin =>
+      '[Ŧhîš büîłđ hàš ñõ łõçàł éñgîñé ŧõ šŧàrŧ.····~~~~~~~]';
+
+  @override
+  String get runtimeStartFailedUnknown =>
+      '[Šõméŧhîñg šŧõppéđ ŧhé łõçàł éñgîñé frõm šŧàrŧîñg.····~~~~~~~~~~]';
+
+  @override
+  String get runtimeErrorDetails => '[Đéŧàîłš··]';
+
+  @override
+  String get runtimeResetLabel => '[Réšéŧ łõçàł éñgîñé····~]';
+
+  @override
+  String get runtimeResetConfirmTitle => '[Réšéŧ łõçàł éñgîñé?····~]';
+
+  @override
+  String get runtimeResetConfirmBody =>
+      '[Ŧhîš çłéàrš ŧhé łõçàł éñgîñé šŧàŧé àñđ çàçhéš õñ ŧhîš phõñé šõ îŧ çàñ šŧàrŧ fréšh. Ýõür çhàŧš, fîłéš, šéŧŧîñgš àñđ šîgñ-îñš šŧàý. Ŧõ éràšé évérýŧhîñg, üšé Àñđrõîđ····~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\'š Çłéàr đàŧà.···]';
+
+  @override
+  String get runtimeResetConfirmAction => '[Réšéŧ àñđ réšŧàrŧ····~]';
+
+  @override
+  String get runtimeResetFailed => '[Çõüłđ ñõŧ réšéŧ łõçàł đàŧà.····~~~]';
+
+  @override
+  String get gitChangeContextOpenFile => '[Õpéñ fîłé··]';
+
+  @override
+  String chatRowTasksChip(String done, num total) {
+    return '[Ŧàškš ·$done/·$total]';
+  }
+
+  @override
+  String chatRowWorkedForTools(num seconds, String tools) {
+    return '[Wõrkéđ fõr ···$seconds š · ·$tools]';
+  }
+
+  @override
   String botsBoundGroupsCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -51084,6 +53275,50 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       locale: localeName,
       other: '$count mémõrîéš··',
       one: '$count mémõrý··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatSummaryPanelRunningBackgroundTasksMiniValue(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count bàçkgrõüñđ···',
+      one: '$count bàçkgrõüñđ···',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatStatusPanelRunningStatusValue(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count îñ bàçkgrõüñđ····',
+      one: '$count îñ bàçkgrõüñđ····',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatStatusPanelRunningAgentsValue(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count rüññîñg··',
+      one: '$count rüññîñg··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallExploreBucketFetch(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count féŧçhéš··',
+      one: '$count féŧçh·',
     );
     return '$_temp0';
   }
@@ -51267,6 +53502,61 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   }
 
   @override
+  String chatToolCallWorkflowScriptSummaryPhases(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count phàšéš··',
+      one: '1 phàšé··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowScriptSummarySteps(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count šŧépš·',
+      one: '1 šŧép·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallExploreBucketSearch(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count šéàrçhéš··',
+      one: '$count šéàrçh··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallExploreBucketList(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count łîšŧš·',
+      one: '$count łîšŧ·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallExploreBucketFile(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count fîłéš·',
+      one: '$count fîłé·',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String chatToolCallCuaGroupEvent(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -51286,5 +53576,2923 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
       one: '$count méššàgé··',
     );
     return '$_temp0';
+  }
+
+  @override
+  String chatRowStatusFiles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count fîłéš·',
+      one: '$count fîłé·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitPluralFiles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count fîłéš·',
+      one: '$count fîłé·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitPluralMoreFiles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: ' àñđ ·$count mõré fîłéš···',
+      one: ' àñđ ·$count mõré fîłé··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitPluralOmittedLines(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count łîñéš õmîŧŧéđ····',
+      one: '$count łîñé õmîŧŧéđ···',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitPluralUnmodifiedLines(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count üñmõđîfîéđ łîñéš····~',
+      one: '$count üñmõđîfîéđ łîñé····',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitGraphSubtitleCommits(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count çõmmîŧš··',
+      one: '$count çõmmîŧ··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitGraphSubtitleLatestCommits(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Łàŧéšŧ ··$count çõmmîŧš··',
+      one: 'Łàŧéšŧ ··$count çõmmîŧ··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitGraphSubtitleLanes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count łàñéš·',
+      one: '$count łàñé·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatRowToolCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count ŧõõłš·',
+      one: '$count ŧõõł·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsMcpStatusToolCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count ŧõõłš·',
+      one: '$count ŧõõł·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsSubagentsToolsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count ŧõõłš·',
+      one: '$count ŧõõł·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallChildCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count çhîłđ ŧõõłš···',
+      one: '$count çhîłđ ŧõõł···',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String onboardingSessionsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count šéššîõñš··',
+      one: '$count šéššîõñ··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String onboardingFooterWorkspaceSelection(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count wõrkšpàçéš šéłéçŧéđ····~~',
+      one: '$count wõrkšpàçé šéłéçŧéđ····~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String archivesCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count šéššîõñš··',
+      one: '$count šéššîõñ··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String archivesDeleteTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Đéłéŧé ··$count àrçhîvéđ šéššîõñš?····~',
+      one: 'Đéłéŧé ··$count àrçhîvéđ šéššîõñ?····~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatSelectionsMixedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count šéłéçŧîõñš···',
+      one: '$count šéłéçŧîõñ···',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String botsTopicCoverage(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count đîšçüššîõñ méššàgéš àrçhîvéđ; õñłý ŧhé réàđ ràñgé îš çõvéréđ.····~~~~~~~~~~~~~',
+      one:
+          '$count đîšçüššîõñ méššàgé àrçhîvéđ; õñłý ŧhé réàđ ràñgé îš çõvéréđ.····~~~~~~~~~~~~~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String botsTopicGap(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count đîšçüššîõñ méššàgéš àrçhîvéđ; šõmé hîšŧõrý îš ñõŧ çõvéréđ.····~~~~~~~~~~~~~',
+      one:
+          '$count đîšçüššîõñ méššàgé àrçhîvéđ; šõmé hîšŧõrý îš ñõŧ çõvéréđ.····~~~~~~~~~~~~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String conversationShareRangeExceeded(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count rõwš õvér łîmîŧ····',
+      one: '$count rõw õvér łîmîŧ····',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String taskListArchivedTaskCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count àrçhîvéđ ŧàškš····',
+      one: '$count àrçhîvéđ ŧàšk····',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String taskListDeleteAllArchivedTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Đéłéŧé ··$count àrçhîvéđ ŧàškš?····',
+      one: 'Đéłéŧé ··$count àrçhîvéđ ŧàšk?····',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String botsAllowedWorkspacesSelectedDescription(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Ŧhîš bõŧ çàñ üšé ····$count šéłéçŧéđ prõjéçŧš.····~',
+      one: 'Ŧhîš bõŧ çàñ üšé ····$count šéłéçŧéđ prõjéçŧ.····~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String botsUserCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count üšérš·',
+      one: '$count üšér·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String workflowDirectoryTruncated(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Šhõwîñg ŧhé ···$count mõšŧ réçéñŧ rüñš õñłý····~~',
+      one: 'Šhõwîñg ŧhé ···$count mõšŧ réçéñŧ rüñ õñłý····~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatSelectionsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count çõñvéršàŧîõñ šéłéçŧîõñš····~~~',
+      one: '$count çõñvéršàŧîõñ šéłéçŧîõñ····~~~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String modelTrajectorySummaryCalls(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count çàłłš·',
+      one: '$count çàłł·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String treemappingDetailDirectoryFiles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count fîłéš·',
+      one: '$count fîłé·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitActionMenuCommitDialogChangesValue(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count fîłéš·',
+      one: '$count fîłé·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitBranchSwitcherCommitDialogChangesValue(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count fîłéš·',
+      one: '$count fîłé·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitBranchSwitcherCurrentDirty(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Üñçõmmîŧŧéđ çhàñgéš: ····~~$count fîłéš·',
+      one: 'Üñçõmmîŧŧéđ çhàñgéš: ····~~$count fîłé·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String resourceManagerStorageFilesCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count fîłéš·',
+      one: '$count fîłé·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallEditMultipleFiles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count fîłéš·',
+      one: '$count fîłé·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowScriptResultFiles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count fîłéš·',
+      one: '$count fîłé·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitBranchSwitcherErrorMoreFiles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: ' àñđ ·$count mõré fîłéš···',
+      one: ' àñđ ·$count mõré fîłé··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String diffPreviewTruncatedLines(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Đîff prévîéw ŧrüñçàŧéđ: ····~~~$count łîñéš õmîŧŧéđ ŧõ kéép ÜÎ réšpõñšîvé.····~~~~~~',
+      one:
+          'Đîff prévîéw ŧrüñçàŧéđ: ····~~~$count łîñé õmîŧŧéđ ŧõ kéép ÜÎ réšpõñšîvé.····~~~~~~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitGraphMetricMerges(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count mérgéš··',
+      one: '$count mérgé·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String gitGraphMetricRefs(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count réfš·',
+      one: '$count réf·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatCodeCommentCardsExpandAll(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Šhõw ·$count çõmméñŧš··',
+      one: 'Šhõw ·$count çõmméñŧ··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String taskSearchExpandMoreSnippets(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Šhõw ·$count mõré šñîppéŧš····',
+      one: 'Šhõw ·$count mõré šñîppéŧ···',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String taskTimelineDaysAgo(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count đàýš àgõ··',
+      one: '$count đàý àgõ··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsMigrationCandidatesCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count çàñđîđàŧéš···',
+      one: '$count çàñđîđàŧé···',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String resourceManagerStorageLegendMore(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count õŧhér çàŧégõrîéš····~',
+      one: '$count õŧhér çàŧégõrý····',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String resourceManagerStorageErrors(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count đîréçŧõrîéš çõüłđ ñõŧ bé réàđ; ŧõŧàłš màý bé łõw.····~~~~~~~~~',
+      one: '$count đîréçŧõrý çõüłđ ñõŧ bé réàđ; ŧõŧàłš màý bé łõw.····~~~~~~~~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String resourceManagerStorageMoreEntries(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count mõré îŧémš···',
+      one: '$count mõré îŧém··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String resourceManagerStorageCleanPartial(int count, num size) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Frééđ ·$size; ·$count îŧémš çõüłđ ñõŧ bé đéłéŧéđ····~~~',
+      one: 'Frééđ ·$size; ·$count îŧém çõüłđ ñõŧ bé đéłéŧéđ····~~~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsMcpServersImportSummary(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Fõüñđ ·$count împõrŧàbłé MÇP šérvérš····~~~',
+      one: 'Fõüñđ ·$count împõrŧàbłé MÇP šérvér····~~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsMcpServersImportItemCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count MÇP šérvérš···',
+      one: '$count MÇP šérvér···',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsModelProviderCodingPlanEnterpriseSeatCountValue(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count šéàŧš·',
+      one: '$count šéàŧ·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsModelProviderModelsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count mõđéłš··',
+      one: '$count mõđéł·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String codingPlanQuotaResetOpenDialog(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Géŧ ·$count réšéŧ qüõŧàš···',
+      one: 'Géŧ ·$count réšéŧ qüõŧà···',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsSkillsImportSummary(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Fõüñđ ·$count împõrŧàbłé škîłłš····~',
+      one: 'Fõüñđ ·$count împõrŧàbłé škîłł····~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsSkillsImportSkillCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count škîłłš··',
+      one: '$count škîłł·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsSkillsImportItemCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count škîłłš··',
+      one: '$count škîłł·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsStoreSourcesPluginCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count płügîñš··',
+      one: '$count płügîñ··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsMarketplacesPlugins(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count płügîñš··',
+      one: '$count płügîñ··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsMarketplaceGroupCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count płügîñš··',
+      one: '$count płügîñ··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsImportItemCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count płügîñš··',
+      one: '$count płügîñ··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsMarketplacesCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count màrkéŧpłàçéš····',
+      one: '$count màrkéŧpłàçé···',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsMarketplaceSearchResults(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count màŧçhîñg płügîñš····~',
+      one: '$count màŧçhîñg płügîñ····',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsDetailItems(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count îŧémš·',
+      one: '$count îŧém·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsSyncUnitItemCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count îŧémš·',
+      one: '$count îŧém·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowRunArtifactsPresetItems(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count îŧémš·',
+      one: '$count îŧém·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsImportSummary(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Fõüñđ ·$count împõrŧàbłé płügîñš····~',
+      one: 'Fõüñđ ·$count împõrŧàbłé płügîñ····~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsCommandsImportSummary(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Fõüñđ ·$count împõrŧàbłé çõmmàñđš····~~',
+      one: 'Fõüñđ ·$count împõrŧàbłé çõmmàñđ····~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsCommandsImportItemCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count çõmmàñđš··',
+      one: '$count çõmmàñđ··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsSyncUnitCategoryCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count çàŧégõrîéš···',
+      one: '$count çàŧégõrý··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String onboardingFooterSelection(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count îŧémš šéłéçŧéđ····',
+      one: '$count îŧém šéłéçŧéđ····',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatQueueSendConfirmDescription(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Ýõü·\'ré àbõüŧ ŧõ šéñđ à méššàgé. Çłéàr ŧhé ····~~~~~~$count prévîõüšłý qüéüéđ méššàgéš?····~~~~',
+      one:
+          'Ýõü·\'ré àbõüŧ ŧõ šéñđ à méššàgé. Çłéàr ŧhé ····~~~~~~$count prévîõüšłý qüéüéđ méššàgé?····~~~~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatReasoningDurationSeconds(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count šéçõñđš··',
+      one: '$count šéçõñđ··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowGraphCardTasks(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count ŧàškš·',
+      one: '$count ŧàšk·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowGraphCardReads(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count réàđš·',
+      one: '$count réàđ·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowTimelineRounds(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'vîšîŧéđ ··$count ŧîméš·',
+      one: 'vîšîŧéđ ··$count ŧîmé·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowTimelineRosterMoreTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count mõré šübàgéñŧš · łîšŧ évérýõñé îñ ŧhé rüñ pàñé····~~~~~~~~',
+      one: '$count mõré šübàgéñŧ · łîšŧ évérýõñé îñ ŧhé rüñ pàñé····~~~~~~~~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowTimelineRosterDoorList(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count mõré šübàgéñŧš · łîšŧ ŧhém héré····~~~~',
+      one: '$count mõré šübàgéñŧ · łîšŧ ŧhém héré····~~~~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowTimelineRosterDoorFold(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count mõré šübàgéñŧš · fõłđ····~',
+      one: '$count mõré šübàgéñŧ · fõłđ····~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowCardPhases(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count phàšéš··',
+      one: '$count phàšé·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowHolePhasesAdded(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count phàšéš··',
+      one: '$count phàšé·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowCardAgents(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count àgéñŧš··',
+      one: '$count àgéñŧ·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowCardAgentsWorking(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count àgéñŧš wõrkîñg····',
+      one: '$count àgéñŧ wõrkîñg····',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowCardRounds(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count rõüñđš··',
+      one: '$count rõüñđ·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowCardArtifacts(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count àrŧîfàçŧš···',
+      one: '$count àrŧîfàçŧ··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowDigestQuestions(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count qüéšŧîõñš···',
+      one: '$count qüéšŧîõñ··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatAskQuestionQuestionsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count qüéšŧîõñš···',
+      one: '$count qüéšŧîõñ··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowDigestHoles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count hõłéš ŧõ fîłł···',
+      one: '$count hõłé ŧõ fîłł···',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowCardHoles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count hõłéš·',
+      one: '$count hõłé·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowGetRunRunningNodes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count rüññîñg ñõđéš····',
+      one: '$count rüññîñg ñõđé···',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowScriptListTruncated(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Õñłý ŧhé fîršŧ ····$count šŧépš àré šhõwñ.····',
+      one: 'Õñłý ŧhé fîršŧ ····$count šŧép îš šhõwñ.···',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowScriptResultMatches(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count màŧçhéš··',
+      one: '$count màŧçh·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowScriptResultLines(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count łîñéš·',
+      one: '$count łîñé·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallAgentOutputHiddenRows(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count éàrłîér rõwš õmîŧŧéđ; õpéñ špłîŧ vîéw fõr füłł õüŧpüŧ····~~~~~~~~~~~',
+      one:
+          '$count éàrłîér rõw õmîŧŧéđ; õpéñ špłîŧ vîéw fõr füłł õüŧpüŧ····~~~~~~~~~~~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatAttachmentsMaxFiles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Ýõü çàñ àŧŧàçh üp ŧõ ····~$count àŧŧàçhméñŧš···',
+      one: 'Ýõü çàñ àŧŧàçh üp ŧõ ····~$count àŧŧàçhméñŧ···',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String feedbackSupplementAttachmentLimit(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Ýõü çàñ àđđ üp ŧõ ····$count àŧŧàçhméñŧš···',
+      one: 'Ýõü çàñ àđđ üp ŧõ ····$count àŧŧàçhméñŧ···',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String feedbackSubmitScreenshotLimit(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Ýõü çàñ àđđ üp ŧõ ····$count šçrééñšhõŧš···',
+      one: 'Ýõü çàñ àđđ üp ŧõ ····$count šçrééñšhõŧ···',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatAttachmentsTopicHistory(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Ŧõpîç hîšŧõrý · ····$count méššàgéš··',
+      one: 'Ŧõpîç hîšŧõrý · ····$count méššàgé··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatMentionCategoryResults(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count màŧçhéš··',
+      one: '$count màŧçh·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatMentionWhiteboardsStrokeCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count šŧrõkéš··',
+      one: '$count šŧrõké··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatPermissionWorkflowMaxConcurrency(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Àŧ mõšŧ ··$count šübàgéñŧš àŧ õñçé····~',
+      one: 'Àŧ mõšŧ ··$count šübàgéñŧ àŧ õñçé····',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatPermissionWorkflowSaveArgsShowAll(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Šhõw àłł ··$count àrgüméñŧš···',
+      one: 'Šhõw àłł ··$count àrgüméñŧ··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String resourceManagerProcessCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count prõçéššéš···',
+      one: '$count prõçéšš··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String resourceManagerNetworkCount(int count, String dropped) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count réqüéšŧš · ··$dropped évîçŧéđ õr đrõppéđ····~',
+      one: '$count réqüéšŧ · ··$dropped évîçŧéđ õr đrõppéđ····~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String taskListWorkflowRunLiveCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count wõrkfłõwš rüññîñg····~',
+      one: '$count wõrkfłõw rüññîñg····~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String automationsErrorCreateLimit(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Ýõü çàñ kéép üp ŧõ ····$count šçhéđüłéđ ŧàškš, îñçłüđîñg pàüšéđ, çõmpłéŧéđ, àñđ fàîłéđ ŧàškš. Đéłéŧé õñé béfõré çréàŧîñg àñõŧhér.····~~~~~~~~~~~~~~~~~~~~~~~~',
+      one:
+          'Ýõü çàñ kéép üp ŧõ ····$count šçhéđüłéđ ŧàšk, îñçłüđîñg pàüšéđ, çõmpłéŧéđ, àñđ fàîłéđ ŧàškš. Đéłéŧé õñé béfõré çréàŧîñg àñõŧhér.····~~~~~~~~~~~~~~~~~~~~~~~~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String automationsRunCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Ràñ ·$count ŧîméš·',
+      one: 'Ràñ ·$count ŧîmé·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallCuaListWindowsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count wîñđõwš··',
+      one: '$count wîñđõw··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallCuaDetailsWindowsFound(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Fõüñđ ·$count wîñđõwš··',
+      one: 'Fõüñđ ·$count wîñđõw··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallCuaDetailsTyped(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Ŧýpéđ ·$count çhàràçŧérš···',
+      one: 'Ŧýpéđ ·$count çhàràçŧér···',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallCuaDetailsAppsFound(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Fõüñđ ·$count rüññîñg àppš···',
+      one: 'Fõüñđ ·$count rüññîñg àpp···',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsUsageDailyChartDescription(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Ŧõkéñ üšàgé ŧréñđ bý đàý àçrõšš ····~~~~~$count đàýš.·',
+      one: 'Ŧõkéñ üšàgé ŧréñđ bý đàý àçrõšš ····~~~~~$count đàý.·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsUsageHeatmapCell(int count, String date, num tokens) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$date\n$tokens ŧõkéñš · ··$count méššàgéš··',
+      one: '$date\n$tokens ŧõkéñš · ··$count méššàgé··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsUsageHeatmapWeeklyCell(int count, String date, num tokens) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$date wéék\n·$tokens ŧõkéñš · ··$count méššàgéš··',
+      one: '$date wéék\n·$tokens ŧõkéñš · ··$count méššàgé··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsUsageHeatmapCumulativeCell(
+      int count, String date, num tokens) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Ŧhrõügh ··$date wéék çümüłàŧîvé\n····$tokens ŧõkéñš · ··$count méššàgéš··',
+      one:
+          'Ŧhrõügh ··$date wéék çümüłàŧîvé\n····$tokens ŧõkéñš · ··$count méššàgé··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsUsageHeatmapToolCell(int count, String date, num tokens) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$date\n$tokens ŧõkéñš · ··$count ŧõõłš·',
+      one: '$date\n$tokens ŧõkéñš · ··$count ŧõõł·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsUsageHeatmapWeeklyToolCell(
+      int count, String date, num tokens) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$date wéék\n·$tokens ŧõkéñš · ··$count ŧõõłš·',
+      one: '$date wéék\n·$tokens ŧõkéñš · ··$count ŧõõł·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsUsageHeatmapCumulativeToolCell(
+      int count, String date, num tokens) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Ŧhrõügh ··$date wéék çümüłàŧîvé\n····$tokens ŧõkéñš · ··$count ŧõõłš·',
+      one:
+          'Ŧhrõügh ··$date wéék çümüłàŧîvé\n····$tokens ŧõkéñš · ··$count ŧõõł·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowRunUsageValue(int count, num tokens) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$tokens ŧõkéñš · ··$count šŧépš·',
+      one: '$tokens ŧõkéñš · ··$count šŧép·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsSkillsFooterSummary(int count, String enabled) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count škîłłš · ··$enabled éñàbłéđ··',
+      one: '$count škîłł · ·$enabled éñàbłéđ··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get settingsSubagentsSaveConflict =>
+      '[À šübàgéñŧ wîŧh ŧhîš ñàmé àłréàđý éxîšŧš.····~~~~~~~]';
+
+  @override
+  String get settingsSubagentsSaveFailed =>
+      '[Çõüłđ ñõŧ šàvé ŧhé šübàgéñŧ. Ŧrý àgàîñ.····~~~~~~]';
+
+  @override
+  String settingsSubagentsFooterSummary(int count, String enabled) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count šübàgéñŧš · ···$enabled éñàbłéđ··',
+      one: '$count šübàgéñŧ · ··$enabled éñàbłéđ··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsFooterSummary(int count, String enabled) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count płügîñš · ··$enabled éñàbłéđ··',
+      one: '$count płügîñ · ··$enabled éñàbłéđ··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String quickPickFindResults(int count, String current) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$current / ·$count réšüłŧš··',
+      one: '$current / ·$count réšüłŧ··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatMessageToolSliceNotice(int count, String shown) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Šhõwîñg ··$shown / ·$count ŧõõł çàłłš.···',
+      one: 'Šhõwîñg ··$shown / ·$count ŧõõł çàłł.··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowCardSteps(int count, String done) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$done/·$count šŧépš·',
+      one: '$done/·$count šŧép·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatToolCallWorkflowRunTruncated(int count, String shown) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Đéŧàîłš šhõwñ fõr ····~$shown õf ·$count šŧépš·',
+      one: 'Đéŧàîłš šhõwñ fõr ····~$shown õf ·$count šŧép·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsStoreViewMore(int count, String names) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Šéé ·$names, àñđ ·$count mõré·',
+      zero: 'Šéé ·$names',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get cmdNotSupportedYet =>
+      '[Ŧhîš šérvér đõéšñ····~\'ŧ šüppõrŧ ŧhàŧ çõmmàñđ ýéŧ. Üpđàŧé ŧhé šérvér õr ŧrý àgàîñ łàŧér.····~~~~~~~~~~~~~~]';
+
+  @override
+  String get sidebarProjects => '[Prõjéçŧš··]';
+
+  @override
+  String get sidebarChats => '[Çhàŧš·]';
+
+  @override
+  String get taskListDeleteFailed => '[Çõüłđ ñõŧ đéłéŧé ŧàšk····~~]';
+
+  @override
+  String get screensRetry => '[Réŧrý·]';
+
+  @override
+  String get screensCancel => '[Çàñçéł··]';
+
+  @override
+  String get screensEdit => '[Éđîŧ·]';
+
+  @override
+  String get screensOffline => '[Õffłîñé - šhõwîñg çàçhéđ đàŧà····~~~~]';
+
+  @override
+  String get screensExpand => '[Éxpàñđ··]';
+
+  @override
+  String get screensCollapse => '[Çõłłàpšé··]';
+
+  @override
+  String get automationsErrorTitle => '[Çõüłđ ñõŧ łõàđ àüŧõmàŧîõñš····~~~~]';
+
+  @override
+  String get automationsHistory => '[Rüñ hîšŧõrý···]';
+
+  @override
+  String automationsEditTooltip(String name) {
+    return '[Éđîŧ ·$name]';
+  }
+
+  @override
+  String get automationsRunSuccess => '[Šüççéšš··]';
+
+  @override
+  String get automationsRunFailed => '[Fàîłéđ··]';
+
+  @override
+  String get automationsRunRunning => '[Rüññîñg··]';
+
+  @override
+  String get automationsRunSkipped => '[Škîppéđ··]';
+
+  @override
+  String automationsScheduleNext(String schedule, String next) {
+    return '[$schedule - ·$next]';
+  }
+
+  @override
+  String get rewindEmptyTitle => '[Ñõŧhîñg ŧõ réwîñđ····~]';
+
+  @override
+  String get rewindErrorTitle => '[Çõüłđ ñõŧ łõàđ ŧürñš····~]';
+
+  @override
+  String rewindTurn(int n) {
+    return '[Ŧürñ ·$n]';
+  }
+
+  @override
+  String get rewindTurnDone => '[Đõñé·]';
+
+  @override
+  String get rewindTurnCurrent => '[Çürréñŧ··]';
+
+  @override
+  String get rewindTurnUpcoming => '[Üpçõmîñg··]';
+
+  @override
+  String get rewindTurnFailed => '[Fàîłéđ··]';
+
+  @override
+  String get rewindTurnSelected => '[Šéłéçŧéđ··]';
+
+  @override
+  String get rewindConflictTitle => '[Ñéwér łõçàł çhàñgéš····~]';
+
+  @override
+  String get rewindConflictKeep => '[Kéép bõŧh··]';
+
+  @override
+  String get rewindConflictOverwrite => '[Õvérwrîŧé łõçàł····]';
+
+  @override
+  String get rewindChangeAdded => '[Àđđéđ·]';
+
+  @override
+  String get rewindChangeModified => '[Mõđîfîéđ··]';
+
+  @override
+  String get rewindChangeDeleted => '[Đéłéŧéđ··]';
+
+  @override
+  String rewindLines(int added, int removed) {
+    return '[+·$added -·$removed]';
+  }
+
+  @override
+  String rewindFilesWillChange(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count fîłéš wîłł bé réšŧõréđ····~~',
+      one: '$count fîłé wîłł bé réšŧõréđ····~~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get subagentsEmptyTitle => '[Ñõ šübàgéñŧš rüññîñg····~~]';
+
+  @override
+  String get subagentsErrorTitle => '[Çõüłđ ñõŧ łõàđ šübàgéñŧš····~~~]';
+
+  @override
+  String subagentsCancelTooltip(String name) {
+    return '[Çàñçéł ··$name]';
+  }
+
+  @override
+  String get subagentQueued => '[Qüéüéđ··]';
+
+  @override
+  String get subagentRunning => '[Rüññîñg··]';
+
+  @override
+  String get subagentDone => '[Đõñé·]';
+
+  @override
+  String get subagentFailed => '[Fàîłéđ··]';
+
+  @override
+  String get subagentCanceled => '[Çàñçéłéđ··]';
+
+  @override
+  String get usageEmptyTitle => '[Ñõ üšàgé ýéŧ···]';
+
+  @override
+  String get usageErrorTitle => '[Çõüłđ ñõŧ łõàđ üšàgé····~]';
+
+  @override
+  String get usageSectionDaily => '[Đàîłý·]';
+
+  @override
+  String get usageSectionSession => '[Šéššîõñ méŧrîçš····]';
+
+  @override
+  String get usageChartDailyCost => '[Đàîłý çõšŧ···]';
+
+  @override
+  String get usageStatTokens => '[Ŧõkéñš··]';
+
+  @override
+  String get usageStatCost => '[Çõšŧ·]';
+
+  @override
+  String get usageStatSessions => '[Šéššîõñš··]';
+
+  @override
+  String get usageStatRequests => '[Réqüéšŧš··]';
+
+  @override
+  String get notificationsSystem => '[Šýšŧém··]';
+
+  @override
+  String get notificationsPermissions => '[Pérmîššîõñš···]';
+
+  @override
+  String get notificationsEmptyTitle => '[Ñõ ñõŧîfîçàŧîõñš····~]';
+
+  @override
+  String get notificationsErrorTitle =>
+      '[Çõüłđ ñõŧ łõàđ ñõŧîfîçàŧîõñš····~~~~]';
+
+  @override
+  String get integrationsConnect => '[Çõññéçŧ··]';
+
+  @override
+  String get integrationsDisconnect => '[Đîšçõññéçŧ···]';
+
+  @override
+  String get integrationsConnected => '[Çõññéçŧéđ···]';
+
+  @override
+  String get integrationsConnecting => '[Çõññéçŧîñg···]';
+
+  @override
+  String get integrationsFailed => '[Fàîłéđ··]';
+
+  @override
+  String get integrationsDisconnected => '[Đîšçõññéçŧéđ····]';
+
+  @override
+  String get integrationsEmptyTitle => '[Ñõŧhîñg héré ýéŧ····]';
+
+  @override
+  String get integrationsErrorTitle => '[Çõüłđ ñõŧ łõàđ····]';
+
+  @override
+  String integrationsToolsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count ŧõõłš·',
+      one: '$count ŧõõł·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get hubErrorOauthFlowExpired =>
+      '[Łõgîñ éxpîréđ. Płéàšé ŧrý àgàîñ.····~~~~~]';
+
+  @override
+  String get hubErrorOauthFlowSuperseded =>
+      '[Répłàçéđ bý à ñéwér łõgîñ réqüéšŧ.····~~~~~]';
+
+  @override
+  String get hubErrorOauthNoActiveProvider =>
+      '[Ñõ łõgîñ prõvîđér îš àvàîłàbłé.····~~~~~]';
+
+  @override
+  String get hubErrorNotSignedIn => '[Ýõü àré ñõŧ šîgñéđ îñ.····~]';
+
+  @override
+  String get hubErrorOauthNoRefreshToken => '[Płéàšé šîgñ îñ àgàîñ.····~]';
+
+  @override
+  String get hubErrorOauthInitInvalid =>
+      '[Çõüłđ ñõŧ šŧàrŧ łõgîñ. Płéàšé ŧrý àgàîñ.····~~~~~~~]';
+
+  @override
+  String get hubErrorOauthCallbackInvalid =>
+      '[Ŧhé łõgîñ réšpõñšé îš îñçõmpłéŧé. Płéàšé ŧrý àgàîñ.····~~~~~~~~~~]';
+
+  @override
+  String hubErrorOauthRefreshUnsupported(String displayName) {
+    return '[$displayName çàññõŧ bé réfréšhéđ. Płéàšé šîgñ îñ àgàîñ.····~~~~~~~]';
+  }
+
+  @override
+  String get hubErrorTokenExchangeFailed =>
+      '[Çõüłđ ñõŧ çõmpłéŧé šîgñ-îñ wîŧh ŧhé prõvîđér.····~~~~~~~~]';
+
+  @override
+  String hubErrorBigmodelExchangeFailed(String code) {
+    return '[Çõüłđ ñõŧ çõmpłéŧé šîgñ-îñ wîŧh ŧhé prõvîđér (çõđé ····~~~~~~~~~~$code).·]';
+  }
+
+  @override
+  String get hubErrorAccountSettingsChanged =>
+      '[Àççõüñŧ šéŧŧîñgš çhàñgéđ. Płéàšé ŧrý àgàîñ.····~~~~~~~~]';
+
+  @override
+  String get hubErrorDeviceNameLength =>
+      '[Ŧhé đévîçé ñàmé müšŧ bé 1 ŧõ 80 çhàràçŧérš.····~~~~~~~]';
+
+  @override
+  String get hubErrorWidgetStateInvalid =>
+      '[Ŧhé wîđgéŧ šŧàŧé îš ñõŧ vàłîđ.····~~~~]';
+
+  @override
+  String get hubErrorInternal =>
+      '[Šõméŧhîñg wéñŧ wrõñg. Płéàšé ŧrý àgàîñ łàŧér.····~~~~~~~~]';
+
+  @override
+  String get hubErrorZaiOauthRequired => '[Šîgñ îñ ŧõ Z.àî fîršŧ.····~]';
+
+  @override
+  String get hubErrorNoBigmodelApiKey =>
+      '[Àđđ à BîgMõđéł ÀPÎ kéý fîršŧ.····~~~~]';
+
+  @override
+  String signInStartTitle(String provider) {
+    return '[Šîgñ îñ wîŧh ···$provider]';
+  }
+
+  @override
+  String get signInStartBody =>
+      '[Üšé ýõür éxîšŧîñg płàñ îñšŧéàđ õf àñ ÀPÎ kéý. Ýõür brõwšér õpéñš ŧõ fîñîšh.····~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String signInStartAction(String provider) {
+    return '[Šîgñ îñ wîŧh ···$provider]';
+  }
+
+  @override
+  String get signInStartingTitle => '[Prépàrîñg šîgñ-îñ····~]';
+
+  @override
+  String signInWaitingTitle(String provider) {
+    return '[Wàîŧîñg fõr ···$provider àüŧhéñŧîçàŧîõñ...····]';
+  }
+
+  @override
+  String get signInWaitingBody =>
+      '[Fîñîšh šîgñîñg îñ îñ ýõür brõwšér. Ŧhé àpp çõñŧîñüéš õñ îŧš õwñ.····~~~~~~~~~~~~~]';
+
+  @override
+  String get signInLoopbackCaption => '[Łîšŧéñîñg fõr ŧhé brõwšér õñ····~~~~]';
+
+  @override
+  String get signInOpenAgain => '[Õpéñ brõwšér àgàîñ····~]';
+
+  @override
+  String get signInCopyLink => '[Çõpý łîñk··]';
+
+  @override
+  String get signInLinkCopied => '[Çõpîéđ··]';
+
+  @override
+  String get signInPasteToggle =>
+      '[Brõwšér đîđ ñõŧ réŧürñ? Pàšŧé ŧhé réđîréçŧ ÜRŁ····~~~~~~~~~]';
+
+  @override
+  String get signInPasteTitle => '[Réđîréçŧ ÜRŁ···]';
+
+  @override
+  String get signInPasteBody =>
+      '[Çõpý ŧhé füłł àđđréšš frõm ŧhé brõwšér bàr àfŧér šîgñîñg îñ àñđ pàšŧé îŧ héré.····~~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String get signInPasteSubmit => '[Fîñîšh šîgñ-îñ····]';
+
+  @override
+  String get signInCompletingTitle => '[Fîñîšhîñg šîgñ-îñ····~]';
+
+  @override
+  String get signInSuccessTitle => '[Šîgñéđ îñ··]';
+
+  @override
+  String get signInSuccessBody => '[Àççõüñŧ łîñkéđ····]';
+
+  @override
+  String get signInDone => '[Đõñé·]';
+
+  @override
+  String get signInErrorTitle => '[Šîgñ-îñ fàîłéđ····]';
+
+  @override
+  String get signInErrorDetails => '[Ŧéçhñîçàł đéŧàîłš····~]';
+
+  @override
+  String get signInErrorNetwork => '[Ñéŧwõrk érrõr đürîñg šîgñ-îñ····~~~~]';
+
+  @override
+  String get signInErrorDenied => '[Šîgñ-îñ wàš đéçłîñéđ····~]';
+
+  @override
+  String get signInErrorExpired => '[Šîgñ-îñ éxpîréđ, ŧrý àgàîñ····~~~]';
+
+  @override
+  String get signInErrorInvalidState =>
+      '[Šîgñ-îñ šéššîõñ mîšmàŧçh, ŧrý àgàîñ····~~~~~~]';
+
+  @override
+  String get signInErrorNotEntitled =>
+      '[Ŧhîš àççõüñŧ hàš ñõ éłîgîbłé płàñ····~~~~~]';
+
+  @override
+  String get signInErrorListenerUnavailable =>
+      '[Çõüłđ ñõŧ šŧàrŧ ŧhé łõçàł šîgñ-îñ łîšŧéñér····~~~~~~~~]';
+
+  @override
+  String get signInRetry => '[Ŧrý àgàîñ··]';
+
+  @override
+  String get signInProgress => '[Wàîŧîñg··]';
+
+  @override
+  String accountName(String provider) {
+    return '[$provider àççõüñŧ··]';
+  }
+
+  @override
+  String get accountSignedIn => '[Šîgñéđ îñ··]';
+
+  @override
+  String get accountSignedOut => '[Šîgñéđ õüŧ···]';
+
+  @override
+  String get accountExpired => '[Éxpîréđ··]';
+
+  @override
+  String get accountActionSignIn => '[Šîgñ îñ··]';
+
+  @override
+  String get accountActionSignOut => '[Šîgñ õüŧ··]';
+
+  @override
+  String get accountActionSignInAgain => '[Šîgñ îñ àgàîñ···]';
+
+  @override
+  String get subagentsPageActiveTitle => '[Àçŧîvé šübàgéñŧš····~]';
+
+  @override
+  String get subagentsPageSettingsTitle => '[Çõñŧéxŧ màñàgéméñŧ····~]';
+
+  @override
+  String get subagentsPageThresholdTitle => '[Çõñŧéxŧ ŧhréšhõłđ····~]';
+
+  @override
+  String get subagentsPageThresholdHint =>
+      '[Ŧhé çhõšéñ àçŧîõñ rüñš whéñ à rüñ réàçhéš ŧhîš šhàré õf îŧš wîñđõw.····~~~~~~~~~~~~~~]';
+
+  @override
+  String get subagentsPageActionTitle => '[Àŧ ŧhé ŧhréšhõłđ····]';
+
+  @override
+  String get subagentsPageCompactTitle => '[Çõmpàçŧ éàrłý····]';
+
+  @override
+  String get subagentsPageCompactBody =>
+      '[Ŧhé àgéñŧ šümmàrîzéš îŧš çõñŧéxŧ àñđ çõñŧîñüéš îñ płàçé.····~~~~~~~~~~~~]';
+
+  @override
+  String get subagentsPageHandoffTitle => '[Çłõšé àñđ hàñđ õff····~]';
+
+  @override
+  String get subagentsPageHandoffBody =>
+      '[Ŧhé àgéñŧ çłõšéš àñđ à ñéw šübàgéñŧ šŧàrŧš wîŧh à šümmàrý.····~~~~~~~~~~~~]';
+
+  @override
+  String get subagentsPageOffTitle => '[Õff·]';
+
+  @override
+  String get subagentsPageOffBody =>
+      '[Ñõ àüŧõmàŧîç àçŧîõñ àŧ ŧhé ŧhréšhõłđ.····~~~~~~]';
+
+  @override
+  String get subagentsPageMaxDepthTitle => '[Màx ñéšŧîñg đépŧh····~]';
+
+  @override
+  String get subagentsPageMaxDepthHint =>
+      '[Hõw màñý łévéłš õf šübàgéñŧš màý ñéšŧ.····~~~~~~]';
+
+  @override
+  String get mediaPreviewPlay => '[Płàý·]';
+
+  @override
+  String get mediaPreviewPause => '[Pàüšé·]';
+
+  @override
+  String get mediaPreviewSeek => '[Płàýbàçk põšîŧîõñ····~]';
+
+  @override
+  String get subagentsPageMaxConcurrentTitle =>
+      '[Màx çõñçürréñŧ šübàgéñŧš····~~~]';
+
+  @override
+  String get subagentsPageMaxConcurrentHint =>
+      '[Hõw màñý šübàgéñŧš màý rüñ àŧ ŧhé šàmé ŧîmé.····~~~~~~~~]';
+
+  @override
+  String get subagentsPageDecrease => '[Đéçréàšé··]';
+
+  @override
+  String get subagentsPageIncrease => '[Îñçréàšé··]';
+
+  @override
+  String get subagentsPageStop => '[Šŧõp·]';
+
+  @override
+  String get subagentsPageHandoff => '[Hàñđ õff··]';
+
+  @override
+  String get stopConfirmTitle => '[Šŧõp ŧhîš šübàgéñŧ?····~]';
+
+  @override
+  String stopConfirmBody(String runName) {
+    return '[$runName šŧõpš ñõw àñđ çàññõŧ réšümé whéré îŧ łéfŧ õff.····~~~~~~~~]';
+  }
+
+  @override
+  String get stopConfirmAction => '[Šŧõp·]';
+
+  @override
+  String get stopConfirmCancel => '[Çàñçéł··]';
+
+  @override
+  String get subagentsPageContextUsed => '[Çõñŧéxŧ üšéđ···]';
+
+  @override
+  String get subagentsPageTokens => '[Ŧõkéñš··]';
+
+  @override
+  String get subagentsPageOverThreshold => '[Õvér ŧhréšhõłđ····]';
+
+  @override
+  String get subagentsPageStateRunning => '[Rüññîñg··]';
+
+  @override
+  String get subagentsPageStateStopping => '[Šŧõppîñg··]';
+
+  @override
+  String get subagentsPageStateStopped => '[Šŧõppéđ··]';
+
+  @override
+  String get subagentsPageStateHandedOff => '[Hàñđéđ õff···]';
+
+  @override
+  String get subagentsPageStateDone => '[Đõñé·]';
+
+  @override
+  String get subagentsPageStateFailed => '[Fàîłéđ··]';
+
+  @override
+  String get subagentsPageEmptyTitle => '[Ñõ àçŧîvé šübàgéñŧš····~]';
+
+  @override
+  String get subagentsPageErrorTitle => '[Çõüłđ ñõŧ łõàđ šübàgéñŧš····~~~]';
+
+  @override
+  String get subagentsPageOffline => '[Õffłîñé··]';
+
+  @override
+  String get reviewScanSecrets => '[Šçàñ šéçréŧš···]';
+
+  @override
+  String get reviewCreatePr => '[Çréàŧé PR··]';
+
+  @override
+  String get reviewOpenPr => '[Õpéñ PR··]';
+
+  @override
+  String get reviewCiLabel => '[ÇÎ·]';
+
+  @override
+  String get reviewCiNone => '[Ñõ çhéçkš··]';
+
+  @override
+  String get reviewCiPending => '[Péñđîñg··]';
+
+  @override
+  String get reviewCiPassing => '[Pàššîñg··]';
+
+  @override
+  String get reviewCiFailing => '[Fàîłîñg··]';
+
+  @override
+  String reviewCiStatus(String status) {
+    return '[ÇÎ: ·$status]';
+  }
+
+  @override
+  String get reviewSecretsScanFailed =>
+      '[Šéçréŧ šçàñ fàîłéđ; çõmmîŧ îš đîšàbłéđ····~~~~~~~]';
+
+  @override
+  String reviewSummary(int count, int added, int removed) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count fîłéš çhàñgéđ····',
+      one: '$count fîłé çhàñgéđ···',
+    );
+    return '$_temp0, +·$added -·$removed';
+  }
+
+  @override
+  String reviewSummaryCounts(int added, int removed) {
+    return '[+·$added -·$removed]';
+  }
+
+  @override
+  String get reviewTitle => '[Révîéw··]';
+
+  @override
+  String get reviewFilesTitle => '[Çhàñgéđ fîłéš····]';
+
+  @override
+  String get reviewKindAdded => '[Àđđéđ·]';
+
+  @override
+  String get reviewKindModified => '[Mõđîfîéđ··]';
+
+  @override
+  String get reviewKindDeleted => '[Đéłéŧéđ··]';
+
+  @override
+  String get reviewKindRenamed => '[Réñàméđ··]';
+
+  @override
+  String get reviewKindBinary => '[Bîñàrý··]';
+
+  @override
+  String get reviewApply => '[Àppłý·]';
+
+  @override
+  String get reviewDiscard => '[Đîšçàrđ··]';
+
+  @override
+  String get reviewDecisionApplied => '[Àppłîéđ··]';
+
+  @override
+  String get reviewDecisionDiscarded => '[Đîšçàrđéđ···]';
+
+  @override
+  String get reviewDiscardConfirmTitle => '[Đîšçàrđ çhàñgéš?····]';
+
+  @override
+  String reviewDiscardConfirmBody(String path) {
+    return '[Çhàñgéš ŧõ ···$path wîłł bé đîšçàrđéđ àñđ çàññõŧ bé réçõvéréđ.····~~~~~~~~]';
+  }
+
+  @override
+  String get reviewDiscardConfirmAction => '[Đîšçàrđ··]';
+
+  @override
+  String get reviewShowChanges => '[Šhõw çhàñgéš···]';
+
+  @override
+  String get reviewHideChanges => '[Hîđé çhàñgéš···]';
+
+  @override
+  String get reviewBinaryNote => '[Bîñàrý fîłé, ñõ đîff ŧõ šhõw.····~~~]';
+
+  @override
+  String get reviewGitUnavailable =>
+      '[Gîŧ îš ñõŧ àvàîłàbłé õñ ŧhîš đévîçé. Fîłé révîéw šŧîłł wõrkš, büŧ gîŧ õpéràŧîõñš àré đîšàbłéđ.····~~~~~~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String get reviewNoHunksNote => '[Ñõ çhàñgéš ŧõ šhõw.····~]';
+
+  @override
+  String get reviewLineAdded => '[Àđđéđ łîñé···]';
+
+  @override
+  String get reviewLineRemoved => '[Rémõvéđ łîñé···]';
+
+  @override
+  String get reviewSecretsTitle => '[Põššîbłé šéçréŧš fõüñđ····~~~]';
+
+  @override
+  String get reviewSecretsBody =>
+      '[Rémõvé ŧhéšé vàłüéš béfõré çõmmîŧŧîñg. Çõmmîŧ šŧàýš đîšàbłéđ üñŧîł ŧhéñ.····~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String reviewSecretLine(int n) {
+    return '[Łîñé ·$n]';
+  }
+
+  @override
+  String get reviewCommitBlockedNote =>
+      '[Çõmmîŧ îš błõçkéđ bý ŧhé šéçréŧš àbõvé.····~~~~~~~]';
+
+  @override
+  String get reviewPageCreatePr => '[Çréàŧé püłł réqüéšŧ····~]';
+
+  @override
+  String get reviewPagePrCreated => '[Püłł réqüéšŧ çréàŧéđ····~~]';
+
+  @override
+  String get reviewPageOpenPr => '[Õpéñ îñ brõwšér····]';
+
+  @override
+  String get reviewPageCiNone => '[Ñõ çhéçkš··]';
+
+  @override
+  String get reviewPageCiPending => '[Çhéçkš rüññîñg····]';
+
+  @override
+  String get reviewPageCiPassing => '[Çhéçkš pàššîñg····]';
+
+  @override
+  String get reviewPageCiFailing => '[À çhéçk fàîłéđ····]';
+
+  @override
+  String get reviewCiLogTitle => '[Fàîłéđ łõg ŧàîł····]';
+
+  @override
+  String get reviewEmptyTitle => '[Ñõŧhîñg ŧõ révîéw····~]';
+
+  @override
+  String get reviewErrorTitle => '[Çõüłđ ñõŧ łõàđ ŧhé révîéw····~~~]';
+
+  @override
+  String get reviewOffline => '[Õffłîñé··]';
+
+  @override
+  String get reviewProgress => '[Wõrkîñg··]';
+
+  @override
+  String get reviewPrSheetTitle => '[Çréàŧé püłł réqüéšŧ····~]';
+
+  @override
+  String get reviewPrTitleField => '[Ŧîŧłé·]';
+
+  @override
+  String get reviewPrBodyField => '[Đéšçrîpŧîõñ···]';
+
+  @override
+  String get reviewPrBaseField => '[Bàšé bràñçh···]';
+
+  @override
+  String get reviewPrHeadField => '[Héàđ bràñçh···]';
+
+  @override
+  String get reviewPrSubmit => '[Çréàŧé··]';
+
+  @override
+  String get reviewPrBusy => '[Çréàŧîñg püłł réqüéšŧ...····~~]';
+
+  @override
+  String get reviewPrError =>
+      '[Çõüłđ ñõŧ çréàŧé ŧhé püłł réqüéšŧ. Ŧrý àgàîñ.····~~~~~~~~]';
+
+  @override
+  String get reviewRestoreTitle => '[Réšŧõré fîłéš?····]';
+
+  @override
+  String get reviewRestoreBody =>
+      '[Ŧhéšé çhàñgéš wîłł bé màđé ŧõ ŧhé fîłéš îñ ýõür wõrkšpàçé.····~~~~~~~~~~~~]';
+
+  @override
+  String get reviewRestoreEdited => '[Éđîŧéđ··]';
+
+  @override
+  String get reviewRestoreDeleted => '[Đéłéŧéđ··]';
+
+  @override
+  String get reviewRestoreCreated => '[Çréàŧéđ··]';
+
+  @override
+  String get reviewRestoreEmpty => '[Ñõ fîłé çhàñgéš ŧõ réšŧõré····~~~]';
+
+  @override
+  String get pluginPaneRefresh => '[Réfréšh··]';
+
+  @override
+  String get pluginPaneExpand => '[Éxpàñđ pàñé···]';
+
+  @override
+  String get pluginPaneCollapse => '[Çõłłàpšé pàñé····]';
+
+  @override
+  String get pluginPaneClose => '[Çłõšé·]';
+
+  @override
+  String get pluginPaneSandbox => '[Šàñđbõxéđ···]';
+
+  @override
+  String get pluginPaneLoadingTitle => '[Łõàđîñg àpp...···]';
+
+  @override
+  String get pluginPaneProgress => '[Łõàđîñg··]';
+
+  @override
+  String get pluginPaneInstallTitle =>
+      '[Ŧhîš àpp ñééđš ŧõ bé îñšŧàłłéđ····~~~~]';
+
+  @override
+  String get pluginPaneInstallBody =>
+      '[Ŧhé àpp îš đõwñłõàđéđ àñđ rüñš îñ à šàñđbõx. Îŧ çàññõŧ réàçh ýõür fîłéš.····~~~~~~~~~~~~~~~]';
+
+  @override
+  String get pluginPaneInstall => '[Îñšŧàłł··]';
+
+  @override
+  String get pluginPaneInstalling => '[Îñšŧàłłîñg...···]';
+
+  @override
+  String get pluginPaneErrorTitle => '[Çõüłđ ñõŧ šhõw ŧhé àpp····~~]';
+
+  @override
+  String get pluginPaneRetry => '[Ŧrý àgàîñ··]';
+
+  @override
+  String get pluginPaneEmptyTitle => '[Ñõŧhîñg ŧõ šhõw ýéŧ····~]';
+
+  @override
+  String get pluginPaneEmptyBody =>
+      '[Ŧhé płügîñ ÜÎ àppéàrš héré whéñ îŧš ŧõõł rüñš.····~~~~~~~~]';
+
+  @override
+  String get pluginPaneErrorTimeout =>
+      '[Ŧhé àpp ÜÎ ŧõõk ŧõõ łõñg ŧõ łõàđ.····~~~~]';
+
+  @override
+  String pluginPaneSourceFrom(String name) {
+    return '[Frõm płügîñ ···$name]';
+  }
+
+  @override
+  String pluginPaneSizeBytes(String value) {
+    return '[$value B·]';
+  }
+
+  @override
+  String pluginPaneSizeKb(String value) {
+    return '[$value KB·]';
+  }
+
+  @override
+  String pluginPaneSizeMb(String value) {
+    return '[$value MB·]';
+  }
+
+  @override
+  String pluginPaneSizeGb(String value) {
+    return '[$value GB·]';
+  }
+
+  @override
+  String pluginPaneInstallSummary(int count, String size) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count pàçkàgéš··',
+      one: '$count pàçkàgé··',
+    );
+    return '$_temp0 · ·$size';
+  }
+
+  @override
+  String get filesAccessTitle => '[Àłł fîłéš àççéšš····]';
+
+  @override
+  String get filesAccessDescription =>
+      '[Łéŧš Réév réàđ àñđ éđîŧ fîłéš îñ fõłđérš ýõü çhõõšé õñ ŧhîš đévîçé.····~~~~~~~~~~~~~~]';
+
+  @override
+  String get filesAccessGrant => '[Gràñŧ àççéšš···]';
+
+  @override
+  String get filesAccessGranted => '[Àççéšš gràñŧéđ····]';
+
+  @override
+  String get filesAccessPromptTitle => '[Àłłõw àççéšš ŧõ ýõür fîłéš?····~~~]';
+
+  @override
+  String get filesAccessPromptBody =>
+      '[Réév ñééđš àłł fîłéš àççéšš ŧõ wõrk wîŧh ŧhé fõłđérš ýõü pîçk. Ýõü çàñ çhàñgé ŧhîš îñ Šéŧŧîñgš àñýŧîmé.····~~~~~~~~~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String get modelRemovedPickAnother =>
+      '[Ŧhîš mõđéł wàš rémõvéđ. Pîçk àñõŧhér.····~~~~~~]';
+
+  @override
+  String get filesNewFile => '[Ñéw fîłé··]';
+
+  @override
+  String get homeSuggestionWeeklySummaryLabel => '[Wéékłý Šümmàrý····]';
+
+  @override
+  String get homeSuggestionWeeklySummaryPrompt =>
+      '[Šümmàrîzé ŧhîš wéék····~\'š çhàñgéš, çõmpłéŧéđ wõrk, rîškš, àñđ ñéxŧ šŧépš.····~~~~~~~~~]';
+
+  @override
+  String get homeSuggestionErrorFixLabel => '[Érrõr Fîx··]';
+
+  @override
+  String get homeSuggestionErrorFixPrompt =>
+      '[Fîñđ ŧhé répõrŧéđ érrõrš, îđéñŧîfý ŧhéîr rõõŧ çàüšéš, àñđ àppłý fõçüšéđ fîxéš.····~~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String get homeSuggestionPptLabel => '[PPŦ Çréàŧîõñ···]';
+
+  @override
+  String get homeSuggestionPptPrompt =>
+      '[Çréàŧé à çłéàñ PõwérPõîñŧ préšéñŧàŧîõñ frõm ŧhé réqüéšŧéđ ŧõpîç àñđ kéý põîñŧš.····~~~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String get homeSuggestionIdleTaskLabel => '[Îđłé-ŧîmé ŧàšk····]';
+
+  @override
+  String settingsMcpPinsPendingTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count ŧõõłš wàîŧîñg fõr àpprõvàł····~~~~',
+      one: '$count ŧõõł wàîŧîñg fõr àpprõvàł····~~~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get settingsMcpPinsPendingDescription =>
+      '[À çõññéçŧéđ MÇP šérvér õfférš ŧõõłš ýõü hàvé ñõŧ àpprõvéđ ýéŧ. Ñõŧhîñg rüñš üñŧîł ýõü àpprõvé îŧ.····~~~~~~~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String get settingsMcpPinsStatusNew => '[Ñéw·]';
+
+  @override
+  String get settingsMcpPinsStatusChanged => '[Çhàñgéđ··]';
+
+  @override
+  String get settingsMcpPinsApprove => '[Àpprõvé··]';
+
+  @override
+  String get settingsMcpPinsDismiss => '[Đîšmîšš··]';
+
+  @override
+  String get settingsDbStatusReady => '[2P Mõđé réàđý···]';
+
+  @override
+  String get settingsDbStatusUnavailable => '[2P Mõđé üñàvàîłàbłé····~]';
+
+  @override
+  String get settingsDbValidation =>
+      '[Hõšŧ, põrŧ (1-65535), üšérñàmé àñđ đàŧàbàšé àré réqüîréđ.····~~~~~~~~~~~]';
+
+  @override
+  String get composerOffline =>
+      '[Ýõü·\'ré õffłîñé. Ýõür ŧéxŧ îš képŧ.····~~~~]';
+
+  @override
+  String get appOfflineStrip => '[Õffłîñé. Šéñđîñg ñééđš à ñéŧwõrk.····~~~~~]';
+
+  @override
+  String get settingsBudgetTitle => '[Špéñđîñg büđgéŧ····]';
+
+  @override
+  String get settingsBudgetDescription =>
+      '[À hàrđ šŧõp. Mõđéł çàłłš àré réfüšéđ õñçé špéñđîñg réàçhéš ŧhé đàîłý łîmîŧ, üñŧîł ýõü àpprõvé àñ õvérrüñ.····~~~~~~~~~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String get settingsBudgetCurrentLimit => '[Đàîłý łîmîŧ···]';
+
+  @override
+  String get settingsBudgetNoLimit => '[Ñõ đàîłý łîmîŧ šéŧ····~]';
+
+  @override
+  String get settingsBudgetSpent => '[Špéñŧ·]';
+
+  @override
+  String get settingsBudgetLimitField => '[Đàîłý łîmîŧ îñ ÜŠĐ····~]';
+
+  @override
+  String get settingsBudgetSave => '[Šàvé đàîłý łîmîŧ····]';
+
+  @override
+  String get settingsBudgetRemove => '[Rémõvé đàîłý łîmîŧ····~]';
+
+  @override
+  String get settingsBudgetSaved =>
+      '[Büđgéŧ šàvéđ. Éàrłîér õvérrüñ àpprõvàłš wéré çłéàréđ.····~~~~~~~~~~~]';
+
+  @override
+  String get settingsBudgetInvalid =>
+      '[Éñŧér àñ àmõüñŧ gréàŧér ŧhàñ zérõ····~~~~~]';
+
+  @override
+  String get settingsBudgetUnavailable =>
+      '[Büđgéŧ îš ñõŧ àvàîłàbłé õñ ŧhîš đévîçé····~~~~~~~]';
+
+  @override
+  String get settingsBudgetExceededTitle => '[Büđgéŧ réàçhéđ····]';
+
+  @override
+  String get settingsBudgetApprove => '[Àpprõvé õvérrüñ····]';
+
+  @override
+  String get settingsBudgetApproved => '[Õvérrüñ àpprõvéđ····~]';
+
+  @override
+  String get settingsBudgetApprovedNote =>
+      '[Õvérrüñ àpprõvéđ. Mõđéł çàłłš àré àłłõwéđ pàšŧ ŧhé łîmîŧ.····~~~~~~~~~~~~]';
+
+  @override
+  String get settingsBudgetExceededMessage =>
+      '[Špéñđîñg büđgéŧ réàçhéđ, šõ ŧhé mõđéł çàłł wàš šŧõppéđ. Àpprõvé àñ õvérrüñ îñ Šéŧŧîñgš > Üšàgé šŧàŧš ŧõ çõñŧîñüé.····~~~~~~~~~~~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String settingsBudgetExceededMessageWithAmounts(String spent, String limit) {
+    return '[Špéñđîñg büđgéŧ réàçhéđ (····~~~$spent õf ·$limit), šõ ŧhé mõđéł çàłł wàš šŧõppéđ. Àpprõvé àñ õvérrüñ îñ Šéŧŧîñgš > Üšàgé šŧàŧš ŧõ çõñŧîñüé.····~~~~~~~~~~~~~~~~~~~~]';
+  }
+
+  @override
+  String get settingsBudgetCostLabel => '[Ŧõŧàł çõšŧ···]';
+
+  @override
+  String get settingsBudgetCostEstimatedLabel => '[Éšŧîmàŧéđ çõšŧ····]';
+
+  @override
+  String settingsBudgetCostUnpriced(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count çàłłš hàvé ñõ prîçé····~',
+      one: '$count çàłł hàš ñõ prîçé····',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String shareIntakeFileRevoked(String name) {
+    return '[Çõüłđñ··\'ŧ àđđ ·$name: ŧhé àpp ŧhàŧ šhàréđ îŧ ñõ łõñgér àłłõwš àççéšš.····~~~~~~~~~]';
+  }
+
+  @override
+  String shareIntakeFileTooLarge(String name) {
+    return '[Çõüłđñ··\'ŧ àđđ ·$name: ŧhé šhàréđ fîłéš ŧõgéŧhér àré õvér 64 MB.····~~~~~~~]';
+  }
+
+  @override
+  String get composerMic => '[Đîçŧàŧé··]';
+
+  @override
+  String get composerMicStop => '[Šŧõp đîçŧàŧîõñ····]';
+
+  @override
+  String get composerSpeechFailed => '[Võîçé îñpüŧ fàîłéđ.····~]';
+
+  @override
+  String reviewCommentTitleLine(String line) {
+    return '[Çõmméñŧ õñ łîñé ····$line]';
+  }
+
+  @override
+  String get reviewCommentHint => '[Ŧéłł ŧhé àgéñŧ whàŧ ŧõ çhàñgé····~~~~]';
+
+  @override
+  String get reviewCommentSend => '[Šéñđ ŧõ àgéñŧ···]';
+
+  @override
+  String get reviewCommentCancel => '[Çàñçéł··]';
+
+  @override
+  String get reviewCommentSent => '[Çõmméñŧ šéñŧ ŧõ ŧhé àgéñŧ····~~~]';
+
+  @override
+  String get reviewCommentFailed => '[Ŧhé çõmméñŧ çõüłđ ñõŧ bé šéñŧ.····~~~~]';
+
+  @override
+  String get codeHeaderComment => '[Çõmméñŧ··]';
+
+  @override
+  String get settingsBudgetDailyLiftWarning =>
+      '[Àpprõvîñg àłšõ łîfŧš ŧhé đàîłý łîmîŧ: špéñđîñg îš àłłõwéđ pàšŧ îŧ fõr ŧhé réšŧ õf ŧhé đàý, üñŧîł ýõü šàvé ŧhé łîmîŧš àgàîñ.····~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String get settingsBudgetDailyLifted =>
+      '[Àpprõvéđ. Ŧhé đàîłý łîmîŧ îš łîfŧéđ fõr ŧhé réšŧ õf ŧhé đàý.····~~~~~~~~~~~~]';
+
+  @override
+  String get settingsBudgetNoSession =>
+      '[Õpéñ à šéššîõñ fîršŧ, ŧhéñ àpprõvé ŧhé õvérrüñ frõm ŧhéré.····~~~~~~~~~~~~]';
+
+  @override
+  String get settingsModelProviderAccountSignedIn => '[Šîgñéđ îñ··]';
+
+  @override
+  String settingsModelProviderAccountSignedInAs(String email) {
+    return '[Šîgñéđ îñ àš ···$email]';
+  }
+
+  @override
+  String get settingsModelProviderAccountUsageNotLoaded =>
+      '[Üšàgé ñõŧ łõàđéđ ýéŧ····~]';
+
+  @override
+  String settingsModelProviderAccountUsageSession(String percent) {
+    return '[Šéššîõñ: ··$percent% łéfŧ·]';
+  }
+
+  @override
+  String get settingsModelProviderAccountUsageSessionLimit =>
+      '[Šéššîõñ: łîmîŧ réàçhéđ····~~]';
+
+  @override
+  String settingsModelProviderAccountUsageWeekly(String percent) {
+    return '[Wéékłý: ··$percent% łéfŧ·]';
+  }
+
+  @override
+  String get settingsModelProviderAccountUsageWeeklyLimit =>
+      '[Wéékłý: łîmîŧ réàçhéđ····~~]';
+
+  @override
+  String settingsModelProviderAccountResetsIn(String time) {
+    return '[Réšéŧš îñ ··$time]';
+  }
+
+  @override
+  String get settingsModelProviderAccountSignOut => '[Šîgñ õüŧ··]';
+
+  @override
+  String get settingsModelProviderAccountNoModelsYet =>
+      '[Ñõ mõđéłš ýéŧ. Đîšçõvér whàŧ ŧhîš àççõüñŧ çàñ üšé.····~~~~~~~~~~]';
+
+  @override
+  String get settingsModelProviderDiscoveryNoneFound =>
+      '[Đîšçõvérý fõüñđ ñõ mõđéłš fõr ŧhîš àççõüñŧ.····~~~~~~~~]';
+
+  @override
+  String get settingsModelProviderDiscoveryNotSignedIn =>
+      '[Ŧhîš àççõüñŧ îš ñõŧ šîgñéđ îñ, šõ ñõ mõđéłš çõüłđ bé łõàđéđ.····~~~~~~~~~~~~]';
+
+  @override
+  String get settingsModelProviderDiscoveryNetwork =>
+      '[Çõüłđ ñõŧ réàçh ŧhé šérvér. Çhéçk ŧhé çõññéçŧîõñ àñđ ŧrý àgàîñ.····~~~~~~~~~~~~~]';
+
+  @override
+  String get settingsModelProviderDiscoveryNotJson =>
+      '[Ŧhé répłý frõm ŧhé šérvér çõüłđ ñõŧ bé réàđ. Ŧrý àgàîñ.····~~~~~~~~~~~]';
+
+  @override
+  String settingsModelProviderDiscoveryHttp(String status) {
+    return '[Ŧhé šérvér réŧürñéđ ····~$status whîłé łîšŧîñg mõđéłš.····~~]';
+  }
+
+  @override
+  String get settingsModelProviderAccountDiscoveryFailed =>
+      '[Đîšçõvérý fàîłéđ. Ŧrý àgàîñ.····~~~~]';
+
+  @override
+  String get settingsModelProviderRetry => '[Réŧrý·]';
+
+  @override
+  String get connectTitle => '[Çõññéçŧ ŧõ ýõür šérvér····~~]';
+
+  @override
+  String get connectBody =>
+      '[Éñŧér ŧhé àđđréšš àñđ àççéšš ŧõkéñ õf ýõür Réév šérvér.····~~~~~~~~~~~]';
+
+  @override
+  String get connectUrlLabel => '[Šérvér àđđréšš····]';
+
+  @override
+  String get connectTokenLabel => '[Àççéšš ŧõkéñ···]';
+
+  @override
+  String get connectOriginLabel => '[Õrîgîñ (õpŧîõñàł)····]';
+
+  @override
+  String get connectErrEmpty => '[Éñŧér ŧhé šérvér àđđréšš.····~~~]';
+
+  @override
+  String get connectErrUrl => '[Ŧhàŧ îš ñõŧ à vàłîđ àđđréšš.····~~~]';
+
+  @override
+  String get connectErrScheme =>
+      '[Üšé à wš://, wšš://, hŧŧp:// õr hŧŧpš:// àđđréšš.····~~~~~]';
+
+  @override
+  String get connectErrToken => '[Éñŧér ŧhé àççéšš ŧõkéñ.····~~]';
+
+  @override
+  String get connectRelayUnsupported =>
+      '[Hõšŧéđ-réłàý łîñkš àréñ····~~~\'ŧ šüppõrŧéđ îñ ŧhîš büîłđ. Üšé ýõür šérvér····~~~~~~~\'š đîréçŧ àđđréšš àñđ ŧõkéñ.····~~~]';
+
+  @override
+  String get homeWorkspacesLoading => '[Łõàđîñg wõrkšpàçéš…····~]';
+
+  @override
+  String get homeWorkspacesEmpty => '[Ŧhîš šérvér hàš ñõ wõrkšpàçéš.····~~~~]';
+
+  @override
+  String get homeWorkspacesFailed => '[Çõüłđ ñõŧ łõàđ wõrkšpàçéš.····~~~]';
+
+  @override
+  String get homeChangeServer => '[Çhàñgé šérvér····]';
+
+  @override
+  String get sidePaneNoWorkspace => '[Ñõ àçŧîvé wõrkšpàçé····~]';
+
+  @override
+  String get sidePaneTabUnavailable =>
+      '[Ŧhîš ŧàb ŧýpé îš ñõŧ àvàîłàbłé ýéŧ····~~~~~]';
+
+  @override
+  String get sidePaneNoFiles => '[Ñõ fîłéš ŧõ šhõw····]';
+
+  @override
+  String get sidePaneNoFilesHint =>
+      '[Wõrkšpàçé fîłéš àppéàr héré õñçé çõññéçŧéđ····~~~~~~~~]';
+
+  @override
+  String get sidePaneSemantics => '[Šîđé pàñé··]';
+
+  @override
+  String get terminalStartFailed => '[Çõüłđ ñõŧ šŧàrŧ ŧhé ŧérmîñàł····~~~~]';
+
+  @override
+  String get terminalUnavailable => '[Ŧérmîñàł üñàvàîłàbłé····~~]';
+
+  @override
+  String get terminalLocalShellHint =>
+      '[Îñŧéràçŧîvé łõçàł šhéłł. Ŧhé àgéñŧ····~~~~~~\'š çõmmàñđ rüñš àppéàr îñ ŧhé çhàŧ, ñõŧ héré.····~~~~~~~]';
+
+  @override
+  String get terminalRun => '[Rüñ·]';
+
+  @override
+  String tableSaved(Object name) {
+    return '[Šàvéđ ·$name]';
+  }
+
+  @override
+  String get userInputHint => '[Ŧýpé ýõür àñšwér····]';
+
+  @override
+  String get userInputSkip => '[Škîp·]';
+
+  @override
+  String get userInputOther => '[Õŧhér·]';
+
+  @override
+  String get userInputDismiss => '[Đîšmîšš··]';
+
+  @override
+  String get mdImageLabel => '[Îmàgé·]';
+
+  @override
+  String get mdFileLabel => '[Fîłé·]';
+
+  @override
+  String get mdOpenImage => '[Õpéñ îmàgé füłł šçrééñ····~~]';
+
+  @override
+  String get mdTableWrap => '[Ŧõggłé çéłł wràp····]';
+
+  @override
+  String settingsModelProviderAccountUsageAge(String age) {
+    return '[Üpđàŧéđ ··$age àgõ·]';
+  }
+
+  @override
+  String get settingsPermissionTimeoutTitle => '[Pérmîššîõñ ŧîméõüŧ····~]';
+
+  @override
+  String get settingsPermissionTimeoutSubtitle =>
+      '[Hõw łõñg àñ üñàñšwéréđ pérmîššîõñ réqüéšŧ wàîŧš béfõré îŧ îš đéñîéđ.····~~~~~~~~~~~~~~~]';
+
+  @override
+  String settingsPermissionTimeoutDefaultLabel(String seconds) {
+    return '[Đéfàüłŧ: ··$seconds šéçõñđš··]';
+  }
+
+  @override
+  String settingsPermissionTimeoutInvalidRange(String min, String max) {
+    return '[Éñŧér à whõłé ñümbér frõm ····~~~$min ŧõ ·$max šéçõñđš.··]';
+  }
+
+  @override
+  String get settingsPermissionTimeoutCannotSave =>
+      '[Çàññõŧ šàvé rîghŧ ñõw. Ŧhé çürréñŧ ŧîméõüŧ îš üñçhàñgéđ.····~~~~~~~~~~~~]';
+
+  @override
+  String get commonSaved => '[Šàvéđ·]';
+
+  @override
+  String get commonUnitSeconds => '[šéçõñđš··]';
+
+  @override
+  String get settingsDbPoolIdleTitle =>
+      '[Wàrm çõññéçŧîõñ îđłé ŧîméõüŧ····~~~~]';
+
+  @override
+  String get settingsDbPoolIdleSubtitle =>
+      '[Çłõšé à wàrm 2P đàŧàbàšé çõññéçŧîõñ àfŧér îŧ šîŧš üñüšéđ ŧhîš łõñg. 0 kéépš îŧ õpéñ üñŧîł ŧhé àpp çłõšéš.····~~~~~~~~~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String settingsDbPoolIdleDefaultLabel(String minutes) {
+    return '[Đéfàüłŧ: ··$minutes mîñüŧéš··]';
+  }
+
+  @override
+  String get settingsDbPoolIdleNeverClosesLabel => '[Ñévér çłõšéš bý àgé····~]';
+
+  @override
+  String settingsDbPoolIdleInvalidNumber(String min, String max) {
+    return '[Éñŧér à whõłé ñümbér õf mîñüŧéš frõm ····~~~~~~$min ŧõ ·$max.·]';
+  }
+
+  @override
+  String get settingsDbPoolIdleCannotSave =>
+      '[Çàññõŧ šàvé rîghŧ ñõw. Ŧhé îđłé ŧîméõüŧ îš üñçhàñgéđ.····~~~~~~~~~~~]';
+
+  @override
+  String get settingsDbPoolIdleIgnored =>
+      '[Ŧhé šŧõréđ vàłüé îš ñõŧ à üšàbłé ñümbér õf mîñüŧéš, šõ ŧhé đéfàüłŧ àppłîéš.····~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String get commonUnitMinutes => '[mîñüŧéš··]';
+
+  @override
+  String get memoryApprovalTitle => '[Šàvé ŧõ mémõrý?····]';
+
+  @override
+  String get memoryApprovalDescription =>
+      '[Ŧhé àgéñŧ wàñŧš ŧõ kéép ŧhîš îñ wõrkšpàçé mémõrý. Ñõŧhîñg îš wrîŧŧéñ üñŧîł ýõü àłłõw îŧ.····~~~~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String get memoryApprovalSave => '[Šàvé·]';
+
+  @override
+  String get memoryApprovalDiscard => '[Đõ ñõŧ šàvé···]';
+
+  @override
+  String memoryApprovalRedacted(int count) {
+    return '[Réđàçŧéđ šéçréŧš: ····~$count]';
+  }
+
+  @override
+  String get memoryApprovalSaved => '[Šàvéđ ŧõ mémõrý····]';
+
+  @override
+  String get memoryApprovalUndo => '[Üñđõ·]';
+
+  @override
+  String memoryApprovalUndoFailed(String message) {
+    return '[Üñđõ fàîłéđ: ···$message]';
+  }
+
+  @override
+  String memoryApprovalFailed(String message) {
+    return '[Ŧhé mémõrý üpđàŧé fàîłéđ: ····~~~$message]';
+  }
+
+  @override
+  String get memoryApprovalsEntry => '[Mémõrý àpprõvàłš····~]';
+
+  @override
+  String memoryApprovalsWaiting(int count) {
+    return '[Wàîŧîñg: ··$count]';
+  }
+
+  @override
+  String memoryApprovalsPlace(String place) {
+    return '[Wrîŧéš ŧõ ··$place]';
+  }
+
+  @override
+  String commonDurationMinutes(int count) {
+    return '[${count}m·]';
+  }
+
+  @override
+  String commonDurationHours(int count) {
+    return '[${count}h·]';
+  }
+
+  @override
+  String commonDurationDays(int count) {
+    return '[$countđ·]';
+  }
+
+  @override
+  String get storageUnattributed => '[üñàŧŧrîbüŧéđ····]';
+
+  @override
+  String storageEntryFiles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count fîłéš·',
+      one: '1 fîłé·',
+      zero: 'ñõ fîłéš··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String storageFilesCounted(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count fîłéš çõüñŧéđ····',
+      one: '1 fîłé çõüñŧéđ····',
+      zero: 'ñõ fîłéš çõüñŧéđ····',
+    );
+    return '$_temp0, wàłk šŧõppéđ àŧ ŧhé éñŧrý büđgéŧ: ŧhéšé àré fłõõrš, ñõŧ ŧõŧàłš.····~~~~~~~~~~~~~';
+  }
+
+  @override
+  String commonDaysAgo(int count) {
+    return '[$countđ àgõ·]';
+  }
+
+  @override
+  String get commonAnd => '[àñđ·]';
+
+  @override
+  String get storageMaintenanceRunUnknown => '[üñkñõwñ··]';
+
+  @override
+  String storageMaintenanceNewerBuild(String build, String expected) {
+    return '[ŧhé šŧàŧüš wàš wrîŧŧéñ bý à ñéwér büîłđ (véršîõñ ····~~~~~~~~~$build); ŧhîš büîłđ réàđš véršîõñ ····~~~$expected]';
+  }
+
+  @override
+  String get storageMaintenanceNeverRan =>
+      '[ŧhé pàšš hàš ñõŧ rüñ õñ ŧhîš đévîçé····~~~~~]';
+
+  @override
+  String storageMaintenanceCouldNotFinish(String ago, String error) {
+    return '[łàšŧ rüñ ··$ago, çõüłđ ñõŧ fîñîšh: ····$error]';
+  }
+
+  @override
+  String storageMaintenanceNoPassYet(int seconds) {
+    return '[ñõ pàšš ýéŧ: ŧhé łõõp îš łõõkîñg évérý ····~~~~~~$secondsš·]';
+  }
+
+  @override
+  String storageMaintenanceNothingToDo(String ago) {
+    return '[łàšŧ rüñ ··$ago, ñõŧhîñg ŧõ đõ···]';
+  }
+
+  @override
+  String storageMaintenanceDid(String ago, String did) {
+    return '[łàšŧ rüñ ··$ago, ·$did]';
+  }
+
+  @override
+  String get storageMaintenanceChangedNothing => '[çhàñgéđ ñõŧhîñg····]';
+
+  @override
+  String get storageMaintenanceFoldedIndex =>
+      '[fõłđéđ ŧhé šéàrçh îñđéx····~~~]';
+
+  @override
+  String storageMaintenanceRemovedSnapshots(int count, String size) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'rémõvéđ ··$count šñàpšhõŧš (···$size)·',
+      one: 'rémõvéđ 1 šñàpšhõŧ (····~$size)·',
+      zero: 'rémõvéđ ñõ šñàpšhõŧš (····~~$size)·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String storageMaintenanceTrimmedTranscripts(int count, String size) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'ŧrîmméđ ŧhé õłđéšŧ ŧõõł õüŧpüŧ îñ ····~~~~~$count šéššîõñš (··$size)·',
+      one: 'ŧrîmméđ ŧhé õłđéšŧ ŧõõł õüŧpüŧ îñ 1 šéššîõñ (····~~~~~~~~$size)·',
+      zero: 'ŧrîmméđ ñõ ŧràñšçrîpŧš (····~~~$size)·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String storageMaintenanceRemovedAttachments(int count, String size) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'rémõvéđ ··$count àŧŧàçhméñŧ çõpîéš (····~$size)·',
+      one: 'rémõvéđ 1 àŧŧàçhméñŧ çõpý (····~~~$size)·',
+      zero: 'rémõvéđ ñõ àŧŧàçhméñŧ çõpîéš (····~~~~$size)·',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String storageMaintenanceStaleLoop(String ago) {
+    return '[ (ŧhé łõõp łàšŧ łõõkéđ ····~$ago àñđ hàš ñõŧ šîñçé)····]';
+  }
+
+  @override
+  String storageMaintenancePrefix(String body) {
+    return '[màîñŧéñàñçé: ···$body]';
+  }
+
+  @override
+  String get storageCacheTrimUnverified =>
+      '[Çõüłđ ñõŧ ŧéłł whîçh fîłéš à méššàgé šŧîłł üšéš, šõ ñõŧhîñg wàš ŧrîmméđ.····~~~~~~~~~~~~~~~~]';
+
+  @override
+  String get settingsPluginsReviewAwaiting => '[Àwàîŧîñg révîéw····]';
+
+  @override
+  String get settingsPluginsReviewApproved => '[Àpprõvéđ··]';
+
+  @override
+  String get settingsPluginsReviewHooks => '[Hõõkš·]';
+
+  @override
+  String get settingsPluginsReviewMcp => '[MÇP šérvérš···]';
+
+  @override
+  String get settingsPluginsReviewScripts => '[Šçrîpŧš··]';
+
+  @override
+  String get settingsPluginsReviewPendingHooks =>
+      '[Ŧhîš płügîñ rüñš hõõkš, àwàîŧîñg ýõür révîéw····~~~~~~~~]';
+
+  @override
+  String settingsPluginsReviewPendingServers(int count, String names) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Ŧhîš płügîñ šhîpš ····~$count MÇP šérvérš (···$names), àwàîŧîñg ýõür révîéw····~~',
+      one:
+          'Ŧhîš płügîñ šhîpš 1 MÇP šérvér (····~~~~$names), àwàîŧîñg ýõür révîéw····~~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsReviewPendingScripts(int count, String names) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Ŧhîš płügîñ šhîpš ····~$count šçrîpŧš (··$names), àwàîŧîñg ýõür révîéw····~~',
+      one:
+          'Ŧhîš płügîñ šhîpš 1 šçrîpŧ (····~~~$names), àwàîŧîñg ýõür révîéw····~~',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsReviewAllowed(String kinds) {
+    return '[Àłłõwéđ: ··$kinds]';
   }
 }

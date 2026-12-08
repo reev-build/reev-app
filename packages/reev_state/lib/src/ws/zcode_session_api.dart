@@ -126,6 +126,71 @@ class ZcodeSessionApi {
     return (r as Map).cast<String, Object?>();
   }
 
+  /// Seed a session from history that came from elsewhere (a Claude Code
+  /// session file the Migration section found). The engine answers
+  /// `session/import`, which is `session/create {importedHistory}` plus the
+  /// three things an importer needs: it never runs a turn or a model call, it
+  /// keeps the source's own `createdAt`/`updatedAt` so the row sorts as when
+  /// the conversation happened, and it is idempotent on [sessionId].
+  ///
+  /// [sessionId] is the import's identity: derive it from the source (see
+  /// [importedSessionId]) so a re-scan collides instead of importing twice.
+  /// A collision is an answer, not a failure: `alreadyImported` is true and
+  /// nothing is written.
+  ///
+  /// [messages] are `{role: 'user'|'assistant', content, timestamp?}` - the
+  /// conversation, not the artifacts: tool calls arrive as their names in the
+  /// text and images or attachments do not come across.
+  Future<
+      ({
+        bool imported,
+        bool alreadyImported,
+        String? sessionId,
+        int messageCount,
+      })> importSession({
+    required String workspacePath,
+    required String sessionId,
+    required String source,
+    required List<Map<String, Object?>> messages,
+    String? title,
+    int? createdAt,
+    String? workspaceIdentity,
+    String? mode,
+  }) async {
+    final r = await _cmd('importSession', {
+      'workspacePath': workspacePath,
+      'sessionId': sessionId,
+      'importedHistory': {
+        'source': source,
+        if (title != null && title.trim().isNotEmpty) 'title': title,
+        if (createdAt != null) 'createdAt': createdAt,
+        'messages': messages,
+      },
+      if (workspaceIdentity != null && workspaceIdentity.trim().isNotEmpty)
+        'workspaceIdentity': workspaceIdentity,
+      if (mode != null) 'mode': mode,
+    });
+    final m = (r as Map?)?.cast<String, Object?>() ?? const {};
+    final s = m['session'];
+    final sid = m['sessionId'] ?? (s is Map ? s['sessionId'] : null);
+    return (
+      imported: m['imported'] == true,
+      alreadyImported: m['alreadyImported'] == true,
+      sessionId: sid is String && sid.isNotEmpty ? sid : null,
+      messageCount: (m['messageCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  /// The session id an import of [sourceId] gets, so the same source cannot be
+  /// imported twice. The engine only adopts ids that start `ses_`/`sess_` and
+  /// refuses anything else rather than aliasing it, which is what makes the id
+  /// the idempotency key; the source id is sanitised to the same character set
+  /// the engine accepts (`A-Za-z0-9._-`).
+  static String importedSessionId(String sourceId) {
+    final clean = sourceId.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '-');
+    return 'ses_claude-$clean';
+  }
+
   /// The session id out of a [createSession] snapshot, or null when absent.
   static String? sessionIdOf(Map<String, Object?> snapshot) {
     final s = snapshot['session'];

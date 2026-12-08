@@ -227,6 +227,7 @@ pub trait SessionBackend: Send + Sync {
 /// method added here and left out of `commands()` cannot hide.
 pub const CLI_METHODS: &[(&str, &str)] = &[
     ("createSession", "session/create"),
+    ("importSession", "session/import"),
     ("createSelectionSideSession", "session/createSelectionSideSession"),
     ("resumeSession", "session/resume"),
     ("listSessions", "session/list"),
@@ -566,6 +567,7 @@ impl Service for ZCodeSessionService {
             "getWorkspaceRuntimeIdentity",
             "readWorkspacePresentation",
             "createSession",
+            "importSession",
             "createSelectionSideSession",
             "resumeSession",
             "listSessions",

@@ -29,6 +29,82 @@ impl Engine {
         Ok(())
     }
 
+    /// `session/import {sessionId, cwd, importedHistory, title?, mode?, workspace?, workspaceIdentity?}`: the same
+    /// seeding as `session/create {importedHistory}`, plus the three things an importer needs that a create does not:
+    ///
+    ///  - **A caller-chosen id, enforced.** The id is the import's identity: derive it from the source (a Claude Code
+    ///    session's uuid), and a second import of the same source collides instead of making a second copy. An id that
+    ///    is not adoptable is refused rather than aliased, because an aliased import would be unfindable by the id the
+    ///    importer derived and every retry would import again.
+    ///  - **A collision is an answer, not a failure.** When the id is already taken - resident or on disk - the result
+    ///    is `{alreadyImported: true}`, so a re-scan of a directory full of sessions reports what it found instead of
+    ///    failing on the work it already did.
+    ///  - **The source's own times.** `createdAt`/`updatedAt` come from the imported history, so the row sorts and
+    ///    reads as when the conversation happened, not as when it was copied.
+    ///
+    /// No model call and no turn: the messages are history, not a prompt. No `SessionStart` hook either (see
+    /// `create_session_kind`'s `quiet`). Validation runs before anything is written, so a refused import leaves no
+    /// half-made session behind and the same id can be retried after the input is fixed.
+    pub(crate) fn import_session(&self, p: &Value) -> Result<Value, RpcError> {
+        let session_id = p.get("sessionId").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| RpcError::invalid("sessionId is required"))?;
+        if !adoptable_session_id(session_id) {
+            return Err(RpcError::invalid(format!("sessionId is not adoptable (needs a ses_/sess_ prefix): {session_id}")));
+        }
+        let h = p.get("importedHistory").cloned().unwrap_or(Value::Null);
+        if h.is_null() {
+            return Err(RpcError::invalid("importedHistory is required"));
+        }
+        Engine::validate_imported_history(&h)?;
+        if h.get("source").and_then(Value::as_str) != Some("sharedContext") && h.get("messages").and_then(Value::as_array).is_none_or(|m| m.is_empty()) {
+            return Err(RpcError::invalid("importedHistory.messages is empty: nothing to import"));
+        }
+        let raw_cwd = p.get("cwd").and_then(Value::as_str).or_else(|| p.pointer("/workspace/workspacePath").and_then(Value::as_str)).unwrap_or("").trim().to_string();
+        if raw_cwd.is_empty() {
+            return Err(RpcError::invalid("cwd is required"));
+        }
+        // Already imported: the id is taken. Answer, do not fail, and write nothing.
+        let taken = self.0.sessions.lock().unwrap_or_else(|e| e.into_inner()).contains_key(session_id) || self.0.cfg.store.load(session_id).map_err(io_err)?.is_some();
+        if taken {
+            return Ok(json!({"imported": false, "alreadyImported": true, "sessionId": session_id, "messageCount": 0}));
+        }
+        let mode = match p.get("mode").and_then(Value::as_str) {
+            Some(m) => Some(Mode::parse(m).ok_or_else(|| RpcError::invalid(format!("unknown mode {m}")))?),
+            None => None,
+        };
+        let ws = p.get("workspace").cloned().filter(Value::is_object).or_else(|| {
+            let key = p.get("workspaceKey").and_then(Value::as_str).unwrap_or(&raw_cwd);
+            let mut w = json!({"workspacePath": raw_cwd, "workspaceKey": key});
+            if let Some(i) = p.get("workspaceIdentity").and_then(Value::as_str).filter(|i| !i.is_empty()) {
+                w["workspaceIdentity"] = json!(i);
+            }
+            Some(w)
+        });
+        // The title rides on the history when the importer has one, so both callers agree on where it comes from.
+        let title = h.get("title").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()).map(String::from).or_else(|| p.get("title").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()).map(String::from));
+        self.create_session_kind(&raw_cwd, None, None, ws, mode, None, title, Some(session_id.to_string()), None, false, None, None, true)?;
+        self.apply_imported_history(session_id, &h)?;
+        let s = self.get(session_id)?;
+        let msgs = self.all_messages(&s);
+        let first = msgs.first().map(|m| m.ts);
+        let last = msgs.last().map(|m| m.ts);
+        let declared = h.get("createdAt").and_then(Value::as_u64);
+        // Written through the resident session's own meta, not a copy: `session/list` answers from the resident
+        // row, so a copy saved to disk alone would leave the sidebar reading "imported just now".
+        let out_meta = {
+            let mut meta = s.meta.lock().unwrap_or_else(|e| e.into_inner());
+            meta.created_at = match (declared, first) {
+                (Some(c), Some(f)) => c.min(f),
+                (Some(c), None) => c,
+                (None, Some(f)) => f,
+                (None, None) => meta.created_at,
+            };
+            meta.updated_at = last.unwrap_or(meta.created_at).max(meta.created_at);
+            meta.clone()
+        };
+        self.0.cfg.store.save_meta(&out_meta).map_err(io_err)?;
+        Ok(json!({"imported": true, "alreadyImported": false, "sessionId": session_id, "messageCount": out_meta.message_count, "session": crate::rpc::info(&out_meta, Status::Idle)}))
+    }
+
     /// Apply an already validated import to a freshly created session.
     pub(crate) fn apply_imported_history(&self, session_id: &str, h: &Value) -> Result<(), RpcError> {
         if h.is_null() {

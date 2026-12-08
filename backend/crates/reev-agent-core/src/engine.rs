@@ -953,21 +953,21 @@ impl Engine {
 
     #[allow(clippy::too_many_arguments)]
     pub fn create_session_ex(&self, cwd: &str, model: Option<String>, selection: Option<Value>, workspace: Option<Value>, mode: Option<Mode>, thought: Option<String>, title: Option<String>, session_id: Option<String>, parent: Option<String>) -> Result<Value, RpcError> {
-        self.create_session_kind(cwd, model, selection, workspace, mode, thought, title, session_id, parent, false, None, None)
+        self.create_session_kind(cwd, model, selection, workspace, mode, thought, title, session_id, parent, false, None, None, false)
     }
 
     /// Create a dynamic-workflow actor session: a child of `parent` (the run's parent session) marked as an actor, so it
     /// alone sees `submit_result` / `escalate` and the tools layer lets them run. One per actor; drive it with `run_actor_turn`.
     #[allow(clippy::too_many_arguments)]
     pub fn create_actor_session(&self, cwd: &str, model: Option<String>, selection: Option<Value>, workspace: Option<Value>, mode: Option<Mode>, thought: Option<String>, title: Option<String>, parent: &str, system_suffix: Option<String>) -> Result<Value, RpcError> {
-        self.create_session_kind(cwd, model, selection, workspace, mode, thought, title, None, Some(parent.to_string()), true, system_suffix, None)
+        self.create_session_kind(cwd, model, selection, workspace, mode, thought, title, None, Some(parent.to_string()), true, system_suffix, None, false)
     }
 
     /// `create_session_ex` plus a per-session system suffix (a workflow persona's `system`), appended to the engine's system
     /// prompt for this session only.
     #[allow(clippy::too_many_arguments)]
     pub fn create_session_with_suffix(&self, cwd: &str, model: Option<String>, selection: Option<Value>, workspace: Option<Value>, mode: Option<Mode>, thought: Option<String>, title: Option<String>, session_id: Option<String>, parent: Option<String>, system_suffix: Option<String>) -> Result<Value, RpcError> {
-        self.create_session_kind(cwd, model, selection, workspace, mode, thought, title, session_id, parent, false, system_suffix, None)
+        self.create_session_kind(cwd, model, selection, workspace, mode, thought, title, session_id, parent, false, system_suffix, None, false)
     }
 
     /// `create_session_with_suffix` plus a session-level REPLACEMENT for the configured base system prompt. The
@@ -976,11 +976,15 @@ impl Engine {
     /// never moves.
     #[allow(clippy::too_many_arguments)]
     pub fn create_session_with_system(&self, cwd: &str, model: Option<String>, selection: Option<Value>, workspace: Option<Value>, mode: Option<Mode>, thought: Option<String>, title: Option<String>, session_id: Option<String>, parent: Option<String>, system_suffix: Option<String>, system_override: Option<String>) -> Result<Value, RpcError> {
-        self.create_session_kind(cwd, model, selection, workspace, mode, thought, title, session_id, parent, false, system_suffix, system_override)
+        self.create_session_kind(cwd, model, selection, workspace, mode, thought, title, session_id, parent, false, system_suffix, system_override, false)
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn create_session_kind(&self, cwd: &str, model: Option<String>, selection: Option<Value>, workspace: Option<Value>, mode: Option<Mode>, thought: Option<String>, title: Option<String>, session_id: Option<String>, parent: Option<String>, actor: bool, system_suffix: Option<String>, system_override: Option<String>) -> Result<Value, RpcError> {
+    /// `quiet` suppresses the `SessionStart` hook: an import is history that came from elsewhere, not a session
+    /// the user just opened, so a hook that greets a new session has nothing to greet (and a user hook that runs a
+    /// command must not run because a file was imported).
+    #[allow(clippy::too_many_arguments)]
+    fn create_session_kind(&self, cwd: &str, model: Option<String>, selection: Option<Value>, workspace: Option<Value>, mode: Option<Mode>, thought: Option<String>, title: Option<String>, session_id: Option<String>, parent: Option<String>, actor: bool, system_suffix: Option<String>, system_override: Option<String>, quiet: bool) -> Result<Value, RpcError> {
         let now = now_ms();
         // Adopt a caller-chosen id only when it is shaped like an engine id (same rule the
         // session mailbox enforces for path safety). Anything else — a shell's draft pane id,
@@ -1048,7 +1052,7 @@ impl Engine {
         self.0.cfg.store.save_meta(&meta).map_err(io_err)?;
         let s = Arc::new(Session::new(meta.clone(), vec![], vec![]));
         self.0.sessions.lock().unwrap_or_else(|e| e.into_inner()).insert(meta.session_id.clone(), s.clone());
-        if meta.parent_session_id.is_none() {
+        if !quiet && meta.parent_session_id.is_none() {
             self.hook(&s, &HookEvent::SessionStart { source: "startup".into() }, meta.mode);
         }
         Ok(json!({"sessionId": meta.session_id, "session": crate::rpc::info(&meta, Status::Idle)}))

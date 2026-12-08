@@ -222,6 +222,9 @@ impl Engine {
                 }
                 Ok(r)
             }
+            // `session/import`: seed a session from history that came from elsewhere (a Claude Code session file),
+            // idempotent on the caller's id, no model call and no turn.
+            "session/import" => self.import_session(&p),
             // Selection side chat: child session on the parent's workspace, inheriting
             // model/mode/thought, linked via parentSessionId (original v4 command).
             "session/createSelectionSideSession" => {

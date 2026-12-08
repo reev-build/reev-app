@@ -69,8 +69,8 @@ void main() {
     final sameDay = await _label(t, en, at: at, now: at.add(const Duration(minutes: 5)));
     final nextDay = await _label(t, en, at: at, now: at.add(const Duration(days: 1)));
     final nextYear = await _label(t, en, at: at, now: at.add(const Duration(days: 400)));
-    expect(_plain(sameDay), _plain('9:33 PM'));
-    expect(_plain(nextDay), contains('Yesterday'));
+    expect(_plain(sameDay!), _plain('9:33 PM'));
+    expect(_plain(nextDay!), contains('Yesterday'));
     expect(nextYear, isNot(equals(nextDay)),
         reason: 'a date more than a year back is not yesterday');
   });

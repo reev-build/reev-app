@@ -52,8 +52,21 @@ void main() {
       expect(s.frequency, ScheduleFrequency.custom, reason: bad);
       expect(s.cron, bad.trim(), reason: bad);
     }
-    expect(AutomationSchedule.fromCron('0 9 * * 1,3').label(en),
-        'Custom 0 9 * * 1,3');
+    // The custom label carries the expression as its own bidi run, and the
+    // FSI/PDI pair around it is the fix, not noise. Measured with
+    // TextPainter.getBoxesForSelection on a single-line RTL paragraph, the bare
+    // expression lays its boxes out as 1,3 | * | * | 9 | 0 (source order
+    // reversed); isolated, it lays them out as 0 | 9 | * | * | 1,3. So the
+    // marks are asserted literally here: a label that loses them is a
+    // regression even though the characters read the same.
+    const fsi = '\u2068';
+    const pdi = '\u2069';
+    final custom = AutomationSchedule.fromCron('0 9 * * 1,3').label(en);
+    expect(custom, 'Custom ${fsi}0 9 * * 1,3$pdi');
+    expect(custom.indexOf(fsi), 'Custom '.length,
+        reason: 'the run must open right after the word, not mid-expression');
+    expect(custom.indexOf(pdi), custom.length - 1,
+        reason: 'the run must close after the last token, not mid-expression');
   });
 
   test('a schedule built from the picker renders the expression it sends', () {

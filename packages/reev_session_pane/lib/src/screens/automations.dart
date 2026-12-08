@@ -3,6 +3,7 @@ import 'package:reev_design/reev_design.dart';
 
 import 'screen_scaffold.dart';
 import 'screen_strings.dart';
+import 'package:reev_l10n/reev_l10n.dart';
 
 /// The six frequencies the reference offers, in its order
 /// (settings/AutomationEditView.tsx:166 @82a618d4).
@@ -112,7 +113,14 @@ class AutomationSchedule {
         return '${s.t('once')} ${s.when(now ?? DateTime.now(), when)}';
       }
       final every = other?['intervalMin'];
-      if (every is num) return s.t('everyN', {'n': '${every.toInt()}'});
+      if (every is num) {
+        // Arabic agrees with the count: one minute and two minutes have their
+        // own forms, so the template is only right from three up.
+        final n = every.toInt();
+        if (n == 1) return s.t('everyOne');
+        if (n == 2) return s.t('everyTwo');
+        return s.t('everyN', {'n': '$n'});
+      }
       return s.t('custom');
     }
     final hm =
@@ -133,7 +141,9 @@ class AutomationSchedule {
       ScheduleFrequency.monthly => dayOfMonth == 1
           ? '${s.t('monthly')} $hm'
           : '${s.t('monthly')} $dayOfMonth $hm',
-      ScheduleFrequency.custom => '${s.t('custom')} $cron',
+      // The expression is a run of its own: unisolated, an Arabic paragraph
+      // draws "0 9 * * 1-5" as "1-5 * * 9 0" on the line that confirms it.
+      ScheduleFrequency.custom => '${s.t('custom')} ${isolate(cron)}',
     };
   }
 }

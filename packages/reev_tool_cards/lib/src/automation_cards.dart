@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'spec.dart';
 import 'theme.dart';
+import 'package:reev_l10n/reev_l10n.dart';
 
 class AutomationSummary {
   final String? id, title, cronExpr;
@@ -72,7 +73,7 @@ String describeSchedule(AutomationSummary a, ToolStrings l) {
   final cron = a.cronExpr;
   if (cron == null) return l.t('autoCreated');
   final f = cron.trim().split(RegExp(r'\s+'));
-  if (f.length < 5) return cron;
+  if (f.length < 5) return isolate(cron);
   final n = a.ruleInterval ?? 1;
   final days = l.t('days').split(',');
   final mi = int.tryParse(f[0]);
@@ -82,7 +83,7 @@ String describeSchedule(AutomationSummary a, ToolStrings l) {
   if (m0 != null && f[1] == '*') {
     return _fill(l.t('schMinutes'), {'n': int.parse(m0.group(1)!)});
   }
-  if (mi == null) return cron;
+  if (mi == null) return isolate(cron);
   final mm = mi.toString().padLeft(2, '0');
   if (f[1] == '*' || step.hasMatch(f[1])) {
     final k = step.firstMatch(f[1]);
@@ -91,7 +92,7 @@ String describeSchedule(AutomationSummary a, ToolStrings l) {
         ? _fill(l.t('schHours'), {'n': nn, 'm': mm})
         : _fill(l.t('schHourly'), {'m': mm});
   }
-  if (hr == null) return cron;
+  if (hr == null) return isolate(cron);
   final t = _time(l, hr, mi);
   if (f[2] != '*' && int.tryParse(f[2]) != null) {
     return n > 1

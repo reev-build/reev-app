@@ -117,6 +117,11 @@ void main() {
       expect(find.textContaining('also run the tests when done',
           findRichText: true), findsWidgets);
       expect(t.takeException(), isNull);
+      // Proves the RTL layout under the Arabic locale with a queued card in
+      // it; the queued prompt above is fixture content, not catalog copy. In
+      // this state the composer's catalog hint is not drawn (both the follow-up
+      // and the queue hint measure zero), so the Arabic catalog copy here is
+      // covered by the session chrome elsewhere, not by this master.
       await expectLater(find.byType(ReevApp),
           matchesGoldenFile('goldens/session_queue_dark_${name}_390x844.png'));
     });
@@ -130,6 +135,9 @@ void main() {
       });
       expect(find.byKey(const Key('workspace-hook-banner')), findsOneWidget);
       expect(t.takeException(), isNull);
+      // Same as the queued master: RTL under the Arabic locale, with the
+      // banner present (asserted by key above). No catalog string is drawn in
+      // this state, so the frame does not claim one.
       await expectLater(find.byType(ReevApp),
           matchesGoldenFile('goldens/session_hook_banner_dark_${name}_390x844.png'));
     });

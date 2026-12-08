@@ -4,6 +4,8 @@ import 'package:reev_app/l10n/app_localization.dart';
 import 'package:reev_app/sidebar/sidebar.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
+import 'package:reev_l10n/reev_l10n.dart';
+import 'package:reev_test_support/testing.dart';
 
 const _tasks = [
   SidebarTask(id: 'a', title: 'Fix the login redirect bug on mobile', running: true),
@@ -136,6 +138,12 @@ void main() {
         await mount(t, l, w, h);
         expect(t.takeException(), isNull);
         if (w == 390) {
+          // What this master proves, and what it does not: the layout is RTL
+          // under the Arabic locale. It cannot prove the copy came from the
+          // catalog, because at 390 the ungrouped sidebar draws no catalog
+          // text at all - neither sidebarNewTask nor settingsTitle is in the
+          // frame (measured, not assumed). The Arabic catalog copy is covered
+          // by sidebar_grouped_ar and by the settings section guard.
           await expectLater(find.byType(ReevSidebar), matchesGoldenFile('goldens/sidebar_$l.png'));
         }
       });
@@ -176,6 +184,13 @@ void main() {
       testWidgets('golden grouped $l', (t) async {
         await mount(t, l, 390, 844, projects: grouped);
         expect(t.takeException(), isNull);
+        if (l == 'ar') {
+          // The grouped view drops the settings row, so the control here is
+          // the new-task button, which both views draw.
+          expectArabicRender(t,
+              subject: find.byType(ReevSidebar),
+              text: lookupReevL10n(const Locale('ar')).sidebarNewTask);
+        }
         await expectLater(find.byType(ReevSidebar),
             matchesGoldenFile('goldens/sidebar_grouped_$l.png'));
       });

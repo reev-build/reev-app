@@ -50,6 +50,10 @@ void main() {
     // The collapsed card shows only its status, so the claim is about the
     // note: a refusal the user chose must not carry the timeout sentence.
     expect(find.byKey(const ValueKey('permission-timeout-note')), findsNothing);
+    // No positive text assertion here on purpose: the claim is an absence, and
+    // the sibling test above ("the card says the prompt went unanswered")
+    // asserts the same sentence findsWidgets. Adding it twice would say the
+    // same thing twice rather than cover a second case.
     expect(find.textContaining('No answer provided'), findsNothing);
   });
 }

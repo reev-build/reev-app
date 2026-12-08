@@ -32,7 +32,15 @@ class ComposerPillMenu<T> extends StatelessWidget {
     this.searchHint,
     this.searchEmptyText,
     this.searchClearLabel,
+    this.fixed = false,
   }) : assert(options != null || sections != null);
+
+  /// A single value with nothing to choose: the trigger draws its label with
+  /// no chevron and no menu at all (report row 39). Reference
+  /// ThoughtLevelCycleControl.tsx:112-125, :214-243 @82a618d4 - a one-entry
+  /// control renders a plain span (`data-thought-level-fixed`), never a Select
+  /// with an arrow, because there is no state for it to switch.
+  final bool fixed;
 
   /// Lets the host open this menu from elsewhere (the model-config banner's
   /// action opens the model menu, so the level rows are one tap away).
@@ -137,36 +145,8 @@ class ComposerPillMenu<T> extends StatelessWidget {
       listH = estimate.clamp(0.0, listCap);
     }
     final menuHeight = listH + footerH + searchH;
-    return PopupMenuButton<T>(
-      key: menuKey,
-      offset: Offset(0, -(lift + menuHeight + ReevSpacing.s2)),
-      tooltip: semanticLabel,
-      onOpened: onOpened,
-      onSelected: onSelected,
-      color: const Color(0x00000000),
-      elevation: 0,
-      padding: EdgeInsets.zero,
-      constraints: BoxConstraints(
-        minWidth: _menuWidth,
-        maxWidth: _menuWidth,
-        maxHeight: maxHeight + 16,
-      ),
-      itemBuilder: (_) => [
-        _PillEntry<T>(
-          sections: blocks,
-          selected: selected,
-          drill: drill,
-          footer: footer,
-          listHeight: listH,
-          footerHeight: footerH,
-          searchHeight: searchH,
-          searchHint: searchHint,
-          searchEmptyText: searchEmptyText,
-          searchClearLabel: searchClearLabel,
-        ),
-      ],
-      child: Semantics(
-        button: true,
+    final trigger = Semantics(
+        button: !fixed,
         label: '$semanticLabel: ${triggerLabel ?? current.label}',
         // The level folded into the model trigger is drawn only in the
         // non-collapsed form; expose it here so it is readable either way.
@@ -227,11 +207,42 @@ class ComposerPillMenu<T> extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              Icon(Icons.expand_more, size: chevronSize, color: colors.foregroundSubtle),
+              if (!fixed)
+                Icon(Icons.expand_more, size: chevronSize, color: colors.foregroundSubtle),
             ]),
           ),
         ),
+      );
+    if (fixed) return trigger;
+    return PopupMenuButton<T>(
+      key: menuKey,
+      offset: Offset(0, -(lift + menuHeight + ReevSpacing.s2)),
+      tooltip: semanticLabel,
+      onOpened: onOpened,
+      onSelected: onSelected,
+      color: const Color(0x00000000),
+      elevation: 0,
+      padding: EdgeInsets.zero,
+      constraints: BoxConstraints(
+        minWidth: _menuWidth,
+        maxWidth: _menuWidth,
+        maxHeight: maxHeight + 16,
       ),
+      itemBuilder: (_) => [
+        _PillEntry<T>(
+          sections: blocks,
+          selected: selected,
+          drill: drill,
+          footer: footer,
+          listHeight: listH,
+          footerHeight: footerH,
+          searchHeight: searchH,
+          searchHint: searchHint,
+          searchEmptyText: searchEmptyText,
+          searchClearLabel: searchClearLabel,
+        ),
+      ],
+      child: trigger,
     );
   }
 }

@@ -1353,6 +1353,14 @@ class _State extends ConsumerState<ReevComposerView> {
             return ComposerPillMenu<int?>(
               semanticLabel: l.thought,
               compact: compact,
+              // Row 39: a model with a single level has nothing to switch, so
+              // the pill draws its label with no chevron and opens no menu.
+              // Reference ThoughtLevelCycleControl.tsx:112-125, :214-243
+              // @82a618d4: `isFixedThoughtLevel = entries.length === 1 &&
+              // currentValueIsValid`, rendered as a plain span with
+              // `data-thought-level-fixed`. Its own comment says a one-entry
+              // model must not keep rendering a Select with an arrow.
+              fixed: m.thoughtLevels.length == 1 && sel.thoughtIndex == 0,
               selected: sel.thoughtIndex,
               // No level chosen yet: the pill says so instead of pretending the
               // first level is picked (reference currentValue "").

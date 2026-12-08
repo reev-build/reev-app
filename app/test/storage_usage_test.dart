@@ -140,7 +140,7 @@ void main() {
       failDirs: {'/files/rows-spill'},
     );
     final u = await loadStorageUsage(
-        rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
+        r: _r, rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
     expect(u.writers[1].partial, isTrue,
         reason: 'the directory is there and the read threw');
     expect(u.writers[1].bytes, 0);

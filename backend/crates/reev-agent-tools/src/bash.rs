@@ -476,7 +476,7 @@ fn kill_group(pid: u32) {
 ///
 /// The label is read here, at the moment the route decides the argv, so a result cannot claim an
 /// environment other than the one its process was started under.
-fn spawn(ctx: &ToolCtx, command: &str, cwd: &PathBuf) -> std::io::Result<(std::process::Child, &'static str)> {
+fn spawn(ctx: &ToolCtx, command: &str, cwd: &PathBuf) -> Result<(std::process::Child, &'static str), (&'static str, std::io::Error)> {
     let script = format!("exec 2>&1\n{command}\n__reev_rc=$?\nprintf '\\n%s%s\\n' '{CWD_MARK}' \"$(pwd)\"\nexit $__reev_rc\n");
     let _ = ctx;
     // The execution profile decides what runs the command: the app's own shell, or proot with a
@@ -510,7 +510,7 @@ fn spawn(ctx: &ToolCtx, command: &str, cwd: &PathBuf) -> std::io::Result<(std::p
         use std::os::unix::process::CommandExt;
         c.process_group(0);
     }
-    c.spawn().map(|child| (child, exec_env))
+    c.spawn().map(|child| (child, exec_env)).map_err(|e| (exec_env, e))
 }
 
 /// The shell naming itself at the start of a line: `<shell>: <rest>`. Every shell reports a
@@ -648,7 +648,20 @@ impl Tool for Bash {
         // Device-debug marker: the shell's real working directory, so an empty `ls` can be told
         // apart from a write that landed somewhere else (device 29d3c22 files-panel bug).
         log::info!(target: "REEV", "REEV_BASH cwd={}", cwd.display());
-        let (mut child, exec_env) = spawn(ctx, command, &cwd).map_err(|e| ToolError::Io(format!("failed to spawn shell: {e}")))?;
+        let (mut child, exec_env) = spawn(ctx, command, &cwd).map_err(|(env, e)| {
+            // Say which runner failed and that nothing ran. Without this a proot that cannot start
+            // and a command that exited 1 both arrived as a bare "failed to spawn shell", and the
+            // person reading it could not tell a dead shell from a command that did its job and
+            // failed - which is exactly the report we could not read.
+            let escape = if env == "local-debian" {
+                " The app's own shell is still available: switch the execution profile to `local`."
+            } else {
+                ""
+            };
+            ToolError::Io(format!(
+                "could not start the {env} runner: {e}. The command never ran: this is the runner failing to start, not the command's own exit status, and every command will fail the same way until it starts.{escape}"
+            ))
+        })?;
         let pid = child.id();
         let mut stdout = child.stdout.take().expect("piped");
 

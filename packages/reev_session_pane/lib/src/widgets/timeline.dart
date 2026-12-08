@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart'
     show ValueListenable, visibleForTesting;
@@ -26,6 +27,7 @@ class TimelineView extends StatefulWidget {
     this.padding = EdgeInsets.zero,
     this.revealRow,
     this.trailing,
+    this.running = false,
     this.memoryKey,
     this.scrollMemory,
   });
@@ -39,6 +41,13 @@ class TimelineView extends StatefulWidget {
   /// indicator (ConversationTurnGroup.tsx:208-240 @82a618d4), so it scrolls
   /// with the conversation instead of hovering above the composer.
   final Widget? trailing;
+
+  /// Whether a turn is running. The reference rings the jump-to-latest button
+  /// while one is: a 1px conic gradient sweeping once a second around the
+  /// circle, the arrow itself still (ConversationTimeline.tsx:157-183
+  /// @82a618d4). Under motion-reduce it is a static ring, which is also what
+  /// our animation-disabled goldens capture.
+  final bool running;
 
   /// Identity of the session this timeline shows. With a key, leaving a session
   /// and coming back restores the reading position instead of pinning to the
@@ -628,10 +637,18 @@ class _TimelineViewState extends State<TimelineView> {
                             child: SizedBox(
                               width: 32,
                               height: 32,
-                              child: Icon(
-                                Icons.arrow_downward,
-                                size: 16,
-                                color: context.colors.foreground,
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  if (widget.running)
+                                    const Positioned.fill(
+                                        child: _JumpRing()),
+                                  Icon(
+                                    Icons.arrow_downward,
+                                    size: 16,
+                                    color: context.colors.foreground,
+                                  ),
+                                ],
                               ),
                             ),
                           ),
@@ -661,4 +678,76 @@ class _TimelineViewState extends State<TimelineView> {
       );
     });
   }
+}
+
+/// The live-turn ring on the jump button: a 1px conic gradient that sweeps
+/// once a second while a turn runs (ConversationTimeline.tsx:157-183
+/// @82a618d4). It paints nothing else and takes no hits; the arrow under it
+/// never moves.
+class _JumpRing extends StatefulWidget {
+  const _JumpRing();
+
+  @override
+  State<_JumpRing> createState() => _JumpRingState();
+}
+
+class _JumpRingState extends State<_JumpRing>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: const Duration(seconds: 1));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // motion-reduce in the reference: the ring holds still.
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      _c.stop();
+      _c.value = 0;
+    } else if (!_c.isAnimating) {
+      _c.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+        child: AnimatedBuilder(
+          animation: _c,
+          builder: (context, _) => CustomPaint(
+            key: const Key('jump-latest-ring'),
+            painter: _JumpRingPainter(
+                progress: _c.value, color: context.colors.resizeHandle),
+          ),
+        ),
+      );
+}
+
+class _JumpRingPainter extends CustomPainter {
+  const _JumpRingPainter({required this.progress, required this.color});
+
+  final double progress;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1
+      ..shader = SweepGradient(
+        colors: [color.withValues(alpha: 0), color],
+        stops: const [0.25, 1.0],
+        transform: GradientRotation(progress * 2 * math.pi),
+      ).createShader(rect);
+    canvas.drawCircle(rect.center, rect.shortestSide / 2 - 0.5, paint);
+  }
+
+  @override
+  bool shouldRepaint(_JumpRingPainter old) =>
+      old.progress != progress || old.color != color;
 }

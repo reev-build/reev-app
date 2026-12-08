@@ -24672,6 +24672,12 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String get runtimeStartFailed => 'The local engine could not start.';
+  String get runtimeStartFailedTimedOut => 'The local engine did not answer in time.';
+  String get runtimeStartFailedReported => 'The local engine reported a failure while starting.';
+  String get runtimeStartFailedPlatform => 'Android refused to start the local engine.';
+  String get runtimeStartFailedNoPlugin => 'This build has no local engine to start.';
+  String get runtimeStartFailedUnknown => 'Something stopped the local engine from starting.';
+  String get runtimeErrorDetails => 'Details';
 
   @override
   String get runtimeResetLabel => 'Reset local engine';

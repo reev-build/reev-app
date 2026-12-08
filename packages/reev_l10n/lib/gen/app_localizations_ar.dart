@@ -24616,6 +24616,12 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get runtimeStartFailed => 'تعذّر تشغيل المحرك المحلي.';
+  String get runtimeStartFailedTimedOut => 'لم يستجب المحرك المحلي في الوقت المتوقع.';
+  String get runtimeStartFailedReported => 'أبلغ المحرك المحلي عن خطأ أثناء التشغيل.';
+  String get runtimeStartFailedPlatform => 'رفض أندرويد تشغيل المحرك المحلي.';
+  String get runtimeStartFailedNoPlugin => 'هذه النسخة لا تحتوي على محرك محلي لتشغيله.';
+  String get runtimeStartFailedUnknown => 'حدث ما منع تشغيل المحرك المحلي.';
+  String get runtimeErrorDetails => 'التفاصيل';
 
   @override
   String get runtimeResetLabel => 'إعادة ضبط المحرك المحلي';

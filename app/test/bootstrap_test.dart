@@ -233,6 +233,9 @@ void main() {
       await t.tap(find.byKey(const ValueKey('home.changeServer')));
       await _settle(t);
       expect(find.byType(RuntimeStartFailedPanel), findsOneWidget);
+      // The reason is kept, one tap away: it is never the message itself.
+      await t.tap(find.byKey(const Key('runtime-details-toggle')));
+      await t.pump();
       expect(find.text('hub did not become ready within 20s'), findsOneWidget);
       expect(repo.load(), isNull);
     });
@@ -350,6 +353,8 @@ void main() {
       await _settle(t);
       expect(find.byType(RuntimeStartFailedPanel), findsOneWidget);
       expect(find.byType(ConnectScreen), findsOneWidget);
+      await t.tap(find.byKey(const Key('runtime-details-toggle')));
+      await t.pump();
       expect(find.text('UnsatisfiedLinkError: libreev.so'), findsOneWidget);
       await t.tap(find.byKey(const Key('runtime-retry')));
       await _settle(t);

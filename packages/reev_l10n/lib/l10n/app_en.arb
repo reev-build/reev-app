@@ -32653,6 +32653,30 @@
   "@runtimeStartFailed": {
     "description": "Source key: runtime.runtimeStartFailed"
   },
+  "runtimeStartFailedTimedOut": "The local engine did not answer in time.",
+  "@runtimeStartFailedTimedOut": {
+    "description": "Source key: runtime.runtimeStartFailedTimedOut"
+  },
+  "runtimeStartFailedReported": "The local engine reported a failure while starting.",
+  "@runtimeStartFailedReported": {
+    "description": "Source key: runtime.runtimeStartFailedReported"
+  },
+  "runtimeStartFailedPlatform": "Android refused to start the local engine.",
+  "@runtimeStartFailedPlatform": {
+    "description": "Source key: runtime.runtimeStartFailedPlatform"
+  },
+  "runtimeStartFailedNoPlugin": "This build has no local engine to start.",
+  "@runtimeStartFailedNoPlugin": {
+    "description": "Source key: runtime.runtimeStartFailedNoPlugin"
+  },
+  "runtimeStartFailedUnknown": "Something stopped the local engine from starting.",
+  "@runtimeStartFailedUnknown": {
+    "description": "Source key: runtime.runtimeStartFailedUnknown"
+  },
+  "runtimeErrorDetails": "Details",
+  "@runtimeErrorDetails": {
+    "description": "Source key: runtime.runtimeErrorDetails"
+  },
   "runtimeResetLabel": "Reset local engine",
   "@runtimeResetLabel": {
     "description": "Source key: runtime.runtimeResetLabel"

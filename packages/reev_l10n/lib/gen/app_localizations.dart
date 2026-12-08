@@ -42473,6 +42473,42 @@ abstract class ReevL10n {
   /// **'The local engine could not start.'**
   String get runtimeStartFailed;
 
+  /// Source key: runtime.runtimeStartFailedTimedOut
+  ///
+  /// In en, this message translates to:
+  /// **'The local engine did not answer in time.'**
+  String get runtimeStartFailedTimedOut;
+
+  /// Source key: runtime.runtimeStartFailedReported
+  ///
+  /// In en, this message translates to:
+  /// **'The local engine reported a failure while starting.'**
+  String get runtimeStartFailedReported;
+
+  /// Source key: runtime.runtimeStartFailedPlatform
+  ///
+  /// In en, this message translates to:
+  /// **'Android refused to start the local engine.'**
+  String get runtimeStartFailedPlatform;
+
+  /// Source key: runtime.runtimeStartFailedNoPlugin
+  ///
+  /// In en, this message translates to:
+  /// **'This build has no local engine to start.'**
+  String get runtimeStartFailedNoPlugin;
+
+  /// Source key: runtime.runtimeStartFailedUnknown
+  ///
+  /// In en, this message translates to:
+  /// **'Something stopped the local engine from starting.'**
+  String get runtimeStartFailedUnknown;
+
+  /// Source key: runtime.runtimeErrorDetails
+  ///
+  /// In en, this message translates to:
+  /// **'Details'**
+  String get runtimeErrorDetails;
+
   /// Source key: runtime.runtimeResetLabel
   ///
   /// In en, this message translates to:

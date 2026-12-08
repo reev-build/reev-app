@@ -357,7 +357,13 @@ class _ConnectHost extends StatelessWidget {
             body: Column(children: [
           if (startError != null && onRetry != null && onReset != null)
             RuntimeStartFailedPanel(
-                reason: startError!, onRetry: onRetry!, onReset: onReset!),
+                reason: startError!,
+                // The kind, not just the text: the panel turns it into a
+                // sentence in the reader's language and keeps the raw string
+                // behind its disclosure.
+                failure: embeddedStartFailure.value,
+                onRetry: onRetry!,
+                onReset: onReset!),
           Expanded(child: ConnectScreen(clientId: clientId, onConnect: onConnect)),
         ])),
       );

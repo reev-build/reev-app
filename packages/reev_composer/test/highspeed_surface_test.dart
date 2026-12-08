@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
+import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_state/reev_state.dart';
 
 import 'fakes.dart';
@@ -26,48 +27,14 @@ const catalog = ModelCatalog(
 const indicatorKey = ValueKey('composer.highspeed.indicator');
 const countdownKey = ValueKey('composer.highspeed.countdown');
 
-ComposerLabels _labels() => ComposerLabels(
-  hint: 'Message REEV',
-  send: 'Send',
-  stop: 'Stop',
-  attach: 'Attach',
-  remove: (n) => 'Remove $n',
-  failed: (n) => '$n, failed',
-  model: 'Model',
-  provider: 'Provider',
-  thought: 'Thinking',
-  heldTitle: 'Queued messages are paused',
-  heldClear: 'Clear queue and send',
-  heldKeep: 'Keep queue and send',
-  heldCancel: 'Cancel',
-  heldDescription: (n) => 'Clear the $n queued messages?',
-  retry: 'Retry',
-  reconnect: 'Reconnect',
-  dismissError: 'Dismiss error',
-  sendFailed: 'Could not send. Your text is restored.',
-  blocked: 'Not allowed right now.',
-  chooseThought: 'Choose a thinking level',
-  chooseLevel: 'Choose level',
-  connectionLost: 'Connection lost. Reconnecting…',
-  noWorkspace: 'No folder selected for this chat.',
-  titles: SuggestionTitles(
-    commands: 'Commands',
-    agents: 'Agents',
-    skills: 'Skills',
-    plugins: 'Plugins',
-    files: 'Files',
-    sessions: 'Sessions',
-  ),
-  contextTitle: 'Context windows',
-  contextDescription:
-      'Prompt text, tool calls, and responses share this window.',
-  contextUsage: (u, n) => 'Context usage $u of $n',
-  highspeedLabel: 'Highspeed',
-  highspeedModelLocked: 'Model locked while Highspeed is active',
-  highspeedOriginalModel: (m) => 'Original model: $m',
-  highspeedExpiresAt: (t) => 'Expires at $t',
-  highspeedRemainingTime: (t) => 'Time remaining $t',
-);
+/// The composer's labels, from the same bundle the app builds, so this file
+/// cannot drift from the shipped copy again. It had: heldTitle carried
+/// 'Queued messages are paused' and its two buttons 'Clear queue and send' and
+/// 'Keep queue and send', which are catalog strings with no call site. The
+/// shipped builder passes chatQueueSendConfirmTitle/Clear/Keep, and the
+/// reference's paused-queue send dialog is that generic four-key confirm.
+ComposerLabels _labels() =>
+    composerLabelsFrom(lookupReevL10n(const Locale('en')));
 
 /// A fake service: what the surface may draw is decided by the controller's
 /// answers, so the tests hand the controller those answers directly.

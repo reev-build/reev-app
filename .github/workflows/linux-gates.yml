@@ -1516,6 +1516,48 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
+      # The JVM tests under app/android/kotlin_tests (APK asset extractors, ReevCaBundle on a real full
+      # disk). run.sh existed with no caller, so those tests ran only when somebody remembered to. They
+      # are pure java.io over a JDK and kotlinc: no emulator, no APK, seconds. They sit before the APK
+      # build so a red here does not cost the 25 minutes behind it.
+      - name: kotlin compiler for the JVM tests
+        run: |
+          set -e
+          url=https://github.com/JetBrains/kotlin/releases/download/v2.0.21/kotlin-compiler-2.0.21.zip
+          want=0352c0a45bd22f80f6b26e485cd04da8047baa5de54865281fb9f89a4a7bcf2a
+          if ! curl -fsSL -o "$RUNNER_TEMP/kc.zip" "$url"; then
+            echo "HARNESS: kotlin compiler could not be downloaded - the kotlin_tests were NOT run"
+            exit 3
+          fi
+          got=$(sha256sum "$RUNNER_TEMP/kc.zip" | cut -d' ' -f1)
+          if [ "$got" != "$want" ]; then
+            echo "HARNESS: kotlin compiler digest mismatch - wanted $want, got $got; nothing was run"
+            exit 3
+          fi
+          unzip -q "$RUNNER_TEMP/kc.zip" -d "$RUNNER_TEMP/kc"
+          echo "$RUNNER_TEMP/kc/kotlinc/bin" >> "$GITHUB_PATH"
+      - name: kotlin_tests (extractors, CA bundle on a full disk)
+        run: |
+          set -e
+          log="$RUNNER_TEMP/kotlin_tests.log"
+          rc=0
+          sh app/android/kotlin_tests/run.sh > "$log" 2>&1 || rc=$?
+          cat "$log"
+          if [ "$rc" -ne 0 ]; then
+            echo "kotlin_tests FAILED (exit $rc)"
+            exit "$rc"
+          fi
+          # A run that skipped the full-disk cases, or never printed the CA bundle summary, is its own
+          # outcome, not a pass: this step exists to prove the full-disk path.
+          if grep -q "SKIPPED" "$log"; then
+            echo "HARNESS: a kotlin_tests case was skipped, so the full-disk path was NOT exercised"
+            exit 3
+          fi
+          if ! grep -qE '^[0-9]+ checks, 0 failed$' "$log"; then
+            echo "HARNESS: no '<n> checks, 0 failed' summary from the CA bundle tests - they did not run"
+            exit 3
+          fi
+          echo "kotlin_tests: ran and passed"
       - uses: subosito/flutter-action@v2
         with: { channel: stable, flutter-version: "3.50.2", cache: true }
       - name: record the renderer

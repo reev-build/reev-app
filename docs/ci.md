@@ -13,13 +13,15 @@ Three things about how this repo's CI behaves, each of which has cost someone a 
   is itself a push to `batch-rb2`.
 
 A commit that adds a registered surface carries everything derived from it, in the same commit: the
-line-number table (`app/test/support/host_channels.dart`), the method census in
+host-channel table (`app/test/support/host_channels.dart`), the method census in
 `backend/crates/reev-protocol/src/services/mod.rs`, and any golden the surface draws. One registry
 entry has needed all three in a single evening.
 
-Any commit that adds or removes lines in a file the host-channel table cites - `services/mod.rs`,
-`reev-android/src/lib.rs`, `reev-extensions/src/rpc.rs`, anything under `backend/crates/` the
-generator reads - carries the regeneration of `app/test/support/host_channels.dart` in the same
-commit: `python3 app/tool/gen_host_channels.py . app/test/support/host_channels.dart`. The citations
-are line numbers, so an unrelated edit moves them, and the drift test only finds it in the twenty-five
-minute dart-app job.
+Any commit that adds or removes a host channel - a new `FnChannel::new(...)`, a new `impl Service`, an
+entry in `register_settings`'s list - carries the regeneration of `app/test/support/host_channels.dart`
+in the same commit: `python3 app/tool/gen_host_channels.py . app/test/support/host_channels.dart`. A
+commit that only adds or removes lines above a cited site does not: a citation is an anchor
+(`path in <item> :: <normalised deciding line>`, no line numbers), so a shift leaves the table
+byte-identical and the drift test green. Changing the code a citation names does move it, which is
+the point: that is the edit that can change a channel's params shape, and the drift test then names
+the channel rather than the file.

@@ -46,10 +46,15 @@ void main() {
     }
     final haveRust = root != null;
     for (final e in hostChannels.entries) {
-      expect(e.value.source, contains('.rs:'),
-          reason: '${e.key} has no file:line citation');
+      // The citation is an anchor, not a line number: `path in <item> :: <deciding text>`. A
+      // number would go stale every time anything above the cited site moved, which is the
+      // tripwire this table used to be; the anchor is re-resolved below instead.
+      expect(e.value.source, contains(' in '),
+          reason: '${e.key} is not cited as `path in <item> :: <text>`');
+      expect(e.value.source, contains(' :: '),
+          reason: '${e.key} cites a file but not the code in it that decides the shape');
       if (!haveRust) continue;
-      final path = e.value.source.split(' ').first.split(':').first;
+      final path = e.value.source.split(' ').first;
       final file = File('${root.path}/${path.replaceFirst(RegExp(r'^backend/'), '')}');
       if (!file.existsSync()) {
         fail('${e.key} cites $path, which does not exist in this checkout');
@@ -57,6 +62,27 @@ void main() {
       expect(file.readAsStringSync(), contains(e.key),
           reason: '${e.key} cites $path, but that file no longer names the channel; '
               'regenerate the table');
+    }
+  });
+
+  test('every citation resolves to exactly one place in the host source', () {
+    // Resolving an anchor - file, item, and the normalised text of the deciding line - is the
+    // generator's job, so the generator does it: `--verify` re-reads the committed table and
+    // resolves every citation against backend/ the same way it resolved them when it wrote them.
+    // A deciding line that left its item, or that is duplicated so the anchor could be read as
+    // either of two channels, fails here by name. A line number could not be checked this way at
+    // all; it could only be compared, which is what made every unrelated edit a red.
+    final appDir = Directory.current.absolute;
+    final repo = Directory('${appDir.path}/..').absolute;
+    if (!Directory('${repo.path}/backend').existsSync()) return; // no host source here
+    final gen = File('${repo.path}/app/tool/gen_host_channels.py');
+    if (!gen.existsSync()) return;
+    final table = File('test/support/host_channels.dart').absolute;
+    final r = Process.runSync(
+        'python3', [gen.path, repo.path, table.path, '--verify'],
+        workingDirectory: repo.path);
+    if (r.exitCode != 0) {
+      fail('the committed citations do not resolve against backend/:\n${r.stdout}${r.stderr}');
     }
   });
 
@@ -134,7 +160,8 @@ impl Service for $name {
     expect(
         out[0],
         contains("'real': HostChannel(HostParamsShape.object, "
-            "'backend/crates/synthetic/src/prod.rs:"),
+            "'backend/crates/synthetic/src/prod.rs in impl Service for real :: "
+            "let _ = p.as_object();'),"),
         reason: 'a #[cfg(test)] definition shadowed the production one');
     expect(out[0], contains("'dup': HostChannel(HostParamsShape.object, 'CONFLICT: "),
         reason: 'a production duplicate must be reported, not silently resolved');

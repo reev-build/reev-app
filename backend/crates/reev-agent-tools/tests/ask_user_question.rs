@@ -215,6 +215,38 @@ fn a_partly_answered_question_reports_what_was_answered_and_that_something_was_s
 }
 
 #[test]
+fn a_selected_preview_and_a_user_note_ride_along_with_the_answer() {
+    // answers_text (ask_user.rs:144) appends the annotations an answer may carry, and nothing in
+    // this file or the module ever passed one, so both halves - the preview and the note - were
+    // unexercised while being the only reason those fields exist.
+    let c = ctx();
+    let _ = with_broker(
+        &c,
+        accept(json!({
+            "answers": {"Which database should the migration target?": "Postgres"},
+            "annotations": {"Which database should the migration target?": {
+                "preview": "CREATE TABLE t (id int);",
+                "notes": "keep the existing schema"
+            }}
+        })),
+    );
+    let r = Registry::with_builtin();
+    let out = r.execute(&c, NAME, json!({"questions": questions()}));
+    assert!(!out.is_error, "{}", out.text);
+    assert!(out.text.contains("\"Which database should the migration target?\"=\"Postgres\""), "{}", out.text);
+    assert!(
+        out.text.contains(" selected preview:\nCREATE TABLE t (id int);"),
+        "the preview follows the answer, verbatim and on its own line: {}",
+        out.text
+    );
+    assert!(
+        out.text.contains(" user notes: keep the existing schema"),
+        "and the note follows it: {}",
+        out.text
+    );
+}
+
+#[test]
 fn a_flat_snake_case_question_is_refused() {
     let c = ctx();
     let _ = with_broker(&c, accept(json!({"answers": {}})));

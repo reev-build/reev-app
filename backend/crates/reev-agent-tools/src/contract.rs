@@ -771,6 +771,95 @@ mod tests {
         assert_eq!(checked, 12, "the simple surface changed size - check what the model reads now");
     }
 
+    /// A property the contract gives a sentence to, served with none, leaves the model reading a bare
+    /// name where the reference gave it a line - and on a tool argument that is where a wrong call
+    /// comes from. The schema guard skips every key ending `/description`, so 21 of these were
+    /// invisible; TaskOutput's three are back and the other eighteen are named here.
+    ///
+    /// Only a property the served schema actually has counts: a property missing from the schema is
+    /// the structural guard's business, not this one's. The list is exact in both directions, like the
+    /// one above - an unnamed dropped sentence fails with the contract's text, and a named one that
+    /// has been put back fails too.
+    const MISSING_PROPERTY_DESCRIPTIONS: &[(&str, &str)] = &[
+        ("ExitPlanMode", "/properties/allowedPrompts"),
+        ("ExitPlanMode", "/properties/allowedPrompts/items/properties/prompt"),
+        ("ExitPlanMode", "/properties/allowedPrompts/items/properties/tool"),
+        ("Grep", "/properties/-A"),
+        ("Grep", "/properties/-B"),
+        ("Grep", "/properties/-C"),
+        ("Grep", "/properties/-i"),
+        ("Grep", "/properties/context"),
+        ("Grep", "/properties/head_limit"),
+        ("Grep", "/properties/multiline"),
+        ("Grep", "/properties/offset"),
+        ("Grep", "/properties/output_mode"),
+        ("TodoWrite", "/properties/todos/items/properties/content"),
+        ("TodoWrite", "/properties/todos/items/properties/priority"),
+        ("TodoWrite", "/properties/todos/items/properties/status"),
+        ("WebSearch", "/properties/allowed_domains"),
+        ("WebSearch", "/properties/blocked_domains"),
+        ("WebSearch", "/properties/query"),
+    ];
+
+    #[test]
+    fn every_property_the_contract_describes_is_described_in_the_served_schema() {
+        use std::collections::BTreeMap;
+        fn flat(v: &Value, prefix: &str, out: &mut BTreeMap<String, String>) {
+            match v {
+                Value::Object(m) if !m.is_empty() => {
+                    for (k, x) in m {
+                        flat(x, &format!("{prefix}/{k}"), out);
+                    }
+                }
+                Value::Array(a) if !a.is_empty() => {
+                    for (i, x) in a.iter().enumerate() {
+                        flat(x, &format!("{prefix}/{i}"), out);
+                    }
+                }
+                other => {
+                    out.insert(prefix.to_string(), other.to_string());
+                }
+            }
+        }
+        let r = reev_agent_tools_testkit::registry();
+        let mut missing: Vec<(String, String, String)> = vec![];
+        for c in all() {
+            let Some(tool) = r.get(&c.name) else { continue };
+            let mut want = BTreeMap::new();
+            flat(&c.input_schema, "", &mut want);
+            let mut got = BTreeMap::new();
+            flat(&tool.input_schema(), "", &mut got);
+            for (k, text) in &want {
+                if !k.ends_with("/description") || got.contains_key(k) {
+                    continue;
+                }
+                let prop = k.trim_end_matches("/description").to_string();
+                if !got.keys().any(|g| g == &prop || g.starts_with(&format!("{prop}/"))) {
+                    continue;
+                }
+                missing.push((c.name.clone(), prop, text.clone()));
+            }
+        }
+        missing.sort();
+        let found: Vec<(String, String)> = missing.iter().map(|(t, p, _)| (t.clone(), p.clone())).collect();
+        let declared: Vec<(String, String)> =
+            MISSING_PROPERTY_DESCRIPTIONS.iter().map(|(t, p)| (t.to_string(), p.to_string())).collect();
+        let mut report = String::new();
+        for (t, p, text) in &missing {
+            if declared.contains(&(t.clone(), p.clone())) {
+                continue;
+            }
+            report.push_str(&format!("\n{t} {p}: the contract says {}\n", one_line(text)));
+        }
+        assert!(report.is_empty(), "these served properties have no description where the contract has one:{report}");
+        for (t, p) in &declared {
+            assert!(
+                found.contains(&(t.clone(), p.clone())),
+                "{t} {p} is declared as missing its description but has one now - delete its entry"
+            );
+        }
+    }
+
     /// A contract claim that contradicts the tree is worse than a thin description, because it
     /// ships. Two did: Read promised video input this port cannot produce, and Bash promised a
     /// login shell initialised from the profile plus a `gh` CLI that the device does not have.

@@ -1186,6 +1186,21 @@ mod tests {
         }
     }
 
+    /// AskUserQuestion is advertised from `CORE` and deliberately has no `SIMPLE_TOOLS` entry: its
+    /// input is the contract's own questions-only array, so the flat adapter has nothing to adapt.
+    /// That reasoning lived only in the comment on `CORE`, and nothing asserted the absence, so a
+    /// future entry carrying a snake_case shape the contract happens to declare would pass both
+    /// `every_property_the_model_is_shown_is_one_the_contract_declares` and `surface_is_core_only`.
+    #[test]
+    fn ask_user_question_is_core_and_has_no_simple_entry() {
+        assert!(is_core("AskUserQuestion"), "AskUserQuestion stays advertised to the model");
+        assert!(
+            SIMPLE_TOOLS.iter().all(|t| t.name != "AskUserQuestion"),
+            "AskUserQuestion must not gain a SIMPLE_TOOLS entry: its input is the contract's \
+             questions-only array, and the flat adapter has nothing to adapt"
+        );
+    }
+
     #[test]
     fn simple_schemas_are_flat_and_described() {
         for st in SIMPLE_TOOLS {

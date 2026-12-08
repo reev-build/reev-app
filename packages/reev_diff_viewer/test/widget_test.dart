@@ -22,12 +22,19 @@ String _longPatch() {
       .join('\n');
 }
 
+// The Arabic labels the shipped call site draws. reev_git's gitDiffLabels
+// (packages/reev_git/lib/src/widgets/diff_view.dart:13) hands the viewer
+// GitStrings.omittedLines / .unmodifiedLines, and this test cannot import that
+// package, so the copy is mirrored here. The counts this file draws (1300
+// omitted lines) land in the Arabic 'other' category, which is the branch
+// mirrored below; GitStrings spells that 'سطرًا من العرض' and 'سطرًا دون تعديل',
+// not the 'سطر' forms that stood here.
 const _ar = ReevDiffLabels(
   truncatedLines: _arTrunc,
   unmodifiedLines: _arUnmod,
 );
-String _arTrunc(int n) => 'تم حذف $n سطر من العرض';
-String _arUnmod(int n) => '$n سطر بدون تغيير';
+String _arTrunc(int n) => 'تم حذف $n سطرًا من العرض';
+String _arUnmod(int n) => '$n سطرًا دون تعديل';
 
 Widget _host(ThemeData theme, TextDirection dir, Widget child,
     {double scale = 1, Size size = const Size(390, 420)}) {

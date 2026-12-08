@@ -9080,7 +9080,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String taskListChangeStats(String added, String removed) {
-    return '+⁨$added -$removed⁩';
+    return '⁨+$added -$removed⁩';
   }
 
   @override
@@ -12197,7 +12197,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsModelProviderCodingPlanPurchaseFromPrice(String price) {
-    return '⁨$price⁩+';
+    return '⁨$price+⁩';
   }
 
   @override
@@ -27160,7 +27160,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String rewindLines(int added, int removed) {
-    return '+⁨$added -$removed⁩';
+    return '⁨+$added -$removed⁩';
   }
 
   @override

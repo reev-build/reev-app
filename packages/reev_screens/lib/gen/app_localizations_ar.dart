@@ -103,7 +103,7 @@ class ScreensL10nAr extends ScreensL10n {
 
   @override
   String rewindLines(int added, int removed) {
-    return '+⁨$added -$removed⁩';
+    return '⁨+$added -$removed⁩';
   }
 
   @override

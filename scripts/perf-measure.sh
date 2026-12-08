@@ -32,7 +32,7 @@ adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
 adb shell settings put system screen_off_timeout 1800000
 
-adb install -r "$apk" > "$out/install.txt" 2>&1 || adb install "$apk" > "$out/install.txt" 2>&1
+adb install -r -g "$apk" > "$out/install.txt" 2>&1 || adb install -g "$apk" > "$out/install.txt" 2>&1
 grep -q "Success" "$out/install.txt" || { echo "INSTALL FAILED"; cat "$out/install.txt"; exit 1; }
 
 # pull <label>: the app's own record plus the boot steps from logcat.
@@ -73,6 +73,8 @@ else
   adb logcat -c
   adb shell am start -W -n "$act" > "$out/cold.am-start.txt" 2>&1 || true
   sleep 15
+  adb exec-out screencap -p > "$out/screen-before-swipe.png" 2>/dev/null || true
+  adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" > "$out/resumed.txt" 2>&1 || true
   for _ in $(seq 1 20); do adb shell input swipe 540 1800 540 600 120; sleep 0.3; done
   sleep 2
   for _ in $(seq 1 10); do adb shell input swipe 540 600 540 1800 120; sleep 0.3; done

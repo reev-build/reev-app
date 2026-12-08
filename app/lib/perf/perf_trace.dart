@@ -26,9 +26,14 @@ import 'package:path_provider/path_provider.dart';
 ///    frame with its build/raster split, and p50/p95/p99. Windows, not averages,
 ///    because one 90 ms frame in a second of smooth scrolling is the problem.
 ///
-/// The file is append-only and outlives the process, so a later run reads the
-/// same shape and compares against it. It is local: nothing is uploaded, and
-/// the harness reads it over adb.
+/// The file outlives the process, so a later run reads the same shape and
+/// compares against it. It is local: nothing is uploaded, and the harness reads
+/// it over adb.
+///
+/// The writer is bounded and opt-in, because this is a diagnostic and not a
+/// feature: debug builds write (a shipped build only when built with
+/// `--dart-define=REEV_PERF=true`), and the file rotates at [maxBytes] with one
+/// previous file kept, so the whole trace has a fixed ceiling on the device.
 ///
 /// Marks are milliseconds from the top of main() unless a field says otherwise.
 /// The part of a cold start before main() (process fork, engine init, the
@@ -45,7 +50,14 @@ class PerfTrace {
   static const int _schema = 1;
   static const String _dirName = 'perf';
   static const String _fileName = 'perf.jsonl';
+  static const String _rotatedName = 'perf.1.jsonl';
   static const String _countName = 'launch.count';
+
+  /// A fixed ceiling, not a growth curve: one file in use and one previous
+  /// file, so the whole trace is bounded at twice this. A diagnostic that
+  /// appends forever is how a device whose disk already filled once fills
+  /// again, and this one is on by default in debug builds.
+  static const int maxBytes = 256 * 1024;
 
   /// Set by CI (`--dart-define=REEV_BUILD_ID=<sha>`). 'local' otherwise, so a
   /// hand build is never mistaken for a measured one.
@@ -261,6 +273,14 @@ class PerfTrace {
         final dir = Directory('${await _supportDir()}/$_dirName');
         if (!dir.existsSync()) dir.createSync(recursive: true);
         final f = File('${dir.path}/$_fileName');
+        // Rotation, not growth: past the ceiling the live file becomes the one
+        // previous file and a new one starts. Both are bounded, and the previous
+        // file keeps the last launch that mattered.
+        if (f.existsSync() && await f.length() > maxBytes) {
+          final prev = File('${dir.path}/$_rotatedName');
+          if (prev.existsSync()) prev.deleteSync();
+          await f.rename(prev.path);
+        }
         // Serialized through _writes and appended in one write: two windows
         // landing at once must not interleave inside a line.
         await f.writeAsString('${jsonEncode(rec)}\n', mode: FileMode.append, flush: true);
@@ -278,7 +298,10 @@ class PerfTrace {
     // `flutter test` sets FLUTTER_TEST: a widget test has no support directory
     // and no business writing files.
     if (Platform.environment['FLUTTER_TEST'] == 'true') return false;
-    return true;
+    // Debug builds write; a shipped build writes only when it was built for
+    // measurement (`--dart-define=REEV_PERF=true`). The writer must be opt-in
+    // in anything that reaches a user, so it cannot land by accident.
+    return kDebugMode || const bool.fromEnvironment('REEV_PERF');
   }
 
   static Future<String> _supportDir() async =>

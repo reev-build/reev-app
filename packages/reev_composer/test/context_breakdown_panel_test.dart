@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' show MaterialApp, Material;
+import 'package:reev_composer/l10n.dart' show contextSourceLabelFrom;
 import 'package:reev_composer/reev_composer.dart' show composerLabelsFrom;
 import 'package:reev_composer/src/context_breakdown_panel.dart';
 import 'package:reev_design/reev_design.dart';
@@ -13,7 +14,8 @@ Widget host(Widget child) => MaterialApp(
     );
 
 /// The reference's seven sources, in its order, built the way the app builds
-/// them: from the hub's keys, with no hand-written labels.
+/// them: from the hub's keys, labelled by the catalog through the same function
+/// the call site uses (contextSourceLabelFrom).
 const sevenSources = <String>[
   'system',
   'tools',
@@ -24,11 +26,17 @@ const sevenSources = <String>[
   'tool_prompt',
 ];
 
+final l = lookupReevL10n(const Locale('en'));
+
 List<ContextBreakdownRowView> rowsFromKeys(List<String> keys,
         {Map<String, int?> tokens = const {}}) =>
     [
       for (final k in keys)
-        ContextBreakdownRowView.humanized(k, tokens: tokens[k]),
+        ContextBreakdownRowView(
+          key: k,
+          label: contextSourceLabelFrom(l, k),
+          tokens: tokens[k],
+        ),
     ];
 
 Widget panel({
@@ -120,15 +128,19 @@ void main() {
       'messages': 3300,
     }))));
     final texts = renderedTexts(t);
-    expect(texts, contains('Memory instructions'));
-    expect(texts, contains('Meta user context'));
-    expect(texts, contains('Tool prompt'));
+    // The catalog's names, which is what the call site passes - not the
+    // humanizer's words for the same keys.
+    expect(texts, contains(l.chatContextUsageBreakdownMemoryInstructions));
+    expect(texts, contains(l.chatContextUsageBreakdownMetaUserContext));
+    expect(texts, contains(l.chatContextUsageBreakdownToolPrompt));
     for (final text in texts) {
       expect(identifierShape.hasMatch(text), isFalse,
           reason: 'the panel rendered the identifier "$text"');
     }
   });
 
+  // The fallback is real for a source the catalog has not named yet, so it
+  // keeps its own case rather than being deleted with the path it replaced.
   test('an unknown key still reads as words, not as the key', () {
     expect(contextBreakdownLabel('memoryInstructions'), 'Memory instructions');
     expect(contextBreakdownLabel('meta_user_context'), 'Meta user context');
@@ -137,6 +149,18 @@ void main() {
     for (final key in [...sevenSources, 'brandNew_source', 'x_y_z']) {
       expect(identifierShape.hasMatch(contextBreakdownLabel(key)), isFalse,
           reason: 'the humanized label for "$key" is still an identifier');
+    }
+  });
+
+  testWidgets('a source the catalog has not named draws its fallback words',
+      (t) async {
+    await t.pumpWidget(host(panel(rows: rowsFromKeys(const ['brandNew_source']))));
+    final texts = renderedTexts(t);
+    expect(texts, contains('Brand new source'),
+        reason: 'the fallback is words, not the wire id');
+    for (final text in texts) {
+      expect(identifierShape.hasMatch(text), isFalse,
+          reason: 'the panel rendered the identifier "$text"');
     }
   });
 

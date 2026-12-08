@@ -6,6 +6,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' show MaterialApp, Material;
+import 'package:reev_composer/l10n.dart' show contextSourceLabelFrom;
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_l10n/reev_l10n.dart';
@@ -19,11 +20,23 @@ Widget host(Widget child) => MaterialApp(
 
 const _usage = TaskUsage(used: 42000, size: 200000, cacheHitRate: 0.9);
 
+final l = lookupReevL10n(const Locale('en'));
+
+// Labelled the way the app labels them, through the call site's function.
+ContextBreakdownRowView _row(String key, int tokens) => ContextBreakdownRowView(
+      key: key,
+      label: contextSourceLabelFrom(l, key),
+      tokens: tokens,
+    );
+
 List<ContextBreakdownRowView> _rows() => [
-      ContextBreakdownRowView.humanized('system', tokens: 1200),
-      ContextBreakdownRowView.humanized('messages', tokens: 30000),
+      _row('system', 1200),
+      _row('messages', 30000),
     ];
 
+// No contextBreakdownUnavailable / contextBreakdownEstimated here on purpose:
+// this is the one case that exercises the widget's own default label set, which
+// is English by construction and stays English. The app passes catalog strings.
 Widget _ring({
   required ContextBreakdownLoad? load,
   required List<String> calls,
@@ -87,7 +100,7 @@ void main() {
           'meta_user_context',
           'tool_prompt',
         ])
-          ContextBreakdownRowView.humanized(k, tokens: 100),
+          _row(k, 100),
       ],
       calls: calls,
     )));

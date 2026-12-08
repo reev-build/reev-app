@@ -8,6 +8,7 @@ import 'package:reev_app/router.dart';
 import 'package:reev_app/shell/app_state.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
+import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_settings/reev_settings.dart';
 
 void main() {
@@ -24,6 +25,18 @@ void main() {
         child: ReevApp(router: buildRouter(initialLocation: Routes.settings))));
     await t.pump(const Duration(milliseconds: 400));
     return c;
+  }
+
+  // The hub's section titles are the catalog's, drawn - not the English
+  // literal, and not an empty set that a findsNothing would also pass.
+  for (final l in ['ar', 'en']) {
+    testWidgets('settings hub draws the System section title in $l', (t) async {
+      await mount(t, l, 390, 844);
+      final r = lookupReevL10n(Locale(l));
+      expect(find.text(r.settingsSystemTitle), findsWidgets,
+          reason: 'the hub never drew settingsSystemTitle');
+      expect(t.takeException(), isNull);
+    });
   }
 
   for (final (w, h) in [(390.0, 844.0), (412.0, 915.0), (430.0, 932.0)]) {

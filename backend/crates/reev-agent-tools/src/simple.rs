@@ -338,7 +338,7 @@ fn schema_todo() -> Value {
                 "content": {"type": "string", "description": "Brief task description."},
                 "status": {"type": "string", "enum": TODO_STATUSES, "description": "pending | in_progress | completed. Default pending."},
                 "priority": {"type": "string", "enum": TODO_PRIORITIES, "description": "high | medium | low. Default medium."}
-            }, "required": ["content"]}, "description": "The full todo list; it replaces the previous one. Prefer one in_progress at a time; multiple are allowed for genuinely parallel work."}
+            }, "required": ["content"], "additionalProperties": false}, "description": "The full todo list; it replaces the previous one. Prefer one in_progress at a time; multiple are allowed for genuinely parallel work."}
         },
         "required": ["todos"],
         "additionalProperties": false
@@ -351,6 +351,10 @@ fn schema_todo() -> Value {
 // ---------------------------------------------------------------------------
 
 const RUN_STATUSES: [&str; 5] = ["completed", "errored", "pending", "running", "stopped"];
+/// What the model is told it may send: every run status, plus "all" - the adapter's spelling for no
+/// filter. The adapter already refuses anything else (adapt_list_runs), so this is the schema saying
+/// what the handler does; `the_model_is_told_which_run_statuses_exist` holds the two together.
+const RUN_STATUS_ENUM: [&str; 6] = ["completed", "errored", "pending", "running", "stopped", "all"];
 
 fn adapt_list_runs(st: &'static SimpleTool, v: &Value) -> Result<Value, String> {
     if v.get("statuses").is_some() {
@@ -377,7 +381,7 @@ fn schema_list_runs() -> Value {
         "type": "object",
         "properties": {
             "limit": {"type": "integer", "description": "Max runs to return (1-50, default 20), most recently updated first."},
-            "status": {"type": "string", "description": "completed | errored | pending | running | stopped, or \"all\" (default)."}
+            "status": {"type": "string", "enum": RUN_STATUS_ENUM, "description": "completed | errored | pending | running | stopped, or \"all\" (default)."}
         },
         "additionalProperties": false
     })
@@ -1299,6 +1303,28 @@ mod tests {
         assert_eq!(l["statuses"][0], "running");
         canon_ok("ListWorkflowRuns", &l);
         assert!(adapt_input("ListWorkflowRuns", &json!({"status": "nope"})).is_err());
+    }
+
+    #[test]
+    fn the_model_is_told_which_run_statuses_exist() {
+        let st = find("ListWorkflowRuns").expect("ListWorkflowRuns is served by a simple schema");
+        let s = (st.schema)();
+        let told: Vec<&str> = s["properties"]["status"]["enum"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+        assert_eq!(told, RUN_STATUS_ENUM.to_vec(), "the status vocabulary the model is shown and the one the adapter enforces have to be the same list");
+        for st in RUN_STATUSES {
+            assert!(told.contains(&st), "the adapter accepts {st} but the schema does not offer it");
+        }
+        assert!(told.contains(&"all"), "the adapter accepts `all` and the schema has to offer it");
+    }
+
+    #[test]
+    fn the_todo_item_object_is_closed_like_the_adapter_treats_it() {
+        let st = find("TodoWrite").expect("TodoWrite is served by a simple schema");
+        let s = (st.schema)();
+        assert_eq!(
+            s["properties"]["todos"]["items"]["additionalProperties"], serde_json::json!(false),
+            "adapt_todo refuses an unknown key in a todo item; the schema the model reads has to say so"
+        );
     }
 
     #[test]

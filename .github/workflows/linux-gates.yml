@@ -1181,6 +1181,46 @@ jobs:
             exit 1
           fi
           echo "lib/gen matches the generator output (scaffolding-only hunks aside)."
+  generated-drift:
+    if: github.repository == 'reev-build/reev-app'
+    # app/test/support/host_channels.dart is generated from the Rust that decides each
+    # channel's params rule, and its citations carry line numbers, so the table goes
+    # stale whenever a cited file gains or loses a line above them. On 51c2c710 it was
+    # stale and nothing looked: the committed table cited reev-android/src/lib.rs:737
+    # where the generator produced 765, and the first thing to say so was dart-app's
+    # drift test, nine minutes into run 47952972355. This job runs the same generator
+    # that test runs and diffs the output, so the author hears it in seconds.
+    # It does not prevent drift: a stale table still lands if the push carries it. What
+    # it buys is the report - seconds and a diff, not nine minutes and a test name.
+    # This first version covers the host channels alone. Named so nobody assumes more:
+    # packages/reev_design/tool/gen_dart.py (13ms measured, add next);
+    # packages/reev_design/tool/gen_gallery.py (7.9s, a doc index - left out on cost);
+    # scripts/build-builtin-skills.mjs --check (needs node, 666 committed files, cost
+    # unmeasured); packages/reev_l10n/lib/gen, which l10n-gen-drift owns.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: regenerate the host-channel table, and require no diff
+        run: |
+          set -e
+          committed=app/test/support/host_channels.dart
+          out="$RUNNER_TEMP/host_channels.gen.dart"
+          python3 app/tool/gen_host_channels.py . "$out"
+          if [ ! -f "$committed" ]; then
+            echo "HOST CHANNEL DRIFT: the committed table is not what the generator produces."
+            echo "File: $committed - missing from the tree, and the generator produces one."
+            exit 1
+          fi
+          if ! diff -u "$committed" "$out"; then
+            echo "HOST CHANNEL DRIFT: the committed table is not what the generator produces."
+            echo "File: $committed"
+            echo "The diff above reads committed -> generated."
+            echo "Regenerate it in the same commit as the host change that moved it:"
+            echo "  python3 app/tool/gen_host_channels.py . app/test/support/host_channels.dart"
+            exit 1
+          fi
+          echo "$committed matches what the generator produces."
   # Screens on a runner emulator. Revyl minutes are finite and per project, and
   # what goes wrong most often is visual: a screen that is missing, or a section
   # that never rendered. This boots a headless x86_64 emulator on the runner,

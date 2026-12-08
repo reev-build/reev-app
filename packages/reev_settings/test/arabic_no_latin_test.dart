@@ -1,10 +1,14 @@
 // Every settings section, rendered in Arabic, must draw Arabic.
 //
 // The settings tree is the largest surface in the app and the one most likely
-// to grow a row with an English literal in it. This walks all twenty sections
-// with the fixture controller at phone width in Arabic and fails on any Latin
-// word that is not on the allowlists below, so the next row that skips the
-// catalog is caught here instead of by someone reading a screenshot.
+// to grow a row with an English literal in it. This walks every section in
+// SettingsSectionId.values with the fixture controller at phone width in Arabic
+// and fails on any Latin word that is not on the allowlists below, so the next
+// row that skips the catalog is caught here instead of by someone reading a
+// screenshot. It walks the enum rather than a list of names so that a section
+// added to the enum is covered without anyone remembering this file exists; the
+// sentence here used to say "all twenty sections", which was true and still a
+// second place to remember, since nothing fails when a number in a comment drifts.
 //
 // The allowlists are data, not prose. Keep them tight: a list wide enough to
 // cover everything proves nothing.

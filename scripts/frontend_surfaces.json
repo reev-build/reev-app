@@ -268,17 +268,108 @@
       "plugins",
       "workspaceFileSearch"
     ],
-    "visible_count": 17,
-    "covered": [],
-    "render_only": [
+    "visible_count": 15,
+    "covered": [
+      {
+        "id": "general",
+        "test_file": "app/test/settings_sections_e2e_test.dart",
+        "test_name": "general: the reasoning switch hides thinking rows app-wide",
+        "effect": "tapping the switch moves showReasoningProvider and writes the pref blob the next open restores"
+      },
+      {
+        "id": "appearance",
+        "test_file": "app/test/settings_sections_e2e_test.dart",
+        "test_name": "appearance: the line-number switch reaches the code viewer",
+        "effect": "tapping the switch moves codeShowLineNumbersProvider and persists showLineNumbers"
+      },
+      {
+        "id": "browser",
+        "test_file": "app/test/settings_sections_e2e_test.dart",
+        "test_name": "browser: the control switch toggles the browser-use plugin",
+        "effect": "the switch sends plugins/setPluginEnabled for browser-use@zcode-plugins-official; a host that refuses it leaves the switch off (second assertion: browser: a refused toggle puts the switch back)"
+      },
+      {
+        "id": "mcp",
+        "test_file": "app/test/settings_sections_e2e_test.dart",
+        "test_name": "mcp: the server switch persists set-enabled by name",
+        "effect": "the row switch sends mcp-sync saveMcpToUserDirectory {action: set-enabled, name, enabled}"
+      },
+      {
+        "id": "skill",
+        "test_file": "app/test/settings_sections_e2e_test.dart",
+        "test_name": "skills: the row switch disables the skill by id",
+        "effect": "the row switch sends skill-registry setSkillEnabled for that skill id"
+      },
+      {
+        "id": "subagents",
+        "test_file": "app/test/settings_sections_e2e_test.dart",
+        "test_name": "subagents: the row switch disables the agent by id",
+        "effect": "the row switch sends subagents setEnabled {agentId, enabled}"
+      },
+      {
+        "id": "commands",
+        "test_file": "app/test/settings_sections_e2e_test.dart",
+        "test_name": "commands: the row switch disables the command file",
+        "effect": "the row switch sends commands setCommandEnabled for that filePath"
+      },
+      {
+        "id": "hooks",
+        "test_file": "app/test/settings_sections_e2e_test.dart",
+        "test_name": "hooks: the row switch saves the whole list with the row flipped",
+        "effect": "the row switch sends hooks saveHooks with that one row flipped and every other field kept"
+      },
+      {
+        "id": "plugin",
+        "test_file": "app/test/settings_sections_e2e_test.dart",
+        "test_name": "plugin: the installed row switch disables it by id",
+        "effect": "the row switch sends plugins setPluginEnabled {pluginId, enabled}"
+      },
+      {
+        "id": "archives",
+        "test_file": "app/test/settings_sections_e2e_test.dart",
+        "test_name": "archives: the auto-archive switch survives a reopen",
+        "effect": "the auto-archive switch writes taskAutoArchive into the pref blob the next open restores; the row menu's Delete asks first and then deletes that session (packages/reev_settings/test/archives_delete_test.dart: four assertions - wired, cancelled, refused, absent with no route)",
+        "note": "Deliberate: the delete path is pinned in the settings package, one layer below this file, because the purge needs a ReevWsConversationTransport that the app-level harness cannot fake (deleteSession checks the concrete type). The app-level test here covers the switch and the glue; the package test covers the menu, the confirm and the hook. There is no app-level delete test to go looking for."
+      },
+      {
+        "id": "usage",
+        "test_file": "app/test/settings_sections_e2e_test.dart",
+        "test_name": "usage: the daily limit is set through the budget channel",
+        "effect": "Save sends budget.set with the typed daily usd limit"
+      },
       {
         "id": "modelProvider",
-        "test_file": "app/test/settings_providers_seed_test.dart",
-        "test_name": "model providers section seeds from an already-loaded list",
-        "effect": "draws a provider list seeded from an overridden provider"
+        "test_file": "app/test/settings_sections_e2e_test.dart",
+        "test_name": "modelProvider: the provider switch disables it through the hub",
+        "effect": "the provider detail switch sends provider-settings setPersonalProviderEnabled [id, false]"
+      },
+      {
+        "id": "migration",
+        "test_file": "app/test/settings_sections_e2e_test.dart",
+        "test_name": "migration: the section scans the host it was pointed at",
+        "effect": "Scan reads the source directory off the host, lists its workspaces and stats their sessions"
       }
     ],
-    "note": "Counted apart from the screens on purpose: a section is a page inside Settings, and folding 17 of them into a screen count would drown the screens it sits in. None of the 17 visible sections has an end-to-end assertion."
+    "render_only": [],
+    "note": "Counted apart from the screens on purpose: a section is a page inside Settings, and folding them into a screen count would drown the screens Settings sits in. Visible means openable in a build that exists: 20 declared, 3 hidden by product, 2 that only a desktop host keeps and no desktop target exists, so 15. The 13 covered rows cite app/test/settings_sections_e2e_test.dart, which mounts the real SettingsScreen against a fake host RPC and asserts the exact method and payload each control sends; every one was checked by breaking the section it covers and watching that test, and only that test, go red. The four not_covered rows say why.",
+    "not_covered": [
+      {
+        "id": "memory",
+        "reason": "the one control writes memoryEnabled into the pref blob and nothing in the app reads it (grep: only settings_prefs writes and restores it); onMemoryEnabledChanged is never wired by the app glue, and the memory viewer is desktop-only with no data source, so there is no seam to exercise"
+      },
+      {
+        "id": "shortcuts",
+        "reason": "read-only table fed by SettingsController.shortcuts, which no code path in the app ever sets: the section can only draw its empty state, so an assertion would prove the empty state and nothing else"
+      },
+      {
+        "id": "computerUse",
+        "reason": "not reachable in the shipped app: createSettingsPageConfig drops the section when !isDesktop, and the app has no desktop target (app/ has android and ios only). Its switch would toggle the zcode-cua plugin, but only on a host this build cannot be"
+      },
+      {
+        "id": "remoteDevices",
+        "reason": "not reachable in the shipped app (isSettingsSectionAvailable hides it off desktop) and the section body is a title-only placeholder on every platform, so there is no behaviour to assert"
+      }
+    ]
   },
   "panes": {
     "group": "side pane tabs",

@@ -93,16 +93,23 @@ def falls_through(router_src, path):
 
 
 def declared_sections(problems):
-    """Count SettingsSectionId values and the sections hidden by product decision."""
+    """The section ids, the ones hidden by product decision, and the ones a
+    platform filter keeps off some hosts.
+
+    Read from the source rather than a declared count: the enum, the hidden
+    set, the section `createSettingsPageConfig` drops when !isDesktop, and the
+    one `isSettingsSectionAvailable` hides the same way. A source whose shape
+    changed fails the run instead of silently counting the old number.
+    """
     path = os.path.join(ROOT, 'packages/reev_settings/lib/src/nav/settings_section.dart')
     if not os.path.exists(path):
         problems.append('sections: source missing: packages/reev_settings/lib/src/nav/settings_section.dart')
-        return 0, set()
+        return [], set(), set(), set()
     src = read(path)
     m = re.search(r'enum SettingsSectionId\s*\{(.*?)\}', src, re.S)
     if not m:
         problems.append('sections: enum SettingsSectionId not found in its source')
-        return 0, set()
+        return [], set(), set(), set()
     body = re.sub(r'//.*', '', m.group(1)).split(';')[0]
     names = [n.strip() for n in body.split(',') if n.strip()]
     hidden = set()
@@ -114,7 +121,34 @@ def declared_sections(problems):
     else:
         problems.append('sections: hiddenSettingsSections not found in its source, so the '
                         'visible count cannot be checked')
-    return len(names), hidden
+    # The two platform filters, each read from the line that applies it.
+    dropped = set(re.findall(r's\.id == SettingsSectionId\.(\w+) && !isDesktop', src))
+    if '!isDesktop' in src and not dropped:
+        problems.append('sections: createSettingsPageConfig has a !isDesktop filter this script '
+                        'cannot read, so the visible count cannot be checked')
+    avail = set(re.findall(r'isDesktop \|\| s != SettingsSectionId\.(\w+)', src))
+    if 'isSettingsSectionAvailable' in src and not avail:
+        problems.append('sections: isSettingsSectionAvailable has a platform rule this script '
+                        'cannot read, so the visible count cannot be checked')
+    return names, hidden, dropped, avail
+
+
+def shipped_platforms(problems):
+    """Which hosts the app actually builds for, read from its target folders.
+
+    The denominator is what a person can open in the product, so a section the
+    code keeps only on a platform with no build target is not counted as
+    visible. Add app/macos, app/windows or app/linux and the desktop-only
+    sections start counting themselves.
+    """
+    app = os.path.join(ROOT, 'app')
+    have = {d for d in os.listdir(app) if os.path.isdir(os.path.join(app, d))} if os.path.isdir(app) else set()
+    phone = bool(have & {'android', 'ios'})
+    desktop = bool(have & {'macos', 'linux', 'windows'})
+    if not (phone or desktop):
+        problems.append('sections: no platform target found under app/ (android, ios, macos, '
+                        'windows, linux), so the visible set cannot be worked out')
+    return phone, desktop
 
 
 def pane_kinds(problems):
@@ -144,19 +178,45 @@ def main():
         check_surface(s, router_src, problems)
 
     sec = m['sections']
-    declared, hidden = declared_sections(problems)
+    names, hidden, dropped, avail = declared_sections(problems)
+    phone, desktop = shipped_platforms(problems)
+    # Visible means openable in a build that exists: on a phone host the
+    # config filter and the availability rule both bite, on a desktop host
+    # neither does. The set is the union over the platforms the app targets.
+    on_phone = {n for n in names} - hidden - dropped - avail
+    on_desktop = {n for n in names} - hidden
+    visible_ids = set()
+    if phone:
+        visible_ids |= on_phone
+    if desktop:
+        visible_ids |= on_desktop
+    desktop_only = sorted(visible_ids - on_phone)
     # The comparison runs whenever the enum could be counted, including when
     # nothing is hidden: a comparison that switches itself off is a check that
     # stops checking.
-    if declared == 0:
+    if not names:
         problems.append('sections: could not count SettingsSectionId, so the visible count '
                         'was not checked')
-    else:
-        visible = declared - len(hidden)
-        if visible != sec['visible_count']:
-            problems.append('sections: manifest says %d visible, the enum gives %d '
-                            '(%d declared, %d hidden)'
-                            % (sec['visible_count'], visible, declared, len(hidden)))
+    elif visible_ids and sec['visible_count'] != len(visible_ids):
+        problems.append('sections: manifest says %d visible, the tree gives %d '
+                        '(%d declared, %d hidden by product, %d only on a platform with no '
+                        'build target)'
+                        % (sec['visible_count'], len(visible_ids), len(names), len(hidden),
+                           len(on_desktop - visible_ids) + 0))
+    covered_ids = set()
+    for row in sec.get('covered', []):
+        if row['id'] not in visible_ids:
+            problems.append('section %s: not a visible SettingsSectionId in this tree - a row '
+                            'that names no section cannot count as one' % row['id'])
+        elif row['id'] in covered_ids:
+            problems.append('section %s: two covered rows for one section - the count is of '
+                            'sections, not rows' % row['id'])
+        else:
+            covered_ids.add(row['id'])
+        tf = os.path.join(ROOT, row['test_file'])
+        if os.path.exists(tf) and ('// e2e-section: %s' % row['id']) not in read(tf):
+            problems.append('section %s: %s carries no "// e2e-section: %s" marker, so nobody '
+                            'declared an assertion for it' % (row['id'], row['test_file'], row['id']))
     paths = router_paths(problems)
     row_paths = {s['route'] for s in surfaces if s.get('route')}
     allow = {r['path']: r for r in m.get('unrouted_paths', [])}
@@ -180,7 +240,7 @@ def main():
         if panes != m['panes']['count']:
             problems.append('panes: manifest says %d kinds with real content, the tree says %d'
                             % (m['panes']['count'], panes))
-    for row in sec.get('render_only', []) + sec.get('covered', []):
+    for row in sec.get('render_only', []):
         tf = os.path.join(ROOT, row['test_file'])
         if not os.path.exists(tf):
             problems.append('section %s: test_file missing: %s' % (row['id'], row['test_file']))
@@ -198,8 +258,8 @@ def main():
     total = len(surfaces)
     n = len(covered)
 
-    visible_sections = sec['visible_count']
-    sec_covered = len(sec.get('covered', []))
+    visible_sections = len(visible_ids) if visible_ids else sec['visible_count']
+    sec_covered = len(covered_ids)
     citations = sum(len(s.get('evidence', [])) for s in surfaces) + len(sec.get('render_only', []))
 
     result = {
@@ -237,9 +297,24 @@ def main():
     print()
     print('%d of %d visible settings sections have an end-to-end assertion'
           % (sec_covered, visible_sections))
-    if sec.get('hidden'):
-        print('  (%d more sections are declared and hidden by product decision: %s)'
-              % (len(sec['hidden']), ', '.join(sec['hidden'])))
+    print('  counted by section id, not by row, and the marker in the test file is what a row '
+          'has to carry')
+    print('  a marker says someone declared an assertion; it cannot show the assertion bites. '
+          'The mutation pass in the cited test file is that evidence, not this line.')
+    # Both halves of the excluded set are printed, so a denominator that
+    # shrinks says so: hiding a section to raise the percentage is visible in
+    # this job's own log instead of silent.
+    if hidden:
+        print('  excluded, hidden by hiddenSettingsSections (%d): %s'
+              % (len(hidden), ', '.join(sorted(hidden))))
+    everywhere = on_phone | on_desktop
+    not_built = sorted(everywhere - visible_ids)
+    if not_built:
+        print('  excluded, kept only on a platform this app has no build target for (%d): %s'
+              % (len(not_built), ', '.join(not_built)))
+    if desktop_only:
+        print('  (of the counted, %d need a desktop host: %s)'
+              % (len(desktop_only), ', '.join(desktop_only)))
     if sec.get('render_only'):
         print('  render-only: %s' % ', '.join(r['id'] for r in sec['render_only']))
     print()

@@ -12,7 +12,7 @@
 use std::sync::Arc;
 
 use reev_agent_core::traits::{InputBroker, UserInputRequest, UserInputResponse};
-use reev_agent_tools::ask_user::{ANSWERED, NAME, NO_ANSWER};
+use reev_agent_tools::ask_user::{ANSWERED, NAME, NO_ANSWER, PARTIAL};
 use reev_agent_tools::perm::{DenyAsker, Mode, Permissions};
 use reev_agent_tools::{contract, Registry, ToolCtx};
 use serde_json::{json, Value};
@@ -180,6 +180,37 @@ fn an_option_without_a_description_is_refused() {
     assert!(
         seen.lock().unwrap_or_else(|e| e.into_inner()).is_empty(),
         "a refused call never reaches the person"
+    );
+}
+
+#[test]
+fn a_partly_answered_question_reports_what_was_answered_and_that_something_was_skipped() {
+    // ask_user.rs:125 is the only reader of PARTIAL, and nothing reached it: the answered test
+    // answers every question and the unanswered ones answer none, so the branch between them - two
+    // questions asked, one answered - was asserted nowhere in the module or in this file.
+    let c = ctx();
+    let _ = with_broker(
+        &c,
+        accept(json!({"answers": {"Which database should the migration target?": "Postgres"}})),
+    );
+    let r = Registry::with_builtin();
+    let two = json!([
+        {"question": "Which database should the migration target?", "header": "Database",
+         "options": [{"label": "Postgres", "description": "d"}, {"label": "SQLite", "description": "d"}], "multiSelect": false},
+        {"question": "Which environment runs it first?", "header": "Env",
+         "options": [{"label": "Staging", "description": "d"}, {"label": "Production", "description": "d"}], "multiSelect": false}
+    ]);
+    let out = r.execute(&c, NAME, json!({"questions": two}));
+    assert!(!out.is_error, "{}", out.text);
+    let expected = PARTIAL
+        .replace("{skipped}", "1")
+        .replace("{answers}", "\"Which database should the migration target?\"=\"Postgres\"");
+    assert_eq!(out.text, expected, "one of two answered is the partial sentence, with the count and the answer");
+    assert_eq!(out.meta["answers"]["Which database should the migration target?"], json!("Postgres"));
+    assert!(
+        out.meta["answers"].get("Which environment runs it first?").is_none(),
+        "the question nobody answered is not filled in: {}",
+        out.meta
     );
 }
 

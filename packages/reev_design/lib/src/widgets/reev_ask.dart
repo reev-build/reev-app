@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show KeyUpEvent, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 import '../tokens/reev_motion.dart';
@@ -851,6 +852,9 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
     for (final c in _other) {
       c.dispose();
     }
+    for (final n in _nodes) {
+      n.dispose();
+    }
     super.dispose();
   }
 
@@ -860,6 +864,113 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
   );
 
   bool get _last => _i == widget.questions.length - 1;
+
+  /// The row the keyboard is on. The rows toggle the answer directly, so the
+  /// arrows need a cursor of their own; the permission dock's `_picked` does
+  /// the same job there (permission_dock.dart:88-131).
+  int _cursor = -1;
+
+  /// One node per row of the current question. The reference moves real focus
+  /// between the option buttons (optionRefs + optionRefs.current[i].focus(),
+  /// ElicitationDialog.tsx:408-419 @82a618d4); the ring the user sees is that
+  /// focus, not a painted highlight of ours.
+  final List<FocusNode> _nodes = <FocusNode>[];
+
+  FocusNode _nodeFor(int i) {
+    while (_nodes.length <= i) {
+      _nodes.add(FocusNode(debugLabel: 'question-row-${_nodes.length}'));
+    }
+    return _nodes[i];
+  }
+
+  void _focusRow(int i) {
+    if (i < 0) return;
+    setState(() => _cursor = i);
+    _nodeFor(i).requestFocus();
+  }
+
+
+  /// Rows the arrows walk: the options, plus the Other card when it is offered.
+  int get _rowCount =>
+      widget.questions[_i].options.length +
+      (widget.questions[_i].allowOther ? 1 : 0);
+
+  /// True while a text field has the keyboard (the Other box): arrows and Space
+  /// belong to the caret then. Same check as the dock's (_noteOwnsKeyboard).
+  bool _fieldOwnsKeyboard() {
+    final f = FocusManager.instance.primaryFocus;
+    if (f == null) return false;
+    if (f.debugLabel == 'EditableText') return true;
+    return f.context?.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  /// Next / Submit, shared by the button and Enter.
+  void _advance() {
+    if (_last) {
+      widget.onSubmit([
+        for (var k = 0; k < widget.questions.length; k++) _answer(k),
+      ]);
+    } else {
+      setState(() {
+        _i++;
+        _cursor = 0;
+      });
+    }
+  }
+
+  void _back() {
+    if (_i == 0) return;
+    setState(() {
+      _i--;
+      _cursor = 0;
+    });
+  }
+
+  /// The reference's questionnaire keys (ElicitationDialog.tsx:605-660):
+  /// arrows move the highlight, Space toggles the row under it, Enter advances
+  /// and submits on the last question, Escape goes back and dismisses on the
+  /// first. The guards match the permission dock's (permission_dock.dart:95-131).
+  KeyEventResult _onKey(KeyEvent ev) {
+    if (ev is KeyUpEvent) return KeyEventResult.ignored;
+    if (_fieldOwnsKeyboard()) return KeyEventResult.ignored;
+    final k = ev.logicalKey;
+    final rows = _rowCount;
+    if (k == LogicalKeyboardKey.arrowDown ||
+        k == LogicalKeyboardKey.arrowRight) {
+      if (rows == 0) return KeyEventResult.ignored;
+      _focusRow(_cursor < 0 ? 0 : (_cursor + 1) % rows);
+      return KeyEventResult.handled;
+    }
+    if (k == LogicalKeyboardKey.arrowUp ||
+        k == LogicalKeyboardKey.arrowLeft) {
+      if (rows == 0) return KeyEventResult.ignored;
+      _focusRow(_cursor < 0 ? rows - 1 : (_cursor - 1 + rows) % rows);
+      return KeyEventResult.handled;
+    }
+    if (k == LogicalKeyboardKey.space) {
+      final q = widget.questions[_i];
+      if (_cursor < 0) return KeyEventResult.handled;
+      if (_cursor < q.options.length) {
+        _toggle(q.options[_cursor]);
+      } else if (q.allowOther) {
+        _toggleOther();
+      }
+      return KeyEventResult.handled;
+    }
+    if (k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter) {
+      _advance();
+      return KeyEventResult.handled;
+    }
+    if (k == LogicalKeyboardKey.escape) {
+      if (_i > 0) {
+        _back();
+      } else {
+        widget.onDismiss?.call();
+      }
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
 
   void _toggle(ReevQuestionOption o) {
     final q = widget.questions[_i];
@@ -891,7 +1002,16 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
     final q = widget.questions[_i];
     final total = widget.questions.length;
     final r = context.shape.x2lRadius;
-    return Semantics(
+    // The panel is the focus scope, so the keys work as soon as it opens and
+    // stop while the Other field holds the caret (row 108).
+    // A FocusScope, not a Focus: the reference focuses its card container on
+    // mount so the panel receives keys at all (ElicitationDialog.tsx:421-430
+    // @82a618d4, with activeOptionIndex at -1), and a scope takes focus without
+    // drawing a ring of its own.
+    return FocusScope(
+      autofocus: true,
+      onKeyEvent: (_, ev) => _onKey(ev),
+      child: Semantics(
       container: true,
       label: l.stepOf(_i + 1, total),
       child: DecoratedBox(
@@ -980,14 +1100,16 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
                 ),
               ],
               const SizedBox(height: ReevSpacing.s3),
-              for (final o in q.options) ...[
+              for (var oi = 0; oi < q.options.length; oi++) ...[
                 _OptionCard(
-                  label: o.label,
-                  description: o.description,
-                  tag: o.recommended ? l.recommended : null,
+                  label: q.options[oi].label,
+                  description: q.options[oi].description,
+                  tag: q.options[oi].recommended ? l.recommended : null,
                   multi: q.multiSelect,
-                  selected: _sel[_i].contains(o.id),
-                  onTap: () => _toggle(o),
+                  selected: _sel[_i].contains(q.options[oi].id),
+                  focused: _cursor == oi,
+                  focusNode: _nodeFor(oi),
+                  onTap: () => _toggle(q.options[oi]),
                 ),
                 const SizedBox(height: ReevSpacing.s2),
               ],
@@ -996,6 +1118,8 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
                   label: l.otherLabel,
                   multi: q.multiSelect,
                   selected: _otherOn[_i],
+                  focused: _cursor == q.options.length,
+                  focusNode: _nodeFor(q.options.length),
                   leadingIcon: Icons.edit_outlined,
                   onTap: _toggleOther,
                 ),
@@ -1053,7 +1177,7 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
                       label: l.back,
                       variant: ReevButtonVariant.ghost,
                       icon: const Icon(Icons.arrow_back, size: 18),
-                      onPressed: () => setState(() => _i--),
+                      onPressed: _back,
                     ),
                   // The reference dismisses the whole questionnaire in one tap
                   // from ANY question (ElicitationDialog.tsx:1148-1151, dismiss()
@@ -1085,21 +1209,14 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
                   ReevButton(
                     label: _last ? l.submit : l.next,
                     variant: ReevButtonVariant.primary,
-                    onPressed: () {
-                      if (_last) {
-                        widget.onSubmit([
-                          for (var k = 0; k < total; k++) _answer(k),
-                        ]);
-                      } else {
-                        setState(() => _i++);
-                      }
-                    },
+                    onPressed: _advance,
                   ),
                 ],
               ),
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -1140,6 +1257,8 @@ class _OptionCard extends StatelessWidget {
     this.description,
     this.tag,
     this.leadingIcon,
+    this.focused = false,
+    this.focusNode,
   });
   final String label;
   final String? description;
@@ -1147,6 +1266,14 @@ class _OptionCard extends StatelessWidget {
   final bool multi;
   final bool selected;
   final IconData? leadingIcon;
+
+  /// Under the keyboard cursor: drawn with a heavier brand border so the user
+  /// can see where Space and Enter will land (row 108).
+  final bool focused;
+
+  /// The row's own focus node: arrows move focus here, and the ring that
+  /// follows is the cursor the user sees.
+  final FocusNode? focusNode;
   final VoidCallback onTap;
 
   @override
@@ -1189,12 +1316,13 @@ class _OptionCard extends StatelessWidget {
           shape: RoundedRectangleBorder(
             borderRadius: r,
             side: BorderSide(
-              color: selected ? c.brand : c.cardBorder,
-              width: selected ? 1.5 : 1,
+              color: selected || focused ? c.brand : c.cardBorder,
+              width: focused ? 2 : (selected ? 1.5 : 1),
             ),
           ),
           child: InkWell(
             borderRadius: r,
+            focusNode: focusNode,
             onTap: onTap,
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 52),

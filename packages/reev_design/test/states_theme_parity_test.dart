@@ -82,6 +82,8 @@ void main() {
                       otherHint: 'Type',
                       multiHint: 'Many',
                       recommended: 'Rec',
+                      expandQuestion: 'Expand question',
+                      collapseQuestion: 'Collapse question',
                     ),
                     onSubmit: (_) {},
                   ),

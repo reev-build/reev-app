@@ -813,6 +813,8 @@ class PaneStrings {
     // (app_localizations_en.dart:21235). Distinct from 'dismiss' above, which
     // is a banner's "hide".
     'questionDismiss': 'Dismiss',
+    'expandQuestion': 'Expand question',
+    'collapseQuestion': 'Collapse question',
     // chat.interactionOrigin.subagent(.named) from the shipped catalog
     // (app_localizations_en.dart:21182, :21187).
     'originSubagent': 'Subagent',
@@ -1448,6 +1450,8 @@ class PaneStrings {
     'skip': 'تخطي',
     // chat.elicitation.dismiss (app_localizations_ar.dart:21200).
     'questionDismiss': 'إغلاق',
+    'expandQuestion': 'توسيع السؤال',
+    'collapseQuestion': 'طي السؤال',
     // app_localizations_ar.dart:21148, :21155.
     'originSubagent': 'وكيل فرعي',
     'originSubagentNamed': 'وكيل فرعي · \u2068{description}\u2069',

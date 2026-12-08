@@ -58,6 +58,8 @@ class QuestionDock extends StatelessWidget {
             otherHint: s.t('otherHint'),
             multiHint: s.t('multiHint'),
             recommended: s.t('recommended'),
+            expandQuestion: s.t('expandQuestion'),
+            collapseQuestion: s.t('collapseQuestion'),
           ),
           onDismiss: onDismiss,
           onSubmit: (answers) => onAnswer([

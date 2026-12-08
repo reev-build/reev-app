@@ -99,6 +99,8 @@ void main() {
             otherHint: 'Type an answer',
             multiHint: 'Pick any',
             recommended: 'Recommended',
+            expandQuestion: 'Expand question',
+            collapseQuestion: 'Collapse question',
           ),
           onSubmit: (_) {},
         ),

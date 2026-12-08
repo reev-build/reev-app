@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart' show KeyUpEvent, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
+import '../tokens/reev_layout.dart';
 import '../tokens/reev_motion.dart';
 import '../theme/reev_theme.dart';
 import '../tokens/reev_bidi_text.dart';
@@ -784,6 +785,8 @@ class ReevQuestionLabels {
     required this.otherHint,
     required this.multiHint,
     required this.recommended,
+    required this.expandQuestion,
+    required this.collapseQuestion,
   });
 
   /// Called with (current, total), e.g. "Question 1 of 3".
@@ -800,6 +803,12 @@ class ReevQuestionLabels {
   final String otherHint;
   final String multiHint;
   final String recommended;
+
+  /// The long-question toggle's two labels: chat.elicitation.expandQuestion and
+  /// chat.elicitation.collapseQuestion in the reference (ElicitationDialog.tsx:
+  /// 935-939 @82a618d4), each its own string rather than a generic more/less.
+  final String expandQuestion;
+  final String collapseQuestion;
 }
 
 /// Ask-user question screen: segmented progress, step label, question, option
@@ -870,6 +879,10 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
   /// arrows need a cursor of their own; the permission dock's `_picked` does
   /// the same job there (permission_dock.dart:88-131).
   int _cursor = -1;
+
+  /// Whether the long question is opened out. The reference resets it whenever
+  /// the question changes (ElicitationDialog.tsx:398 @82a618d4).
+  bool _qExpanded = false;
 
   /// One node per row of the current question. The reference moves real focus
   /// between the option buttons (optionRefs + optionRefs.current[i].focus(),
@@ -952,6 +965,7 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
       setState(() {
         _i++;
         _cursor = _preferredCursor(_i);
+        _qExpanded = false;
       });
       _seedFocus();
     }
@@ -962,6 +976,7 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
     setState(() {
       _i--;
       _cursor = _preferredCursor(_i);
+      _qExpanded = false;
     });
     _seedFocus();
   }
@@ -1041,6 +1056,12 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
     final l = widget.labels;
     final q = widget.questions[_i];
     final total = widget.questions.length;
+    // The reference offers the clamp only below the md breakpoint
+    // (`max-md:line-clamp-4`), and only for a title over 80 characters or one
+    // that already wraps (ElicitationDialog.tsx:934, 997-1023 @82a618d4).
+    final compact = ReevLayout.isCompact(context);
+    final longQuestion = q.question.length > 80 || q.question.contains('\n');
+    final clampQuestion = compact && longQuestion && !_qExpanded;
     final r = context.shape.x2lRadius;
     // The panel is the focus scope, so the keys work as soon as it opens and
     // stop while the Other field holds the caret (row 108).
@@ -1122,11 +1143,32 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
               const SizedBox(height: ReevSpacing.s3),
               BidiText(
                 q.question,
+                maxLines: clampQuestion ? 4 : null,
+                overflow: clampQuestion ? TextOverflow.ellipsis : null,
                 style: t.lg.copyWith(
                   color: c.popoverForeground,
                   fontWeight: FontWeight.w600,
                 ),
               ),
+              if (compact && longQuestion) ...[
+                const SizedBox(height: 2),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: ReevButton(
+                    label:
+                        _qExpanded ? l.collapseQuestion : l.expandQuestion,
+                    variant: ReevButtonVariant.ghost,
+                    icon: Icon(
+                      _qExpanded
+                          ? Icons.keyboard_arrow_up
+                          : Icons.keyboard_arrow_down,
+                      size: 16,
+                    ),
+                    onPressed: () =>
+                        setState(() => _qExpanded = !_qExpanded),
+                  ),
+                ),
+              ],
               if (q.multiSelect) ...[
                 const SizedBox(height: 2),
                 BidiText(

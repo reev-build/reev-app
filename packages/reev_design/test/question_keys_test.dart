@@ -24,6 +24,8 @@ ReevQuestionLabels labels() => ReevQuestionLabels(
       otherHint: 'Type it',
       multiHint: 'Pick any',
       recommended: 'Recommended',
+      expandQuestion: 'Expand question',
+      collapseQuestion: 'Collapse question',
     );
 
 const twoOptions = [

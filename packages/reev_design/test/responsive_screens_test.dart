@@ -178,6 +178,8 @@ ReevQuestionLabels _questionLabels(bool ar) => ReevQuestionLabels(
   otherHint: ar ? 'اكتب إجابتك' : 'Type your answer',
   multiHint: ar ? 'اختر كل ما ينطبق' : 'Select all that apply',
   recommended: ar ? 'موصى به' : 'Recommended',
+  expandQuestion: ar ? 'توسيع السؤال' : 'Expand question',
+  collapseQuestion: ar ? 'طي السؤال' : 'Collapse question',
 );
 
 Widget _askScreen(bool ar) => Scaffold(

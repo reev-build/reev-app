@@ -28,6 +28,8 @@ ReevQuestionLabels _labels() => ReevQuestionLabels(
   otherHint: 'Type your answer',
   multiHint: 'Select all that apply',
   recommended: 'Recommended',
+  expandQuestion: 'Expand question',
+  collapseQuestion: 'Collapse question',
 );
 
 ReevQuestionData _q(String header, String question, List<String> ids) =>

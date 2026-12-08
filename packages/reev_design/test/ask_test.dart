@@ -23,6 +23,8 @@ ReevQuestionLabels _labels(bool ar) => ReevQuestionLabels(
   otherHint: ar ? 'اكتب إجابتك' : 'Type your answer',
   multiHint: ar ? 'اختر كل ما ينطبق' : 'Select all that apply',
   recommended: ar ? 'موصى به' : 'Recommended',
+  expandQuestion: ar ? 'توسيع السؤال' : 'Expand question',
+  collapseQuestion: ar ? 'طي السؤال' : 'Collapse question',
 );
 
 List<ReevQuestionData> _qs(bool ar) => [

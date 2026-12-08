@@ -223,11 +223,11 @@ def main():
         print(json.dumps(result, indent=2))
         return 1 if problems else 0
 
-    print('front-end surfaces at %s' % result['tree'])
-    print()
-    print('%d of %d screens and pages have an end-to-end assertion '
-          '(through the router: %d, at the surface boundary: %d)'
-          % (n, total, len(mode_a), len(mode_b)))
+    # One line first, because this is the line that gets quoted: the count that
+    # only rises, the total it rises against, and how many of them are through
+    # the router rather than at the surface's own boundary.
+    print('%d of %d screens covered end to end, %d of them through the router '
+          '(tree %s)' % (n, total, len(mode_a), result['tree']))
     for label, key in (('partial: hub traffic asserted, screen never mounted', 'partial'),
                        ('render-only: mounted, nothing leaves the widget', 'render_only'),
                        ('untested', 'untested')):

@@ -1896,3 +1896,25 @@ jobs:
           path: ${{ runner.temp }}/compile.log
           if-no-files-found: ignore
           retention-days: 7
+  # The front-end coverage pair: how many screens have an end-to-end assertion,
+  # out of how many the app has. It is a number the owner is told, so it is
+  # computed here on every push instead of by whoever remembers to run a script.
+  #
+  # It reds on one thing only: the manifest in scripts/frontend_surfaces.json
+  # disagreeing with the code - a router path with no row, a row with no note, a
+  # section or pane count that no longer matches the source, a citation naming a
+  # test that no longer exists, a known_unrouted row whose route stopped falling
+  # through. A LOW NUMBER IS NOT A FAILURE: coverage reading 5 of 12 is
+  # information, and a job that reds on it teaches everyone to ignore the job.
+  # No artifact, no upload: the number is the first line of the log.
+  frontend-coverage:
+    name: Screens covered end to end
+    if: github.repository == 'reev-build/reev-app'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: the pair, then the manifest guards
+        run: |
+          set -e
+          python3 scripts/frontend_surfaces.py

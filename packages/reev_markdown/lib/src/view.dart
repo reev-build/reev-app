@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart' show ReevPageSlideRoute;
@@ -1199,11 +1201,39 @@ class _CodeBlockViewState extends State<CodeBlockView> {
   TextSpan? _hi;
   String? _hiFor;
 
+  /// The copy button acknowledges with a check for two seconds, then goes back
+  /// to the copy glyph (code-block.tsx:484 timeout = 2000, :489 isCopied,
+  /// :502-506, :520 `const Icon = isCopied ? CheckIcon : CopyIcon`). Only the
+  /// glyph changes: the reference keeps the button's label and aria-label
+  /// while the check shows (:525), so this does not touch the tooltip.
+  bool _copied = false;
+  Timer? _copyTimer;
+
   @override
   void initState() {
     super.initState();
     _wrap = widget.ctx.forceCodeWrap || widget.ctx.wrapCode;
     _maybeHighlight();
+  }
+
+  /// Copy, then acknowledge. While the check is showing a second tap does
+  /// nothing, which is the reference's own rule (:502 `if (!isCopied)`) - the
+  /// text is already on the clipboard and re-copying it would only restart the
+  /// acknowledgement.
+  void _copy() {
+    if (_copied) return;
+    Clipboard.setData(ClipboardData(text: stripBidiControls(widget.code)));
+    setState(() => _copied = true);
+    _copyTimer?.cancel();
+    _copyTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _copyTimer?.cancel();
+    super.dispose();
   }
 
   @override
@@ -1323,10 +1353,11 @@ class _CodeBlockViewState extends State<CodeBlockView> {
                       key: const ValueKey('code-copy'),
                       iconSize: 18,
                       tooltip: widget.ctx.labels.copy,
-                      icon: Icon(Icons.copy, color: t.muted),
-                      onPressed: () => Clipboard.setData(
-                        ClipboardData(text: stripBidiControls(widget.code)),
+                      icon: Icon(
+                        _copied ? Icons.check : Icons.copy,
+                        color: t.muted,
                       ),
+                      onPressed: _copy,
                     ),
                   ],
                 ),

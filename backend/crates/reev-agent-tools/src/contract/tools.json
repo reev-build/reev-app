@@ -2075,7 +2075,7 @@
    "destructive": false,
    "concurrentSafe": true,
    "timeoutMs": 60000,
-   "maxOutputBytes": 200000,
+   "maxOutputBytes": 100000,
    "sideEffectScope": "network",
    "riskLevel": "medium",
    "needsApproval": true

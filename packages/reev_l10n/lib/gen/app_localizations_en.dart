@@ -5163,31 +5163,11 @@ class ReevL10nEn extends ReevL10n {
       'Model configuration failed to load.';
 
   @override
-  String get modelTrajectoryOpenSourceDirectory => 'Open source folder';
-
-  @override
-  String get modelTrajectoryRefresh => 'Refresh';
-
-  @override
-  String get modelTrajectoryClose => 'Close';
-
-  @override
-  String get modelTrajectoryLoading => 'Loading trajectory…';
-
-  @override
   String get modelTrajectoryEmpty =>
       'No model calls recorded (only Reev Agent writes model-io)';
 
   @override
-  String get modelTrajectoryError => 'Failed to load trajectory';
-
-  @override
   String get modelTrajectorySummaryTokens => 'Total token usage';
-
-  @override
-  String modelTrajectoryAttempt(String attempt) {
-    return 'Attempt $attempt';
-  }
 
   @override
   String get modelTrajectoryFinishStop => 'Stopped';
@@ -5235,46 +5215,7 @@ class ReevL10nEn extends ReevL10n {
   String get modelTrajectoryReasoning => 'Reasoning';
 
   @override
-  String get modelTrajectoryMessage => 'Message';
-
-  @override
-  String get modelTrajectoryExpand => 'Expand';
-
-  @override
-  String get modelTrajectoryCollapse => 'Collapse';
-
-  @override
-  String get modelTrajectoryExpandAll => 'Expand all';
-
-  @override
-  String get modelTrajectoryCollapseAll => 'Collapse all';
-
-  @override
-  String get modelTrajectoryCustomExpansion => 'Custom expansion';
-
-  @override
-  String get modelTrajectorySearch => 'Search trajectory';
-
-  @override
   String get modelTrajectorySearchPlaceholder => 'Search trajectory content…';
-
-  @override
-  String get modelTrajectorySearchPrevious => 'Previous match';
-
-  @override
-  String get modelTrajectorySearchNext => 'Next match';
-
-  @override
-  String get modelTrajectorySearchClose => 'Close search';
-
-  @override
-  String get modelTrajectoryCopyContent => 'Copy content';
-
-  @override
-  String get modelTrajectoryShowAll => 'Expand';
-
-  @override
-  String get modelTrajectoryCollapseContent => 'Collapse';
 
   @override
   String get modelTrajectoryToolCall => 'Tool call';

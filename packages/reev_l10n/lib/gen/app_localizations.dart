@@ -9062,53 +9062,17 @@ abstract class ReevL10n {
   /// **'Model configuration failed to load.'**
   String get rootModelSelectionLoadFailed;
 
-  /// Source key: modelTrajectory.openSourceDirectory
-  ///
-  /// In en, this message translates to:
-  /// **'Open source folder'**
-  String get modelTrajectoryOpenSourceDirectory;
-
-  /// Source key: modelTrajectory.refresh
-  ///
-  /// In en, this message translates to:
-  /// **'Refresh'**
-  String get modelTrajectoryRefresh;
-
-  /// Source key: modelTrajectory.close
-  ///
-  /// In en, this message translates to:
-  /// **'Close'**
-  String get modelTrajectoryClose;
-
-  /// Source key: modelTrajectory.loading
-  ///
-  /// In en, this message translates to:
-  /// **'Loading trajectory…'**
-  String get modelTrajectoryLoading;
-
   /// Source key: modelTrajectory.empty
   ///
   /// In en, this message translates to:
   /// **'No model calls recorded (only Reev Agent writes model-io)'**
   String get modelTrajectoryEmpty;
 
-  /// Source key: modelTrajectory.error
-  ///
-  /// In en, this message translates to:
-  /// **'Failed to load trajectory'**
-  String get modelTrajectoryError;
-
   /// Source key: modelTrajectory.summaryTokens
   ///
   /// In en, this message translates to:
   /// **'Total token usage'**
   String get modelTrajectorySummaryTokens;
-
-  /// Source key: modelTrajectory.attempt
-  ///
-  /// In en, this message translates to:
-  /// **'Attempt {attempt}'**
-  String modelTrajectoryAttempt(String attempt);
 
   /// Source key: modelTrajectory.finish.stop
   ///
@@ -9200,89 +9164,11 @@ abstract class ReevL10n {
   /// **'Reasoning'**
   String get modelTrajectoryReasoning;
 
-  /// Source key: modelTrajectory.message
-  ///
-  /// In en, this message translates to:
-  /// **'Message'**
-  String get modelTrajectoryMessage;
-
-  /// Source key: modelTrajectory.expand
-  ///
-  /// In en, this message translates to:
-  /// **'Expand'**
-  String get modelTrajectoryExpand;
-
-  /// Source key: modelTrajectory.collapse
-  ///
-  /// In en, this message translates to:
-  /// **'Collapse'**
-  String get modelTrajectoryCollapse;
-
-  /// Source key: modelTrajectory.expandAll
-  ///
-  /// In en, this message translates to:
-  /// **'Expand all'**
-  String get modelTrajectoryExpandAll;
-
-  /// Source key: modelTrajectory.collapseAll
-  ///
-  /// In en, this message translates to:
-  /// **'Collapse all'**
-  String get modelTrajectoryCollapseAll;
-
-  /// Source key: modelTrajectory.customExpansion
-  ///
-  /// In en, this message translates to:
-  /// **'Custom expansion'**
-  String get modelTrajectoryCustomExpansion;
-
-  /// Source key: modelTrajectory.search
-  ///
-  /// In en, this message translates to:
-  /// **'Search trajectory'**
-  String get modelTrajectorySearch;
-
   /// Source key: modelTrajectory.searchPlaceholder
   ///
   /// In en, this message translates to:
   /// **'Search trajectory content…'**
   String get modelTrajectorySearchPlaceholder;
-
-  /// Source key: modelTrajectory.searchPrevious
-  ///
-  /// In en, this message translates to:
-  /// **'Previous match'**
-  String get modelTrajectorySearchPrevious;
-
-  /// Source key: modelTrajectory.searchNext
-  ///
-  /// In en, this message translates to:
-  /// **'Next match'**
-  String get modelTrajectorySearchNext;
-
-  /// Source key: modelTrajectory.searchClose
-  ///
-  /// In en, this message translates to:
-  /// **'Close search'**
-  String get modelTrajectorySearchClose;
-
-  /// Source key: modelTrajectory.copyContent
-  ///
-  /// In en, this message translates to:
-  /// **'Copy content'**
-  String get modelTrajectoryCopyContent;
-
-  /// Source key: modelTrajectory.showAll
-  ///
-  /// In en, this message translates to:
-  /// **'Expand'**
-  String get modelTrajectoryShowAll;
-
-  /// Source key: modelTrajectory.collapseContent
-  ///
-  /// In en, this message translates to:
-  /// **'Collapse'**
-  String get modelTrajectoryCollapseContent;
 
   /// Source key: modelTrajectory.toolCall
   ///

@@ -6729,42 +6729,13 @@
   "@rootModelSelectionLoadFailed": {
     "description": "Source key: root.modelSelection.loadFailed"
   },
-  "modelTrajectoryOpenSourceDirectory": "Open source folder",
-  "@modelTrajectoryOpenSourceDirectory": {
-    "description": "Source key: modelTrajectory.openSourceDirectory"
-  },
-  "modelTrajectoryRefresh": "Refresh",
-  "@modelTrajectoryRefresh": {
-    "description": "Source key: modelTrajectory.refresh"
-  },
-  "modelTrajectoryClose": "Close",
-  "@modelTrajectoryClose": {
-    "description": "Source key: modelTrajectory.close"
-  },
-  "modelTrajectoryLoading": "Loading trajectory…",
-  "@modelTrajectoryLoading": {
-    "description": "Source key: modelTrajectory.loading"
-  },
   "modelTrajectoryEmpty": "No model calls recorded (only Reev Agent writes model-io)",
   "@modelTrajectoryEmpty": {
     "description": "Source key: modelTrajectory.empty"
   },
-  "modelTrajectoryError": "Failed to load trajectory",
-  "@modelTrajectoryError": {
-    "description": "Source key: modelTrajectory.error"
-  },
   "modelTrajectorySummaryTokens": "Total token usage",
   "@modelTrajectorySummaryTokens": {
     "description": "Source key: modelTrajectory.summaryTokens"
-  },
-  "modelTrajectoryAttempt": "Attempt {attempt}",
-  "@modelTrajectoryAttempt": {
-    "description": "Source key: modelTrajectory.attempt",
-    "placeholders": {
-      "attempt": {
-        "type": "String"
-      }
-    }
   },
   "modelTrajectoryFinishStop": "Stopped",
   "@modelTrajectoryFinishStop": {
@@ -6826,61 +6797,9 @@
   "@modelTrajectoryReasoning": {
     "description": "Source key: modelTrajectory.reasoning"
   },
-  "modelTrajectoryMessage": "Message",
-  "@modelTrajectoryMessage": {
-    "description": "Source key: modelTrajectory.message"
-  },
-  "modelTrajectoryExpand": "Expand",
-  "@modelTrajectoryExpand": {
-    "description": "Source key: modelTrajectory.expand"
-  },
-  "modelTrajectoryCollapse": "Collapse",
-  "@modelTrajectoryCollapse": {
-    "description": "Source key: modelTrajectory.collapse"
-  },
-  "modelTrajectoryExpandAll": "Expand all",
-  "@modelTrajectoryExpandAll": {
-    "description": "Source key: modelTrajectory.expandAll"
-  },
-  "modelTrajectoryCollapseAll": "Collapse all",
-  "@modelTrajectoryCollapseAll": {
-    "description": "Source key: modelTrajectory.collapseAll"
-  },
-  "modelTrajectoryCustomExpansion": "Custom expansion",
-  "@modelTrajectoryCustomExpansion": {
-    "description": "Source key: modelTrajectory.customExpansion"
-  },
-  "modelTrajectorySearch": "Search trajectory",
-  "@modelTrajectorySearch": {
-    "description": "Source key: modelTrajectory.search"
-  },
   "modelTrajectorySearchPlaceholder": "Search trajectory content…",
   "@modelTrajectorySearchPlaceholder": {
     "description": "Source key: modelTrajectory.searchPlaceholder"
-  },
-  "modelTrajectorySearchPrevious": "Previous match",
-  "@modelTrajectorySearchPrevious": {
-    "description": "Source key: modelTrajectory.searchPrevious"
-  },
-  "modelTrajectorySearchNext": "Next match",
-  "@modelTrajectorySearchNext": {
-    "description": "Source key: modelTrajectory.searchNext"
-  },
-  "modelTrajectorySearchClose": "Close search",
-  "@modelTrajectorySearchClose": {
-    "description": "Source key: modelTrajectory.searchClose"
-  },
-  "modelTrajectoryCopyContent": "Copy content",
-  "@modelTrajectoryCopyContent": {
-    "description": "Source key: modelTrajectory.copyContent"
-  },
-  "modelTrajectoryShowAll": "Expand",
-  "@modelTrajectoryShowAll": {
-    "description": "Source key: modelTrajectory.showAll"
-  },
-  "modelTrajectoryCollapseContent": "Collapse",
-  "@modelTrajectoryCollapseContent": {
-    "description": "Source key: modelTrajectory.collapseContent"
   },
   "modelTrajectoryToolCall": "Tool call",
   "@modelTrajectoryToolCall": {

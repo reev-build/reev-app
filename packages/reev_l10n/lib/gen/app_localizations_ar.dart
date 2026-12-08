@@ -5180,31 +5180,11 @@ class ReevL10nAr extends ReevL10n {
   String get rootModelSelectionLoadFailed => 'فشل تحميل إعدادات النموذج.';
 
   @override
-  String get modelTrajectoryOpenSourceDirectory => 'فتح مجلد المصدر';
-
-  @override
-  String get modelTrajectoryRefresh => 'تحديث';
-
-  @override
-  String get modelTrajectoryClose => 'إغلاق';
-
-  @override
-  String get modelTrajectoryLoading => 'جارٍ تحميل المسار…';
-
-  @override
   String get modelTrajectoryEmpty =>
       'لا استدعاءات نماذج مسجلة (وكيل Reev وحده يكتب model-io)';
 
   @override
-  String get modelTrajectoryError => 'فشل تحميل المسار';
-
-  @override
   String get modelTrajectorySummaryTokens => 'إجمالي استخدام الرموز';
-
-  @override
-  String modelTrajectoryAttempt(String attempt) {
-    return 'المحاولة ⁨$attempt⁩';
-  }
 
   @override
   String get modelTrajectoryFinishStop => 'توقف';
@@ -5252,46 +5232,7 @@ class ReevL10nAr extends ReevL10n {
   String get modelTrajectoryReasoning => 'الاستدلال';
 
   @override
-  String get modelTrajectoryMessage => 'الرسالة';
-
-  @override
-  String get modelTrajectoryExpand => 'توسيع';
-
-  @override
-  String get modelTrajectoryCollapse => 'طي';
-
-  @override
-  String get modelTrajectoryExpandAll => 'توسيع الكل';
-
-  @override
-  String get modelTrajectoryCollapseAll => 'طي الكل';
-
-  @override
-  String get modelTrajectoryCustomExpansion => 'توسيع مخصص';
-
-  @override
-  String get modelTrajectorySearch => 'البحث في المسار';
-
-  @override
   String get modelTrajectorySearchPlaceholder => 'ابحث في محتوى المسار…';
-
-  @override
-  String get modelTrajectorySearchPrevious => 'المطابقة السابقة';
-
-  @override
-  String get modelTrajectorySearchNext => 'المطابقة التالية';
-
-  @override
-  String get modelTrajectorySearchClose => 'إغلاق البحث';
-
-  @override
-  String get modelTrajectoryCopyContent => 'نسخ المحتوى';
-
-  @override
-  String get modelTrajectoryShowAll => 'توسيع';
-
-  @override
-  String get modelTrajectoryCollapseContent => 'طي';
 
   @override
   String get modelTrajectoryToolCall => 'استدعاء أداة';

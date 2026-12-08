@@ -279,7 +279,7 @@ fn schema_exit_plan() -> Value {
         "type": "object",
         "properties": {
             "plan": {"type": "string", "description": "The full implementation plan the user approves."},
-            "allowed_prompts": {"type": "array", "items": {"type": "string"}, "description": "Bash action categories the plan needs, as short strings, e.g. \"run tests\"."}
+            "allowed_prompts": {"type": "array", "items": {"type": "string"}, "description": "Bash action categories the plan needs, as short strings, e.g. \"run tests\", \"install dependencies\". These describe categories of actions rather than specific commands."}
         },
         "required": ["plan"],
         "additionalProperties": false
@@ -336,7 +336,7 @@ fn schema_todo() -> Value {
                 "content": {"type": "string", "description": "Brief task description."},
                 "status": {"type": "string", "enum": TODO_STATUSES, "description": "pending | in_progress | completed. Default pending."},
                 "priority": {"type": "string", "enum": TODO_PRIORITIES, "description": "high | medium | low. Default medium."}
-            }, "required": ["content"]}, "description": "The full todo list; it replaces the previous one."}
+            }, "required": ["content"]}, "description": "The full todo list; it replaces the previous one. Prefer one in_progress at a time; multiple are allowed for genuinely parallel work."}
         },
         "required": ["todos"],
         "additionalProperties": false
@@ -897,14 +897,14 @@ fn schema_grep() -> Value {
             "path": {"type": "string", "description": "File or directory to search. Defaults to the working directory."},
             "glob": {"type": "string", "description": "File filter, e.g. \"*.rs\" or \"*.{ts,tsx}\"."},
             "output_mode": {"type": "string", "enum": ["content", "files_with_matches", "count"], "description": "Default files_with_matches; content shows matching lines."},
-            "type": {"type": "string", "description": "File type to search, e.g. rust, py, js."},
+            "type": {"type": "string", "description": "File type to search (rg --type), e.g. js, py, rust, go, java. More efficient than a glob for standard file types."},
             "before": {"type": "integer", "description": "Lines before each match (content mode)."},
             "after": {"type": "integer", "description": "Lines after each match (content mode)."},
             "context": {"type": "integer", "description": "Lines before and after each match (content mode)."},
             "line_numbers": {"type": "boolean", "description": "Show line numbers (content mode, default true)."},
             "ignore_case": {"type": "boolean", "description": "Case-insensitive search."},
             "only_matching": {"type": "boolean", "description": "Print only the matched parts (content mode)."},
-            "head_limit": {"type": "integer", "description": "Limit output to the first N lines (default 250; 0 = unlimited)."},
+            "head_limit": {"type": "integer", "description": "Limit output to the first N lines (default 250; 0 = unlimited, use sparingly - large result sets waste context)."},
             "offset": {"type": "integer", "description": "Skip the first N lines before limiting."},
             "multiline": {"type": "boolean", "description": "Patterns may span lines (dot matches newlines)."}
         },

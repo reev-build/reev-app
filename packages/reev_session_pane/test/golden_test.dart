@@ -16,6 +16,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 import 'package:reev_design/reev_design.dart';
+import 'package:reev_timeline_rows/reev_timeline_rows.dart'
+    show ReevConversationRowView, ReevRowClock;
 
 SessionPaneState _long(SessionPaneState base, String line, String user) {
   // Real transcript (part 4 recipe) + the fixture's tasks.
@@ -30,7 +32,36 @@ SessionPaneState _long(SessionPaneState base, String line, String user) {
       contextUsage: tr.contextUsage);
 }
 
-Widget app(SessionPaneState s, Locale l, Brightness b) => MaterialApp(
+/// The instant every master is cut against, built from literals so it can never
+/// drift with the calendar. The row draws its reply time from this clock, so the
+/// label is the time alone in every locale and no date reaches a pixel.
+final _pin = DateTime(2026, 1, 1, 21, 33);
+
+/// The row the app draws, from the pane row the fixture supplies.
+///
+/// The app never sets the pane row's own `timeLabel`; it renders the reply
+/// through reev_timeline_rows, which shapes the time from the row's `createdAt`
+/// against ReevRowClock (message_rows.dart:430). A master drawn from the pane's
+/// default row therefore shows a label production cannot produce, and the reply
+/// time the app really draws had no golden at all. Kinds this does not map keep
+/// the pane's own row, so each master that moves here moves for the reply time
+/// and nothing else.
+Map<String, Object?>? _rawRow(ConversationRow row) => switch (row) {
+      AssistantTextRow r => {
+          'rowId': r.id,
+          'kind': 'assistantText',
+          'text': r.markdown,
+          'state': r.state == AssistantTextState.streaming
+              ? 'streaming'
+              : 'complete',
+          'createdAt': _pin.millisecondsSinceEpoch,
+        },
+      _ => null,
+    };
+
+Widget app(SessionPaneState s, Locale l, Brightness b) => ReevRowClock(
+      now: () => _pin,
+      child: MaterialApp(
       debugShowCheckedModeBanner: false,
       locale: l,
       theme: b == Brightness.dark ? ReevTheme.zaiDark() : ReevTheme.zaiLight(),
@@ -41,8 +72,17 @@ Widget app(SessionPaneState s, Locale l, Brightness b) => MaterialApp(
       home: SessionPane(
         controller: FixtureController(s),
         markdownBuilder: fixtureMarkdown,
+        rowBuilder: (ctx, row, def) {
+          final raw = _rawRow(row);
+          return raw == null
+              ? null
+              : ReevConversationRowView(
+                  row: raw,
+                  assistantTextBuilder: fixtureMarkdown);
+        },
         host: SessionPaneHost(
             onToggleSidebar: () {}, onNewTask: () {}, onToggleTerminal: () {}, onToggleSidePane: () {}),
+      ),
       ),
     );
 

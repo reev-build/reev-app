@@ -27,6 +27,11 @@ dev_dependencies:
   # flutter_test out of the release build.
   reev_test_support:
     path: ../reev_test_support
+  # The row the app actually draws. A pane golden that renders the pane's own
+  # default row shows the fixture's fabricated timeLabel, which production never
+  # sets; this lets a master show the reply time the app draws.
+  reev_timeline_rows:
+    path: ../reev_timeline_rows
 
 flutter:
   uses-material-design: true

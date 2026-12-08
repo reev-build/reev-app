@@ -383,7 +383,7 @@ fn schema_todo() -> Value {
         "properties": {
             "todos": {"type": "array", "items": {"type": "object", "properties": {
                 "content": {"type": "string", "description": "Brief task description."},
-                "status": {"type": "string", "enum": TODO_STATUSES, "description": "pending | in_progress | completed."},
+                "status": {"type": "string", "enum": TODO_STATUSES, "description": "pending | in_progress | completed. Default pending."},
                 "priority": {"type": "string", "enum": TODO_PRIORITIES, "description": "high | medium | low. Default medium."}
             }, "required": ["content"]}, "description": "The full todo list; it replaces the previous one."}
         },

@@ -145,9 +145,6 @@ void main() {
   const notProse = <String, String>{
     r'onboarding_strings.dart|Migrating... $progress%':
         'the English value of the same key; English copy does not change',
-    r'reev_composer/lib/src/view.dart|Uploading $pct%':
-        'English fallback for a build with no catalog; the catalog message '
-            'itself isolates the run',
     r'reev_doc_preview/lib/src/xlsx.dart|_fmtNum((num * 100)':
         'a spreadsheet cell value, not a sentence: isolating it would change '
             'the cell text a person copies out',

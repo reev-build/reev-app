@@ -666,6 +666,23 @@ class _TaskCard extends StatelessWidget {
                         );
                       }),
                     ),
+                    // The relative time the reference always shows on a row
+                    // (TaskListItem.tsx:442, drawn at :779 and :873); the
+                    // grouped row already carried it
+                    // (reev_sidebar.dart:268-275), the flat list dropped it
+                    // (report row 136). Same style as the grouped row so the
+                    // two lists do not disagree.
+                    if (task.time != null) ...[
+                      const SizedBox(width: 8),
+                      Text(
+                        task.time!,
+                        key: const ValueKey('sb.task.time'),
+                        style: context.typography.xs.copyWith(
+                          color: reevLegibleText(c.foregroundSubtlest,
+                              c.sidebar, c.foreground),
+                        ),
+                      ),
+                    ],
                     // Reference TaskListItem.tsx:433-438 with the `·` before
                     // the counts. Fixed-width, right-aligned column: the
                     // numbers keep their trailing edge as the title truncates,

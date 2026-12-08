@@ -944,8 +944,12 @@ class _SendStop extends StatelessWidget {
                 width: style?.sendDiameter ?? 36,
                 height: style?.sendDiameter ?? 36,
                 decoration: BoxDecoration(
+                  // Reference ConversationComposer.tsx:2838-2852 @82a618d4:
+                  // Stop is a `variant="secondary"` icon button, not the send
+                  // circle recoloured, so it takes the theme's secondary
+                  // surface and the foreground-coloured square (report row 36).
                   color: running
-                      ? (style?.stopFill ?? colors.destructive)
+                      ? (style?.stopFill ?? colors.secondary)
                       : (enabled
                           ? (style?.sendActiveFill ?? style?.sendFill ?? colors.primary)
                           : (style?.sendFill ?? colors.primary)),
@@ -958,22 +962,24 @@ class _SendStop extends StatelessWidget {
                             color: style?.sendIconColor ??
                                 colors.primaryForeground),
                       )
-                    : (running && style?.stopFill != null)
+                    : running
+                        // A filled square at half the control's diameter, the
+                        // reference's `size-4` inside an `icon-md` button.
                         ? Center(
                             child: Container(
-                              width: style?.stopIconSize ?? 12.5,
-                              height: style?.stopIconSize ?? 12.5,
+                              width: style?.stopIconSize ??
+                                  (style?.sendDiameter ?? 36) * 0.5,
+                              height: style?.stopIconSize ??
+                                  (style?.sendDiameter ?? 36) * 0.5,
                               decoration: BoxDecoration(
                                   color: style?.stopIconColor ?? colors.foreground,
-                                  borderRadius: BorderRadius.circular(3)),
+                                  borderRadius: BorderRadius.circular(2)),
                             ),
                           )
                         : Icon(
-                  running ? Icons.stop_rounded : Icons.arrow_upward,
+                  Icons.arrow_upward,
                   size: style?.sendIconSize ?? 20,
-                  color: running
-                      ? colors.destructiveForeground
-                      : (enabled
+                  color: (enabled
                           ? (style?.sendActiveIconColor ?? style?.sendIconColor ?? colors.primaryForeground)
                           : (style?.sendIconColor ?? colors.primaryForeground)),
                 ),

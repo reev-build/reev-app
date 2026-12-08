@@ -1,6 +1,6 @@
 // The model menu's effort section at the two ends of the range.
 //
-// Reference: chat-input-toolbar/ComposerModelMenu.tsx:141 @82a618d4 shows the section
+// Reference: chat-input-toolbar/ComposerModelMenu.tsx:141 shows the section
 // whenever the model has any level at all, and :205-212 draws the heading with
 // no slider when it has exactly one, because a single level has no adjustable
 // range - a track whose thumb cannot move reads as adjustable. Two or more

@@ -53,7 +53,7 @@ String pastedAttachmentName(String mime) {
 }
 
 /// A paste the keyboard delivered as bytes rather than as a picked file
-/// (reference handlePaste, useComposerAttachments.ts:854-900 @82a618d4). The
+/// (reference handlePaste, useComposerAttachments.ts:854-900). The
 /// bytes register under a fresh upload id like any other pick, so the chip, the
 /// upload and the send path are the same ones a file takes.
 Future<void> pasteIntoComposer(BuildContext context, WidgetRef ref,
@@ -128,7 +128,7 @@ int intakeTake(int count, {required int used, required int room}) {
 }
 
 /// The files a composer may still take: the reference caps a composer at
-/// `MAX_CHAT_ATTACHMENTS` (chatAttachments.ts:40 @82a618d4) and warns when a
+/// `MAX_CHAT_ATTACHMENTS` (chatAttachments.ts:40) and warns when a
 /// pick would go over it (useComposerAttachments.ts:717-725), rather than
 /// accepting the extras silently.
 List<PickedFileRef> capPickedFiles(List<PickedFileRef> picked,
@@ -145,7 +145,7 @@ int attachmentRoom(WidgetRef ref, ComposerKey key) =>
     attachmentMaxCount - ref.read(attachmentUploadsProvider(key.scope)).length;
 
 /// The reference warns every time an intake would go over the limit
-/// (`chat.attachments.maxFiles`, useComposerAttachments.ts:717-725 @82a618d4).
+/// (`chat.attachments.maxFiles`, useComposerAttachments.ts:717-725).
 void showAttachmentLimitToast(BuildContext context) => ReevToaster.show(
       context,
       message: context.r.chatAttachmentsMaxFiles(attachmentMaxCount),
@@ -155,7 +155,7 @@ void showAttachmentLimitToast(BuildContext context) => ReevToaster.show(
 /// Every file from one system pick, registered in order. The picker itself is
 /// the multi-file variant: the reference opens a multi-file attachment input
 /// straight from the "+" menu row (useComposerAttachments.ts:836-843 and
-/// prompt-editor/ChatPromptActionMenu.tsx:129-160 @82a618d4), so several files
+/// prompt-editor/ChatPromptActionMenu.tsx:129-160), so several files
 /// arrive in one round trip and each becomes its own chip.
 Future<void> ingestPickedAttachments({
   required List<PickedFileRef> files,

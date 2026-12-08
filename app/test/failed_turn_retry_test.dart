@@ -3,8 +3,8 @@
 // Device finding: online, a turn that failed gave the user no way to retry it
 // anywhere. The banner's Retry branch is dead in production (the only call site
 // passes onDismiss alone) and the reference never fills that prop either: its
-// retry is a message-level action (ConversationRowView.tsx:1722-1725 @82a618d4, supplied by
-// SessionPane.tsx:5989 @82a618d4). Our bridge deletes the failed assistant row, so the
+// retry is a message-level action (ConversationRowView.tsx:1722-1725, supplied by
+// SessionPane.tsx:5989). Our bridge deletes the failed assistant row, so the
 // row that survives the turn is the user's own query - and row_view already
 // draws "Failed" plus `retry-send-<id>` for a UserInputRow in
 // SendStatus.failed. Nothing ever set that status, so the button never existed.

@@ -13,7 +13,7 @@
 // new command path was added. A wire assertion would need the fake-socket
 // harness in workflow_run_cancel_wiring_test.dart.
 //
-// Reference (zai-org/ZCode @82a618d4): WorkspaceHeaderSections.tsx:583-600 puts
+// Reference (zai-org/ZCode): WorkspaceHeaderSections.tsx:583-600 puts
 // the task actions behind the header's ellipsis; the title is the task's name,
 // not a second workspace button (:468-560 keeps workspace facts in their own
 // popover).

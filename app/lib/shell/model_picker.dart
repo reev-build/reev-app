@@ -84,7 +84,7 @@ class _ModelPickerBodyState extends ConsumerState<ModelPickerBody> {
       widget.catalog.modelsOf(_providerId ?? '');
 
   void _pick(ModelOption m) {
-    // Reference completeNewModelSelection (model-selection-config.ts:65-71 @82a618d4):
+    // Reference completeNewModelSelection (model-selection-config.ts:65-71):
     // an explicit pick takes the highest level unless the picker passed one.
     final d = _thought ??
         (m.thoughtValues.isEmpty ? null : m.thoughtValues.length - 1);
@@ -199,7 +199,7 @@ class _ModelPickerBodyState extends ConsumerState<ModelPickerBody> {
           ),
         ),
         // Reference: a separator, then the Models label over the list
-        // (ComposerModelMenu.tsx:205-211 @82a618d4).
+        // (ComposerModelMenu.tsx:205-211).
         Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(20, 6, 20, 0),
           child: Divider(height: 1, color: colors.border.withValues(alpha: 0.5)),
@@ -293,9 +293,9 @@ class _ModelPickerBodyState extends ConsumerState<ModelPickerBody> {
           Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(20, 10, 20, 6),
             // Reference: separator, then the effort heading (label + current
-            // level on one line, ComposerEffortHeading.tsx:9-25 @82a618d4), then the
+            // level on one line, ComposerEffortHeading.tsx:9-25), then the
             // segmented track with its stop dots and thumb
-            // (ComposerModelMenu.tsx:213-345 @82a618d4).
+            // (ComposerModelMenu.tsx:213-345).
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -311,7 +311,7 @@ class _ModelPickerBodyState extends ConsumerState<ModelPickerBody> {
                           fontWeight: FontWeight.w500,
                           color: colors.foreground)),
                 ]),
-                // Reference (ComposerModelMenu.tsx:205-212 @82a618d4): a single level
+                // Reference (ComposerModelMenu.tsx:205-212): a single level
                 // has no adjustable range, so the heading above carries it and
                 // no track is drawn - a track whose thumb cannot move reads as
                 // adjustable, which is what the reference removed.
@@ -345,7 +345,7 @@ class _ModelPickerBodyState extends ConsumerState<ModelPickerBody> {
   }
 }
 
-/// The reference's effort track (ComposerModelMenu.tsx:222-300 @82a618d4): a 24dp
+/// The reference's effort track (ComposerModelMenu.tsx:222-300): a 24dp
 /// rounded bar at 10% foreground, a fill that runs from the first stop to the
 /// current one, one 4dp stop dot per level, and a 28dp thumb. Tapping anywhere
 /// on the bar picks the nearest stop, so it works as one 44dp target on a

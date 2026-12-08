@@ -354,8 +354,8 @@ class StateSessionController implements pane.SessionPaneController {
   /// The user row of the turn whose failure is the session's current one.
   ///
   /// The retry lives on the message, not in the banner: the reference hands
-  /// `onRetry` to the assistant message's actions (ConversationRowView.tsx:1722-1725 @82a618d4
-  /// from SessionPane.tsx:5989 @82a618d4) and its ChatErrorBanner has the same dead
+  /// `onRetry` to the assistant message's actions (ConversationRowView.tsx:1722-1725
+  /// from SessionPane.tsx:5989) and its ChatErrorBanner has the same dead
   /// `onRetry` prop it never fills. Our bridge deletes the failed assistant
   /// row, so the row that survives the turn is the user's own query, and
   /// marking it failed is what makes row_view's existing `retry-send-<id>`
@@ -1011,7 +1011,7 @@ class StateSessionController implements pane.SessionPaneController {
     // tool call that launched a live child is annotated with that child's
     // childSessionId, so the host can offer the action that opens it. The key
     // is `parentToolCallId` on the subagent projection (reference
-    // rows.ts:266, conversationAssistantWorkItems.ts:203 @82a618d4/229/233) - the tool
+    // rows.ts:266, conversationAssistantWorkItems.ts:203/229/233) - the tool
     // call that spawned the child - never the title and never spawn order.
     _attachChildSessions(rows, snap);
     final control = snap?.rest['control'];
@@ -1027,7 +1027,7 @@ class StateSessionController implements pane.SessionPaneController {
     final phase = control is Map ? '${control['phase'] ?? ''}' : '';
     // Guides are not queued input: the engine admitted them to steer the
     // running turn, and the reference pulls them out of the queue projection
-    // for exactly that reason (pendingGuideProjection.ts:19 @82a618d4). They are
+    // for exactly that reason (pendingGuideProjection.ts:19). They are
     // excluded from the order, the cards, the count and the paused banner, so
     // a message waiting to steer never looks like a message waiting its turn.
     final queueItems = snap?.queueItems ?? const <Map<String, dynamic>>[];
@@ -1549,7 +1549,7 @@ class StateSessionController implements pane.SessionPaneController {
   /// o125 (optional): control.activeWorks[0].startedAt in epoch ms, or null.
   int? _activeWorkStartMs;
   /// `snapshot.usage.contextWindow` -> the composer ring. Wire shape per the
-  /// reference (`V4ComposerToolbar.tsx:1161-1170 @82a618d4`: `usage.contextWindow` with
+  /// reference (`V4ComposerToolbar.tsx:1161-1170`: `usage.contextWindow` with
   /// `usedTokens` / `maxTokens`, plus optional `cache` and `breakdown`, which
   /// this ring does not draw). Anything else is left alone rather than guessed
   /// into a number: an empty ring beats a wrong one.
@@ -1582,7 +1582,7 @@ class StateSessionController implements pane.SessionPaneController {
 
   /// A queue item the engine admitted as a guide - a message sent to steer the
   /// turn that is already running. Wire shape: `delivery { requested, admitted,
-  /// fallbackReasonCode? }` (zcode-protocol-v4/input-intent.ts:68-69 @82a618d4), minted
+  /// fallbackReasonCode? }` (zcode-protocol-v4/input-intent.ts:68-69), minted
   /// engine-side at engine.rs:175-184.
   ///
   /// Read `delivery.admitted`, never `delivery`: the field is an object on the

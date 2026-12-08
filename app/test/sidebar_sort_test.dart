@@ -1,5 +1,5 @@
 // The list is ordered by a real model, not by whatever order the index happened
-// to hand over: reference TaskList.tsx:36 @82a618d4,64 has sortBy manual|created|updated
+// to hand over: reference TaskList.tsx:36,64 has sortBy manual|created|updated
 // with manual as the default. Manual is the index order (what a drag rewrites);
 // the other two read the row's own timestamps. Pinned rows stay a section above
 // the rest in every mode, and a row with no timestamp sorts last rather than
@@ -54,7 +54,7 @@ void main() {
 
   testWidgets('the list builder honours the mode it is given', (t) async {
     // The sort is applied where the rows are built, not in the widget that
-    // draws them (reference TaskList.tsx:321 @82a618d4), so this is the seam that
+    // draws them (reference TaskList.tsx:321), so this is the seam that
     // matters: the same summaries in index order, two modes, two orders.
     late BuildContext ctx;
     await t.pumpWidget(MaterialApp(

@@ -7,7 +7,7 @@ import '../shell/host_services.dart' show hostRpcProvider;
 /// One suggestion the engine knows about, from the `client-scenes` channel.
 ///
 /// The reference builds its chip row from this service and merges it over four
-/// local fallbacks (v4/ConversationDraftSuggestedPromptsContainer.tsx:148-175 @82a618d4,
+/// local fallbacks (v4/ConversationDraftSuggestedPromptsContainer.tsx:148-175,
 /// mapper in v4/draftSuggestedPromptItems.ts). Ours is the same shape: served
 /// items when the channel answers with any, the local four otherwise.
 class SceneSuggestion {

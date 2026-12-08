@@ -11,7 +11,7 @@ import 'saved_workflows_hub.dart';
 /// The launch form, shown before a workflow that declares arguments runs.
 ///
 /// The reference opens this on ANY declared argument (`entry.args && Object.keys(entry.args).length
-/// > 0`, SavedWorkflowProjectGroup.tsx:178 @82a618d4), not only on required ones, so the user can override a
+/// > 0`, SavedWorkflowProjectGroup.tsx:178), not only on required ones, so the user can override a
 /// default. A workflow with no declaration starts straight from the row.
 ///
 /// Layout follows the reference for the reason it was changed there: the argument count comes from

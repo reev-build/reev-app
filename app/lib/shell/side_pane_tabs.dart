@@ -57,8 +57,8 @@ import 'slots.dart';
 
 /// Kinds of tab the app can host in the side pane today.
 ///
-/// The reference has twenty-five (lib/workspaceSidePane.ts:584-608 @82a618d4, dispatched in
-/// AnimatedSidePanePanel.tsx:1197-1481 @82a618d4). Ours is that set renamed, split, and cut down: files,
+/// The reference has twenty-five (lib/workspaceSidePane.ts:584-608, dispatched in
+/// AnimatedSidePanePanel.tsx:1197-1481). Ours is that set renamed, split, and cut down: files,
 /// review, plan, bashOutput, selectionChat, subagent, plugin and other are the reference's
 /// file-manager, git, plan-detail, bash-output, selection-side-chat, subagent-session, plugin-ui
 /// and new-tab; history, graph, conflict and blame are tabs we split out of its single git kind,

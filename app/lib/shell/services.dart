@@ -54,8 +54,7 @@ class AttachmentRegistry {
 
 /// Adds the pending-attachment thumbnail to the composed port: the registry
 /// holds the picked bytes, so an attached photo shows as the picture instead
-/// of a generic file icon (reference ConversationComposer.tsx:2406-2425
-/// @82a618d4).
+/// of a generic file icon (reference ConversationComposer.tsx:2406-2425).
 class PreviewingComposerPort
     implements ComposerPort, ComposerAttachmentPreview {
   PreviewingComposerPort(this._inner, this._registry);

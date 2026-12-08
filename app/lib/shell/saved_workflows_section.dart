@@ -172,7 +172,7 @@ class _RowState extends ConsumerState<_Row> {
     final errorColor = Theme.of(context).colorScheme.error;
     // A workflow that declares arguments opens the launch form first, so the user can fill and
     // override them; one with no declaration starts straight away. Same rule as the reference
-    // (SavedWorkflowProjectGroup.tsx:178 @82a618d4: any declaration at all, not only required ones).
+    // (SavedWorkflowProjectGroup.tsx:178: any declaration at all, not only required ones).
     final declared = w['args'];
     if (declared is Map && declared.isNotEmpty) {
       final message = await showSavedWorkflowLaunchDialog(context,

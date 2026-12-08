@@ -1,7 +1,7 @@
 // Row 88, at the level that counts: a real session screen, scrolled away from
 // the newest row, left, and reopened. The reference restores each session's
-// reading position (ConversationTimeline.tsx:1379-1404, chatSessionScrollMemory.ts
-// @82a618d4); the pane-level test proves the mechanism, this proves the wiring
+// reading position (ConversationTimeline.tsx:1379-1404, chatSessionScrollMemory.ts); the pane-level test
+// proves the mechanism, this proves the wiring
 // from the screen's session id through SessionPane to the timeline.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

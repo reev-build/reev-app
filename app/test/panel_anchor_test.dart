@@ -131,7 +131,7 @@ Future<FakeTransport> mountTr(WidgetTester t, {String lang = 'en', double w = 39
 
   testWidgets('at the bottom the panel appearing keeps following', (t) async {
     // d206b: the panel opens COLLAPSED as the reference's capsule
-    // (ConversationStatusPanel.tsx:1992-2005 @82a618d4), so what proves it is up is the
+    // (ConversationStatusPanel.tsx:1992-2005), so what proves it is up is the
     // capsule and its metric - "Idle" only exists in the expanded panel.
     await mountTr(t, h: 600, queue: [
       {'queueItemId': 'q1', 'text': 'queued while reading', 'kind': 'prompt', 'dispatch': {'state': 'queued'}},

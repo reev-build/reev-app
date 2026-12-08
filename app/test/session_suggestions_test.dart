@@ -1,6 +1,6 @@
 // An empty session used to be a blank page with nothing to start from. The
 // reference draws its suggested prompts inside the session draft
-// (SessionPane.tsx:6641-6655 @82a618d4); ours renders the same chips in the timeline's
+// (SessionPane.tsx:6641-6655 at upstream zai-org/ZCode 4.2.0, past our copy's end); ours renders the same chips in the timeline's
 // empty state. They cannot live in the composer slot: there the pane's overlay
 // stack swallows the tap, and under the card they lift the composer by their
 // own height on every new session, which keyboard_inset_test guards.

@@ -944,7 +944,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               key: ValueKey('agent-open-child.${call.toolCallId}'),
               icon: const Icon(Icons.open_in_new, size: 16),
               // The reference's own label for this action
-              // (chat.toolCall.agent.openInSidePane, agent.tsx:289 @82a618d4), ported
+              // (chat.toolCall.agent.openInSidePane, agent.tsx:289), ported
               // and until now unreferenced.
               label: Text(tctx.l10n.t('chat.toolCall.agent.openInSidePane')),
               onPressed: () => _openChildSession(childId),
@@ -997,7 +997,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
   /// The turn's provider failure sits directly above the input surface, in the
   /// composer's own column and independent of it (reference:
-  /// ConversationComposer.tsx:3035-3039 @82a618d4, the `visibleError` block,
+  /// ConversationComposer.tsx:3035-3039 at upstream zai-org/ZCode 4.2.0 (past our copy's end), the `visibleError` block,
   /// whose `shrink-0` div says the banner is independent of the input surface). It is
   /// not a transcript row: the bridge deletes the raw assistant row, so this is
   /// the only surface a failed turn has.
@@ -1325,7 +1325,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   /// do), so the target was always null and the retry entry never drew on any
   /// reply. The reference offers retry from the reply's own complete-only bar
   /// (ConversationAssistantTextActions `onRetry`,
-  /// v4/ConversationRowView.tsx:1726 @82a618d4), so the last complete answer is
+  /// v4/ConversationRowView.tsx:1726), so the last complete answer is
   /// the target, which is what the loop's streaming guard already gives us.
   String? _retryStrongerRowId(SessionPaneState st) {
     if (widget.embedded || !st.capabilities.canSend) return null;
@@ -1692,7 +1692,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         },
       ),
       // An empty session is a draft: the reference draws its suggested
-      // prompts inside it (SessionPane.tsx:6641-6655 @82a618d4). They live in the
+      // prompts inside it (SessionPane.tsx:6641-6655 at upstream zai-org/ZCode 4.2.0, past our copy's end). They live in the
       // timeline's empty state, not in the composer slot - the composer slot
       // lays them out but the pane's overlay stack swallows the tap, and
       // under the card they would lift the composer by their own height on
@@ -1753,7 +1753,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               // Row 126: the title names the task and renames it. It must not
               // swap in the workspace pane - the folder button beside it is the
               // workspace entry point (reference WorkspaceHeaderSections.tsx
-              // :468-560 @82a618d4 keeps the two apart).
+              // :468-560 keeps the two apart).
               onRenameTask: () => showTaskRenameDialog(
                     context: context,
                     initial: st.title,

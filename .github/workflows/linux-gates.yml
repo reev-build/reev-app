@@ -677,9 +677,9 @@ jobs:
       # A name that is red prints as KNOWN RED (not a new break), a name that
       # passes prints as NOW GREEN (delete it), and a name that neither passes nor
       # fails prints as NOT OBSERVED (stale entry, renamed or deleted test).
+      # Empty as of 2026-12-08: both entries went green in run 47958306138 on
+      # cc1ed2f3. An entry belongs here only while it is red in the gate.
       KNOWN_RED: |
-        services::tests::a_model_catalog_reaches_the_snapshot_with_its_reasoning_levels|models lane
-        services::tests::without_a_catalog_the_snapshot_carries_no_levels|models lane
       CARGO_INCREMENTAL: "0"
       CARGO_TERM_COLOR: "never"
     steps:
@@ -807,7 +807,11 @@ jobs:
           failed=$(printf '%s\n' "$clean" | sed -n 's/^test \(.*\) \.\.\. FAILED$/\1/p' | sort -u)
           passed=$(printf '%s\n' "$clean" | sed -n 's/^test \(.*\) \.\.\. ok$/\1/p' | sort -u)
           n=$(printf '%s\n' "$KNOWN_RED" | sed '/^$/d' | wc -l)
-          echo "### declared red: $n"
+          if [ "$n" -eq 0 ]; then
+            echo "### declared red: 0 - the list is empty, so every failure is a new break"
+          else
+            echo "### declared red: $n"
+          fi
           printf '%s\n' "$KNOWN_RED" | sed '/^$/d' | while IFS='|' read -r name owner; do
             if printf '%s\n' "$failed" | grep -qxF "$name"; then
               echo "  KNOWN RED     $name   (owner: $owner) - red again, not a new break"

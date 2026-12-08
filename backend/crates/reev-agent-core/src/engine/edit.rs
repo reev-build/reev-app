@@ -23,6 +23,37 @@ pub struct ExecCfg {
     pub fell_back: AtomicBool,
 }
 
+/// The rules a per-execution selection has to meet, in one place because two paths carry it now:
+/// `editUserQuery` and `session/send`. The reference states the same rules on the send payload
+/// (zcode-protocol `zcodeSessionSendParamsSchema`, "modelExecution requires modelSelection").
+pub fn check_model_selection_and_execution(selection: Option<&Value>, execution: Option<&Value>) -> Result<(), RpcError> {
+    let bad = |m: &str| Err(RpcError::invalid(m));
+    if execution.is_some() && selection.is_none() {
+        return bad("modelExecution requires modelSelection");
+    }
+    if let Some(s) = selection {
+        if !(s["providerId"].as_str().map_or(false, |x| !x.is_empty()) && s["modelId"].as_str().map_or(false, |x| !x.is_empty())) {
+            return bad("modelSelection needs providerId and modelId");
+        }
+    }
+    if let Some(x) = execution {
+        if x["selectionScope"] != "execution" {
+            return bad("modelExecution.selectionScope must be execution");
+        }
+        if let Some(a) = x.get("requestAuth").and_then(|a| a.get("accountScope")).and_then(Value::as_str) {
+            if a.len() != 64 || !a.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+                return bad("requestAuth.accountScope must be 64 hex chars");
+            }
+        }
+        if let Some(f) = x.get("selectionFallback") {
+            if !f["rules"].as_array().map_or(false, |r| !r.is_empty()) || f["providerId"].as_str().map_or(true, str::is_empty) {
+                return bad("selectionFallback needs providerId and rules");
+            }
+        }
+    }
+    Ok(())
+}
+
 impl ExecCfg {
     /// Child sessions use the submitted (execution) model only when `subagents.foregroundModel == "submission"`.
     /// Subagents here always run in the foreground, so `background: deny|allow` has nothing to gate.
@@ -88,30 +119,8 @@ impl EditArgs {
     }
 
     fn validate(&self) -> Result<(), RpcError> {
+        check_model_selection_and_execution(self.selection.as_ref(), self.execution.as_ref())?;
         let bad = |m: &str| Err(RpcError::invalid(m));
-        if self.execution.is_some() && self.selection.is_none() {
-            return bad("modelExecution requires modelSelection");
-        }
-        if let Some(s) = &self.selection {
-            if !(s["providerId"].as_str().map_or(false, |x| !x.is_empty()) && s["modelId"].as_str().map_or(false, |x| !x.is_empty())) {
-                return bad("modelSelection needs providerId and modelId");
-            }
-        }
-        if let Some(x) = &self.execution {
-            if x["selectionScope"] != "execution" {
-                return bad("modelExecution.selectionScope must be execution");
-            }
-            if let Some(a) = x.get("requestAuth").and_then(|a| a.get("accountScope")).and_then(Value::as_str) {
-                if a.len() != 64 || !a.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
-                    return bad("requestAuth.accountScope must be 64 hex chars");
-                }
-            }
-            if let Some(f) = x.get("selectionFallback") {
-                if !f["rules"].as_array().map_or(false, |r| !r.is_empty()) || f["providerId"].as_str().map_or(true, str::is_empty) {
-                    return bad("selectionFallback needs providerId and rules");
-                }
-            }
-        }
         if let Some(q) = &self.quotes {
             let Some(a) = q.as_array() else { return bad("conversationQuotes must be an array") };
             let mut total = 0;
@@ -232,7 +241,7 @@ impl Engine {
         (p == "account:zai-highspeed-card" || p == "account:bigmodel-highspeed-card").then(|| h.clone())
     }
 
-    fn exec_from(&self, x: &Value, sel: &Value) -> ExecCfg {
+    pub(crate) fn exec_from(&self, x: &Value, sel: &Value) -> ExecCfg {
         let fb = x.get("selectionFallback");
         ExecCfg {
             selection: sel.clone(),

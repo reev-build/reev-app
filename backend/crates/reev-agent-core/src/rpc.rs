@@ -1,5 +1,5 @@
 //! JSON-RPC method surface (names and param spellings follow the CLI's `app-server` protocol).
-use crate::engine::{Engine, ForkTarget, Session};
+use crate::engine::{check_model_selection_and_execution, Engine, ForkTarget, Session};
 use crate::types::*;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -300,10 +300,22 @@ impl Engine {
                 // v4 `commandId` rides along so a queued item can report the client's own id back as
                 // `sourceCommandId`; nothing in the engine routes on it.
                 let command = p.get("commandId").and_then(Value::as_str).filter(|c| !c.is_empty()).map(str::to_string);
+                // Per-execution selection: the reference's send payload carries `modelSelection` plus an
+                // optional `modelExecution` (zcode-protocol `zcodeSessionSendParamsSchema`), and that pair
+                // is how an accelerated turn is expressed. The credentials in it belong to this one turn
+                // and never enter the session's stored selection. The rules are the edit path's rules, in
+                // one shared check, so the two paths cannot drift apart.
+                let selection = p.get("modelSelection").filter(|v| v.is_object()).cloned();
+                let execution = p.get("modelExecution").filter(|v| v.is_object()).cloned();
+                check_model_selection_and_execution(selection.as_ref(), execution.as_ref())?;
+                let exec = match (&selection, &execution) {
+                    (Some(sel), Some(x)) => Some(Arc::new(self.exec_from(x, sel))),
+                    _ => None,
+                };
                 match p.get("mentions").and_then(Value::as_array).filter(|m| !m.is_empty()) {
-                    Some(m) => self.send_rich(sid(&p)?, t, m, &atts, delivery),
-                    None if !atts.is_empty() => self.send_rich(sid(&p)?, t, &[], &atts, delivery),
-                    None => self.send_item_delivered(sid(&p)?, t, None, None, delivery, command),
+                    Some(m) => self.send_rich(sid(&p)?, t, m, &atts, delivery, exec),
+                    None if !atts.is_empty() => self.send_rich(sid(&p)?, t, &[], &atts, delivery, exec),
+                    None => self.send_item_delivered(sid(&p)?, t, None, exec, delivery, command),
                 }
             }
             // The max_tokens banner's action: run the turn again from the history as it stands, so the

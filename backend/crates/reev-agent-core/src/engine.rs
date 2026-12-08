@@ -520,7 +520,7 @@ mod spill;
 mod modelswitch;
 pub mod hostside;
 mod viewcache;
-pub use edit::{map_attachments, EditArgs, ExecCfg, EDIT_QUEUE_FALLBACK_REASON};
+pub use edit::{check_model_selection_and_execution, map_attachments, EditArgs, ExecCfg, EDIT_QUEUE_FALLBACK_REASON};
 
 /// Why a held tool-set change may be applied at once: the cached prefix is being rewritten anyway, so the
 /// cache-saving hold would protect nothing.

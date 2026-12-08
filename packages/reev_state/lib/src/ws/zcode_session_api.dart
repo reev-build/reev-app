@@ -136,8 +136,27 @@ class ZcodeSessionApi {
   }
 
   /// Turn entry: send a user message into the session.
-  Future<Object?> sendMessage({required String sessionId, required String content}) =>
-      _cmd('sendMessage', {'sessionId': sessionId, 'content': content});
+  /// `sendMessage`, optionally with a per-execution selection: the pair an accelerated
+  /// turn carries (the reference's send payload: `modelSelection` plus an optional
+  /// `modelExecution`, and an execution without a selection is refused). Credentials in
+  /// `modelExecution.requestAuth` belong to that one turn and never reach session state.
+  Future<Object?> sendMessage({
+    required String sessionId,
+    required String content,
+    Map<String, Object?>? modelSelection,
+    Map<String, Object?>? modelExecution,
+  }) {
+    if (modelExecution != null && modelSelection == null) {
+      return Future.error(ArgumentError(
+          'modelExecution requires modelSelection'));
+    }
+    return _cmd('sendMessage', {
+      'sessionId': sessionId,
+      'content': content,
+      if (modelSelection != null) 'modelSelection': modelSelection,
+      if (modelExecution != null) 'modelExecution': modelExecution,
+    });
+  }
 
   Future<Object?> stopSession(String sessionId) =>
       _cmd('stopSession', {'sessionId': sessionId});

@@ -28,6 +28,7 @@ export 'src/ws/ws_channel.dart';
 export 'src/ws/ws_conversation_transport.dart';
 export 'src/ws/composer_commands.dart';
 export 'src/ws/highspeed_card_api.dart';
+export 'src/ws/highspeed_card_state.dart';
 export 'src/ws/zcode_session_api.dart';
 export 'src/ws/interactions.dart';
 export 'src/ws/workspace_api.dart';

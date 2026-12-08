@@ -40,6 +40,14 @@ import 'package:path_provider/path_provider.dart';
 /// activity's own creation) is invisible from Dart; `am start -W` covers that
 /// in the harness, and the gap between the two is the answer to "how much of
 /// this is ours".
+/// Opt-in, and const: a debug build measures, and a shipped build measures only
+/// when it was built with `--dart-define=REEV_PERF=true`. Every call site checks
+/// this const, so `flutter build apk --release` with no flag compiles the writer
+/// out of the snapshot instead of checking a flag at runtime. That is the whole
+/// point of it being const: the writer cannot reach a user by accident, and the
+/// proof is that its strings are not in libapp.so.
+const bool kPerfEnabled = kDebugMode || bool.fromEnvironment('REEV_PERF');
+
 class PerfTrace {
   PerfTrace._();
   static final PerfTrace instance = PerfTrace._();
@@ -298,10 +306,7 @@ class PerfTrace {
     // `flutter test` sets FLUTTER_TEST: a widget test has no support directory
     // and no business writing files.
     if (Platform.environment['FLUTTER_TEST'] == 'true') return false;
-    // Debug builds write; a shipped build writes only when it was built for
-    // measurement (`--dart-define=REEV_PERF=true`). The writer must be opt-in
-    // in anything that reaches a user, so it cannot land by accident.
-    return kDebugMode || const bool.fromEnvironment('REEV_PERF');
+    return kPerfEnabled;
   }
 
   static Future<String> _supportDir() async =>

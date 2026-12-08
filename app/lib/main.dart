@@ -153,11 +153,11 @@ Future<void> main() async {
   // Measured from the same clock as the first-frame log, so every number in the
   // launch record is on one timebase. Started before the binding: what main()
   // does before runApp is part of the cold start the user waits through.
-  PerfTrace.instance.start(launchClock);
+  if (kPerfEnabled) PerfTrace.instance.start(launchClock);
   WidgetsFlutterBinding.ensureInitialized();
-  PerfTrace.instance.attach();
+  if (kPerfEnabled) PerfTrace.instance.attach();
   final prefs = await preframeLaunchPrefs();
-  PerfTrace.instance.mark('prefs');
+  if (kPerfEnabled) PerfTrace.instance.mark('prefs');
   runApp(ReevLaunch(
     startedAt: launchClock,
     initialLocale: prefs?.locale,
@@ -213,7 +213,7 @@ Future<LaunchReady> bootReevApp(
   onPhase(LaunchPhase.startingServices);
   final embedded = await startEmbeddedHub(repo.clientId(), onProgress: (phase) {
     if (phase == 'service-started') {
-      PerfTrace.instance.mark('service_started');
+      if (kPerfEnabled) PerfTrace.instance.mark('service_started');
       onPhase(LaunchPhase.waiting);
     }
     // A start that follows a process death mid-unpack: the boot is redoing work
@@ -226,6 +226,8 @@ Future<LaunchReady> bootReevApp(
   // The two numbers the launch is judged by, recorded where they happen rather
   // than inferred from a screen recording: hub_ready is the endpoint the app
   // can talk to, hub_failed is a launch that ended on the connect screen.
-  PerfTrace.instance.mark(embedded == null ? 'hub_failed' : 'hub_ready');
+  if (kPerfEnabled) {
+    PerfTrace.instance.mark(embedded == null ? 'hub_failed' : 'hub_ready');
+  }
   return LaunchReady(repo: repo, connection: embedded);
 }

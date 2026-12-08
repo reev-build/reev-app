@@ -1,0 +1,118 @@
+name: perf-marks-proof
+
+# Proves the measurement writer is not in a release snapshot, and produces
+# nothing installable: both release APKs are unzipped, inspected for the
+# writer's own strings, and deleted inside the same job. Only the grep report
+# leaves this run.
+#
+# The build is x86_64 because the native libraries the reused setup produces are
+# x86_64; the ABI does not change what the Dart tree shaker keeps.
+#
+# Two builds, one difference. Without the flag the writer must be absent (it is
+# const-gated, so the tree shaker drops it). With `--dart-define=REEV_PERF=true`
+# the same strings must be present, which is what makes the first result mean
+# something: the markers are greppable, and the measurement path still compiles.
+on:
+  push:
+    branches: [perf-marks]
+  workflow_dispatch:
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_RELEASE_LTO: "off"
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+
+jobs:
+  absent:
+    if: github.repository == 'reev-build/reev-app'
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+      - name: signing keystore, when the secret is present
+        env:
+          REEV_KEYSTORE_B64: ${{ secrets.REEV_KEYSTORE_B64 }}
+        run: |
+          set -e
+          if [ -z "${REEV_KEYSTORE_B64:-}" ]; then
+            # A measurement APK is never installed on his phone, so a debug-key
+            # signature is acceptable here and only here.
+            echo "no keystore secret: this build will carry the debug certificate"
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/ks"
+          printf '%s' "$REEV_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/ks/reev-release.p12"
+          test -s "$RUNNER_TEMP/ks/reev-release.p12"
+          echo "REEV_KEYSTORE_PATH=$RUNNER_TEMP/ks/reev-release.p12" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: dtolnay/rust-toolchain@1.90.0
+        with: { targets: "x86_64-linux-android" }
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with: { ndk-version: r28c, add-to-path: false }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: "backend -> target", key: "x86_64" }
+      - uses: taiki-e/install-action@v2
+        with: { tool: cargo-ndk }
+      - name: cargo ndk reev-android (x86_64)
+        working-directory: backend
+        env: { ANDROID_NDK_HOME: "${{ steps.ndk.outputs.ndk-path }}" }
+        run: cargo ndk -t x86_64 -o ../jniLibs build --release -p reev-android --no-default-features
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, flutter-version: "3.50.2", cache: true }
+      - name: record the renderer
+        run: flutter --version --machine
+      - uses: gradle/actions/setup-gradle@v4
+        with: { cache-read-only: false }
+      - name: jniLibs into the app
+        run: |
+          set -e
+          mkdir -p app/android/app/src/main/jniLibs
+          cp -r jniLibs/. app/android/app/src/main/jniLibs/
+      - name: release build, no perf flag, and a grep for the writer's strings
+        working-directory: app
+        run: |
+          set -euo pipefail
+          grep_so() { # apk label
+            local apk="$1" label="$2"
+            rm -rf /tmp/inspect && mkdir -p /tmp/inspect
+            unzip -q -o "$apk" 'lib/x86_64/libapp.so' -d /tmp/inspect
+            local so=/tmp/inspect/lib/x86_64/libapp.so
+            echo "== $label: $so $(stat -c %s "$so") bytes"
+            for marker in 'perf.jsonl' 'perf.1.jsonl' 'launch.count'; do
+              local n
+              n=$(strings "$so" | grep -c -F "$marker" || true)
+              echo "$label marker=$marker hits=$n"
+              echo "$label marker=$marker hits=$n" >> "$GITHUB_WORKSPACE/proof.txt"
+            done
+          }
+          flutter build apk --release --target-platform android-x64 \
+            --dart-define=REEV_BUILD_ID="${GITHUB_SHA:0:12}"
+          grep_so build/app/outputs/flutter-apk/app-release.apk "release-no-flag"
+          mv build/app/outputs/flutter-apk/app-release.apk /tmp/a.apk
+          # Same build mode, only the opt-in flag differs: the strings have to
+          # be there, or the run above proved nothing about the grep.
+          flutter build apk --release --target-platform android-x64 \
+            --dart-define=REEV_BUILD_ID="${GITHUB_SHA:0:12}" --dart-define=REEV_PERF=true
+          grep_so build/app/outputs/flutter-apk/app-release.apk "release-with-flag"
+          # Nothing installable survives this job.
+          rm -f /tmp/a.apk build/app/outputs/flutter-apk/app-release.apk
+          test ! -e build/app/outputs/flutter-apk/app-release.apk
+      - name: verdict
+        run: |
+          set -euo pipefail
+          cat proof.txt
+          python3 - <<'EOF'
+          rows = [l.split() for l in open('proof.txt') if 'marker=' in l]
+          absent = {(l[0], l[1]): int(l[2].split('=')[1]) for l in rows if l[0] == 'release-no-flag'}
+          present = {(l[0], l[1]): int(l[2].split('=')[1]) for l in rows if l[0] == 'release-with-flag'}
+          bad = [k for k, v in absent.items() if v != 0]
+          miss = [k for k, v in present.items() if v == 0]
+          print('absent as expected:', not bad, bad)
+          print('present with the flag:', not miss, miss)
+          raise SystemExit(0 if not bad and not miss else 1)
+          EOF
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: perf-marks-proof, path: proof.txt, retention-days: 30 }

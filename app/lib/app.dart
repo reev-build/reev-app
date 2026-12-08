@@ -78,11 +78,11 @@ class _ReevAppState extends ConsumerState<ReevApp> {
     // Every frame window is tagged with the route it was drawn for, so the
     // heavy screen gets named instead of guessed at. A route change closes the
     // current window, so no window spans two screens.
-    PerfTrace.instance.setScreen(_screenOf(_router));
+    if (kPerfEnabled) PerfTrace.instance.setScreen(_screenOf(_router));
     _router.routerDelegate.addListener(_onRouteChanged);
     // The app's own UI, painted: the end of the launch that the user waits for.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      PerfTrace.instance.mark('app_frame');
+      if (kPerfEnabled) PerfTrace.instance.mark('app_frame');
     });
   }
 
@@ -92,7 +92,9 @@ class _ReevAppState extends ConsumerState<ReevApp> {
     super.dispose();
   }
 
-  void _onRouteChanged() => PerfTrace.instance.setScreen(_screenOf(_router));
+  void _onRouteChanged() {
+    if (kPerfEnabled) PerfTrace.instance.setScreen(_screenOf(_router));
+  }
 
   /// A route as a stable short name: a session id or a query string is noise in
   /// a measurement, the screen it opens is the datum.

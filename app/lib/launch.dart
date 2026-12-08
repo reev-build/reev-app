@@ -90,7 +90,7 @@ class _ReevLaunchState extends State<ReevLaunch> {
       if (sw == null) return;
       final ms = sw.elapsedMilliseconds;
       firstFrameMs.value = ms;
-      PerfTrace.instance.mark('first_frame');
+      if (kPerfEnabled) PerfTrace.instance.mark('first_frame');
       debugPrint('REEV first frame: $ms ms after main()');
     });
     _ticker = Timer.periodic(const Duration(milliseconds: 250), (_) {

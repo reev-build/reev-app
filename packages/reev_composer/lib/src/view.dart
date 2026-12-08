@@ -1670,6 +1670,11 @@ class _State extends ConsumerState<ReevComposerView> {
         ReevSuggestionHint(
             trigger: r'$',
             label: l10n?.chatComposerSkillShortcut ?? 'Choose skills'),
+        // `#` is the reference's fourth trigger and it opens sessions, not the
+        // mixed context list (MentionPlugin.tsx:176-177 @82a618d4).
+        ReevSuggestionHint(
+            trigger: '#',
+            label: l10n?.chatComposerInsertSessionShortcut ?? 'Mention a chat'),
       ],
       footerNote:
           l10n?.chatComposerContextSearchHint ??

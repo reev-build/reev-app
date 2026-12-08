@@ -126,7 +126,11 @@ class ReevComposerController extends TextEditingController {
     final tok = text.substring(i, end);
     // Original (activePromptInputToken / slashCommands.ts): `@` and `$` start
     // after whitespace anywhere; `/` only at the start of a line.
-    if (tok[0] != '@' && tok[0] != r'$' && tok[0] != '/') return null;
+    // `#` is the reference's session trigger (MentionPlugin.tsx:176-177): a
+    // mention of a chat, not of a file or a plugin.
+    if (tok[0] != '@' && tok[0] != r'$' && tok[0] != '/' && tok[0] != '#') {
+      return null;
+    }
     if (tok[0] == '/' && i > 0 && text[i - 1] != '\n') return null;
     if (tok.codeUnits.any((u) => u >= _base && u <= _max)) return null;
     return (trigger: tok[0], query: tok.substring(1), start: i, end: end);

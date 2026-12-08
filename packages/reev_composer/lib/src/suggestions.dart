@@ -216,6 +216,15 @@ class ComposerSuggestionSource {
             ReevChipKind.subagent, titles.agents, preview),
       ];
     }
+    if (trigger == '#') {
+      // The reference routes `#` to sessions alone and never falls back to the
+      // mixed list (MentionPlugin.tsx:176-177, mentionPanelRouting.ts:25-42
+      // @82a618d4). Widening the search to same-authority workspaces is not
+      // wired here yet: the session index we hold is the current one.
+      return _entries(_filterEntries(catalog().sessions, query),
+              ReevChipKind.session, titles.sessions, perGroup)
+          .toList();
+    }
     _latest = query;
     final hit = _cache[query];
     if (hit == null) _schedule(query);

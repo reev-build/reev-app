@@ -65,6 +65,12 @@ List<String> renderedTexts(WidgetTester t) => [
         if (w.data != null) w.data!,
     ];
 
+/// A percent row's drawn text, with the isolate marks removed: the label is one
+/// isolated run (percentRun) so an Arabic paragraph cannot move the sign, and
+/// the marks do not show on screen.
+Finder shareLabel(String value) => find.byWidgetPredicate(
+    (w) => w is Text && w.data != null && stripIsolates(w.data!) == value);
+
 void main() {
   testWidgets('a row with no number reads not counted, a sent zero stays zero',
       (t) async {
@@ -75,8 +81,8 @@ void main() {
     // Two measured sources of 3300 and one the hub reported as 0: half the
     // measured breakdown each, and the reported zero is a zero share, not a
     // blank.
-    expect(find.text('50%'), findsNWidgets(2));
-    expect(find.text('0%'), findsOneWidget);
+    expect(shareLabel('50%'), findsNWidgets(2));
+    expect(shareLabel('0%'), findsOneWidget);
     expect(find.text('not counted'), findsNothing);
     expect(find.byKey(const ValueKey('context-breakdown-estimate-note')),
         findsOneWidget);
@@ -94,11 +100,11 @@ void main() {
     // 12700 measured tokens. Shares are computed from what was measured, like
     // the reference (contextUsage.tsx:186-192), not from the context window:
     // a share of the window would be a second claim about the same number.
-    expect(find.text('11.8%'), findsOneWidget); // system 1500
-    expect(find.text('55.1%'), findsOneWidget); // tools 7000
-    expect(find.text('7.1%'), findsOneWidget); // memory 900
-    expect(find.text('0%'), findsOneWidget); // summary, reported 0
-    expect(find.text('26%'), findsOneWidget); // messages 3300
+    expect(shareLabel('11.8%'), findsOneWidget); // system 1500
+    expect(shareLabel('55.1%'), findsOneWidget); // tools 7000
+    expect(shareLabel('7.1%'), findsOneWidget); // memory 900
+    expect(shareLabel('0%'), findsOneWidget); // summary, reported 0
+    expect(shareLabel('26%'), findsOneWidget); // messages 3300
     expect(find.text('not counted'), findsNWidgets(2));
   });
 
@@ -165,9 +171,10 @@ void main() {
   });
 
   test('a share of nothing has no denominator and prints none', () {
-    expect(breakdownShareLabel(3000, 12700), '23.6%');
-    expect(breakdownShareLabel(0, 12700), '0%');
-    expect(breakdownShareLabel(1, 3), '33.3%');
+    // One isolated run, like cacheHitRateLabel: see percentRun.
+    expect(stripIsolates(breakdownShareLabel(3000, 12700)!), '23.6%');
+    expect(stripIsolates(breakdownShareLabel(0, 12700)!), '0%');
+    expect(stripIsolates(breakdownShareLabel(1, 3)!), '33.3%');
     expect(breakdownShareLabel(5, 0), isNull,
         reason: 'nothing measured: no share exists to print');
   });

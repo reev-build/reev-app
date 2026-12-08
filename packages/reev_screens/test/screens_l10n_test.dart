@@ -25,7 +25,10 @@ void main() {
     final en = await load('en');
     expect(ar.automationsEditTooltip('Nightly build'), contains('\u2068Nightly build\u2069'));
     expect(en.automationsEditTooltip('Nightly build'), 'Edit Nightly build');
-    expect(ar.rewindLines(12, 3), '+\u206812\u2069 -\u20683\u2069');
+    // One isolate around the whole run, sign inside: the sign belongs to the
+    // number it signs, so a commit that pushes it back outside the isolate
+    // (drawing the plus to the paragraph direction) fails on this line.
+    expect(ar.rewindLines(12, 3), '\u2068+12 -3\u2069');
   });
   test('Western digits in Arabic turn label', () async {
     final ar = await load('ar');

@@ -4,6 +4,7 @@ import 'package:reev_design/reev_design.dart';
 
 import 'hero_visual.dart';
 import 'onboarding_strings.dart';
+import 'package:reev_l10n/reev_l10n.dart';
 
 /// Wizard steps, in the exact enabled order of OnboardingDialog.tsx
 /// (plugins-import and agent-settings are disabled upstream).
@@ -1054,7 +1055,7 @@ class _MigrationStep extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    '${execution.progress}%',
+                    percentRun(execution.progress),
                     style: typography.base.copyWith(
                       color: colors.foregroundSubtle,
                     ),

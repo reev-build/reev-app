@@ -146,6 +146,14 @@ Map<String, String> _strings(String name) {
 
 Set<String> _placeholders(String v) => {
       for (final m in RegExp(r'\$\{?(\w+)\}?').allMatches(v)) m.group(1)!,
+      // A value can arrive through a wrapper call, e.g. the Arabic
+      // 'جارٍ النقل... ${percentRun(progress)}': the variable is still
+      // interpolated, so read the identifiers inside the braces too. A wrapper
+      // that drops its argument (percentRun(0)) leaves the variable out of this
+      // set and the parity check below goes red.
+      for (final m in RegExp(r'\$\{([^}]*)\}').allMatches(v))
+        for (final a in RegExp(r'[A-Za-z_]\w*').allMatches(m.group(1)!))
+          a.group(0)!,
     };
 
 /// Arabic that has lost an English placeholder. Reported to the Arabic sweep on

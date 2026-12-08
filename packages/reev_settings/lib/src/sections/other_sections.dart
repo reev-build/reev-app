@@ -666,7 +666,7 @@ class _UsageSectionState extends State<UsageSection> {
               l.settingsUsageCacheHitRate,
               u.cacheHitRate == null
                   ? dash
-                  : '${(u.cacheHitRate! * 100).round()}%',
+                  : percentRun((u.cacheHitRate! * 100).round()),
             ),
             stat(
               approx
@@ -826,7 +826,7 @@ class _UsageSectionState extends State<UsageSection> {
                   Text(
                     l.settingsUsageModelChartDescription(
                       u.models.first.label(l.settingsUsageUnknownModel),
-                      '${(u.models.first.share * 100).round()}%',
+                      percentRun((u.models.first.share * 100).round()),
                     ),
                     style: t.sm.copyWith(color: c.foregroundSubtle),
                   ),
@@ -852,7 +852,7 @@ class _UsageSectionState extends State<UsageSection> {
                             ),
                             const SizedBox(width: 8),
                             Text(
-                              '${(u.models[i].share * 100).round()}%',
+                              percentRun((u.models[i].share * 100).round()),
                               style: t.sm.copyWith(color: c.foregroundSubtle),
                             ),
                           ],
@@ -886,7 +886,7 @@ class _UsageSectionState extends State<UsageSection> {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          '${(u.otherModels!.share * 100).round()}%',
+                          percentRun((u.otherModels!.share * 100).round()),
                           style: t.sm.copyWith(color: c.foregroundSubtle),
                         ),
                       ],
@@ -895,7 +895,7 @@ class _UsageSectionState extends State<UsageSection> {
                   note(
                     '${l.settingsUsageFavoriteModel}: '
                     '${u.models.first.label(l.settingsUsageUnknownModel)} · '
-                    '${l.settingsUsageFavoriteModelShare('${(u.models.first.share * 100).round()}%')}',
+                    '${l.settingsUsageFavoriteModelShare(percentRun((u.models.first.share * 100).round()))}',
                     key: const ValueKey('usage-favorite-model'),
                   ),
                 ],

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
+import 'package:reev_l10n/reev_l10n.dart';
 
 import 'context_breakdown_panel.dart';
 import 'package:reev_state/reev_state.dart' hide Row;
@@ -29,7 +30,7 @@ String? cacheHitRateLabel(double? rate) {
   if (rate == null || !rate.isFinite) return null;
   if (rate < kCacheHitRateDisplayThreshold) return null;
   final t = (rate * 100).toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '');
-  return '$t%';
+  return percentRun(t);
 }
 
 /// Context window indicator: a ring (used / size) in the toolbar; tap opens

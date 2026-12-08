@@ -649,9 +649,11 @@ mod tests {
     #[test]
     fn the_converted_handlers_read_their_description_from_the_contract() {
         let r = reev_agent_tools_testkit::registry();
+        // Bash is not here: it reads the contract text and appends one sentence naming this runtime's
+        // working-directory confinement, so it is a declared deviation in the guard below.
         let names = ["TodoRead", "EnterPlanMode", "Glob", "TaskStop", "DbSchema", "DbQuery",
             "DbRelation", "DbRules", "DbStatus", "DbLookup", "DbProfile", "TaskOutput",
-            "Edit", "Read", "Grep", "TodoWrite", "ExitPlanMode", "Bash"];
+            "Edit", "Read", "Grep", "TodoWrite", "ExitPlanMode"];
         let mut checked = 0;
         for name in names {
             let Some(tool) = r.get(name) else { continue };
@@ -686,6 +688,12 @@ mod tests {
     /// the tool and both strings; a named tool that has been fixed also fails, so an entry cannot rot
     /// into a permit for the next divergence.
     const DECLARED_DESCRIPTION_DEVIATIONS: &[(&str, &str)] = &[
+        (
+            "Bash",
+            "this runtime confines the working directory to the workspace and resets a cwd that ends \
+             outside it (bash.rs refuses and reports it); the contract's text says nothing about any \
+             confinement, so the handler appends one sentence saying what the model will hit",
+        ),
         (
             "GetWorkflowRun",
             "the contract promises progress, token usage and the tail of the run's log narration; this \
@@ -757,9 +765,10 @@ mod tests {
             assert!(!reason.trim().is_empty(), "{name} deviates for no stated reason");
             assert!(get(name).is_some(), "{name} is declared as a deviation but has no contract row");
         }
-        // 44 of the 49 the testkit serves when this landed. A floor, so a tool this crate gains does
-        // not move it; a handler that stops reading the contract fails above instead.
-        assert!(equal >= 44, "only {equal} served tools read their description out of the contract");
+        // 43 of the 49 the testkit serves: 44 until Bash appended the sentence naming this runtime's
+        // working-directory confinement and joined the declared list. A floor, so a tool this crate
+        // gains does not move it; a handler that stops reading the contract fails above instead.
+        assert!(equal >= 43, "only {equal} served tools read their description out of the contract");
     }
 
     /// The list above is asserted to exist, not to say anything in particular: a handler could drop

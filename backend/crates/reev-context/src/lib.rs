@@ -338,7 +338,11 @@ pub fn edit_result(path: &str, old: &str, new: &str, ctx: usize) -> String {
     }
     let plus = d.lines().filter(|l| l.starts_with('+') && !l.starts_with("+++")).count();
     let minus = d.lines().filter(|l| l.starts_with('-') && !l.starts_with("---")).count();
-    format!("[edited {path}: +{plus} -{minus} lines, {} lines now; diff omitted because it is large, Read the file to verify]", new.lines().count())
+    // The model has the file from the Read that read-before-edit requires, and it wrote the
+    // replacement itself, so its copy plus this edit is the current file. Asking it to Read the file
+    // to verify cost a full re-read of a large file to learn what it already knew; the reference's
+    // Edit result instead says the state is current and not to read it back (handlers/edit.ts:67-86).
+    format!("[edited {path}: +{plus} -{minus} lines, {} lines now; diff omitted because it is large; your copy of the file plus this replacement is current, no need to Read it back]", new.lines().count())
 }
 
 /// Minimal line diff (LCS) in unified-ish form, instead of re-sending a whole file after an edit.
@@ -608,6 +612,32 @@ pub fn context_usage(used: usize, window: usize, cached: usize, reserve_output: 
     json!({"used": used, "window": window, "usable": usable, "percent": pct, "cached": cached,
         "level": level, "compact_at_percent": 75,
         "label": format!("{:.1}k / {:.0}k", used as f64 / 1000.0, usable as f64 / 1000.0)})
+}
+
+#[cfg(test)]
+mod no_reread_after_a_large_edit_tests {
+    use super::edit_result;
+
+    /// The over-cap Edit result used to end "Read the file to verify", which on a large file costs a
+    /// full re-read to learn what the model already wrote. Pin the receipt instead of the chore.
+    #[test]
+    fn a_large_edit_result_does_not_ask_for_a_re_read() {
+        let old: String = (0..400).map(|i| format!("line {i}\n")).collect();
+        let new: String = (0..400).map(|i| format!("LINE {i}\n")).collect();
+        let r = edit_result("a.rs", &old, &new, 3);
+        assert!(r.starts_with("[edited a.rs: +400 -400 lines"), "{r}");
+        assert!(!r.contains("Read the file to verify"), "{r}");
+        assert!(r.contains("no need to Read it back"), "{r}");
+    }
+
+    /// A small diff is still sent whole: the cap only changes what happens above it.
+    #[test]
+    fn a_small_edit_result_still_carries_the_diff() {
+        let r = edit_result("a.rs", "one\ntwo\n", "one\nTWO\n", 3);
+        assert!(r.contains("-two"), "{r}");
+        assert!(r.contains("+TWO"), "{r}");
+        assert!(!r.contains("no need to Read it back"), "{r}");
+    }
 }
 
 #[cfg(test)]

@@ -1133,6 +1133,32 @@ mod tests {
     use super::*;
     use crate::{ctx_for_tests, Registry};
 
+    /// The sentence above the cap promises the model need not read the file back, so the promise has
+    /// to hold: after an Edit the same file can be edited again with no Read in between.
+    #[test]
+    fn a_second_edit_needs_no_read_in_between() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = ctx_for_tests(d.path());
+        let r = Registry::with_builtin();
+        let p = d.path().join("a.txt");
+        std::fs::write(&p, "line one\nline two\nline three\n").unwrap();
+        let path = p.to_str().unwrap();
+        let rd = r.execute(&ctx, "Read", serde_json::json!({"file_path": path}));
+        assert!(rd.text.contains("line one"), "{}", rd.text);
+        let e1 = r.execute(&ctx, "Edit", serde_json::json!({"file_path": path, "old_string": "line two", "new_string": "line 2"}));
+        assert!(e1.text.contains("has been updated"), "{}", e1.text);
+        let e2 = r.execute(&ctx, "Edit", serde_json::json!({"file_path": path, "old_string": "line three", "new_string": "line 3"}));
+        assert!(e2.text.contains("has been updated"), "{}", e2.text);
+        assert!(std::fs::read_to_string(&p).unwrap().contains("line 3"));
+        // Control: the same edit on a file that was never read is refused, so the pass above is the
+        // edit-before-read rule allowing it rather than the rule being absent.
+        let q = d.path().join("b.txt");
+        std::fs::write(&q, "line one\n").unwrap();
+        let e3 = r.execute(&ctx, "Edit", serde_json::json!({"file_path": q.to_str().unwrap(), "old_string": "line one", "new_string": "line 1"}));
+        assert!(!e3.text.contains("has been updated"), "{}", e3.text);
+        assert!(e3.text.to_lowercase().contains("read"), "{}", e3.text);
+    }
+
     #[test]
     fn root_remap_sends_files_dir_writes_into_workspace() {
         // Device 29d3c22: a relative Write ran under the app files dir (outside the workspace the

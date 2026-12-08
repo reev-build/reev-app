@@ -970,7 +970,11 @@ mod tests {
         // 186 is 185 plus zcode-session readModelTrajectory (session/trajectory), added by
         // 14e2ad5c "trajectory sheet: feed it from session/trajectory" together with the client
         // that calls it.
-        assert_eq!(methods.len(), 186);
+        // 187 is 186 plus the session import route importSession (session/import), added by
+        // 2539f6ae "feat(session): an import route that is idempotent on the source, not a second
+        // create" together with the client that calls it. That commit left the census at 186; the
+        // number and this line move here rather than in a re-cut of a commit already pushed.
+        assert_eq!(methods.len(), 187);
         for m in [
             "host/file/readdir",
             "host/git/getRepositorySummary",

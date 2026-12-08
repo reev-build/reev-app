@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:reev_l10n/reev_l10n.dart';
 
 /// Strings for the onboarding / login / purchase-entry flows.
 ///
@@ -494,7 +495,8 @@ class ReevOnboardingStringsAr extends ReevOnboardingStrings {
   @override
   String get actionBeginMigration => 'بدء النقل';
   @override
-  String migrationProgress(int progress) => 'جارٍ النقل... $progress%';
+  String migrationProgress(int progress) =>
+      'جارٍ النقل... ${percentRun(progress)}';
   @override
   String get migrationReady => 'جارٍ تجهيز خطة النقل...';
   @override

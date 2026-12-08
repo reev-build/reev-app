@@ -204,7 +204,9 @@ void main() {
       for (final k in wireKeys)
         t.widget<Text>(find.byKey(ValueKey('context-breakdown-$k'))).data!,
     ];
-    expect(values.where((v) => v.endsWith('%')), hasLength(5),
+    // A share is one isolated run (percentRun), so strip the marks before
+    // asking what the row says.
+    expect(values.where((v) => stripIsolates(v).endsWith('%')), hasLength(5),
         reason: 'five sources carry a share: $values');
     expect(values.where((v) => v == labels.contextBreakdownUnavailable),
         hasLength(2),

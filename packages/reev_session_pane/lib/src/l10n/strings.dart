@@ -920,9 +920,9 @@ class PaneStrings {
     'errDismiss': 'إغلاق الخطأ',
     'remoteReconnect': 'إعادة الاتصال',
     'errClaudeUnknownCommand':
-        'لا يتعرف Claude Code على {command}. تحقق من اسم الأمر، أو بدّل إلى وكيل/مهارة تدعمه وحاول مرة أخرى.',
+        'لا يتعرف Claude Code على ⁨{command}⁩. تحقق من اسم الأمر، أو بدّل إلى وكيل/مهارة تدعمه وحاول مرة أخرى.',
     'errClaudeUnknownCommandArgs':
-        'لا يتعرف Claude Code على {command} (الوسائط: {args}). تحقق من اسم الأمر، أو بدّل إلى وكيل/مهارة تدعمه وحاول مرة أخرى.',
+        'لا يتعرف Claude Code على ⁨{command}⁩ (الوسائط: ⁨{args}⁩). تحقق من اسم الأمر، أو بدّل إلى وكيل/مهارة تدعمه وحاول مرة أخرى.',
     'errSuspiciousEmpty':
         'لم يُرجع النموذج أي محتوى (غالبًا بسبب انتهاء صلاحية الرمز أو مشاكل في الخطة). أرسل مرة أخرى.',
     'errCode_TASK_OWNED_BY_OTHER_HOST':

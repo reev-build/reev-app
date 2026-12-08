@@ -1196,7 +1196,7 @@ class ReevL10nAr extends ReevL10n {
   @override
   String settingsExecutionTestAuthenticated(
       String host, String latency, String port) {
-    return 'نجح تسجيل دخول SSH إلى ⁨$host⁩:⁨$port⁩ ونُفّذ أمر (⁨$latency⁩ مللي ثانية): المصادقة تعمل';
+    return 'نجح تسجيل دخول SSH إلى ⁨$host:$port⁩ ونُفّذ أمر (⁨$latency⁩ مللي ثانية): المصادقة تعمل';
   }
 
   @override
@@ -1240,7 +1240,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsExecutionTestOk(String host, String port) {
-    return 'يمكن الوصول: قبل ⁨$host⁩:⁨$port⁩ الاتصال';
+    return 'يمكن الوصول: قبل ⁨$host:$port⁩ الاتصال';
   }
 
   @override
@@ -2716,7 +2716,7 @@ class ReevL10nAr extends ReevL10n {
   @override
   String conversationShareWarningArtifactTypeSkipped(String allowedFormats,
       String artifactDisplayName, String artifactType, String turnOrdinal) {
-    return 'الدورة ⁨$turnOrdinal⁩: ⁨$artifactDisplayName⁩ (⁨$artifactType⁩) غير مدعوم فتم تخطيه. الأنواع المدعومة: ⁨$allowedFormats⁩.';
+    return 'الدورة ⁨$turnOrdinal: $artifactDisplayName⁩ (⁨$artifactType⁩) غير مدعوم فتم تخطيه. الأنواع المدعومة: ⁨$allowedFormats⁩.';
   }
 
   @override
@@ -3433,7 +3433,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get botsSetupGuideWeixinCreate3 =>
-      'يستخدم Reev عميل iLink مدمجًا: `/ilink/bot/getupdates` للاستطلاع الطويل و`/ilink/bot/sendmessage` للردود.';
+      'يستخدم Reev عميل iLink مدمجًا: `/⁠ilink/⁠bot/⁠getupdates` للاستطلاع الطويل و`/⁠ilink/⁠bot/⁠sendmessage` للردود.';
 
   @override
   String get botsSetupGuideWeixinBind1 =>
@@ -3487,7 +3487,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get botsSetupGuideWebhookBind1 =>
-      'أرسل رد نداء رسالة خاصة بـ POST إلى نقطة نهاية Reev `/api/bots/webhook`.';
+      'أرسل رد نداء رسالة خاصة بـ POST إلى نقطة نهاية Reev `/⁠api/⁠bots/⁠webhook`.';
 
   @override
   String botsSetupGuideWebhookBind2(String command) {
@@ -6366,7 +6366,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String codeBlockMermaidZoomToPercent(num percent) {
-    return 'تكبير إلى $percent%';
+    return 'تكبير إلى ⁨$percent%⁩';
   }
 
   @override
@@ -6805,7 +6805,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String updateToastAlreadyDownloading(String progress) {
-    return 'جارٍ تنزيل الإصدار الجديد (⁨$progress⁩%)';
+    return 'جارٍ تنزيل الإصدار الجديد (⁨$progress%⁩)';
   }
 
   @override
@@ -8760,7 +8760,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String remoteLogSshTarget(String host, String port, String username) {
-    return 'هدف SSH: ⁨$username⁩@⁨$host⁩:⁨$port⁩';
+    return 'هدف SSH: ⁨$username@$host:$port⁩';
   }
 
   @override
@@ -9080,7 +9080,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String taskListChangeStats(String added, String removed) {
-    return '+⁨$added⁩ -⁨$removed⁩';
+    return '+⁨$added -$removed⁩';
   }
 
   @override
@@ -9871,13 +9871,13 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsMemoryViewerUpdatedDateMonthDay(String day, String month) {
-    return '⁨$day⁩/⁨$month⁩';
+    return '⁨$day/$month⁩';
   }
 
   @override
   String settingsMemoryViewerUpdatedDateYearMonthDay(
       String day, String month, String year) {
-    return '⁨$day⁩/⁨$month⁩/⁨$year⁩';
+    return '⁨$day/$month/$year⁩';
   }
 
   @override
@@ -11543,40 +11543,40 @@ class ReevL10nAr extends ReevL10n {
   @override
   String settingsModelProviderProviderSaveFailure(
       String error, String provider) {
-    return 'فشل حفظ ⁨$provider⁩: ⁨$error⁩';
+    return 'فشل حفظ ⁨$provider: $error⁩';
   }
 
   @override
   String settingsModelProviderModelSaving(String model, String provider) {
-    return 'جارٍ حفظ ⁨$provider⁩ / ⁨$model⁩';
+    return 'جارٍ حفظ ⁨$provider / $model⁩';
   }
 
   @override
   String settingsModelProviderModelSaveSuccess(String model, String provider) {
-    return 'تم حفظ ⁨$provider⁩ / ⁨$model⁩';
+    return 'تم حفظ ⁨$provider / $model⁩';
   }
 
   @override
   String settingsModelProviderModelDeleting(String model, String provider) {
-    return 'جارٍ حذف ⁨$provider⁩ / ⁨$model⁩';
+    return 'جارٍ حذف ⁨$provider / $model⁩';
   }
 
   @override
   String settingsModelProviderModelDeleteSuccess(
       String model, String provider) {
-    return 'تم حذف ⁨$provider⁩ / ⁨$model⁩';
+    return 'تم حذف ⁨$provider / $model⁩';
   }
 
   @override
   String settingsModelProviderModelDeleteFailure(
       String error, String model, String provider) {
-    return 'فشل حذف ⁨$provider⁩ / ⁨$model⁩: ⁨$error⁩';
+    return 'فشل حذف ⁨$provider / $model: $error⁩';
   }
 
   @override
   String settingsModelProviderModelSaveFailure(
       String error, String model, String provider) {
-    return 'فشل حفظ ⁨$provider⁩ / ⁨$model⁩: ⁨$error⁩';
+    return 'فشل حفظ ⁨$provider / $model: $error⁩';
   }
 
   @override
@@ -13070,7 +13070,7 @@ class ReevL10nAr extends ReevL10n {
   @override
   String settingsModelProviderCodingPlanOverseasPaymentCardExpires(
       String month, String year) {
-    return 'تنتهي ⁨$month⁩/⁨$year⁩';
+    return 'تنتهي ⁨$month/$year⁩';
   }
 
   @override
@@ -13965,7 +13965,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String sidebarUsagePlanPercentUsed(num percent) {
-    return 'تم استخدام $percent%';
+    return 'تم استخدام ⁨$percent%⁩';
   }
 
   @override
@@ -14367,7 +14367,7 @@ class ReevL10nAr extends ReevL10n {
   @override
   String settingsModelProviderTestConnectionFailed(
       String provider, String reason) {
-    return 'فشل الاتصال بـ ⁨$provider⁩: ⁨$reason⁩';
+    return 'فشل الاتصال بـ ⁨$provider: $reason⁩';
   }
 
   @override
@@ -14392,13 +14392,13 @@ class ReevL10nAr extends ReevL10n {
   @override
   String settingsModelProviderTestModelConnectingWithIdentity(
       String model, String provider) {
-    return 'جارٍ اختبار ⁨$provider⁩ / ⁨$model⁩';
+    return 'جارٍ اختبار ⁨$provider / $model⁩';
   }
 
   @override
   String settingsModelProviderTestModelSuccessWithIdentity(
       String model, String provider) {
-    return 'تم الاتصال بـ ⁨$provider⁩ / ⁨$model⁩';
+    return 'تم الاتصال بـ ⁨$provider / $model⁩';
   }
 
   @override
@@ -14407,7 +14407,7 @@ class ReevL10nAr extends ReevL10n {
   @override
   String settingsModelProviderTestModelFailedWithIdentity(
       String model, String provider, String reason) {
-    return 'فشل الاتصال بـ ⁨$provider⁩ / ⁨$model⁩: ⁨$reason⁩';
+    return 'فشل الاتصال بـ ⁨$provider / $model: $reason⁩';
   }
 
   @override
@@ -16578,7 +16578,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsSyncImportingCurrentTask(String agent, String category) {
-    return 'الحالي: ⁨$agent⁩ / ⁨$category⁩';
+    return 'الحالي: ⁨$agent / $category⁩';
   }
 
   @override
@@ -16793,7 +16793,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String onboardingMigrationProgress(String progress) {
-    return 'جارٍ الترحيل... ⁨$progress⁩%';
+    return 'جارٍ الترحيل... ⁨$progress%⁩';
   }
 
   @override
@@ -16944,7 +16944,7 @@ class ReevL10nAr extends ReevL10n {
   @override
   String chatDraftSuggestedPromptPluginFlowInstallFailureToast(
       String error, String pluginLabel) {
-    return 'تعذّر تثبيت ⁨$pluginLabel⁩: ⁨$error⁩';
+    return 'تعذّر تثبيت ⁨$pluginLabel: $error⁩';
   }
 
   @override
@@ -17181,7 +17181,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String chatMessageBodyPreviewNotice(String fullBytes, String previewBytes) {
-    return 'هذا الرد كبير. يتم عرض معاينة فقط (⁨$previewBytes⁩ / ⁨$fullBytes⁩).';
+    return 'هذا الرد كبير. يتم عرض معاينة فقط (⁨$previewBytes / $fullBytes⁩).';
   }
 
   @override
@@ -17597,7 +17597,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String chatContextCompactionRetrying(String attempt, String maxAttempts) {
-    return 'إعادة محاولة ضغط السياق (⁨$attempt⁩/⁨$maxAttempts⁩)';
+    return 'إعادة محاولة ضغط السياق (⁨$attempt/$maxAttempts⁩)';
   }
 
   @override
@@ -17648,7 +17648,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String chatApiRetryStatus(String attempt, String maxRetries) {
-    return 'جارٍ إعادة الاتصال... ⁨$attempt⁩/⁨$maxRetries⁩';
+    return 'جارٍ إعادة الاتصال... ⁨$attempt/$maxRetries⁩';
   }
 
   @override
@@ -18183,7 +18183,7 @@ class ReevL10nAr extends ReevL10n {
   @override
   String chatToolCallSnapshotNotice(
       String fields, String fullBytes, String previewBytes) {
-    return 'تم اقتطاع ⁨$fields⁩ من حقول الأداة. يُعرض المعاينة ⁨$previewBytes⁩ / ⁨$fullBytes⁩.';
+    return 'تم اقتطاع ⁨$fields⁩ من حقول الأداة. يُعرض المعاينة ⁨$previewBytes / $fullBytes⁩.';
   }
 
   @override
@@ -19444,7 +19444,7 @@ class ReevL10nAr extends ReevL10n {
   @override
   String chatToolCallWorkflowGetRunHealthConcurrency(
       String cap, String effective) {
-    return 'التزامن ⁨$effective⁩/⁨$cap⁩';
+    return 'التزامن ⁨$effective/$cap⁩';
   }
 
   @override
@@ -20628,7 +20628,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String chatAttachmentsUploadUploading(String progress) {
-    return 'جارٍ الرفع ⁨$progress⁩%';
+    return 'جارٍ الرفع ⁨$progress%⁩';
   }
 
   @override
@@ -21967,7 +21967,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String feedbackTimelineEventMarkedStatus(String message, String status) {
-    return 'وُسمت بـ ⁨$status⁩: ⁨$message⁩';
+    return 'وُسمت بـ ⁨$status: $message⁩';
   }
 
   @override
@@ -22691,7 +22691,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String taskListWorkflowRunAriaLabel(String name, String status) {
-    return 'تشغيل مسار العمل ⁨$name⁩: ⁨$status⁩';
+    return 'تشغيل مسار العمل ⁨$name: $status⁩';
   }
 
   @override
@@ -23326,7 +23326,7 @@ class ReevL10nAr extends ReevL10n {
   @override
   String automationsScheduleCustomYearly(
       String day, String interval, String month, String time) {
-    return 'كل ⁨$interval⁩ سنة في ⁨$day⁩/⁨$month⁩ في ⁨$time⁩';
+    return 'كل ⁨$interval⁩ سنة في ⁨$day/$month⁩ في ⁨$time⁩';
   }
 
   @override
@@ -23409,7 +23409,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String automationsFormScheduleMonthDayValue(String day, String month) {
-    return '⁨$day⁩/⁨$month⁩';
+    return '⁨$day/$month⁩';
   }
 
   @override
@@ -23493,7 +23493,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String automationsCustomRepeatMonthLabel(String month, String year) {
-    return '⁨$month⁩/⁨$year⁩';
+    return '⁨$month/$year⁩';
   }
 
   @override
@@ -24251,7 +24251,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String globalNoticeHighspeedLessWaiting(num percent) {
-    return 'انتظار أقل بنسبة $percent%';
+    return 'انتظار أقل بنسبة ⁨$percent%⁩';
   }
 
   @override
@@ -27111,7 +27111,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String automationsScheduleNext(String schedule, String next) {
-    return '⁨$schedule⁩ - ⁨$next⁩';
+    return '⁨$schedule - $next⁩';
   }
 
   @override
@@ -27160,7 +27160,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String rewindLines(int added, int removed) {
-    return '+⁨$added⁩ -⁨$removed⁩';
+    return '+⁨$added -$removed⁩';
   }
 
   @override
@@ -28123,7 +28123,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsModelProviderAccountUsageSession(String percent) {
-    return 'الجلسة: يتبقى $percent%';
+    return 'الجلسة: يتبقى ⁨$percent%⁩';
   }
 
   @override
@@ -28132,7 +28132,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String settingsModelProviderAccountUsageWeekly(String percent) {
-    return 'الأسبوع: يتبقى $percent%';
+    return 'الأسبوع: يتبقى ⁨$percent%⁩';
   }
 
   @override

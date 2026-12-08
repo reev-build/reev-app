@@ -3,6 +3,7 @@ import 'package:reev_design/reev_design.dart';
 
 import 'screen_scaffold.dart';
 import 'screen_strings.dart';
+import 'package:reev_l10n/reev_l10n.dart';
 
 class ModelUsage {
   const ModelUsage(
@@ -248,7 +249,7 @@ class _UsageScreenState extends State<UsageScreen> {
               label: s.t('cacheHit'),
               value: v.cacheHitRatio == null
                   ? '--'
-                  : '${(v.cacheHitRatio! * 100).round()}%',
+                  : percentRun((v.cacheHitRatio! * 100).round()),
               icon: Icons.bolt_outlined),
         ]),
         const SizedBox(height: ReevSpacing.s2),

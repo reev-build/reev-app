@@ -482,6 +482,6 @@ ReevSubagentsLabels subagentsLabels(ReevL10n r) => ReevSubagentsLabels(
       errorTitle: r.subagentsPageErrorTitle,
       retryLabel: r.screensRetry,
       offlineLabel: r.subagentsPageOffline,
-      formatPercent: (p) => '${formatCount(p)}%',
+      formatPercent: (p) => percentRun(formatCount(p)),
       formatNumber: (n) => formatCount(n),
     );

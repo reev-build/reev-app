@@ -170,7 +170,7 @@ class ScreenStrings {
     'daily': 'التكلفة اليومية',
     'dailyHeader': 'آخر 7 أيام',
     'recorder': 'المسجّل',
-    'share': '{pct}% من التكلفة',
+    'share': '⁨{pct}%⁩ من التكلفة',
     'subTitle': 'الوكلاء الفرعيون',
     'subEmpty': 'لا وكلاء فرعيين قيد التشغيل',
     'subError': 'تعذّر تحميل الوكلاء الفرعيين',

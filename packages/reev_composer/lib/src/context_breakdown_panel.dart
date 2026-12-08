@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
+import 'package:reev_l10n/reev_l10n.dart';
 
 import 'context_usage.dart' show compactTokens;
 
@@ -66,7 +67,7 @@ String? breakdownShareLabel(int tokens, int total) {
   final p = (tokens / total * 100)
       .toStringAsFixed(1)
       .replaceFirst(RegExp(r'\.0$'), '');
-  return '$p%';
+  return percentRun(p);
 }
 
 /// The breakdown under the context ring, in the reference's order and shape

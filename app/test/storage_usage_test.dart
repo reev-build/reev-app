@@ -55,7 +55,12 @@ class FakeFs {
       case 'host/file/stat':
         statCalls++;
         final size = sizes[path];
-        if (size == null) throw StateError('not found: $path');
+        if (size == null) {
+          // A real host stats directories too; the walk asks whether a path it
+          // could not read is there at all.
+          if (dirs.containsKey(path)) return {'path': path, 'type': 'directory'};
+          throw StateError('not found: $path');
+        }
         return {'path': path, 'size': size, 'type': 'file'};
       default:
         throw StateError('unexpected method $method');
@@ -115,6 +120,25 @@ void main() {
     expect(u.writers.every((w) => w.bytes == 0), isTrue);
     expect(u.totalBytes, 0);
     expect(u.partial, isFalse);
+  });
+
+  test('a directory that was listed and then could not be read is not zero',
+      () async {
+    final fs = FakeFs(
+      dirs: {
+        '/files': [dir('/files/rows-spill')],
+        '/files/rows-spill': [file('/files/rows-spill/rows.jsonl')],
+      },
+      sizes: {'/files/rows-spill/rows.jsonl': 120},
+      failDirs: {'/files/rows-spill'},
+    );
+    final u = await loadStorageUsage(
+        rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
+    expect(u.writers[1].partial, isTrue,
+        reason: 'the directory is there and the read threw');
+    expect(u.writers[1].bytes, 0);
+    expect(u.partial, isTrue,
+        reason: 'a failed read must not read as a measured zero');
   });
 
   test('a file that vanishes between readdir and stat contributes nothing',

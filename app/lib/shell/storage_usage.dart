@@ -339,15 +339,19 @@ Future<({int bytes, int files, bool partial})> _measure(
 }) async {
   var bytes = 0;
   var files = 0;
+  var partial = false;
   Object? listing;
   try {
     listing = await rpc('host/file/readdir', {'path': path, 'includeHidden': true});
   } catch (_) {
     // A directory that does not exist yet is zero bytes, not a failure: the
-    // first run has no sessions, no spill and no search index.
-    return (bytes: 0, files: 0, partial: false);
+    // first run has no sessions, no spill and no search index. A directory that
+    // is there and could not be read is a different claim, and the error alone
+    // does not say which one this is - so ask the host whether the path exists
+    // rather than reading a failed read as a measured zero.
+    return (bytes: 0, files: 0, partial: await _exists(rpc, path));
   }
-  if (listing is! List) return (bytes: 0, files: 0, partial: false);
+  if (listing is! List) return (bytes: 0, files: 0, partial: true);
   for (final raw in listing) {
     if (!budget.take()) break;
     if (raw is! Map) continue;
@@ -358,6 +362,7 @@ Future<({int bytes, int files, bool partial})> _measure(
       final sub = await _measure(rpc, childPath, depth: depth + 1, budget: budget);
       bytes += sub.bytes;
       files += sub.files;
+      partial = partial || sub.partial;
       continue;
     }
     try {
@@ -370,7 +375,18 @@ Future<({int bytes, int files, bool partial})> _measure(
       // A file that vanished between readdir and stat contributes nothing.
     }
   }
-  return (bytes: bytes, files: files, partial: budget.exhausted);
+  return (bytes: bytes, files: files, partial: partial || budget.exhausted);
+}
+
+/// Whether the path is there at all, so a failed readdir can tell "nothing here
+/// yet" from "here and unreadable". A stat that throws is the answer "no".
+Future<bool> _exists(StorageRpc rpc, String path) async {
+  try {
+    final st = await rpc('host/file/stat', {'path': path});
+    return st is Map;
+  } catch (_) {
+    return false;
+  }
 }
 
 /// Measure the five writers plus the files and cache directories.

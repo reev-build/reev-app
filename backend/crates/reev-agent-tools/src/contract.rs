@@ -37,6 +37,15 @@ impl Contract {
         self.meta.get(key).and_then(Value::as_bool).unwrap_or(false)
     }
     /// `meta.maxOutputBytes` (the model-face byte budget), when declared.
+    ///
+    /// This is a BYTE ceiling, and it is not the same number as a character cap. WebFetch's row
+    /// declares 200000 here while its own description caps the reply at 100,000 characters, because
+    /// a two-byte script fills 200,000 bytes at that cap (`web::DECLARED_MAX_OUTPUT_BYTES` is
+    /// `2 * web::MAX_FETCH_CHARS` on purpose). The row's `resultBudget` (100000) is the executor's
+    /// trim, a second and separate bound. Neither number is a typo for the other: do not "fix" one
+    /// to match the other. `web::tests::the_declared_ceiling_covers_the_worst_case` holds the
+    /// declared ceiling to the code, and `a_hundred_thousand_arabic_characters_come_back_whole`
+    /// holds it to the bytes an Arabic page actually returns.
     pub fn max_output_bytes(&self) -> Option<usize> {
         self.meta.get("maxOutputBytes").and_then(Value::as_u64).map(|n| n as usize)
     }

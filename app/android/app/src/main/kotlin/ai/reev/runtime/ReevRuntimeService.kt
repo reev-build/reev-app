@@ -72,9 +72,9 @@ class ReevRuntimeService : Service() {
         io.execute {
             // Executor.execute has no Future to capture a throw, so anything escaping this Runnable reaches the
             // thread's uncaught handler, and on Android that kills the process before a reason is recorded. Most
-            // steps below are guarded where a failure is survivable, but two are not - the browser attach
-            // (UnsatisfiedLinkError when the native lib or symbol is missing) and ReevCaBundle.build (an
-            // IOException from a full or unwritable filesDir) - and a condition that persists turns a failed
+            // steps below are guarded where a failure is survivable (ReevCaBundle.build logs a failed write and
+            // returns null), but some are not - the browser attach (UnsatisfiedLinkError when the native lib or
+            // symbol is missing) is one - and a condition that persists turns a failed
             // start into a crash loop. One catch at the boundary: record why, stop, and let the next start try
             // again with the reason visible in startState instead of the app dying without one.
             try {
@@ -111,7 +111,7 @@ class ReevRuntimeService : Service() {
                 // hub starts and rewritten on zone/clock/date changes. Never throws.
                 ReevTzOffset.write(filesDir)
                 tzReceiver = ReevTzOffset.register(this@ReevRuntimeService, filesDir)
-                val ca = ReevCaBundle.build(File("/system/etc/security/cacerts"), File(filesDir, "reev-ca-bundle.pem"))
+                val ca = ReevCaBundle.build(File("/system/etc/security/cacerts"), File(filesDir, "reev-ca-bundle.pem")) { android.util.Log.e("ReevRuntime", it) }
                 // Cipher secret: wrapped by a non-exportable Keystore key on disk, unwrapped here and handed to
                 // Rust in the start config (ReevHubSecret.kt). A Keystore failure must not stop the hub: log it
                 // and let Rust fall back to the plaintext secret file, which is the pre-patch behaviour.

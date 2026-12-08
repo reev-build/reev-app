@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
+import 'support/ambient_clock_lint.dart';
+
 Widget _app(TextDirection dir, bool ar, {String? name}) => MaterialApp(
   theme: ReevTheme.zaiDark(),
   debugShowCheckedModeBanner: false,
@@ -80,6 +82,9 @@ void main() {
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/sidebar_${dir.name}.png'),
       );
+      // The sidebar draws the interaction glyph when the run has one, and its
+      // countdown ring ticks off the wall clock unless the shot injects one.
+      expectNoAmbientClockReads(t);
     });
   }
 

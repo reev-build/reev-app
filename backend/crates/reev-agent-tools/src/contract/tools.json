@@ -103,11 +103,13 @@
    "properties": {
     "name": {
      "type": "string",
-     "minLength": 1
+     "minLength": 1,
+     "description": "Name of the deferred tool to call, exactly as ToolSearch reported it."
     },
     "input": {
      "type": "object",
-     "additionalProperties": {}
+     "additionalProperties": {},
+     "description": "The tool's input as an object, matching that tool's input schema."
     }
    },
    "required": [
@@ -7882,10 +7884,12 @@
     },
     "path": {
      "type": "string",
-     "minLength": 1
+     "minLength": 1,
+     "description": "Same as `script_path`: a file holding the script body. This OR `script`, never both."
     },
     "overwrite": {
-     "type": "boolean"
+     "type": "boolean",
+     "description": "Replace an existing workflow with the same name. Without it, saving over a name that exists reports that the target exists instead of writing."
     }
    },
    "required": [

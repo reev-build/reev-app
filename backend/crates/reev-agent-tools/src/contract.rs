@@ -1233,6 +1233,10 @@ mod tests {
         ("SendMessage", "/properties/conversation", "local extension: the conversation key a reply is routed by (messaging.rs:76)"),
         ("SendMessage", "/properties/inReplyTo", "local extension: the message this one answers (messaging.rs:77)"),
         ("WebFetch", "/required", "prompt is optional here: this tree does not answer it, and the description says so (web.rs:361-365). The reference requires it"),
+        ("DeferredToolCall", "/properties/name/description", "we describe the property and the reference leaves it bare. The model-facing schema has described it since the simple schema existed, and the contract is what ToolSearch shows, so what a model reads should not depend on which of the two paths it came through"),
+        ("DeferredToolCall", "/properties/input/description", "described here, bare in the reference. The wording is the contract's rather than the model's: it says the input has to match the named tool's schema, and leaves the JSON-string leniency to the adapter that accepts it (simple.rs, flex_obj)"),
+        ("SaveWorkflow", "/properties/overwrite/description", "described here, bare in the reference. The text states what the handler does when the name already exists - it reports that the target exists instead of writing (saved_workflow_store.rs:430) - which is what a model needs in order to decide whether to pass it"),
+        ("SaveWorkflow", "/properties/path/description", "described here, bare in the reference: path and script_path are the same input under two names, and the contract has to say so where the model reads it"),
         ("SaveWorkflow", "/properties/shadowing", "removed here, not ported as an input: the reference declares it, but nothing in this tree reads it off a call. Shadowing is an outcome the save result reports - the store works it out from the other archive after the write (saved_workflow_store.rs:447-461) and SaveWorkflow's text explains it (saved_workflow_tools.rs:181-187); SavedWorkflowDraft has no field for it, so a caller's value was accepted and then dropped. simple.rs's model-facing schema drops it too, so the model is not shown a knob that does nothing"),
         ("CreateWorkflow", "/properties/saved/properties/path", "removed here, not ported: the reference's saved source carries a path alongside the name, but this tree resolves a saved workflow by name and scope only (SavedWorkflowFiles::resolve(cwd, name, scope); workflow_create.rs:274-278), so a path passed here was accepted and then ignored - a model pointing at a file got whichever file that name resolved to, or \"No saved workflow named ...\" for a file that exists. simple.rs's model-facing schema drops saved_path too"),
         ("CreateWorkflow", "/properties/saved/description", "ours says `path` is the resolved location and cannot be passed; the reference's text does not, and its schema comment says the same thing in Chinese (apps/zcode-cli/packages/contracts/src/tools/create-workflow.ts:67-68: the model does not fill it)"),
@@ -1483,14 +1487,12 @@ mod tests {
         ("ReadSessionContext", "attachment", &["attachment_message_id", "attachment_input_id", "attachment_index"]),
     ];
 
-    /// Property pairs where only one side carries a description. All four are the model saying more
-    /// than the contract does; nothing in the other direction survives the rename map.
-    const MODEL_FACING_DESCRIPTION_GAPS: &[(&str, &str, &str, &str)] = &[
-        ("DeferredToolCall", "name", "name", "the model-facing schema explains the tool name it is asked for; the contract leaves it to the tool it names"),
-        ("DeferredToolCall", "input", "input", "the model-facing schema explains the input object; the contract's description lives on the tool it points at"),
-        ("SaveWorkflow", "overwrite", "overwrite", "the model-facing schema says what overwrite replaces; the contract relies on the handler refusing a name that exists"),
-        ("SaveWorkflow", "path", "path", "the model-facing schema explains that path is the same as script_path; the contract keeps only the canonical name"),
-    ];
+    /// Property pairs where only one side carries a description.
+    ///
+    /// Empty, and the point of the test is to keep it that way. It held four rows - DeferredToolCall's
+    /// name and input, SaveWorkflow's overwrite and path - which were the model saying more than the
+    /// contract did; the contract now says all four too, so there is nothing left to declare.
+    const MODEL_FACING_DESCRIPTION_GAPS: &[(&str, &str, &str, &str)] = &[];
 
     fn normalised(name: &str) -> String {
         name.chars().filter(|c| *c != '_' && *c != '-').flat_map(|c| c.to_lowercase()).collect()

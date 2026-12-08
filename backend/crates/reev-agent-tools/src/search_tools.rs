@@ -56,6 +56,18 @@ pub(crate) fn walker(root: &Path) -> ignore::WalkBuilder {
     b
 }
 
+/// Grep's walk, which is the reference's: rg searches hidden files (`--hidden`) and applies
+/// .gitignore rules only inside a repo (its default). `.git` is excluded by name before the walk can
+/// descend into it, which is the one exception rg makes too - showing dotfiles must not start
+/// returning loose objects and refs. The other tools keep `walker()` above: RepoMap, LS and
+/// CodeSearch have no reference counterpart and their tests pin the opposite selection.
+fn grep_walker(root: &Path) -> ignore::WalkBuilder {
+    let mut b = ignore::WalkBuilder::new(root);
+    b.hidden(false).sort_by_file_path(|a, b| a.cmp(b));
+    b.filter_entry(|e| e.file_name() != ".git");
+    b
+}
+
 /// Every `type` name the tools accept, in the order the refusal lists them.
 pub(crate) const TYPE_NAMES: &[&str] = &[
     "js", "ts", "py", "rust", "go", "java", "kotlin", "c", "cpp", "md", "json", "yaml", "toml",
@@ -177,7 +189,7 @@ impl Tool for Grep {
         // and then dropped; the output does not depend on the list existing.
         let one: Option<PathBuf> = if root.is_file() { Some(root.clone()) } else { None };
         let walked = if one.is_none() {
-            Some(walker(&root).build().filter_map(Result::ok).filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false)).map(|e| e.into_path()))
+            Some(grep_walker(&root).build().filter_map(Result::ok).filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false)).map(|e| e.into_path()))
         } else {
             None
         };
@@ -368,7 +380,7 @@ impl Tool for Grep {
 /// Zero results with a case-sensitive pattern: say so when a case-insensitive search would have found something.
 fn ci_hint(root: &Path, pat: &str, multiline: bool, gl: Option<&str>, ty: Option<&'static [&'static str]>) -> String {
     let Ok(re) = RegexBuilder::new(pat).case_insensitive(true).multi_line(true).dot_matches_new_line(multiline).size_limit(20 << 20).build() else { return String::new() };
-    let files: Vec<PathBuf> = if root.is_file() { vec![root.to_path_buf()] } else { walker(root).build().filter_map(Result::ok).filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false)).map(|e| e.into_path()).collect() };
+    let files: Vec<PathBuf> = if root.is_file() { vec![root.to_path_buf()] } else { grep_walker(root).build().filter_map(Result::ok).filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false)).map(|e| e.into_path()).collect() };
     let mut found = vec![];
     for f in files {
         let rel = f.strip_prefix(root).unwrap_or(&f).to_string_lossy().replace('\\', "/");
@@ -600,11 +612,55 @@ mod tests {
         fs::write(d.path().join("src/a.rs"), "fn main() {}\n// TODO: أصلح هذا\nlet x = 1;\n").unwrap();
         fs::write(d.path().join("src/deep/b.rs"), "// todo later\nfn b() {}\n").unwrap();
         fs::write(d.path().join("README.md"), "hello\n").unwrap();
+        // a repo root, because .gitignore only applies inside one: that is rg's rule and Grep's now
+        fs::create_dir_all(d.path().join(".git")).unwrap();
         fs::write(d.path().join(".gitignore"), "ignored.txt\n").unwrap();
         fs::write(d.path().join("ignored.txt"), "TODO hidden\n").unwrap();
         fs::write(d.path().join("bin.dat"), b"TODO\0\0").unwrap();
         let ctx = ctx_for_tests(d.path());
         (d, ctx, Registry::with_builtin())
+    }
+
+    fn selection_fixture(repo: bool) -> (tempfile::TempDir, ToolCtx, Registry) {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path();
+        fs::create_dir_all(r.join("src")).unwrap();
+        fs::create_dir_all(r.join(".github/workflows")).unwrap();
+        fs::write(r.join("src/a.rs"), "fn main() {}\n// NEEDLE here\n").unwrap();
+        fs::write(r.join("plain.txt"), "NEEDLE plain\n").unwrap();
+        fs::write(r.join(".dotfile"), "NEEDLE in a dotfile\n").unwrap();
+        fs::write(r.join(".github/workflows/ci.yml"), "NEEDLE in workflows\n").unwrap();
+        fs::write(r.join(".gitignore"), "ignored.txt\n").unwrap();
+        fs::write(r.join("ignored.txt"), "NEEDLE ignored\n").unwrap();
+        if repo {
+            fs::create_dir_all(r.join(".git/objects/ab")).unwrap();
+            fs::write(r.join(".git/config"), "NEEDLE in git config\n").unwrap();
+            fs::write(r.join(".git/objects/ab/cdef"), "NEEDLE in a loose object\n").unwrap();
+        }
+        let ctx = ctx_for_tests(r);
+        (d, ctx, Registry::with_builtin())
+    }
+
+    /// The reference runs rg with --hidden, and its .gitignore rules apply only inside a repo
+    /// because rg requires one. This holds both halves: a dotfile and a file under a dot-directory
+    /// come back, nothing under .git does (rg makes the same exception, and descending into .git
+    /// would be far worse than the silence this replaces), and a .gitignore outside a repo no longer
+    /// hides anything. Measured on this fixture before the change: 2 files in both cases - the
+    /// dotfile, the .github file and the ignored file were all silent.
+    #[test]
+    fn hidden_files_are_searched_and_git_is_never_descended_into() {
+        for (repo, want_ignored) in [(true, false), (false, true)] {
+            let (d, ctx, r) = selection_fixture(repo);
+            let out = r.execute(&ctx, "Grep", json!({"pattern":"NEEDLE","output_mode":"content"}));
+            let hits: Vec<String> =
+                out.text.lines().map(|l| l.replace(d.path().to_string_lossy().as_ref(), "")).collect();
+            let has = |f: &str| hits.iter().any(|h| h.starts_with(f));
+            assert!(has("/.dotfile:"), "repo={repo}: a dotfile is searched: {hits:?}");
+            assert!(has("/.github/workflows/ci.yml:"), "repo={repo}: a dot-directory's file is searched: {hits:?}");
+            assert!(has("/src/a.rs:"), "repo={repo}: {hits:?}");
+            assert!(!hits.iter().any(|h| h.contains(".git/")), "repo={repo}: nothing from .git is walked: {hits:?}");
+            assert_eq!(has("/ignored.txt:"), want_ignored, "repo={repo}: gitignore applies only inside a repo: {hits:?}");
+        }
     }
 
     #[test]

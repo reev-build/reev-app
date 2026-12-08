@@ -124,6 +124,11 @@ jobs:
           # between 51 and 483 rows; if it does not, the stress path itself is
           # the problem and the row count is innocent.
           build session8 --dart-define=REEV_DEMO=true --dart-define=REEV_DEMO_ROUTE=session --dart-define=REEV_DEMO_STRESS=8
+          # The control for both black variants: the same route with the fixture
+          # untouched. If this one paints, the stress define is what breaks the
+          # route and the app is fine; if it is black too, /session/<id> is a
+          # broken screen and not a measurement problem.
+          build session0 --dart-define=REEV_DEMO=true --dart-define=REEV_DEMO_ROUTE=session
           ls -la ../reev-perf-*.apk
       - uses: actions/upload-artifact@v4
         with: { name: perf-apk-real, path: reev-perf-real.apk, retention-days: 7 }
@@ -135,6 +140,8 @@ jobs:
         with: { name: perf-apk-settings, path: reev-perf-settings.apk, retention-days: 7 }
       - uses: actions/upload-artifact@v4
         with: { name: perf-apk-session8, path: reev-perf-session8.apk, retention-days: 7 }
+      - uses: actions/upload-artifact@v4
+        with: { name: perf-apk-session0, path: reev-perf-session0.apk, retention-days: 7 }
 
   measure:
     needs: build
@@ -149,6 +156,7 @@ jobs:
           - { name: session, mode: demo }
           - { name: settings, mode: demo }
           - { name: session8, mode: demo }
+          - { name: session0, mode: demo }
     steps:
       - uses: actions/checkout@v4
       - name: enable KVM

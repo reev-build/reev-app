@@ -259,11 +259,19 @@ fn a_flat_snake_case_question_is_refused() {
 
 #[test]
 fn a_flat_camel_case_question_is_refused_too() {
+    // Held to the same strength as the snake-case refusal above: the reason names the key the
+    // contract requires, and nothing reached the person. With only `is_error` asserted, a call that
+    // errored for an unrelated reason passed this test.
     let c = ctx();
-    let _ = with_broker(&c, accept(json!({"answers": {}})));
+    let seen = with_broker(&c, accept(json!({"answers": {}})));
     let r = Registry::with_builtin();
     let out = r.execute(&c, NAME, json!({"question": "Pick one", "multiSelect": false, "options": [{"label": "a"}, {"label": "b"}]}));
     assert!(out.is_error, "a top-level question is not the contract's input, got: {}", out.text);
+    assert!(out.text.contains("questions"), "the refusal names the key the contract requires: {}", out.text);
+    assert!(
+        seen.lock().unwrap_or_else(|e| e.into_inner()).is_empty(),
+        "and a refused call never reaches the person"
+    );
 }
 
 #[test]

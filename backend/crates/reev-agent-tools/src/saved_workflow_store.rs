@@ -199,6 +199,7 @@ impl FsSavedWorkflows {
                     out.invalid.push(crate::workflow_support::InvalidSavedWorkflow {
                         path: shown,
                         reason: format!("it could not be read: {e}"),
+                        code: crate::workflow_support::CODE_READ_ERROR,
                     });
                     continue;
                 }
@@ -215,6 +216,7 @@ impl FsSavedWorkflows {
                 Err(p) => out.invalid.push(crate::workflow_support::InvalidSavedWorkflow {
                     path: shown,
                     reason: format!("{}: {}", p.reason, p.detail),
+                    code: crate::workflow_support::CODE_PARSE_ERROR,
                 }),
             }
         }
@@ -571,6 +573,36 @@ mod tests {
             script: "return 1;".into(),
             scope: scope.into(),
             overwrite: false,
+        }
+    }
+
+    #[test]
+    fn an_invalid_saved_workflow_carries_a_code_a_surface_can_branch_on() {
+        // What this breaks to fail: the code fields. With prose only, a surface in an Arabic UI has to
+        // show English or drop the reason, and the two failures below are indistinguishable to it.
+        let t = Temp::new("invalid-codes");
+        let store = t.store();
+        let cwd = t.cwd();
+        let dir = cwd.join(".zcode/workflows");
+        std::fs::create_dir_all(&dir).unwrap();
+        // Reads, does not parse: no sentinel block.
+        std::fs::write(dir.join(format!("broken{SAVED_WORKFLOW_EXT}")), "not a workflow file\n").unwrap();
+        // Cannot be read at all: the file is there and the process may not open it.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let p = dir.join(format!("locked{SAVED_WORKFLOW_EXT}"));
+            std::fs::write(&p, "irrelevant\n").unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o000)).unwrap();
+        }
+
+        let list = store.list(&cwd);
+        let code_for = |name: &str| list.invalid.iter().find(|b| b.path.contains(name)).map(|b| b.code);
+        assert_eq!(code_for("broken"), Some(crate::workflow_support::CODE_PARSE_ERROR), "{:?}", list.invalid);
+        #[cfg(unix)]
+        assert_eq!(code_for("locked"), Some(crate::workflow_support::CODE_READ_ERROR), "{:?}", list.invalid);
+        for bad in &list.invalid {
+            assert!(!bad.reason.is_empty(), "the prose survives beside the code: {bad:?}");
         }
     }
 

@@ -344,10 +344,23 @@ pub struct SavedWorkflowRow {
 }
 
 /// A saved file that could not be read (named so it can be fixed, never silently skipped).
+/// Machine-readable reasons for an invalid saved workflow, so a surface can localize the line
+/// instead of showing the host's English or throwing the reason away.
+///
+/// The app's Arabic catalog carries four keys for this list
+/// (`workflowsHubReason{InvalidName,NotFound,ParseError,ReadError}`). The list path can only reach
+/// two of them: a file that cannot be read, and a file that reads but does not parse. The other two
+/// belong to the save and run commands, whose messages are prose today - recorded, not invented here.
+pub const CODE_READ_ERROR: &str = "read_error";
+pub const CODE_PARSE_ERROR: &str = "parse_error";
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct InvalidSavedWorkflow {
     pub path: String,
+    /// Prose, for logs and for the model-facing line. Never the only carrier of the reason.
     pub reason: String,
+    /// One of the `CODE_*` values: what a UI branches on to pick its own localized sentence.
+    pub code: &'static str,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

@@ -316,7 +316,7 @@ impl Tool for ListSavedWorkflows {
             "invalid": list
                 .invalid
                 .iter()
-                .map(|b| json!({"path": b.path, "reason": b.reason}))
+                .map(|b| json!({"path": b.path, "reason": b.reason, "code": b.code}))
                 .collect::<Vec<_>>(),
         })))
     }
@@ -517,12 +517,16 @@ mod tests {
             invalid: vec![InvalidSavedWorkflow {
                 path: "/p/.zcode/workflows/broken.dwf.ts".into(),
                 reason: "unterminated: never closed".into(),
+                code: crate::workflow_support::CODE_PARSE_ERROR,
             }],
             ..Default::default()
         });
         let tool = ListSavedWorkflows::new(files);
         let out = tool.call(&ctx(), json!({})).unwrap();
         assert!(out.text.contains("nightly (project): Audit the repo"), "{}", out.text);
+        // The code reaches the caller, not only the struct: a surface that only gets prose has to
+        // show English in an Arabic UI or drop the reason.
+        assert_eq!(out.meta["invalid"][0]["code"], json!("parse_error"), "{}", out.meta);
         assert!(out.text.contains("depth (number, optional, default 2)"), "{}", out.text);
         assert!(out.text.contains("broken.dwf.ts"), "{}", out.text);
         assert_eq!(out.meta["workflows"][0]["name"], json!("nightly"));

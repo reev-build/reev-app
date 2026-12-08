@@ -100,4 +100,12 @@ ComposerLabels composerLabelsFrom(
       mic: l.composerMic,
       micStop: l.composerMicStop,
       speechFailed: l.composerSpeechFailed,
+      // Rows 28/29: the catalog's own Highspeed keys are generated and
+      // translated already; leaving them unpassed showed the composer's English
+      // stand-ins in an Arabic toolbar.
+      highspeedLabel: l.chatHighspeedLabel,
+      highspeedModelLocked: l.chatHighspeedModelLocked,
+      highspeedOriginalModel: l.chatHighspeedOriginalModel,
+      highspeedExpiresAt: l.chatHighspeedExpiresAt,
+      highspeedRemainingTime: l.chatHighspeedRemainingTime,
     );

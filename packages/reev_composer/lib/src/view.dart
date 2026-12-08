@@ -13,6 +13,7 @@ import 'catalog.dart';
 import 'context_breakdown_panel.dart';
 import 'context_usage.dart';
 import 'flow.dart';
+import 'highspeed_surface.dart';
 import 'model_menu.dart';
 import 'pill_menu.dart';
 import 'port.dart';
@@ -101,6 +102,15 @@ String modelRefusedText(ComposerLabels l, String? reasonCode, String? message) {
   return '\u2068$line\u2069';
 }
 
+/// Rows 28/29: English stand-ins for the catalog's own Highspeed keys
+/// (chatHighspeedOriginalModel, chatHighspeedExpiresAt,
+/// chatHighspeedRemainingTime). The host passes the catalog's accessors through
+/// [composerLabelsFrom]; these keep a composer that has not been wired yet
+/// readable instead of blank.
+String _originalModelLine(String model) => 'Original model: $model';
+String _expiresAtLine(String time) => 'Expires at $time';
+String _remainingLine(String time) => 'Time remaining $time';
+
 class ComposerLabels {
   const ComposerLabels({
     required this.hint,
@@ -153,6 +163,11 @@ class ComposerLabels {
         'Used in the last request, as counted by the provider (input + cache read + cache write)',
     this.contextNoProviderCount =
         'No provider count yet. Nothing has been measured in this session',
+    this.highspeedLabel = 'Highspeed',
+    this.highspeedModelLocked = 'Model locked while Highspeed is active',
+    this.highspeedOriginalModel = _originalModelLine,
+    this.highspeedExpiresAt = _expiresAtLine,
+    this.highspeedRemainingTime = _remainingLine,
   });
 
   /// Placeholder while a turn runs (old app: "Keep typing to queue ...").
@@ -229,6 +244,15 @@ class ComposerLabels {
   /// Where the used/total line comes from, and what the popup says instead of it
   /// before the first response has been counted by the provider.
   final String contextProviderCaption, contextNoProviderCount;
+
+  /// Row 28: the toolbar during an accelerated turn. [highspeedLabel] is the
+  /// catalog's "Highspeed" word, appended to the card's model the way the
+  /// reference builds `${model} HighSpeed` (HighspeedModelIndicator.tsx:24-30).
+  /// The three functions are the catalog's lines for the indicator's tooltip,
+  /// the countdown's absolute expiry and its remaining time.
+  final String highspeedLabel, highspeedModelLocked;
+  final String Function(String model) highspeedOriginalModel;
+  final String Function(String time) highspeedExpiresAt, highspeedRemainingTime;
 }
 
 /// ReevComposer wired to reev_state: draft persistence, optimistic send,
@@ -251,6 +275,7 @@ class ReevComposerView extends ConsumerStatefulWidget {
     this.onReconnect,
     this.onModelMenuOpened,
     this.contextBreakdown,
+    this.highspeed,
   });
 
   /// Fired when the model menu opens. The app refreshes its live model
@@ -261,6 +286,13 @@ class ReevComposerView extends ConsumerStatefulWidget {
   /// Lazy per-source breakdown for the context ring's popup. Null keeps the
   /// popup as it was: summary and cache row only, and no fetch ever.
   final ContextBreakdownLoad? contextBreakdown;
+
+  /// Rows 28/29: the session's highspeed card, when the host has one. Every
+  /// part of the indicator, the countdown and the lock is read off this
+  /// controller, so no indicator can appear over a turn the host has not
+  /// accelerated. Null (no card state wired) draws the ordinary model pill and
+  /// no countdown.
+  final HighspeedCardController? highspeed;
   final ComposerKey composerKey;
 
   /// Opens model/provider settings. Shown as a "Manage models" entry in the
@@ -355,6 +387,24 @@ class _State extends ConsumerState<ReevComposerView> {
     if (_focused != _focus.hasFocus && mounted) {
       setState(() => _focused = _focus.hasFocus);
     }
+  }
+
+  /// The card state changed (a draw landed, a card expired): the toolbar reads
+  /// it on every build, so a rebuild is all this needs.
+  void _onHighspeed() {
+    if (mounted) setState(() {});
+  }
+
+  HighspeedCardController? _hsListening;
+
+  /// Keeps exactly one listener on whichever controller the host supplies,
+  /// including when the session swaps underneath the composer.
+  void _syncHighspeedListener() {
+    final c = widget.highspeed;
+    if (identical(c, _hsListening)) return;
+    _hsListening?.removeListener(_onHighspeed);
+    _hsListening = c;
+    c?.addListener(_onHighspeed);
   }
 
   @override
@@ -779,6 +829,7 @@ class _State extends ConsumerState<ReevComposerView> {
     // Leaving the screen: never leave the recognizer running behind us.
     unawaited(_speechSub?.cancel());
     if (_listening) unawaited(_safeCancel());
+    _hsListening?.removeListener(_onHighspeed);
     super.dispose();
   }
 
@@ -1005,6 +1056,14 @@ class _State extends ConsumerState<ReevComposerView> {
   final _modelMenuKey = GlobalKey<PopupMenuButtonState<String>>();
 
   void _pickModel(ModelCatalog catalog, ComposerDraftNotifier draftN, ModelOption m) {
+    // Row 29: the card decides the model for the turn it covers, so a switch
+    // mid-card is refused and said out loud rather than silently reverted
+    // (reference SessionPane.tsx:5326-5333 @82a618d4, chat.highspeed.modelLocked).
+    final hsLock = widget.highspeed;
+    if (hsLock != null && hsLock.phase == HighspeedCardPhase.active) {
+      setState(() => _modelRefusal = widget.labels.highspeedModelLocked);
+      return;
+    }
     // What the draft held before this pick: a rejected switch goes back to
     // exactly that, never to a selection the session does not have.
     final before = draftN.state.modelSelection;
@@ -1095,6 +1154,26 @@ class _State extends ConsumerState<ReevComposerView> {
       }
     });
     final catalog = ref.watch(sessionModelCatalogProvider(_k.sessionId));
+    // Rows 28/29: one read of the card state, so the indicator, the countdown
+    // and the lock all come from the same answer. `active` is the only phase
+    // that draws a card: `none`, `drawing` and `expired` all leave the ordinary
+    // model pill in place.
+    _syncHighspeedListener();
+    final hs = widget.highspeed;
+    final hsActive = (hs?.phase ?? HighspeedCardPhase.none) == HighspeedCardPhase.active;
+    final hsCard = hsActive ? hs?.card : null;
+    var hsOriginalModel = '';
+    final hsSel = draft.modelSelection;
+    if (hsSel != null) {
+      final pid = '${hsSel['providerId'] ?? ''}';
+      final mid = '${hsSel['modelId'] ?? ''}';
+      final known = catalog.models
+          .where((m) => m.providerId == pid && m.id == mid)
+          .map((m) => m.label)
+          .toList();
+      hsOriginalModel =
+          known.isNotEmpty ? known.first : (mid.isEmpty ? pid : mid);
+    }
     final settings = _k.sessionId == null
         ? null
         : ref.watch(conversationProvider(_k.sessionId!)
@@ -1208,7 +1287,13 @@ class _State extends ConsumerState<ReevComposerView> {
           _buildMic(context),
         ],
       ),
-      if (sel != null)
+      if (hsCard != null)
+        HighspeedModelIndicator(
+          model: hsCard.model,
+          label: l.highspeedLabel,
+          originalModelLabel: l.highspeedOriginalModel(hsOriginalModel),
+        )
+      else if (sel != null)
         Builder(
           builder: (_) {
             final multi = catalog.providers.length > 1;
@@ -1295,6 +1380,12 @@ class _State extends ConsumerState<ReevComposerView> {
               },
             );
           },
+        ),
+      if (hsActive && hs != null)
+        HighspeedCountdown(
+          controller: hs,
+          expiresAtLabel: l.highspeedExpiresAt,
+          remainingLabel: l.highspeedRemainingTime,
         ),
       if (sel == null && widget.onManageModels != null)
         Builder(

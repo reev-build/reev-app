@@ -503,8 +503,11 @@ class _State extends ConsumerState<ReevComposerView> {
         (plugins.isEmpty ? 1 : plugins.length) +
         1 +
         (files.isEmpty ? 1 : files.length) +
-        1 +
-        (sessions.isEmpty ? 1 : sessions.length);
+        // The reference shows a context group only when it has items (or is
+        // loading, or carries an error or notice) - buildVisibleMentionGroups,
+        // mentions/mentionSearch.ts:44-54 @82a618d4. An empty sessions list
+        // gets no heading and no empty row here.
+        (sessions.isEmpty ? 0 : 1 + sessions.length);
     return Material(
       color: colors.card,
       elevation: 8,
@@ -585,18 +588,14 @@ class _State extends ConsumerState<ReevComposerView> {
                   }
                   j -= files.length;
                 }
+                if (sessions.isEmpty) {
+                  // Unreachable: menuRows counts nothing for an empty group.
+                  return const SizedBox.shrink();
+                }
                 if (j == 0) {
                   return ReevPillListLabel(label: widget.labels.titles.sessions);
                 }
                 j--;
-                if (sessions.isEmpty) {
-                  // The reference gives each context group its own empty text;
-                  // the catalog already carries this one.
-                  return _menuRow(context,
-                      icon: Icons.forum_outlined,
-                      label: l10n?.chatMentionSessionsEmpty ?? searching,
-                      onTap: null);
-                }
                 final sess = sessions[j];
                 return _menuRow(
                   context,

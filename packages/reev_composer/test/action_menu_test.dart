@@ -217,11 +217,15 @@ void main() {
     expect(find.text('Add'), findsNothing, reason: 'menu closed on select');
   });
 
-  testWidgets('the sessions group says so when it is empty', (tester) async {
+  testWidgets('no sessions group at all when the list is empty', (tester) async {
+    // buildVisibleMentionGroups drops a context group with no items unless it
+    // is loading or carrying an error (mentionSearch.ts:44-54 @82a618d4), so
+    // an empty sessions list is not a heading with empty text: it is absent.
     final h = H();
     await h.mount(tester);
     await tester.tap(find.bySemanticsLabel('Attach'));
     await tester.pump();
-    expect(find.text('Sessions'), findsOneWidget);
+    expect(find.text('Sessions'), findsNothing);
+    expect(find.text('Files'), findsOneWidget, reason: 'the other groups stand');
   });
 }

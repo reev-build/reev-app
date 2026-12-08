@@ -15,7 +15,8 @@ import 'package:reev_state/reev_state.dart'
 
 import '../l10n/app_localization.dart';
 import '../shell/memory_proposal_dock.dart' show showMemoryApprovalsSheet;
-import '../sidebar/connected_sidebar.dart' show archivedSessionsProvider, ArchivedSessionRow, setSessionFlag;
+import '../sidebar/connected_sidebar.dart'
+    show archivedSessionsProvider, ArchivedSessionRow, deleteSession, setSessionFlag;
 import '../router.dart';
 import '../shell/app_state.dart';
 import '../shell/hub_http.dart';
@@ -246,6 +247,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     _setArchived(ref.read(archivedSessionsProvider));
     _c.onUnarchive =
         (id) => setSessionFlag(ref, id, 'setSessionArchived', 'archived', false);
+    // The same command the sidebar's row menu sends, so "delete" means one
+    // thing in both places. The failure text is the section's to show.
+    _c.onArchivedDelete = (id) async {
+      try {
+        await deleteSession(ref, id);
+        return null;
+      } catch (e) {
+        return '$e';
+      }
+    };
     _c.onUnarchiveAll = () async {
       for (final a in ref.read(archivedSessionsProvider)) {
         try {

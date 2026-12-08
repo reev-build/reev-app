@@ -1634,7 +1634,9 @@ class SettingsController extends ChangeNotifier {
   bool memoryEnabled;
 
   /// Master hooks switch (hub hooks/loadHooks `hooksEnabled`, legacy
-  /// disableAllHooks inverted). Persisted through onHooksEnabledToggle.
+  /// disableAllHooks inverted). Read from the hub and carried here, but no
+  /// section renders it and no glue sets it yet: this is state the hooks page
+  /// still needs, not a control that exists. The switch lands with its renderer.
   bool hooksEnabled;
   bool browserControlEnabled;
   bool allowInsecureCerts;
@@ -1870,6 +1872,13 @@ class SettingsController extends ChangeNotifier {
   /// Archives (app layer): unarchive one session by id / all of them.
   Future<void> Function(String id)? onUnarchive;
   Future<void> Function()? onUnarchiveAll;
+
+  /// Delete one archived session for good. The app sends the same
+  /// `deleteSession` command the sidebar's row menu sends (the hub purges the
+  /// session's directory), so the two surfaces cannot disagree about what
+  /// deleting a task means. Returns an error text or null. Null hides the menu
+  /// entry: a destructive item with no route reads as done once it is tapped.
+  Future<String?> Function(String id)? onArchivedDelete;
 
   /// MCP servers (app layer, hub mcp-sync): persist an add/edit. The row
   /// updates locally as connecting; the app runs saveMcpToUserDirectory and

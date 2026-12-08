@@ -1155,15 +1155,63 @@ class _ArchivesSectionState extends State<ArchivesSection> {
                             label: l.archivesUnarchive,
                             icon: Icons.unarchive_outlined,
                           ),
-                          ReevMenuItem(
-                            value: 'delete',
-                            label: l.archivesDelete,
-                            icon: Icons.delete_outline,
-                            destructive: true,
-                          ),
+                          // Offered only when the app has a route for it: a
+                          // destructive item that does nothing reads as done.
+                          if (sc.onArchivedDelete != null)
+                            ReevMenuItem(
+                              value: 'delete',
+                              label: l.archivesDelete,
+                              icon: Icons.delete_outline,
+                              destructive: true,
+                            ),
                         ],
-                        onSelected: (v) {
-                          if (v == 'unarchive') sc.onUnarchive?.call(a.id);
+                        onSelected: (v) async {
+                          if (v == 'unarchive') {
+                            sc.onUnarchive?.call(a.id);
+                            return;
+                          }
+                          if (v != 'delete') return;
+                          // A purge cannot be undone, and this one is a tap
+                          // away in a list: ask first, with the row's own
+                          // title, and let Cancel be the default answer.
+                          final ok = await showDialog<bool>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: Text(l.archivesDelete),
+                              content: Text(
+                                a.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () =>
+                                      Navigator.of(ctx).pop(false),
+                                  child: Text(l.commonCancel),
+                                ),
+                                TextButton(
+                                  onPressed: () => Navigator.of(ctx).pop(true),
+                                  child: Text(l.commonDelete),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (ok != true || !mounted) return;
+                          final err = await sc.onArchivedDelete!(a.id);
+                          if (!mounted) return;
+                          if (err != null) {
+                            // The row stays: the session is still there.
+                            ReevToaster.show(
+                              context,
+                              message: err,
+                              kind: ReevToastKind.warning,
+                            );
+                            return;
+                          }
+                          setState(() => sc.archived = [
+                                for (final x in sc.archived)
+                                  if (x.id != a.id) x,
+                              ]);
                         },
                       ),
                     ),

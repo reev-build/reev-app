@@ -236,7 +236,7 @@ class ConnectedSidebar extends ConsumerWidget {
           title: t?.title ?? '',
           onRename: (newTitle) => renameSession(ref, id, newTitle),
           onDelete: () async {
-            await _deleteSession(ref, id);
+            await deleteSession(ref, id);
             // The session we were reading is gone; leaving the pane on it
             // would keep a dead chat on screen with no row to return to.
             if (selected == id && context.mounted) go(Routes.home);
@@ -408,7 +408,7 @@ Future<void> renameSession(WidgetRef ref, String sessionId, String title) async 
   }
 }
 
-Future<void> _deleteSession(WidgetRef ref, String sessionId) async {
+Future<void> deleteSession(WidgetRef ref, String sessionId) async {
   final t = ref.read(conversationTransportProvider);
   if (t is! ReevWsConversationTransport) {
     throw StateError('delete requires the WS transport');

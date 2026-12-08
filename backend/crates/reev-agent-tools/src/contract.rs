@@ -910,7 +910,6 @@ mod tests {
         ("DbSchema", "/properties/scope", "port truth: the enum is enforced here, the rest is the host's decision (db_tools.rs:114)"),
         ("DbSearch", "/properties/query", "port truth: states the contract's own maxLength (300), enforced at db_tools.rs:234"),
         ("DbStatus", "/properties/entityIds", "port truth: names the cap the contract declares as maxItems 100 and the code enforces at db_tools.rs:601"),
-        ("DbStatus", "/properties/entityType", "paraphrase: the same claim in our words"),
         ("Grep", "/properties/-n", "the same claim without naming rg -n, a flag this handler never passes"),
         ("Grep", "/properties/-o", "drops the reference's default (false)"),
         ("Grep", "/properties/glob", "the same claim without the rg --glob clause, a flag this handler never passes"),

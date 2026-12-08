@@ -578,10 +578,12 @@ impl Tool for DbStatusTool {
         crate::contract::get("DbStatus").unwrap().provider_description()
     }
     fn input_schema(&self) -> Value {
-        json!({"type":"object","properties":{
-            "entityType":{"type":"string","enum":ENTITY_TYPES,"description":"Which entity type to report (default recruit)."},
+        let mut schema = json!({"type":"object","properties":{
+            "entityType":{"type":"string","enum":ENTITY_TYPES},
             "entityIds":{"type":"array","items":{"type":"number"},"maxItems":100,"description":"Limit the report to these ids (max 100)."}
-        },"additionalProperties":false})
+        },"additionalProperties":false});
+        crate::contract::fill_property_descriptions(&mut schema, "DbStatus");
+        schema
     }
     fn kind(&self) -> ToolKind {
         ToolKind::Read

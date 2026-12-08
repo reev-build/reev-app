@@ -17445,6 +17445,31 @@ class ReevL10nAr extends ReevL10n {
   String get chatContextUsageBreakdownMcpTools => 'أدوات MCP';
 
   @override
+  String get chatContextUsageBreakdownMemoryInstructions =>
+      'الذاكرة والتعليمات';
+
+  @override
+  String get chatContextUsageBreakdownSummary => 'الملخص';
+
+  @override
+  String get chatContextUsageBreakdownUnavailable => 'غير محسوب';
+
+  @override
+  String get chatContextUsageBreakdownFailed => 'تعذّر تحميل التفصيل';
+
+  @override
+  String get chatContextUsageBreakdownEstimate =>
+      'تقدير من الطلب المجمّع، وليس عدًّا من المزوّد';
+
+  @override
+  String get chatContextUsageProviderCaption =>
+      'المستخدم في الطلب الأخير بحسب عدّ المزوّد (الإدخال وقراءة الذاكرة المؤقتة وكتابتها)';
+
+  @override
+  String get chatContextUsageNoProviderCount =>
+      'لا يوجد عدّ من المزوّد بعد. لم يُقس شيء في هذه الجلسة';
+
+  @override
   String get chatContextUsageCompress => 'ضغط';
 
   @override

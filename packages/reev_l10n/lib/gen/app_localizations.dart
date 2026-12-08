@@ -30068,6 +30068,48 @@ abstract class ReevL10n {
   /// **'MCP tools'**
   String get chatContextUsageBreakdownMcpTools;
 
+  /// Breakdown row for the memory and instruction block the engine assembles. New id: the reference has no source of this name.
+  ///
+  /// In en, this message translates to:
+  /// **'Memory and instructions'**
+  String get chatContextUsageBreakdownMemoryInstructions;
+
+  /// Breakdown row for the summary that replaces compacted turns. New id: the reference has no source of this name.
+  ///
+  /// In en, this message translates to:
+  /// **'Summary'**
+  String get chatContextUsageBreakdownSummary;
+
+  /// Value column of a breakdown row the wire carries no number for. A zero there would claim the source is empty, which is a different statement.
+  ///
+  /// In en, this message translates to:
+  /// **'Not counted'**
+  String get chatContextUsageBreakdownUnavailable;
+
+  /// The whole breakdown block when the call failed or the answer was not an object.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the breakdown'**
+  String get chatContextUsageBreakdownFailed;
+
+  /// Caption under the breakdown rows: session/contextBreakdown estimates locally at chars/3, unlike the provider-reported count above it.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimated from the assembled request, not a provider count'**
+  String get chatContextUsageBreakdownEstimate;
+
+  /// Caption under the used/total line, naming where that number comes from (engine.rs:1907). New id, no reference source key.
+  ///
+  /// In en, this message translates to:
+  /// **'Used in the last request, as counted by the provider (input + cache read + cache write)'**
+  String get chatContextUsageProviderCaption;
+
+  /// Stands in for the used/total line before the first response, when usedTokens is absent rather than zero. New id, no reference source key.
+  ///
+  /// In en, this message translates to:
+  /// **'No provider count yet. Nothing has been measured in this session'**
+  String get chatContextUsageNoProviderCount;
+
   /// Source key: chat.contextUsage.compress
   ///
   /// In en, this message translates to:

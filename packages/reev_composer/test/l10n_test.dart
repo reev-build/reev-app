@@ -89,4 +89,56 @@ void main() {
           reason: 'the idle placeholder stays the idle one');
     }
   });
+
+  // The ring popup draws the reference's seven sources. Five of them reuse the
+  // reference's own catalog ids; the two the engine publishes and the reference
+  // never had (memory instructions, summary) are new ids. A source name is the
+  // one thing in that popup a user reads as a label, so it must not fall back to
+  // English in an Arabic app.
+  test('the context sources are named in the catalog in both languages', () async {
+    final en = await ReevL10n.delegate.load(const Locale('en'));
+    final ar = await ReevL10n.delegate.load(const Locale('ar'));
+    final ce = composerLabelsFrom(en);
+    final ca = composerLabelsFrom(ar);
+    const keys = [
+      'system',
+      'tools',
+      'memoryInstructions',
+      'summary',
+      'messages',
+      'meta_user_context',
+      'tool_prompt',
+    ];
+
+    expect(ce.contextSourceLabel('system'), 'System prompt');
+    expect(ce.contextSourceLabel('tools'), 'System tools');
+    expect(ce.contextSourceLabel('memoryInstructions'), 'Memory and instructions');
+    expect(ce.contextSourceLabel('summary'), 'Summary');
+    expect(ce.contextSourceLabel('messages'), 'Messages');
+    expect(ce.contextSourceLabel('meta_user_context'), 'Meta context');
+    expect(ce.contextSourceLabel('tool_prompt'), 'Tool prompt');
+
+    final arabic = RegExp(r'[\u0600-\u06FF]');
+    for (final key in keys) {
+      final label = ca.contextSourceLabel(key);
+      expect(arabic.hasMatch(label), isTrue, reason: '$key read "$label"');
+      expect(label, isNot(ce.contextSourceLabel(key)),
+          reason: '$key is still the English name in Arabic');
+    }
+    // An id the catalog has not named is still words, not the id.
+    expect(ca.contextSourceLabel('brandNew_source'), 'Brand new source');
+
+    for (final s in [
+      ca.contextBreakdownUnavailable,
+      ca.contextBreakdownFailed,
+      ca.contextBreakdownEstimate,
+      ca.contextProviderCaption,
+      ca.contextNoProviderCount,
+    ]) {
+      expect(arabic.hasMatch(s), isTrue, reason: s);
+    }
+    expect(ca.contextBreakdownUnavailable, isNot(ce.contextBreakdownUnavailable));
+    expect(ca.contextProviderCaption, isNot(ce.contextProviderCaption));
+    expect(ca.contextNoProviderCount, isNot(ce.contextNoProviderCount));
+  });
 }

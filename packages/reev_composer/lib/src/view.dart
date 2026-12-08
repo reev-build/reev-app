@@ -142,6 +142,15 @@ class ComposerLabels {
         "This language isn't available for voice input. Install its speech pack in system settings.",
     this.speechBusy = 'Voice input is busy. Try again in a moment.',
     this.modelRefused = 'Model switch refused.',
+    this.contextSourceLabel = contextBreakdownLabel,
+    this.contextBreakdownUnavailable = 'Not counted',
+    this.contextBreakdownFailed = 'Could not load the breakdown',
+    this.contextBreakdownEstimate =
+        'Estimated from the assembled request, not a provider count',
+    this.contextProviderCaption =
+        'Used in the last request, as counted by the provider (input + cache read + cache write)',
+    this.contextNoProviderCount =
+        'No provider count yet. Nothing has been measured in this session',
   });
 
   /// Placeholder while a turn runs (old app: "Keep typing to queue ...").
@@ -191,6 +200,22 @@ class ComposerLabels {
   /// The line a refused model switch shows, before the host's reason. Another
   /// English stand-in like [speechFailed]: the l10n lane owns the real key.
   final String modelRefused;
+
+  /// Name of a context source in the ring's popup, from its wire key
+  /// (`system`, `memoryInstructions`, ...). The app passes the catalog's names;
+  /// an unknown key still comes back as words, never as the id.
+  final String Function(String key) contextSourceLabel;
+
+  /// The ring popup's breakdown words: a source the wire carries no number for,
+  /// a fetch that failed, and the caption saying the rows are a local estimate
+  /// rather than the provider's count.
+  final String contextBreakdownUnavailable,
+      contextBreakdownFailed,
+      contextBreakdownEstimate;
+
+  /// Where the used/total line comes from, and what the popup says instead of it
+  /// before the first response has been counted by the provider.
+  final String contextProviderCaption, contextNoProviderCount;
 }
 
 /// ReevComposer wired to reev_state: draft persistence, optimistic send,
@@ -1113,6 +1138,11 @@ class _State extends ConsumerState<ReevComposerView> {
               semanticLabel: l.contextUsage,
               cacheHitRateTitle: l.contextCacheHitRate,
               contextBreakdown: widget.contextBreakdown,
+              breakdownUnavailableLabel: l.contextBreakdownUnavailable,
+              breakdownFailedLabel: l.contextBreakdownFailed,
+              breakdownEstimateLabel: l.contextBreakdownEstimate,
+              providerCaption: l.contextProviderCaption,
+              noProviderCountLabel: l.contextNoProviderCount,
               showEmpty: widget.cardStyle?.compactModelGlyph == true,
               compressLabel: popupL10n?.chatContextUsageCompress,
               compressDescription: popupL10n

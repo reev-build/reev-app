@@ -1092,12 +1092,16 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     final wide = MediaQuery.sizeOf(context).width >= 768;
     final side = wide ? 16.0 : 8.0;
     final below = (wide ? 16.0 : 10.0) + MediaQuery.paddingOf(context).bottom;
+    // One label set for both the composer and the ring popup's loader below: the
+    // source names have to come from the same catalog as the rest of the popup,
+    // or an Arabic popup lists its sources in English.
+    final labels = composerLabels(context.r, hint: ComposerHintKind.followUp);
     return _ComposerFit(
       padding: EdgeInsetsDirectional.fromSTEB(side, 4, side, below),
       child: ReevComposerView(
         cardStyle: conversationComposerCardStyle(context),
         composerKey: ComposerKey(base.workspace, base.scope, widget.sessionId),
-        labels: composerLabels(context.r, hint: ComposerHintKind.followUp),
+        labels: labels,
         onAttach: () => pickComposerAttachment(context, ref,
             ComposerKey(base.workspace, base.scope, widget.sessionId)),
         // A pasted image arrives as bytes, not as a picked file; it becomes an
@@ -1133,7 +1137,11 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           if (b == null) return null;
           return [
             for (final r in b.rows)
-              ContextBreakdownRowView.humanized(r.key, tokens: r.tokens),
+              ContextBreakdownRowView(
+                key: r.key,
+                label: labels.contextSourceLabel(r.key),
+                tokens: r.tokens,
+              ),
           ];
         },
         // Levels saved in the model editor land in the live registry catalog;

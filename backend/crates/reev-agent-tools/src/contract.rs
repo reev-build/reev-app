@@ -796,9 +796,6 @@ mod tests {
         ("TodoWrite", "/properties/todos/items/properties/content"),
         ("TodoWrite", "/properties/todos/items/properties/priority"),
         ("TodoWrite", "/properties/todos/items/properties/status"),
-        ("WebSearch", "/properties/allowed_domains"),
-        ("WebSearch", "/properties/blocked_domains"),
-        ("WebSearch", "/properties/query"),
     ];
 
     #[test]

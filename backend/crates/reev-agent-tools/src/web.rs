@@ -649,9 +649,9 @@ impl Tool for WebSearch {
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{
-            "query":{"type":"string","minLength":2},
-            "allowed_domains":{"type":"array","items":{"type":"string"}},
-            "blocked_domains":{"type":"array","items":{"type":"string"}}
+            "query":{"type":"string","minLength":2,"description":"The search query to use"},
+            "allowed_domains":{"type":"array","items":{"type":"string"},"description":"Only include search results from these domains"},
+            "blocked_domains":{"type":"array","items":{"type":"string"},"description":"Never include search results from these domains"}
         },"required":["query"],"additionalProperties":false})
     }
     fn kind(&self) -> ToolKind {

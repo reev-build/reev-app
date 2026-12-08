@@ -18,6 +18,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -58,19 +59,55 @@ Future<void> loadReevTestFonts({
   await load('Noto Sans Symbols', ['NotoSansSymbols-Regular.ttf']);
   await load('monospace', ['NotoSansMono-Variable.ttf']);
   if (materialIcons) {
-    final root =
-        Platform.environment['FLUTTER_ROOT'] ??
-        File(Platform.resolvedExecutable).parent.parent.parent.parent.path;
+    final f = _materialIconsFont();
+    final loader = FontLoader('MaterialIcons')
+      ..addFont(Future.value(ByteData.sublistView(f.readAsBytesSync())));
+    await loader.load();
+  }
+  if (katex) await loadKatexFonts();
+}
+
+/// The Material icons font, which ships with the SDK rather than with any
+/// package, so it cannot be loaded through [rootBundle] like the assets above.
+///
+/// Resolve the SDK root from `FLUTTER_ROOT` when it is set, otherwise from the
+/// running Dart VM, which lives at `<root>/bin/cache/dart-sdk/bin/dart`. Throw
+/// when the font is not there. Skipping the load instead - which is what this
+/// did, behind an `existsSync` - draws every `Icon` in the frame as tofu with
+/// nothing in the run saying so, and a golden recorded that way differs from
+/// one recorded with the icons present.
+File _materialIconsFont() => resolveMaterialIconsFont(_sdkRoots());
+
+/// [resolveMaterialIconsFont] with the roots handed in, so the failure can be
+/// tested without an environment that happens to lack an SDK.
+@visibleForTesting
+File resolveMaterialIconsFont(Iterable<String> roots) {
+  final tried = <String>[];
+  for (final root in roots) {
     final f = File(
       '$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
     );
-    if (f.existsSync()) {
-      final loader = FontLoader('MaterialIcons')
-        ..addFont(Future.value(ByteData.sublistView(f.readAsBytesSync())));
-      await loader.load();
-    }
+    tried.add(f.path);
+    if (f.existsSync()) return f;
   }
-  if (katex) await loadKatexFonts();
+  throw StateError(
+    'Material icons font not found. Tried:\n  ${tried.join('\n  ')}\n'
+    'Set FLUTTER_ROOT to the Flutter SDK directory.',
+  );
+}
+
+/// Candidate Flutter SDK roots, best first: the environment, then the VM's own
+/// location (`<root>/bin/cache/dart-sdk/bin/dart`, five parents up).
+Iterable<String> _sdkRoots() sync* {
+  final env = Platform.environment['FLUTTER_ROOT'];
+  if (env != null && env.isNotEmpty) yield env;
+  var dir = File(Platform.resolvedExecutable).parent;
+  for (var i = 0; i < 5; i++) {
+    final up = dir.parent;
+    if (up.path == dir.path) break;
+    dir = up;
+  }
+  if (dir.path != env) yield dir.path;
 }
 
 /// Registers every font family a dependency package declares in its pubspec,

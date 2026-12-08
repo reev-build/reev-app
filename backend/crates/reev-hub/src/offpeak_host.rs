@@ -539,7 +539,7 @@ impl OffPeakHost {
             match moved {
                 Ok(()) => {
                     report.started += 1;
-                    eprintln!("REEV_OFFPEAK_DISPATCHED task={id} session={session_id:?}");
+                    eprintln!("REEV_OFFPEAK_DISPATCHED task={id} session={session_id:?} thread={}", std::thread::current().name().unwrap_or("unnamed"));
                 }
                 Err(reason) => {
                     let _ = self.service.repo().release_claim(&id, Some(&reason), now);

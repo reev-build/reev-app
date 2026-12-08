@@ -706,6 +706,36 @@ mod tests {
         assert!(equal >= 44, "only {equal} served tools read their description out of the contract");
     }
 
+    /// The list above is asserted to exist, not to say anything in particular: a handler could drop
+    /// the very sentence its deviation exists for and still pass as "different from the contract".
+    /// This pins one claim per entry - the list Skill carries, the cap ListWorkflowRuns names, the
+    /// error GetWorkflowRun reports, the contract text SaveWorkflow builds on, the one clause
+    /// WebSearch swaps - so a deviation that stops deviating for its stated reason fails here.
+    #[test]
+    fn each_declared_deviation_still_says_what_its_reason_claims() {
+        let r = reev_agent_tools_testkit::registry();
+        let served = |n: &str| r.get(n).expect("served by the testkit").description();
+
+        let skill = served("Skill");
+        assert!(skill.contains("Available skills:"), "Skill no longer carries the list its deviation exists for: {skill}");
+        let runs = served("ListWorkflowRuns");
+        assert!(runs.contains("8 most recent"), "ListWorkflowRuns no longer names the cap its deviation exists for: {runs}");
+        let one = served("GetWorkflowRun");
+        assert!(one.contains("run_not_found"), "GetWorkflowRun no longer names the error its deviation exists for: {one}");
+
+        let save = served("SaveWorkflow");
+        let save_base = get("SaveWorkflow").expect("contract row").provider_description();
+        assert!(save.starts_with(&save_base), "SaveWorkflow no longer keeps the contract text as its base: {save}");
+
+        let web = served("WebSearch");
+        let web_want = get("WebSearch").expect("contract row").provider_description();
+        assert_eq!(
+            web,
+            web_want.replace(crate::web::WEBSEARCH_CONTRACT_CLAUSE, crate::web::WEBSEARCH_LOCAL_CLAUSE),
+            "WebSearch's deviation is still exactly the one index clause"
+        );
+    }
+
     /// A contract claim that contradicts the tree is worse than a thin description, because it
     /// ships. Two did: Read promised video input this port cannot produce, and Bash promised a
     /// login shell initialised from the profile plus a `gh` CLI that the device does not have.

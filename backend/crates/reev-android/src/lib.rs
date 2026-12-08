@@ -843,6 +843,10 @@ impl HubRuntime {
         // from (inproc.rs:126 / :868). Resolved here, before the hub thread takes its captures, so the hub's HTTP
         // options can carry it without moving `files_dir` out from under the endpoint write below.
         let agent_settings_file = cfg.files_dir.join("agent").join("settings.json");
+        // The recorder the engine writes through and the hub answers `turnChanges` from are one
+        // instance (ChangeRecorder::shared keys one per sessions root). Two would mean the reader holds
+        // none of the writer's turns and answers "not observed" for work that happened.
+        let sessions_root = cfg.files_dir.join("agent").join("sessions");
         // The hub's HTTP layer needs the engine handle for the question switch: the route writes the file and then
         // tells the running registry, so a change reaches a live engine instead of waiting for the next start.
         let http_engine = inproc_engine.clone();
@@ -962,6 +966,31 @@ impl HubRuntime {
                     hc.on_session_write = Some(reev_hub::search::sync_hook());
                     // A relaunched app opens saved sessions with their history: rows are rebuilt from the engine's persisted events.
                     hc.provider = reev_hub::seed::engine_seed_provider(hc.services.clone());
+                    {
+                        let root = sessions_root.clone();
+                        hc.turn_changes = Some(Arc::new(move |sid: &str, turn: Option<&str>| {
+                            use reev_agent_tools::change_log::{ChangeRecorder, TurnLookup};
+                            let Some(t) = turn else {
+                                // No turn asked: the session's totals, which may legitimately be zero.
+                                let c = reev_agent_core::filechanges::SessionChanges::read(&root.join(sid)).unwrap_or_default();
+                                return serde_json::to_value(serde_json::json!({"scope": "session", "summary": c}))
+                                    .map_err(|e| ("fault.turnChanges.encode".to_string(), e.to_string()));
+                            };
+                            let rec = ChangeRecorder::shared(&root);
+                            Ok(match rec.turn_summary(sid, t) {
+                                TurnLookup::Known(s) => serde_json::json!({
+                                    "scope": "turn", "turnId": s.turn_id, "known": true,
+                                    "fileCount": s.file_count, "added": s.added, "removed": s.removed,
+                                    "state": s.state,
+                                    "files": s.files.iter().map(|f| serde_json::json!({
+                                        "path": f.path, "added": f.added, "removed": f.removed, "writeCount": f.write_count,
+                                    })).collect::<Vec<_>>(),
+                                }),
+                                // Not observed is not zero: the marker carries no counts at all.
+                                TurnLookup::NotObserved => serde_json::json!({"scope": "turn", "turnId": t, "known": false}),
+                            })
+                        }));
+                    }
                     let hc = hc.with_engine_executor();
                     let hub = Hub::new(hc);
                     reev_hub::share_svc::bind_hub(&hub);

@@ -351,3 +351,58 @@ mod tests {
         assert!(!root.join("escape").exists());
     }
 }
+
+impl ChangeRecorder {
+    /// The recorder for one sessions root, shared by everything that reads it.
+    ///
+    /// A host installs this instance as the engine's [`FileHistoryPort`] and also answers `turnChanges`
+    /// from it. Two recorders over the same root would each hold only the turns they themselves saw, so
+    /// the reader would answer [`TurnLookup::NotObserved`] for turns the writer did record - an absent
+    /// answer rendered as a definite one, which is the failure this whole line of work exists to stop.
+    pub fn shared(root: &Path) -> std::sync::Arc<ChangeRecorder> {
+        static SHARED: Mutex<Option<HashMap<PathBuf, std::sync::Arc<ChangeRecorder>>>> = Mutex::new(None);
+        let mut g = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+        let m = g.get_or_insert_with(HashMap::new);
+        m.entry(root.to_path_buf()).or_insert_with(|| std::sync::Arc::new(ChangeRecorder::new(root.to_path_buf()))).clone()
+    }
+}
+
+#[cfg(test)]
+mod shared_recorder_tests {
+    use super::*;
+
+    fn tmp2(tag: &str) -> PathBuf {
+        let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let d = std::env::temp_dir().join(format!("chg2-{tag}-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn one_recorder_per_sessions_root_so_a_reader_sees_the_writers_turns() {
+        // What this breaks to fail: a host that installs one recorder as the write listener and builds a
+        // second to answer reads. The reader would hold no turns and answer NotObserved for every turn
+        // the writer recorded - a definite "I never saw it" over work that happened.
+        let root = tmp2("shared");
+        let ws = root.join("ws");
+        std::fs::create_dir_all(&ws).unwrap();
+        let f = ws.join("a.txt");
+        std::fs::write(&f, "one\n").unwrap();
+
+        let writer = ChangeRecorder::shared(&root.join("sessions"));
+        let reader = ChangeRecorder::shared(&root.join("sessions"));
+        assert!(std::sync::Arc::ptr_eq(&writer, &reader), "same root, same recorder");
+
+        writer.before_edit("s1", "t1", &ws, &[f.clone()]).unwrap();
+        std::fs::write(&f, "one\ntwo\n").unwrap();
+        writer.after_edit("s1", "t1", &ws, &[f.clone()]).unwrap();
+
+        match reader.turn_summary("s1", "t1") {
+            TurnLookup::Known(s) => assert_eq!((s.file_count, s.added), (1, 1), "{s:?}"),
+            other => panic!("the reader shares the writer's turns: {other:?}"),
+        }
+        let other = ChangeRecorder::shared(&root.join("elsewhere"));
+        assert!(!std::sync::Arc::ptr_eq(&writer, &other));
+    }
+
+}

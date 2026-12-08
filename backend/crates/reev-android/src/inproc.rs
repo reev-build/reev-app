@@ -170,9 +170,7 @@ pub fn build_agent_allow(
         root_remap: Some((files_dir.to_path_buf(), workspace.to_path_buf())),
         ..Default::default()
     })
-    .with_file_history(std::sync::Arc::new(reev_agent_tools::change_log::ChangeRecorder::new(
-        files_dir.join("agent").join("sessions"),
-    )));
+    .with_file_history(reev_agent_tools::change_log::ChangeRecorder::shared(&files_dir.join("agent").join("sessions")));
     let mut ecfg = reev_agent_core::EngineConfig::new(Arc::new(store), model, Arc::new(tools));
     ecfg.default_cwd = Some(workspace.to_string_lossy().into_owned());
     // mirror the production wiring: permissionTimeoutSeconds from <files>/agent/settings.json, read live so a
@@ -1022,9 +1020,7 @@ pub fn build_production_agent(
     // The change recorder is the FileHistoryPort's first listener. Before this, `with_file_history` had no
     // caller, so every history_before/history_after in the write tools was a no-op and no session carried a
     // change summary. It writes <files>/agent/sessions/<session>/changes.json, never the cache directory.
-    .with_file_history(std::sync::Arc::new(reev_agent_tools::change_log::ChangeRecorder::new(
-        files_dir.join("agent").join("sessions"),
-    )));
+    .with_file_history(reev_agent_tools::change_log::ChangeRecorder::shared(&files_dir.join("agent").join("sessions")));
     let tools = std::sync::Arc::new(tools);
     // Live pin gate for host/mcp-pins/pending + approveLive: the app lists withheld MCP tools and
     // approves them; released tools are registered into this live registry (next specs() read).
@@ -1799,9 +1795,7 @@ mod app_tool_surface_tests {
                 None,
             )
             .with_code_search(Some(d.path().join("code-index")), None)
-            .with_file_history(std::sync::Arc::new(reev_agent_tools::change_log::ChangeRecorder::new(
-                files.join("agent").join("sessions"),
-            )));
+            .with_file_history(reev_agent_tools::change_log::ChangeRecorder::shared(&files.join("agent").join("sessions")));
         let defs: Vec<serde_json::Value> = {
             use reev_agent_core::ToolRuntime as _;
             tools

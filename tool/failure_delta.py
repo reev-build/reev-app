@@ -18,7 +18,9 @@ green run, and a run with nothing to compare against is not a clean one.
 
 "Not comparable" covers: no earlier completed run on the branch, its failure set
 was not kept or has expired, or it did not reach the suites - it executed zero
-tests, or it asked for fewer packages than this run did. A run that ran half the
+tests, or it asked for fewer packages than this run did. It also covers an
+artifact this tool could not download, and that case is printed as what it is:
+the tool is broken, not the branch quiet. A run that ran half the
 suite cannot tell you what is new in the other half.
 
 Exit status is always 0. This reports; it does not gate. A reporter that fails a
@@ -34,6 +36,7 @@ import os
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 
@@ -41,11 +44,40 @@ import zipfile
 API = "https://api.github.com"
 
 
+class _StripTokenOnCrossHostRedirect(urllib.request.HTTPRedirectHandler):
+    """Follow the artifact redirect without carrying the token to the blob host.
+
+    The artifact zip endpoint answers 302 to a signed URL on
+    productionresultssa3.blob.core.windows.net. urllib's redirect handler copies
+    every header from the original request onto the new one except
+    content-length and content-type, so the GitHub token travelled to that host,
+    and the blob service rejected it with 401 "Server failed to authenticate the
+    request". previous_sets read that 401 as a rejected credential and reported
+    every earlier run as having no usable artifact: run 48058219520 printed "NO
+    COMPARABLE PREVIOUS RUN" against ten runs whose failure-set-packages
+    artifacts were all present and unexpired until 2027-03-08.
+
+    The signed URL carries its own authorization, so the token is removed
+    whenever the redirect leaves the API host. Same-host redirects keep it.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is None:
+            return None
+        if urllib.parse.urlsplit(newurl).netloc != urllib.parse.urlsplit(req.full_url).netloc:
+            new.remove_header("Authorization")
+        return new
+
+
+_OPENER = urllib.request.build_opener(_StripTokenOnCrossHostRedirect())
+
+
 def _get(url, token, raw=False):
     req = urllib.request.Request(url)
     req.add_header("Authorization", "Bearer %s" % token)
     req.add_header("Accept", "application/vnd.github+json")
-    with urllib.request.urlopen(req, timeout=60) as r:
+    with _OPENER.open(req, timeout=60) as r:
         data = r.read()
     if raw:
         return data
@@ -131,7 +163,14 @@ def parse_failure_set(text):
 
 
 def previous_sets(token, repo, workflow, branch, run_id, artifact, limit):
-    """Yield (run, counts, names, why_not) newest first, skipping this run."""
+    """Yield (run, counts, names, why_not, kind) newest first, skipping this run.
+
+    kind is None when the set was read, "no-baseline" when the run itself has
+    nothing comparable to offer (no artifact, expired, never reached the suites),
+    and "download" when the artifact exists but this tool failed to fetch it.
+    The caller needs the difference: the first is a quiet branch, the second is a
+    broken tool, and for ten runs they printed the same sentence.
+    """
     url = "%s/repos/%s/actions/workflows/%s/runs?branch=%s&status=completed&per_page=%d" % (
         API, repo, workflow, branch, limit)
     runs = _get(url, token).get("workflow_runs", [])
@@ -147,26 +186,26 @@ def previous_sets(token, repo, workflow, branch, run_id, artifact, limit):
             # the same path as a run that uploaded nothing. Anything else is
             # raised, so a 401 stays loud.
             if e.code == 404:
-                yield run, None, None, "the API has no artifacts for it (HTTP 404)"
+                yield run, None, None, "the API has no artifacts for it (HTTP 404)", "no-baseline"
                 continue
             raise
         hit = None
         for a in arts.get("artifacts", []):
             if a.get("name") == artifact:
                 if a.get("expired"):
-                    yield run, None, None, "its %s artifact has expired" % artifact
+                    yield run, None, None, "its %s artifact has expired" % artifact, "no-baseline"
                     hit = "expired"
                 else:
                     hit = a
                 break
         if hit in (None, "expired"):
             if hit is None:
-                yield run, None, None, "it uploaded no %s artifact" % artifact
+                yield run, None, None, "it uploaded no %s artifact" % artifact, "no-baseline"
             continue
         try:
             blob = _get("%s/repos/%s/actions/artifacts/%s/zip" % (API, repo, hit["id"]), token, raw=True)
         except urllib.error.HTTPError as e:
-            yield run, None, None, "its %s artifact could not be downloaded (HTTP %s)" % (artifact, e.code)
+            yield run, None, None, "its %s artifact could not be downloaded (HTTP %s)" % (artifact, e.code), "download"
             continue
         text = None
         try:
@@ -176,13 +215,13 @@ def previous_sets(token, repo, workflow, branch, run_id, artifact, limit):
                         text = z.read(m).decode("utf-8", "replace")
                         break
         except zipfile.BadZipFile:
-            yield run, None, None, "its %s artifact is not a zip" % artifact
+            yield run, None, None, "its %s artifact is not a zip" % artifact, "download"
             continue
         if text is None:
-            yield run, None, None, "its %s artifact does not contain failure-set.txt" % artifact
+            yield run, None, None, "its %s artifact does not contain failure-set.txt" % artifact, "download"
             continue
         counts, names = parse_failure_set(text)
-        yield run, counts, names, None
+        yield run, counts, names, None, None
 
 
 def comparable(cur, prev):
@@ -224,6 +263,39 @@ def report(cur_counts, cur_names, prev_run, prev_counts, prev_names):
     print("STILL RED (%d of %d): %s" % (len(still), len(cur_names), ", ".join(still) if still else "none"))
 
 
+def print_no_baseline(branch, looked, kinds):
+    """Say why there is no baseline in the head line itself.
+
+    A branch with nothing comparable on it and a client that cannot fetch an
+    artifact that is sitting there are opposite facts, and both used to print
+    "every earlier run was unusable as a baseline". The second one hid inside
+    that sentence for the whole life of this branch: the artifact download was
+    sending the GitHub token to the blob host, every earlier run answered 401,
+    and ten runs in a row reported a quiet branch that was not quiet. So the
+    head line now names the class, and a failed download says out loud that the
+    tool is the thing that is broken.
+    """
+    if not kinds:
+        print("NO COMPARABLE PREVIOUS RUN on %s: there is no earlier completed run on this "
+              "branch, so this run has nothing to be compared against." % branch)
+        return
+    downloads = kinds.count("download")
+    if downloads:
+        print("NO COMPARABLE PREVIOUS RUN on %s: %d of the %d earlier runs looked at could not "
+              "be downloaded, so the baseline is missing because this tool failed to fetch it, "
+              "not because the branch is quiet." % (branch, downloads, len(kinds)))
+        print("That is a defect in this tool, not a reading of this run. Fix the fetch before "
+              "treating any red here as new.")
+    else:
+        print("NO COMPARABLE PREVIOUS RUN on %s: none of the %d earlier runs looked at reached "
+              "the suites with a comparable failure set, so the branch offers no baseline."
+              % (branch, len(kinds)))
+    for line in looked:
+        print("  looked at %s" % line)
+    print("So this run reports no delta at all. It is not a clean run and it is not a new red; "
+          "it is a run with nothing to be compared against.")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--artifact", required=True, help="artifact name carrying failure-set.txt")
@@ -263,15 +335,18 @@ def main():
         return 0
 
     looked = []
+    kinds = []
     try:
-        for run, prev_counts, prev_names, why in previous_sets(
+        for run, prev_counts, prev_names, why, kind in previous_sets(
                 token, repo, args.workflow, branch, run_id, args.artifact, args.limit):
             if why:
                 looked.append("run %s: %s" % (run.get("id"), why))
+                kinds.append(kind or "no-baseline")
                 continue
             reason = comparable(cur_counts, prev_counts)
             if reason:
                 looked.append("run %s: %s" % (run.get("id"), reason))
+                kinds.append("no-baseline")
                 continue
             report(cur_counts, cur_names, run, prev_counts, prev_names)
             return 0
@@ -293,11 +368,7 @@ def main():
               "not a red in this run.")
         return 0
 
-    print("NO COMPARABLE PREVIOUS RUN on %s: every earlier run was unusable as a baseline." % branch)
-    for line in looked:
-        print("  looked at %s" % line)
-    print("So this run reports no delta at all. It is not a clean run and it is not a new red; "
-          "it is a run with nothing to be compared against.")
+    print_no_baseline(branch, looked, kinds)
     return 0
 
 

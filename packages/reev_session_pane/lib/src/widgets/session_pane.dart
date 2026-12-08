@@ -320,6 +320,9 @@ class _BodyState extends State<_Body> {
                             )
                           : TimelineView(
                               memoryKey: widget.memoryKey,
+                              // A turn in flight rings the jump button
+                              // (report row 91).
+                              running: st.capabilities.canStop,
                               trailing: _apiRetryLine(context, s),
                               // Rows as they will be read: engine system-reminder
                               // blocks hidden, a row that was only a block dropped.

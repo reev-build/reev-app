@@ -94,9 +94,15 @@ void main() {
     final partsThenSeparator =
         RegExp('$_pdi\\s*[/%:-]\\s*$_fsi');
     final signOutside = RegExp('$_pdi\\s*%');
+    // A sign belongs to the number it signs, so it sits inside the isolate:
+    // '+12 -3' is one run, and a plus left outside is the same defect with a
+    // different character. Signs on both ends go inside too.
+    final signGluedOutside = RegExp('[+\u2212-]$_fsi|$_pdi[+\u2212-]');
     final offenders = <String>[];
     arabic.forEach((key, value) {
-      if (partsThenSeparator.hasMatch(value) || signOutside.hasMatch(value)) {
+      if (partsThenSeparator.hasMatch(value) ||
+          signOutside.hasMatch(value) ||
+          signGluedOutside.hasMatch(value)) {
         offenders.add('$key -> $value');
       }
     });

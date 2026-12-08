@@ -11,7 +11,43 @@ import '../model/rows.dart';
 import 'group_open_memo.dart';
 import 'row_view.dart';
 import 'timeline_scroll_memory.dart';
+
 import 'turn_navigator.dart';
+
+/// How close to the top of the loaded history a page starts loading.
+///
+/// The reference fetches early rather than when the reader arrives: its trigger
+/// is the larger of 64px and two viewport heights
+/// (packages/ui/src/v4/timelineScrollAnchor.ts:277-300 - LOAD_OLDER_TRIGGER_PX
+/// = 64, LOAD_OLDER_PREFETCH_VIEWPORTS = 2, historyPrefetchTriggerPx). Ours
+/// waited for 24px from the very top, so the list stalled at the boundary and
+/// the "Load older" button was what the reader met. Two viewports of lead time
+/// is enough for the fetch and the layout to finish before the reader arrives.
+const double kLoadOlderTriggerPx = 64;
+const double kLoadOlderPrefetchViewports = 2;
+
+/// The reference's rule, ported: the larger of [kLoadOlderTriggerPx] and
+/// [kLoadOlderPrefetchViewports] viewport heights, with an unmeasured or
+/// nonsense viewport falling back to the flat 64px.
+double historyPrefetchTriggerPx(double viewportHeight) {
+  if (!viewportHeight.isFinite || viewportHeight <= 0) {
+    return kLoadOlderTriggerPx;
+  }
+  final prefetch = viewportHeight * kLoadOlderPrefetchViewports;
+  return prefetch > kLoadOlderTriggerPx ? prefetch : kLoadOlderTriggerPx;
+}
+
+/// Whether the scroll position is inside the prefetch window. The list is
+/// reversed, so the top of the history is [maxScrollExtent] and this asks how
+/// much is left above rather than how far down we are.
+bool shouldLoadOlderAt({
+  required double pixels,
+  required double maxScrollExtent,
+  required double viewportHeight,
+}) {
+  if (maxScrollExtent <= 0) return false;
+  return pixels >= maxScrollExtent - historyPrefetchTriggerPx(viewportHeight);
+}
 
 /// Reverse list so growth at the bottom never shifts scroll (perf report).
 /// Stable keys + RepaintBoundary per row. Rows are given oldest-first; the
@@ -451,7 +487,13 @@ class _TimelineViewState extends State<TimelineView> {
     if (_autoLoading || !mounted) return;
     if (!_scroll.hasClients) return;
     final p = _scroll.position;
-    if (p.maxScrollExtent <= 0 || p.pixels < p.maxScrollExtent - 24) return;
+    if (!shouldLoadOlderAt(
+      pixels: p.pixels,
+      maxScrollExtent: p.maxScrollExtent,
+      viewportHeight: p.viewportDimension,
+    )) {
+      return;
+    }
     final total = _rows.length;
     final base = total - (total < _window ? total : _window);
     if (base > 0) {

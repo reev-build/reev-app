@@ -32,49 +32,14 @@ const catalog = ModelCatalog([
   ModelOption('oa', 'g5', 'GPT-5'),
 ]);
 
-ComposerLabels labels(bool ar) {
-  String t(String en, String a) => ar ? a : en;
-  return ComposerLabels(
-    hint: t('Message REEV', 'راسل ريف'),
-    send: t('Send', 'إرسال'),
-    stop: t('Stop', 'إيقاف'),
-    attach: t('Attach', 'إرفاق'),
-    remove: (n) => t('Remove $n', 'إزالة $n'),
-    failed: (n) => t('$n, failed', '$n، فشل'),
-    model: t('Model', 'النموذج'),
-    provider: t('Provider', 'المزوّد'),
-    thought: t('Thinking', 'التفكير'),
-    heldTitle: t('Queued messages are paused', 'الرسائل المنتظرة متوقفة'),
-    heldClear: t('Clear queue and send', 'امسح الطابور وأرسل'),
-    heldKeep: t('Keep queue and send', 'أبقِ الطابور وأرسل'),
-    heldCancel: t('Cancel', 'إلغاء'),
-    retry: t('Retry', 'إعادة المحاولة'),
-    reconnect: t('Reconnect', 'إعادة الاتصال'),
-    dismissError: t('Dismiss error', 'إغلاق الخطأ'),
-    heldDescription: (n) => ar
-        ? 'أنت على وشك إرسال رسالة. هل تريد مسح $n رسالة في الطابور؟'
-        : "You're about to send a message. Clear the $n previously queued "
-            '${n == 1 ? 'message' : 'messages'}?',
-    sendFailed: t('Could not send. Your text is restored.', 'تعذّر الإرسال. تمت استعادة نصك.'),
-    blocked: t('Not allowed right now.', 'غير مسموح الآن.'),
-    chooseThought: t('Choose a thinking level', 'اختر مستوى التفكير'),
-    chooseLevel: t('Choose level', 'اختر المستوى'),
-    connectionLost: t('Connection lost. Reconnecting…', 'انقطع الاتصال. جارٍ إعادة الاتصال…'),
-    noWorkspace: t('No folder selected for this chat.', 'لم يتم اختيار مجلد لهذه المحادثة.'),
-    titles: SuggestionTitles(
-      commands: t('Commands', 'الأوامر'),
-      agents: t('Agents', 'الوكلاء'),
-      skills: t('Skills', 'المهارات'),
-      plugins: t('Plugins', 'الإضافات'),
-      files: t('Files', 'الملفات'),
-      sessions: t('Sessions', 'الجلسات'),
-    ),
-    contextTitle: t('Context windows', 'نوافذ السياق'),
-    contextDescription: t('Prompt text, tool calls, and responses all share this context window.',
-        'يتشارك نص الطلب واستدعاءات الأدوات والردود في نافذة السياق هذه.'),
-    contextUsage: (u, n) => t('Context usage $u of $n', 'استخدام السياق $u من $n'),
-  );
-}
+/// The composer's labels, from the same bundle the app builds. The file used
+/// to re-type every string, and three of them were wrong: heldTitle carried
+/// 'Queued messages are paused' and the two buttons 'Clear queue and send' and
+/// 'Keep queue and send', all catalog strings with no call site. The shipped
+/// builder serves both languages, so the ar/en pair this file needs is two
+/// calls, not a hand-kept table.
+ComposerLabels labels(bool ar) =>
+    composerLabelsFrom(lookupReevL10n(Locale(ar ? 'ar' : 'en')));
 
 class H {
   H({ConversationSnapshot? snap, this.mentions = const MentionCatalog(), ModelCatalog? models, SpeechInputGateway? speech, this.onManageModels, this.onReconnect, bool offline = false, FakePort? portOverride}) {
@@ -737,7 +702,7 @@ void main() {
     expect(find.byKey(const ValueKey('composer-held')), findsOneWidget);
     expect(find.textContaining('1 previously queued message?'), findsOneWidget);
     expect(h.port.sent, isEmpty);
-    await tester.tap(find.text('Keep queue and send'));
+    await tester.tap(find.text(labels(false).heldKeep));
     await tester.pumpAndSettle();
     expect(h.port.sent.single.heldDisposition, HeldDisposition.keepQueueAndSend);
     expect(find.byKey(const ValueKey('composer-held')), findsNothing);

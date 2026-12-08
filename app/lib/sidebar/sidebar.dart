@@ -306,10 +306,34 @@ class ReevSidebar extends StatelessWidget {
                 ? ListView(
                     padding: const EdgeInsetsDirectional.fromSTEB(8, 8, 8, 8),
                     children: [
+                      // The first load is not a silent gap: the reference
+                      // draws a spinner and "Loading tasks..."
+                      // (TaskListLoadingHint.tsx:8-11, used at TaskList.tsx:452),
+                      // so the list says it is working instead of showing 40dp
+                      // of nothing (report row 133).
                       Semantics(
                         liveRegion: true,
-                        label: r.taskListTitle,
-                        child: const SizedBox(height: 40),
+                        child: Padding(
+                          padding: const EdgeInsetsDirectional.fromSTEB(
+                              10, 4, 10, 4),
+                          child: Row(children: [
+                            SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: colors.foregroundSubtle),
+                            ),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                r.taskListLoading,
+                                style: context.typography.base
+                                    .copyWith(color: colors.foregroundSubtle),
+                              ),
+                            ),
+                          ]),
+                        ),
                       ),
                     ],
                   )

@@ -70,6 +70,27 @@ jobs:
           set -e
           mkdir -p app/android/app/src/main/jniLibs
           cp -r jniLibs/. app/android/app/src/main/jniLibs/
+      - name: Flutter deps
+        working-directory: app
+        run: flutter pub get
+      - name: regenerate l10n from the ARB
+        working-directory: packages/reev_l10n
+        run: |
+          flutter pub get
+          flutter gen-l10n
+      - name: cache the Debian rootfs
+        uses: actions/cache@v4
+        with:
+          path: backend/assets/rootfs/debian-rootfs.tar.xz
+          key: rootfs-trixie-arm64-20261205_0524
+      - name: fetch the Debian rootfs the APK carries
+        run: bash scripts/fetch-rootfs.sh
+      - name: analyze before building
+        # A Dart error found here costs two minutes; found at the first
+        # flutter build it costs the whole build job. Infos and warnings are not
+        # fatal, same as the gate.
+        working-directory: app
+        run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
       - name: release build, no perf flag, and a grep for the writer's strings
         working-directory: app
         run: |

@@ -1,5 +1,5 @@
-//! Review channel read side (contract: reev_review REVIEW_INTEGRATION.md,
-//! names 1:1 with the Dart ReviewService): turnSummary / fileDiff /
+//! Review channel read side, named 1:1 with the Dart ReviewService:
+//! turnSummary / fileDiff /
 //! currentHash, backed by the data lane's `reev_snapshots::review`
 //! SnapshotsRead (s1j). The store lives at `<data base>/snapshots` and is
 //! opened lazily; read calls are read-only and safe to retry.

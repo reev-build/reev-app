@@ -1,8 +1,8 @@
-//! Review channel write side, core patch/restore commands (contract:
-//! reev_review REVIEW_INTEGRATION.md): hunkPatch, applyPatch, discard,
-//! restoreDryRun, restore. Turn state comes from SnapshotsRead; writes go to
-//! the turn's workspace. `git apply` also runs outside a repo (plain working
-//! tree apply), which is the snapshot-equivalent path the contract names.
+//! Review channel write side, core patch/restore commands: hunkPatch,
+//! applyPatch, discard, restoreDryRun, restore. Turn state comes from
+//! SnapshotsRead; writes go to the turn's workspace. `git apply` also runs
+//! outside a repo (plain working tree apply), which is the snapshot-equivalent
+//! path.
 
 use super::gitutil::{ensure_ok, run_git, GIT_COMMAND_TIMEOUT, GIT_DIFF_BYTES};
 use super::review::{snap_err_read, store, turn_sel_from};

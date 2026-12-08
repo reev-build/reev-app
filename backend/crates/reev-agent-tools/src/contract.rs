@@ -839,9 +839,6 @@ mod tests {
         ("ExitPlanMode", "/properties/allowedPrompts"),
         ("ExitPlanMode", "/properties/allowedPrompts/items/properties/prompt"),
         ("ExitPlanMode", "/properties/allowedPrompts/items/properties/tool"),
-        ("TodoWrite", "/properties/todos/items/properties/content"),
-        ("TodoWrite", "/properties/todos/items/properties/priority"),
-        ("TodoWrite", "/properties/todos/items/properties/status"),
     ];
 
     #[test]

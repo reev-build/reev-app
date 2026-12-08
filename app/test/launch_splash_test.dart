@@ -109,7 +109,8 @@ void main() {
     expect(find.text('جارٍ تجهيز البيانات المحلية'), findsOneWidget);
   });
 
-  testWidgets('a failed start shows the reason and a retry that re-runs it',
+  testWidgets(
+      'a failed start shows a sentence, keeps the reason behind Details, and a retry that re-runs it',
       (t) async {
     var attempts = 0;
     await mount(
@@ -123,6 +124,11 @@ void main() {
         ));
     await t.pump();
     expect(find.text('Startup preparation failed'), findsOneWidget);
+    expect(find.text('The app could not finish starting.'), findsOneWidget);
+    expect(find.textContaining('hub did not become ready'), findsNothing,
+        reason: 'the wire text is not the message any more');
+    await t.tap(find.byKey(const Key('launch-error-details-toggle')));
+    await t.pump();
     expect(find.textContaining('hub did not become ready'), findsOneWidget);
     expect(find.text('app true'), findsNothing);
     await t.tap(find.text('Retry'));
@@ -141,6 +147,9 @@ void main() {
         ));
     await t.pump();
     expect(find.text('Startup preparation failed'), findsOneWidget);
+    expect(find.text('The app could not finish starting.'), findsOneWidget);
+    await t.tap(find.byKey(const Key('launch-error-details-toggle')));
+    await t.pump();
     expect(find.textContaining('Cannot open file'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
   });
@@ -182,6 +191,8 @@ void main() {
     await t.pump();
     expect(attempts, 2);
     expect(find.text('Startup preparation failed'), findsOneWidget);
+    await t.tap(find.byKey(const Key('launch-error-details-toggle')));
+    await t.pump();
     expect(find.textContaining('attempt 2 failed'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
   });
@@ -265,6 +276,10 @@ void main() {
         reason: 'the failure is drawn in the language the callback set');
     expect(find.text('Startup preparation failed'), findsNothing,
         reason: 'the failure did not fall back to the phone language');
+    expect(find.text('تعذّر إكمال بدء التشغيل.'), findsOneWidget,
+        reason: 'the sentence is in the language the callback set');
+    await t.tap(find.byKey(const Key('launch-error-details-toggle')));
+    await t.pump();
     expect(find.textContaining('hub did not become ready'), findsOneWidget);
     expect(find.text('إعادة المحاولة'), findsOneWidget);
     expect(find.text('Retry'), findsNothing);
@@ -372,6 +387,8 @@ void main() {
         await t.pump();
         await t.pump();
         expect(find.text('Startup preparation failed'), findsOneWidget);
+        await t.tap(find.byKey(const Key('launch-error-details-toggle')));
+        await t.pump();
         expect(find.textContaining('hub did not answer'), findsOneWidget);
         expect(find.text('Retry'), findsOneWidget);
         expect(find.text(c.label), findsNothing,

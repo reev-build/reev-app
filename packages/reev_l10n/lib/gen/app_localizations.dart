@@ -2795,6 +2795,12 @@ abstract class ReevL10n {
   /// **'Startup preparation failed'**
   String get startupGlobalFailed;
 
+  /// Source key: startup.global.failedReason
+  ///
+  /// In en, this message translates to:
+  /// **'The app could not finish starting.'**
+  String get startupGlobalFailedReason;
+
   /// Source key: startup.global.help
   ///
   /// In en, this message translates to:

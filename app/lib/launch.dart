@@ -244,11 +244,19 @@ class LaunchSplash extends StatelessWidget {
                 ],
                 if (failed) ...[
                   const SizedBox(height: ReevSpacing.s3),
-                  if (error != null)
-                    Text(error!,
-                        textAlign: TextAlign.center,
-                        style: context.typography.sm
-                            .copyWith(color: colors.foregroundSubtle)),
+                  // A launch failure has no typed kind: it is whatever the boot
+                  // threw. So the reader gets one sentence, and the wire text is
+                  // kept behind a tap instead of being the message - an English
+                  // exception as the sentence is not a message, and the person
+                  // who reports the failure can still read it.
+                  Text(r.startupGlobalFailedReason,
+                      key: const Key('launch-failed-sentence'),
+                      textAlign: TextAlign.center,
+                      style: context.typography.base),
+                  if (error != null) ...[
+                    const SizedBox(height: ReevSpacing.s2),
+                    _LaunchFailureDetails(reason: error!),
+                  ],
                   const SizedBox(height: ReevSpacing.s4),
                   if (onRetry != null)
                     TextButton(onPressed: onRetry, child: Text(r.commonRetry)),
@@ -258,6 +266,58 @@ class LaunchSplash extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The raw launch failure, behind a tap. The sentence above it is what every
+/// reader gets; this is for the one who is going to report it, and it keeps the
+/// direction the exception was written in.
+class _LaunchFailureDetails extends StatefulWidget {
+  const _LaunchFailureDetails({required this.reason});
+
+  final String reason;
+
+  @override
+  State<_LaunchFailureDetails> createState() => _LaunchFailureDetailsState();
+}
+
+class _LaunchFailureDetailsState extends State<_LaunchFailureDetails> {
+  bool _details = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = ReevL10n.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // A tap, not a hover: this is a phone. Secondary to the retry beside it:
+        // on a failure screen there is one obvious move, and the reason is not
+        // it - so the toggle is dimmer and a step smaller than the retry.
+        TextButton(
+          key: const Key('launch-error-details-toggle'),
+          onPressed: () => setState(() => _details = !_details),
+          style: TextButton.styleFrom(
+            foregroundColor: context.colors.foregroundSubtle,
+            textStyle: context.typography.sm,
+          ),
+          child: Text(r.runtimeErrorDetails),
+        ),
+        if (_details)
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Text(
+                widget.reason,
+                key: const Key('launch-error-reason'),
+                textAlign: TextAlign.center,
+                style: context.typography.sm
+                    .copyWith(color: context.colors.foregroundSubtle),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

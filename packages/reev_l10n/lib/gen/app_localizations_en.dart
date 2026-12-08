@@ -1514,6 +1514,9 @@ class ReevL10nEn extends ReevL10n {
   String get startupGlobalFailed => 'Startup preparation failed';
 
   @override
+  String get startupGlobalFailedReason => 'The app could not finish starting.';
+
+  @override
   String get startupGlobalHelp =>
       'Reev will open when preparation finishes. Large histories may take longer. Please keep the app running.';
 

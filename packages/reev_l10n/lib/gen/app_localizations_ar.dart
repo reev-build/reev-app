@@ -1516,6 +1516,9 @@ class ReevL10nAr extends ReevL10n {
   String get startupGlobalFailed => 'فشل تجهيز التشغيل';
 
   @override
+  String get startupGlobalFailedReason => 'تعذّر إكمال بدء التشغيل.';
+
+  @override
   String get startupGlobalHelp =>
       'سيُفتح Reev عند انتهاء التجهيز. قد تستغرق السجلات الكبيرة وقتًا أطول. أبقِ التطبيق قيد التشغيل.';
 

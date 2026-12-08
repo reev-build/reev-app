@@ -7008,6 +7008,7 @@
   "startupGlobalStarting": "جارٍ تجهيز البيانات المحلية",
   "startupGlobalReady": "البيانات المحلية جاهزة",
   "startupGlobalFailed": "فشل تجهيز التشغيل",
+  "startupGlobalFailedReason": "تعذّر إكمال بدء التشغيل.",
   "startupGlobalCopy": "نسخ التشخيص",
   "startupGlobalExit": "خروج",
   "startupGlobalCopied": "تم النسخ",

@@ -1918,6 +1918,10 @@
   "@startupGlobalFailed": {
     "description": "Source key: startup.global.failed"
   },
+  "startupGlobalFailedReason": "The app could not finish starting.",
+  "@startupGlobalFailedReason": {
+    "description": "Source key: startup.global.failedReason"
+  },
   "startupGlobalHelp": "Reev will open when preparation finishes. Large histories may take longer. Please keep the app running.",
   "@startupGlobalHelp": {
     "description": "Source key: startup.global.help"

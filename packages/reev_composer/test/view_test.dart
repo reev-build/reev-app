@@ -12,6 +12,14 @@ import 'package:reev_state/reev_state.dart';
 
 import 'fakes.dart';
 
+/// The delegates the app installs (app/lib/app.dart:108). The composer draws
+/// its own copy from the catalog, so a mount without them draws keys; every
+/// test that is not about that path gets them.
+const _appDelegates = <LocalizationsDelegate<dynamic>>[
+  ...ReevL10n.localizationsDelegates,
+  ...GlobalMaterialLocalizations.delegates,
+];
+
 const ws = WorkspaceKey('/w');
 const scope = ComposerScope('ns', 'host', 'p');
 const key = ComposerKey(ws, scope, 's1');
@@ -110,7 +118,7 @@ class H {
         debugShowCheckedModeBanner: false,
         locale: locale,
         supportedLocales: ReevL10n.supportedLocales,
-        localizationsDelegates: delegates,
+        localizationsDelegates: delegates ?? _appDelegates,
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale), disableAnimations: true),
           child: Directionality(textDirection: dir, child: child!),
@@ -634,7 +642,12 @@ void main() {
   testWidgets('the manage-models row is announced once, not twice',
       (tester) async {
     final h = H(models: const ModelCatalog([], []), onManageModels: () {});
-    await h.mount(tester);
+    // No catalog on purpose: the row's text is then the host's own label
+    // (ComposerLabels.model), which is what this assertion reads. With the
+    // catalog installed the same row draws chatToolbarModelManageModels, so the
+    // duplicate-announcement check would be asserting the catalog's wording
+    // instead of the thing it is about.
+    await h.mount(tester, delegates: const []);
     await tester.pump();
     expect(find.byKey(const ValueKey('composer.manageModels')), findsOneWidget);
     // The row's own Text carries the label; a Semantics(label:) on top of it
@@ -1377,5 +1390,26 @@ void main() {
         reason: 'the chip thumbnail paints the picked bytes');
     expect(find.byIcon(Icons.image_outlined), findsNothing,
         reason: 'the generic image icon is only the no-bytes fallback');
+  });
+  testWidgets('a mount with no l10n delegates draws the key, not English prose',
+      (t) async {
+    // The app always installs the delegates (app/lib/app.dart:108,
+    // launch.dart:192, bootstrap.dart:350), so this state is a bare harness or
+    // an embedding. It used to draw English prose into whatever direction the
+    // host had, which in an Arabic UI reads as a translation nobody did; a key
+    // on screen reads as a broken harness, which is what it is.
+    final h = H();
+    await h.mount(t, delegates: const []);
+    await t.tap(find.byIcon(Icons.add).first);
+    await t.pump();
+    await t.pump();
+    expect(find.text('Add context'), findsNothing,
+        reason: 'the composer drew its English fallback');
+    expect(find.text('Type to search plugins, files, and chats'), findsNothing,
+        reason: 'the composer drew its English fallback');
+    expect(find.text('chatComposerContextShortcut'), findsOneWidget,
+        reason: 'with no catalog the composer names the key it wanted');
+    expect(find.text('chatComposerContextSearchHint'), findsOneWidget,
+        reason: 'with no catalog the composer names the key it wanted');
   });
 }

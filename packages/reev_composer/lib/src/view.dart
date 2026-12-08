@@ -52,6 +52,29 @@ String sendErrorText(ComposerLabels l, String? error, String? detail) {
   }
 }
 
+/// One catalog string for the composer, with the key as the fallback.
+///
+/// Every MaterialApp entry point installs the delegates (app/lib/app.dart:108,
+/// launch.dart:192, bootstrap.dart:350), so a null catalog means a harness or an
+/// embedding mounted [ReevComposerView] bare. That case used to draw English
+/// prose, which is invisible inside an Arabic frame and reads as a translation
+/// nobody did; the key it wanted is a visible bug in the harness instead. The
+/// debug report names the composer and the key and does not throw: an exception
+/// on someone else's mount is worse than the key, and the app reaches neither.
+String _composerText(
+  ReevL10n? l10n,
+  String key,
+  String Function(ReevL10n l) read,
+) {
+  if (l10n != null) return read(l10n);
+  assert(() {
+    debugPrint('ReevComposerView: no ReevL10n above this widget, so "$key" is '
+        'drawn as its own key. Install the delegates (ReevL10n.delegate).');
+    return true;
+  }());
+  return key;
+}
+
 /// The line under a pending attachment's name: the percentage while the bytes
 /// go up, the committing label once they are all there, the host's own reason
 /// when it fails. Empty hides the line, which is what a finished upload wants
@@ -64,13 +87,25 @@ String _attachmentStatusText(
 ) {
   switch (u.status) {
     case UploadStatus.queued:
-      return l10n?.chatAttachmentsUploadQueued ?? 'Waiting to upload';
+      return _composerText(
+        l10n,
+        'chatAttachmentsUploadQueued',
+        (l) => l.chatAttachmentsUploadQueued,
+      );
     case UploadStatus.uploading:
       if (u.progress >= 1) {
-        return l10n?.chatAttachmentsUploadCommitting ?? 'Finishing upload';
+        return _composerText(
+          l10n,
+          'chatAttachmentsUploadCommitting',
+          (l) => l.chatAttachmentsUploadCommitting,
+        );
       }
       final pct = '${(u.progress * 100).round()}';
-      return l10n?.chatAttachmentsUploadUploading(pct) ?? 'Uploading $pct%';
+      return _composerText(
+        l10n,
+        'chatAttachmentsUploadUploading',
+        (l) => l.chatAttachmentsUploadUploading(pct),
+      );
     case UploadStatus.done:
       return '';
     case UploadStatus.failed:
@@ -80,8 +115,11 @@ String _attachmentStatusText(
       // nothing and is not what the reference shows either; the red chip, the
       // icon and the retry carry that case.
       if (reason == null || reason.isEmpty || !reason.contains(' ')) return '';
-      return l10n?.chatAttachmentsUploadFailed(reason) ??
-          'Upload failed: $reason';
+      return _composerText(
+        l10n,
+        'chatAttachmentsUploadFailed',
+        (l) => l.chatAttachmentsUploadFailed(reason),
+      );
   }
 }
 
@@ -516,8 +554,16 @@ class _State extends ConsumerState<ReevComposerView> {
   Widget _buildActionMenu(BuildContext context) {
     final colors = context.colors;
     final l10n = Localizations.of<ReevL10n>(context, ReevL10n);
-    final addTitle = l10n?.chatComposerAddSection ?? 'Add';
-    final searching = l10n?.chatMentionCategoryLoading ?? 'Searching...';
+    final addTitle = _composerText(
+      l10n,
+      'chatComposerAddSection',
+      (l) => l.chatComposerAddSection,
+    );
+    final searching = _composerText(
+      l10n,
+      'chatMentionCategoryLoading',
+      (l) => l.chatMentionCategoryLoading,
+    );
     // Reference: /goal only for a new session's empty draft; /workflow for
     // any empty draft when the CLI catalog carries the command.
     final emptyDraft = _c.text.isEmpty;
@@ -526,7 +572,11 @@ class _State extends ConsumerState<ReevComposerView> {
         _menuRow(
           context,
           icon: Icons.attach_file,
-          label: l10n?.chatComposerAttachment ?? 'Attachments',
+          label: _composerText(
+            l10n,
+            'chatComposerAttachment',
+            (l) => l.chatComposerAttachment,
+          ),
           onTap: () {
             _closeActionMenu();
             widget.onAttach?.call();
@@ -536,7 +586,11 @@ class _State extends ConsumerState<ReevComposerView> {
         _menuRow(
           context,
           icon: Icons.track_changes,
-          label: l10n?.chatGoalBannerLabel ?? 'Goal',
+          label: _composerText(
+            l10n,
+            'chatGoalBannerLabel',
+            (l) => l.chatGoalBannerLabel,
+          ),
           onTap: () => _insertQuickCommand('goal'),
         ),
       if (emptyDraft &&
@@ -546,7 +600,11 @@ class _State extends ConsumerState<ReevComposerView> {
         _menuRow(
           context,
           icon: Icons.account_tree_outlined,
-          label: l10n?.chatComposerAddWorkflow ?? 'Workflow',
+          label: _composerText(
+            l10n,
+            'chatComposerAddWorkflow',
+            (l) => l.chatComposerAddWorkflow,
+          ),
           onTap: () => _insertQuickCommand('workflow'),
         ),
     ];
@@ -723,12 +781,12 @@ class _State extends ConsumerState<ReevComposerView> {
             runSpacing: ReevSpacing.s1,
             children: [
               hint('@',
-                  l10n?.chatComposerContextShortcut ?? 'Add context'),
-              hint('/',
-                  l10n?.chatComposerCapabilityShortcut ??
-                      'Choose capabilities'),
-              hint(r'$',
-                  l10n?.chatComposerSkillShortcut ?? 'Choose skills'),
+                  _composerText(l10n, 'chatComposerContextShortcut',
+                      (l) => l.chatComposerContextShortcut)),
+              hint('/', _composerText(l10n, 'chatComposerCapabilityShortcut',
+                  (l) => l.chatComposerCapabilityShortcut)),
+              hint(r'$', _composerText(l10n, 'chatComposerSkillShortcut',
+                  (l) => l.chatComposerSkillShortcut)),
             ],
           ),
           const SizedBox(height: ReevSpacing.s1),
@@ -739,8 +797,8 @@ class _State extends ConsumerState<ReevComposerView> {
               const SizedBox(width: ReevSpacing.s1),
               Expanded(
                 child: Text(
-                  l10n?.chatComposerContextSearchHint ??
-                      'Type to search plugins, files, and chats',
+                  _composerText(l10n, 'chatComposerContextSearchHint',
+                      (l) => l.chatComposerContextSearchHint),
                   style: type.xs.copyWith(color: colors.foregroundSubtle),
                 ),
               ),
@@ -1675,8 +1733,11 @@ class _State extends ConsumerState<ReevComposerView> {
     // Attachments live OUTSIDE/above the composer card in one horizontal
     // strip (user ruling): the composer itself keeps its natural size.
     final l10n = Localizations.of<ReevL10n>(context, ReevL10n);
-    final tooLargeText = l10n?.composerAttachmentTooLarge ??
-        'File is too large. The limit is 20 MB.';
+    final tooLargeText = _composerText(
+      l10n,
+      'composerAttachmentTooLarge',
+      (l) => l.composerAttachmentTooLarge,
+    );
     String? statusOf(AttachmentUpload u) {
       final s = _attachmentStatusText(u, l, l10n, tooLargeText);
       return s.isEmpty ? null : s;
@@ -1718,8 +1779,11 @@ class _State extends ConsumerState<ReevComposerView> {
                   onRetry: u.status == UploadStatus.failed
                       ? () => unawaited(flow.retryAttachment(u.id))
                       : null,
-                  retryLabel:
-                      l10n?.chatAttachmentsUploadRetry ?? 'Retry upload',
+                  retryLabel: _composerText(
+                    l10n,
+                    'chatAttachmentsUploadRetry',
+                    (l) => l.chatAttachmentsUploadRetry,
+                  ),
                 ),
             ],
           );
@@ -1823,23 +1887,24 @@ class _State extends ConsumerState<ReevComposerView> {
       focused: _focused,
       sending: flowState.submitting,
       // Trigger hints + search note under the suggestion popup (original
-      // composer shortcuts row), from the canonical l10n catalog. English
-      // literals stand in when no ReevL10n delegate is above (bare tests).
+      // composer shortcuts row), from the canonical l10n catalog. With no
+      // delegate above, _composerText names the key rather than drawing English.
       footerHints: [
         ReevSuggestionHint(
             trigger: '@',
-            label: l10n?.chatComposerContextShortcut ?? 'Add context'),
+            label: _composerText(l10n, 'chatComposerContextShortcut',
+                (l) => l.chatComposerContextShortcut)),
         ReevSuggestionHint(
             trigger: '/',
-            label: l10n?.chatComposerCapabilityShortcut ??
-                'Choose capabilities'),
+            label: _composerText(l10n, 'chatComposerCapabilityShortcut',
+                (l) => l.chatComposerCapabilityShortcut)),
         ReevSuggestionHint(
             trigger: r'$',
-            label: l10n?.chatComposerSkillShortcut ?? 'Choose skills'),
+            label: _composerText(l10n, 'chatComposerSkillShortcut',
+                (l) => l.chatComposerSkillShortcut)),
       ],
-      footerNote:
-          l10n?.chatComposerContextSearchHint ??
-              'Type to search plugins, files, and chats',
+      footerNote: _composerText(l10n, 'chatComposerContextSearchHint',
+          (l) => l.chatComposerContextSearchHint),
     );
 
     final anchored = KeyedSubtree(key: _anchorKey, child: composer);

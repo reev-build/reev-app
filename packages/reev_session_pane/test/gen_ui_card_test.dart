@@ -87,7 +87,7 @@ void main() {
     final host = _FakeHost()..error = 'boom';
     await t.pumpWidget(_app(_card(host)));
     await t.pumpAndSettle();
-    expect(find.text('Could not load the generated UI'), findsOneWidget);
+    expect(find.text('Unable to load interactive view'), findsOneWidget);
     expect(find.text('boom'), findsOneWidget);
     host.error = null;
     await t.tap(find.text('Retry'));
@@ -100,7 +100,7 @@ void main() {
     final host = _FakeHost(online: false);
     await t.pumpWidget(_app(_card(host)));
     await t.pumpAndSettle();
-    expect(find.text('Interface library unavailable'), findsOneWidget);
+    expect(find.text('Workspace is offline. Reconnect and retry'), findsOneWidget);
     expect(find.byKey(const Key('fake-webview')), findsNothing);
   });
 

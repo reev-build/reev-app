@@ -271,41 +271,12 @@ String _unescape(String v) => v
     .replaceAll(r"\'", "'")
     .replaceAll(r'\"', '"');
 
-/// Keys whose pane copy and catalog copy are known to disagree, grouped by why.
-/// Remove a name when the two copies are made to match: the test above fails
-/// when a listed key starts agreeing, so this list is a ratchet, not a licence.
-const _knownDrift = <String>{
-  // The genUi* family was renamed in the catalog ("Generated UI" -> "Interactive
-  // view"); the pane still carries the older wording, in both languages.
-  'genUiTitle',
-  'genUiLoading',
-  'genUiFailed',
-  'genUiOffline',
-  'genUiConfirm',
-  'genUiWaiting',
-  'genUiIncomplete',
-  'genUiInvalidDetail',
-  // Arabic only: the catalog's wording was revised (thought level "استدلال",
-  // "متوقف"/"مفعّل" for the on/off values, and the workflow run/settings lines)
-  // and the pane's Arabic predates the revision.
-  'genUiCollapse',
-  'chatToolbarThoughtLevelPlaceholder',
-  'chatToolbarThoughtLevelValueOff',
-  'chatToolbarThoughtLevelValueOn',
-  'chatToolbarThoughtLevelValueHigh',
-  'chatToolbarThoughtLevelValueXhigh',
-  'chatToolbarThoughtLevelValueMax',
-  'chatToolCallWorkflowRunArtifactsKindChart',
-  'chatToolCallWorkflowRunArtifactsVersion',
-  'chatToolCallWorkflowRunArtifactsVersionTail',
-  'chatToolCallWorkflowRunSettingsTitle',
-  'chatToolCallWorkflowRunStopHint',
-  'chatToolCallWorkflowSettingsChangeKind',
-  'chatToolCallWorkflowSettingsChangeLimit',
-  'chatToolCallWorkflowSettingsChangeModel',
-  'chatWorkflowLaunchSettingsDefaultLimit',
-  'chatWorkflowLaunchSettingsDefaultLimitValue',
-};
+/// Keys whose pane copy and catalog copy are known to disagree. Empty: the 33
+/// that were here were synced to the catalog on 2026-12-08 (the genUi* rename,
+/// the Arabic revisions and the tokens label). Add a name only with the reason
+/// it must differ - the test above fails when a listed key starts agreeing, so
+/// an entry that has served its purpose has to come off.
+const _knownDrift = <String>{};
 
 /// Not comparable value-for-value: the catalog stores this one as an ICU plural
 /// and the pane's flat map cannot hold one, so it carries the `other` form

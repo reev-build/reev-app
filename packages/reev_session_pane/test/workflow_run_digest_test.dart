@@ -357,7 +357,7 @@ void main() {
           locale: const Locale('ar')));
       await t.pump();
       await t.pump(const Duration(milliseconds: 400));
-      expect(find.text('تم تعديل الإعدادات'), findsOneWidget);
+      expect(find.text('تغيّرت الإعدادات'), findsOneWidget);
       expect(t.takeException(), isNull);
     });
   });

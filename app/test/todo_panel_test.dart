@@ -1,21 +1,23 @@
-import 'dart:io';
-import 'dart:ui' as ui;
-
-import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart';
 
 /// The todo steps sit on their own rounded surface inside the card
-/// (`space-y-1 rounded-xl bg-surface px-3 py-2`, todo.tsx:71), not on the card
-/// background (report row 80).
+/// (`space-y-1 rounded-xl bg-surface px-3 py-2` on the reference's
+/// ToolCallBlocks/renderers/todo.tsx), not on the card background (report row
+/// 80).
+///
+/// This test asserts the panel's structure only. It used to also write a
+/// screenshot to `/downloads/row80-todo-panel.png` for a human to look at,
+/// which made the test pass or fail on whether one machine's home directory
+/// existed. A picture for a person to read belongs in the report, not in a
+/// test's assertions, so it is gone.
 void main() {
   testWidgets('the steps sit on a rounded surface panel', (t) async {
     t.view.physicalSize = const Size(390, 400);
     t.view.devicePixelRatio = 2;
     addTearDown(t.view.reset);
-    final key = GlobalKey();
     late ToolCardColors colors;
     await t.pumpWidget(MaterialApp(
       theme: ReevTheme.zaiDark(),
@@ -23,16 +25,13 @@ void main() {
         backgroundColor: const Color(0xFF101010),
         body: Builder(builder: (ctx) {
           colors = ToolCardTheme.of(ctx);
-          return RepaintBoundary(
-            key: key,
-            child: const Padding(
-              padding: EdgeInsets.all(16),
-              child: TodoList(items: [
-                {'content': 'Read the report', 'status': 'completed'},
-                {'content': 'Cut the patch', 'status': 'in_progress'},
-                {'content': 'Send it', 'status': 'pending'},
-              ]),
-            ),
+          return const Padding(
+            padding: EdgeInsets.all(16),
+            child: TodoList(items: [
+              {'content': 'Read the report', 'status': 'completed'},
+              {'content': 'Cut the patch', 'status': 'in_progress'},
+              {'content': 'Send it', 'status': 'pending'},
+            ]),
           );
         }),
       ),
@@ -49,14 +48,5 @@ void main() {
     expect(d.borderRadius, BorderRadius.circular(12));
     expect(panels.single.padding,
         const EdgeInsets.symmetric(horizontal: 12, vertical: 8));
-
-    await t.runAsync(() async {
-      final boundary =
-          key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-      final image = await boundary.toImage(pixelRatio: 2);
-      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-      File('/downloads/row80-todo-panel.png')
-          .writeAsBytesSync(bytes!.buffer.asUint8List());
-    });
   });
 }

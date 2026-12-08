@@ -123,6 +123,67 @@ fn an_arabic_question_and_its_option_labels_survive_the_questions_only_schema() 
 }
 
 #[test]
+fn a_question_with_an_unknown_key_is_refused_and_names_the_fields_it_accepts() {
+    // 6e903f18 deleted the adapter test that held these arrays to their item schemas
+    // (`pass_through_arrays_are_held_to_their_item_schemas`), so at HEAD nothing fed a question with
+    // a foreign key to this tool. The refusal is real - `parse_input(Self::contract(), &input)` at
+    // ask_user.rs:105 against `additionalProperties: false` in the contract row - and it was
+    // asserted nowhere, so the next edit to that row could drop it and the tree would stay green.
+    let c = ctx();
+    let seen = with_broker(&c, accept(json!({"answers": {}})));
+    let r = Registry::with_builtin();
+    let out = r.execute(
+        &c,
+        NAME,
+        json!({"questions": [{
+            "question": "Which library should we use for date formatting?",
+            "header": "Library",
+            "options": [{"label": "chrono", "description": "d"}, {"label": "time", "description": "d"}],
+            "multiSelect": false,
+            "zzz": 1
+        }]}),
+    );
+    assert!(out.is_error, "a foreign key inside a question must be refused, not carried to the host: {}", out.text);
+    assert!(out.text.contains("zzz"), "the refusal names the key it did not expect: {}", out.text);
+    // The path, not just the name: the refusal says which question carried it.
+    assert!(
+        out.text.contains("questions.0.zzz"),
+        "the refusal locates the key at questions.0.zzz: {}",
+        out.text
+    );
+    assert!(
+        seen.lock().unwrap_or_else(|e| e.into_inner()).is_empty(),
+        "a refused call never reaches the person"
+    );
+}
+
+#[test]
+fn an_option_without_a_description_is_refused() {
+    // The contract requires `label` and `description` on every option (required: [label,
+    // description]). An option that omits the description is refused rather than shown as a bare
+    // label, and nothing is sent to the host.
+    let c = ctx();
+    let seen = with_broker(&c, accept(json!({"answers": {}})));
+    let r = Registry::with_builtin();
+    let out = r.execute(
+        &c,
+        NAME,
+        json!({"questions": [{
+            "question": "Which library should we use for date formatting?",
+            "header": "Library",
+            "options": [{"label": "chrono"}, {"label": "time", "description": "d"}],
+            "multiSelect": false
+        }]}),
+    );
+    assert!(out.is_error, "an option without a description must be refused: {}", out.text);
+    assert!(out.text.contains("description"), "the refusal names the missing field: {}", out.text);
+    assert!(
+        seen.lock().unwrap_or_else(|e| e.into_inner()).is_empty(),
+        "a refused call never reaches the person"
+    );
+}
+
+#[test]
 fn a_flat_snake_case_question_is_refused() {
     let c = ctx();
     let _ = with_broker(&c, accept(json!({"answers": {}})));

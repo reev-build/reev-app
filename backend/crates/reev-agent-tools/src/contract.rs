@@ -1280,6 +1280,83 @@ mod tests {
         }
     }
 
+    /// What a call must contain, in the schema the model is actually sent, against the contract.
+    ///
+    /// A strict comparison of the two cannot be an equality: the `simple` schemas rename properties
+    /// (Grep's `-A` is `after`), shorten every description and write `integer` where the contract
+    /// writes `number`. That is 286 field paths across 15 tools, and none of it is wrong. What is not
+    /// a wording choice is what a call has to contain: a required field the model is never told about
+    /// is a field it leaves out, and one it is told to send that the contract does not require is a
+    /// field the handler may refuse. That is what this compares, and it is the check that would have
+    /// caught TodoWrite's optional priority with its invented "Default medium" - the one defect in
+    /// this tree that no check saw.
+    ///
+    /// An entry here is a difference we accept; an entry that no longer describes a difference fails,
+    /// so the list cannot rot into a permit.
+    const MODEL_FACING_REQUIRED_DEVIATIONS: &[(&str, &str, &str)] = &[
+        ("TodoWrite", "/properties/todos/items/required/1", "the model-facing schema requires only `content`; adapt_todo fills a missing status with pending (simple.rs:320) before the contract's check runs, and the canonical handler requires all three (todo.rs:34). Declared, not fixed: the default predates the contract and removing it would reject calls models already make"),
+        ("TodoWrite", "/properties/todos/items/required/2", "the same for priority, filled with medium (simple.rs:324); schema_todo's description says Default medium, which is where the invented default reaches the model"),
+        ("ExitPlanMode", "/properties/allowedPrompts/items/required/0", "the model sends plain strings and adapt_exit_plan builds {tool: Bash, prompt} from each (simple.rs:206), so the item's two required fields are the adapter's, not the model's"),
+        ("ExitPlanMode", "/properties/allowedPrompts/items/required/1", "as above: the prompt the model writes is the only part of the item it supplies"),
+        ("ReadSessionContext", "/required/0", "the model-facing schema takes the flat snake_case form and adapt_session_ctx maps it into the contract's query/attachment union (simple.rs:738)"),
+        ("ReadSessionContext", "/anyOf/0/required/0", "the union is the adapter's; the model never writes a query wrapper"),
+        ("ReadSessionContext", "/anyOf/1/required/0", "as above: the attachment branch of the union is built by the adapter from attachment_message_id"),
+        ("ReadSessionContext", "/properties/attachment/required/0", "the model writes attachment_message_id and the adapter builds attachment{messageId} (simple.rs:738)"),
+        ("CreateWorkflow", "/properties/saved/required/0", "the model writes flat saved_name and adapt_create_wf builds saved{name} (simple.rs:390)"),
+        ("SaveWorkflow", "/properties/args/additionalProperties/required/0", "the model writes \"name:type[?][=default]\" strings and adapt_save_wf expands them into the contract's object (simple.rs:461)"),
+        ("SaveWorkflow", "/properties/args/additionalProperties/properties/required/type", "the per-argument required flag exists only in the expanded object; the model states it with a ? in the string (simple.rs:461)"),
+        ("SaveWorkflow", "/properties/args/additionalProperties/properties/required/description", "as above: ? is the model's spelling of the flag, and the expanded object explains it to whoever reads it"),
+    ];
+
+    #[test]
+    fn the_model_facing_schema_requires_what_the_contract_requires() {
+        use std::collections::BTreeMap;
+        let mut drift: Vec<(String, String)> = vec![];
+        let mut compared = 0usize;
+        for c in all() {
+            let Some(st) = crate::simple::find(&c.name) else { continue };
+            compared += 1;
+            let mut want = BTreeMap::new();
+            flatten_schema(&c.input_schema, "", &mut want);
+            let mut got = BTreeMap::new();
+            flatten_schema(&(st.schema)(), "", &mut got);
+            let mut keys: Vec<&String> = want.keys().chain(got.keys()).collect();
+            keys.sort();
+            keys.dedup();
+            for k in keys {
+                if !k.contains("/required/") {
+                    continue;
+                }
+                let (a, b) = (want.get(k), got.get(k));
+                if a != b {
+                    let show = |x: Option<&String>| x.cloned().unwrap_or_else(|| "absent".to_string());
+                    drift.push((
+                        format!("{}{}", c.name, k),
+                        format!("{}{}: model {}, contract {}", c.name, k, show(b), show(a)),
+                    ));
+                }
+            }
+        }
+        assert!(compared >= 12, "the model-facing surface is where these defects hide; {compared} tools compared is too few to mean anything");
+        for (_, _, reason) in MODEL_FACING_REQUIRED_DEVIATIONS {
+            assert!(reason.len() > 40, "a deviation needs a reason someone can check: {reason}");
+        }
+        let mut declared: Vec<String> = MODEL_FACING_REQUIRED_DEVIATIONS
+            .iter()
+            .map(|(t, p, _)| format!("{t}{p}"))
+            .collect();
+        declared.sort();
+        let mut got: Vec<String> = drift.iter().map(|(k, _)| k.clone()).collect();
+        got.sort();
+        let lines: Vec<&str> = drift.iter().map(|(_, l)| l.as_str()).collect();
+        assert_eq!(
+            got,
+            declared,
+            "the required fields the model is sent disagree with the contract: {}. Every line here is a fix or an entry in MODEL_FACING_REQUIRED_DEVIATIONS with a reason",
+            lines.join("; ")
+        );
+    }
+
     #[test]
     fn our_contract_matches_the_reference_snapshot() {
         use std::collections::BTreeSet;

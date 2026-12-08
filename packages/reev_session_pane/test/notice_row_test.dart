@@ -88,11 +88,11 @@ void main() {
     addTearDown(t.view.reset);
     await t.pumpWidget(_app(const [
       TimelineMarkerRow('n', type: MarkerType.notice, label: '  '),
-      TimelineMarkerRow('m', type: MarkerType.modelChange, label: 'Model changed'),
+      TimelineMarkerRow('m', type: MarkerType.modelChange, label: 'Using GLM 4.6'),
     ]));
     await t.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const Key('transcript-notice')), findsNothing);
-    expect(find.text('Model changed'), findsOneWidget);
+    expect(find.text('Using GLM 4.6'), findsOneWidget);
     expect(find.byType(Divider), findsWidgets,
         reason: 'the divider markers still draw their dividers');
   });

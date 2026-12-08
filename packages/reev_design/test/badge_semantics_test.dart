@@ -7,7 +7,8 @@ final _labels = ReevSubagentsLabels(
   activeTitle: 'Active subagents',
   settingsTitle: 'Context management',
   thresholdTitle: 'Context threshold',
-  thresholdHint: 'The chosen action runs at this share of the window.',
+  thresholdHint:
+      'The chosen action runs when a run reaches this share of its window.',
   actionTitle: 'At the threshold',
   compactTitle: 'Compact early',
   compactBody: 'The agent summarizes its context and continues in place.',

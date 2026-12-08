@@ -37,7 +37,7 @@ const _labels = ReevSubagentsLabels(
   stateHandedOff: 'Handed off',
   stateDone: 'Done',
   stateFailed: 'Failed',
-  emptyTitle: 'No runs',
+  emptyTitle: 'No active subagents',
   errorTitle: 'Error',
   retryLabel: 'Retry',
   offlineLabel: 'Offline',
@@ -109,6 +109,6 @@ void main() {
     await t.pumpWidget(host(0, state: ReevViewState.empty));
     await t.pump();
     expect(cards(t), 0);
-    expect(find.text('No runs'), findsOneWidget);
+    expect(find.text('No active subagents'), findsOneWidget);
   });
 }

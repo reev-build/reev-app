@@ -127,4 +127,36 @@ void main() {
     expect((s.modelId, s.thoughtIndex), ('m2', null));
     expect(resolveSelection(const ModelCatalog([], []), null), isNull);
   });
+
+  test('`#` is the session trigger: sessions alone, never the mixed list', () {
+    final s = ComposerSuggestionSource(
+        workspacePath: '/w',
+        port: FakePort(),
+        commands: () => cmds,
+        onChanged: () {},
+        titles: titles,
+        catalog: () => const MentionCatalog(
+              plugins: [MentionEntry('pl-1', 'plugin-one')],
+              sessions: [
+                MentionEntry('s-1', 'first chat'),
+                MentionEntry('s-2', 'second chat'),
+              ],
+            ));
+    // Row 42: the reference routes `#` to sessions and nothing else
+    // (MentionPlugin.tsx:176-177, mentionPanelRouting.ts:25-42 @82a618d4). It
+    // must not fall back to the mixed @ list.
+    final hash = s.suggestionsFor('#', '');
+    expect(hash.map((e) => e.chip.kind).toSet().toList(), [ReevChipKind.session]);
+    expect(hash.map((e) => e.chip.label).toList(), ['first chat', 'second chat']);
+    expect(s.suggestionsFor('#', 'second').single.chip.label, 'second chat');
+
+    // The three triggers that were already there are untouched - the scanner
+    // and this source are shared, so this is the assertion that matters most.
+    final at = s.suggestionsFor('@', '');
+    expect(at.map((e) => e.chip.kind).toSet(),
+        {ReevChipKind.plugin, ReevChipKind.session});
+    expect(s.suggestionsFor('/', '').first.chip.kind, ReevChipKind.command);
+    expect(s.suggestionsFor(r'$', '').first.chip.kind, ReevChipKind.skill);
+    s.dispose();
+  });
 }

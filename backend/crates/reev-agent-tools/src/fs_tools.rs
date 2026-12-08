@@ -779,7 +779,7 @@ impl Tool for Write {
         "Write"
     }
     fn description(&self) -> String {
-        "Writes a file to the local filesystem, overwriting an existing file (which must have been Read first). Creates parent directories. Prefer Edit for changes to existing files.".into()
+        crate::contract::get("Write").unwrap().provider_description()
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{

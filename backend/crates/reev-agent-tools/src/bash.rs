@@ -835,7 +835,10 @@ impl Tool for TaskOutput {
         // wait below, so this states in the
         // schema what the code was already doing instead of leaving the model to learn the ceiling
         // from a truncation.
-        json!({"type":"object","properties":{"task_id":{"type":"string"},"block":{"type":"boolean","default":true},"timeout":{"type":"number","minimum":0,"maximum":600000,"default":30000}},"required":["task_id"],"additionalProperties":false})
+        json!({"type":"object","properties":{
+            "task_id":{"type":"string","description":"The task ID to get output from"},
+            "block":{"type":"boolean","default":true,"description":"Whether to wait for completion"},
+            "timeout":{"type":"number","minimum":0,"maximum":600000,"default":30000,"description":"Max wait time in ms"}},"required":["task_id"],"additionalProperties":false})
     }
     fn kind(&self) -> ToolKind {
         ToolKind::Session

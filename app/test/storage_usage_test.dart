@@ -72,6 +72,11 @@ Map<String, Object?> file(String path) => {'path': path, 'type': 'file'};
 Map<String, Object?> dir(String path) => {'path': path, 'type': 'directory'};
 
 void main() {
+  late final ReevL10n _r;
+  setUpAll(() async {
+    _r = await ReevL10n.delegate.load(const Locale('en'));
+  });
+
   test('sums sizes per writer, and files and cache separately', () async {
     final fs = FakeFs(
       dirs: {
@@ -100,6 +105,7 @@ void main() {
       },
     );
     final u = await loadStorageUsage(
+      r: _r,
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
     expect(u.writers[0].bytes, 5000, reason: 'chat history walks nested dirs');
     expect(u.writers[0].files, 2);
@@ -116,6 +122,7 @@ void main() {
   test('a missing directory is zero, not a failure', () async {
     final fs = FakeFs(dirs: {}, sizes: {});
     final u = await loadStorageUsage(
+      r: _r,
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
     expect(u.writers.every((w) => w.bytes == 0), isTrue);
     expect(u.totalBytes, 0);
@@ -150,6 +157,7 @@ void main() {
       sizes: {'/files/kept.jsonl': 10},
     );
     final u = await loadStorageUsage(
+      r: _r,
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
     expect(u.files.bytes, 10);
     expect(u.files.files, 1);
@@ -167,6 +175,7 @@ void main() {
       sizes: {'/files/kept.jsonl': 7},
     );
     final u = await loadStorageUsage(
+      r: _r,
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
     expect(u.files.bytes, 7);
   });
@@ -181,6 +190,7 @@ void main() {
     final sizes = {for (var i = 0; i < 40; i++) '/deep/$i/f': 1};
     final fs = FakeFs(dirs: dirs, sizes: sizes);
     final u = await loadStorageUsage(
+      r: _r,
         rpc: fs.rpc, filesDir: '/deep/0', cacheDir: '/cache');
     expect(u.files.bytes, lessThanOrEqualTo(storageWalkDepth));
     expect(u.partial, isFalse);
@@ -214,6 +224,7 @@ void main() {
       },
     );
     final u = await loadStorageUsage(
+      r: _r,
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
     expect(u.cache.bytes, 9520, reason: 'the cache row is still the whole dir');
     expect(u.cacheChildren.map((e) => e.label).toList(),
@@ -262,6 +273,7 @@ void main() {
       () async {
     final fs = FakeFs(dirs: {'/files': []}, sizes: {});
     final u = await loadStorageUsage(
+      r: _r,
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
     expect(u.maintenance.neverRan, isTrue);
     expect(maintenanceLine(u.maintenance, DateTime.now(), l),
@@ -276,6 +288,7 @@ void main() {
       contents: {'/files/maintenance.json': statusJson()},
     );
     final u = await loadStorageUsage(
+      r: _r,
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
     expect(u.maintenance.status, isNotNull);
     expect(u.maintenance.status!.runs, 1);
@@ -294,6 +307,7 @@ void main() {
       },
     );
     final u = await loadStorageUsage(
+      r: _r,
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
     expect(maintenanceLine(u.maintenance, now, l),
         'maintenance: last run 1m ago, nothing to do');
@@ -312,6 +326,7 @@ void main() {
       contents: {'/files/maintenance.json': statusJson()},
     );
     final u = await loadStorageUsage(
+      r: _r,
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
     expect(u.maintenance.status!.transcriptsTrimmed, isNull,
         reason: 'absent is not zero');
@@ -335,6 +350,7 @@ void main() {
       },
     );
     final u = await loadStorageUsage(
+      r: _r,
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
     final line = maintenanceLine(u.maintenance, now, l);
     expect(line,
@@ -355,6 +371,7 @@ void main() {
       contents: {'/files/maintenance.json': statusJson(transcripts: 2)},
     );
     final u = await loadStorageUsage(
+      r: _r,
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
     final line = maintenanceLine(u.maintenance, now, l);
     expect(line, isNot(contains('session')));
@@ -373,6 +390,7 @@ void main() {
       },
     );
     final u = await loadStorageUsage(
+      r: _r,
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
     final line = maintenanceLine(u.maintenance, now, l);
     expect(line, contains('trimmed the oldest tool output in 1 session'));
@@ -389,6 +407,7 @@ void main() {
       },
     );
     final u = await loadStorageUsage(
+      r: _r,
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
     expect(maintenanceLine(u.maintenance, now, l),
         'maintenance: last run 1m ago, could not finish: fts open: disk I/O error');
@@ -404,6 +423,7 @@ void main() {
       contents: {'/files/maintenance.json': statusJson()},
     );
     final u = await loadStorageUsage(
+      r: _r,
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
     final line = maintenanceLine(u.maintenance, now, l);
     expect(line, contains('folded the search index'));
@@ -419,6 +439,7 @@ void main() {
       contents: {'/files/maintenance.json': '{"something":"else"}'},
     );
     final u = await loadStorageUsage(
+      r: _r,
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
     expect(u.maintenance.neverRan, isTrue);
   });
@@ -443,6 +464,7 @@ void main() {
       contents: {'/files/maintenance.json': newer},
     );
     final u = await loadStorageUsage(
+      r: _r,
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
     expect(u.maintenance.neverRan, isFalse);
     expect(u.maintenance.tooNewVersion, 2);
@@ -484,6 +506,7 @@ void main() {
       theme: ReevTheme.zaiDark(),
       home: StorageUsagePage(
         load: () => loadStorageUsage(
+      r: _r,
             rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache'),
       ),
     ));
@@ -543,6 +566,7 @@ void main() {
       },
     );
     final u = await loadStorageUsage(
+      r: _r,
         rpc: fs.rpc, filesDir: '/files', cacheDir: '/cache');
     expect(u.children.map((c) => c.label).toList(),
         ['debian-rootfs', 'snapshots', 'debian-rootfs.tar.xz', 'agent'],

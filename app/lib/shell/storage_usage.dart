@@ -394,9 +394,13 @@ Future<StorageUsage> loadStorageUsage({
   required StorageRpc rpc,
   required String filesDir,
   required String cacheDir,
+  required ReevL10n r,
   String? appRootDir,
   AppRootMeasurer? measureAppRoot,
 }) async {
+  // r is also the name of the app-root measurement below, which shadows the
+  // catalog for the whole closure.
+  final l10n = r;
   Future<StorageEntry> entry(String label, String path) async {
     final m = await _measure(rpc, path, budget: _Budget());
     return StorageEntry(
@@ -404,21 +408,21 @@ Future<StorageUsage> loadStorageUsage({
   }
 
   final writers = [
-    await entry('chat history', '$filesDir/agent/sessions'),
-    await entry('row spill', '$filesDir/rows-spill'),
-    await entry('job logs', '$filesDir/exec'),
-    await entry('search index', '$filesDir/search'),
-    await entry('cache', cacheDir),
+    await entry(r.storageLabelChatHistory, '$filesDir/agent/sessions'),
+    await entry(r.storageLabelRowSpill, '$filesDir/rows-spill'),
+    await entry(r.storageLabelJobLogs, '$filesDir/exec'),
+    await entry(r.storageLabelSearchIndex, '$filesDir/search'),
+    await entry(r.storageLabelCache, cacheDir),
   ];
-  final files = await entry('app files', filesDir);
-  final cache = await entry('app cache', cacheDir);
+  final files = await entry(r.storageLabelAppFiles, filesDir);
+  final cache = await entry(r.storageLabelAppCache, cacheDir);
   StorageEntry? appRoot;
   final appRootChildren = <StorageEntry>[];
   if (appRootDir != null && measureAppRoot != null) {
     try {
       final r = await measureAppRoot(appRootDir);
       appRoot = StorageEntry(
-          label: 'app root', path: appRootDir, bytes: r.bytes, files: r.files, partial: false);
+          label: l10n.storageLabelAppRoot, path: appRootDir, bytes: r.bytes, files: r.files, partial: false);
       for (final c in r.children) {
         appRootChildren.add(StorageEntry(
             label: c.name, path: c.path, bytes: c.bytes, files: c.files, partial: false));

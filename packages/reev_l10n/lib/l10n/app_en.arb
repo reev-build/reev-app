@@ -35242,6 +35242,38 @@
   "@storageUnattributed": {
     "description": "Storage page row for bytes the walk could not attribute to a directory."
   },
+  "storageLabelChatHistory": "chat history",
+  "@storageLabelChatHistory": {
+    "description": "Storage page row: the session store."
+  },
+  "storageLabelRowSpill": "row spill",
+  "@storageLabelRowSpill": {
+    "description": "Storage page row: rows trimmed past the resident cap."
+  },
+  "storageLabelJobLogs": "job logs",
+  "@storageLabelJobLogs": {
+    "description": "Storage page row: background job logs."
+  },
+  "storageLabelSearchIndex": "search index",
+  "@storageLabelSearchIndex": {
+    "description": "Storage page row: the full-text index."
+  },
+  "storageLabelCache": "cache",
+  "@storageLabelCache": {
+    "description": "Storage page row: the temporary directory."
+  },
+  "storageLabelAppFiles": "app files",
+  "@storageLabelAppFiles": {
+    "description": "Storage page row: the application support directory."
+  },
+  "storageLabelAppCache": "app cache",
+  "@storageLabelAppCache": {
+    "description": "Storage page row: the app cache directory."
+  },
+  "storageLabelAppRoot": "app root",
+  "@storageLabelAppRoot": {
+    "description": "Storage page row: the directory above filesDir, where the WebView keeps its data."
+  },
   "storageEntryFiles": "{count, plural, =0{no files} one{1 file} other{{count} files}}",
   "@storageEntryFiles": {
     "description": "Storage page: the file count under one entry.",

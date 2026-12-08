@@ -8,13 +8,21 @@
 // invisible children get measured.
 import 'dart:io';
 
+import 'dart:ui' show Locale;
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_app/shell/storage_io.dart';
 import 'package:reev_app/shell/storage_usage.dart';
 
 Future<Object?> _emptyRpc(String method, Map<String, dynamic> params) async => [];
 
 void main() {
+  late final ReevL10n _r;
+  setUpAll(() async {
+    _r = await ReevL10n.delegate.load(const Locale('en'));
+  });
+
   test('the app root and the directories beside files/ and cache/ are measured', () async {
     final root = await Directory.systemTemp.createTemp('reev-app-root');
     addTearDown(() => root.delete(recursive: true));
@@ -31,6 +39,7 @@ void main() {
     File('${db.path}/x.db').writeAsBytesSync(List.filled(1024 * 1024, 0));
 
     final u = await loadStorageUsage(
+      r: _r,
       rpc: _emptyRpc,
       filesDir: files.path,
       cacheDir: cache.path,

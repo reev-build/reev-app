@@ -27832,6 +27832,30 @@ class ReevL10nEn extends ReevL10n {
   String get storageUnattributed => 'unattributed';
 
   @override
+  String get storageLabelChatHistory => 'chat history';
+
+  @override
+  String get storageLabelRowSpill => 'row spill';
+
+  @override
+  String get storageLabelJobLogs => 'job logs';
+
+  @override
+  String get storageLabelSearchIndex => 'search index';
+
+  @override
+  String get storageLabelCache => 'cache';
+
+  @override
+  String get storageLabelAppFiles => 'app files';
+
+  @override
+  String get storageLabelAppCache => 'app cache';
+
+  @override
+  String get storageLabelAppRoot => 'app root';
+
+  @override
   String storageEntryFiles(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

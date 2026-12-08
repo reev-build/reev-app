@@ -28438,6 +28438,30 @@ class ReevL10nAr extends ReevL10n {
   String get storageUnattributed => 'غير منسوب';
 
   @override
+  String get storageLabelChatHistory => 'سجل المحادثات';
+
+  @override
+  String get storageLabelRowSpill => 'بيانات الصفوف المنسكبة';
+
+  @override
+  String get storageLabelJobLogs => 'سجلات المهام';
+
+  @override
+  String get storageLabelSearchIndex => 'فهرس البحث';
+
+  @override
+  String get storageLabelCache => 'الذاكرة المؤقتة';
+
+  @override
+  String get storageLabelAppFiles => 'ملفات التطبيق';
+
+  @override
+  String get storageLabelAppCache => 'ذاكرة التطبيق المؤقتة';
+
+  @override
+  String get storageLabelAppRoot => 'جذر التطبيق';
+
+  @override
   String storageEntryFiles(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

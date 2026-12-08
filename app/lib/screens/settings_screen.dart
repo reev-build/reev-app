@@ -942,6 +942,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     // rooted at, where the WebView keeps its data.
     final slash = d.filesDir.lastIndexOf('/');
     return loadStorageUsage(
+        r: context.r,
         rpc: rpc,
         filesDir: d.filesDir,
         cacheDir: d.cacheDir,

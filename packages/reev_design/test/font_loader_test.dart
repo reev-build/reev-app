@@ -17,4 +17,11 @@ void main() {
       )),
     );
   });
+
+  test('the SDK root is five levels up from the dart binary', () {
+    expect(
+      sdkRootOf('/opt/flutter/bin/cache/dart-sdk/bin/dart'),
+      '/opt/flutter',
+    );
+  });
 }

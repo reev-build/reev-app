@@ -101,13 +101,23 @@ File resolveMaterialIconsFont(Iterable<String> roots) {
 Iterable<String> _sdkRoots() sync* {
   final env = Platform.environment['FLUTTER_ROOT'];
   if (env != null && env.isNotEmpty) yield env;
-  var dir = File(Platform.resolvedExecutable).parent;
-  for (var i = 0; i < 5; i++) {
+  final root = sdkRootOf(Platform.resolvedExecutable);
+  if (root != env) yield root;
+}
+
+/// The SDK root that owns [executablePath], the Dart VM living inside it at
+/// `<root>/bin/cache/dart-sdk/bin/dart`: five levels up from the file, not from
+/// its parent. Stopping one level early yields `<root>/bin`, and the icons
+/// lookup built on it then misses a font that is there.
+@visibleForTesting
+String sdkRootOf(String executablePath) {
+  var dir = File(executablePath).parent;
+  for (var i = 0; i < 4; i++) {
     final up = dir.parent;
     if (up.path == dir.path) break;
     dir = up;
   }
-  if (dir.path != env) yield dir.path;
+  return dir.path;
 }
 
 /// Registers every font family a dependency package declares in its pubspec,

@@ -44,6 +44,8 @@ def git_sha():
 
 def check_surface(s, router_src, problems):
     wid = s['id']
+    if not (s.get('note') or '').strip():
+        problems.append('%s: no note - every row carries the reason for its status' % wid)
     wf = os.path.join(ROOT, s['widget_file'])
     if not os.path.exists(wf):
         problems.append('%s: widget_file missing: %s' % (wid, s['widget_file']))
@@ -80,6 +82,16 @@ def router_paths(problems):
     return out
 
 
+def falls_through(router_src, path):
+    """True when the route still builds a SlotPlaceholder instead of a screen."""
+    i = router_src.find("path: '%s'" % path)
+    if i < 0:
+        i = router_src.find('path: "%s"' % path)
+    if i < 0:
+        return False
+    return 'SlotPlaceholder' in router_src[i:i + 400]
+
+
 def declared_sections(problems):
     """Count SettingsSectionId values and the sections hidden by product decision."""
     path = os.path.join(ROOT, 'packages/reev_settings/lib/src/nav/settings_section.dart')
@@ -94,9 +106,14 @@ def declared_sections(problems):
     body = re.sub(r'//.*', '', m.group(1)).split(';')[0]
     names = [n.strip() for n in body.split(',') if n.strip()]
     hidden = set()
-    hm = re.search(r'hiddenSettingsSections[^=]*=\s*\{(.*?)\}', src, re.S)
+    # `= <SettingsSectionId>{...}` carries the type argument between the sign
+    # and the brace, so the pattern allows anything that is not a brace there.
+    hm = re.search(r'hiddenSettingsSections[^=]*=\s*[^{]*\{(.*?)\}', src, re.S)
     if hm:
         hidden = set(re.findall(r'SettingsSectionId\.(\w+)', hm.group(1)))
+    else:
+        problems.append('sections: hiddenSettingsSections not found in its source, so the '
+                        'visible count cannot be checked')
     return len(names), hidden
 
 
@@ -128,15 +145,36 @@ def main():
 
     sec = m['sections']
     declared, hidden = declared_sections(problems)
-    if declared and hidden:
-        visible = declared - hidden
+    # The comparison runs whenever the enum could be counted, including when
+    # nothing is hidden: a comparison that switches itself off is a check that
+    # stops checking.
+    if declared == 0:
+        problems.append('sections: could not count SettingsSectionId, so the visible count '
+                        'was not checked')
+    else:
+        visible = declared - len(hidden)
         if visible != sec['visible_count']:
             problems.append('sections: manifest says %d visible, the enum gives %d '
                             '(%d declared, %d hidden)'
                             % (sec['visible_count'], visible, declared, len(hidden)))
     paths = router_paths(problems)
     row_paths = {s['route'] for s in surfaces if s.get('route')}
-    unrouted = [p for p in paths if p not in row_paths]
+    allow = {r['path']: r for r in m.get('unrouted_paths', [])}
+    unrouted = [p for p in paths if p not in row_paths and p not in allow]
+    # The manifest is the allowlist: every route the router declares is either a
+    # surface row or an unrouted_paths entry that says why it is not one. A new
+    # route with neither fails the run instead of printing a line nobody reads.
+    for p in unrouted:
+        problems.append('router path with no manifest row: %s - add a surface row, or an '
+                        'unrouted_paths entry saying why it has none' % p)
+    for p, r in allow.items():
+        if p not in paths:
+            problems.append('unrouted_paths: %s is listed but the router no longer declares it' % p)
+        if not (r.get('note') or '').strip():
+            problems.append('unrouted_paths %s: no note - say why it has no surface row' % p)
+        if r.get('status') == 'known_unrouted' and not falls_through(router_src, p):
+            problems.append('unrouted_paths %s: the row says it still falls through to a '
+                            'placeholder, and the route no longer does - give it a surface row' % p)
     panes = pane_kinds(problems)
     if panes and m['panes'].get('count'):
         if panes != m['panes']['count']:

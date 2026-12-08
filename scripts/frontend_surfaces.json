@@ -54,7 +54,8 @@
           "effect": "the tapped chat is subscribed and its transcript is the one drawn"
         }
       ],
-      "route_anchor": "/session/:id"
+      "route_anchor": "/session/:id",
+      "note": "Three tests enter through the router at /session/s1 and assert what the screen sends: a paged history read, a retry command, and the subscription for the chat that was tapped."
     },
     {
       "id": "settings",
@@ -133,7 +134,8 @@
           "effect": "addPluginMarketplace and setPluginEnabled reach the host"
         }
       ],
-      "route_anchor": "Routes.marketplace"
+      "route_anchor": "Routes.marketplace",
+      "note": "The store screen is mounted with the host RPC faked at its boundary, and the install, add-marketplace and enable calls are asserted by name and payload."
     },
     {
       "id": "automations",
@@ -221,7 +223,8 @@
           "test_name": "opens at homedir, lists dirs only, select returns path",
           "effect": "the sheet lists the host's directories and hands the picked path back"
         }
-      ]
+      ],
+      "note": "The sheet is mounted over a faked host listing and the picked path is asserted as it leaves the sheet."
     },
     {
       "id": "storage_usage",
@@ -266,5 +269,17 @@
     "counted": false,
     "note": "16 kinds carry real content (paneKindsWithRealContent, pinned by a test that requires the set to equal the enum minus other). Not counted in this pass: a pane opens inside the session surface and shares its traffic, so a pane fraction would double-count the session.",
     "count": 16
-  }
+  },
+  "unrouted_paths": [
+    {
+      "path": "/review",
+      "status": "alias",
+      "note": "the second path for the review screen (no turn id): same screen, same row, so it needs no row of its own"
+    },
+    {
+      "path": "/diff/:path",
+      "status": "known_unrouted",
+      "note": "falls through to SlotPlaceholder today; the real viewer is the side-pane diff tab. Flips to a covered surface row when the route fix lands"
+    }
+  ]
 }

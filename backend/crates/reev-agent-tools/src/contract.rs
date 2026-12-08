@@ -836,9 +836,6 @@ mod tests {
     /// one above - an unnamed dropped sentence fails with the contract's text, and a named one that
     /// has been put back fails too.
     const MISSING_PROPERTY_DESCRIPTIONS: &[(&str, &str)] = &[
-        ("ExitPlanMode", "/properties/allowedPrompts"),
-        ("ExitPlanMode", "/properties/allowedPrompts/items/properties/prompt"),
-        ("ExitPlanMode", "/properties/allowedPrompts/items/properties/tool"),
     ];
 
     #[test]

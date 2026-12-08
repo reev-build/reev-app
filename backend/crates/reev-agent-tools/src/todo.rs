@@ -135,10 +135,12 @@ impl Tool for ExitPlanMode {
         crate::contract::get("ExitPlanMode").unwrap().provider_description()
     }
     fn input_schema(&self) -> Value {
-        json!({"type":"object","properties":{
+        let mut schema = json!({"type":"object","properties":{
             "plan":{"type":"string","minLength":1,"maxLength":20000,"description":"The implementation plan to present to the user for approval."},
             "allowedPrompts":{"type":"array","items":{"type":"object","properties":{"tool":{"type":"string","enum":["Bash"]},"prompt":{"type":"string"}},"required":["tool","prompt"],"additionalProperties":false}}
-        },"required":["plan"],"additionalProperties":false})
+        },"required":["plan"],"additionalProperties":false});
+        crate::contract::fill_property_descriptions(&mut schema, "ExitPlanMode");
+        schema
     }
     fn kind(&self) -> ToolKind {
         ToolKind::Session

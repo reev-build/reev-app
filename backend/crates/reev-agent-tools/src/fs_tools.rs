@@ -135,7 +135,7 @@ impl Tool for Read {
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{
             "file_path":{"type":"string","description":"The absolute path to the file to read"},
-            // The reference (apps/zcode-cli/packages/contracts/src/tools/read.ts:73-95): offset is int
+            // The reference (apps/zcode-cli/packages/contracts/src/tools/read.ts:73-89): offset is int
             // nonnegative max MAX_SAFE_INTEGER, limit is int positive max MAX_SAFE_INTEGER. The upper
             // bound is a JSON-safety limit rather than a
             // practical one - a limit of 10^15 is taken today and the output budget truncates the

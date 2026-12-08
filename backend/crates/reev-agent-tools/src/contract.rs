@@ -785,10 +785,14 @@ mod tests {
     //                    both a default and requires only task_id
     //                    (apps/zcode-cli/packages/contracts/src/tools/task-output.ts:25-32), and
     //                    bash.rs:835-836 applies those same defaults.
-    //   ToolSearch       max_results is not required. Upstream requires it (upstream zai-org/ZCode
-    //                    3.16.2, at the same path); his app gives it a default and requires only
-    //                    query (apps/zcode-cli/packages/contracts/src/tools/tool-search.ts:42-46),
-    //                    and catalog.rs:220 defaults it to 5.
+    //   ToolSearch       max_results is not required. Upstream 3.16.2 required it (upstream
+    //                    zai-org/ZCode 3.16.2, at the same path); the copy makes it optional with a
+    //                    default of 5
+    //                    (apps/zcode-cli/packages/contracts/src/tools/tool-search.ts:42-47), and its
+    //                    own note at :53-55 records that requiring it made strict providers reject
+    //                    valid calls, so this row is a deviation from 3.16.2 only. His app gives it
+    //                    a default and requires only query, and catalog.rs:218-224 defaults it to 5
+    //                    on both the NaN branch and the branch for an omitted value.
     //   TodoWrite        todos' description says multiple in_progress items are allowed. Upstream's
     //                    text says at most one (upstream zai-org/ZCode 3.16.2, at the same path) and
     //                    its handler does not enforce that either, while his app's own text allows

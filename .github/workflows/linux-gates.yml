@@ -1510,6 +1510,21 @@ jobs:
     # reason - a path filter once let a push ending in one backend test file skip
     # dart and android-aarch64. Measure the per-run cost on the Gradle cache
     # before deciding whether it wants to be its own workflow.
+    #
+    # Measured Dec 8, because "x64 only" looked like an arm64 compile gap and is
+    # not one: -Ptarget-platform does not select what Kotlin is compiled. It sets
+    # ndk.abiFilters and the packaging jniLibs excludes; Kotlin is compiled once
+    # per variant by :app:compileDebugKotlin, which has no ABI dimension, and no
+    # ABI-specific Kotlin source set exists. A type error in the app's Kotlin
+    # fails this x64 build and an arm64 build identically (same file, same line,
+    # measured), and an arm64 build run after this one reports compileDebugKotlin
+    # UP-TO-DATE. So this job already compiles the Kotlin an arm64 install runs.
+    # What it cannot see is the target-platform -> ABI mapping and what an arm64
+    # build packages. checkAbiSelection below covers the mapping; packaging for
+    # arm64 is still only covered by a dispatched android.yml universal build.
+    # Adding arm64 to the build here was measured at +43s on a 110s build (up to
+    # +80s when the arm64 engine artifacts are cold), which buys packaging
+    # coverage but not one line of Kotlin coverage.
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -1564,6 +1579,18 @@ jobs:
           # sense that matters - nothing installable survives the job.
           rm -rf build/app/outputs
           echo "kotlin compiled: $(find android/app/src/main/kotlin -name '*.kt' | wc -l) file(s) went through the app module's Kotlin compiler"
+      - name: the ABI selection is the table it says it is
+        # The one piece of Kotlin in this module whose behaviour depends on the ABI
+        # that was asked for, asserted against a table instead of trusted. A
+        # mapping that is wrong for arm64 alone does not fail a build: measured
+        # Dec 8, one character changed in app/android/app/build.gradle.kts, a
+        # -Ptarget-platform=android-arm64 build packaged arm64-v8a AND x86_64 and
+        # reported BUILD SUCCESSFUL, while this job's x64 build stayed green. The
+        # mapping is also the failure that already happened once (Dec 2026, a
+        # substring match pinning the universal APK to arm64-v8a only). Seconds to
+        # run: it compares lists, builds no APK, and needs no second build.
+        working-directory: app/android
+        run: ./gradlew :app:checkAbiSelection
 
   emu-demo-apks:
     needs: changes

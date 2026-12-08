@@ -10,32 +10,40 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// ABIs this app ships: only what the Rust engine (libreev_android.so) is built for.
+// -Ptarget-platform (per-ABI CI lanes) selects one; no property = the universal APK,
+// which carries every supported ABI and no others (32-bit was never supported: minSdk 26
+// and no 32-bit Rust target).
+val reevSupportedAbis = listOf("arm64-v8a", "x86_64")
+
+// The one place a Flutter target-platform token becomes the ABI list the APK is pinned
+// to. Named rather than inline because it is the only Kotlin in this module whose
+// behaviour depends on which ABI was asked for: an arm64-only mistake lives here and
+// nowhere else in the app's Kotlin, and a wrong mapping does not fail the build - it
+// silently packages the wrong set. Dec 2026: a substring match pinned the universal APK
+// to arm64-v8a only and every build stayed green. checkAbiSelection asserts the table.
+fun reevAbisFor(targetPlatform: String?): List<String> {
+    // Token-exact matching: Flutter always passes -Ptarget-platform, and its default is the
+    // triple "android-arm,android-arm64,android-x64". Substring contains("arm64") matched that
+    // triple and silently pinned the universal APK to arm64-v8a only (Dec 2026 CI guard catch).
+    val requested = (targetPlatform ?: "").split(",").map { it.trim() }.mapNotNull {
+        when (it) {
+            "android-arm64" -> "arm64-v8a"
+            "android-x64" -> "x86_64"
+            "android-arm" -> "armeabi-v7a"
+            "android-x86" -> "x86"
+            else -> null
+        }
+    }.filter { it in reevSupportedAbis }
+    return if (requested.isEmpty()) reevSupportedAbis else requested
+}
+
 android {
     namespace = "dev.reev.reev_app"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
-    // ABIs this app ships: only what the Rust engine (libreev_android.so) is built for.
-    // -Ptarget-platform (per-ABI CI lanes) selects one; no property = the universal APK,
-    // which carries every supported ABI and no others (32-bit was never supported: minSdk 26
-    // and no 32-bit Rust target).
-    val reevSupportedAbis = listOf("arm64-v8a", "x86_64")
-    val reevSelectedAbis = run {
-        // Token-exact matching: Flutter always passes -Ptarget-platform, and its default is the
-        // triple "android-arm,android-arm64,android-x64". Substring contains("arm64") matched that
-        // triple and silently pinned the universal APK to arm64-v8a only (Dec 2026 CI guard catch).
-        val tp = (project.findProperty("target-platform") as String?) ?: ""
-        val requested = tp.split(",").map { it.trim() }.mapNotNull {
-            when (it) {
-                "android-arm64" -> "arm64-v8a"
-                "android-x64" -> "x86_64"
-                "android-arm" -> "armeabi-v7a"
-                "android-x86" -> "x86"
-                else -> null
-            }
-        }.filter { it in reevSupportedAbis }
-        if (requested.isEmpty()) reevSupportedAbis else requested
-    }
+    val reevSelectedAbis = reevAbisFor(project.findProperty("target-platform") as String?)
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -286,4 +294,40 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+// The target-platform -> ABI table, asserted. Every shape this build can receive is
+// listed with the set the APK must be pinned to, including Flutter's default triple
+// (the shape that broke in Dec 2026) and the arm64-only lane the phone runs. It
+// compiles nothing and builds no APK: it compares lists, so it costs seconds inside a
+// job that already has Gradle configured. It is also the only check that can see a
+// mapping that is wrong for arm64 alone, because such a build does not fail - it
+// packages the wrong ABIs and succeeds (measured Dec 8: asked for arm64-v8a, packaged
+// arm64-v8a + x86_64, BUILD SUCCESSFUL).
+tasks.register("checkAbiSelection") {
+    group = "verification"
+    description = "Assert the target-platform to ABI table the APK packaging depends on."
+    doLast {
+        val table = listOf(
+            // no property: the universal APK, every supported ABI and no others
+            null to listOf("arm64-v8a", "x86_64"),
+            "" to listOf("arm64-v8a", "x86_64"),
+            // the lane the gate's compile job builds
+            "android-x64" to listOf("x86_64"),
+            // the ABI the phone runs
+            "android-arm64" to listOf("arm64-v8a"),
+            "android-x64,android-arm64" to listOf("arm64-v8a", "x86_64"),
+            "android-arm64,android-x64" to listOf("arm64-v8a", "x86_64"),
+            // Flutter's default triple: the shape that pinned the universal APK to arm64-v8a
+            "android-arm,android-arm64,android-x64" to listOf("arm64-v8a", "x86_64"),
+        )
+        val wrong = table.filter { (tp, want) -> reevAbisFor(tp).sorted() != want.sorted() }
+        if (wrong.isNotEmpty()) {
+            val detail = wrong.joinToString("\n") { (tp, want) ->
+                "  -Ptarget-platform=${tp ?: "<unset>"}: the APK would carry ${reevAbisFor(tp)}, not $want"
+            }
+            throw GradleException("ABI selection is wrong for ${wrong.size} of ${table.size} shapes:\n$detail")
+        }
+        println("ok: ABI selection matches the table for ${table.size} target-platform shapes")
+    }
 }

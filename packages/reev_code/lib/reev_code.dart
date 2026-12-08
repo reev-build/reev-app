@@ -9,6 +9,7 @@ export 'src/find.dart';
 export 'src/find_bar.dart';
 export 'src/hunk_diff.dart';
 export 'src/models.dart';
+export 'src/palettes.dart';
 export 'src/strings.dart';
 export 'src/symbol_bar.dart';
 export 'src/viewer.dart';

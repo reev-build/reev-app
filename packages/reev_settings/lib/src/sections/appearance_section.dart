@@ -5,14 +5,33 @@ import '../state/settings_state.dart';
 import '../widgets/parts.dart';
 import 'common.dart';
 
-const codeThemeOptions = [
-  'GitHub Light',
+/// Appearance > Code themes, split by the side each one belongs to.
+///
+/// Deliberate deviation from the reference: it types both halves as shiki's
+/// whole bundled set (codePreviewSettings.ts:11-12), so a reader can put a dark
+/// theme in the light half. We do not, because Dracula's string colour
+/// (#F1FA8C) on a white surface is close to invisible, and unreadable code is a
+/// defect whatever upstream allows. Do not "fix" this back toward the
+/// reference; the reason it is here is the reason it stays.
+const codeLightThemeOptions = ['GitHub Light', 'Solarized Light'];
+const codeDarkThemeOptions = [
   'GitHub Dark',
-  'Solarized Light',
   'Solarized Dark',
   'One Dark Pro',
   'Dracula',
 ];
+const codeThemeOptions = [
+  ...codeLightThemeOptions,
+  ...codeDarkThemeOptions,
+];
+
+/// The stored value, kept on its own side. A pref written before the split can
+/// hold a dark theme in the light half, and a select whose value is not in its
+/// items throws.
+String coerceLightCodeTheme(String v) =>
+    codeLightThemeOptions.contains(v) ? v : codeLightThemeOptions.first;
+String coerceDarkCodeTheme(String v) =>
+    codeDarkThemeOptions.contains(v) ? v : codeDarkThemeOptions.first;
 
 /// Port of `AppearanceSectionContent` (settingsCodePreview.tsx).
 class AppearanceSection extends StatelessWidget {
@@ -103,9 +122,10 @@ class AppearanceSection extends StatelessWidget {
                   label: l.settingsLightTheme,
                   description: l.settingsLightThemeDescription,
                   control: SettingsSelect<String>(
-                    value: c.lightCodeTheme,
+                    value: coerceLightCodeTheme(c.lightCodeTheme),
                     options: [
-                      for (final v in codeThemeOptions) (value: v, label: v),
+                      for (final v in codeLightThemeOptions)
+                        (value: v, label: v),
                     ],
                     onChanged: (v) => c.update((s) => s.lightCodeTheme = v),
                   ),
@@ -115,9 +135,10 @@ class AppearanceSection extends StatelessWidget {
                   label: l.settingsDarkTheme,
                   description: l.settingsDarkThemeDescription,
                   control: SettingsSelect<String>(
-                    value: c.darkCodeTheme,
+                    value: coerceDarkCodeTheme(c.darkCodeTheme),
                     options: [
-                      for (final v in codeThemeOptions) (value: v, label: v),
+                      for (final v in codeDarkThemeOptions)
+                        (value: v, label: v),
                     ],
                     onChanged: (v) => c.update((s) => s.darkCodeTheme = v),
                   ),

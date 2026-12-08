@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
+import 'package:reev_diff_viewer/reev_diff_viewer.dart';
 
 import '../controllers.dart';
 import '../display.dart';
@@ -78,6 +79,7 @@ class GitPane extends StatefulWidget {
     this.showLineNumbers = true,
     this.wrapLongLines = false,
     this.fontSize,
+    this.spanBuilder,
   });
 
   final GitRepositoryController controller;
@@ -95,6 +97,10 @@ class GitPane extends StatefulWidget {
   /// Appearance > Code size for the expanded file's diff; null keeps the
   /// viewer's own.
   final double? fontSize;
+
+  /// Appearance > Code theme for the expanded file's diff; null renders plain
+  /// text.
+  final ReevDiffSpanBuilder? spanBuilder;
 
   @override
   State<GitPane> createState() => _GitPaneState();
@@ -177,6 +183,7 @@ class _GitPaneState extends State<GitPane> {
                         showLineNumbers: widget.showLineNumbers,
                         wrapLongLines: widget.wrapLongLines,
                         fontSize: widget.fontSize,
+                        spanBuilder: widget.spanBuilder,
                       ),
               ),
             ],
@@ -426,6 +433,7 @@ class _ChangeList extends StatelessWidget {
     this.showLineNumbers = true,
     this.wrapLongLines = false,
     this.fontSize,
+    this.spanBuilder,
   });
   final GitRepositoryController controller;
   final GitStrings strings;
@@ -437,6 +445,7 @@ class _ChangeList extends StatelessWidget {
   final bool showLineNumbers;
   final bool wrapLongLines;
   final double? fontSize;
+  final ReevDiffSpanBuilder? spanBuilder;
 
   Widget _row(BuildContext context, GitPaneFileChange ch, bool expanded) {
     final header = GitChangeHeader(
@@ -505,6 +514,7 @@ class _ChangeList extends StatelessWidget {
                     showLineNumbers: showLineNumbers,
                     wrapLongLines: wrapLongLines,
                     fontSize: fontSize,
+                    spanBuilder: spanBuilder,
                   ),
                 ),
               ),

@@ -11,6 +11,13 @@ export 'src/sections/budget_text.dart' show budgetExceededText;
 export 'src/sections/db_profile_text.dart'
     show dbTestFailureText, isDbCertificateFailure;
 export 'src/page/settings_page.dart';
+export 'src/sections/appearance_section.dart'
+    show
+        codeLightThemeOptions,
+        codeDarkThemeOptions,
+        codeThemeOptions,
+        coerceLightCodeTheme,
+        coerceDarkCodeTheme;
 export 'src/sections/common.dart' show SettingsEnv, SectionScope;
 export 'src/sections/plugin_store_parts.dart';
 export 'src/widgets/parts.dart';

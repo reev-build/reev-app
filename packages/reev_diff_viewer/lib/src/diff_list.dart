@@ -364,7 +364,23 @@ class _CodeRow extends StatelessWidget {
   List<InlineSpan> _spans(BuildContext context, Color? diff) {
     final content = item.content.isEmpty ? ' ' : item.content;
     final words = item.words;
-    if (words != null && diff != null && words.any((w) => w.changed)) {
+    final changed = diff != null && words != null && words.any((w) => w.changed);
+    final custom = spanBuilder?.call(content, index, base);
+    if (!changed) return custom ?? [TextSpan(text: content)];
+
+    // A changed row marks its changed runs with a tint. The text colour still
+    // belongs to the syntax spans (or to the row, when there is no builder):
+    // before this, the word diff took the colour as well, so a themed line lost
+    // its palette on exactly the rows a reader looks at.
+    final syntax = custom ?? [TextSpan(text: content)];
+    final total = syntax.fold<int>(
+      0,
+      (n, s) => n + (s is TextSpan ? (s.text?.length ?? 0) : 0),
+    );
+    if (total != content.length) {
+      // RTL isolation inserts directional marks, so the syntax spans no longer
+      // line up with the word ranges. Keep the old tint-only rendering rather
+      // than paint the emphasis in the wrong place.
       return [
         for (final w in words)
           TextSpan(
@@ -376,8 +392,41 @@ class _CodeRow extends StatelessWidget {
           ),
       ];
     }
-    final custom = spanBuilder?.call(content, index, base);
-    return custom ?? [TextSpan(text: content)];
+
+    final runs = [
+      for (final w in words)
+        if (w.changed)
+          (math.max(0, w.start), math.min(content.length, w.end)),
+    ];
+    bool inRun(int i) => runs.any((r) => i >= r.$1 && i < r.$2);
+    final out = <InlineSpan>[];
+    var offset = 0;
+    for (final span in syntax) {
+      final text = span is TextSpan ? span.text : null;
+      if (text == null || text.isEmpty) {
+        out.add(span);
+        continue;
+      }
+      var start = 0;
+      for (var i = 1; i <= text.length; i++) {
+        if (i < text.length && inRun(offset + i) == inRun(offset + start)) {
+          continue;
+        }
+        final piece = text.substring(start, i);
+        out.add(
+          TextSpan(
+            text: piece,
+            style: inRun(offset + start)
+                ? (span.style ?? const TextStyle())
+                    .copyWith(backgroundColor: style.wordColor(diff))
+                : span.style,
+          ),
+        );
+        start = i;
+      }
+      offset += text.length;
+    }
+    return out;
   }
 }
 

@@ -6,6 +6,7 @@ import 'package:reev_design/reev_design.dart';
 import 'package:reev_screens/reev_screens.dart';
 
 import '../l10n/app_localization.dart';
+import 'code_theme.dart';
 import 'app_state.dart';
 import 'files_ops.dart';
 import 'host_services.dart';
@@ -376,6 +377,7 @@ class _CodePaneState extends ConsumerState<CodePane> {
             controller: _scroll,
             // Appearance > Code: the same settings the diff pane follows.
             fontSize: ref.watch(codeFontSizeProvider),
+            palette: activeCodePalette(ref, context),
             showLineNumbers: ref.watch(codeShowLineNumbersProvider),
             wrapLongLines: ref.watch(codeWrapLongLinesProvider),
           ),

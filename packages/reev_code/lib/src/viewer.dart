@@ -2,17 +2,34 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
 import 'models.dart';
+import 'palettes.dart';
 
+/// The style for one token. With no [palette] this is the design tokens the
+/// surfaces have always used; with one, the colours come from the Appearance >
+/// Code theme the reader picked, and the weights and italics stay ours.
+///
+/// Only the token colours move: the surface behind the code stays ours, which
+/// is also what the reference does - it sets `--diffs-bg` to its own
+/// `var(--color-background)` (components/ui/code-viewer.tsx:716) and takes only
+/// the theme's token colours.
 TextStyle codeSpanStyle(
   BuildContext context,
   CodeTokenKind k, {
   double? fontSize,
+  CodePalette? palette,
 }) {
   final c = context.colors;
   final base = context.typography.monoBase.copyWith(
-    color: c.foreground,
+    color: palette?.foreground ?? c.foreground,
     fontSize: fontSize,
   );
+  if (palette != null) {
+    return base.copyWith(
+      color: codePaletteColor(palette, k),
+      fontWeight: k == CodeTokenKind.keyword ? FontWeight.w600 : null,
+      fontStyle: k == CodeTokenKind.comment ? FontStyle.italic : null,
+    );
+  }
   return switch (k) {
     CodeTokenKind.plain ||
     CodeTokenKind.punctuation ||
@@ -39,8 +56,14 @@ TextSpan buildCodeSpan(
   String line,
   List<CodeSpan> spans, {
   double? fontSize,
+  CodePalette? palette,
 }) {
-  final base = codeSpanStyle(context, CodeTokenKind.plain, fontSize: fontSize);
+  final base = codeSpanStyle(
+    context,
+    CodeTokenKind.plain,
+    fontSize: fontSize,
+    palette: palette,
+  );
   if (spans.isEmpty) return TextSpan(text: isolateRtlRuns(line), style: base);
   final out = <TextSpan>[];
   var i = 0;
@@ -56,7 +79,12 @@ TextSpan buildCodeSpan(
       out.add(
         TextSpan(
           text: isolateRtlRuns(line.substring(a, b)),
-          style: codeSpanStyle(context, s.kind, fontSize: fontSize),
+          style: codeSpanStyle(
+            context,
+            s.kind,
+            fontSize: fontSize,
+            palette: palette,
+          ),
         ),
       );
     }
@@ -88,6 +116,7 @@ class ReevCodeViewer extends StatefulWidget {
     this.showLineNumbers = true,
     this.wrapLongLines = false,
     this.fontSize,
+    this.palette,
   });
   final CodeLineSource source;
   final String path;
@@ -112,6 +141,10 @@ class ReevCodeViewer extends StatefulWidget {
   /// Appearance > Code size. Null keeps the typography's mono size, which is
   /// what every caller rendered before the setting was wired.
   final double? fontSize;
+
+  /// Appearance > Code theme. Null keeps the design tokens every caller
+  /// rendered before the theme selects were wired.
+  final CodePalette? palette;
 
   @override
   State<ReevCodeViewer> createState() => _ReevCodeViewerState();
@@ -268,6 +301,7 @@ class _ReevCodeViewerState extends State<ReevCodeViewer> {
                                       line,
                                       _spans[i] ?? const [],
                                       fontSize: widget.fontSize,
+                                      palette: widget.palette,
                                     ),
                                     maxLines: wrap ? null : 1,
                                     softWrap: wrap,

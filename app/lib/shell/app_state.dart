@@ -83,6 +83,11 @@ final codeFontSizeProvider = StateProvider<double>(
   (_) => kCodeFontSizeDefault,
 );
 
+/// Appearance > Code themes, by the label we store. The surfaces take the half
+/// that matches the app's brightness (see codePaletteForMode).
+final codeLightThemeProvider = StateProvider<String>((_) => 'GitHub Light');
+final codeDarkThemeProvider = StateProvider<String>((_) => 'GitHub Dark');
+
 /// Bumped by the header "new task" button on home: HomeScreen is keyed with
 /// this counter, so the draft composer is recreated from the (cleared) draft.
 final homeDraftResetProvider = StateProvider<int>((_) => 0);

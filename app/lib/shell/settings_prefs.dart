@@ -35,12 +35,15 @@ String? loadSettingsPrefsRaw(KvStore? kv) {
 /// viewer and the diff pane need them before Settings has ever been opened.
 /// Defaults are the widgets' own (numbers on, no wrap), so a missing or
 /// damaged blob leaves rendering exactly as it was.
-({double fontSize, bool showLineNumbers, bool wrapLongLines})
+({double fontSize, bool showLineNumbers, bool wrapLongLines,
+    String lightTheme, String darkTheme})
 loadCodePreviewPrefs(KvStore? kv) {
   const fallback = (
     fontSize: kCodeFontSizeDefault,
     showLineNumbers: true,
     wrapLongLines: false,
+    lightTheme: 'GitHub Light',
+    darkTheme: 'GitHub Dark',
   );
   final raw = loadSettingsPrefsRaw(kv);
   if (raw == null || raw.isEmpty) return fallback;
@@ -61,6 +64,18 @@ loadCodePreviewPrefs(KvStore? kv) {
       wrapLongLines: d['wrapLongLines'] is bool
           ? d['wrapLongLines'] as bool
           : fallback.wrapLongLines,
+      // Each half is kept on its own side: the select only offers its side, and
+      // a pref saved before the split can hold a dark theme in the light half.
+      lightTheme: coerceLightCodeTheme(
+        d['lightCodeTheme'] is String
+            ? d['lightCodeTheme'] as String
+            : fallback.lightTheme,
+      ),
+      darkTheme: coerceDarkCodeTheme(
+        d['darkCodeTheme'] is String
+            ? d['darkCodeTheme'] as String
+            : fallback.darkTheme,
+      ),
     );
   } catch (_) {
     return fallback;

@@ -293,6 +293,10 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
         // Settings is opened (SettingsScreen mirrors later changes).
         codeFontSizeProvider.overrideWith(
             (_) => loadCodePreviewPrefs(widget.repo.kv).fontSize),
+        codeLightThemeProvider.overrideWith(
+            (_) => loadCodePreviewPrefs(widget.repo.kv).lightTheme),
+        codeDarkThemeProvider.overrideWith(
+            (_) => loadCodePreviewPrefs(widget.repo.kv).darkTheme),
         codeShowLineNumbersProvider.overrideWith(
             (_) => loadCodePreviewPrefs(widget.repo.kv).showLineNumbers),
         codeWrapLongLinesProvider.overrideWith(

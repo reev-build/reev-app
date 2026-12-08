@@ -6,6 +6,7 @@ import 'package:reev_screens/reev_screens.dart';
 
 import '../l10n/app_localization.dart';
 import 'app_state.dart';
+import 'code_theme.dart';
 import 'services.dart';
 import 'side_pane_drawer.dart';
 
@@ -179,6 +180,7 @@ class _DiffPaneState extends ConsumerState<DiffPane> {
         fontSize: ref.watch(codeFontSizeProvider),
         showLineNumbers: ref.watch(codeShowLineNumbersProvider),
         wrapLongLines: ref.watch(codeWrapLongLinesProvider),
+        spanBuilder: codeThemeDiffSpans(activeCodePalette(ref, context)),
       ),
     );
   }

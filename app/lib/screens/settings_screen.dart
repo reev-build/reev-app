@@ -865,6 +865,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     ref.read(codeFontSizeProvider.notifier).state = _c.codeFontSize;
     ref.read(codeShowLineNumbersProvider.notifier).state = _c.showLineNumbers;
     ref.read(codeWrapLongLinesProvider.notifier).state = _c.wrapLongLines;
+    ref.read(codeLightThemeProvider.notifier).state = _c.lightCodeTheme;
+    ref.read(codeDarkThemeProvider.notifier).state = _c.darkCodeTheme;
   }
 
   void _sync() {

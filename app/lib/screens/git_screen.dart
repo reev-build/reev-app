@@ -4,6 +4,7 @@ import 'package:reev_design/reev_design.dart';
 import 'package:reev_git/reev_git.dart';
 
 import '../shell/app_state.dart';
+import '../shell/code_theme.dart';
 import '../shell/services.dart';
 import '../shell/side_pane_drawer.dart';
 
@@ -193,6 +194,7 @@ class _GitScreenState extends ConsumerState<GitScreen> {
             fontSize: ref.watch(codeFontSizeProvider),
             showLineNumbers: ref.watch(codeShowLineNumbersProvider),
             wrapLongLines: ref.watch(codeWrapLongLinesProvider),
+            spanBuilder: codeThemeDiffSpans(activeCodePalette(ref, context)),
             // The clipboard factory, not the bare constructor: the bare one
             // leaves both copy actions null, so the change menu offered two
             // rows that could never act.

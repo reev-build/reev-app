@@ -107,6 +107,31 @@ void main() {
       expect(p.wrapLongLines, isFalse);
     });
 
+    test('a theme saved on the wrong side comes back on its own side', () {
+      // The pref predates the per-side split, so the light half can hold a dark
+      // theme. The select only offers its own side, and a select whose value is
+      // not among its items throws, so the load is where this has to be fixed.
+      final kv = MemoryKvStore()
+        ..setItem(
+          settingsPrefsKey,
+          '{"lightCodeTheme":"Dracula","darkCodeTheme":"Solarized Light"}',
+        );
+      final p = loadCodePreviewPrefs(kv);
+      expect(p.lightTheme, 'GitHub Light');
+      expect(p.darkTheme, 'GitHub Dark');
+    });
+
+    test('a theme saved on its own side is kept', () {
+      final kv = MemoryKvStore()
+        ..setItem(
+          settingsPrefsKey,
+          '{"lightCodeTheme":"Solarized Light","darkCodeTheme":"Dracula"}',
+        );
+      final p = loadCodePreviewPrefs(kv);
+      expect(p.lightTheme, 'Solarized Light');
+      expect(p.darkTheme, 'Dracula');
+    });
+
     test('the size is the reference\'s default over the reference\'s range', () {
       // codePreviewSettings.ts:18-24 and the store clamp at index.ts:104-107.
       expect(kCodeFontSizeDefault, 12);
@@ -227,5 +252,81 @@ void main() {
 
     final line = t.widget<Text>(find.text('void main() {'));
     expect(line.textSpan?.style?.fontSize, kCodeFontSizeMax);
+  });
+
+  testWidgets('the code viewer takes its colours from the theme setting', (
+    t,
+  ) async {
+    await phone(t);
+    await t.pumpWidget(
+      _app(
+        CodePane(path: '/w/lib/main.dart', rpc: _rpc(() => _file(_source))),
+        overrides: [
+          // Both halves: the test harness's brightness is not the point, the
+          // setting reaching the pixels is.
+          codeLightThemeProvider.overrideWith((_) => 'Dracula'),
+          codeDarkThemeProvider.overrideWith((_) => 'Dracula'),
+        ],
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final line = t.widget<Text>(find.text('void main() {'));
+    // Dracula's editor.foreground, not our design token.
+    expect(line.textSpan?.style?.color, const Color(0xFFF8F8F2));
+  });
+
+  testWidgets('the diff tab colours tokens with the theme setting', (t) async {
+    await phone(t);
+    await t.pumpWidget(
+      _app(
+        DiffPane(
+          path: '/w/lib/main.dart',
+          changeSource: GitChangeSourceId.staged,
+          workspacePath: '/w',
+          service: _FakeGit(),
+        ),
+        overrides: [
+          codeLightThemeProvider.overrideWith((_) => 'Dracula'),
+          codeDarkThemeProvider.overrideWith((_) => 'Dracula'),
+        ],
+      ),
+    );
+    await t.pumpAndSettle();
+
+    final colours = <Color?>[];
+    for (final rt in t.widgetList<RichText>(find.byType(RichText))) {
+      rt.text.visitChildren((span) {
+        if (span is TextSpan) colours.add(span.style?.color);
+        return true;
+      });
+    }
+    // Dracula's string colour, from a quoted literal in the fake patch.
+    expect(colours, contains(const Color(0xFFF1FA8C)));
+
+    // And on a changed row, which is the row a reader looks at: the word diff
+    // marks the changed run with a background tint, and the text keeps the
+    // palette colour. Before the composition fix the tint took the colour too,
+    // so this span existed with the row's own colour and no palette anywhere.
+    final themed = <(String, Color?, Color?)>[];
+    for (final rt in t.widgetList<RichText>(find.byType(RichText))) {
+      rt.text.visitChildren((span) {
+        if (span is TextSpan && (span.text ?? '').isNotEmpty) {
+          themed.add((span.text!, span.style?.color, span.style?.backgroundColor));
+        }
+        return true;
+      });
+    }
+    expect(
+      themed.any(
+        (s) =>
+            s.$2 == const Color(0xFFF1FA8C) &&
+            s.$3 != null &&
+            s.$1.contains('b'),
+      ),
+      isTrue,
+      reason: 'a changed row\'s string must keep the palette colour under the '
+          'word tint, not lose it',
+    );
   });
 }

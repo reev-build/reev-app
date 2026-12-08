@@ -163,6 +163,7 @@ class GitDiffBody extends StatefulWidget {
     this.showLineNumbers = true,
     this.wrapLongLines = false,
     this.fontSize,
+    this.spanBuilder,
   });
   final GitDiffResult? diff;
   final bool loading;
@@ -177,6 +178,11 @@ class GitDiffBody extends StatefulWidget {
   /// exactly what it rendered before.
   final bool showLineNumbers;
   final bool wrapLongLines;
+
+  /// Appearance > Code theme: the syntax span builder for both renderers. Null
+  /// renders plain text, which is what every host did before the theme selects
+  /// were wired.
+  final ReevDiffSpanBuilder? spanBuilder;
 
   /// Appearance > Code size. Null keeps each renderer's own default (12 px for
   /// the diff viewers, the typography's mono size for the large-patch
@@ -292,6 +298,7 @@ class _GitDiffBodyState extends State<GitDiffBody> {
         showLineNumbers: widget.showLineNumbers,
         wrapLongLines: widget.wrapLongLines,
         fontSize: widget.fontSize ?? 12,
+        spanBuilder: widget.spanBuilder,
         onRowLongPress: (ctx, item, pos) => showGitLineMenu(
           ctx,
           globalPosition: pos,
@@ -326,6 +333,7 @@ class _GitDiffBodyState extends State<GitDiffBody> {
         showLineNumbers: widget.showLineNumbers,
         wrapLongLines: widget.wrapLongLines,
         fontSize: widget.fontSize ?? 12,
+        spanBuilder: widget.spanBuilder,
         onRowLongPress: (ctx, item, pos) => showGitLineMenu(
           ctx,
           globalPosition: pos,

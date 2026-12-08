@@ -1229,7 +1229,7 @@ mod tests {
         ("ExitPlanMode", "/additionalProperties", "deliberate and documented: the handler reads plan and allowedPrompts only, so the schema it advertises must not tell the model that anything goes - todo.rs asserts this strictness (exit_plan_mode_declares_that_it_accepts_only_what_it_reads). Stricter than the reference on purpose"),
         ("ReadSessionContext", "/anyOf", "the attachment branch: a call may name an attachment instead of a query (session_context.rs, the attachment branch)"),
         ("ReadSessionContext", "/required", "no top-level required field: either query or attachment satisfies the call, which is what the anyOf above says"),
-        ("SendMessage", "/properties/act", "local extension: the speech act that decides whether a reply is routed back (messaging.rs)"),
+        ("SendMessage", "/properties/act", "local extension: the speech act that decides whether a reply is routed back (messaging.rs). The reference has no equivalent - not a different vocabulary, none at all - so this is an addition of this tree rather than a divergence to align"),
         ("SendMessage", "/properties/conversation", "local extension: the conversation key a reply is routed by (messaging.rs:76)"),
         ("SendMessage", "/properties/inReplyTo", "local extension: the message this one answers (messaging.rs:77)"),
         ("WebFetch", "/required", "prompt is optional here: this tree does not answer it, and the description says so (web.rs:361-365). The reference requires it"),
@@ -1307,6 +1307,157 @@ mod tests {
         ("SaveWorkflow", "/properties/args/additionalProperties/properties/required/type", "the per-argument required flag exists only in the expanded object; the model states it with a ? in the string (simple.rs:461)"),
         ("SaveWorkflow", "/properties/args/additionalProperties/properties/required/description", "as above: ? is the model's spelling of the flag, and the expanded object explains it to whoever reads it"),
     ];
+
+    /// Every enum the schema declares, as its sorted value set per property path.
+    fn enum_sets(schema: &Value) -> std::collections::BTreeMap<String, Vec<String>> {
+        let mut flat = std::collections::BTreeMap::new();
+        flatten_schema(schema, "", &mut flat);
+        let mut sets: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
+        for (k, v) in flat {
+            if let Some(i) = k.find("/enum/") {
+                sets.entry(k[..i].to_string()).or_default().push(v);
+            }
+        }
+        for v in sets.values_mut() {
+            v.sort();
+        }
+        sets
+    }
+
+    fn show_set(x: Option<&Vec<String>>) -> String {
+        match x {
+            Some(v) => format!("[{}]", v.join(",")),
+            None => "absent".to_string(),
+        }
+    }
+
+    fn model_facing_enum_drift() -> (usize, Vec<String>) {
+        let mut compared = 0usize;
+        let mut drift = vec![];
+        for c in all() {
+            let Some(st) = crate::simple::find(&c.name) else { continue };
+            let want = enum_sets(&c.input_schema);
+            let got = enum_sets(&(st.schema)());
+            let mut paths: Vec<&String> = want.keys().chain(got.keys()).collect();
+            paths.sort();
+            paths.dedup();
+            for p in paths {
+                compared += 1;
+                if want.get(p) != got.get(p) {
+                    drift.push(format!("{}{}: model {} | contract {}", c.name, p, show_set(got.get(p)), show_set(want.get(p))));
+                }
+            }
+        }
+        (compared, drift)
+    }
+
+    fn model_facing_object_drift() -> (usize, Vec<String>) {
+        let mut compared = 0usize;
+        let mut drift = vec![];
+        for c in all() {
+            let Some(st) = crate::simple::find(&c.name) else { continue };
+            let mut want = std::collections::BTreeMap::new();
+            flatten_schema(&c.input_schema, "", &mut want);
+            let mut got = std::collections::BTreeMap::new();
+            flatten_schema(&(st.schema)(), "", &mut got);
+            let mut keys: Vec<&String> = want.keys().chain(got.keys()).filter(|k| k.contains("additionalProperties")).collect();
+            keys.sort();
+            keys.dedup();
+            for k in keys {
+                compared += 1;
+                let (a, b) = (want.get(k), got.get(k));
+                if a != b {
+                    let show = |x: Option<&String>| x.cloned().unwrap_or_else(|| "absent".to_string());
+                    drift.push(format!("{}{}: model {} | contract {}", c.name, k, show(b), show(a)));
+                }
+            }
+        }
+        (compared, drift)
+    }
+
+    /// Whether a table row covers a drift line. A row whose path ends in `*` covers every path with
+    /// that prefix, which is how one fact that spans a whole object stays one row instead of fourteen.
+    fn covers(tool: &str, path: &str, line: &str) -> bool {
+        let full = format!("{tool}{path}");
+        match full.strip_suffix('*') {
+            Some(prefix) => line.starts_with(prefix),
+            None => line.starts_with(&format!("{full}:")),
+        }
+    }
+
+    fn assert_covered(table: &[(&str, &str, &str)], drift: &[String], what: &str) {
+        for (_, _, reason) in table {
+            assert!(reason.len() > 40, "a deviation needs a reason someone can check: {reason}");
+        }
+        let uncovered: Vec<&String> = drift.iter().filter(|l| !table.iter().any(|(t, p, _)| covers(t, p, l))).collect();
+        assert!(
+            uncovered.is_empty(),
+            "{what} differs from the contract with nothing declared: {}",
+            uncovered.iter().map(|l| l.as_str()).collect::<Vec<_>>().join("; ")
+        );
+        let stale: Vec<String> = table
+            .iter()
+            .filter(|(t, p, _)| !drift.iter().any(|l| covers(t, p, l)))
+            .map(|(t, p, _)| format!("{t}{p}"))
+            .collect();
+        assert!(stale.is_empty(), "a declared deviation no longer describes a difference, so it has become a permit: {}", stale.join(", "));
+    }
+
+    /// The enum the model is shown, against the one the contract enforces, both directions: a value
+    /// the model is never told about, and a value it is told that the handler refuses. A wrong enum
+    /// is a refused call, so this is the class that costs a turn every time it is wrong.
+    ///
+    /// Each row carries the difference itself, not only the path: for an enum the values are the
+    /// fact, so a value that moves on either side has to fail here rather than slide under a row that
+    /// still says "these two differ". the_model_facing_schema_closes_the_objects_the_contract_closes
+    /// is the other shape: there the fact is whether an object is closed at all, so its rows cover
+    /// paths and one of them covers a whole object.
+    const MODEL_FACING_ENUM_DEVIATIONS: &[(&str, &str, &str, &str)] = &[
+        ("CronCreate", "/properties/intervalUnit", "model absent | contract [\"daily\",\"hourly\",\"minute\",\"monthly\",\"weekly\",\"yearly\"]", "the model spells the interval unit `unit`, with the same six values; the contract calls it intervalUnit and adapt_cron maps one to the other"),
+        ("CronCreate", "/properties/unit", "model [\"daily\",\"hourly\",\"minute\",\"monthly\",\"weekly\",\"yearly\"] | contract absent", "as above from the model's side: the same six values under the name the model writes"),
+        ("CronUpdate", "/properties/intervalUnit", "model absent | contract [\"daily\",\"hourly\",\"minute\",\"monthly\",\"weekly\",\"yearly\"]", "as CronCreate: the model spells it `unit` with the same six values, and adapt_cron maps it"),
+        ("CronUpdate", "/properties/unit", "model [\"daily\",\"hourly\",\"minute\",\"monthly\",\"weekly\",\"yearly\"] | contract absent", "as above from the model's side: the same six values under the model's name"),
+        ("ExitPlanMode", "/properties/allowedPrompts/items/properties/tool", "model absent | contract [\"Bash\"]", "the model writes allowed_prompts as plain strings and adapt_exit_plan builds {tool: Bash, prompt} from each, so the enum exists only in the object the adapter makes"),
+        ("CreateWorkflow", "/properties/saved/properties/scope", "model absent | contract [\"global\",\"project\"]", "the model writes saved_scope and adapt_create_wf builds saved{name, scope}; the contract's object has no model-side counterpart"),
+        ("CreateWorkflow", "/properties/saved_scope", "model [\"global\",\"project\"] | contract absent", "as above from the model's side: the same two values under the name the model writes"),
+        ("SaveWorkflow", "/properties/args/additionalProperties/properties/type", "model absent | contract [\"boolean\",\"json\",\"number\",\"string\"]", "the model declares an argument's type inside its name:type[?][=default] string, so the vocabulary lives in the description and in adapt_save_wf's ARG_TYPES check rather than in an enum"),
+        ("ListWorkflowRuns", "/properties/status", "model [\"all\",\"completed\",\"errored\",\"pending\",\"running\",\"stopped\"] | contract absent", "the model filters with one status string; the contract takes a statuses array. Same vocabulary on both sides, which is what the enum on this property pins (see the_model_is_told_which_run_statuses_exist)"),
+        ("ListWorkflowRuns", "/properties/statuses/items", "model absent | contract [\"completed\",\"errored\",\"pending\",\"running\",\"stopped\"]", "the contract's array shape, which the model never writes: adapt_list_runs wraps the single status into it"),
+    ];
+
+    /// Which objects each side closes to unknown keys. A model that sends a key the handler refuses
+    /// loses the turn, so a closed object the model does not know about is the same defect as an enum
+    /// with the wrong values.
+    const MODEL_FACING_OBJECT_DEVIATIONS: &[(&str, &str, &str)] = &[
+        ("ExitPlanMode", "/properties/allowedPrompts/items/additionalProperties", "the object is built by adapt_exit_plan from the strings the model writes, so there is nothing on the model side to close"),
+        ("ReadSessionContext", "/properties/attachment/additionalProperties", "adapt_session_ctx builds attachment from attachment_message_id, attachment_input_id and attachment_index; the model has no attachment object"),
+        ("CreateWorkflow", "/properties/saved/additionalProperties", "adapt_create_wf builds saved from saved_name, saved_scope and saved_args; the model has no saved object"),
+        ("SaveWorkflow", "/properties/args/additionalProperties*", "one fact in fourteen paths: the model writes args as an array of name:type[?][=default] strings and adapt_save_wf expands the per-argument object, so neither the map nor anything inside it is something the model writes"),
+    ];
+
+    #[test]
+    fn the_model_facing_schema_offers_the_enums_the_contract_offers() {
+        let (compared, drift) = model_facing_enum_drift();
+        assert!(compared >= 12, "the model-facing surface is where these defects hide; {compared} enum sets compared is too few to mean anything");
+        for (_, _, _, reason) in MODEL_FACING_ENUM_DEVIATIONS {
+            assert!(reason.len() > 40, "a deviation needs a reason someone can check: {reason}");
+        }
+        let mut expected: Vec<String> = MODEL_FACING_ENUM_DEVIATIONS.iter().map(|(t, p, e, _)| format!("{t}{p}: {e}")).collect();
+        expected.sort();
+        let mut got = drift;
+        got.sort();
+        assert_eq!(
+            got, expected,
+            "the enums the model is shown disagree with the contract. Every line here is a fix or a row in MODEL_FACING_ENUM_DEVIATIONS carrying the difference itself"
+        );
+    }
+
+    #[test]
+    fn the_model_facing_schema_closes_the_objects_the_contract_closes() {
+        let (compared, drift) = model_facing_object_drift();
+        assert!(compared >= 25, "the model-facing surface is where these defects hide; {compared} additionalProperties keys compared is too few to mean anything");
+        assert_covered(MODEL_FACING_OBJECT_DEVIATIONS, &drift, "an object closure the model is shown");
+    }
 
     #[test]
     fn the_model_facing_schema_requires_what_the_contract_requires() {

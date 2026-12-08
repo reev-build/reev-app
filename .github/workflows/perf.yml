@@ -1,0 +1,163 @@
+name: perf-measure
+
+# Launch and frame numbers, recorded by the app itself.
+#
+# Not a gate: it produces numbers and never a verdict on a change. It builds
+# DEBUG APKs only - a release build is a decision Ahmed makes, not something a
+# measurement takes on its way to a table.
+#
+# Why an emulator in CI and not a device: the numbers have to be repeatable and
+# free to take again. This runs on a stock AOSP x86_64 image, so every number is
+# labelled x86_64 and none of them is his phone's; the profile it approximates
+# (Android 13, 6 GB) is stated in the report rather than assumed by the reader.
+#
+# The measurement itself lives in the app (app/lib/perf/perf_trace.dart and the
+# REEVPERF lines in ReevRuntimeService.kt); scripts/perf-measure.sh only drives
+# the launches and reads the files back.
+on:
+  push:
+    branches: [perf]
+  workflow_dispatch:
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_RELEASE_LTO: "off"
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+
+jobs:
+  build:
+    if: github.repository == 'reev-build/reev-app'
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    env:
+      REEV_KEYSTORE_PASSWORD: ${{ secrets.REEV_KEYSTORE_PASSWORD }}
+      REEV_KEY_ALIAS: ${{ secrets.REEV_KEY_ALIAS }}
+      REEV_KEY_PASSWORD: ${{ secrets.REEV_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: signing keystore, when the secret is present
+        env:
+          REEV_KEYSTORE_B64: ${{ secrets.REEV_KEYSTORE_B64 }}
+        run: |
+          set -e
+          if [ -z "${REEV_KEYSTORE_B64:-}" ]; then
+            # A measurement APK is never installed on his phone, so a debug-key
+            # signature is acceptable here and only here.
+            echo "no keystore secret: this build will carry the debug certificate"
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/ks"
+          printf '%s' "$REEV_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/ks/reev-release.p12"
+          test -s "$RUNNER_TEMP/ks/reev-release.p12"
+          echo "REEV_KEYSTORE_PATH=$RUNNER_TEMP/ks/reev-release.p12" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: dtolnay/rust-toolchain@1.90.0
+        with: { targets: "x86_64-linux-android" }
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with: { ndk-version: r28c, add-to-path: false }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: "backend -> target", key: "x86_64" }
+      - uses: taiki-e/install-action@v2
+        with: { tool: cargo-ndk }
+      - name: cargo ndk reev-android (x86_64)
+        working-directory: backend
+        env: { ANDROID_NDK_HOME: "${{ steps.ndk.outputs.ndk-path }}" }
+        run: cargo ndk -t x86_64 -o ../jniLibs build --release -p reev-android --no-default-features
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, flutter-version: "3.50.2", cache: true }
+      - name: record the renderer
+        run: flutter --version --machine
+      - uses: gradle/actions/setup-gradle@v4
+        with: { cache-read-only: false }
+      - name: jniLibs into the app
+        run: |
+          set -e
+          mkdir -p app/android/app/src/main/jniLibs
+          cp -r jniLibs/. app/android/app/src/main/jniLibs/
+      - name: Flutter deps
+        working-directory: app
+        run: flutter pub get
+      - name: regenerate l10n from the ARB
+        working-directory: packages/reev_l10n
+        run: |
+          flutter pub get
+          flutter gen-l10n
+      - name: cache the Debian rootfs
+        uses: actions/cache@v4
+        with:
+          path: backend/assets/rootfs/debian-rootfs.tar.xz
+          key: rootfs-trixie-arm64-20261205_0524
+      - name: fetch the Debian rootfs the APK carries
+        run: bash scripts/fetch-rootfs.sh
+      - name: debug APK per measurement
+        working-directory: app
+        run: |
+          set -e
+          build() { # name, extra defines
+            local name="$1"; shift
+            echo "=== building $name"
+            # Gradle's incremental zip writer edits an APK in place, so one
+            # variant's bytes survive into the next build's file (d4edd0a).
+            rm -rf build/app/outputs "../reev-perf-$name.apk"
+            flutter build apk --debug --target-platform android-x64 \
+              --dart-define=REEV_BUILD_ID="${GITHUB_SHA:0:12}" "$@"
+            cp build/app/outputs/flutter-apk/app-debug.apk "../reev-perf-$name.apk"
+          }
+          build real
+          build home     --dart-define=REEV_DEMO=true --dart-define=REEV_DEMO_ROUTE=sidebar --dart-define=REEV_DEMO_STRESS=60
+          build session  --dart-define=REEV_DEMO=true --dart-define=REEV_DEMO_ROUTE=session --dart-define=REEV_DEMO_STRESS=60
+          build settings --dart-define=REEV_DEMO=true --dart-define=REEV_DEMO_ROUTE=settings
+          ls -la ../reev-perf-*.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: perf-apk-real, path: reev-perf-real.apk, retention-days: 7 }
+      - uses: actions/upload-artifact@v4
+        with: { name: perf-apk-home, path: reev-perf-home.apk, retention-days: 7 }
+      - uses: actions/upload-artifact@v4
+        with: { name: perf-apk-session, path: reev-perf-session.apk, retention-days: 7 }
+      - uses: actions/upload-artifact@v4
+        with: { name: perf-apk-settings, path: reev-perf-settings.apk, retention-days: 7 }
+
+  measure:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: real, mode: real }
+          - { name: home, mode: demo }
+          - { name: session, mode: demo }
+          - { name: settings, mode: demo }
+    steps:
+      - uses: actions/checkout@v4
+      - name: enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/download-artifact@v4
+        with: { name: "perf-apk-${{ matrix.name }}", path: apk }
+      - name: boot, install, measure
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          # Android 13 is the version on his phone; the ABI is x86_64 and is
+          # stated with every number, because an x86_64 number presented as his
+          # arm64 phone's number would be worse than no number.
+          api-level: 33
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -memory 4096
+          script: |
+            bash scripts/perf-measure.sh "apk/reev-perf-${{ matrix.name }}.apk" "${{ matrix.mode }}" "out/${{ matrix.name }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "perf-out-${{ matrix.name }}", path: "out/${{ matrix.name }}", retention-days: 14 }

@@ -5,6 +5,7 @@ import 'package:reev_design/reev_design.dart';
 import 'package:reev_l10n/reev_l10n.dart';
 
 import 'l10n/app_localization.dart';
+import 'perf/perf_trace.dart';
 import 'shell/connection.dart';
 import 'shell/connection_store.dart';
 
@@ -89,6 +90,7 @@ class _ReevLaunchState extends State<ReevLaunch> {
       if (sw == null) return;
       final ms = sw.elapsedMilliseconds;
       firstFrameMs.value = ms;
+      PerfTrace.instance.mark('first_frame');
       debugPrint('REEV first frame: $ms ms after main()');
     });
     _ticker = Timer.periodic(const Duration(milliseconds: 250), (_) {

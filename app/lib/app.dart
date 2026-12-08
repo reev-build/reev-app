@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
 import 'l10n/app_localization.dart';
+import 'perf/perf_trace.dart';
 import 'router.dart';
 import 'shell/app_state.dart';
 import 'shell/background_notifier.dart';
@@ -70,6 +71,41 @@ ThemeData _pureBlack(ThemeData t) {
 
 class _ReevAppState extends ConsumerState<ReevApp> {
   late final GoRouter _router = widget.router ?? buildRouter();
+
+  @override
+  void initState() {
+    super.initState();
+    // Every frame window is tagged with the route it was drawn for, so the
+    // heavy screen gets named instead of guessed at. A route change closes the
+    // current window, so no window spans two screens.
+    PerfTrace.instance.setScreen(_screenOf(_router));
+    _router.routerDelegate.addListener(_onRouteChanged);
+    // The app's own UI, painted: the end of the launch that the user waits for.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      PerfTrace.instance.mark('app_frame');
+    });
+  }
+
+  @override
+  void dispose() {
+    _router.routerDelegate.removeListener(_onRouteChanged);
+    super.dispose();
+  }
+
+  void _onRouteChanged() => PerfTrace.instance.setScreen(_screenOf(_router));
+
+  /// A route as a stable short name: a session id or a query string is noise in
+  /// a measurement, the screen it opens is the datum.
+  static String _screenOf(GoRouter r) {
+    final uri = r.routerDelegate.currentConfiguration.uri;
+    final section = uri.queryParameters['section'];
+    if (uri.path == Routes.settings) {
+      return section == null || section.isEmpty ? 'settings' : 'settings/$section';
+    }
+    if (uri.path.startsWith('/session/')) return 'session';
+    if (uri.path == Routes.home) return 'home';
+    return uri.path.isEmpty ? '/' : uri.path;
+  }
 
   @override
   Widget build(BuildContext context) {

@@ -8,6 +8,8 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Binder
 import android.os.Build
+import android.os.Process
+import android.os.SystemClock
 import android.os.IBinder
 import dev.reev.reev_app.R
 import org.json.JSONObject
@@ -37,6 +39,17 @@ class ReevRuntimeService : Service() {
         val stoppedByUser = java.util.concurrent.atomic.AtomicBoolean(false)
         fun fail(why: String) = startError.set(why.take(300))
     }
+    /**
+     * One log line per boot step, in the app's own log: elapsed milliseconds since the process
+     * started, so a slow first launch can be attributed to a step instead of to "startup". Read
+     * over adb under the tag REEVPERF; the Dart half of the same measurement writes its own
+     * numbers to <filesDir>/perf/perf.jsonl. Never logs a token, a path or a command.
+     */
+    private fun perf(name: String, extra: String = "") {
+        val ms = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()
+        android.util.Log.i("REEVPERF", "{\"kind\":\"step\",\"name\":\"$name\",\"ms\":$ms$extra}")
+    }
+
     private val io = Executors.newSingleThreadExecutor()
     private var browser: ReevBrowserHost? = null
     private var tzReceiver: android.content.BroadcastReceiver? = null
@@ -78,6 +91,7 @@ class ReevRuntimeService : Service() {
             // start into a crash loop. One catch at the boundary: record why, stop, and let the next start try
             // again with the reason visible in startState instead of the app dying without one.
             try {
+                perf("service_io_start")
                 // A second start queued behind one that was still in flight (Retry, relaunch while starting): the first
                 // already published the endpoint, so adopt it instead of starting the engine twice.
                 if (endpoint.get() != null) { sendBroadcast(Intent("ai.reev.RUNTIME_READY").setPackage(packageName)); return@execute }
@@ -86,6 +100,7 @@ class ReevRuntimeService : Service() {
                 // RUNTIME_READY; attaching after start() returned raced those requests
                 // into "no WebView host attached" (device finding, 29d3c22).
                 ReevNative.browserAttach(ReevBrowserHost(applicationContext, reply = { ReevNative.browserReply(it) }).also { browser = it })
+                perf("browser_attach")
                 // Built-in skills: APK assets -> <filesDir>/.zcode/assets/builtin_skills (where the registry reads).
                 // Idempotent (skips when index.json is unchanged). A failure must not stop the hub: the skills
                 // page would be empty, but chat and the rest still work, so log and carry on.
@@ -93,6 +108,7 @@ class ReevRuntimeService : Service() {
                     val n = ReevBuiltinSkills.seed(File(applicationInfo.sourceDir), filesDir)
                     android.util.Log.i("ReevRuntime", "builtin-skills seed: " + (n?.toString() ?: "no bundle in APK"))
                 } catch (t: Throwable) { android.util.Log.w("ReevRuntime", "builtin-skills seed failed: " + t.message) }
+                perf("skills_seed")
                 // Bundled plugin trees: APK assets -> <filesDir>/.zcode/assets/builtin_plugins, where the
                 // Rust seeder (plugins_seed) copies them into the plugin cache. Idempotent (skips when the
                 // archive manifest is unchanged). Same rule as skills: a failure must not stop the hub.
@@ -100,13 +116,19 @@ class ReevRuntimeService : Service() {
                     val pn = ReevBuiltinPlugins.seed(File(applicationInfo.sourceDir), filesDir)
                     android.util.Log.i("ReevRuntime", "builtin-plugins seed: " + (pn?.toString() ?: "no bundle in APK"))
                 } catch (t: Throwable) { android.util.Log.w("ReevRuntime", "builtin-plugins seed failed: " + t.message) }
+                perf("plugins_seed")
                 // Debian rootfs: APK asset -> <filesDir>/debian-rootfs.tar.xz, where the Rust boot path
                 // reads and extracts it. Before start(), so first boot never races the copy. ~90 MB, copied
                 // once (digest-checked); a missing asset or bad digest only loses Debian, so log and carry on.
+                // hadArchive says whether this launch paid the ~90 MB copy or found the archive
+                // already in place: that difference is the whole gap between a first launch and
+                // every later one, so the number is recorded with the step.
+                val hadArchive = File(filesDir, ReevDebianRootfs.FILE_NAME).isFile
                 try {
                     val rfs = ReevDebianRootfs.install(File(applicationInfo.sourceDir), filesDir)
                     android.util.Log.i("ReevRuntime", "debian-rootfs: " + (rfs?.absolutePath ?: "no archive in APK, or digest mismatch"))
                 } catch (t: Throwable) { android.util.Log.w("ReevRuntime", "debian-rootfs install failed: " + t.message) }
+                perf("rootfs", ",\"present_before\":$hadArchive")
                 // UTC offset file for the Rust scheduler (no tz db on device): written before the
                 // hub starts and rewritten on zone/clock/date changes. Never throws.
                 ReevTzOffset.write(filesDir)
@@ -126,6 +148,7 @@ class ReevRuntimeService : Service() {
                     // for sign-in again. The user-facing message for that is a separate, later unit.
                     android.util.Log.w("ReevRuntime", "hub-secret: previous secret unrecoverable (" + hubSecret.keyLoss + "); issued a new one")
                 }
+                perf("config_ready")
                 val cfg = JSONObject().put("filesDir", filesDir.absolutePath).put("cacheDir", cacheDir.absolutePath)
                     .put("nativeDir", applicationInfo.nativeLibraryDir).put("workspace", File(filesDir, "workspace").absolutePath)
                     .put("caBundle", ca?.absolutePath ?: JSONObject.NULL)
@@ -134,6 +157,7 @@ class ReevRuntimeService : Service() {
                 // A missing/unlinked libreev_android.so or a JNI/engine crash must not be swallowed by the executor:
                 // record WHY (Dart's startState reads it) and stop. Text only, never a token.
                 val res = try { JSONObject(ReevNative.start(cfg.toString())) } catch (t: Throwable) { fail("${t.javaClass.simpleName}: ${t.message}"); stopSelf(); return@execute }
+                perf("native_start", ",\"ok\":" + res.optBoolean("ok"))
                 if (res.optBoolean("ok")) {
                     // Token stays in memory + the same process. Never log it, never put it in an Intent extra or notification.
                     endpoint.set(Endpoint(res.getInt("port"), res.getString("token")))
@@ -186,6 +210,7 @@ class ReevRuntimeService : Service() {
                             }
                         }
                     }) }
+                    perf("runtime_ready")
                     sendBroadcast(Intent("ai.reev.RUNTIME_READY").setPackage(packageName)) // no payload
                 } else { fail(res.optString("error", "hub start failed")); stopSelf() }
             } catch (t: Throwable) {

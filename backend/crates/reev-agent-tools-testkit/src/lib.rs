@@ -31,13 +31,9 @@ use serde_json::Value;
 /// Contract tools nothing in this tree implements, each with the reason. Not an exemption list:
 /// the guard asserts that no `Tool` impl in `reev-agent-tools` returns either name, so an entry here
 /// is a claim that is checked, and the day one is written the guard goes red and says to remove it.
-pub const NOT_IMPLEMENTED: &[(&str, &str)] = &[
-    (
-        "AskUserQuestion",
-        "catalog entry in simple.rs:823 - description, schema, usage - with no Tool impl anywhere; \
-         the model cannot ask the user a question mid-run in this build",
-    ),
-];
+/// Contract tools this build does not implement. Empty: every tool the contract names has a handler,
+/// and AskUserQuestion - the last entry - now has one in `reev_agent_tools::ask_user`.
+pub const NOT_IMPLEMENTED: &[(&str, &str)] = &[];
 
 /// Contract tools registered only under a cargo feature, so this registry has them exactly when a
 /// shipped build of the same configuration would. Gated on the same cfg as the registration.

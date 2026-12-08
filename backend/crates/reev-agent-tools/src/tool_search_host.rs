@@ -530,7 +530,7 @@ mod inproc_registration_mirror {
 
     /// The names `AgentTools::builtin` registers: `Registry::with_builtin()` is the same set.
     const BUILTIN: &[&str] = &[
-        "ApplyPatch", "Bash", "CodeSearch", "Edit", "EnterPlanMode", "ExitPlanMode", "Glob", "Grep",
+        "ApplyPatch", "AskUserQuestion", "Bash", "CodeSearch", "Edit", "EnterPlanMode", "ExitPlanMode", "Glob", "Grep",
         "LS", "MultiEdit", "Read", "RepoMap", "TaskOutput", "TaskStop", "TodoRead", "TodoWrite", "Write",
     ];
     /// `js` is registered by `Registry::with_builtin()` only when the embedded QuickJS runtime is
@@ -553,7 +553,7 @@ mod inproc_registration_mirror {
     ];
     /// What the model is sent, including the two control entries the deferred path adds.
     const ADVERTISED: &[&str] = &[
-        "Agent", "ApplyPatch", "Bash", "Browser", "CodeSearch", "DeferredToolCall", "Doctor", "Edit",
+        "Agent", "ApplyPatch", "AskUserQuestion", "Bash", "Browser", "CodeSearch", "DeferredToolCall", "Doctor", "Edit",
         "EnterPlanMode", "ExitPlanMode", "Glob", "Grep", "LS", "MultiEdit", "Read", "Recall", "RepoMap",
         "SessionSearch", "TaskOutput", "TaskStop", "TodoRead", "TodoWrite", "ToolSearch", "WebFetch",
         "WebSearch", "Write",

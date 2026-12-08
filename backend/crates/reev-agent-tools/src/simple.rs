@@ -35,6 +35,11 @@ pub struct SimpleTool {
 const CORE: &[&str] = &[
     "Read", "Write", "Edit", "Bash", "Glob", "Grep", "TodoWrite", "TodoRead", "WebFetch", "WebSearch",
     "Agent", "ToolSearch", "EnterPlanMode", "ExitPlanMode", "TaskOutput", "TaskStop",
+    // Asking the person a question is a core interaction surface, not something to discover: a model
+    // that has to search for the question tool cannot ask, and the reference advertises it directly.
+    // It has no `SIMPLE_TOOLS` entry: its input is the contract's own questions-only array, so the
+    // flat adapter has nothing to adapt and must not reshape it.
+    "AskUserQuestion",
     // `js` is ours, not the reference's: the reference ships no JS tool at all, and this is the
     // only JS execution surface in the harness. It is in CORE deliberately, so the model knows it
     // exists without having to search for it - a capability the model never sees is a capability
@@ -190,60 +195,6 @@ fn flex_obj(o: &Map<String, Value>, k: &str) -> Option<Value> {
         Some(Value::String(s)) => serde_json::from_str::<Value>(s).ok().filter(|v| v.is_object()),
         _ => None,
     }
-}
-
-// ---------------------------------------------------------------------------
-// AskUserQuestion: one question per call, flat options
-// ---------------------------------------------------------------------------
-
-fn adapt_ask(st: &'static SimpleTool, v: &Value) -> Result<Value, String> {
-    if v.get("questions").is_some() {
-        check_questions(st, &v["questions"])?;
-        return Ok(v.clone()); // already canonical
-    }
-    let o = obj(st, v)?;
-    let question = req_str(st, o, "question")?;
-    let header = req_str(st, o, "header")?;
-    let options = str_vec(o, "options").filter(|v| v.len() >= 2)
-        .ok_or_else(|| err(st, "`options` needs 2-4 choices (array of strings or comma-separated)"))?;
-    if options.len() > 4 {
-        return Err(err(st, "`options` allows at most 4 choices"));
-    }
-    let multi = boolv(o, "multi_select").unwrap_or(false);
-    let opts: Vec<Value> = options.into_iter().map(|s| json!({"label": s, "description": s})).collect();
-    Ok(json!({"questions": [{"question": question, "header": header, "options": opts, "multiSelect": multi}]}))
-}
-
-/// A canonical `questions` array is passed through, so its items are held to the schemas the tool
-/// declares for them here: a question item and each of its options. The registry's schema check
-/// reads top-level keys only, and this array used to pass through with anything inside it.
-fn check_questions(st: &SimpleTool, questions: &Value) -> Result<(), String> {
-    let Some(items) = questions.as_array() else { return Ok(()) };
-    let Some(q_schema) = item_schema(st, "questions") else { return Ok(()) };
-    let Some(opt_schema) = q_schema.get("properties").and_then(|p| p.get("options")).and_then(|o| o.get("items")).cloned() else { return Ok(()) };
-    for (i, q) in items.iter().enumerate() {
-        check_object(st, &q_schema, q, &format!("questions[{i}]"), "question")?;
-        if let Some(opts) = q.get("options").and_then(Value::as_array) {
-            for (j, o) in opts.iter().enumerate() {
-                check_object(st, &opt_schema, o, &format!("questions[{i}].options[{j}]"), "option")?;
-            }
-        }
-    }
-    Ok(())
-}
-
-fn schema_ask() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "question": {"type": "string", "description": "The complete question to ask the user, ending with a question mark."},
-            "header": {"type": "string", "description": "Very short label shown as a chip (max 12 chars), e.g. \"Library\"."},
-            "options": {"type": "array", "items": {"type": "string"}, "description": "2-4 answer choices, each a short string; the recommended choice first. \"Other\" is added automatically."},
-            "multi_select": {"type": "boolean", "description": "true lets the user pick several options. Default false."}
-        },
-        "required": ["question", "header", "options"],
-        "additionalProperties": false
-    })
 }
 
 // ---------------------------------------------------------------------------
@@ -968,15 +919,6 @@ fn schema_grep() -> Value {
 
 pub static SIMPLE_TOOLS: &[SimpleTool] = &[
     SimpleTool {
-        name: "AskUserQuestion",
-        description: "Ask the user one blocking question that is genuinely theirs to decide. Give 2-4 short options, recommended one first; \"Other\" is added automatically.",
-        usage: "AskUserQuestion({question, header, options: string[2-4], multi_select?})",
-        example: r#"{"question": "Which library should we use for date formatting?", "header": "Library", "options": ["chrono", "time"]}"#,
-        guidance: "Use only when blocked on a decision you cannot resolve from the request, the code or sensible defaults. One question per call. Header is a very short chip label (max 12 chars). Set multi_select: true when choices are not mutually exclusive.",
-        schema: schema_ask,
-        adapt: adapt_ask,
-    },
-    SimpleTool {
         name: "ExitPlanMode",
         description: "Finish plan mode: hand the user the plan you wrote for approval. Call only when the plan is final.",
         usage: "ExitPlanMode({plan, allowed_prompts?: string[]})",
@@ -1173,15 +1115,8 @@ mod tests {
 
     #[test]
     fn failure_has_usage_and_example() {
-        let e = adapt_input("AskUserQuestion", &json!({"question": "q?"})).unwrap_err();
+        let e = adapt_input("ExitPlanMode", &json!({})).unwrap_err();
         assert!(e.contains("Usage:") && e.contains("Example:"), "{e}");
-    }
-
-    #[test]
-    fn ask_one_question_arabic() {
-        let out = adapt_input("AskUserQuestion", &json!({"question": "تحب نستخدم انهي مكتبة؟", "header": "مكتبة", "options": ["chrono", "time"], "multi_select": "false"})).unwrap();
-        canon_ok("AskUserQuestion", &out);
-        assert_eq!(out["questions"][0]["options"][0]["label"], "chrono");
     }
 
     #[test]
@@ -1237,7 +1172,6 @@ mod tests {
     #[test]
     fn canonical_input_passes_through_and_unknown_tools() {
         let v = json!({"questions": [{"question": "q", "header": "h", "options": [{"label": "a", "description": "a"}, {"label": "b", "description": "b"}], "multiSelect": false}]});
-        assert_eq!(adapt_input("AskUserQuestion", &v).unwrap(), v);
         assert_eq!(adapt_input("Read", &json!({"file_path": "/x"})).unwrap(), json!({"file_path": "/x"}));
     }
 
@@ -1272,31 +1206,11 @@ mod tests {
         assert!(grep_c["input_schema"]["properties"].get("ignore_case").is_none() || true);
     }
 
-    /// The canonical pass-through branches are not a hole. AskUserQuestion's questions and each of
-    /// their options, and SaveWorkflow's argument specs, are held to the schemas the tool declares
-    /// for them: both arrays used to pass through with anything inside them, and the args specs are
-    /// stored as a declaration that later runs are checked against.
+    /// The canonical pass-through branches are not a hole. SaveWorkflow's argument specs are held to
+    /// the schema the tool declares for them: the array used to pass through with anything inside it,
+    /// and the specs are stored as a declaration that later runs are checked against.
     #[test]
     fn pass_through_arrays_are_held_to_their_item_schemas() {
-        let e = adapt_input(
-            "AskUserQuestion",
-            &json!({"questions": [{"question": "q", "header": "h", "options": [{"label": "a", "description": "a"}, {"label": "b", "description": "b"}], "multiSelect": false, "zzz": 1}]}),
-        )
-        .unwrap_err();
-        assert!(e.contains("questions[0] has unknown argument(s) `zzz`"), "{e}");
-        assert!(e.contains("each question is {`question`, `header`, `options`, `multiSelect`}"), "{e}");
-        let e = adapt_input(
-            "AskUserQuestion",
-            &json!({"questions": [{"question": "q", "header": "h", "options": [{"label": "a"}, {"label": "b", "description": "b"}], "multiSelect": false}]}),
-        )
-        .unwrap_err();
-        assert!(e.contains("questions[0].options[0] needs `description`"), "{e}");
-        let ok = adapt_input(
-            "AskUserQuestion",
-            &json!({"questions": [{"question": "q", "header": "h", "options": [{"label": "a", "description": "a"}, {"label": "b", "description": "b"}], "multiSelect": false}]}),
-        )
-        .unwrap();
-        assert_eq!(ok["questions"][0]["options"][1]["label"], "b");
 
         let e = adapt_input("SaveWorkflow", &json!({"name": "n", "description": "d", "scope": "global", "script": "x", "args": {"depth": {"type": "number", "zzz": 1}}})).unwrap_err();
         assert!(e.contains("args.depth has unknown argument(s) `zzz`"), "{e}");

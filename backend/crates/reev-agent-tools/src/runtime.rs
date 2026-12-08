@@ -395,6 +395,10 @@ impl AgentTools {
         // The mode can change mid-session (composer switch); stamp it on every call so
         // mode-gated tools (2P DbQuery/DbSchema) see the live value.
         *c.session_mode.lock().unwrap_or_else(|e| e.into_inner()) = ctx.mode;
+        // The question port, stamped per call for the same reason: the broker belongs to the turn.
+        // `None` here is a host with no input channel, which AskUserQuestion reports as a
+        // configuration refusal instead of pretending somebody was asked.
+        *crate::lock_recover(&c.input) = ctx.input.clone();
         c
     }
     /// The session was stopped: kill the background processes it started (state is kept).

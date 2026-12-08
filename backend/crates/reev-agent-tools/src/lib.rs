@@ -26,6 +26,7 @@ pub mod output_schemas;
 pub mod admin;
 pub mod agent;
 pub mod approval;
+pub mod ask_user;
 pub mod automation;
 pub mod bash;
 pub mod change_log;
@@ -194,6 +195,9 @@ pub struct ToolCtx {
     pub cancel: Arc<AtomicBool>,
     pub require_read_before_edit: bool,
     pub asker: Arc<dyn Asker>,
+    /// The engine's input broker for this call: the handle AskUserQuestion blocks on. `None` when no
+    /// host is attached, which the tool reports as a configuration refusal rather than an answer.
+    pub input: Mutex<Option<reev_agent_core::traits::InputBroker>>,
     /// session allow-list added by "always allow" answers
     pub session_allow: Mutex<HashSet<String>>,
     /// mode before EnterPlanMode
@@ -299,6 +303,7 @@ impl ToolCtx {
             cancel: Arc::new(AtomicBool::new(false)),
             require_read_before_edit: true,
             asker,
+            input: Mutex::new(None),
             session_allow: Mutex::new(HashSet::new()),
             prev_mode: Mutex::new(None),
             session_mode: Mutex::new(reev_agent_core::types::Mode::Build),
@@ -644,6 +649,10 @@ impl Registry {
         }
         r.register(Arc::new(b));
         r.register(Arc::new(patch::ApplyPatch));
+        // AskUserQuestion: the agent's way to ask the person a question mid-run. Registered here
+        // because the tool is the handler the input adapter was waiting for - without it the name
+        // answered "Unknown tool" and the model could not ask at all.
+        r.register(Arc::new(ask_user::AskUserQuestion));
         for t in todo::tools() {
             r.register(t);
         }

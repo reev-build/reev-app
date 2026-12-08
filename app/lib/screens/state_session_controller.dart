@@ -1582,7 +1582,7 @@ class StateSessionController implements pane.SessionPaneController {
 
   /// A queue item the engine admitted as a guide - a message sent to steer the
   /// turn that is already running. Wire shape: `delivery { requested, admitted,
-  /// fallbackReasonCode? }` (zcode-protocol-v4/input-intent.ts:68-69), minted
+  /// fallbackReasonCode? }` (zcode-protocol-v4/input-intent.ts:40), minted
   /// engine-side at engine.rs:175-184.
   ///
   /// Read `delivery.admitted`, never `delivery`: the field is an object on the

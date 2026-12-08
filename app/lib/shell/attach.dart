@@ -128,7 +128,7 @@ int intakeTake(int count, {required int used, required int room}) {
 }
 
 /// The files a composer may still take: the reference caps a composer at
-/// `MAX_CHAT_ATTACHMENTS` (chatAttachments.ts:40) and warns when a
+/// `MAX_CHAT_ATTACHMENTS` (chatAttachments.ts:39) and warns when a
 /// pick would go over it (useComposerAttachments.ts:717-725), rather than
 /// accepting the extras silently.
 List<PickedFileRef> capPickedFiles(List<PickedFileRef> picked,

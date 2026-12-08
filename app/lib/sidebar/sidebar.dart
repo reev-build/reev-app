@@ -49,7 +49,7 @@ class SidebarTask {
       this.updatedAtMs});
   final bool pinned, archived;
   final String id;
-  /// Lines added/removed by the task's turns (reference TaskListItem.tsx:486-492:
+  /// Lines added/removed by the task's turns (reference TaskListItem.tsx:433-438:
   /// `+N` in diff-added, `-N` in diff-removed). Zero on both = no summary.
   final int added, removed;
 
@@ -601,7 +601,7 @@ class _TaskCard extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 4, 6),
                   child: Row(children: [
-                    // TaskListItem.tsx:468 documents the fixed 16px
+                    // TaskListItem.tsx:417 documents the fixed 16px
                     // leading slot (error > unread > spinner) that the
                     // run-summary lines leave alone, so titles share a left
                     // edge. The "every row, keep the alignment slot only"
@@ -617,7 +617,7 @@ class _TaskCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    // Reference TaskListItem.tsx:820: the title fades out
+                    // Reference TaskListItem.tsx:664: the title fades out
                     // under a mask instead of ending in an ellipsis, so a
                     // truncated title never shows a clipped glyph. Mask width
                     // is fixed in px, not a percentage, so a short title is

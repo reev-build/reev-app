@@ -1753,13 +1753,27 @@ jobs:
             adb wait-for-device
             adb install -r "apk/reev-demo-${{ matrix.screen }}.apk"
             adb shell am start -W -n dev.reev.reev_app/.MainActivity
+            # A capture that caught nothing is not evidence about the screen. This
+            # app's dark background is pure black and so is the window behind a
+            # Flutter frame in night mode, so "the frame never presented" and "the
+            # screen painted its background and stopped" are the same pixels: that
+            # is how a black /session shot reached the artifact as if it showed the
+            # screen. Each capture is checked before it can leave the runner, and
+            # the loop keeps going so the frame that failed is still uploaded.
+            blank=0
             sleep 15
             adb exec-out screencap -p > "shots/${{ matrix.screen }}-01.png"
+            python3 scripts/check_shot.py "shots/${{ matrix.screen }}-01.png" || blank=1
             sleep 15
             adb exec-out screencap -p > "shots/${{ matrix.screen }}-02.png"
+            python3 scripts/check_shot.py "shots/${{ matrix.screen }}-02.png" || blank=1
             adb shell dumpsys window | grep -i mCurrentFocus > shots/focus.txt || true
             ls -la shots
+            exit $blank
+      # Always: a blank capture is the run whose frame we need to look at, so the
+      # check failing must not take the artifact down with it.
       - uses: actions/upload-artifact@v4
+        if: always()
         with: { name: "emu-shots-${{ matrix.screen }}", path: shots, retention-days: 14 }
 
   # A test target that does not compile is its own outcome: not red, not green,

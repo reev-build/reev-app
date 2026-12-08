@@ -57,14 +57,22 @@ def build(code,f,**kw):
     for k,v in en.items():
         if k.startswith('@@'): continue
         if k.startswith('@'): d[k]=v; continue
-        d[k]=parse(v,f,types=en['@'+k].get('placeholders'),**kw)
+        # Not every message key carries an '@key' metadata block; a key
+        # without one simply has no placeholder types to declare. Assuming
+        # the block exists is KeyError '@runtimeHubStoppedBody' on the first
+        # of the 94 keys in app_en.arb that have none.
+        d[k]=parse(v,f,types=(en.get('@'+k) or {}).get('placeholders'),**kw)
     return d
-json.dump(en,open(f'{out}/app_en.arb','w'),ensure_ascii=False,indent=1)
+# Build all four files before writing any of them. A generator that cannot
+# finish must write nothing: writing as it went meant a KeyError still
+# rewrote app_en.arb (4,923 lines) and left the other three arbs untouched,
+# so the package and its generator disagreed with no record of why.
 XA=build('en_XA',accent)
 for k in XA:
     if not k.startswith('@'): XA[k]='['+XA[k]+']' if ', plural,' not in XA[k] else XA[k]
-json.dump(XA,open(f'{out}/app_en_XA.arb','w'),ensure_ascii=False,indent=1)
-json.dump(build('ar_XB',arab,wrap_ph=True,ar_plural=True),open(f'{out}/app_ar_XB.arb','w'),ensure_ascii=False,indent=1)
-print('pseudo ARBs written to',out)
+AR_XB=build('ar_XB',arab,wrap_ph=True,ar_plural=True)
 # gen-l10n needs a base 'ar' file as fallback for ar_XB: same pseudo content
-b=json.load(open(f'{out}/app_ar_XB.arb')); b['@@locale']='ar'; json.dump(b,open(f'{out}/app_ar.arb','w'),ensure_ascii=False,indent=1)
+AR=dict(AR_XB); AR['@@locale']='ar'
+for name,data in (('app_en',en),('app_en_XA',XA),('app_ar_XB',AR_XB),('app_ar',AR)):
+    json.dump(data,open(f'{out}/{name}.arb','w'),ensure_ascii=False,indent=1)
+print('pseudo ARBs written to',out)

@@ -1459,6 +1459,160 @@ mod tests {
         assert_covered(MODEL_FACING_OBJECT_DEVIATIONS, &drift, "an object closure the model is shown");
     }
 
+    /// Which contract property is the same thing as which model-facing property.
+    ///
+    /// Every rename in this tree is a top-level one: the model spells a property differently and an
+    /// adapter maps it back. Nested properties are compared by the guards above, so this looks at the
+    /// top level only and says so rather than pretending to be a general diff.
+    ///
+    /// A row here is a claim that the two are the same thing. The test refuses a row whose model
+    /// property does not exist, and one that renames a property to its own name.
+    const MODEL_FACING_RENAMES: &[(&str, &str, &[&str])] = &[
+        ("Grep", "-A", &["after"]),
+        ("Grep", "-B", &["before"]),
+        ("Grep", "-C", &["context"]),
+        ("Grep", "-i", &["ignore_case"]),
+        ("Grep", "-n", &["line_numbers"]),
+        ("Grep", "-o", &["only_matching"]),
+        ("CronCreate", "interval", &["every"]),
+        ("CronCreate", "intervalUnit", &["unit"]),
+        ("CronUpdate", "interval", &["every"]),
+        ("CronUpdate", "intervalUnit", &["unit"]),
+        ("CreateWorkflow", "saved", &["saved_name", "saved_scope", "saved_args"]),
+        ("ListWorkflowRuns", "statuses", &["status"]),
+        ("ReadSessionContext", "attachment", &["attachment_message_id", "attachment_input_id", "attachment_index"]),
+    ];
+
+    /// Property pairs where only one side carries a description. All four are the model saying more
+    /// than the contract does; nothing in the other direction survives the rename map.
+    const MODEL_FACING_DESCRIPTION_GAPS: &[(&str, &str, &str, &str)] = &[
+        ("DeferredToolCall", "name", "name", "the model-facing schema explains the tool name it is asked for; the contract leaves it to the tool it names"),
+        ("DeferredToolCall", "input", "input", "the model-facing schema explains the input object; the contract's description lives on the tool it points at"),
+        ("SaveWorkflow", "overwrite", "overwrite", "the model-facing schema says what overwrite replaces; the contract relies on the handler refusing a name that exists"),
+        ("SaveWorkflow", "path", "path", "the model-facing schema explains that path is the same as script_path; the contract keeps only the canonical name"),
+    ];
+
+    fn normalised(name: &str) -> String {
+        name.chars().filter(|c| *c != '_' && *c != '-').flat_map(|c| c.to_lowercase()).collect()
+    }
+
+    /// The contract's top-level properties paired with the model-facing property carrying the same
+    /// thing: by name, by case and underscores alone, or by a declared rename. What is left over is
+    /// returned unpaired, so a property that appears on one side only has to be declared rather than
+    /// pass unnoticed.
+    fn property_pairs(tool: &str, contract: &Value, model: &Value) -> (Vec<(String, String)>, Vec<String>, Vec<String>) {
+        let empty = serde_json::Map::new();
+        let cp = contract.get("properties").and_then(Value::as_object).unwrap_or(&empty);
+        let mp = model.get("properties").and_then(Value::as_object).unwrap_or(&empty);
+        let by_norm: std::collections::BTreeMap<String, String> = mp.keys().map(|k| (normalised(k), k.clone())).collect();
+        let mut pairs: Vec<(String, String)> = vec![];
+        let mut used: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        let mut unpaired_contract: Vec<String> = vec![];
+        for name in cp.keys() {
+            let targets: Vec<String> = match MODEL_FACING_RENAMES.iter().find(|(t, c, _)| *t == tool && *c == name) {
+                Some((_, _, names)) => names.iter().map(|s| s.to_string()).collect(),
+                None => {
+                    if mp.contains_key(name) {
+                        vec![name.clone()]
+                    } else {
+                        by_norm.get(&normalised(name)).cloned().into_iter().collect()
+                    }
+                }
+            };
+            if targets.is_empty() {
+                unpaired_contract.push(name.clone());
+                continue;
+            }
+            for t in targets {
+                used.insert(t.clone());
+                pairs.push((name.clone(), t));
+            }
+        }
+        let unpaired_model: Vec<String> = mp.keys().filter(|k| !used.contains(*k)).cloned().collect();
+        (pairs, unpaired_contract, unpaired_model)
+    }
+
+    #[test]
+    fn the_model_facing_schema_names_the_same_properties_as_the_contract() {
+        let mut problems: Vec<String> = vec![];
+        let mut compared = 0usize;
+        for c in all() {
+            let Some(st) = crate::simple::find(&c.name) else { continue };
+            let (pairs, unpaired_contract, unpaired_model) = property_pairs(&c.name, &c.input_schema, &(st.schema)());
+            compared += pairs.len();
+            for p in unpaired_contract {
+                problems.push(format!("{}: the contract has `{p}` and the model is shown nothing for it", c.name));
+            }
+            for p in unpaired_model {
+                problems.push(format!("{}: the model is shown `{p}` and the contract has nothing for it", c.name));
+            }
+        }
+        assert!(compared >= 60, "the model-facing surface is where these defects hide; {compared} property pairs compared is too few to mean anything");
+        assert!(
+            problems.is_empty(),
+            "the two schemas do not name the same properties: {}. A property under two names belongs in MODEL_FACING_RENAMES",
+            problems.join("; ")
+        );
+        for (tool, contract_name, model_names) in MODEL_FACING_RENAMES {
+            let Some(c) = get(tool) else { panic!("MODEL_FACING_RENAMES names {tool}, which is not a contract tool") };
+            let model = (crate::simple::find(tool).unwrap().schema)();
+            assert!(
+                c.input_schema["properties"].get(contract_name).is_some(),
+                "MODEL_FACING_RENAMES says {tool}.{contract_name} is renamed, and the contract has no such property"
+            );
+            for n in *model_names {
+                assert!(
+                    model["properties"].get(n).is_some(),
+                    "MODEL_FACING_RENAMES says {tool}.{contract_name} is shown as `{n}`, and the model schema has no such property"
+                );
+                assert!(
+                    normalised(n) != normalised(contract_name),
+                    "MODEL_FACING_RENAMES carries a row for {tool}.{contract_name} that renames it to its own name"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_model_facing_schema_describes_what_the_contract_describes() {
+        let mut gaps: Vec<(String, String)> = vec![];
+        let mut compared = 0usize;
+        for c in all() {
+            let Some(st) = crate::simple::find(&c.name) else { continue };
+            let model = (st.schema)();
+            let (pairs, _, _) = property_pairs(&c.name, &c.input_schema, &model);
+            for (cp, mp) in pairs {
+                compared += 1;
+                let described = |v: &Value, p: &str| v["properties"][p].get("description").is_some();
+                let in_contract = described(&c.input_schema, &cp);
+                let in_model = described(&model, &mp);
+                if in_contract != in_model {
+                    let line = if in_contract {
+                        "the contract describes it and the model does not".to_string()
+                    } else {
+                        "the model describes it and the contract does not".to_string()
+                    };
+                    gaps.push((format!("{}: {} -> {}", c.name, cp, mp), line));
+                }
+            }
+        }
+        assert!(compared >= 60, "the model-facing surface is where these defects hide; {compared} property pairs compared is too few to mean anything");
+        for (_, _, _, reason) in MODEL_FACING_DESCRIPTION_GAPS {
+            assert!(reason.len() > 40, "a deviation needs a reason someone can check: {reason}");
+        }
+        let mut expected: Vec<String> = MODEL_FACING_DESCRIPTION_GAPS.iter().map(|(t, c, m, _)| format!("{t}: {c} -> {m}")).collect();
+        expected.sort();
+        let mut got: Vec<String> = gaps.iter().map(|(k, _)| k.clone()).collect();
+        got.sort();
+        let lines: Vec<String> = gaps.iter().map(|(k, l)| format!("{k}: {l}")).collect();
+        assert_eq!(
+            got,
+            expected,
+            "the description the model reads and the one the contract carries do not match up: {}. Every line is a fix or a row in MODEL_FACING_DESCRIPTION_GAPS",
+            lines.join("; ")
+        );
+    }
+
     #[test]
     fn the_model_facing_schema_requires_what_the_contract_requires() {
         use std::collections::BTreeMap;

@@ -17,7 +17,7 @@ use std::time::Duration;
 /// the block by session mode; the registry itself always holds all eight).
 struct DbTools;
 impl ToolRuntime for DbTools {
-    fn specs(&self) -> Vec<ToolSpec> {
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> {
         ["echo", "DbQuery", "DbSchema", "DbSearch"]
             .iter()
             .map(|n| ToolSpec { name: (*n).to_string(), description: (*n).to_string(), input_schema: json!({"type": "object"}) })
@@ -100,4 +100,38 @@ fn leaving_2p_drops_the_tools_on_the_next_request_too() {
     turn(&e, &id);
     let after = names(&m.requests.lock().unwrap()[1]);
     assert!(!after.contains(&"DbQuery".to_string()), "leaving 2P must remove them at once: {after:?}");
+}
+
+/// The block depends on the session mode, so the engine has to hand the session's mode to the
+/// runtime that builds it instead of filtering a mode-blind block afterwards. `DbTools` above cannot
+/// tell the two apart (it advertises the database tools in every mode); this runtime records what it
+/// was asked for, which is the wiring the block contents depend on.
+#[test]
+fn the_engine_asks_for_the_block_in_the_session_mode() {
+    use std::sync::Mutex;
+    struct Rec(Arc<Mutex<Vec<Mode>>>);
+    impl ToolRuntime for Rec {
+        fn specs(&self, mode: Mode) -> Vec<ToolSpec> {
+            self.0.lock().unwrap().push(mode);
+            FakeTools.specs(mode)
+        }
+        fn permission(&self, c: &ToolCall, x: &ToolContext) -> PermissionNeed { FakeTools.permission(c, x) }
+        fn is_mutating(&self, c: &ToolCall) -> bool { FakeTools.is_mutating(c) }
+        fn execute(&self, c: &ToolCall, x: &ToolContext, k: &Cancel) -> ToolOutput { FakeTools.execute(c, x, k) }
+    }
+
+    let seen: Arc<Mutex<Vec<Mode>>> = Arc::new(Mutex::new(vec![]));
+    let m = Arc::new(ScriptedModel::new((0..2).map(|_| vec![ModelEvent::Text("ok".into())]).collect()));
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m, Arc::new(Rec(seen.clone())));
+    cfg.system_prompt = Some("BASE".into());
+    let e = Engine::new(cfg);
+    let id = e.handle("session/create", json!({"cwd": "/w", "mode": "build"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+
+    turn(&e, &id);
+    e.set_config(&id, None, None, Some(Mode::Twop)).unwrap();
+    turn(&e, &id);
+
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(seen.first(), Some(&Mode::Build), "the first block is built for the session's own mode: {seen:?}");
+    assert_eq!(seen.last(), Some(&Mode::Twop), "after the switch the block is built for twop: {seen:?}");
 }

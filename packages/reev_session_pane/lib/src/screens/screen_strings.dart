@@ -81,8 +81,10 @@ class ScreenStrings {
     'edit': 'Edit',
     'every': 'Every hour', 'daily2': 'Daily', 'weekdays': 'Weekdays',
     'weekly': 'Weekly',
-    // No Arabic yet: the owner has not approved the words, so these fall back to
-    // English on purpose rather than shipping an invented translation.
+    // Machine-drafted Arabic, pending the owner's review: these six were the
+    // last English fallbacks on this screen. If he rejects any of them, change
+    // the Arabic value - do not delete the key, which would put the English
+    // back into an Arabic build without anything going red.
     'monthly': 'Monthly', 'custom': 'Custom',
     'cronExpr': 'Cron expression',
     'cronInvalid': 'Use 5 fields, e.g. 0 9 * * 1-5',
@@ -200,6 +202,12 @@ class ScreenStrings {
     'daily2': 'يوميا',
     'weekdays': 'أيام العمل',
     'weekly': 'أسبوعيا',
+    'monthly': 'شهريا',
+    'custom': 'مخصص',
+    'cronExpr': 'تعبير cron',
+    'cronInvalid': 'استخدم 5 حقول، مثل 0 9 * * 1-5',
+    'once': 'مرة واحدة',
+    'everyN': 'كل {n} دقيقة',
     'paused': 'متوقفة',
     'nextAt': 'التالي: {when}',
     'lastAt': 'الأخير: {when}',

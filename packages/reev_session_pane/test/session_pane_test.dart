@@ -486,10 +486,9 @@ void main() {
     expect(find.byKey(const Key('interrupted-note')), findsOneWidget);
     // The bar is drawn on complete replies only, as the reference does
     // (ConversationRowView.tsx:1715) and as the shipped transcript already
-    // did. An interrupted reply keeps its text and its note, and carries no
-    // timestamp of its own.
-    expect(find.text('05:15 PM'), findsOneWidget);
-    expect(find.text('05:16 PM'), findsNothing);
+    // did. An interrupted reply keeps its text and its note. The fixture
+    // carries no timestamp: production never sets that label on a row, so
+    // there is nothing here to assert about one.
     expect(const AssistantTextRow('x', markdown: '', streaming: true).state, AssistantTextState.streaming);
   });
 }

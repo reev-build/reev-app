@@ -317,7 +317,7 @@ SessionPaneState transcriptFixture({bool rtl = false}) => SessionPaneState(
         const ToolCallRow('c4',
             toolName: 'Read', payload: {'path': '/tmp/ws/demo/app.py'}),
         AssistantTextRow('a1',
-            markdown: rtl ? _mdAr : _mdEn, timeLabel: '05:15 PM'),
+            markdown: rtl ? _mdAr : _mdEn),
       ],
     );
 
@@ -362,8 +362,7 @@ SessionPaneState toolsFixture(
         AssistantTextRow('a1',
             markdown: rtl
                 ? 'انتهيت. أصلحت app.py وشغلته بنجاح.'
-                : 'Done. I fixed app.py and it runs cleanly.',
-            timeLabel: '05:15 PM'),
+                : 'Done. I fixed app.py and it runs cleanly.'),
     ],
   );
 }
@@ -446,13 +445,11 @@ SessionPaneState statesFixture({bool rtl = false}) => SessionPaneState(
               UserInputRow('u1', text: 'اشرح المشكلة'),
               AssistantTextRow('a1',
                   markdown:
-                      'رمز التحديث لا يتم حفظه، لذلك يخرج المستخدم عند كل تشغيل بارد.',
-                  timeLabel: '05:15 PM'),
+                      'رمز التحديث لا يتم حفظه، لذلك يخرج المستخدم عند كل تشغيل بارد.'),
               UserInputRow('u2', text: 'وماذا بعد؟'),
               AssistantTextRow('a2',
                   markdown: 'سأبدأ بحفظ الرمز في التخزين الآمن ثم',
-                  state: AssistantTextState.interrupted,
-                  timeLabel: '05:16 PM'),
+                  state: AssistantTextState.interrupted),
               UserInputRow('u3', text: 'تابع'),
               AssistantTextRow('a3',
                   markdown: 'حسنا، أعمل على',
@@ -462,14 +459,12 @@ SessionPaneState statesFixture({bool rtl = false}) => SessionPaneState(
               UserInputRow('u1', text: 'Explain the problem'),
               AssistantTextRow('a1',
                   markdown:
-                      'The refresh token is never saved, so every cold start logs the user out.',
-                  timeLabel: '05:15 PM'),
+                      'The refresh token is never saved, so every cold start logs the user out.'),
               UserInputRow('u2', text: 'And then?'),
               AssistantTextRow('a2',
                   markdown:
                       'I will start by saving the token to secure storage and then',
-                  state: AssistantTextState.interrupted,
-                  timeLabel: '05:16 PM'),
+                  state: AssistantTextState.interrupted),
               UserInputRow('u3', text: 'Go on'),
               AssistantTextRow('a3',
                   markdown: 'Okay, working on',

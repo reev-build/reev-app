@@ -3,10 +3,10 @@
 //
 // Reference: ConversationRowView draws the bar on
 // `row.state === "complete" && !hideActions && !deferActions`
-// (v4/ConversationRowView.tsx:1715 @82a618d4) and the time is one item inside
-// that bar (:1558). The pane's default row used to gate the bar on
-// `timeLabel != null`, which made the timestamp the switch that drew it: a
-// reply with no time had no copy, fork or anchor at all.
+// (v4/ConversationRowView.tsx:1715 @82a618d4). The pane's default row used to
+// gate the bar on `timeLabel != null`, which made the timestamp the switch that
+// drew it: a reply with no time had no copy, fork or anchor at all. Nothing in
+// production sets that label, so no test here asserts on its text any more.
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
@@ -45,15 +45,6 @@ void main() {
     expect(find.byTooltip('Anchor'), findsOneWidget);
   });
 
-  testWidgets('the timestamp is content inside the bar, not the switch',
-      (t) async {
-    _phone(t);
-    await t.pumpWidget(_app(_controller(const AssistantTextRow('a1',
-        markdown: 'the answer', timeLabel: '05:15 PM'))));
-    expect(find.byTooltip('Copy'), findsOneWidget);
-    expect(find.text('05:15 PM'), findsOneWidget);
-  });
-
   testWidgets('a mid-turn segment carries no bar', (t) async {
     _phone(t);
     await t.pumpWidget(_app(_controller(const AssistantTextRow('a1',
@@ -79,6 +70,5 @@ void main() {
       rowBuilder: (ctx, row, def) => row is AssistantTextRow ? def : null,
     ));
     expect(find.byTooltip('Copy'), findsOneWidget);
-    expect(find.text('05:15 PM'), findsOneWidget);
   });
 }

@@ -116,6 +116,9 @@ void main() {
   testWidgets('effort slider appears only for a model with thought levels',
       (t) async {
     await _mount(t);
+    // The positive control first: the picker drew. Without it the absences
+    // below would pass on an empty widget and prove nothing.
+    expect(find.byKey(const ValueKey('modelPicker.discover')), findsOneWidget);
     // Nothing selected in this harness, so no effort control.
     expect(find.byKey(const ValueKey('modelPicker.effort')), findsNothing);
     expect(find.text('Reasoning effort'), findsNothing);

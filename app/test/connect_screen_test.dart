@@ -11,6 +11,8 @@ import 'package:reev_app/shell/file_kv_store.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
 import 'package:reev_state/reev_state.dart';
+import 'package:reev_test_support/testing.dart';
+import 'package:reev_l10n/reev_l10n.dart';
 
 final _en = lookupScreensL10n(const Locale('en'));
 
@@ -88,6 +90,14 @@ void main() {
         await fill(t, url: 'https://r.example/remote/v4?sid=1', token: 'x');
         expect(t.takeException(), isNull);
         if (w == 390) {
+          // The master is named for a language; this is the assertion that
+          // makes the name true. Without it the frame proves the locale was
+          // set and nothing about where the copy came from.
+          if (l == 'ar') {
+            expectArabicRender(t,
+                subject: find.byType(ConnectScreen),
+                text: lookupReevL10n(const Locale('ar')).connectTitle);
+          }
           await expectLater(find.byType(ConnectScreen), matchesGoldenFile('goldens/connect_$l.png'));
         }
       });

@@ -133,6 +133,7 @@ class ComposerLabels {
     this.contextCacheHitRate = 'Average cache hit rate',
     this.queueHint,
     this.sendLongPressHint,
+    this.sendUnavailable,
     this.mic = 'Dictate',
     this.micStop = 'Stop dictation',
     this.speechFailed = 'Voice input failed.',
@@ -164,6 +165,10 @@ class ComposerLabels {
   /// (followupModeSettings.ts:70-90 @82a618d4), which picks sendNow or
   /// addToQueue from the follow-up mode; our held press has one meaning.
   final String? sendLongPressHint;
+
+  /// Shown in the field when the session refuses input (report row 48),
+  /// the reference's `remote.conversation.sendUnavailable` placeholder.
+  final String? sendUnavailable;
   final SuggestionTitles titles;
   final String contextTitle, contextDescription;
   final String Function(String used, int total) contextUsage;
@@ -1674,6 +1679,13 @@ class _State extends ConsumerState<ReevComposerView> {
     final VoidCallback? sendInverted = flow.canSend && flow.session.canStop
         ? () => sendDraft(Delivery.queue)
         : null;
+    // Row 48: a session that refuses input says so and stops taking text.
+    // Reference ConversationComposer.tsx:3149-3156 @82a618d4 disables the field
+    // and the submit for `mode === "reject"`, and :3144-3148 puts
+    // remote.conversation.sendUnavailable in the placeholder. Ours only dimmed
+    // the send circle and left the field editable with no reason on screen.
+    final rejectsInput =
+        flow.session.hasSnapshot && flow.session.routingMode == 'reject';
     final composer = ReevComposer(
       controller: _c,
       focusNode: _focus,
@@ -1684,7 +1696,12 @@ class _State extends ConsumerState<ReevComposerView> {
       promptHistory: ref
           .read(promptHistoryProvider)
           .read(promptHistoryScope(widget.composerKey)),
-      hint: (flow.session.canStop && l.queueHint != null) ? l.queueHint! : l.hint,
+      hint: rejectsInput && l.sendUnavailable != null
+          ? l.sendUnavailable!
+          : (flow.session.canStop && l.queueHint != null)
+              ? l.queueHint!
+              : l.hint,
+      readOnly: rejectsInput,
       sendLabel: l.send,
       stopLabel: l.stop,
       attachLabel: l.attach,

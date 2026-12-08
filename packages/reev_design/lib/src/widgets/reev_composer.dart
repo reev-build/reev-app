@@ -256,6 +256,7 @@ class ReevComposer extends StatefulWidget {
     this.onAttach,
     this.running = false,
     this.focused = false,
+    this.readOnly = false,
     this.suggestionsFor,
     this.toolbar = const [],
     this.header,
@@ -316,6 +317,17 @@ class ReevComposer extends StatefulWidget {
   /// directly and leaves this null draws no focus affordance at all, which is
   /// the row-44 defect coming back for that surface.
   final bool focused;
+
+  /// The session refuses input, so the field is not editable and nothing
+  /// sends (report row 48). The reference disables the field and the submit
+  /// for `mode === "reject"` (ConversationComposer.tsx:3149-3156 @82a618d4) and
+  /// puts `remote.conversation.sendUnavailable` in the placeholder
+  /// (:3144-3148); the host supplies that sentence as [hint]. Dimming one
+  /// button was ours: the field stayed editable with no reason on screen.
+  /// Not the app's read-only *session* gate: that one draws no composer at all
+  /// (app/test/composer_read_only_test.dart). This one keeps the field on
+  /// screen so the reason has somewhere to sit.
+  final bool readOnly;
 
   /// Suggestions for the active "@" or "/" token. Return empty to hide.
   final List<ReevSuggestion> Function(String trigger, String query)?
@@ -642,8 +654,9 @@ class _ReevComposerState extends State<ReevComposer> {
     final colors = context.colors;
     final typography = context.typography;
     final empty = widget.controller.text.trim().isEmpty;
-    final canSend =
-        (!empty || widget.allowSubmitWhenEmpty) && widget.onSend != null;
+    final canSend = !widget.readOnly &&
+        (!empty || widget.allowSubmitWhenEmpty) &&
+        widget.onSend != null;
     final fieldWidget = CallbackShortcuts(
       bindings: {
         if (_sugg.isNotEmpty) ...{
@@ -693,6 +706,7 @@ class _ReevComposerState extends State<ReevComposer> {
       },
       child: TextField(
         controller: widget.controller,
+        readOnly: widget.readOnly,
         textDirection: _dir,
         contentInsertionConfiguration: widget.onContentInserted == null
             ? null

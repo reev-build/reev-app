@@ -48,6 +48,9 @@ ComposerLabels composerLabelsFrom(
       // reference names the gesture in the send button's tooltip; the catalog
       // already carries the words.
       sendLongPressHint: l.chatFollowupAddToQueue,
+      // Row 48: the reference replaces the placeholder with
+      // remote.conversation.sendUnavailable while the session refuses input.
+      sendUnavailable: l.remoteConversationSendUnavailable,
       send: l.chatSend,
       stop: l.chatStop,
       attach: l.composerAttach,

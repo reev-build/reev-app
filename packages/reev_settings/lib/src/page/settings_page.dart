@@ -73,6 +73,13 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
+  /// The section the page was asked for, kept as asked. A hidden section never
+  /// reaches the visible list (createSettingsPageConfig filters it), so build
+  /// resolves this to the fallback and draws that while this stays the requested
+  /// id. The divergence is deliberate: only build, through the resolver, and the
+  /// next tap read it, and the persisted last-section preference is written from
+  /// a tap, never from here. Storing the resolved id instead would defeat the
+  /// fallback, so do not "fix" it.
   late SettingsSectionId _active = widget.initialSection;
   bool _hubValue = false;
   bool _hubInit = false;

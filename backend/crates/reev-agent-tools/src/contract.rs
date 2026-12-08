@@ -735,6 +735,19 @@ mod tests {
         s.replace('\n', "\\n")
     }
 
+    /// Whether this build serves the tool at all. `js` ships only under `quickjs`, and a
+    /// declaration for a tool the build does not serve is dormant rather than stale: the text it
+    /// describes cannot be compared because there is no handler to compare it with. Both guards
+    /// ask this one question, so the next feature-gated tool needs no new line in either of them.
+    ///
+    /// A macro because the guards hold the testkit's `Registry`, which is a different crate
+    /// instance from this one whenever the features differ, so no single type name fits both.
+    macro_rules! served_in_this_build {
+        ($registry:expr, $name:expr) => {
+            $registry.get($name).is_some()
+        };
+    }
+
     #[test]
     fn every_description_the_model_reads_is_the_contracts_or_a_declared_deviation() {
         let r = reev_agent_tools_testkit::registry();
@@ -764,9 +777,7 @@ mod tests {
         }
         assert!(report.is_empty(), "these handlers write a description the contract does not hold:{report}");
         for name in &declared {
-            // A tool this build does not serve cannot be stale: js is served only under `quickjs`,
-            // so its declaration is dormant in a build without that feature, not wrong.
-            if r.get(name).is_none() {
+            if !served_in_this_build!(r, name) {
                 continue;
             }
             assert!(
@@ -1002,8 +1013,7 @@ mod tests {
         assert!(report.is_empty(), "these property descriptions differ and are not declared:{report}");
         for (t, p, reason) in DIFFERING_PROPERTY_DESCRIPTIONS {
             assert!(!reason.trim().is_empty(), "{t} {p} differs for no stated reason");
-            // Dormant, not stale, when the tool is not in this build (js, without `quickjs`).
-            if r.get(t).is_none() {
+            if !served_in_this_build!(r, t) {
                 continue;
             }
             assert!(

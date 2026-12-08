@@ -43,6 +43,7 @@ import '../shell/budget_hub.dart';
 import '../shell/usage_hub.dart';
 import '../shell/db_pool_idle_hub.dart';
 import '../shell/permission_timeout_hub.dart';
+import '../shell/storage_io.dart';
 import '../shell/storage_usage.dart';
 import '../shell/hub_native.dart' show HubNative;
 import 'storage_usage_page.dart';
@@ -919,8 +920,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     }
     final d = await HubNative.dirs(
         getApplicationSupportDirectory, getTemporaryDirectory);
+    // The app root is filesDir's parent: the directory the host rpc is not
+    // rooted at, where the WebView keeps its data.
+    final slash = d.filesDir.lastIndexOf('/');
     return loadStorageUsage(
-        rpc: rpc, filesDir: d.filesDir, cacheDir: d.cacheDir);
+        rpc: rpc,
+        filesDir: d.filesDir,
+        cacheDir: d.cacheDir,
+        appRootDir: slash > 0 ? d.filesDir.substring(0, slash) : null,
+        measureAppRoot: measureAppRootIo);
   }
 
   @override

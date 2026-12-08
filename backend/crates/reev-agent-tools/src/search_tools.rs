@@ -130,7 +130,7 @@ impl Tool for Grep {
             "output_mode":{"type":"string","enum":["content","files_with_matches","count"]},
             "-B":{"type":"number"},"-A":{"type":"number"},"-C":{"type":"number"},"context":{"type":"number"},
             "-n":{"type":"boolean","description":"Show line numbers (content mode). Defaults to true."},
-            "-i":{"type":"boolean"},"-o":{"type":"boolean","description":"Only matching parts (content mode)"},
+            "-i":{"type":"boolean"},"-o":{"type":"boolean","description":"Only matching parts (content mode). Requires output_mode: \"content\", ignored otherwise. Defaults to false."},
             "type":{"type":"string","description":"Only files of this type: js, ts, py, rust, go, java, kotlin, c, cpp, md, json, yaml, toml, html, css, sh, swift, ruby, txt, sql, xml, log, dart, php, lua (long spellings such as typescript, text and python work too). Omit it to search every file."},
             "head_limit":{"type":"number"},"offset":{"type":"number"},
             "multiline":{"type":"boolean"}

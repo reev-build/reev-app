@@ -911,7 +911,7 @@ mod tests {
         ("DbSearch", "/properties/query", "port truth: states the contract's own maxLength (300), enforced at db_tools.rs:234"),
         ("DbStatus", "/properties/entityIds", "port truth: names the cap the contract declares as maxItems 100 and the code enforces at db_tools.rs:601"),
         ("Grep", "/properties/-n", "the same claim without naming rg -n, a flag this handler never passes"),
-        ("Grep", "/properties/-o", "drops the reference's default (false)"),
+        ("Grep", "/properties/-o", "the reference's facts with the rg spelling left out, which this handler never passes"),
         ("Grep", "/properties/glob", "the same claim without the rg --glob clause, a flag this handler never passes"),
         ("Grep", "/properties/path", "the same claim without the rg PATH spelling, which this handler never passes"),
         ("Grep", "/properties/type", "port truth: names the accepted set and the long spellings the mapping accepts (search_tools.rs:73)"),

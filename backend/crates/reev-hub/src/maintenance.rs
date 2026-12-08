@@ -207,6 +207,11 @@ pub struct MaintenanceStatus {
     pub fts_maintained: bool,
     pub snapshots_removed: u64,
     pub snapshot_bytes_freed: u64,
+    /// Transcript bytes the per-session budget reclaimed. The transcript is the largest store the pass touches,
+    /// and it was the one number this document did not carry: a reader saw a clean run with the history untouched.
+    pub transcript_bytes_freed: u64,
+    /// Sessions whose oldest tool output that pass degraded to fit the budget.
+    pub transcripts_trimmed: u64,
     pub attachments_removed: u64,
     pub attachments_bytes: u64,
     /// What could not be done, in the stores' own words.
@@ -280,6 +285,8 @@ impl MaintenanceLoop {
             st.fts_maintained = r.fts_maintained;
             st.snapshots_removed = r.snapshots_removed;
             st.snapshot_bytes_freed = r.snapshot_bytes_freed;
+            st.transcript_bytes_freed = r.transcript_bytes_freed;
+            st.transcripts_trimmed = r.transcripts_trimmed as u64;
             st.attachments_removed = r.attachments.removed;
             st.attachments_bytes = r.attachments.bytes;
             st.errors = r.errors.clone();

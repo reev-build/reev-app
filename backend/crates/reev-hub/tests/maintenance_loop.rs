@@ -234,3 +234,60 @@ fn the_pass_brings_an_over_budget_transcript_back_under_its_budget() {
     let Part::ToolResult { output: oldest, .. } = &loaded.messages[0].parts[0] else { panic!("tool result") };
     assert!(oldest.starts_with(TRIMMED_TOOL_OUTPUT_PREFIX), "the oldest says it was trimmed: {oldest}");
 }
+
+/// The published document has to say what the pass bounded, not only that it ran. The transcript budget is the
+/// largest store the pass touches, and it was the one result the document did not carry: a reader could see a
+/// clean run while the history on disk was untouched.
+#[test]
+fn the_published_status_says_what_the_transcript_budget_reclaimed() {
+    use reev_agent_core::store::TRANSCRIPT_BUDGET_BYTES;
+    use reev_agent_core::{FileStore, Message, Part, Role, SessionStore};
+    let dir = std::env::temp_dir().join(format!("reev-maint-status-transcript-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let root = dir.join("agent").join("sessions");
+    std::fs::create_dir_all(&root).expect("mkdir");
+    let store = FileStore::new(&root).expect("store");
+    let sid = "ses_status_over";
+    let meta: reev_agent_core::SessionMeta = serde_json::from_value(serde_json::json!({
+        "sessionId": sid, "title": "over", "cwd": "/w", "model": null, "thoughtLevel": null,
+        "mode": "build", "createdAt": 1, "updatedAt": 2, "messageCount": 50, "turnCount": 1,
+        "usage": {"inputTokens": 0, "outputTokens": 0}, "workspace": {"workspaceKey": "w1"},
+        "followupMode": "", "autoDrainOff": false, "goal": null, "goalIterations": 0,
+        "feedback": {}, "discardedContexts": [], "highspeedMetrics": {}, "intents": {},
+        "pendingSwitch": null, "switchSeq": 0, "appliedSwitchClientIds": [], "nextSeq": 0
+    }))
+    .expect("meta");
+    store.save_meta(&meta).expect("save");
+    // 50 tool results of 700 KiB: 35 MB, past the 32 MB budget, with the newest 40 well under it so the budget
+    // is reachable without crossing the recent window the pass must not break.
+    for i in 0..50 {
+        let m = Message {
+            id: format!("m{i:02}"),
+            role: Role::Tool,
+            parts: vec![Part::ToolResult { id: format!("c{i}"), name: "Bash".into(), output: "y".repeat(700 * 1024), is_error: false }],
+            ts: 1,
+            turn_id: None,
+            kind: None,
+            keep_from: None,
+        };
+        store.append_message(sid, &m).expect("append");
+    }
+    let before = std::fs::metadata(root.join(sid).join("messages.jsonl")).expect("log").len();
+    assert!(before > TRANSCRIPT_BUDGET_BYTES, "over budget before the pass: {before}");
+
+    let status_path = dir.join(MAINTENANCE_STATUS_FILE);
+    let lp = MaintenanceLoop::new(Maintenance::new(MaintenancePaths {
+        sessions_root: Some(root.clone()),
+        status_file: Some(status_path.clone()),
+        ..Default::default()
+    }));
+    let rep = lp.tick(Instant::now()).expect("the first tick is due");
+    assert!(rep.transcript_bytes_freed > 0, "the pass reclaimed transcript bytes: {rep:?}");
+    assert_eq!(rep.transcripts_trimmed, 1);
+
+    // The document a surface reads, not the report the caller happened to get.
+    let st: MaintenanceStatus = serde_json::from_slice(&std::fs::read(&status_path).expect("the tick published a status")).expect("json");
+    assert_eq!(st.transcript_bytes_freed, rep.transcript_bytes_freed, "the document carries what the pass reclaimed, not a zero");
+    assert_eq!(st.transcripts_trimmed, 1, "and how many sessions it touched");
+    assert_eq!(st, lp.status(), "the file and the loop agree");
+}

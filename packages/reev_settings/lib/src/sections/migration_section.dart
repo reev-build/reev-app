@@ -45,7 +45,29 @@ class _MigrationSectionState extends State<MigrationSection> {
   String? _scanError;
   MigrationScan? _scan;
 
+  /// Selected candidates by workspace path: the card selects sessions, and a candidate is the
+  /// set of them a workspace holds, so one tick is one workspace's worth of sessions.
+  final Set<String> _selected = <String>{};
+  bool _importing = false;
+
+  /// Completed imports so far. A call that failed is not completed and does not move this:
+  /// a bar that fills for work that did not happen is worse than no bar.
+  int _progressDone = 0;
+  int _progressTotal = 0;
+  ({int imported, int skipped, int failed, List<String> failures})? _result;
+  String? _importError;
+
   SessionMigrationWire? get _wire => widget.scope.env.sessionMigration;
+
+  int get _selectedSessions {
+    final scan = _scan;
+    if (scan == null) return 0;
+    var n = 0;
+    for (final c in scan.candidates) {
+      if (_selected.contains(c.workspacePath)) n += c.sessionCount;
+    }
+    return n;
+  }
 
   @override
   void initState() {
@@ -97,6 +119,9 @@ class _MigrationSectionState extends State<MigrationSection> {
       setState(() {
         _scanning = false;
         _scan = result;
+        // A selection made against the previous list is a claim about sessions that may no
+        // longer be in it.
+        _selected.clear();
       });
     } catch (e) {
       if (!mounted) return;
@@ -105,6 +130,59 @@ class _MigrationSectionState extends State<MigrationSection> {
         _scanError = l.settingsMigrationScanFailedDescription('$e');
       });
     }
+  }
+
+  /// Import every session of the selected workspaces, one host call each, counting as it
+  /// goes. The percentage comes from completed calls only, so it never claims work that a
+  /// failed call did not do.
+  Future<void> _import() async {
+    final wire = _wire;
+    final scan = _scan;
+    if (wire == null || scan == null || _importing) return;
+    final picked = <({String workspacePath, MigrationSession session})>[
+      for (final c in scan.candidates)
+        if (_selected.contains(c.workspacePath))
+          for (final s in c.sessions) (workspacePath: c.workspacePath, session: s),
+    ];
+    if (picked.isEmpty) return;
+    setState(() {
+      _importing = true;
+      _progressDone = 0;
+      _progressTotal = picked.length;
+      _result = null;
+      _importError = null;
+    });
+    final tally = MigrationImportTally(picked.length);
+    for (final item in picked) {
+      MigrationImportResult r;
+      try {
+        r = await wire.importSession(
+          item.session,
+          workspacePath: item.workspacePath,
+        );
+      } catch (e) {
+        r = MigrationImportResult(
+          MigrationImportOutcome.failed,
+          detail: '${item.session.path}: $e',
+        );
+      }
+      if (!mounted) return;
+      setState(() {
+        // The tally decides what counts as progress; the widget only draws it.
+        tally.record(r.outcome, detail: r.detail ?? item.session.path);
+        _progressDone = tally.done;
+      });
+    }
+    if (!mounted) return;
+    setState(() {
+      _importing = false;
+      _result = (
+        imported: tally.imported,
+        skipped: tally.skipped,
+        failed: tally.failures.length,
+        failures: List<String>.unmodifiable(tally.failures),
+      );
+    });
   }
 
   @override
@@ -177,6 +255,7 @@ class _MigrationSectionState extends State<MigrationSection> {
                         // filter is a claim about the wrong set of sessions.
                         _scan = null;
                         _scanError = null;
+                        _selected.clear();
                       }),
               ),
               detail: noWorkspace
@@ -206,6 +285,7 @@ class _MigrationSectionState extends State<MigrationSection> {
                   _range = v;
                   _scan = null;
                   _scanError = null;
+                  _selected.clear();
                 }),
               ),
             ),
@@ -243,6 +323,7 @@ class _MigrationSectionState extends State<MigrationSection> {
             ],
           ),
         _candidates(context),
+        if (_scan != null) _importControls(context, _scan!),
         SettingsGroupCard(
           children: [
             SettingsRow(
@@ -299,6 +380,23 @@ class _MigrationSectionState extends State<MigrationSection> {
             ),
             child: Row(
               children: [
+                if (candidate.importable)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 8),
+                    child: Checkbox(
+                      key: ValueKey('migration-pick-${candidate.workspacePath}'),
+                      value: _selected.contains(candidate.workspacePath),
+                      onChanged: _importing
+                          ? null
+                          : (v) => setState(() {
+                                if (v == true) {
+                                  _selected.add(candidate.workspacePath);
+                                } else {
+                                  _selected.remove(candidate.workspacePath);
+                                }
+                              }),
+                    ),
+                  ),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -341,6 +439,111 @@ class _MigrationSectionState extends State<MigrationSection> {
               ],
             ),
           ),
+      ],
+    );
+  }
+
+  /// Select all / clear, the count, the import button and what came back.
+  Widget _importControls(BuildContext context, MigrationScan scan) {
+    final l = widget.scope.l;
+    final c = context.colors;
+    final t = context.typography;
+    final selectable = [
+      for (final x in scan.candidates)
+        if (x.importable) x,
+    ];
+    if (selectable.isEmpty) {
+      // No candidate carries session identity, so nothing can be imported. Offering a
+      // disabled button would suggest the surface is broken rather than the scan old.
+      return const SizedBox.shrink();
+    }
+    final selected = _selectedSessions;
+    final pct = _progressTotal == 0
+        ? 0
+        : (_progressDone * 100 ~/ _progressTotal);
+    final result = _result;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            SettingsPillButton(
+              key: const Key('migration-select-all'),
+              label: l.settingsMigrationSelectAll,
+              onPressed: _importing
+                  ? null
+                  : () => setState(() {
+                        for (final x in selectable) {
+                          _selected.add(x.workspacePath);
+                        }
+                      }),
+            ),
+            const SizedBox(width: 8),
+            SettingsPillButton(
+              key: const Key('migration-clear-selection'),
+              label: l.settingsMigrationClearSelection,
+              onPressed: _importing || _selected.isEmpty
+                  ? null
+                  : () => setState(_selected.clear),
+            ),
+            const Spacer(),
+            Text(
+              l.settingsMigrationSelectedCount(selected),
+              style: t.sm.copyWith(color: c.foregroundSubtle),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            SettingsPillButton(
+              key: const Key('migration-import'),
+              label: l.settingsMigrationImportSelected,
+              onPressed: _importing || selected == 0 ? null : _import,
+            ),
+            if (_importing) ...[
+              const SizedBox(width: 12),
+              Text(
+                l.onboardingMigrationProgress('$pct'),
+                style: t.sm.copyWith(color: c.foregroundSubtle),
+              ),
+            ],
+          ],
+        ),
+        if (_importError != null) ...[
+          const SizedBox(height: 10),
+          SettingsGroupCard(
+            children: [
+              SettingsRow(
+                label: l.settingsMigrationImportFailedTitle,
+                description: _importError,
+              ),
+            ],
+          ),
+        ],
+        if (result != null) ...[
+          const SizedBox(height: 10),
+          SettingsGroupCard(
+            children: [
+              SettingsRow(
+                label: l.settingsMigrationResultTitle,
+                // Positional, in the generated order, which is alphabetical by placeholder:
+                // (failed, imported, skipped). Reading it in the sentence's order silently
+                // swaps the counts, which is how this line shipped wrong once.
+                description: l.settingsMigrationResultSummary(
+                  '${result.failed}',
+                  '${result.imported}',
+                  '${result.skipped}',
+                ),
+              ),
+              if (result.failures.isNotEmpty)
+                SettingsRow(
+                  label: l.settingsMigrationFailedTitle,
+                  description: result.failures.take(5).join('\n'),
+                ),
+            ],
+          ),
+        ],
       ],
     );
   }

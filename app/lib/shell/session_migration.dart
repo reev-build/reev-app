@@ -29,8 +29,10 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_settings/reev_settings.dart';
+import 'package:reev_state/reev_state.dart' show ZcodeSessionApi;
 
 import 'host_services.dart' show HostRpc, hostRpcProvider;
+import 'services.dart' show zcodeSessionApiProvider;
 
 /// `<home>/.claude/projects`, the directory Claude Code writes one folder per workspace into.
 const claudeProjectsDir = '.claude/projects';
@@ -44,6 +46,7 @@ class ClaudeSessionScan implements SessionMigrationWire {
     required this.rpc,
     this.clock = DateTime.now,
     this.statBudget = kSessionStatBudget,
+    this.importer,
   });
 
   /// Null is a host that cannot be reached at all; the provider below never builds this class
@@ -51,6 +54,10 @@ class ClaudeSessionScan implements SessionMigrationWire {
   final HostRpc rpc;
   final DateTime Function() clock;
   final int statBudget;
+
+  /// The import half. Null when the app has no session client (no WS transport, or a demo
+  /// build): a scan still answers, and an import says why it cannot.
+  final ClaudeSessionImporter? importer;
 
   String? _sourceDirectory;
 
@@ -135,26 +142,30 @@ class ClaudeSessionScan implements SessionMigrationWire {
         // must not hide the rest of the scan.
         continue;
       }
-      final sessions = [
+      // The sessions themselves, not only their number: the import selects sessions, so a
+      // candidate that carried a count alone could not be imported without re-reading the
+      // directory and guessing which files the count meant.
+      final sessions = <MigrationSession>[
         for (final f in files)
           if (_string(f['type']) != 'directory' &&
               _string(f['name']).endsWith('.jsonl'))
-            _string(f['path']),
+            MigrationSession(path: _string(f['path'])),
       ];
       if (sessions.isEmpty) continue;
 
       int? newest;
-      for (final session in sessions) {
+      for (var i = 0; i < sessions.length; i++) {
         if (stats >= statBudget) {
           budgetSpent = true;
           break;
         }
         stats++;
         try {
-          final stat = await rpc('host/file/stat', {'path': session});
+          final stat = await rpc('host/file/stat', {'path': sessions[i].path});
           final ms = stat is Map ? stat['mtimeMs'] : null;
           if (ms is num) {
             final v = ms.toInt();
+            sessions[i] = MigrationSession(path: sessions[i].path, lastActiveMs: v);
             if (newest == null || v > newest) newest = v;
           }
         } catch (_) {
@@ -167,11 +178,27 @@ class ClaudeSessionScan implements SessionMigrationWire {
         label: _label(name),
         sessionCount: sessions.length,
         lastActiveMs: newest,
+        sessions: sessions,
       ));
     }
 
     found.sort((a, b) => (b.lastActiveMs ?? 0).compareTo(a.lastActiveMs ?? 0));
     return MigrationScan(candidates: found, statBudgetSpent: budgetSpent);
+  }
+
+  @override
+  Future<MigrationImportResult> importSession(
+    MigrationSession session, {
+    required String workspacePath,
+  }) async {
+    final importer = this.importer;
+    if (importer == null) {
+      return const MigrationImportResult(
+        MigrationImportOutcome.failed,
+        detail: 'the app has no session client to import through',
+      );
+    }
+    return importer.import(session, workspacePath: workspacePath);
   }
 
   Future<String?> _sourceOf(MigrationSupport support) async =>
@@ -218,9 +245,136 @@ class ClaudeSessionScan implements SessionMigrationWire {
   static String _string(Object? v) => v is String ? v : '';
 }
 
+/// Imports one scanned session, and owns the three steps it takes: read the jsonl, parse it
+/// with the host's own Claude parser, then hand the messages to `session/import`.
+///
+/// The parser is the host's (`host/claude-compat/importSession`), not a second one written
+/// here, so the wizard and this section cannot disagree about what a session says. The import
+/// itself is idempotent on the id derived from the file's uuid, which is why nothing here
+/// remembers what it imported: the host's answer is the record.
+class ClaudeSessionImporter {
+  ClaudeSessionImporter({required this.rpc, required this.api});
+
+  final HostRpc rpc;
+  final ZcodeSessionApi api;
+
+  Future<MigrationImportResult> import(
+    MigrationSession session, {
+    required String workspacePath,
+  }) async {
+    final String jsonl;
+    try {
+      final read = await rpc('host/file/readTextFile', {'path': session.path});
+      final m = read is Map ? read : const {};
+      if (m['isBinary'] == true || m['truncated'] == true) {
+        // Half a session is not a session: importing the part that fit would quietly drop the
+        // rest of the conversation, and the row would look complete.
+        return MigrationImportResult(
+          MigrationImportOutcome.failed,
+          detail: '${session.path} could not be read whole',
+        );
+      }
+      jsonl = m['content'] is String ? m['content'] as String : '';
+    } catch (e) {
+      // The file the scan listed is gone. That is the not-found case the catalog words.
+      return MigrationImportResult(
+        MigrationImportOutcome.failed,
+        detail: '${session.path}: $e',
+      );
+    }
+
+    final List<Object?> parsed;
+    try {
+      final r = await rpc('host/claude-compat/importSession', {'jsonl': jsonl});
+      final msgs = r is Map ? r['messages'] : null;
+      parsed = msgs is List ? msgs : const [];
+    } catch (e) {
+      return MigrationImportResult(
+        MigrationImportOutcome.failed,
+        detail: '${session.path}: $e',
+      );
+    }
+
+    final messages = <Map<String, Object?>>[
+      for (final x in parsed)
+        if (x is Map && x['text'] is String && (x['text'] as String).trim().isNotEmpty)
+          {
+            'role': x['role'] == 'assistant' ? 'assistant' : 'user',
+            'content': x['text'],
+            if (_millis(x['ts']) != null) 'timestamp': _millis(x['ts']),
+          },
+    ];
+    if (messages.isEmpty) {
+      return MigrationImportResult(
+        MigrationImportOutcome.failed,
+        detail: '${session.path} has no messages to import',
+      );
+    }
+
+    try {
+      final r = await api.importSession(
+        workspacePath: workspacePath,
+        sessionId: ZcodeSessionApi.importedSessionId(session.sourceId),
+        source: 'claudeCode',
+        messages: messages,
+        title: _titleOf(messages),
+        createdAt: messages.first['timestamp'] as int?,
+      );
+      if (r.alreadyImported) {
+        return const MigrationImportResult(
+          MigrationImportOutcome.alreadyImported,
+        );
+      }
+      if (r.imported) {
+        return MigrationImportResult(
+          MigrationImportOutcome.imported,
+          detail: r.sessionId,
+        );
+      }
+      return MigrationImportResult(
+        MigrationImportOutcome.failed,
+        detail: 'the host did not import ${session.path}',
+      );
+    } catch (e) {
+      return MigrationImportResult(
+        MigrationImportOutcome.failed,
+        detail: '${session.path}: $e',
+      );
+    }
+  }
+
+  /// Epoch millis from what a Claude jsonl carries: an ISO timestamp string, or a number.
+  /// Null when it is neither, so the engine falls back to the message order.
+  static int? _millis(Object? ts) {
+    if (ts is num) return ts.toInt();
+    if (ts is String && ts.isNotEmpty) {
+      return DateTime.tryParse(ts)?.millisecondsSinceEpoch;
+    }
+    return null;
+  }
+
+  /// The first user line, trimmed: the row's title in the task list. Empty when the session
+  /// opens with something unusable, and the engine then keeps its own default.
+  static String _titleOf(List<Map<String, Object?>> messages) {
+    for (final m in messages) {
+      if (m['role'] != 'user') continue;
+      final line = '${m['content']}'.trim().split('\n').first.trim();
+      if (line.isEmpty) continue;
+      return line.length > 80 ? line.substring(0, 80) : line;
+    }
+    return '';
+  }
+}
+
 /// The scan the app uses. Null when there is no host: both surfaces draw that as
 /// "unavailable here", never as an empty list.
 final sessionMigrationWireProvider = Provider<SessionMigrationWire?>((ref) {
   final rpc = ref.watch(hostRpcProvider);
-  return rpc == null ? null : ClaudeSessionScan(rpc: rpc);
+  if (rpc == null) return null;
+  final api = ref.watch(zcodeSessionApiProvider);
+  return ClaudeSessionScan(
+    rpc: rpc,
+    importer:
+        api == null ? null : ClaudeSessionImporter(rpc: rpc, api: api),
+  );
 });

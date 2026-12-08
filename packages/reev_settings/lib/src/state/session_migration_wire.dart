@@ -70,6 +70,50 @@ enum MigrationRange {
   };
 }
 
+/// One Claude Code session file the scan found, as the import needs it.
+///
+/// The file is the identity, and the uuid in its name is what makes a second import a skip
+/// instead of a duplicate: [sourceIdOf] reads the basename and nothing else, so the same
+/// session found by two scans at different times - or listed under a different path - derives
+/// the same id, and the host recognises it as already imported.
+class MigrationSession {
+  const MigrationSession({required this.path, this.lastActiveMs});
+
+  /// Absolute path of the session's `.jsonl` file.
+  final String path;
+
+  /// The file's modification time, when the scan could read one.
+  final int? lastActiveMs;
+
+  /// The session's own uuid: the file's basename without the extension. Claude Code names
+  /// every session file this way, so it survives a rescan and a different working directory.
+  String get sourceId => sourceIdOf(path);
+
+  static String sourceIdOf(String path) {
+    final name = path.split('/').last;
+    return name.endsWith('.jsonl')
+        ? name.substring(0, name.length - '.jsonl'.length)
+        : name;
+  }
+}
+
+/// What happened to one session the import was asked for.
+enum MigrationImportOutcome { imported, alreadyImported, failed }
+
+/// The host's answer for one session. [alreadyImported] is not a failure: the id was already
+/// taken, so nothing was written and nothing was lost.
+class MigrationImportResult {
+  const MigrationImportResult(this.outcome, {this.detail});
+
+  final MigrationImportOutcome outcome;
+
+  /// Why a failure failed, or the id an import created. Never shown as a success message.
+  final String? detail;
+
+  static const already =
+      MigrationImportResult(MigrationImportOutcome.alreadyImported);
+}
+
 /// One workspace the scan found sessions in.
 class MigrationCandidate {
   const MigrationCandidate({
@@ -77,6 +121,7 @@ class MigrationCandidate {
     required this.label,
     required this.sessionCount,
     this.lastActiveMs,
+    this.sessions = const [],
   });
 
   /// The workspace the sessions belong to, decoded from the source directory's own name.
@@ -93,6 +138,13 @@ class MigrationCandidate {
   /// Newest session file's modification time. Null when the host could not stat one, which
   /// is a different state from "no activity": the row then says nothing about recency.
   final int? lastActiveMs;
+
+  /// The sessions themselves, which is what an import selects. Empty when the surface only
+  /// has counts (a scan that predates the import, or a test fixture): a candidate with no
+  /// session identity cannot be imported, and the section does not pretend otherwise.
+  final List<MigrationSession> sessions;
+
+  bool get importable => sessions.isNotEmpty;
 }
 
 class MigrationScan {
@@ -123,4 +175,54 @@ abstract class SessionMigrationWire {
     required MigrationRange range,
     String? workspacePath,
   });
+
+  /// Import one scanned session into [workspacePath].
+  ///
+  /// The host decides whether the session was new: an id it already holds comes back as
+  /// [MigrationImportOutcome.alreadyImported], so a session imported by an earlier run, or
+  /// from the onboarding wizard, is a skip rather than a duplicate. Nothing here keeps a
+  /// record of what was imported - a second source of truth would drift from the host's.
+  Future<MigrationImportResult> importSession(
+    MigrationSession session, {
+    required String workspacePath,
+  });
+}
+
+/// The running count of one import run.
+///
+/// It lives here, not inside the widget, because the two rules it encodes are the ones that
+/// can be wrong in a way a person would notice: a session the host already had is a skip and
+/// not a failure, and a call that failed does not advance the bar - a percentage that fills
+/// for work that did not happen is worse than no percentage.
+class MigrationImportTally {
+  MigrationImportTally(this.total);
+
+  /// Sessions the run was asked for.
+  final int total;
+
+  int imported = 0;
+  int skipped = 0;
+
+  /// Completed calls: imported plus already imported. A failure is not completed.
+  int done = 0;
+
+  /// One line per failed session, in the order they failed.
+  final List<String> failures = <String>[];
+
+  void record(MigrationImportOutcome outcome, {String? detail}) {
+    switch (outcome) {
+      case MigrationImportOutcome.imported:
+        imported++;
+        done++;
+      case MigrationImportOutcome.alreadyImported:
+        skipped++;
+        done++;
+      case MigrationImportOutcome.failed:
+        failures.add(detail ?? '');
+    }
+  }
+
+  int get percent => total == 0 ? 0 : (done * 100 ~/ total);
+
+  bool get finished => done + failures.length >= total;
 }

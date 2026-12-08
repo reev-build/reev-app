@@ -1309,6 +1309,12 @@ class _State extends ConsumerState<ReevComposerView> {
       // Mic + ring travel as one fixed-size pair, right where the ring sits: the
       // model and thought pills absorb the width around it, so the send circle
       // keeps its place and the row never grows a second line.
+      //
+      // Row 51: while a highspeed card is active the ring is not drawn at all
+      // (V4ComposerToolbar.tsx:1303-1315, `{!modelLocked ? <ChatContextUsage/> :
+      // null}`, commented there so the ring does not flash before the card takes
+      // the model slot). The mic keeps its place and the pills absorb the gap,
+      // which is what they already do around the ring.
       Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1318,6 +1324,10 @@ class _State extends ConsumerState<ReevComposerView> {
             // "/compact", :280-281 onSendCompressionCommand, disabled while a
             // send is in flight). Ours made the user type it by hand.
             final popupL10n = Localizations.of<ReevL10n>(ctx, ReevL10n);
+            // Row 51: the card owns the toolbar's model slot for its duration, so
+            // a context ring beside a locked model would read as a second live
+            // control. Nothing is measured differently; it is not drawn.
+            if (hsActive) return const SizedBox.shrink();
             return ComposerContextUsage(
               usage: usage,
               title: l.contextTitle,

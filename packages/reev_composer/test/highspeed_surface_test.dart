@@ -83,7 +83,7 @@ HighspeedCard _card({
 
 /// Mounts the real composer with the host's card state, then delivers the
 /// session snapshot the toolbar reads its own model from.
-Future<void> _mount(
+Future<ProviderContainer> _mount(
   WidgetTester tester, {
   HighspeedCardController? highspeed,
 }) async {
@@ -133,6 +133,7 @@ Future<void> _mount(
   await tester.pump();
   clock.flushFrames();
   await tester.pump();
+  return c;
 }
 
 void main() {
@@ -252,6 +253,42 @@ void main() {
       expect(find.text('GLM-4.6'), findsOneWidget);
       expect(find.byKey(indicatorKey), findsNothing);
       expect(find.byKey(countdownKey), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    // Row 51: V4ComposerToolbar.tsx:1303-1315 draws the usage ring only while
+    // the model is not locked, commented there so the ring does not flash before
+    // the card takes the model slot. Ours drew it throughout.
+    testWidgets('a live card does not draw the context ring', (tester) async {
+      var now = DateTime(2026, 12, 8, 19, 0, 0);
+      final api = _Api(
+        card: _card(expiresAt: now.add(const Duration(minutes: 5))),
+      );
+      final hs = HighspeedCardController(api: api, clock: () => now);
+      await hs.load();
+      final c = await _mount(tester, highspeed: hs);
+      c
+          .read(taskRuntimeProvider(const TaskKey(ws, 's1')).notifier)
+          .setUsage(const TaskUsage(used: 12000, size: 200000));
+      await tester.pump();
+
+      expect(find.byKey(indicatorKey), findsOneWidget);
+      expect(find.byKey(const ValueKey('context-usage')), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('with no card the same usage still draws the ring', (
+      tester,
+    ) async {
+      final c = await _mount(tester);
+      c
+          .read(taskRuntimeProvider(const TaskKey(ws, 's1')).notifier)
+          .setUsage(const TaskUsage(used: 12000, size: 200000));
+      await tester.pump();
+
+      expect(find.byKey(const ValueKey('context-usage')), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
     });

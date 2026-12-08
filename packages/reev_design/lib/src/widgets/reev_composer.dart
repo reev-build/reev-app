@@ -308,6 +308,13 @@ class ReevComposer extends StatefulWidget {
   /// input border, the reference's `focus-within` rule (report row 44,
   /// ChatPromptEditor.tsx:424 @82a618d4); nothing else changes, so focus costs
   /// no layout and moves no colour but the border.
+  ///
+  /// The HOST must supply this: the widget does not watch its own FocusNode,
+  /// deliberately, so a screen decides what focus means for its card. The one
+  /// production host is reev_composer's view, which follows the field's node
+  /// (view.dart, `focused: _focused`). A screen that mounts ReevComposer
+  /// directly and leaves this null draws no focus affordance at all, which is
+  /// the row-44 defect coming back for that surface.
   final bool focused;
 
   /// Suggestions for the active "@" or "/" token. Return empty to hide.

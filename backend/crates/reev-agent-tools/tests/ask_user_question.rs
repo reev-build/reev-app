@@ -72,6 +72,57 @@ fn the_questions_array_is_the_whole_input_and_the_answer_is_reported_back() {
 }
 
 #[test]
+fn an_arabic_question_and_its_option_labels_survive_the_questions_only_schema() {
+    // 6e903f18 moved AskUserQuestion onto the contract's questions-only array and deleted the
+    // adapter test that fed an Arabic question and Arabic labels through it (`ask_one_question_arabic`
+    // in simple.rs), so nothing at HEAD asked whether the schema carries Arabic at all. This is that
+    // assertion against the new shape: the Arabic reaches the host unchanged, and the answer comes
+    // back keyed by the Arabic question with the Arabic label as its value.
+    let c = ctx();
+    let arabic = json!([{
+        "question": "تحب نستخدم أنهي مكتبة للتواريخ؟",
+        "header": "مكتبة",
+        "options": [
+            {"label": "كرونو", "description": "الأشهر في رست."},
+            {"label": "تايم", "description": "مكتبة معيارية."}
+        ],
+        "multiSelect": false
+    }]);
+    let seen = with_broker(&c, accept(json!({"answers": {"تحب نستخدم أنهي مكتبة للتواريخ؟": "كرونو"}})));
+    let r = Registry::with_builtin();
+    let out = r.execute(&c, NAME, json!({"questions": arabic}));
+    assert!(!out.is_error, "the schema must accept Arabic, not only ASCII: {}", out.text);
+
+    let seen = seen.lock().unwrap_or_else(|e| e.into_inner());
+    assert_eq!(seen.len(), 1, "the broker must be asked exactly once");
+    assert_eq!(
+        seen[0].questions.as_ref(),
+        Some(&arabic),
+        "the Arabic question and its labels reach the host unchanged"
+    );
+    let labels: Vec<&str> = seen[0]
+        .questions
+        .as_ref()
+        .expect("questions")
+        .as_array()
+        .expect("array")[0]["options"]
+        .as_array()
+        .expect("options")
+        .iter()
+        .map(|o| o["label"].as_str().expect("label"))
+        .collect();
+    assert_eq!(labels, vec!["كرونو", "تايم"], "each label keeps its own Arabic, in order");
+
+    assert_eq!(out.meta["answers"]["تحب نستخدم أنهي مكتبة للتواريخ؟"], json!("كرونو"));
+    assert_eq!(
+        out.text,
+        ANSWERED.replace("{answers}", "\"تحب نستخدم أنهي مكتبة للتواريخ؟\"=\"كرونو\""),
+        "the reported answer is the Arabic question and the Arabic label, quoted as the reference quotes"
+    );
+    assert!(!out.text.contains('\u{FFFD}'), "no replacement character anywhere: {}", out.text);
+}
+
+#[test]
 fn a_flat_snake_case_question_is_refused() {
     let c = ctx();
     let _ = with_broker(&c, accept(json!({"answers": {}})));

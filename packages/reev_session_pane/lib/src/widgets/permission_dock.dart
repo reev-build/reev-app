@@ -32,6 +32,12 @@ class _PermissionDockState extends State<PermissionDock> {
   /// decision, and one tap away from any row it can be a mis-tap.
   String? _picked;
 
+  /// What the user has typed into the note. Kept here, not only in the field,
+  /// because a note is not always an answer of its own: the reference types the
+  /// reason into the picked deny row and submits the two together
+  /// (PermissionDialog.tsx:1215-1252), and Confirm has to carry it.
+  String _note = '';
+
   /// Focus targets: one per numbered row, keyed by option id, plus the note
   /// field. A permission that appears moves focus onto its first option, so a
   /// screen reader announces the choice instead of leaving focus on whatever
@@ -65,6 +71,7 @@ class _PermissionDockState extends State<PermissionDock> {
     // A different prompt is a different question; the pick does not carry.
     if (old.prompt.id != widget.prompt.id) {
       _picked = null;
+      _note = '';
       _focusFirstOption();
     }
   }
@@ -176,6 +183,17 @@ class _PermissionDockState extends State<PermissionDock> {
     }
     setState(() => _picked = e.id);
     _focusPicked(e);
+  }
+
+  /// The note as a rejection's reason, or null when it is not one: only a
+  /// reject carries a reason, and only when something was typed.
+  String? _reasonFor(String optionId) {
+    final e = widget.prompt.options
+        .where((o) => !o.freeText && o.id == optionId)
+        .firstOrNull;
+    if (e == null || !_isReject(e)) return null;
+    final typed = _note.trim();
+    return typed.isEmpty ? null : typed;
   }
 
   /// The picked row takes focus, so a screen reader lands on the choice.
@@ -312,14 +330,29 @@ class _PermissionDockState extends State<PermissionDock> {
                     // row. Disabled-looking until something is picked, because it has
                     // nothing to confirm yet.
                     confirmLabel: s.t('confirm'),
-                    onConfirm:
-                        picked == null ? null : () => onAnswer(picked, null),
+                    onConfirm: picked == null
+                        ? null
+                        : () => onAnswer(picked, _reasonFor(picked)),
                     freeTextHint: free == null ? null : s.t('permFree'),
                     freeTextSendLabel: free == null ? null : s.t('send'),
                     onFreeText: free == null
                         ? null
-                        : (text) => onAnswer(free.id, text.trim()),
+                        : (text) {
+                            final typed = text.trim();
+                            // A note typed while a rejection is picked is that
+                            // rejection's reason: it answers the deny row, the
+                            // way the reference submits it. With nothing picked
+                            // the note is the answer itself, on the free-text
+                            // option the wire offered for it.
+                            final reject = o
+                                .where((e) => !e.freeText && e.id == _picked)
+                                .where(_isReject)
+                                .firstOrNull;
+                            _note = '';
+                            onAnswer(reject?.id ?? free.id, typed);
+                          },
                     noteFocusNode: free == null ? null : _noteFocus,
+                    onNoteChanged: (v) => _note = v,
                   ),
                 ),
               ),

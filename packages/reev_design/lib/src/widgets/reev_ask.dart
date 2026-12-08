@@ -75,6 +75,7 @@ class ReevApprovalDock extends StatelessWidget {
     this.freeTextSendLabel,
     this.onFreeText,
     this.noteFocusNode,
+    this.onNoteChanged,
     this.pinActions = false,
     this.keyboardHint,
     this.originLabel,
@@ -122,6 +123,11 @@ class ReevApprovalDock extends StatelessWidget {
   /// focus onto the field when the note is the row the user picked; without
   /// it the field is reachable only by tapping.
   final FocusNode? noteFocusNode;
+
+  /// The note as it is typed. The host needs it because a note is not always
+  /// an answer of its own: the reference types the reason into the picked
+  /// deny row and sends the two together, so Confirm has to carry it.
+  final ValueChanged<String>? onNoteChanged;
 
   /// Keep the option rows and Confirm pinned while the content above them
   /// scrolls, the way the reference's bounded permission dialog does
@@ -413,6 +419,7 @@ class ReevApprovalDock extends StatelessWidget {
                         sendLabel: freeTextSendLabel ?? '',
                         onSend: onFreeText!,
                         focusNode: noteFocusNode,
+                        onChanged: onNoteChanged,
                       ),
                     ],
                   ],
@@ -1632,11 +1639,13 @@ class _FreeText extends StatefulWidget {
     required this.sendLabel,
     required this.onSend,
     this.focusNode,
+    this.onChanged,
   });
   final String hint;
   final String sendLabel;
   final ValueChanged<String> onSend;
   final FocusNode? focusNode;
+  final ValueChanged<String>? onChanged;
   @override
   State<_FreeText> createState() => _FreeTextState();
 }
@@ -1672,7 +1681,10 @@ class _FreeTextState extends State<_FreeText> {
           child: TextField(
             controller: _c,
             focusNode: widget.focusNode,
-            onChanged: (_) => setState(() {}),
+            onChanged: (v) {
+              widget.onChanged?.call(v);
+              setState(() {});
+            },
             onSubmitted: (_) => _send(),
             textInputAction: TextInputAction.send,
             // The reference caps its deny/refine note and holds it to five

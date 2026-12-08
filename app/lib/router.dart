@@ -8,6 +8,7 @@ import 'l10n/app_localization.dart';
 import 'page_transitions.dart';
 import 'screens/placeholder.dart';
 import 'screens/active_composer_base.dart';
+import 'screens/diff_screen.dart';
 import 'screens/marketplace_screen.dart';
 import 'screens/review_screen.dart';
 import 'screens/session_screen.dart';
@@ -151,7 +152,7 @@ GoRouter buildRouter({String initialLocation = Routes.home}) => GoRouter(
               builder: (c, s) {
                 final p = Uri.decodeComponent(s.pathParameters['path']!);
                 return ReevSlotsScope.of(c).diff?.call(c, p) ??
-                    SlotPlaceholder(p);
+                    DiffScreen(path: p);
               },
             ),
           ],

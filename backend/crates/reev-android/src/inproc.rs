@@ -1730,7 +1730,7 @@ mod app_tool_surface_tests {
     /// it needs the owner's approval - a newly advertised tool with no contract entry is a question
     /// for him, not a line to append.
     const APP_NATIVE_TOOLS: &[(&str, &str)] = &[
-        ("ApplyPatch", "hand-written schema in patch.rs"),
+        ("ApplyPatch", "hand-written schema in patch.rs; his app ships no ApplyPatch row (its builtInTools dump has none) and upstream comments the entry out at apps/zcode-cli/packages/core/src/tool/handlers/index.ts:86, so this tool is ours on purpose - wider than his app, never narrower"),
         ("Browser", "hand-written schema in browser_tool.rs (the WebView command envelope)"),
         ("CodeSearch", "hand-written schema in semantic.rs"),
         ("Doctor", "hand-written schema in doctor.rs"),

@@ -6753,10 +6753,6 @@
   "@modelTrajectoryError": {
     "description": "Source key: modelTrajectory.error"
   },
-  "modelTrajectoryTruncatedNotice": "Too many records, showing the most recent calls",
-  "@modelTrajectoryTruncatedNotice": {
-    "description": "Source key: modelTrajectory.truncatedNotice"
-  },
   "modelTrajectorySummaryTokens": "Total token usage",
   "@modelTrajectorySummaryTokens": {
     "description": "Source key: modelTrajectory.summaryTokens"

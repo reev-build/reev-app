@@ -5199,10 +5199,6 @@ class ReevL10nAr extends ReevL10n {
   String get modelTrajectoryError => 'فشل تحميل المسار';
 
   @override
-  String get modelTrajectoryTruncatedNotice =>
-      'سجلات كثيرة، تُعرض أحدث الاستدعاءات';
-
-  @override
   String get modelTrajectorySummaryTokens => 'إجمالي استخدام الرموز';
 
   @override

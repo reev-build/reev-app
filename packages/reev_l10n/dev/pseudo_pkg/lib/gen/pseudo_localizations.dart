@@ -9101,12 +9101,6 @@ abstract class ReevPseudoL10n {
   /// **'Failed to load trajectory'**
   String get modelTrajectoryError;
 
-  /// Source key: modelTrajectory.truncatedNotice
-  ///
-  /// In en, this message translates to:
-  /// **'Too many records, showing the most recent calls'**
-  String get modelTrajectoryTruncatedNotice;
-
   /// Source key: modelTrajectory.summaryCalls
   ///
   /// In en, this message translates to:

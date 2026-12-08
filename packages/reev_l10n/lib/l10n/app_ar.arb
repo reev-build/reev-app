@@ -5209,7 +5209,6 @@
   "modelTrajectoryLoading": "جارٍ تحميل المسار…",
   "modelTrajectoryEmpty": "لا استدعاءات نماذج مسجلة (وكيل Reev وحده يكتب model-io)",
   "modelTrajectoryError": "فشل تحميل المسار",
-  "modelTrajectoryTruncatedNotice": "سجلات كثيرة، تُعرض أحدث الاستدعاءات",
   "modelTrajectorySummaryCalls": "{count, plural, zero{لا استدعاءات} one{استدعاء واحد} two{استدعاءان} few{{count} استدعاءات} many{{count} استدعاءً} other{{count} استدعاءً}}",
   "modelTrajectorySummaryTokens": "إجمالي استخدام الرموز",
   "modelTrajectoryAttempt": "المحاولة ⁨{attempt}⁩",

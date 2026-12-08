@@ -6805,10 +6805,6 @@
  "@modelTrajectoryError": {
   "description": "Source key: modelTrajectory.error"
  },
- "modelTrajectoryTruncatedNotice": "[Ŧõõ màñý réçõrđš, šhõwîñg ŧhé mõšŧ réçéñŧ çàłłš····~~~~~~~~~]",
- "@modelTrajectoryTruncatedNotice": {
-  "description": "Source key: modelTrajectory.truncatedNotice"
- },
  "modelTrajectorySummaryCalls": "[{count} çàłłš·]",
  "@modelTrajectorySummaryCalls": {
   "description": "Source key: modelTrajectory.summaryCalls",

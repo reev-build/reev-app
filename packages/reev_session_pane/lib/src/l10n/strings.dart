@@ -407,6 +407,12 @@ class PaneStrings {
     'modelTrajectoryTitle': 'Model trajectory',
     'modelTrajectoryEmpty':
         'No model calls recorded (only Reev Agent writes model-io)',
+    // Three different drops set the answer's `truncated` flag, and they drop from
+    // opposite ends: the read's limit keeps the newest calls and loses the oldest, the
+    // per-turn ceiling stops recording so the newest calls of that turn are the ones
+    // missing, and the file roll drops the oldest. This sentence is true of all three on
+    // purpose. Do not "fix" it into one that names an end: it would be false for the
+    // other two, and the direction is not on the wire to check.
     'modelTrajectoryTruncated':
         'Some calls are missing from this list',
     'modelTrajectoryRecordCut': 'Cut to fit the size limit',
@@ -1065,6 +1071,7 @@ class PaneStrings {
     'modelTrajectoryTitle': 'مسار النموذج',
     'modelTrajectoryEmpty':
         'لا استدعاءات نماذج مسجلة (وكيل Reev وحده يكتب model-io)',
+    // Same sentence, same reason: see the note above the English entry.
     'modelTrajectoryTruncated':
         'بعض الاستدعاءات غير موجودة في هذه القائمة',
     'modelTrajectoryRecordCut': 'مقتطع لحد الحجم',

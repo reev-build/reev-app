@@ -5196,10 +5196,6 @@ class ReevPseudoL10nAr extends ReevPseudoL10n {
   String get modelTrajectoryError => 'حاذسجث فض سضاث فعارجتفضعن';
 
   @override
-  String get modelTrajectoryTruncatedNotice =>
-      'فضض شاصن عجتضعثغ, غدضلذصخ فدج شضغف عجتجصف تاسسغ';
-
-  @override
   String modelTrajectorySummaryCalls(num count) {
     return '$count تاسسغ';
   }
@@ -30651,10 +30647,6 @@ class ReevPseudoL10nArXb extends ReevPseudoL10nAr {
 
   @override
   String get modelTrajectoryError => 'حاذسجث فض سضاث فعارجتفضعن';
-
-  @override
-  String get modelTrajectoryTruncatedNotice =>
-      'فضض شاصن عجتضعثغ, غدضلذصخ فدج شضغف عجتجصف تاسسغ';
 
   @override
   String modelTrajectorySummaryCalls(num count) {

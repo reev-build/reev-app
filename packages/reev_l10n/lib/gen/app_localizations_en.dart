@@ -5182,10 +5182,6 @@ class ReevL10nEn extends ReevL10n {
   String get modelTrajectoryError => 'Failed to load trajectory';
 
   @override
-  String get modelTrajectoryTruncatedNotice =>
-      'Too many records, showing the most recent calls';
-
-  @override
   String get modelTrajectorySummaryTokens => 'Total token usage';
 
   @override

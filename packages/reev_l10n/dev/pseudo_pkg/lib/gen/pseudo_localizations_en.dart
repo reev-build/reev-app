@@ -5196,10 +5196,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get modelTrajectoryError => 'Failed to load trajectory';
 
   @override
-  String get modelTrajectoryTruncatedNotice =>
-      'Too many records, showing the most recent calls';
-
-  @override
   String modelTrajectorySummaryCalls(num count) {
     return '$count calls';
   }
@@ -30676,10 +30672,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get modelTrajectoryError => '[Fàîłéđ ŧõ łõàđ ŧràjéçŧõrý····~~~]';
-
-  @override
-  String get modelTrajectoryTruncatedNotice =>
-      '[Ŧõõ màñý réçõrđš, šhõwîñg ŧhé mõšŧ réçéñŧ çàłłš····~~~~~~~~~]';
 
   @override
   String modelTrajectorySummaryCalls(num count) {

@@ -10322,6 +10322,14 @@ class ReevL10nEn extends ReevL10n {
   String get settingsMigrationSourceDirectory => 'Source directory';
 
   @override
+  String get settingsMigrationSourceMissing =>
+      'No Claude Code history was found on this device. REEV looks in ~/.claude/projects under the home directory.';
+
+  @override
+  String get settingsMigrationHostUnreachable =>
+      'Migration needs the host on this device, and the app is not connected to it.';
+
+  @override
   String get settingsMigrationNoticeTitle => 'How migration works';
 
   @override

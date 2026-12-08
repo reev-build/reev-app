@@ -195,6 +195,17 @@ final List<SettingsSectionDef> _base = [
     title: (l) => l.archivesNav,
     group: SettingsSectionGroupId.dataAndStats,
   ),
+  // Row 9: the reference's Migration section, whose id this enum has carried since the
+  // port and whose nav row, body and strings were missing. Not gated on the platform: the
+  // reference hides it behind `isDesktop` because Claude Code runs on a desktop, and here
+  // the host is the phone (with a Debian environment that can run it), so the section asks
+  // its own host whether there is history to import instead of guessing from the screen.
+  SettingsSectionDef(
+    id: SettingsSectionId.migration,
+    icon: Icons.history,
+    title: (l) => l.settingsMigrationTitle,
+    group: SettingsSectionGroupId.dataAndStats,
+  ),
 ];
 
 /// Port of `createSettingsPageConfig`.

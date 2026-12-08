@@ -411,5 +411,7 @@
  "debugInfoTraceId": "phase2",
  "debugInfoSessionId": "phase2",
  "debugInfoProvider": "phase2",
- "debugInfoCopied": "phase2"
+ "debugInfoCopied": "phase2",
+ "settingsMigrationSourceMissing": "pending-review",
+ "settingsMigrationHostUnreachable": "pending-review"
 }

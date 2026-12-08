@@ -4,6 +4,7 @@ import 'package:reev_l10n/reev_l10n.dart';
 
 import '../state/db_pool_idle_wire.dart';
 import '../state/permission_timeout_wire.dart';
+import '../state/session_migration_wire.dart';
 import '../state/settings_state.dart';
 import '../widgets/parts.dart';
 
@@ -16,9 +17,11 @@ class SettingsEnv {
     this.isMac = false,
     this.hasWorkspace = true,
     this.isRemoteWorkspace = false,
+    this.workspacePath,
     this.powerWire,
     this.permissionTimeoutWire,
     this.dbPoolIdleWire,
+    this.sessionMigration,
   });
   final bool isDesktop,
       isWindows,
@@ -26,6 +29,11 @@ class SettingsEnv {
       isMac,
       hasWorkspace,
       isRemoteWorkspace;
+
+  /// The workspace this page was opened from, when there is one. The Migration section's
+  /// "current workspace" filter narrows to it; with no path the filter is offered and
+  /// disabled, and the section says so rather than silently scanning everything.
+  final String? workspacePath;
 
   /// Push a power setting to the hub and get its answer. Null on a host that
   /// cannot take it (no hub connection, desktop, tests): the power card then
@@ -41,6 +49,12 @@ class SettingsEnv {
   /// no route (desktop, a fixture): the row then renders nothing, because a
   /// control with nowhere to write is not a control.
   final DbPoolIdleWire? dbPoolIdleWire;
+
+  /// The Claude session scan, shared with the onboarding wizard so the two surfaces read
+  /// one scan. Null when the app has no host to ask: the Migration section then draws the
+  /// unavailable state instead of an empty result, because a control with nowhere to go is
+  /// not a control and an empty list is a claim.
+  final SessionMigrationWire? sessionMigration;
 }
 
 /// What every section builder receives.

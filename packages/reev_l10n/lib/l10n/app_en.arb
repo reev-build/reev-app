@@ -13610,6 +13610,14 @@
   "@settingsMigrationSourceDirectory": {
     "description": "Source key: settings.migration.sourceDirectory"
   },
+  "settingsMigrationSourceMissing": "No Claude Code history was found on this device. REEV looks in ~/.claude/projects under the home directory.",
+  "@settingsMigrationSourceMissing": {
+    "description": "New id, not in the reference catalog: the reference hides this section wherever isDesktop is false, so it has no words for a host that can look and finds nothing. English ships now; the Arabic is on the native review list (tool/todo-translate.csv) and this key is pending-review in tool/key-status.json, so CI warns instead of requiring a translation nobody approved."
+  },
+  "settingsMigrationHostUnreachable": "Migration needs the host on this device, and the app is not connected to it.",
+  "@settingsMigrationHostUnreachable": {
+    "description": "New id, not in the reference catalog: same reason as settingsMigrationSourceMissing. Says nothing was looked at, which is a different sentence from finding nothing."
+  },
   "settingsMigrationNoticeTitle": "How migration works",
   "@settingsMigrationNoticeTitle": {
     "description": "Source key: settings.migration.noticeTitle"

@@ -37,6 +37,7 @@ import '../shell/plugins_settings_hub.dart';
 import '../shell/resources_hub.dart';
 import '../shell/skills_hub.dart';
 import '../shell/subagent_defs_hub.dart';
+import '../shell/session_migration.dart' show sessionMigrationWireProvider;
 import '../shell/settings_prefs.dart';
 import '../shell/subagent_limits.dart';
 import '../shell/budget_hub.dart';
@@ -52,9 +53,11 @@ import 'storage_usage_page.dart';
 /// gate can be tested from both directions without a desktop build.
 SettingsEnv settingsEnvFor(TargetPlatform platform,
     {bool isWeb = false,
+    String? workspacePath,
     PowerSettingsWire? powerWire,
     PermissionTimeoutWire? permissionTimeoutWire,
-    DbPoolIdleWire? dbPoolIdleWire}) {
+    DbPoolIdleWire? dbPoolIdleWire,
+    SessionMigrationWire? sessionMigration}) {
   final desktop = !isWeb &&
       (platform == TargetPlatform.macOS ||
           platform == TargetPlatform.windows ||
@@ -67,6 +70,8 @@ SettingsEnv settingsEnvFor(TargetPlatform platform,
     powerWire: powerWire,
     permissionTimeoutWire: permissionTimeoutWire,
     dbPoolIdleWire: dbPoolIdleWire,
+    workspacePath: workspacePath,
+    sessionMigration: sessionMigration,
   );
 }
 
@@ -1184,6 +1189,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 ? null
                 : (minutes) =>
                     dbPoolIdle(ref.read(hubHttpProvider), minutes),
+            // The workspace the page was opened from, for the Migration section's
+            // "current workspace" filter.
+            workspacePath: ref.read(activeComposerBaseProvider)?.workspace.path,
+            // One scan, shared with the first-run dialog: the section and the wizard
+            // cannot disagree about which workspaces hold Claude sessions.
+            sessionMigration: ref.read(sessionMigrationWireProvider),
           ),
           onHubChanged: (h) {
             if (h != _atHub) setState(() => _atHub = h);

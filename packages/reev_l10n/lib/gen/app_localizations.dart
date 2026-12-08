@@ -77,8 +77,7 @@ abstract class ReevL10n {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -86,9 +85,7 @@ abstract class ReevL10n {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
     delegate,
-    GlobalMaterialLocalizations.delegate,
-    GlobalCupertinoLocalizations.delegate,
-    GlobalWidgetsLocalizations.delegate,
+    ...GlobalMaterialLocalizations.delegates,
   ];
 
   /// A list of this localizations delegate's supported locales.
@@ -18016,6 +18013,18 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Source directory'**
   String get settingsMigrationSourceDirectory;
+
+  /// New id, not in the reference catalog: the reference hides this section wherever isDesktop is false, so it has no words for a host that can look and finds nothing. English ships now; the Arabic is on the native review list (tool/todo-translate.csv) and this key is pending-review in tool/key-status.json, so CI warns instead of requiring a translation nobody approved.
+  ///
+  /// In en, this message translates to:
+  /// **'No Claude Code history was found on this device. REEV looks in ~/.claude/projects under the home directory.'**
+  String get settingsMigrationSourceMissing;
+
+  /// New id, not in the reference catalog: same reason as settingsMigrationSourceMissing. Says nothing was looked at, which is a different sentence from finding nothing.
+  ///
+  /// In en, this message translates to:
+  /// **'Migration needs the host on this device, and the app is not connected to it.'**
+  String get settingsMigrationHostUnreachable;
 
   /// Source key: settings.migration.noticeTitle
   ///

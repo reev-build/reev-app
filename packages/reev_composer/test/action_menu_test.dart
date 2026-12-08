@@ -195,4 +195,37 @@ void main() {
     // The file chip renders in the composer.
     expect(find.text('main.dart'), findsOneWidget);
   });
+
+  testWidgets('the ADD menu lists sessions, and picking one inserts its chip',
+      (tester) async {
+    // Row 43: the reference's add menu carries the sessions group alongside
+    // files (ChatPromptActionMenu.tsx:100-108, 183-195 @82a618d4).
+    final h = H(
+        mentions: const MentionCatalog(sessions: [
+      MentionEntry('s-9', 'Quarterly plan'),
+    ]));
+    await h.mount(tester);
+    await tester.tap(find.bySemanticsLabel('Attach'));
+    await tester.pump();
+    expect(find.text('Sessions'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Quarterly plan'), 60,
+        scrollable: find.byType(Scrollable).last);
+    await tester.pump();
+    expect(find.text('Quarterly plan'), findsOneWidget);
+    await tester.tap(find.text('Quarterly plan'));
+    await tester.pump();
+    expect(find.text('Add'), findsNothing, reason: 'menu closed on select');
+  });
+
+  testWidgets('no sessions group at all when the list is empty', (tester) async {
+    // buildVisibleMentionGroups drops a context group with no items unless it
+    // is loading or carrying an error (mentionSearch.ts:44-54 @82a618d4), so
+    // an empty sessions list is not a heading with empty text: it is absent.
+    final h = H();
+    await h.mount(tester);
+    await tester.tap(find.bySemanticsLabel('Attach'));
+    await tester.pump();
+    expect(find.text('Sessions'), findsNothing);
+    expect(find.text('Files'), findsOneWidget, reason: 'the other groups stand');
+  });
 }

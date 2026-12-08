@@ -493,6 +493,21 @@ class _State extends ConsumerState<ReevComposerView> {
         .toList();
     final files =
         sugg.where((s) => s.group == widget.labels.titles.files).toList();
+    // Row 43: the reference's add menu carries the same context groups the
+    // mention panel does - files and sessions, each with its own empty text
+    // (ChatPromptActionMenu.tsx:100-108, 183-195 @82a618d4). We had files only.
+    final sessions =
+        sugg.where((s) => s.group == widget.labels.titles.sessions).toList();
+    final menuRows = (addRows.isEmpty ? 0 : 1 + addRows.length) +
+        1 +
+        (plugins.isEmpty ? 1 : plugins.length) +
+        1 +
+        (files.isEmpty ? 1 : files.length) +
+        // The reference shows a context group only when it has items (or is
+        // loading, or carries an error or notice) - buildVisibleMentionGroups,
+        // mentions/mentionSearch.ts:44-54 @82a618d4. An empty sessions list
+        // gets no heading and no empty row here.
+        (sessions.isEmpty ? 0 : 1 + sessions.length);
     return Material(
       color: colors.card,
       elevation: 8,
@@ -508,12 +523,11 @@ class _State extends ConsumerState<ReevComposerView> {
               // Menu rows are at least minTouchTarget tall; the section
               // labels are static and excluded from the overflow estimate.
               minItemExtent: ReevSpacing.minTouchTarget,
-              lazyCount: addRows.length + plugins.length + files.length,
-              itemCount: (addRows.isEmpty ? 0 : 1 + addRows.length) +
-                  1 +
-                  (plugins.isEmpty ? 1 : plugins.length) +
-                  1 +
-                  (files.isEmpty ? 1 : files.length),
+              // Section labels and empty rows are real rows too, so the
+              // lazy count has to be the item count; counting only the
+              // suggestion entries cut the last group off the end.
+              lazyCount: menuRows,
+              itemCount: menuRows,
               itemBuilder: (context, i) {
                 var j = i;
                 if (addRows.isNotEmpty) {
@@ -552,20 +566,43 @@ class _State extends ConsumerState<ReevComposerView> {
                 }
                 j--;
                 if (files.isEmpty) {
-                  return _menuRow(context,
-                      icon: Icons.insert_drive_file_outlined,
-                      label: searching,
-                      onTap: null);
+                  if (j == 0) {
+                    return _menuRow(context,
+                        icon: Icons.insert_drive_file_outlined,
+                        label: searching,
+                        onTap: null);
+                  }
+                  j--;
+                } else {
+                  if (j < files.length) {
+                    final f = files[j];
+                    return _menuRow(
+                      context,
+                      icon: f.chip.id?.endsWith('/') == true
+                          ? Icons.folder_outlined
+                          : Icons.insert_drive_file_outlined,
+                      label: f.chip.label,
+                      subtitle: f.subtitle,
+                      onTap: () => _pickMenuSuggestion(f),
+                    );
+                  }
+                  j -= files.length;
                 }
-                final s = files[j];
+                if (sessions.isEmpty) {
+                  // Unreachable: menuRows counts nothing for an empty group.
+                  return const SizedBox.shrink();
+                }
+                if (j == 0) {
+                  return ReevPillListLabel(label: widget.labels.titles.sessions);
+                }
+                j--;
+                final sess = sessions[j];
                 return _menuRow(
                   context,
-                  icon: s.chip.id?.endsWith('/') == true
-                      ? Icons.folder_outlined
-                      : Icons.insert_drive_file_outlined,
-                  label: s.chip.label,
-                  subtitle: s.subtitle,
-                  onTap: () => _pickMenuSuggestion(s),
+                  icon: Icons.forum_outlined,
+                  label: sess.chip.label,
+                  subtitle: sess.subtitle,
+                  onTap: () => _pickMenuSuggestion(sess),
                 );
               },
             ),

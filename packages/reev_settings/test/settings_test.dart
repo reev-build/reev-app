@@ -12,10 +12,11 @@ const lg = Size(1180, 900);
 const md = Size(900, 800);
 const phone = Size(390, 844);
 
-final visibleDesktop = createSettingsPageConfig(isDesktop: true).sections.map((s) => s.id).toList();
+final visibleDesktop = createSettingsPageConfig(
+  isDesktop: true,
+).sections.map((s) => s.id).toList();
 
 BuildContext context0(WidgetTester t) => t.element(find.byType(SettingsPage));
-
 
 /// Seeded installed-plugin rows for the settings_test plugin goldens and
 /// alignment checks, built from the real plugins/overview shape through
@@ -23,106 +24,193 @@ BuildContext context0(WidgetTester t) => t.element(find.byType(SettingsPage));
 /// renders the live overview list).
 SettingsController pluginsSeededController() {
   final c = SettingsController.fixture();
-  c.update((s) => s.plugins = [
-    pluginItemFromOverview({
-      'id': 'docs-helper@zcode-official',
-      'name': 'Docs Helper',
-      'marketplace': 'zcode-official',
-      'enabled': true,
-      'scope': 'user',
-      'installPath': '/home/u/.reev/plugins/zcode-official/docs-helper',
-      'version': '0.9.2',
-      'description': 'Search and cite documentation.',
-      'installedAt': '2026-11-20T09:30:00Z',
-      'updateStatus': 'update-available',
-      'latestVersion': '1.0.0',
-    }),
-    pluginItemFromOverview({
-      'id': 'design-review@zcode-official',
-      'name': 'Design Review',
-      'marketplace': 'zcode-official',
-      'enabled': false,
-      'scope': 'workspace',
-      'installPath': '/home/u/work/proj/.reev/plugins/design-review',
-      'version': '2.1.0',
-      'installedAt': '2026-10-02T12:00:00Z',
-      'updateStatus': 'none',
-    }),
-  ]);
+  c.update(
+    (s) => s.plugins = [
+      pluginItemFromOverview({
+        'id': 'docs-helper@zcode-official',
+        'name': 'Docs Helper',
+        'marketplace': 'zcode-official',
+        'enabled': true,
+        'scope': 'user',
+        'installPath': '/home/u/.reev/plugins/zcode-official/docs-helper',
+        'version': '0.9.2',
+        'description': 'Search and cite documentation.',
+        'installedAt': '2026-11-20T09:30:00Z',
+        'updateStatus': 'update-available',
+        'latestVersion': '1.0.0',
+      }),
+      pluginItemFromOverview({
+        'id': 'design-review@zcode-official',
+        'name': 'Design Review',
+        'marketplace': 'zcode-official',
+        'enabled': false,
+        'scope': 'workspace',
+        'installPath': '/home/u/work/proj/.reev/plugins/design-review',
+        'version': '2.1.0',
+        'installedAt': '2026-10-02T12:00:00Z',
+        'updateStatus': 'none',
+      }),
+    ],
+  );
   return c;
 }
 
 void main() {
-  testWidgets('Appearance theme picker persists id, switches mode, lists 12+12, ar names, no overflow at 2x', (t) async {
-    final c = SettingsController.fixture();
-    await pumpAt(t, settingsApp(section: SettingsSectionId.appearance, rtl: true, textScale: 2, controller: c), const Size(390, 844));
-    expect(realException(t), isNull);
-    expect(ReevThemes.dark.length, 14);
-    expect(ReevThemes.light.length, 12);
-    final target = ReevThemes.light[3];
-    final f = find.bySemanticsLabel(target.nameAr);
-    await t.ensureVisible(f.first);
-    await t.tap(f.first, warnIfMissed: false);
-    await t.pumpAndSettle();
-    expect(c.lightVariant, target.id);
-    expect(c.themeMode, SettingsThemeMode.zaiLight);
-    expect(realException(t), isNull);
-  });
+  testWidgets(
+    'Appearance theme picker persists id, switches mode, lists 12+12, ar names, no overflow at 2x',
+    (t) async {
+      final c = SettingsController.fixture();
+      await pumpAt(
+        t,
+        settingsApp(
+          section: SettingsSectionId.appearance,
+          rtl: true,
+          textScale: 2,
+          controller: c,
+        ),
+        const Size(390, 844),
+      );
+      expect(realException(t), isNull);
+      expect(ReevThemes.dark.length, 14);
+      expect(ReevThemes.light.length, 12);
+      final target = ReevThemes.light[3];
+      final f = find.bySemanticsLabel(target.nameAr);
+      await t.ensureVisible(f.first);
+      await t.tap(f.first, warnIfMissed: false);
+      await t.pumpAndSettle();
+      expect(c.lightVariant, target.id);
+      expect(c.themeMode, SettingsThemeMode.zaiLight);
+      expect(realException(t), isNull);
+    },
+  );
 
-  testWidgets('Appearance: original dark variants come first, font size field clamps', (t) async {
-    final c = SettingsController.fixture();
-    await pumpAt(t, settingsApp(section: SettingsSectionId.appearance, controller: c), const Size(390, 844));
-    final names = ['Default Dark', 'OLED Black', 'Midnight', 'Graphite', 'Deep Navy', 'Dim Dark'];
-    double? lastTop;
-    for (final n in names) {
-      final f = find.bySemanticsLabel(n);
-      expect(f, findsOneWidget, reason: n);
-      final top = t.getTopLeft(f).dy;
-      if (lastTop != null) expect(top >= lastTop - 0.5, isTrue, reason: n);
-      lastTop = top;
-    }
-    final field = find.bySemanticsLabel('UI font size');
-    expect(field, findsWidgets);
-    expect(realException(t), isNull);
-  });
+  testWidgets(
+    'Appearance: original dark variants come first, font size field clamps',
+    (t) async {
+      final c = SettingsController.fixture();
+      await pumpAt(
+        t,
+        settingsApp(section: SettingsSectionId.appearance, controller: c),
+        const Size(390, 844),
+      );
+      final names = [
+        'Default Dark',
+        'OLED Black',
+        'Midnight',
+        'Graphite',
+        'Deep Navy',
+        'Dim Dark',
+      ];
+      double? lastTop;
+      for (final n in names) {
+        final f = find.bySemanticsLabel(n);
+        expect(f, findsOneWidget, reason: n);
+        final top = t.getTopLeft(f).dy;
+        if (lastTop != null) expect(top >= lastTop - 0.5, isTrue, reason: n);
+        lastTop = top;
+      }
+      final field = find.bySemanticsLabel('UI font size');
+      expect(field, findsWidgets);
+      expect(realException(t), isNull);
+    },
+  );
 
-  testWidgets('SettingsPage inherits the Reev dark theme from the app (no local theme)', (t) async {
-    await pumpAt(t, settingsApp(section: SettingsSectionId.general, dark: true), const Size(1000, 800));
-    final dark = context0(t).colors.background;
-    await pumpAt(t, settingsApp(section: SettingsSectionId.general, dark: false), const Size(1000, 800));
-    final light = context0(t).colors.background;
-    expect(dark, isNot(equals(light)));
-    expect(dark.computeLuminance(), lessThan(0.2));
-    expect(light.computeLuminance(), greaterThan(0.6));
-  });
+  testWidgets(
+    'SettingsPage inherits the Reev dark theme from the app (no local theme)',
+    (t) async {
+      await pumpAt(
+        t,
+        settingsApp(section: SettingsSectionId.general, dark: true),
+        const Size(1000, 800),
+      );
+      final dark = context0(t).colors.background;
+      await pumpAt(
+        t,
+        settingsApp(section: SettingsSectionId.general, dark: false),
+        const Size(1000, 800),
+      );
+      final light = context0(t).colors.background;
+      expect(dark, isNot(equals(light)));
+      expect(dark.computeLuminance(), lessThan(0.2));
+      expect(light.computeLuminance(), greaterThan(0.6));
+    },
+  );
 
   group('navigation model (ports settingsPageConfig.ts)', () {
     test('hidden sections never appear', () {
-      for (final hidden in [SettingsSectionId.automations, SettingsSectionId.plugins, SettingsSectionId.workspaceFileSearch]) {
+      for (final hidden in [
+        SettingsSectionId.automations,
+        SettingsSectionId.plugins,
+        SettingsSectionId.workspaceFileSearch,
+      ]) {
         expect(visibleDesktop, isNot(contains(hidden)));
       }
     });
     test('computerUse and remoteDevices are desktop only', () {
-      final web = createSettingsPageConfig(isDesktop: false).sections.map((s) => s.id);
+      final web = createSettingsPageConfig(
+        isDesktop: false,
+      ).sections.map((s) => s.id);
       expect(web, isNot(contains(SettingsSectionId.computerUse)));
-      expect(isSettingsSectionAvailable(SettingsSectionId.remoteDevices, false), isFalse);
-      expect(isSettingsSectionAvailable(SettingsSectionId.remoteDevices, true), isTrue);
+      expect(
+        isSettingsSectionAvailable(SettingsSectionId.remoteDevices, false),
+        isFalse,
+      );
+      expect(
+        isSettingsSectionAvailable(SettingsSectionId.remoteDevices, true),
+        isTrue,
+      );
       expect(visibleDesktop, contains(SettingsSectionId.computerUse));
     });
     test('groups and order match the original', () {
       final g = createSettingsPageConfig(isDesktop: true).groups;
-      expect(g.map((x) => x.id.name), ['basics', 'agentCapabilities', 'dataAndStats']);
-      expect(g[0].sections.map((s) => s.id.name), [
-        'general', 'appearance', 'modelProvider', 'browser', 'remoteDevices', 'computerUse', 'shortcuts',
+      expect(g.map((x) => x.id.name), [
+        'basics',
+        'agentCapabilities',
+        'dataAndStats',
       ]);
-      expect(g[1].sections.map((s) => s.id.name), ['memory', 'subagents', 'plugin', 'mcp', 'skill', 'commands', 'hooks']);
-      expect(g[2].sections.map((s) => s.id.name), ['usage', 'archives']);
+      expect(g[0].sections.map((s) => s.id.name), [
+        'general',
+        'appearance',
+        'modelProvider',
+        'browser',
+        'remoteDevices',
+        'computerUse',
+        'shortcuts',
+      ]);
+      expect(g[1].sections.map((s) => s.id.name), [
+        'memory',
+        'subagents',
+        'plugin',
+        'mcp',
+        'skill',
+        'commands',
+        'hooks',
+      ]);
+      // 'migration' is ours, not the reference's: settingsPageConfig.ts keeps Claude
+      // history migration inside onboarding and never lists it as a settings section.
+      // We draw the same section in Settings as well, on purpose, so a user who closed
+      // the wizard can still reach it. This list is the reference order plus that one
+      // deliberate addition - widening it further is a parity break, not a test edit.
+      expect(g[2].sections.map((s) => s.id.name), [
+        'usage',
+        'archives',
+        'migration',
+      ]);
     });
     test('resolve: legacy plugins -> plugin, hidden -> fallback', () {
-      expect(resolveSettingsSection(SettingsSectionId.plugins), SettingsSectionId.plugin);
-      expect(resolveSettingsSection(SettingsSectionId.automations), SettingsSectionId.general);
+      expect(
+        resolveSettingsSection(SettingsSectionId.plugins),
+        SettingsSectionId.plugin,
+      );
+      expect(
+        resolveSettingsSection(SettingsSectionId.automations),
+        SettingsSectionId.general,
+      );
       final vis = createSettingsPageConfig(isDesktop: false).sections;
-      expect(resolveSettingsSectionForPlatform(SettingsSectionId.computerUse, vis), SettingsSectionId.general);
+      expect(
+        resolveSettingsSectionForPlatform(SettingsSectionId.computerUse, vis),
+        SettingsSectionId.general,
+      );
     });
   });
 
@@ -132,7 +220,11 @@ void main() {
       final c = SettingsController.fixture();
       await pumpAt(
         t,
-        settingsApp(section: SettingsSectionId.general, controller: c, onSectionChanged: seen.add),
+        settingsApp(
+          section: SettingsSectionId.general,
+          controller: c,
+          onSectionChanged: seen.add,
+        ),
         lg,
       );
       await t.tap(find.text('Appearance'));
@@ -143,9 +235,15 @@ void main() {
 
     testWidgets('toggle writes through the controller', (t) async {
       final c = SettingsController.fixture();
-      await pumpAt(t, settingsApp(section: SettingsSectionId.general, controller: c), lg);
+      await pumpAt(
+        t,
+        settingsApp(section: SettingsSectionId.general, controller: c),
+        lg,
+      );
       expect(c.notificationEnabled, isTrue);
-      final sw = find.byWidgetPredicate((w) => w is SettingsSwitch && w.label == 'Task notifications');
+      final sw = find.byWidgetPredicate(
+        (w) => w is SettingsSwitch && w.label == 'Task notifications',
+      );
       await t.ensureVisible(sw);
       await t.pumpAndSettle();
       await t.tap(sw);
@@ -154,7 +252,11 @@ void main() {
     });
 
     testWidgets('Arabic renders real translated titles in RTL', (t) async {
-      await pumpAt(t, settingsApp(section: SettingsSectionId.general, rtl: true), lg);
+      await pumpAt(
+        t,
+        settingsApp(section: SettingsSectionId.general, rtl: true),
+        lg,
+      );
       final ctx = t.element(find.byType(SettingsPage));
       expect(Directionality.of(ctx), TextDirection.rtl);
       final l = ReevL10n.of(ctx);
@@ -183,7 +285,11 @@ void main() {
     });
 
     testWidgets('light theme renders without errors', (t) async {
-      await pumpAt(t, settingsApp(section: SettingsSectionId.appearance, dark: false), lg);
+      await pumpAt(
+        t,
+        settingsApp(section: SettingsSectionId.appearance, dark: false),
+        lg,
+      );
       expect(realException(t), isNull);
     });
   });
@@ -192,7 +298,11 @@ void main() {
     for (final rtl in [false, true]) {
       for (final s in visibleDesktop) {
         testWidgets('${s.name} rtl=$rtl phone', (t) async {
-          await pumpAt(t, settingsApp(section: s, rtl: rtl, textScale: 2), phone);
+          await pumpAt(
+            t,
+            settingsApp(section: s, rtl: rtl, textScale: 2),
+            phone,
+          );
           expect(realException(t), isNull);
         });
         testWidgets('${s.name} rtl=$rtl desktop', (t) async {
@@ -207,21 +317,35 @@ void main() {
     for (final s in [SettingsSectionId.plugin]) {
       testWidgets('${s.name} row trailing sits at the end edge', (t) async {
         await pumpAt(
-            t,
-            settingsApp(
-                section: s, rtl: true, controller: pluginsSeededController()),
-            lg);
+          t,
+          settingsApp(
+            section: s,
+            rtl: true,
+            controller: pluginsSeededController(),
+          ),
+          lg,
+        );
         final page = t.getRect(find.byType(SettingsResourceRow).first);
-        final tr = find.descendant(of: find.byType(SettingsResourceRow).first, matching: find.byType(SettingsSwitch));
-        final r = s == SettingsSectionId.plugin ? t.getRect(tr) : t.getRect(find.byType(Text).at(0));
-        if (s == SettingsSectionId.plugin) expect(r.left - page.left, lessThan(24));
+        final tr = find.descendant(
+          of: find.byType(SettingsResourceRow).first,
+          matching: find.byType(SettingsSwitch),
+        );
+        final r = s == SettingsSectionId.plugin
+            ? t.getRect(tr)
+            : t.getRect(find.byType(Text).at(0));
+        if (s == SettingsSectionId.plugin)
+          expect(r.left - page.left, lessThan(24));
       });
     }
   });
 
   group('phone hub', () {
     testWidgets('opens on hub, drills in, back returns', (t) async {
-      await pumpAt(t, settingsApp(section: SettingsSectionId.general, hub: true), phone);
+      await pumpAt(
+        t,
+        settingsApp(section: SettingsSectionId.general, hub: true),
+        phone,
+      );
       expect(find.text('Browser Use'), findsOneWidget);
       await t.tap(find.text('MCP Servers').first);
       await t.pumpAndSettle();
@@ -232,7 +356,11 @@ void main() {
       expect(find.text('Browser Use'), findsOneWidget);
     });
     testWidgets('system back from a section returns to hub', (t) async {
-      await pumpAt(t, settingsApp(section: SettingsSectionId.general, hub: true), phone);
+      await pumpAt(
+        t,
+        settingsApp(section: SettingsSectionId.general, hub: true),
+        phone,
+      );
       await t.tap(find.text('MCP Servers').first);
       await t.pumpAndSettle();
       expect(find.text('No MCP servers installed'), findsOneWidget);
@@ -241,7 +369,16 @@ void main() {
     });
     for (final rtl in [false, true]) {
       testWidgets('hub no overflow 2x rtl=$rtl', (t) async {
-        await pumpAt(t, settingsApp(section: SettingsSectionId.general, hub: true, rtl: rtl, textScale: 2), phone);
+        await pumpAt(
+          t,
+          settingsApp(
+            section: SettingsSectionId.general,
+            hub: true,
+            rtl: rtl,
+            textScale: 2,
+          ),
+          phone,
+        );
         expect(realException(t), isNull);
       });
     }
@@ -251,80 +388,172 @@ void main() {
     for (final s in visibleDesktop) {
       testWidgets('${s.name} ar rtl dark lg', (t) async {
         await pumpAt(t, settingsApp(section: s, rtl: true), lg);
-        await expectLater(find.byType(SettingsPage), matchesGoldenFile('goldens/${s.name}_ar_dark_lg.png'));
+        await expectLater(
+          find.byType(SettingsPage),
+          matchesGoldenFile('goldens/${s.name}_ar_dark_lg.png'),
+        );
       });
     }
-    for (final s in [SettingsSectionId.general, SettingsSectionId.appearance, SettingsSectionId.mcp, SettingsSectionId.modelProvider, SettingsSectionId.usage]) {
+    for (final s in [
+      SettingsSectionId.general,
+      SettingsSectionId.appearance,
+      SettingsSectionId.mcp,
+      SettingsSectionId.modelProvider,
+      SettingsSectionId.usage,
+    ]) {
       testWidgets('${s.name} en ltr light lg', (t) async {
         await pumpAt(t, settingsApp(section: s, dark: false), lg);
-        await expectLater(find.byType(SettingsPage), matchesGoldenFile('goldens/${s.name}_en_light_lg.png'));
+        await expectLater(
+          find.byType(SettingsPage),
+          matchesGoldenFile('goldens/${s.name}_en_light_lg.png'),
+        );
       });
     }
     testWidgets('general ar rtl dark md rail', (t) async {
-      await pumpAt(t, settingsApp(section: SettingsSectionId.general, rtl: true), md);
-      await expectLater(find.byType(SettingsPage), matchesGoldenFile('goldens/general_ar_dark_md.png'));
+      await pumpAt(
+        t,
+        settingsApp(section: SettingsSectionId.general, rtl: true),
+        md,
+      );
+      await expectLater(
+        find.byType(SettingsPage),
+        matchesGoldenFile('goldens/general_ar_dark_md.png'),
+      );
     });
     testWidgets('general ar rtl dark phone strip', (t) async {
-      await pumpAt(t, settingsApp(section: SettingsSectionId.general, rtl: true), phone);
-      await expectLater(find.byType(SettingsPage), matchesGoldenFile('goldens/general_ar_dark_phone.png'));
+      await pumpAt(
+        t,
+        settingsApp(section: SettingsSectionId.general, rtl: true),
+        phone,
+      );
+      await expectLater(
+        find.byType(SettingsPage),
+        matchesGoldenFile('goldens/general_ar_dark_phone.png'),
+      );
     });
     testWidgets('plugin ar rtl dark phone', (t) async {
       await pumpAt(
-          t,
-          settingsApp(
-              section: SettingsSectionId.plugin,
-              rtl: true,
-              controller: pluginsSeededController()),
-          phone);
-      await expectLater(find.byType(SettingsPage), matchesGoldenFile('goldens/plugin_ar_dark_phone.png'));
+        t,
+        settingsApp(
+          section: SettingsSectionId.plugin,
+          rtl: true,
+          controller: pluginsSeededController(),
+        ),
+        phone,
+      );
+      await expectLater(
+        find.byType(SettingsPage),
+        matchesGoldenFile('goldens/plugin_ar_dark_phone.png'),
+      );
     });
     for (final sz in const [Size(412, 915), Size(430, 932)]) {
       for (final s in [SettingsSectionId.plugin]) {
-        testWidgets('${s.name} ar rtl dark ${sz.width.toInt()}x${sz.height.toInt()}', (t) async {
-          await pumpAt(
+        testWidgets(
+          '${s.name} ar rtl dark ${sz.width.toInt()}x${sz.height.toInt()}',
+          (t) async {
+            await pumpAt(
               t,
               settingsApp(
-                  section: s, rtl: true, controller: pluginsSeededController()),
-              sz);
-          await expectLater(find.byType(SettingsPage), matchesGoldenFile('goldens/${s.name}_ar_dark_${sz.width.toInt()}.png'));
-        });
+                section: s,
+                rtl: true,
+                controller: pluginsSeededController(),
+              ),
+              sz,
+            );
+            await expectLater(
+              find.byType(SettingsPage),
+              matchesGoldenFile(
+                'goldens/${s.name}_ar_dark_${sz.width.toInt()}.png',
+              ),
+            );
+          },
+        );
       }
     }
     testWidgets('mcp phone 390 ar', (t) async {
-      await pumpAt(t, settingsApp(section: SettingsSectionId.mcp, rtl: true), phone);
-      await expectLater(find.byType(SettingsPage), matchesGoldenFile('goldens/mcp_ar_dark_phone.png'));
+      await pumpAt(
+        t,
+        settingsApp(section: SettingsSectionId.mcp, rtl: true),
+        phone,
+      );
+      await expectLater(
+        find.byType(SettingsPage),
+        matchesGoldenFile('goldens/mcp_ar_dark_phone.png'),
+      );
     });
     for (final sz in const [Size(390, 844), Size(412, 915), Size(430, 932)]) {
       testWidgets('hub ar rtl dark ${sz.width.toInt()}', (t) async {
-        await pumpAt(t, settingsApp(section: SettingsSectionId.general, hub: true, rtl: true), sz);
-        await expectLater(find.byType(SettingsPage), matchesGoldenFile('goldens/hub_ar_dark_${sz.width.toInt()}.png'));
+        await pumpAt(
+          t,
+          settingsApp(section: SettingsSectionId.general, hub: true, rtl: true),
+          sz,
+        );
+        await expectLater(
+          find.byType(SettingsPage),
+          matchesGoldenFile('goldens/hub_ar_dark_${sz.width.toInt()}.png'),
+        );
       });
     }
     testWidgets('hub en light 390', (t) async {
-      await pumpAt(t, settingsApp(section: SettingsSectionId.general, hub: true, dark: false), phone);
-      await expectLater(find.byType(SettingsPage), matchesGoldenFile('goldens/hub_en_light_390.png'));
+      await pumpAt(
+        t,
+        settingsApp(section: SettingsSectionId.general, hub: true, dark: false),
+        phone,
+      );
+      await expectLater(
+        find.byType(SettingsPage),
+        matchesGoldenFile('goldens/hub_en_light_390.png'),
+      );
     });
     testWidgets('hub ar dark 390 2x', (t) async {
-      await pumpAt(t, settingsApp(section: SettingsSectionId.general, hub: true, rtl: true, textScale: 2), phone);
-      await expectLater(find.byType(SettingsPage), matchesGoldenFile('goldens/hub_ar_dark_390_2x.png'));
+      await pumpAt(
+        t,
+        settingsApp(
+          section: SettingsSectionId.general,
+          hub: true,
+          rtl: true,
+          textScale: 2,
+        ),
+        phone,
+      );
+      await expectLater(
+        find.byType(SettingsPage),
+        matchesGoldenFile('goldens/hub_ar_dark_390_2x.png'),
+      );
     });
-    for (final s in [SettingsSectionId.general, SettingsSectionId.plugin, SettingsSectionId.mcp]) {
+    for (final s in [
+      SettingsSectionId.general,
+      SettingsSectionId.plugin,
+      SettingsSectionId.mcp,
+    ]) {
       testWidgets('${s.name} drill-in ar dark 390 2x', (t) async {
         await pumpAt(
-            t,
-            settingsApp(
-                section: s,
-                rtl: true,
-                textScale: 2,
-                controller: pluginsSeededController()),
-            phone);
-        await expectLater(find.byType(SettingsPage), matchesGoldenFile('goldens/${s.name}_ar_dark_390_2x.png'));
+          t,
+          settingsApp(
+            section: s,
+            rtl: true,
+            textScale: 2,
+            controller: pluginsSeededController(),
+          ),
+          phone,
+        );
+        await expectLater(
+          find.byType(SettingsPage),
+          matchesGoldenFile('goldens/${s.name}_ar_dark_390_2x.png'),
+        );
       });
     }
-    for (final s in [SettingsSectionId.general, SettingsSectionId.modelProvider, SettingsSectionId.skill]) {
+    for (final s in [
+      SettingsSectionId.general,
+      SettingsSectionId.modelProvider,
+      SettingsSectionId.skill,
+    ]) {
       testWidgets('${s.name} ar dark 390 pills', (t) async {
         await pumpAt(t, settingsApp(section: s, rtl: true), phone);
-        await expectLater(find.byType(SettingsPage), matchesGoldenFile('goldens/${s.name}_ar_dark_390.png'));
+        await expectLater(
+          find.byType(SettingsPage),
+          matchesGoldenFile('goldens/${s.name}_ar_dark_390.png'),
+        );
       });
     }
   });
@@ -342,8 +571,12 @@ void main() {
       return c;
     }
 
-    Future<void> openNew(WidgetTester t, SettingsSectionId s,
-        {bool rtl = false, double textScale = 1}) async {
+    Future<void> openNew(
+      WidgetTester t,
+      SettingsSectionId s, {
+      bool rtl = false,
+      double textScale = 1,
+    }) async {
       await pumpAt(
         t,
         settingsApp(
@@ -360,7 +593,11 @@ void main() {
 
     testWidgets('MCP: new server form saves a row', (t) async {
       final c = SettingsController.fixture();
-      await pumpAt(t, settingsApp(section: SettingsSectionId.mcp, controller: c), phone);
+      await pumpAt(
+        t,
+        settingsApp(section: SettingsSectionId.mcp, controller: c),
+        phone,
+      );
       final before = c.mcpServers.length;
       // Empty-state action, carrying the header's label: one name, one action.
       await t.tap(find.widgetWithText(ReevButton, 'Add MCP server'));
@@ -388,7 +625,11 @@ void main() {
       expect(find.textContaining('letters'), findsWidgets);
     });
 
-    for (final s in [SettingsSectionId.mcp, SettingsSectionId.commands, SettingsSectionId.hooks]) {
+    for (final s in [
+      SettingsSectionId.mcp,
+      SettingsSectionId.commands,
+      SettingsSectionId.hooks,
+    ]) {
       testWidgets('${s.name} form ar dark 390 + 2x no overflow', (t) async {
         await openNew(t, s, rtl: true, textScale: 2);
         // The overflow check runs before the golden on purpose: when the golden fails it aborts the
@@ -396,7 +637,10 @@ void main() {
         // that the failing path skips.
         expect(realException(t), isNull);
         await openNew(t, s, rtl: true);
-        await expectLater(find.byType(SettingsPage), matchesGoldenFile('goldens/form_${s.name}_ar_dark_390.png'));
+        await expectLater(
+          find.byType(SettingsPage),
+          matchesGoldenFile('goldens/form_${s.name}_ar_dark_390.png'),
+        );
       });
     }
 
@@ -416,7 +660,10 @@ void main() {
       );
       expect(find.text('New Task'), findsNothing);
       expect(find.text('Ctrl+n'), findsNothing);
-      expect(find.text('This build has no keyboard shortcuts.'), findsOneWidget);
+      expect(
+        find.text('This build has no keyboard shortcuts.'),
+        findsOneWidget,
+      );
       expect(find.text('Reset all to defaults'), findsNothing);
       expect(realException(t), isNull);
     });
@@ -456,7 +703,10 @@ void main() {
       expect(off.pluginName, 'Acme Pack');
       expect(off.scope, 'plugin');
       // An explicit plugin identity wins over the copy's own, and the rest is untouched.
-      final moved = skill.copyWith(pluginId: 'other-pack', pluginName: 'Other Pack');
+      final moved = skill.copyWith(
+        pluginId: 'other-pack',
+        pluginName: 'Other Pack',
+      );
       expect(moved.pluginId, 'other-pack');
       expect(moved.pluginName, 'Other Pack');
       expect(moved.enabled, isTrue);

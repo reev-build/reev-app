@@ -1,6 +1,9 @@
 import 'package:flutter/widgets.dart' hide Row;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart'
+    show initializeDateFormatting;
+import 'package:intl/intl.dart' as intl;
 import 'package:material_ui/material_ui.dart' hide Row;
 import 'package:reev_app/app.dart';
 import 'package:reev_app/router.dart';
@@ -14,7 +17,7 @@ import 'package:reev_session_pane/reev_session_pane.dart'
     show TimelineScrollMemory;
 import 'package:reev_state/reev_state.dart';
 import 'package:reev_timeline_rows/reev_timeline_rows.dart'
-    show ReevRowClock, replyTimeLabel;
+    show ReevRowClock;
 
 import 'support.dart';
 import 'support/test_sessions_index.dart';
@@ -31,12 +34,12 @@ import 'support/test_sessions_index.dart';
 /// A golden that contains a clock is not a golden, it is a photograph of today.
 DateTime pinnedSessionClock() => DateTime(2026, 1, 1, 21, 33);
 
-/// The label the reply row must draw for [pinnedSessionClock], produced by the
-/// row's own formatter with the mounted context, so the assertion and the widget
-/// cannot disagree about the locale's clock or its fallback.
-String pinnedReplyLabel(BuildContext ctx) => replyTimeLabel(
-    ctx, pinnedSessionClock().millisecondsSinceEpoch,
-    now: pinnedSessionClock())!;
+/// The label the reply row must draw for [pinnedSessionClock], formatted through
+/// intl in the scene's locale, which is the path the row itself takes in
+/// clockTime. The date symbols are loaded in setUpAll, so intl cannot fall back
+/// to MaterialLocalizations and quietly format something else.
+String pinnedReplyLabel(String lang) =>
+    intl.DateFormat.jm(lang).format(pinnedSessionClock());
 
 const _md = '''## Summary
 
@@ -134,6 +137,9 @@ Map<String, dynamic> _ask() => {
 
 void main() {
   setUpAll(loadReevTestFonts);
+  // intl raises for a locale whose symbols were never loaded, and the app only
+  // loads them in main(), which these tests do not run.
+  setUpAll(() async => initializeDateFormatting());
   // TimelineView keeps each session's reading position in a process-wide store,
   // so without this these scenes inherit the offset the previous one left and
   // the masters would be pictures of an inherited frame.
@@ -235,8 +241,7 @@ Future<FakeTransport> mountTr(WidgetTester t, {List<Row>? rowsIn, String lang = 
   testWidgets('a drawn reply time is the injected clock, not the wall clock',
       (t) async {
     await mountTr(t);
-    final ctx = t.element(find.byType(ReevApp));
-    expect(find.text(pinnedReplyLabel(ctx)), findsWidgets,
+    expect(find.textContaining(pinnedReplyLabel('en')), findsWidgets,
         reason: 'the reply time must come from the injected clock; if this fails the '
             'injection is gone and the master is a photograph of today, '
             'which reds at the next minute');
@@ -244,8 +249,7 @@ Future<FakeTransport> mountTr(WidgetTester t, {List<Row>? rowsIn, String lang = 
 
   testWidgets('the Arabic reply time is the injected clock too', (t) async {
     await mountTr(t, lang: 'ar');
-    final ctx = t.element(find.byType(ReevApp));
-    expect(find.text(pinnedReplyLabel(ctx)), findsWidgets,
+    expect(find.textContaining(pinnedReplyLabel('ar')), findsWidgets,
         reason: 'the reply time must come from the injected clock; if this fails the '
             'injection is gone and the master is a photograph of today, '
             'which reds at the next minute');

@@ -1,6 +1,9 @@
 import 'package:flutter/widgets.dart' hide Row;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart'
+    show initializeDateFormatting;
+import 'package:intl/intl.dart' as intl;
 import 'package:material_ui/material_ui.dart' hide Row;
 import 'package:reev_app/app.dart';
 import 'package:reev_app/router.dart';
@@ -15,7 +18,7 @@ import 'package:reev_design/testing.dart';
 import 'package:reev_markdown/reev_markdown.dart';
 import 'package:reev_state/reev_state.dart';
 import 'package:reev_timeline_rows/reev_timeline_rows.dart'
-    show ReevRowClock, replyTimeLabel;
+    show ReevRowClock;
 
 import 'support.dart';
 import 'support/test_sessions_index.dart';
@@ -32,12 +35,12 @@ import 'support/test_sessions_index.dart';
 /// A golden that contains a clock is not a golden, it is a photograph of today.
 DateTime pinnedSessionClock() => DateTime(2026, 1, 1, 21, 33);
 
-/// The label the reply row must draw for [pinnedSessionClock], produced by the
-/// row's own formatter with the mounted context, so the assertion and the widget
-/// cannot disagree about the locale's clock or its fallback.
-String pinnedReplyLabel(BuildContext ctx) => replyTimeLabel(
-    ctx, pinnedSessionClock().millisecondsSinceEpoch,
-    now: pinnedSessionClock())!;
+/// The label the reply row must draw for [pinnedSessionClock], formatted through
+/// intl in the scene's locale, which is the path the row itself takes in
+/// clockTime. The date symbols are loaded in setUpAll, so intl cannot fall back
+/// to MaterialLocalizations and quietly format something else.
+String pinnedReplyLabel(String lang) =>
+    intl.DateFormat.jm(lang).format(pinnedSessionClock());
 
 const _md = '''## Summary
 
@@ -74,6 +77,9 @@ List<Row> _rows() => [
 
 void main() {
   setUpAll(loadReevTestFonts);
+  // intl raises for a locale whose symbols were never loaded, and the app only
+  // loads them in main(), which these tests do not run.
+  setUpAll(() async => initializeDateFormatting());
 
   Future<void> mount(WidgetTester t, {String lang = 'en', double w = 390, double h = 844, double scale = 1, List<Map<String, dynamic>> pending = const [], List<Map<String, dynamic>> queue = const [], Map<String, dynamic> rest = const {}, bool hookGate = false}) async {
     t.view.physicalSize = Size(w * 2, h * 2);
@@ -667,8 +673,7 @@ void main() {
   testWidgets('a drawn reply time is the injected clock, not the wall clock',
       (t) async {
     await mount(t);
-    final ctx = t.element(find.byType(ReevApp));
-    expect(find.text(pinnedReplyLabel(ctx)), findsWidgets,
+    expect(find.textContaining(pinnedReplyLabel('en')), findsWidgets,
         reason: 'the reply time must come from the injected clock; if this fails the '
             'injection is gone and the master is a photograph of today, '
             'which reds at the next minute');

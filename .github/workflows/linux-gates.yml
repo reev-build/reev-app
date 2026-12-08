@@ -1641,7 +1641,12 @@ jobs:
         # Two 3.50.2s with different engine content hashes disagree on pixels and
         # agree on the number, which is the worst way to be wrong about a master.
         # This line is what turns "which engine was it cut on" into a log read.
-        run: flutter --version --machine
+        # The same record travels with the screenshots the emu-screens job takes,
+        # so a capture is never read without knowing which engine built it.
+        run: |
+          set -e
+          mkdir -p renderer
+          flutter --version --machine | tee renderer/flutter.json
       - uses: gradle/actions/setup-gradle@v4
         with: { cache-read-only: false }
       - name: jniLibs into the app
@@ -1717,6 +1722,8 @@ jobs:
         with: { name: emu-apk-settings, path: reev-demo-settings.apk, retention-days: 7 }
       - uses: actions/upload-artifact@v4
         with: { name: emu-apk-models, path: reev-demo-models.apk, retention-days: 7 }
+      - uses: actions/upload-artifact@v4
+        with: { name: emu-renderer, path: renderer, retention-days: 7 }
 
   emu-screens:
     needs: [changes, emu-demo-apks]
@@ -1737,6 +1744,8 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: actions/download-artifact@v4
         with: { name: "emu-apk-${{ matrix.screen }}", path: apk }
+      - uses: actions/download-artifact@v4
+        with: { name: emu-renderer, path: renderer }
       - name: boot, install, screenshot
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -1751,6 +1760,25 @@ jobs:
             mkdir -p shots
             trap 'adb logcat -d > shots/logcat.txt 2>&1 || true' EXIT
             adb wait-for-device
+            # Which GPU path drew these pixels, and which engine built the APK.
+            # A capture is evidence about a screen only alongside the renderer
+            # that produced it: this emulator runs SwiftShader, the app runs
+            # Impeller, and a frame the GPU path failed to draw looks exactly
+            # like a screen that painted nothing, because both are pure black on
+            # this app's dark background. Stamped into the artifact so a later
+            # reader never has to guess which one they are looking at.
+            {
+              echo "captured_at: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+              echo "screen: ${{ matrix.screen }}"
+              echo "emulator_options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none"
+              echo "egl: $(adb shell getprop ro.hardware.egl | tr -d '\r')"
+              echo "opengles: $(adb shell getprop ro.opengles.version | tr -d '\r')"
+              echo "qemu: $(adb shell getprop ro.kernel.qemu | tr -d '\r')"
+              echo "surfaceflinger:"
+              adb shell dumpsys SurfaceFlinger | grep -iE "GLES|renderer" || true
+              echo "flutter_build:"
+              cat renderer/flutter.json || true
+            } > shots/renderer.txt
             adb install -r "apk/reev-demo-${{ matrix.screen }}.apk"
             adb shell am start -W -n dev.reev.reev_app/.MainActivity
             # A capture that caught nothing is not evidence about the screen. This

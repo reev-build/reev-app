@@ -14,9 +14,30 @@ import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
 import 'package:reev_markdown/reev_markdown.dart';
 import 'package:reev_state/reev_state.dart';
+import 'package:reev_timeline_rows/reev_timeline_rows.dart'
+    show ReevRowClock, replyTimeLabel;
 
 import 'support.dart';
 import 'support/test_sessions_index.dart';
+
+/// The clock these masters are cut against: an absolute instant, deliberately
+/// built from literals with no reference to the current date.
+///
+/// A pin derived from now() would shift at midnight and red the morning after
+/// it was cut, with the same shape of failure as the wall clock it replaced, and
+/// a run an hour later would never see it. The stamp and the label both read
+/// this clock, so the label is the time alone in every locale, no date reaches a
+/// pixel, and the drawn hour does not depend on the runner's time zone either.
+///
+/// A golden that contains a clock is not a golden, it is a photograph of today.
+DateTime pinnedSessionClock() => DateTime(2026, 1, 1, 21, 33);
+
+/// The label the reply row must draw for [pinnedSessionClock], produced by the
+/// row's own formatter with the mounted context, so the assertion and the widget
+/// cannot disagree about the locale's clock or its fallback.
+String pinnedReplyLabel(BuildContext ctx) => replyTimeLabel(
+    ctx, pinnedSessionClock().millisecondsSinceEpoch,
+    now: pinnedSessionClock())!;
 
 const _md = '''## Summary
 
@@ -62,6 +83,7 @@ void main() {
     await t.pumpWidget(ProviderScope(
       overrides: [
       demoSessionsIndexOverride,
+        sessionClockProvider.overrideWithValue(pinnedSessionClock),
         localeProvider.overrideWith((_) => Locale(lang)),
         themeModeProvider.overrideWith((_) => ReevThemeMode.zaiDark),
         conversationTransportProvider.overrideWithValue(tr),
@@ -72,7 +94,10 @@ void main() {
       ],
       child: MediaQuery(
         data: MediaQueryData(size: Size(w, h), textScaler: TextScaler.linear(scale), disableAnimations: true),
-        child: ReevApp(router: buildRouter(initialLocation: Routes.session('s1'))),
+        child: ReevRowClock(
+            now: pinnedSessionClock,
+            child: ReevApp(
+                router: buildRouter(initialLocation: Routes.session('s1')))),
       ),
     ));
     for (var i = 0; i < 3; i++) {
@@ -637,5 +662,15 @@ void main() {
         reason: 'no answer row means no place for the bar');
     expect(c.rawRow('3')?['copyText'], isNull);
     c.dispose();
+  });
+
+  testWidgets('a drawn reply time is the injected clock, not the wall clock',
+      (t) async {
+    await mount(t);
+    final ctx = t.element(find.byType(ReevApp));
+    expect(find.text(pinnedReplyLabel(ctx)), findsWidgets,
+        reason: 'the reply time must come from the injected clock; if this fails the '
+            'injection is gone and the master is a photograph of today, '
+            'which reds at the next minute');
   });
 }

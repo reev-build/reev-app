@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_design/reev_design.dart';
 
+import 'row_clock.dart';
 import 'strings.dart';
 import 'bot_group.dart';
 import 'views.dart';
@@ -428,7 +429,8 @@ class ReevAssistantTextRow extends StatelessWidget {
               feedback: view.feedback,
               onFeedback: onFeedback,
               onRetryStronger: onRetryStronger,
-              timeText: replyTimeLabel(context, view.createdAtMs)),
+              timeText: replyTimeLabel(context, view.createdAtMs,
+                  now: ReevRowClock.of(context)())),
       ],
     );
   }

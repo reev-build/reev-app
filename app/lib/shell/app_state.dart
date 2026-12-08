@@ -65,6 +65,11 @@ final chromeProvider =
 /// the persisted SettingsController value.
 final showReasoningProvider = StateProvider<bool>((_) => true);
 
+/// The clock the session controller stamps a reply row with. Production reads
+/// the wall clock. A golden test overrides it, because a master cut from a wall
+/// clock records the minute it was cut and reds at every other minute.
+final sessionClockProvider = Provider<DateTime Function()>((_) => DateTime.now);
+
 /// Appearance > Code, mirrored app-wide so the code viewer and the diff pane
 /// honour them (the reference maps the same two switches onto its code viewer
 /// and its diff preview: `code-viewer.tsx` props `showLineNumbers` /

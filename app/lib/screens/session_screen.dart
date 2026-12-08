@@ -148,6 +148,10 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       permOptionLabelFn: (kind, name) =>
           !mounted ? null : permissionOptionLabel(context.r, kind, name),
       showReasoningFn: () => ref.read(showReasoningProvider),
+      // The clock a reply's time is stamped from. Production is the wall clock;
+      // a golden test overrides the provider so the drawn time is a value the
+      // test chose.
+      now: ref.read(sessionClockProvider),
       // Composer context ring: the snapshot's `usage` is the only source; it
       // used to be read by nobody, so the ring never had a number or a popover.
       usageCacheFn: (rate) => _cacheHitRate = rate,

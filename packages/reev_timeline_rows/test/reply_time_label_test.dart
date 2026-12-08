@@ -50,4 +50,21 @@ void main() {
     expect(de, contains('14:05'));
     expect(de, isNot(contains('PM')));
   });
+
+  testWidgets('the shape follows the given now, on two different todays',
+      (t) async {
+    // The date boundary is the failure a later gate run cannot catch: a clock
+    // pinned to today looks stable all evening and reds the next morning, when
+    // the same instant stops being "today". Two nows over one instant is the
+    // cheap way to hold that boundary still.
+    const en = Locale('en');
+    final at = DateTime(2026, 1, 1, 21, 33);
+    final sameDay = await _label(t, en, at: at, now: at.add(const Duration(minutes: 5)));
+    final nextDay = await _label(t, en, at: at, now: at.add(const Duration(days: 1)));
+    final nextYear = await _label(t, en, at: at, now: at.add(const Duration(days: 400)));
+    expect(sameDay, '9:33 PM');
+    expect(nextDay, contains('Yesterday'));
+    expect(nextYear, isNot(equals(nextDay)),
+        reason: 'a date more than a year back is not yesterday');
+  });
 }

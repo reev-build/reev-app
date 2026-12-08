@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
 import 'plan_directory.dart';
+import 'row_clock.dart';
 import 'status_display_mode.dart';
 import 'strings.dart';
 
@@ -1693,7 +1694,7 @@ class _ReevStatusPanelState extends State<ReevStatusPanel> {
     final agents = widget.runningAgents;
     final ended = widget.endedAgents;
     if (agents.isEmpty && ended <= 0) return const [];
-    final now = DateTime.now();
+    final now = ReevRowClock.of(context)();
     return [
       const SizedBox(height: ReevSpacing.s2),
       Divider(height: 1, color: colors.cardBorder),

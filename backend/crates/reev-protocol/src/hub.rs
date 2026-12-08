@@ -161,6 +161,9 @@ pub struct HubConfig {
     /// Host source for `v4/conversation/fileChanges`: `(sessionId, row)` -> the result object.
     /// None = `fault.fileChanges.unsupported`.
     pub file_changes: Option<FileChangesFn>,
+    /// Host source for `v4/conversation/turnChanges`: `(sessionId, turnId?)` -> the result object,
+    /// one turn's changes or the session summary. None = `fault.turnChanges.unsupported`.
+    pub turn_changes: Option<TurnChangesFn>,
     /// Paired-device auth (remote mode). None = only the hub token is accepted and the
     /// `/api/v1/pair/redeem` endpoint is off.
     pub devices: Option<Arc<reev_services::device_auth::DeviceAuthStore>>,
@@ -195,6 +198,37 @@ fn chk_path(dir: &std::path::Path, sid: &str) -> std::path::PathBuf {
 }
 
 pub type FileChangesFn = Arc<dyn Fn(&str, &crate::frame::Row) -> Result<Value, (String, String)> + Send + Sync>;
+
+/// Host source for `v4/conversation/turnChanges`: `(sessionId, turnId?)` -> the result object.
+/// None = `fault.turnChanges.unsupported`.
+///
+/// The payload holds two different answers and a client must not collapse them:
+///
+///   * `turnId` absent: `{"scope":"session", ...}` - the session-level summary. Asking without a
+///     turn is not asking about an unknown turn; it is asking about the session, and it always
+///     answers with the session's totals, which may legitimately be zero.
+///   * `turnId` present: `{"scope":"turn","turnId":"...","known":true|false, ...}`. `known:false`
+///     carries no counts at all - not zero counts - because the recorder never observed that turn
+///     (another process recorded it, or this process restarted since). "I did not observe it" and
+///     "it changed nothing" are different claims, and a client that defaults an absent answer to
+///     zero renders the first as the second. Read `known` before reading any number.
+pub type TurnChangesFn = Arc<dyn Fn(&str, Option<&str>) -> Result<Value, (String, String)> + Send + Sync>;
+
+/// `v4/conversation/turnChanges` params -> `(sessionId, turnId?)`.
+///
+/// A `turnId` that is absent or null is "no turn": the session question. An empty or non-string
+/// `turnId` is neither question and is refused, so a client cannot ask about a turn it failed to
+/// name and be handed the session totals as if they were that turn's.
+fn turn_changes_params(p: &Value) -> Result<(&str, Option<&str>), (String, String)> {
+    let o = p.as_object().ok_or_else(|| invalid("params"))?;
+    let sid = o.get("sessionId").and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or_else(|| invalid("sessionId"))?;
+    let turn = match o.get("turnId") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(t)) if !t.trim().is_empty() => Some(t.trim()),
+        _ => return Err(invalid("turnId")),
+    };
+    Ok((sid, turn))
+}
 
 impl HubConfig {
     /// Route v4 `sendText` / `stop` / `compact` / `resolveInteraction` to the engine behind
@@ -235,6 +269,7 @@ impl HubConfig {
             keepalive_ping_ms: crate::limits::WS_PING_INTERVAL_MS,
             pong_timeout_ms: crate::limits::WS_PONG_TIMEOUT_MS,
             file_changes: None,
+            turn_changes: None,
             devices: None,
             on_session_write: None,
             log_dir: None,
@@ -1700,6 +1735,13 @@ impl Hub {
     /// Read-only row-target queries: `fileChanges`, `attachmentRead`, `attachmentStat` (original
     /// `v4-gateway.ts` `fileChanges` / `conversationAttachmentRead` / `conversationAttachmentStat`).
     pub fn read_query(&self, m: &str, p: &Value) -> HResult {
+        // Not row-targeted: `turnChanges` asks about a session or one of its turns, so it answers
+        // before the row/revision checks the other three queries need.
+        if m == "v4/conversation/turnChanges" {
+            let (sid, turn) = turn_changes_params(p)?;
+            let f = self.cfg.turn_changes.as_ref().ok_or_else(|| err("fault.turnChanges.unsupported", "turn changes unavailable"))?;
+            return f(sid, turn);
+        }
         let o = p.as_object().ok_or_else(|| invalid("params"))?;
         let sid = o.get("sessionId").and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or_else(|| invalid("sessionId"))?;
         let t = o.get("target").and_then(Value::as_object).ok_or_else(|| invalid("target"))?;
@@ -2005,6 +2047,7 @@ pub fn viewer_allows(m: &str) -> bool {
             | "v4/conversation/unsubscribe"
             | "v4/conversation/rowsRange"
             | "v4/conversation/fileChanges"
+            | "v4/conversation/turnChanges"
             | "v4/conversation/attachmentRead"
             | "v4/conversation/attachmentStat"
             | "v4/commands/query"
@@ -2041,6 +2084,7 @@ impl Handler for ConnHandler {
         if matches!(
             m,
             "v4/conversation/fileChanges"
+                | "v4/conversation/turnChanges"
                 | "v4/conversation/attachmentRead"
                 | "v4/conversation/attachmentStat"
                 | "v4/attachment/read"
@@ -2573,5 +2617,29 @@ mod parent_session_tests {
         assert_eq!(parent_session_of(&json!({"session": {}})), None);
         assert_eq!(parent_session_of(&json!({"session": {"parentSessionId": ""}})), None);
         assert_eq!(parent_session_of(&json!(null)), None);
+    }
+}
+
+#[cfg(test)]
+mod turn_changes_params_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn no_turn_asks_the_session_question_and_a_named_turn_asks_about_that_turn() {
+        assert_eq!(turn_changes_params(&json!({"sessionId": "s1"})).unwrap(), ("s1", None));
+        assert_eq!(turn_changes_params(&json!({"sessionId": "s1", "turnId": null})).unwrap(), ("s1", None));
+        assert_eq!(turn_changes_params(&json!({"sessionId": "s1", "turnId": " t7 "})).unwrap(), ("s1", Some("t7")));
+    }
+
+    #[test]
+    fn a_turn_id_that_names_nothing_is_refused_rather_than_answered_with_the_session_totals() {
+        // What this breaks to fail: a client that lost its turn id being handed the session summary
+        // as if it were that turn's changes. An empty or non-string id is neither question.
+        assert_eq!(turn_changes_params(&json!({"sessionId": "s1", "turnId": ""})).unwrap_err().0, "proto.invalidPayload");
+        assert_eq!(turn_changes_params(&json!({"sessionId": "s1", "turnId": "   "})).unwrap_err().0, "proto.invalidPayload");
+        assert_eq!(turn_changes_params(&json!({"sessionId": "s1", "turnId": 7})).unwrap_err().0, "proto.invalidPayload");
+        assert_eq!(turn_changes_params(&json!({"turnId": "t1"})).unwrap_err().0, "proto.invalidPayload");
+        assert_eq!(turn_changes_params(&json!({"sessionId": "", "turnId": "t1"})).unwrap_err().0, "proto.invalidPayload");
     }
 }

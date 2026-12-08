@@ -820,6 +820,9 @@ class PaneStrings {
     // (app_localizations_en.dart:21235). Distinct from 'dismiss' above, which
     // is a banner's "hide".
     'questionDismiss': 'Dismiss',
+    // chat.elicitation.countdownSeconds (app_localizations_en.dart:21279): the
+    // seconds left before the engine answers an AskUserQuestion by itself.
+    'chatElicitationCountdownSeconds': '{seconds}s',
     'expandQuestion': 'Expand question',
     'collapseQuestion': 'Collapse question',
     // chat.interactionOrigin.subagent(.named) from the shipped catalog
@@ -1459,6 +1462,8 @@ class PaneStrings {
     'skip': 'تخطي',
     // chat.elicitation.dismiss (app_localizations_ar.dart:21200).
     'questionDismiss': 'إغلاق',
+    // chat.elicitation.countdownSeconds (app_localizations_ar.dart:21243).
+    'chatElicitationCountdownSeconds': '{seconds} ث',
     'expandQuestion': 'توسيع السؤال',
     'collapseQuestion': 'طي السؤال',
     // app_localizations_ar.dart:21148, :21155.

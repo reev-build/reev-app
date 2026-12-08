@@ -205,11 +205,38 @@ class QuestionItem {
   final bool allowOther;
 }
 
+/// The engine's own deadline for a question it will answer itself, from
+/// `pendingInteraction.autoResolution` on the wire: `visibleAt` and `deadlineAt`
+/// as epoch ms, plus `state`. The reference reads the same fields
+/// (ElicitationDialog.tsx:53-71, getElicitationCountdownSeconds) and draws its
+/// countdown only inside the window they describe.
+class QuestionAutoResolution {
+  const QuestionAutoResolution({
+    required this.visibleAtMs,
+    required this.deadlineAtMs,
+    this.snoozed = false,
+  });
+
+  /// When the countdown becomes visible (the engine's deadline minus its lead).
+  final int visibleAtMs;
+
+  /// When the engine answers the question without the user.
+  final int deadlineAtMs;
+
+  /// True once the user has touched the prompt: the countdown is stopped on
+  /// purpose and the question waits for them (reference: `state: "snoozed"`).
+  final bool snoozed;
+}
+
 /// A pending ask-user questionnaire, docked in the composer slot.
 class QuestionPrompt {
-  const QuestionPrompt(this.id, {required this.items});
+  const QuestionPrompt(this.id, {required this.items, this.autoResolution});
   final String id;
   final List<QuestionItem> items;
+
+  /// The engine's auto-answer deadline, when it has one. Null means the
+  /// question waits for the user however long that takes.
+  final QuestionAutoResolution? autoResolution;
 }
 
 /// The user's answer to one [QuestionItem].

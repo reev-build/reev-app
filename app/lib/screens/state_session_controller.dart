@@ -1476,14 +1476,31 @@ class StateSessionController implements pane.SessionPaneController {
     final i = userInput;
     if (i == null) return null;
     _interactions[i.interactionId] = i;
+    // Row 102: the engine's own deadline for answering this question, when it
+    // has one (`pendingInteraction.autoResolution`, the same three fields the
+    // sidebar's badge ring reads). Absent means the question waits for the user.
+    final auto = i.autoResolution;
+    final autoVisible = (auto?['visibleAt'] as num?)?.toInt();
+    final autoDeadline = (auto?['deadlineAt'] as num?)?.toInt();
+    final resolution = autoVisible == null || autoDeadline == null
+        ? null
+        : pane.QuestionAutoResolution(
+            visibleAtMs: autoVisible,
+            deadlineAtMs: autoDeadline,
+            snoozed: '${auto?['state']}' == 'snoozed',
+          );
     final qs = i.questions;
     if (qs.isEmpty) {
       // Plain elicitation: one free-text item.
-      return pane.QuestionPrompt(i.interactionId, items: [
-        pane.QuestionItem('q0', i.prompt ?? '', options: const []),
-      ]);
+      return pane.QuestionPrompt(i.interactionId,
+          autoResolution: resolution,
+          items: [
+            pane.QuestionItem('q0', i.prompt ?? '', options: const []),
+          ]);
     }
-    return pane.QuestionPrompt(i.interactionId, items: [
+    return pane.QuestionPrompt(i.interactionId,
+        autoResolution: resolution,
+        items: [
       for (var n = 0; n < qs.length; n++)
         pane.QuestionItem('q$n', qs[n].question,
             header: qs[n].header.isEmpty ? null : qs[n].header,

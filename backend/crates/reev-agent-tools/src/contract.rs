@@ -917,7 +917,6 @@ mod tests {
         ("Grep", "/properties/glob", "the same claim without the rg --glob clause, a flag this handler never passes"),
         ("Grep", "/properties/path", "the same claim without the rg PATH spelling, which this handler never passes"),
         ("Grep", "/properties/type", "port truth: names the accepted set and the long spellings the mapping accepts (search_tools.rs:73)"),
-        ("TodoWrite", "/properties/todos", "paraphrase that drops the one-in-progress-at-a-time guidance"),
         ("WebFetch", "/properties/prompt", "paraphrase: the same claim in our words"),
     ];
 

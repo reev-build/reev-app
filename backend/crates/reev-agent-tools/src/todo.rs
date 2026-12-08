@@ -27,7 +27,7 @@ impl Tool for TodoWrite {
         crate::contract::get("TodoWrite").unwrap().provider_description()
     }
     fn input_schema(&self) -> Value {
-        let mut schema = json!({"type":"object","properties":{"todos":{"type":"array","description":"The complete updated todo list.","items":{"type":"object","properties":{
+        let mut schema = json!({"type":"object","properties":{"todos":{"type":"array","items":{"type":"object","properties":{
             "content":{"type":"string","minLength":1},
             "status":{"type":"string","enum":["pending","in_progress","completed"]},
             "priority":{"type":"string","enum":["high","medium","low"]}

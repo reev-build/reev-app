@@ -25,6 +25,7 @@ export 'src/widgets/mention_panel.dart';
 export 'src/widgets/new_tab_launcher.dart';
 export 'src/widgets/task_list.dart';
 export 'src/widgets/row_view.dart';
+export 'src/widgets/turn_row_store.dart';
 export 'src/fixtures/fixtures.dart';
 export 'src/widgets/pane_glass.dart';
 export 'src/widgets/pane_header.dart';

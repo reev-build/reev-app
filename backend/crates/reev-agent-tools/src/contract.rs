@@ -616,6 +616,96 @@ mod tests {
         assert_ne!(ws.description(), want, "the clause is actually replaced, not left as the contract has it");
     }
 
+    /// The model reads one description per tool, and it comes from one of two places: the contract
+    /// row, or a handler that writes its own. The guard above compares schemas, so it never looks at
+    /// the tool-level text at all, and the hand-written check below names 18 tools plus WebSearch.
+    /// Walking every tool the testkit serves found five that serve text the contract does not hold,
+    /// and nothing said so - a sixth could have been added with no test to notice.
+    ///
+    /// `Write` was the one with no reason at all: a paraphrase of the contract's own sentence, with
+    /// no port-specific fact behind it, so the model read a second copy of one claim that could
+    /// drift from the first. It now serves the contract text, the way Read and Edit already did.
+    ///
+    /// The list below is exact in both directions. A divergence that is not named fails and prints
+    /// the tool and both strings; a named tool that has been fixed also fails, so an entry cannot rot
+    /// into a permit for the next divergence.
+    const DECLARED_DESCRIPTION_DEVIATIONS: &[(&str, &str)] = &[
+        (
+            "GetWorkflowRun",
+            "the contract promises progress, token usage and the tail of the run's log narration; this \
+             app tracks none of those, so workflow_runs::GET_DESCRIPTION names what it does answer",
+        ),
+        (
+            "ListWorkflowRuns",
+            "the contract describes a per-project journal that keeps every run; this app keeps the most \
+             recent ones, so the handler serves the bounded text from simple.rs",
+        ),
+        (
+            "SaveWorkflow",
+            "the contract text is kept and one paragraph appended: this port also accepts `args` as a \
+             list of \"name:type\" strings (saved_workflow_tools::shown_description), held by \
+             shown_description_documents_the_string_args_form",
+        ),
+        (
+            "Skill",
+            "the reference lists the available skills in system-reminder messages, which this app does \
+             not send; the handler carries the list in its description instead",
+        ),
+        (
+            "WebSearch",
+            "the contract's index claim is about the host's search backend; the handler names the \
+             configured one (web::WEBSEARCH_LOCAL_CLAUSE), held by \
+             the_converted_handlers_read_their_description_from_the_contract",
+        ),
+    ];
+
+    fn one_line(s: &str) -> String {
+        s.replace('\n', "\\n")
+    }
+
+    #[test]
+    fn every_description_the_model_reads_is_the_contracts_or_a_declared_deviation() {
+        let r = reev_agent_tools_testkit::registry();
+        let mut equal = 0usize;
+        let mut deviating: Vec<String> = vec![];
+        for c in all() {
+            let Some(tool) = r.get(&c.name) else { continue };
+            if tool.description() == c.provider_description() {
+                equal += 1;
+                continue;
+            }
+            assert!(!tool.description().trim().is_empty(), "{} serves an empty description", c.name);
+            deviating.push(c.name.clone());
+        }
+        deviating.sort();
+        let declared: Vec<String> = DECLARED_DESCRIPTION_DEVIATIONS.iter().map(|(n, _)| n.to_string()).collect();
+        // Undeclared divergences first, with both strings: that failure is read by a person, and the
+        // person should not have to go looking for what the two sides say.
+        let mut report = String::new();
+        for name in &deviating {
+            if declared.contains(name) {
+                continue;
+            }
+            let want = get(name).expect("contract row").provider_description();
+            let got = r.get(name).expect("served by the testkit").description();
+            report.push_str(&format!("\n{name}:\n  contract: {}\n  handler:  {}\n", one_line(&want), one_line(&got)));
+        }
+        assert!(report.is_empty(), "these handlers write a description the contract does not hold:{report}");
+        for name in &declared {
+            assert!(
+                deviating.contains(name),
+                "{name} is declared as a deviation but serves the contract text now - delete its entry"
+            );
+        }
+        for (name, reason) in DECLARED_DESCRIPTION_DEVIATIONS {
+            assert!(!reason.trim().is_empty(), "{name} deviates for no stated reason");
+            assert!(get(name).is_some(), "{name} is declared as a deviation but has no contract row");
+        }
+        // 44 of the 49 the testkit serves when this landed. A floor, so a tool this crate gains does
+        // not move it; a handler that stops reading the contract fails above instead.
+        assert!(equal >= 44, "only {equal} served tools read their description out of the contract");
+    }
+
     /// A contract claim that contradicts the tree is worse than a thin description, because it
     /// ships. Two did: Read promised video input this port cannot produce, and Bash promised a
     /// login shell initialised from the profile plus a `gh` CLI that the device does not have.

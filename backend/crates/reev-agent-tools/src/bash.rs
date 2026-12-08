@@ -611,7 +611,7 @@ impl Tool for Bash {
         // The confinement is this runtime's, not the reference's, and a model that does not know
         // about it reads a reset cwd as the shell losing its place. What happens is narrower than
         // "confined": the command runs wherever it likes and its output comes back; only the cwd the
-        // shell remembers for the next call is reset (bash.rs:775-780, test cannot_cd_out_of_sandbox).
+        // shell remembers for the next call is reset (bash.rs:775-780, test cd_outside_sandbox_resets_cwd_and_says_so).
         d.push_str("\n\nThe working directory the shell remembers between calls is confined to the workspace: a command that ends outside it has that remembered cwd reset back, and the reply says so. The command itself still runs.");
         d
     }
@@ -1069,7 +1069,7 @@ mod tests {
     }
 
     #[test]
-    fn cannot_cd_out_of_sandbox() {
+    fn cd_outside_sandbox_resets_cwd_and_says_so() {
         let d = tempfile::tempdir().unwrap();
         let ctx = ctx_for_tests(d.path());
         let r = Registry::with_builtin();

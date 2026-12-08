@@ -691,7 +691,7 @@ mod tests {
         (
             "Bash",
             "this runtime confines the working directory to the workspace and resets a cwd that ends \
-             outside it (bash.rs refuses and reports it); the contract's text says nothing about any \
+             outside it (bash.rs resets the tracked cwd and says so in the reply); the contract's text says nothing about any \
              confinement, so the handler appends one sentence saying what the model will hit",
         ),
         (

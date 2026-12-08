@@ -1042,7 +1042,140 @@ mod tests {
         }
     }
 
+    /// The model reads `SIMPLE_TOOLS`; the contract is what the handler enforces. Until now nothing
+    /// compared the two, so a simple entry could show the model a knob the contract does not declare,
+    /// or drop one it requires, and every other guard in the crate stayed green.
+    ///
+    /// The rule is not "the names are equal" - the model-facing layer spells most fields in snake
+    /// case and the adapter maps them (documented one by one in `KNOWN_BEHAVIOUR_DIVERGENCES`). So a
+    /// shown name is accounted for when the contract declares the same name, or its camelCase, or the
+    /// name appears in `SHOWN_SPELLINGS` below with the contract field it becomes. The same in
+    /// reverse for a contract field the model is not shown: `NOT_SHOWN` says why.
     #[test]
+    fn every_property_the_model_is_shown_is_one_the_contract_declares() {
+        fn camel(k: &str) -> String {
+            let mut out = String::new();
+            let mut up = false;
+            for c in k.chars() {
+                if c == '_' {
+                    up = true;
+                } else if up {
+                    out.extend(c.to_uppercase());
+                    up = false;
+                } else {
+                    out.push(c);
+                }
+            }
+            out
+        }
+        // shown name -> the contract field the adapter builds from it
+        const SHOWN_SPELLINGS: &[(&str, &str, &str)] = &[
+            ("CreateWorkflow", "saved_name", "adapt_create_wf builds saved.name from it (simple.rs:437-482)"),
+            ("CreateWorkflow", "saved_scope", "adapt_create_wf builds saved.scope from it"),
+            ("CreateWorkflow", "saved_args", "adapt_create_wf builds saved.args from it"),
+            ("CronCreate", "every", "adapt_cron_common turns every+unit into interval+intervalUnit (simple.rs:629-658)"),
+            ("CronCreate", "unit", "adapt_cron_common turns every+unit into interval+intervalUnit"),
+            ("CronCreate", "max_runs", "adapt_cron_create maps it to maxRuns"),
+            ("CronCreate", "delay_minutes", "adapt_cron_common maps it to delayMinutes"),
+            ("CronUpdate", "every", "adapt_cron_common turns every+unit into interval+intervalUnit"),
+            ("CronUpdate", "unit", "adapt_cron_common turns every+unit into interval+intervalUnit"),
+            ("CronUpdate", "max_runs", "adapt_cron_update maps it to maxRuns"),
+            ("Grep", "before", "GREP_ALIASES maps it to -B (simple.rs:847)"),
+            ("Grep", "after", "GREP_ALIASES maps it to -A (simple.rs:848)"),
+            ("Grep", "line_numbers", "GREP_ALIASES maps it to -n (simple.rs:849)"),
+            ("Grep", "ignore_case", "GREP_ALIASES maps it to -i (simple.rs:850)"),
+            ("Grep", "only_matching", "GREP_ALIASES maps it to -o (simple.rs:851)"),
+            ("ListWorkflowRuns", "status", "adapt_list_runs folds a single status into statuses, with \"all\" meaning no filter (simple.rs:355)"),
+            ("ReadSessionContext", "attachment_message_id", "adapt_session_ctx builds attachment.messageId from it (simple.rs:760)"),
+            ("ReadSessionContext", "attachment_input_id", "adapt_session_ctx builds attachment.inputId from it"),
+            ("ReadSessionContext", "attachment_index", "adapt_session_ctx builds attachment.index from it"),
+        ];
+        // contract field -> why the model is not shown it
+        const NOT_SHOWN: &[(&str, &str, &str)] = &[
+            ("CreateWorkflow", "saved", "the object the three saved_* spellings build; the model never writes it directly"),
+            ("CronCreate", "interval", "set through every+unit, which the adapter folds into it"),
+            ("CronCreate", "intervalUnit", "set through every+unit, which the adapter folds into it"),
+            ("CronCreate", "maxRuns", "the model writes max_runs, which the adapter maps"),
+            ("CronCreate", "delayMinutes", "the model writes delay_minutes, which the adapter maps"),
+            ("CronUpdate", "interval", "set through every+unit, which the adapter folds into it"),
+            ("CronUpdate", "intervalUnit", "set through every+unit, which the adapter folds into it"),
+            ("CronUpdate", "maxRuns", "the model writes max_runs, which the adapter maps"),
+            ("Grep", "-A", "the model writes after, which GREP_ALIASES maps to it"),
+            ("Grep", "-B", "the model writes before, which GREP_ALIASES maps to it"),
+            ("Grep", "-C", "reached through context, which GREP_INTS carries to -C (simple.rs:853)"),
+            ("Grep", "-i", "the model writes ignore_case, which GREP_ALIASES maps to it"),
+            ("Grep", "-n", "the model writes line_numbers, which GREP_ALIASES maps to it"),
+            ("Grep", "-o", "the model writes only_matching, which GREP_ALIASES maps to it"),
+            ("ListWorkflowRuns", "statuses", "the model writes a single status, which the adapter folds into this"),
+            ("ReadSessionContext", "attachment", "the object the attachment_* spellings build"),
+        ];
+
+        let mut diffs: Vec<String> = vec![];
+        for st in SIMPLE_TOOLS {
+            let Some(row) = crate::contract::get(st.name) else {
+                diffs.push(format!("{}: the model is shown a tool the contract does not declare", st.name));
+                continue;
+            };
+            let simple = (st.schema)();
+            let shown: Vec<&str> = simple["properties"].as_object().map(|o| o.keys().map(String::as_str).collect()).unwrap_or_default();
+            let declared: Vec<&str> = row.input_schema["properties"].as_object().map(|o| o.keys().map(String::as_str).collect()).unwrap_or_default();
+            for k in &shown {
+                if declared.contains(k) || declared.iter().any(|d| camel(k) == *d) {
+                    continue;
+                }
+                if SHOWN_SPELLINGS.iter().any(|(t, s, _)| *t == st.name && s == k) {
+                    continue;
+                }
+                diffs.push(format!("{} /properties/{}: the model is shown it, the contract does not declare it", st.name, k));
+            }
+            for d in &declared {
+                if shown.contains(d) {
+                    continue;
+                }
+                let snake: String = {
+                    let mut out = String::new();
+                    for (i, c) in d.chars().enumerate() {
+                        if c.is_uppercase() {
+                            if i > 0 { out.push('_'); }
+                            out.extend(c.to_lowercase());
+                        } else {
+                            out.push(c);
+                        }
+                    }
+                    out
+                };
+                if shown.iter().any(|s| camel(s) == *d || **s == snake) {
+                    continue;
+                }
+                if NOT_SHOWN.iter().any(|(t, f, _)| *t == st.name && f == d) {
+                    continue;
+                }
+                diffs.push(format!("{} /properties/{}: the contract declares it, the model is not shown it", st.name, d));
+            }
+        }
+        diffs.sort();
+        assert!(diffs.is_empty(), "{} propert(y|ies) differ between the model-facing schema and the contract:\n{}", diffs.len(), diffs.join("\n"));
+        // and the declared tables have to describe differences that still exist
+        for (t, s, _) in SHOWN_SPELLINGS {
+            let st = SIMPLE_TOOLS.iter().find(|x| x.name == *t).expect("a declared tool");
+            let simple = (st.schema)();
+            let row = crate::contract::get(t).expect("a declared contract");
+            assert!(
+                simple["properties"].get(*s).is_some() && row.input_schema["properties"].get(*s).is_none(),
+                "{t} {s} no longer needs a spelling entry: delete it"
+            );
+        }
+        for (t, f, _) in NOT_SHOWN {
+            let st = SIMPLE_TOOLS.iter().find(|x| x.name == *t).expect("a declared tool");
+            let simple = (st.schema)();
+            let row = crate::contract::get(t).expect("a declared contract");
+            assert!(
+                simple["properties"].get(*f).is_none() && row.input_schema["properties"].get(*f).is_some(),
+                "{t} {f} is shown to the model now, or gone from the contract: delete the entry"
+            );
+        }
+    }
+
     fn examples_adapt_to_valid_canonical() {
         for st in SIMPLE_TOOLS {
             let ex: Value = serde_json::from_str(st.example).unwrap_or_else(|e| panic!("{} example: {e}", st.name));

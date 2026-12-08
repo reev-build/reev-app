@@ -123,7 +123,9 @@ class ReevRuntimeService : Service() {
                 }
                 if (hubSecret?.keyLoss != null) {
                     // Credentials stored under the lost secret cannot be decrypted; the provider pages will ask
-                    // for sign-in again. The user-facing message for that is a separate, later unit.
+                    // for sign-in again. The user-facing message is the key-loss marker that write_key_loss_notice
+                    // writes (backend/crates/reev-android/src/lib.rs), which app/lib/shell/credential_key_loss.dart
+                    // reads and deletes when the app starts.
                     android.util.Log.w("ReevRuntime", "hub-secret: previous secret unrecoverable (" + hubSecret.keyLoss + "); issued a new one")
                 }
                 val cfg = JSONObject().put("filesDir", filesDir.absolutePath).put("cacheDir", cacheDir.absolutePath)

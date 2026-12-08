@@ -87,7 +87,7 @@ void main() {
     // blank.
     expect(shareLabel('50%'), findsNWidgets(2));
     expect(shareLabel('0%'), findsOneWidget);
-    expect(find.text('not counted'), findsNothing);
+    expect(find.text(_labels.contextBreakdownUnavailable), findsNothing);
     expect(find.byKey(const ValueKey('context-breakdown-estimate-note')),
         findsOneWidget);
   });
@@ -109,7 +109,7 @@ void main() {
     expect(shareLabel('7.1%'), findsOneWidget); // memory 900
     expect(shareLabel('0%'), findsOneWidget); // summary, reported 0
     expect(shareLabel('26%'), findsOneWidget); // messages 3300
-    expect(find.text('not counted'), findsNWidgets(2));
+    expect(find.text(_labels.contextBreakdownUnavailable), findsNWidgets(2));
   });
 
   testWidgets('a measured source draws a filled swatch, an unmeasured one hollow',
@@ -185,7 +185,7 @@ void main() {
 
   testWidgets('a failed fetch is one line, never a list of zeroes', (t) async {
     await t.pumpWidget(host(panel(rows: const [], failed: true)));
-    expect(find.text('breakdown unavailable'), findsOneWidget);
+    expect(find.text(_labels.contextBreakdownFailed), findsOneWidget);
     expect(find.byKey(const ValueKey('context-breakdown')), findsNothing);
     expect(find.text('0'), findsNothing);
   });
@@ -198,13 +198,13 @@ void main() {
         calls++;
         return null;
       },
-      unavailableLabel: 'not counted',
-      failedLabel: 'breakdown unavailable',
-      estimateLabel: 'estimated over the assembled request',
+      unavailableLabel: _labels.contextBreakdownUnavailable,
+      failedLabel: _labels.contextBreakdownFailed,
+      estimateLabel: _labels.contextBreakdownEstimate,
     )));
     await t.pumpAndSettle();
     expect(calls, 1);
-    expect(find.text('breakdown unavailable'), findsOneWidget);
+    expect(find.text(_labels.contextBreakdownFailed), findsOneWidget);
   });
 
   // The frames below are the only place in this file that draws the app's own

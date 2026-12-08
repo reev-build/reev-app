@@ -16,3 +16,10 @@ A commit that adds a registered surface carries everything derived from it, in t
 line-number table (`app/test/support/host_channels.dart`), the method census in
 `backend/crates/reev-protocol/src/services/mod.rs`, and any golden the surface draws. One registry
 entry has needed all three in a single evening.
+
+Any commit that adds or removes lines in a file the host-channel table cites - `services/mod.rs`,
+`reev-android/src/lib.rs`, `reev-extensions/src/rpc.rs`, anything under `backend/crates/` the
+generator reads - carries the regeneration of `app/test/support/host_channels.dart` in the same
+commit: `python3 app/tool/gen_host_channels.py . app/test/support/host_channels.dart`. The citations
+are line numbers, so an unrelated edit moves them, and the drift test only finds it in the twenty-five
+minute dart-app job.

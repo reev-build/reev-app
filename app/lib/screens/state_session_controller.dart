@@ -963,6 +963,13 @@ class StateSessionController implements pane.SessionPaneController {
   final _state = ValueNotifier<pane.SessionPaneState>(
       const pane.SessionPaneState(connecting: true));
   final Map<String, rs.Row> _raw = {};
+
+  /// When this client first saw each reply row. The wire carries no row
+  /// timestamps (the same reason `_turnStartMs` exists), so a reply's time is
+  /// the moment it arrived here; keeping it per row id means a later update
+  /// cannot move a reply's time, and a row that scrolls out and back keeps the
+  /// time it first had.
+  final Map<String, int> _rowFirstSeenMs = {};
   List<String> _queueOrder = const [];
 
   @override
@@ -1041,7 +1048,8 @@ class StateSessionController implements pane.SessionPaneController {
     // tail top-level anyway; multi-segment tool-less turns need the
     // hideActions/copyText annotations (wire maps are copied, never
     // mutated).
-    final annotated = _annotateTurnTails(rows);
+    final annotated = stampReplyTimes(
+        _annotateTurnTails(rows), _rowFirstSeenMs, _now().millisecondsSinceEpoch);
     // A Feishu/Lark batch is one turn carrying several group messages; it
     // expands to one row per message so a reader can point at a single one.
     // A row with no bot-group source comes through untouched.
@@ -2834,4 +2842,28 @@ String? newestRealUserRowId(
     }
   }
   return id;
+}
+
+/// Stamps the client's first-seen time onto assistant reply rows that carry no
+/// `createdAt` of their own.
+///
+/// The transcript draws a reply's time from `createdAt` (reev_timeline_rows
+/// views.dart:107 -> replyTimeLabel, message_rows.dart:460), and the wire never
+/// sends one for these rows, so without this the action bar has no timestamp to
+/// show on any reply. Pure and idempotent: a row that already has a time keeps
+/// it, and [seen] is the host's memory of when each row first appeared.
+@visibleForTesting
+List<rs.Row> stampReplyTimes(
+    List<rs.Row> rows, Map<String, int> seen, int nowMs) {
+  return [
+    for (final r in rows)
+      if ('${r['kind']}' == 'assistantText' && (r['createdAt'] as num?) == null)
+        {
+          ...r,
+          'createdAt':
+              seen.putIfAbsent('${r['rowId']}', () => nowMs),
+        }
+      else
+        r,
+  ];
 }

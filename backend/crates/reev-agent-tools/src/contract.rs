@@ -871,7 +871,7 @@ mod tests {
                 if !k.ends_with("/description") || got.contains_key(k) {
                     continue;
                 }
-                let prop = k.trim_end_matches("/description").to_string();
+                let prop = k.strip_suffix("/description").unwrap_or(k).to_string();
                 if !got.keys().any(|g| g == &prop || g.starts_with(&format!("{prop}/"))) {
                     continue;
                 }
@@ -894,6 +894,99 @@ mod tests {
             assert!(
                 found.contains(&(t.clone(), p.clone())),
                 "{t} {p} is declared as missing its description but has one now - delete its entry"
+            );
+        }
+    }
+
+    /// A property description that both sides carry and that says something different is the third
+    /// shape in this family: the model reads our sentence, the reference's is in the file, and no
+    /// test compares the two. Fifteen did when this landed, in three kinds that are not the same
+    /// defect - a paraphrase, a paraphrase that drops a fact the model needed, and a sentence about
+    /// this port that the reference's does not make. They are named here with their tool and path so
+    /// the set is visible and each one is a decision rather than a drift.
+    const DIFFERING_PROPERTY_DESCRIPTIONS: &[(&str, &str, &str)] = &[
+        ("Bash", "/properties/description", "paraphrase: the contract's last three worked examples are dropped"),
+        ("Bash", "/properties/dangerouslyDisableSandbox", "port truth: this runtime has a workspace sandbox and no way to disable it, so the flag is refused by name"),
+        ("DbQuery", "/properties/sql", "port truth: states the contract's own maxLength (100000) in the sentence"),
+        ("DbSchema", "/properties/scope", "port truth: the enum is enforced here, the rest is the host's decision (db_tools.rs:114)"),
+        ("DbSearch", "/properties/query", "port truth: states the contract's own maxLength (300), enforced at db_tools.rs:234"),
+        ("DbStatus", "/properties/entityIds", "port truth: names the cap the contract declares as maxItems 100 and the code enforces at db_tools.rs:601"),
+        ("DbStatus", "/properties/entityType", "paraphrase: the same claim in our words"),
+        ("Glob", "/properties/path", "paraphrase that drops the reference's don't-pass-undefined warning"),
+        ("Grep", "/properties/-n", "the same claim without naming rg -n, a flag this handler never passes"),
+        ("Grep", "/properties/-o", "drops the reference's default (false)"),
+        ("Grep", "/properties/glob", "the same claim without the rg --glob clause, a flag this handler never passes"),
+        ("Grep", "/properties/path", "the same claim without the rg PATH spelling, which this handler never passes"),
+        ("Grep", "/properties/type", "port truth: names the accepted set and the long spellings the mapping accepts (search_tools.rs:73)"),
+        ("TodoWrite", "/properties/todos", "paraphrase that drops the one-in-progress-at-a-time guidance"),
+        ("WebFetch", "/properties/prompt", "paraphrase: the same claim in our words"),
+    ];
+
+    #[test]
+    fn a_property_description_that_differs_is_a_declared_decision() {
+        use std::collections::BTreeMap;
+        fn flat(v: &Value, prefix: &str, out: &mut BTreeMap<String, String>) {
+            match v {
+                Value::Object(m) if !m.is_empty() => {
+                    for (k, x) in m {
+                        flat(x, &format!("{prefix}/{k}"), out);
+                    }
+                }
+                Value::Array(a) if !a.is_empty() => {
+                    for (i, x) in a.iter().enumerate() {
+                        flat(x, &format!("{prefix}/{i}"), out);
+                    }
+                }
+                other => {
+                    out.insert(prefix.to_string(), other.to_string());
+                }
+            }
+        }
+        let r = reev_agent_tools_testkit::registry();
+        let mut differing: Vec<(String, String, String, String)> = vec![];
+        for c in all() {
+            let Some(tool) = r.get(&c.name) else { continue };
+            let mut want = BTreeMap::new();
+            flat(&c.input_schema, "", &mut want);
+            let mut got = BTreeMap::new();
+            flat(&tool.input_schema(), "", &mut got);
+            for (k, ours) in &want {
+                if !k.ends_with("/description") {
+                    continue;
+                }
+                let Some(theirs) = got.get(k) else { continue };
+                if theirs == ours {
+                    continue;
+                }
+                differing.push((
+                    c.name.clone(),
+                    k.strip_suffix("/description").unwrap_or(k).to_string(),
+                    ours.clone(),
+                    theirs.clone(),
+                ));
+            }
+        }
+        differing.sort();
+        let declared: Vec<(String, String)> =
+            DIFFERING_PROPERTY_DESCRIPTIONS.iter().map(|(t, p, _)| (t.to_string(), p.to_string())).collect();
+        let found: Vec<(String, String)> = differing.iter().map(|(t, p, _, _)| (t.clone(), p.clone())).collect();
+        let mut report = String::new();
+        for (t, p, ours, theirs) in &differing {
+            if declared.contains(&(t.clone(), p.clone())) {
+                continue;
+            }
+            report.push_str(&format!(
+                "\n{t} {p}:\n  contract: {}\n  served:   {}\n",
+                one_line(ours),
+                one_line(theirs)
+            ));
+        }
+        assert!(report.is_empty(), "these property descriptions differ and are not declared:{report}");
+        for (t, p, reason) in DIFFERING_PROPERTY_DESCRIPTIONS {
+            assert!(!reason.trim().is_empty(), "{t} {p} differs for no stated reason");
+            assert!(
+                found.contains(&(t.to_string(), p.to_string())),
+                "{t} {p} is declared as differing but says the same thing now - delete its entry"
             );
         }
     }

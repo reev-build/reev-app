@@ -568,10 +568,11 @@ mod tests {
                 }
             }
         }
-        // The registry the hosts build, not the bare one: `with_builtin` registers 13 of the 52
-        // contract tools, and the other 39 are implemented but need a port. The testkit supplies one
-        // refusing double per port, so this compares the tools the tree actually implements instead
-        // of the handful a bare registry happens to reach.
+        // The registry the hosts build, not the bare one: `with_builtin` registers 13 of the 50
+        // contract tools (18 tools in all - the other five have no row and are named in the app's
+        // APP_NATIVE_TOOLS), and the other 37 are implemented but need a port. The testkit supplies
+        // one refusing double per port, so this compares the tools the tree actually implements
+        // instead of the handful a bare registry happens to reach.
         let r = reev_agent_tools_testkit::registry();
         let mut drift: Vec<String> = vec![];
         let mut skipped: Vec<String> = vec![];

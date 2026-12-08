@@ -1,11 +1,11 @@
 //! A registry with every contract tool this tree implements, wired to ports that refuse.
 //!
 //! The drift guard in `reev-agent-tools` compares the contract file against the schema each
-//! handler reports. It used `Registry::with_builtin()`, which registers 13 of the 52 contract
-//! tools: the other 39 are implemented and registered by hosts that own their ports (the app,
-//! the workflow host, the CLI), so a bare registry cannot reach them and the guard could not
-//! compare them. The blind spot was never missing tools - it was tools that exist and cannot be
-//! reached without a port.
+//! handler reports. It used `Registry::with_builtin()`, which registers 18 tools - 13 of the 50
+//! contract rows plus five this app owns that have none - and the other 37 contract tools are
+//! implemented and registered by hosts that own their ports (the app, the workflow host, the CLI),
+//! so a bare registry cannot reach them and the guard could not compare them. The blind spot was
+//! never missing tools - it was tools that exist and cannot be reached without a port.
 //!
 //! This crate supplies one refusing double per port and builds the registry those tools need.
 //! Schemas are the handlers' own, so a comparison against the contract is a real comparison.

@@ -230,6 +230,87 @@ void main() {
     expect(firstFrame, lessThan(const Duration(milliseconds: 600)));
   });
 
+  // The two halves of the next case were each proven alone - a locale report
+  // while the boot is pending, and a failed start on its own - so the seam
+  // between them was the untested part: the callback lands, THEN the hub fails.
+  testWidgets(
+      'a language reported before a hub failure survives it, and retry re-runs the boot',
+      (t) async {
+    final boot = Completer<LaunchReady>();
+    var boots = 0;
+    void Function(Locale)? reportLocale;
+    await mount(
+        t,
+        ReevLaunch(
+          // No saved language before the first frame, so the platform locale
+          // (English here) wins until the boot reports the preference.
+          initialLocale: null,
+          boot: (_, onLocale) {
+            boots++;
+            reportLocale = onLocale;
+            return boot.future;
+          },
+          readyBuilder: app,
+        ));
+    expect(find.text('Preparing local data'), findsOneWidget);
+    reportLocale!(const Locale('ar'));
+    await t.pump();
+    await t.pump();
+    expect(find.text('جارٍ تجهيز البيانات المحلية'), findsOneWidget);
+    // The hub fails after the language landed, not before it.
+    boot.completeError(StateError('hub did not become ready within 20s'));
+    await t.pump();
+    await t.pump();
+    expect(find.text('فشل تجهيز التشغيل'), findsOneWidget,
+        reason: 'the failure is drawn in the language the callback set');
+    expect(find.text('Startup preparation failed'), findsNothing,
+        reason: 'the failure did not fall back to the phone language');
+    expect(find.textContaining('hub did not become ready'), findsOneWidget);
+    expect(find.text('إعادة المحاولة'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+    // Retry re-runs the boot, and the language is still the one the callback set.
+    await t.tap(find.text('إعادة المحاولة'));
+    await t.pump();
+    expect(boots, 2, reason: 'retry re-runs the boot');
+    await t.pump();
+    await t.pump();
+    expect(find.text('فشل تجهيز التشغيل'), findsOneWidget,
+        reason: 'the second attempt failed the same way, still in Arabic');
+  });
+
+  // A saved language and a slow hub were each covered alone. This is both at
+  // once, because a locale rebuild and a slow boot are the two things that can
+  // interact on the first frame.
+  testWidgets(
+      'a saved Arabic language and a slow hub: the first frame is Arabic before the hub answers',
+      (t) async {
+    final boot = Completer<LaunchReady>();
+    await t.pumpWidget(ReevLaunch(
+      initialLocale: const Locale('ar'),
+      boot: (_, __) => boot.future,
+      readyBuilder: app,
+    ));
+    await t.pump();
+    final arabic = find.text('جارٍ تجهيز البيانات المحلية');
+    expect(arabic, findsOneWidget,
+        reason: 'the first frame is in the saved language');
+    expect(find.text('Preparing local data'), findsNothing);
+    expect(Directionality.of(t.element(arabic)), TextDirection.rtl,
+        reason: 'Arabic lays out right to left, not left to right');
+    // 600 ms of hub silence, which also runs the 250 ms elapsed ticker twice:
+    // those rebuilds must not drop the language.
+    await t.pump(const Duration(milliseconds: 600));
+    expect(find.text('app true'), findsNothing,
+        reason: 'the hub is still starting; the frame did not wait for it');
+    expect(arabic, findsOneWidget,
+        reason: 'the ticker rebuild kept the saved language');
+    expect(Directionality.of(t.element(arabic)), TextDirection.rtl);
+    boot.complete(ready());
+    await t.pump();
+    await t.pump();
+    expect(find.text('app true'), findsOneWidget);
+  });
+
   // The pre-frame work is best effort on purpose: a throw in main() before
   // runApp leaves the user on the native launch window (a solid white item) with
   // no reason and no way forward, which is indistinguishable from a crash. These

@@ -5,11 +5,12 @@
 //! simulated except the model: the numbers are the tool results the engine actually put on the
 //! wire, and the request totals that carried them.
 //!
-//! What it answers: a Read of a 248 KB file costs about 8,000 tokens and rides every later request
-//! until compaction; a Read of a 4.3 MB file with no offset is refused outright; a Bash `cat` of the
-//! same file is trimmed to about 14,500 characters. The reference's ceilings for comparison:
-//! READ_MAX_FILE_SIZE_BYTES 256 KB and READ_MAX_OUTPUT_TOKENS 25,000 (contracts/src/tools/read.ts),
-//! so a 248 KB read there may send about three times what we send here.
+//! What it answers: a Read of a 248 KB file costs about 24,500 tokens and rides every later request
+//! until compaction; a Read of a 4.3 MB file is clamped and comes back as a partial view with the
+//! offset to continue from; a Bash `cat` of the same file is trimmed to about 14,500 characters.
+//! The reference's ceilings - READ_MAX_FILE_SIZE_BYTES 256 KB and READ_MAX_OUTPUT_TOKENS 25,000
+//! (contracts/src/tools/read.ts) - are the budget Read now uses, so a 248 KB read sends what the
+//! reference sends. `PAGING=1` measures what paging a big file to the end costs.
 //!
 //! Run it:
 //!
@@ -33,6 +34,8 @@ struct Seen {
 struct Mock {
     queue: Mutex<Vec<ToolCall>>,
     seen: Arc<Seen>,
+    /// Some(path) pages a whole file with offset reads until the footer stops offering one.
+    paging: Option<String>,
 }
 
 fn part_len(p: &Part) -> usize {
@@ -66,7 +69,42 @@ impl ModelClient for Mock {
         }
         self.seen.requests.lock().unwrap().push(total);
 
-        let next = {
+        let next = if let Some(path) = self.paging.clone() {
+            // Page the file: follow the footer's "pass offset=N" until it stops offering one.
+            let last = req
+                .messages
+                .iter()
+                .rev()
+                .flat_map(|m| m.parts.iter().rev())
+                .find_map(|p| match p {
+                    Part::ToolResult { name, output, .. } if name == "Read" => Some(output.clone()),
+                    _ => None,
+                });
+            match last {
+                None => Some(ToolCall {
+                    id: "p1".into(),
+                    name: "Read".into(),
+                    input: json!({"file_path": path}),
+                }),
+                Some(text) => {
+                    let n = self.seen.requests.lock().unwrap().len();
+                    let next_offset = text
+                        .lines()
+                        .rev()
+                        .find_map(|l| l.split("pass offset=").nth(1).map(|t| t.to_string()))
+                        .and_then(|t| t.split(|c: char| !c.is_ascii_digit()).next().map(str::to_string))
+                        .and_then(|t| t.parse::<usize>().ok());
+                    match next_offset {
+                        Some(o) if n < 60 => Some(ToolCall {
+                            id: format!("p{}", n + 1),
+                            name: "Read".into(),
+                            input: json!({"file_path": path, "offset": o}),
+                        }),
+                        _ => None,
+                    }
+                }
+            }
+        } else {
             let mut q = self.queue.lock().unwrap();
             if q.is_empty() {
                 None
@@ -135,8 +173,10 @@ fn main() {
         .map(|(id, _, name, input)| ToolCall { id: id.to_string(), name: name.to_string(), input })
         .collect();
 
+    let paging_mode = std::env::var("PAGING").is_ok();
+    let paging = if paging_mode { Some(mid.to_string_lossy().into_owned()) } else { None };
     let seen = Arc::new(Seen::default());
-    let model = Arc::new(Mock { queue: Mutex::new(calls), seen: seen.clone() });
+    let model = Arc::new(Mock { queue: Mutex::new(calls), seen: seen.clone(), paging });
     let mut tools = ToolsConfig::default();
     tools.tool_search = reev_agent_tools::tool_search_host::ToolSearchConfig::off();
     let rt = Arc::new(AgentTools::new(Registry::with_builtin(), tools));
@@ -179,5 +219,12 @@ fn main() {
     }
     let sum: usize = reqs.iter().sum();
     println!("\n{} requests, {} chars / {} tok in total", reqs.len(), sum, sum / 3);
+    if paging_mode {
+        println!(
+            "paging mid.rs to the end took {} reads; the last read returned {} chars",
+            results.len(),
+            results.last().map(|r| r.2).unwrap_or(0)
+        );
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

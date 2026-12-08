@@ -967,11 +967,14 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           ));
         }
         if (extras.isEmpty) {
+          // The turn's own store when the row sits inside a turn group, so a
+          // rebuild of that turn cannot drop the card's expanded state; the
+          // screen's store is the fallback for a row outside any turn.
           return tc.ToolCard(
             key: ValueKey('tool.${row.id}'),
             id: row.id,
             spec: spec,
-            store: _toolOpen,
+            store: TurnRowScope.maybeOf(ctx)?.open ?? _toolOpen,
             l10n: tctx.l10n,
             onOpenFile: tctx.openFileIfAllowed,
           );
@@ -983,7 +986,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
             tc.ToolCard(
                 id: row.id,
                 spec: spec,
-                store: _toolOpen,
+                store: TurnRowScope.maybeOf(ctx)?.open ?? _toolOpen,
                 l10n: tctx.l10n,
                 onOpenFile: tctx.openFileIfAllowed),
             ...extras,

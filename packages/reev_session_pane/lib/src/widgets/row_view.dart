@@ -13,6 +13,7 @@ import 'thought_row.dart';
 import 'cua_group.dart';
 import 'gen_ui_card.dart';
 import 'group_open_memo.dart';
+import 'turn_row_store.dart';
 import 'min_hit_target.dart';
 import 'workflow_timeline/run_digest.dart';
 import 'workflow_timeline/settings_change_row.dart';
@@ -591,6 +592,11 @@ class _WorkedForState extends State<_WorkedFor> {
 
   GroupOpenStore? _memo;
 
+  /// The turn's tool rows: the order the calls arrived in and which cards the
+  /// reader opened, kept for as long as this State lives (one per turn group).
+  /// Rebuilding the turn must not be able to re-derive either.
+  final TurnRowStore _rows = TurnRowStore();
+
   @override
   void initState() {
     super.initState();
@@ -673,18 +679,21 @@ class _WorkedForState extends State<_WorkedFor> {
   @override
   Widget build(BuildContext context) {
     final row = widget.row;
-    final allTools = row.items.whereType<ToolCallRow>().toList();
+    // Arrival order comes from the turn's store, not from this frame's list:
+    // a rebuild must not be able to move a row that is already on screen.
+    final items = _rows.ordered(row.items, (r) => r.id);
+    final allTools = items.whereType<ToolCallRow>().toList();
     // Rows the user must act on never hide behind the collapse: a failed call
     // or a waiting approval has to be visible while the group is closed.
     final attentionTools = allTools.where((r) => r.needsAction).toList();
     final toolItems = allTools.where((r) => !r.needsAction).toList();
-    final thoughts = row.items.whereType<ReasoningRow>().toList();
+    final thoughts = items.whereType<ReasoningRow>().toList();
     // Assistant text belongs in the body too: it used to fall into `other` and
     // render after the whole group, so a turn read tools-first and text-last no
     // matter what ran when (device report 21:57 Dec 5). The earlier ordering
     // pass (d209) made reasoning chronological and never covered this, because
     // the partition routed everything except tools and reasoning to `other`.
-    final other = row.items
+    final other = items
         .where((r) =>
             r is! ToolCallRow && r is! ReasoningRow && r is! AssistantTextRow)
         .toList();
@@ -709,11 +718,11 @@ class _WorkedForState extends State<_WorkedFor> {
     var run = <ToolCallRow>[];
     void flush() {
       if (run.isEmpty) return;
-      body.add(_toolItems(context, rc, run, row.running));
+      body.add(_toolItems(context, rc, run, row.running, store: _rows));
       run = <ToolCallRow>[];
     }
 
-    for (final item in row.items) {
+    for (final item in items) {
       if (item is ToolCallRow && (!item.needsAction || attentionInline)) {
         run.add(item);
       } else if (item is ReasoningRow && showThoughts) {
@@ -763,7 +772,8 @@ class _WorkedForState extends State<_WorkedFor> {
       if (attentionTools.isNotEmpty && !attentionInline)
         Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(9, 0, 9, 0),
-          child: _toolItems(context, rc, attentionTools, row.running),
+          child: _toolItems(context, rc, attentionTools, row.running,
+              store: _rows),
         ),
       for (final r in other) RowView(r),
       // Reference ChatLoading (§41.23): the live work indicator sits at the
@@ -804,10 +814,11 @@ const kToolGroupSettings = tc.GroupSettings(changes: true);
 /// folded into one card. So the run is still grouped here and each child is
 /// handed back to the host's builder.
 Widget _toolItems(BuildContext context, RowRenderContext rc,
-    List<ToolCallRow> items, bool running) {
+    List<ToolCallRow> items, bool running, {TurnRowStore? store}) {
   final build = rc.rowBuilder;
   if (build == null) {
-    return toolRowsFor(context, items, segmentRunning: running);
+    return toolRowsFor(context, items, segmentRunning: running,
+        store: store?.open);
   }
   final registry = tc.ToolRendererRegistry();
   final tctx = tc.ToolContext(l10n: _toolStrings(context));
@@ -820,11 +831,14 @@ Widget _toolItems(BuildContext context, RowRenderContext rc,
   Widget hostCard(BuildContext c, tc.ToolCallRow adapted) {
     final row = byId[adapted.toolCallId];
     if (row == null) return const SizedBox.shrink();
-    return KeyedSubtree(
+    final card = KeyedSubtree(
       key: ValueKey('toolitem-${row.id}'),
       child: build(c, row, const SizedBox.shrink()) ??
-          toolRowsFor(c, [row], segmentRunning: running),
+          toolRowsFor(c, [row], segmentRunning: running, store: store?.open),
     );
+    // A host builder renders its own card, so the store reaches it through the
+    // scope rather than through the builder's signature.
+    return store == null ? card : TurnRowScope(store: store, child: card);
   }
 
   final out = <Widget>[];
@@ -873,7 +887,7 @@ Widget _toolItems(BuildContext context, RowRenderContext rc,
 /// official computer-use rows fold into one nested CUA group
 /// (ToolCallBlocks/renderers/cua-group.tsx) inside the turn wrapper.
 Widget toolRowsFor(BuildContext context, List<ToolCallRow> rows,
-    {bool segmentRunning = false, tc.TurnInfo? turn}) {
+    {bool segmentRunning = false, tc.TurnInfo? turn, tc.OpenStateStore? store}) {
   final registry = tc.ToolRendererRegistry();
   final ctx = tc.ToolContext(l10n: _toolStrings(context));
   if (!rows.any(isCuaToolRow)) {
@@ -883,6 +897,7 @@ Widget toolRowsFor(BuildContext context, List<ToolCallRow> rows,
       ctx: ctx,
       settings: kToolGroupSettings,
       segmentRunning: segmentRunning,
+      store: store,
       nameOnly: false,
       showToolCount: false,
       turn: turn,
@@ -898,6 +913,7 @@ Widget toolRowsFor(BuildContext context, List<ToolCallRow> rows,
       ctx: ctx,
       settings: kToolGroupSettings,
       segmentRunning: segmentRunning,
+      store: store,
       nameOnly: true,
     ));
     buf = [];
@@ -924,6 +940,7 @@ Widget toolRowsFor(BuildContext context, List<ToolCallRow> rows,
         registry: registry,
         ctx: ctx,
         segmentRunning: segmentRunning,
+        store: store,
         nameOnly: false,
       ),
     ));

@@ -407,10 +407,12 @@ impl Tool for Glob {
         crate::contract::get("Glob").unwrap().provider_description()
     }
     fn input_schema(&self) -> Value {
-        json!({"type":"object","properties":{
+        let mut schema = json!({"type":"object","properties":{
             "pattern":{"type":"string","description":"The glob pattern to match files against"},
-            "path":{"type":"string","description":"The directory to search in. Omit for the current working directory."}
-        },"required":["pattern"],"additionalProperties":false})
+            "path":{"type":"string"}
+        },"required":["pattern"],"additionalProperties":false});
+        crate::contract::fill_property_descriptions(&mut schema, "Glob");
+        schema
     }
     fn kind(&self) -> ToolKind {
         ToolKind::Read

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_session_pane/reev_session_pane.dart' show PermissionRisk;
 import 'package:material_ui/material_ui.dart' hide Row;
 import 'package:reev_app/bootstrap.dart';
+import 'package:reev_app/screens/onboarding_gate.dart' show onboardingDoneKey;
 import 'package:reev_app/shell/background_notifier.dart' show runtimeRestartProvider;
 import 'package:reev_app/screens/connect_screen.dart';
 import 'package:reev_app/screens/active_composer_base.dart';
@@ -34,6 +35,13 @@ EnvFactory _env(Map<String, dynamic> hub, {bool fail = false}) => (c) => Connect
       },
     );
 
+
+/// A store whose device has already been through the first-run dialog. The dialog is a modal
+/// over the app (app/lib/screens/onboarding_gate.dart), so a test that drives the app underneath
+/// it models a device that has answered it; the fresh-install path, where the dialog is the point,
+/// is covered by onboarding_gate_test.dart.
+MemoryKvStore _onboarded() => MemoryKvStore()..setItem(onboardingDoneKey, '1');
+
 Future<void> _settle(WidgetTester t) async {
   for (var i = 0; i < 6; i++) {
     await t.pump(const Duration(milliseconds: 100));
@@ -45,14 +53,14 @@ void main() {
   final conn = HubConnection(uri: Uri.parse('ws://h:1'), token: 'tok', clientId: 'app-1');
 
   testWidgets('no saved connection shows the connect screen', (t) async {
-    final repo = ConnectionRepository(MemoryKvStore());
+    final repo = ConnectionRepository(_onboarded());
     await t.pumpWidget(ReevBootstrap(repo: repo, envFactory: _env(const {'workspaces': []})));
     await _settle(t);
     expect(find.byType(ConnectScreen), findsOneWidget);
   });
 
   testWidgets('saved connection loads workspaces and mounts the home composer', (t) async {
-    final kv = MemoryKvStore();
+    final kv = _onboarded();
     final repo = ConnectionRepository(kv)..save(conn);
     await t.pumpWidget(ReevBootstrap(
       repo: repo,
@@ -76,7 +84,7 @@ void main() {
 
   testWidgets('idle-stop restart swaps in a fresh endpoint and rebuilds the scope',
       (t) async {
-    final repo = ConnectionRepository(MemoryKvStore());
+    final repo = ConnectionRepository(_onboarded());
     final seen = <String>[];
     final inner = _env({
       'workspaces': [
@@ -113,7 +121,7 @@ void main() {
 
   testWidgets('a hub that starts but never answers is restarted once, not forever',
       (t) async {
-    final repo = ConnectionRepository(MemoryKvStore());
+    final repo = ConnectionRepository(_onboarded());
     final inner = _env({
       'workspaces': [
         {'workspacePath': '/work/a', 'label': 'a', 'kind': 'local', 'connectionState': 'online'},
@@ -157,7 +165,7 @@ void main() {
   });
 
   testWidgets('empty workspace list shows status with retry, no composer', (t) async {
-    final repo = ConnectionRepository(MemoryKvStore())..save(conn);
+    final repo = ConnectionRepository(_onboarded())..save(conn);
     await t.pumpWidget(ReevBootstrap(repo: repo, envFactory: _env(const {'workspaces': []})));
     await _settle(t);
     expect(find.byType(ReevComposerView), findsNothing);
@@ -165,7 +173,7 @@ void main() {
   });
 
   testWidgets('failed workspace list shows status, change server returns to connect', (t) async {
-    final kv = MemoryKvStore();
+    final kv = _onboarded();
     final repo = ConnectionRepository(kv)..save(conn);
     await t.pumpWidget(ReevBootstrap(repo: repo, envFactory: _env(const {'workspaces': []}, fail: true)));
     await _settle(t);
@@ -181,7 +189,7 @@ void main() {
     final local = HubConnection(uri: Uri.parse('ws://127.0.0.1:5555'), token: 'local-tok', clientId: 'app-1');
 
     testWidgets('embedded start works: no relaunch, saved connection cleared, no connect screen', (t) async {
-      final repo = ConnectionRepository(MemoryKvStore())..save(conn);
+      final repo = ConnectionRepository(_onboarded())..save(conn);
       var starts = 0;
       final uris = <Uri>[];
       await t.pumpWidget(ReevBootstrap(
@@ -212,7 +220,7 @@ void main() {
     });
 
     testWidgets('embedded start fails: failed panel with the reason, not the old connection', (t) async {
-      final repo = ConnectionRepository(MemoryKvStore())..save(conn);
+      final repo = ConnectionRepository(_onboarded())..save(conn);
       await t.pumpWidget(ReevBootstrap(
         repo: repo,
         envFactory: _env(const {'workspaces': []}, fail: true),
@@ -329,7 +337,7 @@ void main() {
 
     testWidgets('never adopts the saved connection; shows reason, Retry restarts', (t) async {
       embeddedStartError.value = 'UnsatisfiedLinkError: libreev.so';
-      final repo = ConnectionRepository(MemoryKvStore())..save(conn);
+      final repo = ConnectionRepository(_onboarded())..save(conn);
       var starts = 0;
       await t.pumpWidget(ReevBootstrap(
         repo: repo,
@@ -352,7 +360,7 @@ void main() {
 
     testWidgets('Reset asks first; confirm wipes, clears saved connection, restarts', (t) async {
       embeddedStartError.value = 'boom';
-      final repo = ConnectionRepository(MemoryKvStore())..save(conn);
+      final repo = ConnectionRepository(_onboarded())..save(conn);
       var resets = 0, starts = 0;
       await t.pumpWidget(ReevBootstrap(
         repo: repo,
@@ -384,7 +392,7 @@ void main() {
       embeddedStartError.value = 'boom';
       var resets = 0;
       await t.pumpWidget(ReevBootstrap(
-        repo: ConnectionRepository(MemoryKvStore()),
+        repo: ConnectionRepository(_onboarded()),
         envFactory: _env(const {'workspaces': []}),
         embeddedStarter: () async => null,
         embeddedReset: () async {

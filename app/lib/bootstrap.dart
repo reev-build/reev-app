@@ -19,6 +19,7 @@ import 'shell/credential_key_loss.dart';
 import 'shell/db_profile_hub.dart';
 import 'router.dart';
 import 'screens/connect_screen.dart';
+import 'screens/onboarding_gate.dart';
 import 'screens/active_composer_base.dart';
 import 'shell/no_model_banner.dart';
 import 'shell/model_registry_hub.dart';
@@ -549,6 +550,11 @@ class _ConnectedState extends ConsumerState<_Connected> {
   @override
   Widget build(BuildContext context) => ReevApp(
         router: _router,
+        // The first-run migration dialog lives above the router: it is a modal over a working
+        // app, it belongs to no route, and it has to be inside the theme scope to draw. It is
+        // supplied here rather than inside ReevApp so a test that pumps a screen through a
+        // router keeps testing that screen.
+        aboveRouter: (c, child) => OnboardingGate(child: child),
         slots: ReevSlots(
           // One-shot credential key-loss notice: the hub leaves a marker at boot when the store no
           // longer decrypts (shell/credential_key_loss.dart). Wrapped here because this slot sits

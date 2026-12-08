@@ -556,9 +556,14 @@ class _ReevMigrationOnboardingDialogState
         ),
         const SizedBox(width: ReevSpacing.s2),
         if (_step == ReevWizardStep.agentsFile)
+          // A host with no import route passes no onBeginMigration, and a button that would
+          // only move the wizard onto a progress bar that cannot move is not offered: the
+          // control is disabled rather than left to lie about what pressing it does.
           ReevButton(
             label: s.actionBeginMigration,
-            onPressed: beginDisabled ? null : () => _beginMigration(s),
+            onPressed: beginDisabled || widget.onBeginMigration == null
+                ? null
+                : () => _beginMigration(s),
           )
         else
           ReevButton(label: s.actionContinue, onPressed: _next),

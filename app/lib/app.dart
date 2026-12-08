@@ -45,9 +45,16 @@ const reevPageTransitions = PageTransitionsTheme(
 );
 
 class ReevApp extends ConsumerStatefulWidget {
-  const ReevApp({super.key, this.slots = const ReevSlots(), this.router});
+  const ReevApp({super.key, this.slots = const ReevSlots(), this.router, this.aboveRouter});
   final ReevSlots slots;
   final GoRouter? router;
+
+  /// A host mounted above the router and below [MaterialApp]: it wraps the router's content,
+  /// so it survives every navigation, and it sits inside the theme and localization scope the
+  /// screens draw with. The bootstrap uses it for the first-run dialog, which has to be above
+  /// the router (it belongs to no route) and still needs `context.colors`. Null in a test that
+  /// pumps a screen through a router, which is why that mount is invisible to those tests.
+  final Widget Function(BuildContext context, Widget child)? aboveRouter;
   @override
   ConsumerState<ReevApp> createState() => _ReevAppState();
 }
@@ -157,7 +164,10 @@ class _ReevAppState extends ConsumerState<ReevApp> {
             child: ReevConnectionHost(
                 child: ReevBackgroundHost(
                     child: ReevMermaidHost(
-                        child: child ?? const SizedBox.shrink())))),
+                        child: widget.aboveRouter?.call(
+                                c, child ?? const SizedBox.shrink()) ??
+                            child ??
+                            const SizedBox.shrink())))),
       ),
     );
   }

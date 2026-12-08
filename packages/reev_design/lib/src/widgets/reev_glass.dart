@@ -15,11 +15,18 @@ class ReevFakeGlass extends StatelessWidget {
     required this.child,
     this.borderRadius,
     this.padding,
+    this.borderColor,
   });
 
   final Widget child;
   final BorderRadius? borderRadius;
   final EdgeInsetsGeometry? padding;
+
+  /// Replaces the glass surface's hairline. The composer passes the focused
+  /// input border here while its field has focus (report row 44), the way the
+  /// reference's `focus-within:!border-input-border-focused` moves the card's
+  /// border. Width is unchanged, so focus moves no layout.
+  final Color? borderColor;
 
   @override
   Widget build(BuildContext context) {
@@ -32,7 +39,7 @@ class ReevFakeGlass extends StatelessWidget {
         padding: padding,
         decoration: BoxDecoration(
           borderRadius: radius,
-          border: Border.all(color: glass.surfaceBorder),
+          border: Border.all(color: borderColor ?? glass.surfaceBorder),
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,

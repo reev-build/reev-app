@@ -202,6 +202,7 @@ class ReevComposerCardStyle {
     this.stopIconSize,
     this.compactModelGlyph = false,
   });
+
   /// Old-app conversation toolbar: the model control is only the cube glyph
   /// plus a green bar (no name, no thought label), ring and cube sit at the
   /// end of the row.
@@ -254,6 +255,7 @@ class ReevComposer extends StatefulWidget {
     this.ownsEscape,
     this.onAttach,
     this.running = false,
+    this.focused = false,
     this.suggestionsFor,
     this.toolbar = const [],
     this.header,
@@ -301,6 +303,12 @@ class ReevComposer extends StatefulWidget {
   final bool Function()? ownsEscape;
   final VoidCallback? onAttach;
   final bool running;
+
+  /// Whether the field has focus. The card's hairline moves to the focused
+  /// input border, the reference's `focus-within` rule (report row 44,
+  /// ChatPromptEditor.tsx:424 @82a618d4); nothing else changes, so focus costs
+  /// no layout and moves no colour but the border.
+  final bool focused;
 
   /// Suggestions for the active "@" or "/" token. Return empty to hide.
   final List<ReevSuggestion> Function(String trigger, String query)?
@@ -876,6 +884,8 @@ extension on _ReevComposerState {
     final st = widget.cardStyle;
     if (st == null) {
       return ReevFakeGlass(
+        borderColor:
+            widget.focused ? context.colors.inputBorderFocused : null,
         borderRadius: context.shape.x3lRadius,
         padding: const EdgeInsetsDirectional.fromSTEB(
           ReevSpacing.s3,
@@ -892,7 +902,14 @@ extension on _ReevComposerState {
       decoration: BoxDecoration(
         color: st.fill,
         borderRadius: BorderRadius.circular(st.radius),
-        border: st.border == null ? null : Border.all(color: st.border!, width: 1),
+        border: (widget.focused ? context.colors.inputBorderFocused : st.border)
+                    == null
+            ? null
+            : Border.all(
+                color: widget.focused
+                    ? context.colors.inputBorderFocused
+                    : st.border!,
+                width: 1),
       ),
       child: child,
     );

@@ -1709,6 +1709,10 @@ class _State extends ConsumerState<ReevComposerView> {
       toolbar: toolbar,
       header: widget.header,
       cardStyle: widget.cardStyle,
+      // Row 44: the card's border follows focus, like the reference's
+      // `focus-within` rule. `_focused` used to be written and never read, so
+      // the composer had no focus affordance at all.
+      focused: _focused,
       sending: flowState.submitting,
       // Trigger hints + search note under the suggestion popup (original
       // composer shortcuts row), from the canonical l10n catalog. English

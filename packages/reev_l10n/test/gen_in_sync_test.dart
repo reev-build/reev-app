@@ -59,7 +59,7 @@ void main() {
   // template's 7,614 keys as those whose `@key.placeholders` has two or more entries: 199
   // multi-placeholder strings, 177 of them without an ICU plural. Adding or removing one moves
   // this number on purpose - update it in the same change and name the string.
-  const multiPlaceholderStrings = 199;
+  const multiPlaceholderStrings = 201;
   const nonPluralMultiPlaceholderStrings = 177;
   final template = jsonDecode(File('lib/l10n/app_en.arb').readAsStringSync())
       as Map<String, dynamic>;

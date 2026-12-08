@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
+import 'package:reev_l10n/reev_l10n.dart';
 import '../state/settings_state.dart';
 import '../widgets/parts.dart';
 import 'common.dart';
@@ -1183,6 +1184,7 @@ class _PluginsStoreSectionState extends State<PluginsStoreSection> {
   /// when the host wired the hooks, so an unwired build shows the store exactly
   /// as it did before this section existed.
   List<Widget> _review() {
+    final l = widget.scope.l;
     final c = context.colors;
     final t = context.typography;
     final pending = _c.pluginReviewPending;
@@ -1197,7 +1199,7 @@ class _PluginsStoreSectionState extends State<PluginsStoreSection> {
     return [
       if (pending.isNotEmpty)
         SettingsResourceGroup(
-          title: _ReviewCopy.awaiting,
+          title: l.settingsPluginsReviewAwaiting,
           // Counts the rows, not the plugins: a plugin that ships hooks and MCP
           // gets two rows, and a header saying "2" above three rows is a count
           // the reader can see is wrong.
@@ -1207,10 +1209,10 @@ class _PluginsStoreSectionState extends State<PluginsStoreSection> {
               for (final kind in p.kinds)
                 SettingsResourceRow(
                   title: p.name,
-                  subtitle: _ReviewCopy.pendingLine(p, kind),
-                  badges: [SettingsBadge(_ReviewCopy.kindLabel(kind))],
+                  subtitle: _ReviewCopy.pendingLine(l, p, kind),
+                  badges: [SettingsBadge(_ReviewCopy.kindLabel(l, kind))],
                   trailing: switchControl(
-                    _ReviewCopy.kindLabel(kind),
+                    _ReviewCopy.kindLabel(l, kind),
                     false,
                     (v) => _allow(p, kind, v),
                   ),
@@ -1219,17 +1221,17 @@ class _PluginsStoreSectionState extends State<PluginsStoreSection> {
         ),
       if (approvedIds.isNotEmpty)
         SettingsResourceGroup(
-          title: _ReviewCopy.approved,
+          title: l.settingsPluginsReviewApproved,
           count: approvedIds.length,
           children: [
             for (final id in approvedIds)
               SettingsResourceRow(
                 title: id.split('@').first,
-                subtitle: _ReviewCopy.allowedKinds(allowed[id] ?? const {}),
+                subtitle: _ReviewCopy.allowedKinds(l, allowed[id] ?? const {}),
                 badges: [
                   SettingsStatusBadge(
                     tone: SettingsTone.muted,
-                    label: _ReviewCopy.approved,
+                    label: l.settingsPluginsReviewApproved,
                   ),
                 ],
               ),
@@ -1293,48 +1295,43 @@ class _GroupToggle extends StatelessWidget {
   }
 }
 
-/// Copy for the plugin review surface. English literals on purpose: the l10n
-/// catalogue is generated from ARB in another lane, so these five strings need
-/// keys there (`settingsPluginsReviewAwaiting`, `settingsPluginsReviewApproved`,
-/// `settingsPluginsReviewHooks`, `settingsPluginsReviewMcp`, `settingsPluginsReviewScripts`
-/// plus the two counted lines) before Arabic can land. Keeping them in one class
-/// means the swap is one edit here.
+/// Copy for the plugin review surface, from the catalog.
+///
+/// These rows are where an Arabic user first meets a plugin before it runs, so
+/// every word here comes from the ARB: an English literal in this class drew
+/// English inside an Arabic frame that no golden could catch, because no
+/// fixture built a pending review.
 class _ReviewCopy {
   const _ReviewCopy._();
-  static const awaiting = 'Awaiting review';
-  static const approved = 'Approved';
-  static const hooks = 'Hooks';
-  static const mcp = 'MCP servers';
-  static const scripts = 'Scripts';
 
-  static String kindLabel(String kind) => switch (kind) {
-    'hooks' => hooks,
-    'mcp' => mcp,
-    _ => scripts,
+  static String kindLabel(ReevL10n l, String kind) => switch (kind) {
+    'hooks' => l.settingsPluginsReviewHooks,
+    'mcp' => l.settingsPluginsReviewMcp,
+    _ => l.settingsPluginsReviewScripts,
   };
 
   /// The line that makes the surface necessary: what this plugin would run, and
   /// that it is waiting on the user rather than running.
-  static String pendingLine(PluginReviewItem p, String kind) {
-    final names = switch (kind) {
-      'hooks' => 'This plugin runs hooks, awaiting your review',
-      'mcp' =>
-        p.mcpServers.length == 1
-            ? 'This plugin ships 1 MCP server (${p.mcpServers.first}), awaiting your review'
-            : 'This plugin ships ${p.mcpServers.length} MCP servers (${p.mcpServers.join(', ')}), awaiting your review',
-      _ =>
-        p.scripts.length == 1
-            ? 'This plugin ships 1 script (${p.scripts.first}), awaiting your review'
-            : 'This plugin ships ${p.scripts.length} scripts, awaiting your review',
+  static String pendingLine(ReevL10n l, PluginReviewItem p, String kind) {
+    final body = switch (kind) {
+      'hooks' => l.settingsPluginsReviewPendingHooks,
+      'mcp' => l.settingsPluginsReviewPendingServers(
+        p.mcpServers.length,
+        p.mcpServers.join(', '),
+      ),
+      _ => l.settingsPluginsReviewPendingScripts(
+        p.scripts.length,
+        p.scripts.join(', '),
+      ),
     };
-    return '${p.id} · $names';
+    return '${p.id} · $body';
   }
 
-  static String allowedKinds(Set<String> kinds) {
+  static String allowedKinds(ReevL10n l, Set<String> kinds) {
     final labels = [
       for (final k in ['hooks', 'mcp', 'scripts'])
-        if (kinds.contains(k)) kindLabel(k),
+        if (kinds.contains(k)) kindLabel(l, k),
     ];
-    return labels.isEmpty ? '' : 'Allowed: ${labels.join(', ')}';
+    return labels.isEmpty ? '' : l.settingsPluginsReviewAllowed(labels.join(', '));
   }
 }

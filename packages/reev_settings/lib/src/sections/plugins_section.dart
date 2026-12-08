@@ -510,7 +510,7 @@ class _PluginsListSectionState extends State<PluginsListSection> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      _PluginCopy.warnings,
+                      l.settingsPluginsDetailWarnings,
                       style: t.sm.copyWith(
                         color: c.foreground,
                         fontWeight: FontWeight.w600,
@@ -548,10 +548,3 @@ class _PluginsListSectionState extends State<PluginsListSection> {
   }
 }
 
-/// Copy for the detail's warnings section. English literal on purpose, the same
-/// arrangement as _ReviewCopy in plugins_store_section.dart: the l10n catalogue
-/// is generated from ARB in another lane, so `settingsPluginsDetailWarnings`
-/// needs a key there before Arabic can land.
-class _PluginCopy {
-  static const warnings = 'Warnings';
-}

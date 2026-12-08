@@ -27927,4 +27927,51 @@ class ReevL10nEn extends ReevL10n {
   @override
   String get storageCacheTrimUnverified =>
       'Could not tell which files a message still uses, so nothing was trimmed.';
+
+  @override
+  String get settingsPluginsReviewAwaiting => 'Awaiting review';
+
+  @override
+  String get settingsPluginsReviewApproved => 'Approved';
+
+  @override
+  String get settingsPluginsReviewHooks => 'Hooks';
+
+  @override
+  String get settingsPluginsReviewMcp => 'MCP servers';
+
+  @override
+  String get settingsPluginsReviewScripts => 'Scripts';
+
+  @override
+  String get settingsPluginsReviewPendingHooks =>
+      'This plugin runs hooks, awaiting your review';
+
+  @override
+  String settingsPluginsReviewPendingServers(int count, String names) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'This plugin ships $count MCP servers ($names), awaiting your review',
+      one: 'This plugin ships 1 MCP server ($names), awaiting your review',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsReviewPendingScripts(int count, String names) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'This plugin ships $count scripts ($names), awaiting your review',
+      one: 'This plugin ships 1 script ($names), awaiting your review',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsReviewAllowed(String kinds) {
+    return 'Allowed: $kinds';
+  }
 }

@@ -35376,5 +35376,62 @@
   "storageCacheTrimUnverified": "Could not tell which files a message still uses, so nothing was trimmed.",
   "@storageCacheTrimUnverified": {
     "description": "Storage page: the trim could not tell which files a message still uses."
+  },
+  "settingsPluginsReviewAwaiting": "Awaiting review",
+  "settingsPluginsReviewApproved": "Approved",
+  "settingsPluginsReviewHooks": "Hooks",
+  "settingsPluginsReviewMcp": "MCP servers",
+  "settingsPluginsReviewScripts": "Scripts",
+  "settingsPluginsReviewPendingHooks": "This plugin runs hooks, awaiting your review",
+  "settingsPluginsReviewPendingServers": "{count, plural, one{This plugin ships 1 MCP server ({names}), awaiting your review} other{This plugin ships {count} MCP servers ({names}), awaiting your review}}",
+  "settingsPluginsReviewPendingScripts": "{count, plural, one{This plugin ships 1 script ({names}), awaiting your review} other{This plugin ships {count} scripts ({names}), awaiting your review}}",
+  "settingsPluginsReviewAllowed": "Allowed: {kinds}",
+  "@settingsPluginsReviewAwaiting": {
+    "description": "Plugin review group title: installed plugins whose hooks, MCP servers or scripts are waiting for the user to allow them."
+  },
+  "@settingsPluginsReviewApproved": {
+    "description": "Plugin review group title and status badge: the plugin kinds the user has already allowed."
+  },
+  "@settingsPluginsReviewHooks": {
+    "description": "Plugin review: the hooks component kind."
+  },
+  "@settingsPluginsReviewMcp": {
+    "description": "Plugin review: the MCP server component kind."
+  },
+  "@settingsPluginsReviewScripts": {
+    "description": "Plugin review: the script component kind."
+  },
+  "@settingsPluginsReviewPendingHooks": {
+    "description": "Plugin review row: the plugin ships hooks, which stay off until the user allows them."
+  },
+  "@settingsPluginsReviewPendingServers": {
+    "description": "Plugin review row: the plugin ships MCP servers, which stay off until the user allows them.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsPluginsReviewPendingScripts": {
+    "description": "Plugin review row: the plugin ships scripts, which stay off until the user allows them.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsPluginsReviewAllowed": {
+    "description": "Plugin review row for an approved plugin: which component kinds the user allowed.",
+    "placeholders": {
+      "kinds": {
+        "type": "String"
+      }
+    }
   }
 }

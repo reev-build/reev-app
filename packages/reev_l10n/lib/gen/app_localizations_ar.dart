@@ -28550,4 +28550,61 @@ class ReevL10nAr extends ReevL10n {
   @override
   String get storageCacheTrimUnverified =>
       'تعذّر تحديد الملفات التي ما زالت رسالة تستخدمها، لذا لم يُحذف شيء.';
+
+  @override
+  String get settingsPluginsReviewAwaiting => 'بانتظار المراجعة';
+
+  @override
+  String get settingsPluginsReviewApproved => 'تمت الموافقة';
+
+  @override
+  String get settingsPluginsReviewHooks => 'الخطافات';
+
+  @override
+  String get settingsPluginsReviewMcp => 'خوادم MCP';
+
+  @override
+  String get settingsPluginsReviewScripts => 'النصوص البرمجية';
+
+  @override
+  String get settingsPluginsReviewPendingHooks =>
+      'تشغّل هذه الإضافة خطافات، وهي بانتظار مراجعتك';
+
+  @override
+  String settingsPluginsReviewPendingServers(int count, String names) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'تضم هذه الإضافة $count خادم MCP (⁨$names⁩)، وهي بانتظار مراجعتك',
+      many:
+          'تضم هذه الإضافة $count خادمًا من خوادم MCP (⁨$names⁩)، وهي بانتظار مراجعتك',
+      few: 'تضم هذه الإضافة $count خوادم MCP (⁨$names⁩)، وهي بانتظار مراجعتك',
+      two: 'تضم هذه الإضافة خادمَي MCP (⁨$names⁩)، وهي بانتظار مراجعتك',
+      one: 'تضم هذه الإضافة خادم MCP واحدًا (⁨$names⁩)، وهي بانتظار مراجعتك',
+      zero: 'هذه الإضافة لا تضم خوادم MCP، وهي بانتظار مراجعتك',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsReviewPendingScripts(int count, String names) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'تضم هذه الإضافة $count نص برمجي (⁨$names⁩)، وهي بانتظار مراجعتك',
+      many:
+          'تضم هذه الإضافة $count نصًا برمجيًا (⁨$names⁩)، وهي بانتظار مراجعتك',
+      few: 'تضم هذه الإضافة $count نصوص برمجية (⁨$names⁩)، وهي بانتظار مراجعتك',
+      two: 'تضم هذه الإضافة نصين برمجيين (⁨$names⁩)، وهي بانتظار مراجعتك',
+      one:
+          'تضم هذه الإضافة نصًا برمجيًا واحدًا (⁨$names⁩)، وهي بانتظار مراجعتك',
+      zero: 'هذه الإضافة لا تضم نصوصًا برمجية، وهي بانتظار مراجعتك',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsPluginsReviewAllowed(String kinds) {
+    return 'المسموح: ⁨$kinds⁩';
+  }
 }

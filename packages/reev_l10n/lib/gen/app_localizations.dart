@@ -45881,6 +45881,60 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'Could not tell which files a message still uses, so nothing was trimmed.'**
   String get storageCacheTrimUnverified;
+
+  /// Plugin review group title: installed plugins whose hooks, MCP servers or scripts are waiting for the user to allow them.
+  ///
+  /// In en, this message translates to:
+  /// **'Awaiting review'**
+  String get settingsPluginsReviewAwaiting;
+
+  /// Plugin review group title and status badge: the plugin kinds the user has already allowed.
+  ///
+  /// In en, this message translates to:
+  /// **'Approved'**
+  String get settingsPluginsReviewApproved;
+
+  /// Plugin review: the hooks component kind.
+  ///
+  /// In en, this message translates to:
+  /// **'Hooks'**
+  String get settingsPluginsReviewHooks;
+
+  /// Plugin review: the MCP server component kind.
+  ///
+  /// In en, this message translates to:
+  /// **'MCP servers'**
+  String get settingsPluginsReviewMcp;
+
+  /// Plugin review: the script component kind.
+  ///
+  /// In en, this message translates to:
+  /// **'Scripts'**
+  String get settingsPluginsReviewScripts;
+
+  /// Plugin review row: the plugin ships hooks, which stay off until the user allows them.
+  ///
+  /// In en, this message translates to:
+  /// **'This plugin runs hooks, awaiting your review'**
+  String get settingsPluginsReviewPendingHooks;
+
+  /// Plugin review row: the plugin ships MCP servers, which stay off until the user allows them.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{This plugin ships 1 MCP server ({names}), awaiting your review} other{This plugin ships {count} MCP servers ({names}), awaiting your review}}'**
+  String settingsPluginsReviewPendingServers(int count, String names);
+
+  /// Plugin review row: the plugin ships scripts, which stay off until the user allows them.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{This plugin ships 1 script ({names}), awaiting your review} other{This plugin ships {count} scripts ({names}), awaiting your review}}'**
+  String settingsPluginsReviewPendingScripts(int count, String names);
+
+  /// Plugin review row for an approved plugin: which component kinds the user allowed.
+  ///
+  /// In en, this message translates to:
+  /// **'Allowed: {kinds}'**
+  String settingsPluginsReviewAllowed(String kinds);
 }
 
 class _ReevL10nDelegate extends LocalizationsDelegate<ReevL10n> {

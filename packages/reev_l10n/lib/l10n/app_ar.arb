@@ -7658,5 +7658,14 @@
   "storageMaintenanceRemovedAttachments": "{count, plural, zero{لم تُحذف نسخ مرفقات ({size})} one{حُذفت نسخة مرفق واحدة ({size})} two{حُذفت نسختا مرفق ({size})} few{حُذفت {count} نسخ مرفقات ({size})} many{حُذف {count} نسخة مرفق ({size})} other{حُذف {count} نسخة مرفق ({size})}}",
   "storageMaintenanceStaleLoop": " (آخر نظرة للحلقة {ago} ولم تَعُد منذ ذلك الحين)",
   "storageMaintenancePrefix": "الصيانة: {body}",
-  "storageCacheTrimUnverified": "تعذّر تحديد الملفات التي ما زالت رسالة تستخدمها، لذا لم يُحذف شيء."
+  "storageCacheTrimUnverified": "تعذّر تحديد الملفات التي ما زالت رسالة تستخدمها، لذا لم يُحذف شيء.",
+  "settingsPluginsReviewAwaiting": "بانتظار المراجعة",
+  "settingsPluginsReviewApproved": "تمت الموافقة",
+  "settingsPluginsReviewHooks": "الخطافات",
+  "settingsPluginsReviewMcp": "خوادم MCP",
+  "settingsPluginsReviewScripts": "النصوص البرمجية",
+  "settingsPluginsReviewPendingHooks": "تشغّل هذه الإضافة خطافات، وهي بانتظار مراجعتك",
+  "settingsPluginsReviewPendingServers": "{count, plural, zero{هذه الإضافة لا تضم خوادم MCP، وهي بانتظار مراجعتك} one{تضم هذه الإضافة خادم MCP واحدًا (⁨{names}⁩)، وهي بانتظار مراجعتك} two{تضم هذه الإضافة خادمَي MCP (⁨{names}⁩)، وهي بانتظار مراجعتك} few{تضم هذه الإضافة {count} خوادم MCP (⁨{names}⁩)، وهي بانتظار مراجعتك} many{تضم هذه الإضافة {count} خادمًا من خوادم MCP (⁨{names}⁩)، وهي بانتظار مراجعتك} other{تضم هذه الإضافة {count} خادم MCP (⁨{names}⁩)، وهي بانتظار مراجعتك}}",
+  "settingsPluginsReviewPendingScripts": "{count, plural, zero{هذه الإضافة لا تضم نصوصًا برمجية، وهي بانتظار مراجعتك} one{تضم هذه الإضافة نصًا برمجيًا واحدًا (⁨{names}⁩)، وهي بانتظار مراجعتك} two{تضم هذه الإضافة نصين برمجيين (⁨{names}⁩)، وهي بانتظار مراجعتك} few{تضم هذه الإضافة {count} نصوص برمجية (⁨{names}⁩)، وهي بانتظار مراجعتك} many{تضم هذه الإضافة {count} نصًا برمجيًا (⁨{names}⁩)، وهي بانتظار مراجعتك} other{تضم هذه الإضافة {count} نص برمجي (⁨{names}⁩)، وهي بانتظار مراجعتك}}",
+  "settingsPluginsReviewAllowed": "المسموح: ⁨{kinds}⁩"
 }

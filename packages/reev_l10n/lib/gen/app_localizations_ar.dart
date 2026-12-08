@@ -10307,11 +10307,11 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsMigrationSourceMissing =>
-      'No Claude Code history was found on this device. REEV looks in ~/.claude/projects under the home directory.';
+      'تعذّر العثور على أي سجل من Claude Code على هذا الجهاز. يبحث Reev في ~/.claude/projects داخل المجلد الرئيسي.';
 
   @override
   String get settingsMigrationHostUnreachable =>
-      'Migration needs the host on this device, and the app is not connected to it.';
+      'يحتاج الترحيل إلى المضيف على هذا الجهاز، والتطبيق غير متصل به.';
 
   @override
   String get settingsMigrationNoticeTitle => 'كيف يعمل الترحيل';

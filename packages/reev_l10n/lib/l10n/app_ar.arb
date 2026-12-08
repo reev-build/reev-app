@@ -3157,6 +3157,8 @@
   "settingsMigrationSectionDescription": "افحص سجل Claude Code الأصلي على هذا الجهاز، وصفِّه اختياريًا حسب مساحة العمل ونافذة النشاط، ثم استورد الجلسات المحددة إلى قوائم مهام Reev المطابقة.",
   "settingsMigrationBadgeLocalOnly": "سجلات Claude المحلية",
   "settingsMigrationBadgeManualOnly": "يدوي فقط",
+  "settingsMigrationSourceMissing": "تعذّر العثور على أي سجل من Claude Code على هذا الجهاز. يبحث Reev في ~/.claude/projects داخل المجلد الرئيسي.",
+  "settingsMigrationHostUnreachable": "يحتاج الترحيل إلى المضيف على هذا الجهاز، والتطبيق غير متصل به.",
   "settingsMigrationCurrentWorkspace": "مساحة العمل الحالية",
   "settingsMigrationCurrentWorkspaceDescription": "هذا مجرد مرشح اختياري. إذا لم تختر مساحة العمل الحالية فسيشمل الفحص كل سجلات Claude.",
   "settingsMigrationWorkspaceEmpty": "لا توجد مساحة عمل نشطة في هذه الصفحة. لا يزال بإمكانك فحص كل السجلات.",

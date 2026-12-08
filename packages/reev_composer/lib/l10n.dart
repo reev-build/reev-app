@@ -44,6 +44,10 @@ ComposerLabels composerLabelsFrom(
       // followUp kind left the home composer saying "Message REEV" while a turn
       // was running, so the "keep typing to queue" hint never appeared there.
       queueHint: l.chatPlaceholderFollowUpQueue,
+      // Held press on Send queues instead of steering (report row 37). The
+      // reference names the gesture in the send button's tooltip; the catalog
+      // already carries the words.
+      sendLongPressHint: l.chatFollowupAddToQueue,
       send: l.chatSend,
       stop: l.chatStop,
       attach: l.composerAttach,

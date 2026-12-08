@@ -132,6 +132,7 @@ class ComposerLabels {
     required this.contextUsage,
     this.contextCacheHitRate = 'Average cache hit rate',
     this.queueHint,
+    this.sendLongPressHint,
     this.mic = 'Dictate',
     this.micStop = 'Stop dictation',
     this.speechFailed = 'Voice input failed.',
@@ -156,6 +157,13 @@ class ComposerLabels {
   /// Placeholder while a turn runs (old app: "Keep typing to queue ...").
   /// Null keeps [hint].
   final String? queueHint;
+
+  /// What a held press on Send does (report row 37): ours always queues, so
+  /// this is `chatFollowupAddToQueue`. The reference feeds the send button's
+  /// tooltip from `resolveFollowupModifierTooltip`
+  /// (followupModeSettings.ts:70-90 @82a618d4), which picks sendNow or
+  /// addToQueue from the follow-up mode; our held press has one meaning.
+  final String? sendLongPressHint;
   final SuggestionTitles titles;
   final String contextTitle, contextDescription;
   final String Function(String used, int total) contextUsage;
@@ -1680,6 +1688,7 @@ class _State extends ConsumerState<ReevComposerView> {
       allowSubmitWhenEmpty: flow.hasDraftToSubmit,
       onSend: sendAction,
       onSendLongPress: sendInverted,
+      sendLongPressHint: l.sendLongPressHint,
       onStop: showStop ? () => unawaited(flow.stop()) : null,
       // The "+" menu lives out here (an OverlayEntry above the whole view), so
       // the field's own Escape binding cannot see it: it asks (report row 34).

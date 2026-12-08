@@ -9,7 +9,7 @@ use std::time::Duration;
 
 struct T;
 impl ToolRuntime for T {
-    fn specs(&self) -> Vec<ToolSpec> {
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> {
         vec![ToolSpec { name: "probe".into(), description: "probe".into(), input_schema: json!({"type": "object"}) }]
     }
     fn is_mutating(&self, _c: &ToolCall) -> bool { false }

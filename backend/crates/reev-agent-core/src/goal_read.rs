@@ -13,7 +13,7 @@
 //! control operations, and completion is judged by the runtime, never by the model.
 use crate::store::SessionStore;
 use crate::traits::{PermissionNeed, ToolContext, ToolOutput, ToolRuntime};
-use crate::types::{Cancel, ToolCall, ToolSpec};
+use crate::types::{Cancel, Mode, ToolCall, ToolSpec};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -34,8 +34,8 @@ impl GoalReadTools {
 }
 
 impl ToolRuntime for GoalReadTools {
-    fn specs(&self) -> Vec<ToolSpec> {
-        let mut v = self.inner.specs();
+    fn specs(&self, mode: Mode) -> Vec<ToolSpec> {
+        let mut v = self.inner.specs(mode);
         if !v.iter().any(|t| t.name == GOAL_READ) {
             v.push(ToolSpec { name: GOAL_READ.into(), description: "Read the current session goal and status.".into(), input_schema: json!({"type": "object", "properties": {}, "additionalProperties": false}) });
         }

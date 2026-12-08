@@ -102,7 +102,7 @@ fn app_kill_between_call_and_result_is_repaired_at_load() {
 
 struct PanicOnCall;
 impl ToolRuntime for PanicOnCall {
-    fn specs(&self) -> Vec<ToolSpec> {
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> {
         vec![ToolSpec { name: "Boom".into(), description: "d".into(), input_schema: json!({"type": "object"}) }]
     }
     fn permission(&self, _c: &ToolCall, _: &ToolContext) -> PermissionNeed {

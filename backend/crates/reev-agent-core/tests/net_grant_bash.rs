@@ -11,7 +11,7 @@ use std::time::Duration;
 
 struct Net;
 impl ToolRuntime for Net {
-    fn specs(&self) -> Vec<ToolSpec> {
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> {
         ["WebFetch", "Bash"].iter().map(|n| ToolSpec { name: n.to_string(), description: n.to_string(), input_schema: json!({"type": "object"}) }).collect()
     }
     fn permission(&self, c: &ToolCall, _: &ToolContext) -> PermissionNeed {

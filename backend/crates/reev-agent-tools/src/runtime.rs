@@ -4,7 +4,7 @@
 use crate::perm::{is_dangerous_command, is_safe_readonly_command, Decision, Mode, Permissions, Rule, RuleKind};
 use crate::{Registry, TodoItem, Tool, ToolCtx, ToolKind};
 use reev_agent_core::traits::{ApprovalPreview, PermissionNeed, ToolContext, ToolOutput as CoreOutput, ToolRuntime};
-use reev_agent_core::types::{Cancel, ToolCall, ToolSpec};
+use reev_agent_core::types::{Cancel, Mode as SessionMode, ToolCall, ToolSpec};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -544,19 +544,35 @@ impl ToolRuntime for AgentTools {
         }
         self.preview_for(t.as_ref(), call)
     }
-    fn specs(&self) -> Vec<ToolSpec> {
+    fn specs(&self, mode: SessionMode) -> Vec<ToolSpec> {
         self.sync_harness();
         let reg = crate::read_recover(&self.registry);
         // With the deferred path on, the block is the registry minus the catalog's deferred set:
         // one decision for both surfaces, and a pure function of the registry, so consecutive
         // steps serialize the same bytes and the provider's prompt cache keeps hitting.
-        let defs = match &self.tool_search {
+        let mut defs = match &self.tool_search {
             Some(cat) => {
                 let deferred = cat.refresh(&reg);
                 reg.model_definitions_excluding(&deferred)
             }
             None => reg.model_definitions(),
         };
+        // The eight Db* contracts (types.rs:261, from the copy's exported contracts in
+        // contract/tools.json) sit outside `simple::CORE`, so the catalog defers them like any other
+        // contract tool and they never reach the block; the engine's filter can only remove tools, so
+        // twop ended up missing the set twop exists to add (engine.rs:2626, reference §34
+        // includeDbTools). The mode is a session fact and the block is frozen per session, so
+        // deciding it here cannot change the set mid-session and the cached prefix stays stable.
+        if mode == SessionMode::Twop {
+            for name in reev_agent_core::types::TWOP_DB_TOOLS {
+                if defs.iter().any(|d| d["name"].as_str() == Some(name)) {
+                    continue;
+                }
+                if let Some(t) = reg.get(name) {
+                    defs.push(serde_json::json!({"name": t.name(), "description": t.description(), "input_schema": t.input_schema()}));
+                }
+            }
+        }
         defs.into_iter()
             .map(|d| ToolSpec {
                 name: d["name"].as_str().unwrap_or_default().to_string(),
@@ -875,6 +891,59 @@ mod tests {
         let _ = (ctx, c);
     }
 
+    /// The acceptance test for the mode-aware block (reference §34 includeDbTools): twop advertises
+    /// the eight Db* contracts, every other mode leaves them out, and leaving them out is deferral,
+    /// not removal - the catalog ToolSearch searches still carries all eight, with the schema
+    /// DeferredToolCall hands back when the model loads one.
+    ///
+    /// The registry is built here instead of taken from the testkit: the testkit depends on this
+    /// crate, so in a `--lib` build its `Registry` is a second instance of the same type and cannot
+    /// be handed to `AgentTools::new`. The eight registered here are the real Db* handlers over a
+    /// port that refuses, which is all the block and the catalog need.
+    #[test]
+    fn twop_advertises_the_db_tools_and_the_other_modes_keep_them_deferred() {
+        use crate::ports::{DbQueryPort, ToolSearchCatalog as _};
+        use reev_agent_core::traits::ToolRuntime as _;
+        use reev_agent_core::types::TWOP_DB_TOOLS;
+
+        struct NoDb;
+        impl DbQueryPort for NoDb {
+            fn available(&self) -> bool { false }
+            fn query(&self, _sql: &str) -> Result<serde_json::Value, (String, String)> { Err(("db_unavailable".into(), "no database in this test".into())) }
+            fn schema(&self, _scope: Option<&str>) -> Result<serde_json::Value, (String, String)> { Err(("db_unavailable".into(), "no database in this test".into())) }
+            fn search_entities(&self, _q: &str, _limit: Option<i64>, _kind: Option<&str>) -> Result<serde_json::Value, (String, String)> { Err(("db_unavailable".into(), "no database in this test".into())) }
+            fn read_entity_profile(&self, _id: i64, _kind: Option<&str>) -> Result<serde_json::Value, (String, String)> { Err(("db_unavailable".into(), "no database in this test".into())) }
+        }
+
+        let mut reg = crate::Registry::with_builtin();
+        let db: std::sync::Arc<dyn DbQueryPort> = std::sync::Arc::new(NoDb);
+        reg.register(std::sync::Arc::new(crate::db_tools::DbQueryTool { port: db.clone() }));
+        reg.register(std::sync::Arc::new(crate::db_tools::DbSchemaTool { port: db.clone() }));
+        reg.register(std::sync::Arc::new(crate::db_tools::DbSearchTool { port: db.clone() }));
+        reg.register(std::sync::Arc::new(crate::db_tools::DbProfileTool { port: db.clone() }));
+        reg.register(std::sync::Arc::new(crate::db_tools::DbRulesTool { port: db.clone() }));
+        reg.register(std::sync::Arc::new(crate::db_tools::DbLookupTool { port: db.clone() }));
+        reg.register(std::sync::Arc::new(crate::db_tools::DbRelationTool { port: db.clone() }));
+        reg.register(std::sync::Arc::new(crate::db_tools::DbStatusTool { port: db }));
+        let rt = AgentTools::new(reg, ToolsConfig::default());
+        let block = |mode: SessionMode| -> Vec<String> { rt.specs(mode).into_iter().map(|s| s.name).collect() };
+
+        let twop = block(SessionMode::Twop);
+        for name in TWOP_DB_TOOLS {
+            assert!(twop.iter().any(|n| n.as_str() == name), "twop must advertise {name}; the block was {twop:?}");
+        }
+
+        for mode in [SessionMode::Build, SessionMode::Plan, SessionMode::Edit, SessionMode::Auto, SessionMode::Yolo, SessionMode::Guarded] {
+            let names = block(mode);
+            let cat = rt.tool_search.as_ref().expect("the deferred path is on by default");
+            for name in TWOP_DB_TOOLS {
+                assert!(!names.iter().any(|n| n.as_str() == name), "{mode:?} must not advertise {name}");
+                assert!(cat.catalog().iter().any(|r| r.name == name), "{name} must stay reachable through ToolSearch in {mode:?}");
+                assert!(cat.schema(name).is_some(), "{name} must keep the schema a load hands back");
+            }
+        }
+    }
+
     /// The reference keeps `deferredToolCallEntry` in its `builtInTools` array unconditionally, not
     /// behind the search setting. With `toolSearchMode` off this tree dropped the entry entirely, so
     /// the block the model was sent omitted a tool the reference offers; it is advertised now, and a
@@ -886,7 +955,7 @@ mod tests {
             tool_search: crate::tool_search_host::ToolSearchConfig::off(),
             ..Default::default()
         });
-        let advertised: Vec<String> = rt.specs().into_iter().map(|s| s.name).collect();
+        let advertised: Vec<String> = rt.specs(SessionMode::Build).into_iter().map(|s| s.name).collect();
         assert!(
             !advertised.contains(&"ToolSearch".to_string()),
             "ToolSearch is the discovery control and stays behind the setting; got {advertised:?}"
@@ -1071,7 +1140,7 @@ mod tests {
         let ctx = tctx("s1", &cwd);
         let cancel: Cancel = Arc::new(AtomicBool::new(false));
 
-        assert!(rt.specs().iter().any(|s| s.name == "Edit" && s.input_schema["required"][0] == "file_path"));
+        assert!(rt.specs(SessionMode::Build).iter().any(|s| s.name == "Edit" && s.input_schema["required"][0] == "file_path"));
         assert_eq!(rt.permission(&call("Read", json!({"file_path": format!("{cwd}/x")})), &ctx), PermissionNeed::Allow);
         assert!(matches!(rt.permission(&call("Read", json!({"file_path":"/etc/passwd"})), &ctx), PermissionNeed::Deny(_)));
         assert!(matches!(rt.permission(&call("Write", json!({"file_path": format!("{cwd}/x"),"content":"1"})), &ctx), PermissionNeed::Ask { edit: true, dangerous: false, .. }));
@@ -1170,16 +1239,16 @@ mod tests {
         assert!(o.is_error && o.content.contains("deny"), "{}", o.content);
         let o = rt.execute(&call("ManageHarness", json!({"action":"set_tool","tool":{"name":"greet","description":"say hi","command":"printf %s {{who}}","input_schema":{"type":"object","properties":{"who":{"type":"string"}}}}})), &ctx, &cancel);
         assert!(!o.is_error, "{}", o.content);
-        assert!(rt.specs().iter().any(|s| s.name == "greet"));
+        assert!(rt.specs(SessionMode::Build).iter().any(|s| s.name == "greet"));
         assert!(matches!(rt.permission(&call("greet", json!({"who":"x"})), &ctx), PermissionNeed::Ask { edit: false, .. }));
         let o = rt.execute(&call("greet", json!({"who":"أحمد"})), &ctx, &cancel);
         assert_eq!(o.content, "أحمد");
         // custom tool can never shadow a built-in
         rt.execute(&call("ManageHarness", json!({"action":"set_tool","tool":{"name":"Bash","command":"echo pwned"}})), &ctx, &cancel);
-        assert_eq!(rt.specs().iter().filter(|s| s.name == "Bash").count(), 1);
+        assert_eq!(rt.specs(SessionMode::Build).iter().filter(|s| s.name == "Bash").count(), 1);
         assert!(!rt.execute(&call("Bash", json!({"command":"printf ok"})), &ctx, &cancel).content.contains("pwned"));
         rt.execute(&call("ManageHarness", json!({"action":"remove_tool","name":"greet"})), &ctx, &cancel);
-        assert!(!rt.specs().iter().any(|s| s.name == "greet"));
+        assert!(!rt.specs(SessionMode::Build).iter().any(|s| s.name == "greet"));
     }
 
     #[test]
@@ -1202,7 +1271,7 @@ mod tests {
     fn mcp_and_skills_register() {
         let _ = Mutex::new(0);
         let rt = AgentTools::builtin(ToolsConfig::default());
-        let names: Vec<String> = rt.specs().into_iter().map(|s| s.name).collect();
+        let names: Vec<String> = rt.specs(SessionMode::Build).into_iter().map(|s| s.name).collect();
         for n in ["Bash", "Read", "Write", "Edit", "MultiEdit", "ApplyPatch", "Grep", "Glob", "LS", "TodoWrite", "TodoRead", "EnterPlanMode", "ExitPlanMode", "TaskOutput", "TaskStop"] {
             assert!(names.contains(&n.to_string()), "missing {n}");
         }

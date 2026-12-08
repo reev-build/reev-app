@@ -8,7 +8,7 @@ use std::time::Duration;
 
 struct Cron;
 impl ToolRuntime for Cron {
-    fn specs(&self) -> Vec<ToolSpec> {
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> {
         vec![ToolSpec { name: "CronCreate".into(), description: "c".into(), input_schema: json!({"type": "object"}) }]
     }
     fn always_ask(&self, t: &str) -> bool { t == "CronCreate" }

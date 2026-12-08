@@ -6,7 +6,7 @@ use std::time::Duration;
 
 struct Ui(Mutex<Vec<String>>);
 impl ToolRuntime for Ui {
-    fn specs(&self) -> Vec<ToolSpec> {
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> {
         ["mcp__s__chart", "mcp__s__plain", "mcp__s__fails"].iter().map(|n| ToolSpec { name: n.to_string(), description: n.to_string(), input_schema: json!({"type": "object"}) }).collect()
     }
     fn permission(&self, _: &ToolCall, _: &ToolContext) -> PermissionNeed {

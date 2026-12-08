@@ -6,7 +6,7 @@ use std::time::Duration;
 
 struct Web;
 impl ToolRuntime for Web {
-    fn specs(&self) -> Vec<ToolSpec> { vec![ToolSpec { name: "WebFetch".into(), description: "w".into(), input_schema: json!({"type": "object"}) }] }
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> { vec![ToolSpec { name: "WebFetch".into(), description: "w".into(), input_schema: json!({"type": "object"}) }] }
     fn permission(&self, _: &ToolCall, _: &ToolContext) -> PermissionNeed { PermissionNeed::Allow }
     fn is_mutating(&self, _: &ToolCall) -> bool { false }
     fn execute(&self, _: &ToolCall, _: &ToolContext, _: &Cancel) -> ToolOutput { ToolOutput { content: "ok\u{1b}[31m red\u{200B}\u{202E} مرحبا\u{200F}".into(), is_error: false } }

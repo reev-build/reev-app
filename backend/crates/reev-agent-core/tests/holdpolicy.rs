@@ -9,8 +9,8 @@ use std::time::Duration;
 /// FakeTools plus an extra tool that appears when `late` is set.
 struct Late(Arc<AtomicBool>);
 impl ToolRuntime for Late {
-    fn specs(&self) -> Vec<ToolSpec> {
-        let mut v = FakeTools.specs();
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> {
+        let mut v = FakeTools.specs(_mode);
         if self.0.load(Ordering::SeqCst) {
             v.push(ToolSpec { name: "late".into(), description: "late".into(), input_schema: json!({"type": "object"}) });
         }

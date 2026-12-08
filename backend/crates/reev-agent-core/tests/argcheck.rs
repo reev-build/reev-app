@@ -30,7 +30,7 @@ fn accepts_valid_and_extra_keys_and_reports_each_problem() {
 
 struct Strict(Arc<AtomicU32>);
 impl ToolRuntime for Strict {
-    fn specs(&self) -> Vec<ToolSpec> {
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> {
         vec![ToolSpec { name: "open".into(), description: "d".into(), input_schema: schema() }]
     }
     fn permission(&self, _: &ToolCall, _: &ToolContext) -> PermissionNeed {

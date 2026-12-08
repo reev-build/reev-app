@@ -8,7 +8,7 @@ use std::time::Duration;
 
 struct T;
 impl ToolRuntime for T {
-    fn specs(&self) -> Vec<ToolSpec> {
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> {
         ["Edit1", "Quiet", "Cron"].iter().map(|n| ToolSpec { name: n.to_string(), description: n.to_string(), input_schema: json!({"type": "object"}) }).collect()
     }
     fn always_ask(&self, t: &str) -> bool { t == "Cron" }
@@ -55,7 +55,7 @@ fn preview_enriches_narrows_and_never_beats_mandatory_asks() {
 
 struct Ctxful;
 impl ToolRuntime for Ctxful {
-    fn specs(&self) -> Vec<ToolSpec> { vec![ToolSpec { name: "Wf".into(), description: "w".into(), input_schema: json!({"type": "object"}) }] }
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> { vec![ToolSpec { name: "Wf".into(), description: "w".into(), input_schema: json!({"type": "object"}) }] }
     fn is_mutating(&self, _c: &ToolCall) -> bool { false }
     fn permission(&self, _c: &ToolCall, _: &ToolContext) -> PermissionNeed { PermissionNeed::Ask { title: "ask".into(), detail: "d".into(), edit: false, dangerous: false } }
     fn approval_preview_ctx(&self, _c: &ToolCall, ctx: &ToolContext) -> Option<ApprovalPreview> {

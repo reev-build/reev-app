@@ -99,7 +99,7 @@ mod tests {
         // contract name, not which tools the deferred catalog chose to hide behind ToolSearch.
         let cfg = ToolsConfig { tool_search: crate::tool_search_host::ToolSearchConfig::off(), ..Default::default() };
         let rt = AgentTools::builtin(cfg).with_resume_workflow_run(port.clone());
-        let names: Vec<String> = rt.specs().into_iter().map(|s| s.name).collect();
+        let names: Vec<String> = rt.specs(reev_agent_core::types::Mode::Build).into_iter().map(|s| s.name).collect();
         assert!(names.iter().any(|n| n == "ResumeWorkflowRun"), "{names:?}");
         let cancel: Cancel = Arc::new(AtomicBool::new(false));
         let out = rt.execute(&call(json!({"run_id": "run-1"})), &ctx(), &cancel);

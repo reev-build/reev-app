@@ -212,7 +212,7 @@ mod tests {
     }
 
     fn advertised(t: &AgentTools) -> Vec<String> {
-        t.specs().into_iter().map(|s| s.name).collect()
+        t.specs(reev_agent_core::types::Mode::Build).into_iter().map(|s| s.name).collect()
     }
 
     /// The MCP tools on the model surface, by name.

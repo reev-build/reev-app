@@ -18,7 +18,7 @@ struct Rec {
 }
 struct Net(Arc<Mutex<Rec>>);
 impl ToolRuntime for Net {
-    fn specs(&self) -> Vec<ToolSpec> {
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> {
         ["WebFetch", "Browser", "Bash"].iter().map(|n| ToolSpec { name: n.to_string(), description: n.to_string(), input_schema: json!({"type": "object"}) }).collect()
     }
     fn allow_for_session(&self, _s: &str, _t: &str, _g: Option<&str>) {}

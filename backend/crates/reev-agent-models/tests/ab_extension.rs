@@ -123,8 +123,8 @@ fn a_history_context_recall_vs_cost() {
 // ---------------------------------------------------------------- B. late tool-set hold policy
 struct Late(Arc<AtomicBool>);
 impl ToolRuntime for Late {
-    fn specs(&self) -> Vec<ToolSpec> {
-        let mut v = FakeTools.specs();
+    fn specs(&self, mode: Mode) -> Vec<ToolSpec> {
+        let mut v = FakeTools.specs(mode);
         if self.0.load(Ordering::SeqCst) { v.push(ToolSpec { name: "late".into(), description: "late".into(), input_schema: json!({"type": "object"}) }); }
         v
     }

@@ -1038,7 +1038,7 @@ pub fn build_production_agent(
     reev_protocol::services::review_github::set_commit_message_gen(crate::commit_message::generator(model.clone()));
     // Does this host register the Agent tool? The agent-listing reminder is only true if it does
     // (reference: `tools.some(name === "Agent")`), so read it before `tools` is erased into the runtime.
-    let agent_tool_live = reev_agent_core::ToolRuntime::specs(&*tools).iter().any(|t| t.name == "Agent");
+    let agent_tool_live = reev_agent_core::ToolRuntime::specs(&*tools, reev_agent_core::types::Mode::Build).iter().any(|t| t.name == "Agent");
     let tools: Arc<dyn reev_agent_core::ToolRuntime> = Arc::new(crate::egress_approval::EgressApproval::new(tools, handles.egress_policy.clone()).with_current_session(handles.current_session.clone()));
     let mut ecfg = reev_agent_core::EngineConfig::new(Arc::new(store), model, tools);
     // Sessions created without a cwd land in the default Android workspace root (tool cwd == workspace root).
@@ -1805,7 +1805,7 @@ mod app_tool_surface_tests {
         let defs: Vec<serde_json::Value> = {
             use reev_agent_core::ToolRuntime as _;
             tools
-                .specs()
+                .specs(reev_agent_core::types::Mode::Build)
                 .into_iter()
                 .map(|s| serde_json::json!({"name": s.name, "description": s.description, "input_schema": s.input_schema}))
                 .collect()

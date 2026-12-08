@@ -10,7 +10,7 @@
 
 use reev_agent_core::testing::ScriptedModel;
 use reev_agent_core::traits::{PermissionNeed, ToolContext, ToolOutput, ToolRuntime};
-use reev_agent_core::types::{Cancel, ToolCall, ToolSpec};
+use reev_agent_core::types::{Cancel, Mode, ToolCall, ToolSpec};
 use reev_agent_core::{Engine, EngineConfig, MemStore, ModelEvent};
 use reev_agent_tools::runtime::{AgentTools, ToolsConfig};
 use reev_agent_tools::Registry;
@@ -30,8 +30,8 @@ struct Ablate {
     op_delay_ms: u64,
 }
 impl ToolRuntime for Ablate {
-    fn specs(&self) -> Vec<ToolSpec> {
-        self.inner.specs()
+    fn specs(&self, mode: Mode) -> Vec<ToolSpec> {
+        self.inner.specs(mode)
     }
     fn permission(&self, call: &ToolCall, ctx: &ToolContext) -> PermissionNeed {
         self.inner.permission(call, ctx)

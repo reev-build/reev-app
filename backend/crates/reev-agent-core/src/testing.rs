@@ -45,7 +45,7 @@ impl ModelClient for ScriptedModel {
 /// Tools: `echo` (allowed), `write` (asks, edit=true, mutating), `slow` (sleeps until cancelled).
 pub struct FakeTools;
 impl ToolRuntime for FakeTools {
-    fn specs(&self) -> Vec<ToolSpec> {
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> {
         ["echo", "write", "slow", "pwait", "todo", "ask", "agent", "Bash", "TaskStop", "TaskOutput", "Browser"].iter().map(|n| ToolSpec { name: n.to_string(), description: n.to_string(), input_schema: serde_json::json!({"type":"object"}) }).collect()
     }
     fn permission(&self, c: &ToolCall, _: &ToolContext) -> PermissionNeed {

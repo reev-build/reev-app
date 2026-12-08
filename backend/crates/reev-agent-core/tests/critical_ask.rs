@@ -7,7 +7,7 @@ use std::time::Duration;
 
 struct T;
 impl ToolRuntime for T {
-    fn specs(&self) -> Vec<ToolSpec> {
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> {
         vec![ToolSpec { name: "Bash".into(), description: "b".into(), input_schema: json!({"type": "object"}) }]
     }
     fn critical_ask(&self, c: &ToolCall) -> Option<String> {

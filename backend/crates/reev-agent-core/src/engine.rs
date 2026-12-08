@@ -2614,7 +2614,11 @@ impl Engine {
     /// (permission revoked) is applied at once. New tools stay callable-as-error ("not available yet") while held.
     pub(crate) fn effective_tools(&self, s: &Arc<Session>, forced: bool, ctx_tokens: usize) -> Vec<ToolSpec> {
         let reset = s.tools_reset.lock().unwrap_or_else(|e| e.into_inner()).take();
-        let mut live = self.0.cfg.tools.specs();
+        // The mode is passed in because the block depends on it: twop advertises the eight Db*
+        // contracts, every other mode leaves them deferred. It is a session fact, so the block stays
+        // a pure function of the session.
+        let mode = s.meta.lock().unwrap_or_else(|e| e.into_inner()).mode;
+        let mut live = self.0.cfg.tools.specs(mode);
         // submit_result / escalate exist only for workflow actor sessions (the tools layer re-gates the call and fails closed)
         if s.meta.lock().unwrap_or_else(|e| e.into_inner()).kind() != SessionKind::WorkflowActor {
             live.retain(|t| !ACTOR_ONLY_TOOLS.contains(&t.name.as_str()));
@@ -2622,7 +2626,7 @@ impl Engine {
         // 2P tools ride only in twop mode (reference §34 includeDbTools; shared registry, so the
         // surface is filtered per session mode - switching modes changes the set through the
         // normal snapshot/hold logic below).
-        if s.meta.lock().unwrap_or_else(|e| e.into_inner()).mode != Mode::Twop {
+        if mode != Mode::Twop {
             live.retain(|t| !TWOP_DB_TOOLS.contains(&t.name.as_str()));
         }
         if self.0.cfg.tool_output_trim_tokens.is_some() {
@@ -4841,7 +4845,7 @@ mod send_class_tests {
     struct WrapperRuntime;
 
     impl ToolRuntime for WrapperRuntime {
-        fn specs(&self) -> Vec<ToolSpec> {
+        fn specs(&self, _mode: Mode) -> Vec<ToolSpec> {
             Vec::new()
         }
         fn permission(&self, _call: &ToolCall, _ctx: &ToolContext) -> PermissionNeed {

@@ -225,7 +225,7 @@ mod tests {
     use crate::runtime::{AgentTools, ToolsConfig};
     use crate::{Tool, ToolCtx, ToolKind, ToolOutput, ToolResult};
     use reev_agent_core::traits::ToolRuntime;
-    use reev_agent_core::types::{Cancel, ToolCall, ToolSpec};
+    use reev_agent_core::types::{Cancel, Mode, ToolCall, ToolSpec};
     use serde_json::{json, Value};
     use std::sync::atomic::AtomicBool;
 
@@ -296,8 +296,8 @@ mod tests {
     fn measurement_deferral_off_versus_on() {
         let off = AgentTools::new(host_like_registry(), ToolsConfig { tool_search: ToolSearchConfig::off(), ..Default::default() });
         let on = AgentTools::new(host_like_registry(), ToolsConfig::default());
-        let a = ToolRuntime::specs(&off);
-        let b = ToolRuntime::specs(&on);
+        let a = ToolRuntime::specs(&off, Mode::Build);
+        let b = ToolRuntime::specs(&on, Mode::Build);
         println!("MEASURE off: {} tools, {} bytes", a.len(), bytes(&a));
         println!("MEASURE on:  {} tools, {} bytes", b.len(), bytes(&b));
         assert!(b.len() < a.len(), "deferral must shrink the block");
@@ -318,8 +318,8 @@ mod tests {
     #[test]
     fn surface_is_stable_across_steps_and_discovery() {
         let rt = AgentTools::new(host_like_registry(), ToolsConfig::default());
-        let first = ToolRuntime::specs(&rt);
-        let second = ToolRuntime::specs(&rt);
+        let first = ToolRuntime::specs(&rt, Mode::Build);
+        let second = ToolRuntime::specs(&rt, Mode::Build);
         assert_eq!(serde_json::to_string(&first).unwrap(), serde_json::to_string(&second).unwrap());
 
         // the model discovers a tool it was not sent...
@@ -330,7 +330,7 @@ mod tests {
         assert!(found.content.contains("CreateWorkflow"), "{}", found.content);
 
         // ...and the block it is sent on the next step is byte-for-byte the same.
-        let third = ToolRuntime::specs(&rt);
+        let third = ToolRuntime::specs(&rt, Mode::Build);
         assert_eq!(serde_json::to_string(&first).unwrap(), serde_json::to_string(&third).unwrap());
         assert!(!names(&third).contains(&"CreateWorkflow".to_string()), "discovery never adds a tool to the block");
     }
@@ -341,7 +341,7 @@ mod tests {
         let rt = AgentTools::new(host_like_registry(), ToolsConfig::default());
         let ctx = ctx();
         let cancel = Cancel::new(AtomicBool::new(false));
-        assert!(!names(&ToolRuntime::specs(&rt)).contains(&"ListSavedWorkflows".to_string()));
+        assert!(!names(&ToolRuntime::specs(&rt, Mode::Build)).contains(&"ListSavedWorkflows".to_string()));
 
         let found = rt.execute(&ToolCall { id: "c1".into(), name: "ToolSearch".into(), input: json!({"query": "select:ListSavedWorkflows"}) }, &ctx, &cancel);
         assert!(!found.is_error, "{}", found.content);

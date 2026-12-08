@@ -9,7 +9,7 @@ use std::time::Duration;
 fn goal_read_returns_the_goal_and_no_mutating_goal_tools_exist() {
     let store: Arc<dyn SessionStore> = Arc::new(MemStore::new());
     let tools = Arc::new(GoalReadTools::new(Arc::new(FakeTools), store.clone()));
-    let names: Vec<String> = tools.specs().into_iter().map(|t| t.name).collect();
+    let names: Vec<String> = tools.specs(Mode::Build).into_iter().map(|t| t.name).collect();
     assert!(names.contains(&"GoalRead".to_string()) && !names.iter().any(|n| n == "GoalCreate" || n == "GoalUpdate"));
     let steps = vec![
         vec![ModelEvent::ToolCall(ToolCall { id: "1".into(), name: "GoalRead".into(), input: json!({}) })],

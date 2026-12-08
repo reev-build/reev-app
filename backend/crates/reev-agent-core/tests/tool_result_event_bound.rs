@@ -26,7 +26,7 @@ struct SizedTools {
     big: String,
 }
 impl ToolRuntime for SizedTools {
-    fn specs(&self) -> Vec<ToolSpec> {
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> {
         ["Bash", "Echo"]
             .iter()
             .map(|n| ToolSpec { name: n.to_string(), description: n.to_string(), input_schema: json!({"type": "object"}) })

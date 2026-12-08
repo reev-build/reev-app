@@ -7,7 +7,7 @@ use std::time::Duration;
 
 struct T(Arc<Mutex<Vec<String>>>);
 impl ToolRuntime for T {
-    fn specs(&self) -> Vec<ToolSpec> {
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> {
         ["CronCreate", "Plain"].iter().map(|n| ToolSpec { name: n.to_string(), description: n.to_string(), input_schema: json!({"type": "object"}) }).collect()
     }
     fn allow_for_session(&self, _s: &str, t: &str, _g: Option<&str>) { self.0.lock().unwrap().push(t.into()); }

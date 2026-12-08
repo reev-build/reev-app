@@ -489,7 +489,7 @@ fn parallel_tools_overlap_and_keep_order() {
     // records when it started and when it finished, and the assertion is that the intervals intersect.
     struct TimedTools { spans: Mutex<Vec<(std::time::Instant, std::time::Instant)>> }
     impl ToolRuntime for TimedTools {
-        fn specs(&self) -> Vec<ToolSpec> {
+        fn specs(&self, _mode: Mode) -> Vec<ToolSpec> {
             ["pwait", "echo"].iter().map(|n| ToolSpec { name: n.to_string(), description: n.to_string(), input_schema: json!({"type": "object"}) }).collect()
         }
         fn permission(&self, _c: &ToolCall, _x: &ToolContext) -> PermissionNeed { PermissionNeed::Allow }
@@ -1557,9 +1557,9 @@ struct GrowingTools {
     calls: std::sync::atomic::AtomicUsize,
 }
 impl ToolRuntime for GrowingTools {
-    fn specs(&self) -> Vec<ToolSpec> {
+    fn specs(&self, mode: Mode) -> Vec<ToolSpec> {
         let n = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let mut v = self.inner.specs();
+        let mut v = self.inner.specs(mode);
         for i in 0..n {
             v.push(ToolSpec { name: format!("late_{i}"), description: "late".into(), input_schema: json!({"type": "object"}) });
         }
@@ -1656,8 +1656,8 @@ impl SwitchTools {
     fn add(&self, n: &str) { self.extra.lock().unwrap().push(ToolSpec { name: n.into(), description: "x".into(), input_schema: json!({"type": "object"}) }); }
 }
 impl ToolRuntime for SwitchTools {
-    fn specs(&self) -> Vec<ToolSpec> {
-        let mut v = self.inner.specs();
+    fn specs(&self, mode: Mode) -> Vec<ToolSpec> {
+        let mut v = self.inner.specs(mode);
         if self.hide_echo.load(std::sync::atomic::Ordering::SeqCst) { v.retain(|t| t.name != "echo"); }
         v.extend(self.extra.lock().unwrap().iter().cloned());
         v
@@ -1849,7 +1849,7 @@ fn pending_toolset_change_without_more_requests_is_harmless() {
 
 struct OpenTools;
 impl ToolRuntime for OpenTools {
-    fn specs(&self) -> Vec<ToolSpec> { vec![] }
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> { vec![] }
     fn permission(&self, _c: &ToolCall, _x: &ToolContext) -> PermissionNeed { PermissionNeed::Allow }
     fn is_mutating(&self, _c: &ToolCall) -> bool { false }
     fn execute(&self, c: &ToolCall, _x: &ToolContext, _k: &Cancel) -> ToolOutput { ToolOutput { content: format!("ran {}", c.name), is_error: false } }
@@ -2286,7 +2286,7 @@ struct AdjustCapture {
     seen: Mutex<Vec<(String, Option<Value>)>>,
 }
 impl ToolRuntime for AdjustCapture {
-    fn specs(&self) -> Vec<ToolSpec> { FakeTools.specs() }
+    fn specs(&self, mode: Mode) -> Vec<ToolSpec> { FakeTools.specs(mode) }
     fn permission(&self, c: &ToolCall, x: &ToolContext) -> PermissionNeed { FakeTools.permission(c, x) }
     fn is_mutating(&self, c: &ToolCall) -> bool { FakeTools.is_mutating(c) }
     fn execute(&self, c: &ToolCall, ctx: &ToolContext, cancel: &Cancel) -> ToolOutput {

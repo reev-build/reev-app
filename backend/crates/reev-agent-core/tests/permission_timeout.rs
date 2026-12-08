@@ -11,7 +11,7 @@ use std::time::Duration;
 
 struct AskTool(Arc<Mutex<u32>>);
 impl ToolRuntime for AskTool {
-    fn specs(&self) -> Vec<ToolSpec> {
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> {
         vec![ToolSpec { name: "Risky".into(), description: "d".into(), input_schema: json!({"type": "object"}) }]
     }
     fn allow_for_session(&self, _s: &str, _t: &str, _g: Option<&str>) {}
@@ -28,7 +28,7 @@ impl ToolRuntime for AskTool {
 
 struct AskInput;
 impl ToolRuntime for AskInput {
-    fn specs(&self) -> Vec<ToolSpec> {
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> {
         vec![ToolSpec { name: "Ask".into(), description: "d".into(), input_schema: json!({"type": "object"}) }]
     }
     fn allow_for_session(&self, _s: &str, _t: &str, _g: Option<&str>) {}

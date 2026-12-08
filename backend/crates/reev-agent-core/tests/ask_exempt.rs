@@ -8,7 +8,7 @@ use std::time::Duration;
 
 struct T(Arc<Mutex<Vec<String>>>);
 impl ToolRuntime for T {
-    fn specs(&self) -> Vec<ToolSpec> {
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> {
         vec![ToolSpec { name: "Amend".into(), description: "a".into(), input_schema: json!({"type": "object"}) }]
     }
     fn always_ask(&self, t: &str) -> bool { t == "Amend" }

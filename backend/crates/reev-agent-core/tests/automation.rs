@@ -142,7 +142,7 @@ fn a_cancelled_run_is_stopped_and_denied() {
 
 struct Open;
 impl ToolRuntime for Open {
-    fn specs(&self) -> Vec<ToolSpec> { vec![] }
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> { vec![] }
     fn permission(&self, _c: &ToolCall, _x: &ToolContext) -> PermissionNeed { PermissionNeed::Allow }
     fn is_mutating(&self, _c: &ToolCall) -> bool { false }
     fn execute(&self, c: &ToolCall, _x: &ToolContext, _k: &Cancel) -> ToolOutput { ToolOutput { content: format!("ran {}", c.name), is_error: false } }

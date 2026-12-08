@@ -10,7 +10,7 @@ use std::time::Duration;
 type Kinds = Arc<Mutex<Vec<(String, SessionKind)>>>;
 struct T(Kinds);
 impl ToolRuntime for T {
-    fn specs(&self) -> Vec<ToolSpec> {
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> {
         ["probe", "submit_result", "escalate", "ResolveWorkflowQuestion"].iter().map(|n| ToolSpec { name: n.to_string(), description: n.to_string(), input_schema: json!({"type": "object"}) }).collect()
     }
     fn is_mutating(&self, _c: &ToolCall) -> bool { false }

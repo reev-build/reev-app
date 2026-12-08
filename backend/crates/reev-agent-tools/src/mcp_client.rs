@@ -1123,7 +1123,7 @@ done
         // Not `specs().is_empty()`: every runtime now carries tools of its own (the idle-time pair
         // among them), and the assertion is about the MCP server's tools, not about the surface.
         assert!(
-            tools.specs().iter().all(|s| !s.name.starts_with("mcp__")),
+            tools.specs(reev_agent_core::types::Mode::Build).iter().all(|s| !s.name.starts_with("mcp__")),
             "an unapproved tool must not be advertised"
         );
 
@@ -1136,14 +1136,14 @@ done
         for t in ok {
             tools.register_tool(t);
         }
-        let names: Vec<String> = tools.specs().into_iter().map(|s| s.name).collect();
+        let names: Vec<String> = tools.specs(reev_agent_core::types::Mode::Build).into_iter().map(|s| s.name).collect();
         assert!(names.iter().any(|n| n == "mcp__gate__say_hi"), "{names:?}");
         assert!(names.iter().any(|n| n == "mcp__gate__boom"), "{names:?}");
 
         for n in mgr.disconnect("gate").unwrap() {
             tools.unregister_tool(&n);
         }
-        let names: Vec<String> = tools.specs().into_iter().map(|s| s.name).collect();
+        let names: Vec<String> = tools.specs(reev_agent_core::types::Mode::Build).into_iter().map(|s| s.name).collect();
         assert!(!names.iter().any(|n| n.starts_with("mcp__gate__")), "disconnect takes the tools off the surface: {names:?}");
     }
 

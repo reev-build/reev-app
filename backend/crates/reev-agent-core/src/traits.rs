@@ -215,7 +215,11 @@ pub struct ApprovalPreview {
 }
 
 pub trait ToolRuntime: Send + Sync {
-    fn specs(&self) -> Vec<ToolSpec>;
+    /// The tool block for this session. `mode` is the session mode, because the advertised set
+    /// depends on it (twop advertises the eight Db* contracts the catalog otherwise defers). The
+    /// mode is a session fact, so the runtime that builds the block decides it there rather than a
+    /// caller patching the built block afterwards.
+    fn specs(&self, mode: Mode) -> Vec<ToolSpec>;
     /// alwaysAsk-style tools (e.g. cron/off-peak creation) prompt in EVERY mode, yolo/twop included, and ignore "always allow" memory.
     fn always_ask(&self, _tool: &str) -> bool { false }
     /// `always_ask` for THIS call. The name alone is enough for a normal tool, but not for a call

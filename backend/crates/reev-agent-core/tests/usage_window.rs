@@ -134,7 +134,7 @@ fn usage_event_carries_breakdown_in_fixed_order_and_hit_rate() {
 fn mcp_tools_land_in_their_own_source() {
     struct McpTools;
     impl ToolRuntime for McpTools {
-        fn specs(&self) -> Vec<ToolSpec> {
+        fn specs(&self, _mode: Mode) -> Vec<ToolSpec> {
             vec![
                 ToolSpec { name: "mcp__srv__search".into(), description: "search".into(), input_schema: json!({"type": "object"}) },
                 ToolSpec { name: "echo".into(), description: "echo".into(), input_schema: json!({"type": "object"}) },

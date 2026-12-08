@@ -13,7 +13,7 @@ const PAGE_BYTES: usize = 60_000; // engine.rs page-text cap
 
 struct BigTools;
 impl ToolRuntime for BigTools {
-    fn specs(&self) -> Vec<ToolSpec> {
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> {
         ["Bash", "Browser"].iter().map(|n| ToolSpec { name: n.to_string(), description: n.to_string(), input_schema: json!({"type": "object"}) }).collect()
     }
     fn permission(&self, _c: &ToolCall, _: &ToolContext) -> PermissionNeed {

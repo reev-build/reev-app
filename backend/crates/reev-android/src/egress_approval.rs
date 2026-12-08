@@ -3,7 +3,7 @@
 //! allowlist becomes an exact-host `Ask`; when the call then executes (approved, or a mode that never
 //! asks) the host is added to the policy and the call proceeds. Hosts stay allowed for this process.
 use reev_agent_core::traits::{PermissionNeed, ToolContext, ToolOutput, ToolRuntime};
-use reev_agent_core::types::{Cancel, ToolCall, ToolSpec};
+use reev_agent_core::types::{Cancel, Mode, ToolCall, ToolSpec};
 use reev_agent_tools::egress::{EgressDeny, EgressPolicy};
 use serde_json::Value;
 use std::sync::Arc;
@@ -39,8 +39,8 @@ impl EgressApproval {
 }
 
 impl ToolRuntime for EgressApproval {
-    fn specs(&self) -> Vec<ToolSpec> {
-        self.inner.specs()
+    fn specs(&self, mode: Mode) -> Vec<ToolSpec> {
+        self.inner.specs(mode)
     }
     fn permission(&self, call: &ToolCall, ctx: &ToolContext) -> PermissionNeed {
         match self.inner.permission(call, ctx) {
@@ -128,7 +128,7 @@ mod tests {
 
     struct Fake;
     impl ToolRuntime for Fake {
-        fn specs(&self) -> Vec<ToolSpec> { vec![] }
+        fn specs(&self, _mode: Mode) -> Vec<ToolSpec> { vec![] }
         fn permission(&self, _c: &ToolCall, _x: &ToolContext) -> PermissionNeed { PermissionNeed::Allow }
         fn is_mutating(&self, _c: &ToolCall) -> bool { false }
         fn execute(&self, _c: &ToolCall, _x: &ToolContext, _k: &Cancel) -> ToolOutput { ToolOutput { content: "ok".into(), is_error: false } }
@@ -148,7 +148,7 @@ mod tests {
         receipts: std::sync::Mutex<Vec<String>>,
     }
     impl ToolRuntime for Recording {
-        fn specs(&self) -> Vec<ToolSpec> { vec![] }
+        fn specs(&self, _mode: Mode) -> Vec<ToolSpec> { vec![] }
         fn permission(&self, _c: &ToolCall, _x: &ToolContext) -> PermissionNeed { PermissionNeed::Allow }
         fn is_mutating(&self, _c: &ToolCall) -> bool { false }
         fn execute(&self, _c: &ToolCall, _x: &ToolContext, _k: &Cancel) -> ToolOutput { ToolOutput { content: "ok".into(), is_error: false } }

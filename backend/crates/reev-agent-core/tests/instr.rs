@@ -6,7 +6,7 @@ use std::time::Duration;
 
 struct ReadTool;
 impl ToolRuntime for ReadTool {
-    fn specs(&self) -> Vec<ToolSpec> {
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> {
         vec![ToolSpec { name: "Read".into(), description: "r".into(), input_schema: json!({"type": "object"}) }]
     }
     fn permission(&self, _: &ToolCall, _: &ToolContext) -> PermissionNeed {

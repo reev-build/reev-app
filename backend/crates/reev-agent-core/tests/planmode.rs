@@ -8,7 +8,7 @@ use std::time::Duration;
 /// A tool runtime that (wrongly) reports nothing as mutating: the engine must still refuse unknown side effects.
 struct Lax;
 impl ToolRuntime for Lax {
-    fn specs(&self) -> Vec<ToolSpec> {
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> {
         ["Read", "ExitPlanMode", "EnterPlanMode", "mcp__srv__write", "mcp__srv__read", "SendMessage", "Deploy", "Explicit"].iter().map(|n| ToolSpec { name: n.to_string(), description: n.to_string(), input_schema: json!({"type": "object"}) }).collect()
     }
     fn permission(&self, c: &ToolCall, _: &ToolContext) -> PermissionNeed {

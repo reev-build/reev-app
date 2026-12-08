@@ -755,6 +755,32 @@ mod tests {
     // removed now rather than caught - its entry below says why. Three of the four defects from
     // 2026-12-07 are in reach; the fourth needs a check that reads the handler, and this test says so
     // rather than implying otherwise.
+    //
+    // The parity authority is his app, not upstream ZCode. This dump was taken from his app's
+    // builtInTools table and the snapshot above was generated from his app's contracts, so the
+    // comparison in this test is parity against the app he ran. Upstream zai-org/ZCode is only how
+    // we tell what he inherited from what he added: a difference from upstream is not a defect, it
+    // is a place his app diverged, and this tree follows his app.
+    //
+    // Comparing our contract against upstream 3.16.2 itself (package.json 3.16.2, commit 3c5b227)
+    // turns up exactly four such divergences. Each one is his app's own contract, read off the
+    // snapshot's `export` field above rather than inferred from it:
+    //   AskUserQuestion  answers, annotations and metadata are absent. Upstream declares all three
+    //                    (packages/contracts/src/tools/ask-user-question.ts:123,127,133); his app's
+    //                    AskUserQuestionInputJsonSchema does not. They are client-injected fields,
+    //                    and this tree answers through the interaction response instead
+    //                    (app/lib/screens/state_session_controller.dart:2542), so nothing here
+    //                    reads them. 993 bytes smaller at the model face than upstream.
+    //   TaskOutput       block and timeout are not required. Upstream requires both and says why in
+    //                    a comment (task-output.ts:38-39); his app requires only task_id, and
+    //                    bash.rs:835-836 applies the same defaults upstream's schema states.
+    //   ToolSearch       max_results is not required. Upstream requires it (tool-search.ts:56); his
+    //                    app does not, and catalog.rs:220 defaults it to 5.
+    //   TodoWrite        todos' description says multiple in_progress items are allowed. Upstream's
+    //                    text says at most one (todo.ts:57) and its handler does not enforce that
+    //                    either, so his app's wording is the accurate one.
+    // Regenerating the snapshot from upstream instead of from his app would turn these four into
+    // diffs. That is a change of authority, not a regression.
     const REFERENCE_DEVIATIONS: &[(&str, &str, &str)] = &[
         ("DbLookup", "/properties/limit", "we bound limit to 1-50, the range the description states; the reference leaves it unbounded (db_tools.rs)"),
         ("DbLookup", "/required", "entityType is required here: every lookup path in db_tools.rs reads it first. The reference does not require it, so ours is stricter on purpose"),

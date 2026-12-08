@@ -266,6 +266,7 @@ class ReevComposer extends StatefulWidget {
     this.footerNote,
     this.focusNode,
     this.maxLines = 8,
+    this.maxFieldHeight = 160.0,
     this.attachments,
     this.onContentInserted,
     this.allowSubmitWhenEmpty = false,
@@ -352,6 +353,13 @@ class ReevComposer extends StatefulWidget {
   final String? footerNote;
   final FocusNode? focusNode;
   final int maxLines;
+
+  /// The field's ceiling as a height, not a line count (report row 47). The
+  /// reference caps the editor at `max-h-40` = 160px with a 40px floor
+  /// (LexicalChatInput.tsx:1828); [maxLines] is only the backstop. A line
+  /// count scales with the text, so at a larger text scale the field passed
+  /// the reference's ceiling and at a smaller one it stopped short of it.
+  final double maxFieldHeight;
 
   /// Pending attachments strip (see ReevAttachmentStrip), shown above the field.
   final Widget? attachments;
@@ -654,6 +662,31 @@ class _ReevComposerState extends State<ReevComposer> {
     final colors = context.colors;
     final typography = context.typography;
     final empty = widget.controller.text.trim().isEmpty;
+    // Row 47: the ceiling is a pixel height, not a line count
+    // (LexicalChatInput.tsx:1828 `min-h-10 max-h-40`). The line box is the
+    // field's own font size and line height at the current text scale, so the
+    // field stops at the same height whatever the scale.
+    final fieldStyle = typography.mobileInputSafe.copyWith(
+        color: colors.foreground,
+        fontSize: widget.cardStyle?.fieldFontSize,
+        height: widget.cardStyle?.fieldLineHeight);
+    // Measured, not computed from fontSize * height: the font's own ascent and
+    // descent decide the line box (16px at 1.4 lays out at 24.3, not 22.4), and
+    // a ceiling that is 7px over the reference's is the same bug in a new coat.
+    final linePx = (TextPainter(
+      text: TextSpan(text: 'X', style: fieldStyle),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout())
+        .height;
+    // The decoration's own vertical padding sits inside the field's height, so
+    // the lines get what is left of the ceiling (ReevSpacing.s2 above and
+    // below, or none when the old-app card style sets its own inset).
+    final fieldPadV =
+        widget.cardStyle?.fieldFontSize != null ? 0.0 : ReevSpacing.s2 * 2;
+    final cappedLines = ((widget.maxFieldHeight - fieldPadV) / linePx)
+        .floor()
+        .clamp(1, widget.maxLines);
     final canSend = !widget.readOnly &&
         (!empty || widget.allowSubmitWhenEmpty) &&
         widget.onSend != null;
@@ -716,13 +749,10 @@ class _ReevComposerState extends State<ReevComposer> {
               ),
         focusNode: widget.focusNode,
         minLines: 1,
-        maxLines: widget.maxLines,
+        maxLines: cappedLines,
         keyboardType: TextInputType.multiline,
         textInputAction: TextInputAction.newline,
-        style: typography.mobileInputSafe.copyWith(
-            color: colors.foreground,
-            fontSize: widget.cardStyle?.fieldFontSize,
-            height: widget.cardStyle?.fieldLineHeight),
+        style: fieldStyle,
         cursorColor: colors.brand,
         decoration: InputDecoration(
           isCollapsed: true,

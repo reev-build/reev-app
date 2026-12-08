@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_app/shell/background_notifier.dart';
 import 'package:reev_app/shell/runtime_channel.dart';
+import 'package:reev_state/reev_state.dart' show MemoryKvStore;
 
 const _t = BackgroundNotifyText(
     approvalTitle: 'A', approvalBody: 'a', doneTitle: 'D', doneBody: 'd');
@@ -149,5 +150,81 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(mc, (c) async => c.method == 'resetLocalState' ? true : null);
     expect(await ReevRuntimeChannel(mc).resetLocalState(), isTrue);
+  });
+
+  group('notification ask', () {
+    late MemoryKvStore kv;
+    late List<String> asked;
+    setUp(() {
+      kv = MemoryKvStore();
+      asked = [];
+    });
+
+    void answer(
+        {required bool already, required bool granted, bool throwsOnAsk = false}) {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(const MethodChannel('reev/runtime'), (c) async {
+        asked.add(c.method);
+        if (c.method == 'notificationsPermission') return already;
+        if (c.method == 'requestNotificationsPermission') {
+          if (throwsOnAsk) throw PlatformException(code: 'x');
+          return granted;
+        }
+        return null;
+      });
+    }
+
+    test('records the answer after the ask returns, never while it is pending',
+        () async {
+      String? recordedWhileAsking = 'unset';
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(const MethodChannel('reev/runtime'), (c) async {
+        asked.add(c.method);
+        if (c.method == 'notificationsPermission') return false;
+        if (c.method == 'requestNotificationsPermission') {
+          recordedWhileAsking = kv.getItem(notifPromptedKey);
+          return false;
+        }
+        return null;
+      });
+      final rec = await promptNotificationsOnce(kv: kv, ch: ch);
+      expect(recordedWhileAsking, isNull,
+          reason: 'the app must not claim it asked while the dialog is still up');
+      expect(rec, notifDeniedRecord);
+      expect(kv.getItem(notifPromptedKey), notifDeniedRecord);
+      expect(asked, ['notificationsPermission', 'requestNotificationsPermission']);
+    });
+
+    test('a grant is recorded as granted, not as a bare "asked"', () async {
+      answer(already: false, granted: true);
+      expect(await promptNotificationsOnce(kv: kv, ch: ch), notifGrantedRecord);
+      expect(kv.getItem(notifPromptedKey), notifGrantedRecord);
+    });
+
+    test('an ask that throws records nothing, so the next launch asks again',
+        () async {
+      answer(already: false, granted: false, throwsOnAsk: true);
+      await expectLater(
+          promptNotificationsOnce(kv: kv, ch: ch), throwsA(isA<PlatformException>()));
+      expect(kv.getItem(notifPromptedKey), isNull);
+    });
+
+    test('a permission already granted asks nothing and records nothing',
+        () async {
+      answer(already: true, granted: true);
+      expect(await promptNotificationsOnce(kv: kv, ch: ch), isNull);
+      expect(asked, ['notificationsPermission']);
+      expect(kv.getItem(notifPromptedKey), isNull);
+    });
+
+    test('an existing record - the old "1" included - means no ask at all',
+        () async {
+      kv.setItem(notifPromptedKey, '1');
+      answer(already: false, granted: false);
+      expect(await promptNotificationsOnce(kv: kv, ch: ch), isNull);
+      expect(asked, isEmpty);
+      expect(kv.getItem(notifPromptedKey), '1',
+          reason: 'an old record is left as it is, not rewritten');
+    });
   });
 }

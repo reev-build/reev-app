@@ -190,6 +190,34 @@ final runtimeRestartProvider = Provider<Future<void> Function()?>((_) => null);
 
 const notifPromptedKey = 'reev.notifications.prompted.v1';
 
+/// What the ask returned, recorded under [notifPromptedKey]. The old build wrote `'1'` before
+/// asking; any value there still counts as "already asked", so an install that carries the old
+/// `'1'` is not asked a second time.
+const notifGrantedRecord = 'granted';
+const notifDeniedRecord = 'denied';
+
+/// Asks for POST_NOTIFICATIONS at most once, and records what the ask actually returned.
+///
+/// The record is written after the ask returns, never before it. The old order marked the app as
+/// having asked while the dialog was still on screen, so a dismissal, a refusal and a grant all
+/// left the same `'1'` behind: nothing downstream could tell them apart, and the app could not
+/// tell that it had never been answered at all. An ask that throws records nothing, so the next
+/// launch asks again rather than assuming an answer nobody gave.
+///
+/// Returns the value recorded now, or null when nothing was recorded: already asked, or the
+/// permission is already granted - a grant needs no record, because the OS is the record.
+Future<String?> promptNotificationsOnce({
+  required KvStore kv,
+  required ReevRuntimeChannel ch,
+}) async {
+  if (kv.getItem(notifPromptedKey) != null) return null;
+  if (await ch.notificationsPermission()) return null;
+  final granted = await ch.requestNotificationsPermission();
+  final record = granted ? notifGrantedRecord : notifDeniedRecord;
+  kv.setItem(notifPromptedKey, record);
+  return record;
+}
+
 /// Wraps the app: lifecycle + pending approvals -> [BackgroundNotifier], and a
 /// one-time POST_NOTIFICATIONS prompt (Android 13+) while in the foreground.
 /// Inert off Android, in demo mode and in tests without a plugin.
@@ -224,13 +252,10 @@ class _BgState extends ConsumerState<ReevBackgroundHost>
 
   Future<void> _prompt() async {
     final KvStore? kv = ref.read(kvStoreProvider);
-    if (kv == null || kv.getItem(notifPromptedKey) == '1') return;
+    if (kv == null) return;
     try {
-      final ch = ref.read(reevRuntimeChannelProvider);
-      if (!await ch.notificationsPermission()) {
-        kv.setItem(notifPromptedKey, '1');
-        await ch.requestNotificationsPermission();
-      }
+      await promptNotificationsOnce(
+          kv: kv, ch: ref.read(reevRuntimeChannelProvider));
     } catch (_) {}
   }
 

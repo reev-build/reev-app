@@ -38,14 +38,19 @@ class WhiteboardStore {
 
   static String _key(String workspaceKey) => 'whiteboards:$workspaceKey';
 
-  /// Boards of one workspace, most recently updated first.
-  List<WhiteboardBoard> boards(String workspaceKey) {
+  /// Boards of one workspace, most recently updated first, or null when the
+  /// stored value exists and could not be decoded.
+  ///
+  /// Null is not the empty list: an empty list is a store that was read and
+  /// holds nothing, null is a store nobody could read. The write path below
+  /// depends on the difference, so the two must never be collapsed here.
+  List<WhiteboardBoard>? readBoards(String workspaceKey) {
     final raw = _kv.getItem(_key(workspaceKey));
     if (raw == null) return const [];
     try {
       final j = jsonDecode(raw);
       final list = j is Map ? j['boards'] : null;
-      if (list is! List) return const [];
+      if (list is! List) return null;
       final boards = [
         for (final b in list)
           if (b is Map) WhiteboardBoard.fromJson(b.cast<String, dynamic>()),
@@ -53,12 +58,28 @@ class WhiteboardStore {
       boards.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
       return boards;
     } catch (_) {
-      return const [];
+      return null;
     }
   }
 
-  void putBoard(String workspaceKey, WhiteboardBoard board) {
-    final list = [...boards(workspaceKey)];
+  /// The boards for display. A store that could not be read draws as no boards,
+  /// because there is nothing to show - but nothing is written back over it;
+  /// see [putBoard].
+  List<WhiteboardBoard> boards(String workspaceKey) =>
+      readBoards(workspaceKey) ?? const [];
+
+  /// Writes the board, or returns false and leaves the device untouched when
+  /// the stored boards could not be read.
+  ///
+  /// Refusing loses this one save. Writing anyway would put this board in place
+  /// of every board in a store that may still be recoverable - by hand, or by a
+  /// later version that learns the shape that will not decode today - so the
+  /// smaller loss is chosen deliberately. Do not "fix" this by reading an
+  /// unreadable store as empty.
+  bool putBoard(String workspaceKey, WhiteboardBoard board) {
+    final existing = readBoards(workspaceKey);
+    if (existing == null) return false;
+    final list = [...existing];
     final i = list.indexWhere((b) => b.id == board.id);
     if (i == -1) {
       list.add(board);
@@ -67,15 +88,21 @@ class WhiteboardStore {
     }
     _kv.setItem(_key(workspaceKey),
         jsonEncode({'boards': [for (final b in list) b.toJson()]}));
+    return true;
   }
 
-  void removeBoard(String workspaceKey, String boardId) {
+  /// Removes the board, or returns false and leaves the device untouched when
+  /// the stored boards could not be read. Same reasoning as [putBoard].
+  bool removeBoard(String workspaceKey, String boardId) {
+    final existing = readBoards(workspaceKey);
+    if (existing == null) return false;
     final list = [
-      for (final b in boards(workspaceKey))
+      for (final b in existing)
         if (b.id != boardId) b,
     ];
     _kv.setItem(_key(workspaceKey),
         jsonEncode({'boards': [for (final b in list) b.toJson()]}));
+    return true;
   }
 }
 

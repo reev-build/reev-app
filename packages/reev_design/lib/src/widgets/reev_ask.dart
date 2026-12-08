@@ -12,11 +12,11 @@ import 'reev_focus.dart';
 import 'reev_motion_widgets.dart';
 
 /// Longest note the permission dock accepts in its free-text row. The
-/// reference caps the same row (PermissionDialog.tsx:1220,
-/// MAX_PERMISSION_FEEDBACK_CHARS from @zcode/shared/zcode-protocol-v4); the
-/// numeric value of that constant was not located at the pin, so this bound is
-/// ours: long enough for a real instruction, short enough to stay inside five
-/// lines on a phone.
+/// reference allows 4096 here (PermissionDialog.tsx:1220,
+/// MAX_PERMISSION_FEEDBACK_CHARS in @zcode/shared/zcode-protocol-v4,
+/// snapshot.ts:257). We hold 1000 on purpose: a note that fits five lines on a
+/// phone is a note, and 4096 characters is a document. A registered deviation,
+/// not an unmeasured guess - both numbers are known.
 const int kPermissionNoteMaxChars = 1000;
 
 /// Lines the note field grows to before it scrolls inside itself (the
@@ -1659,10 +1659,11 @@ class _FreeTextState extends State<_FreeText> {
             // textarea scrolling inside). Uncapped, a pasted paragraph pushes
             // the option rows and Confirm off the sheet.
             //
-            // The character bound is OURS: the reference's constant lives in
-            // @zcode/shared/zcode-protocol-v4 and its value was not located at
-            // the pin. 1000 is a real instruction and stays inside five lines
-            // on a phone.
+            // The character bound is a deliberate deviation, not a guess: the
+            // reference allows 4096 (MAX_PERMISSION_FEEDBACK_CHARS,
+            // snapshot.ts:257) and we hold 1000 (kPermissionNoteMaxChars),
+            // because five lines in a sheet on a phone is a note and 4096
+            // characters is a document.
             minLines: 1,
             maxLines: kPermissionNoteVisibleLines,
             maxLength: kPermissionNoteMaxChars,

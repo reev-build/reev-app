@@ -30,6 +30,57 @@ fn compact_instructions_extend_only_the_summary_request() {
 }
 
 #[test]
+fn a_compacted_block_is_counted_once_at_its_own_size() {
+    // The summary rides the view as one message, and the estimate must count it at the size the view
+    // gives it. Counting it twice inflates the number that decides both the compaction trigger and the
+    // forced tool trim, so a session that has compacted compacts again too early and trims tools early.
+    // The assertion is against the block's size as the model is handed it, not against a literal, so it
+    // survives the assembler changing the wrapper text.
+    let (e, m, id) = setup(vec![
+        vec![ModelEvent::Text("a1".into())],
+        vec![ModelEvent::Text("a2".into())],
+        vec![ModelEvent::Text("s".repeat(2000))],
+        vec![ModelEvent::Text("a3".into())],
+    ]);
+    e.handle("session/compact", json!({"sessionId": id})).unwrap();
+    e.handle("session/send", json!({"sessionId": id, "text": "u3"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let block = {
+        let reqs = m.requests.lock().unwrap();
+        reqs.last().unwrap().messages.iter().find(|x| x.kind.as_deref() == Some("compactSummary")).expect("the summary is in the request the model is handed").clone()
+    };
+    let chars: usize = block.parts.iter().map(|p| match p { Part::Text { text } => text.chars().count(), _ => 0 }).sum();
+    assert!(chars > 0, "the block has text");
+    let r = e.handle("session/contextBreakdown", json!({"sessionId": id})).unwrap();
+    let counted = r["breakdown"]["summary"].as_u64().unwrap() as usize;
+    // estimate_tokens is chars/3; counting the block twice lands at twice that, which is the mutation.
+    let expected = chars / 3;
+    assert!(counted + 1 >= expected, "the block is counted at least at its own size: counted {counted} for {chars} chars: {r}");
+    assert!(counted <= expected + 1, "counted once, not twice: counted {counted}, once would be {expected}, for {chars} chars: {r}");
+    let counted_all = counted + r["breakdown"]["memoryInstructions"].as_u64().unwrap() as usize + r["breakdown"]["messages"].as_u64().unwrap() as usize;
+    let est = r["estimatedTokens"].as_u64().unwrap() as usize;
+    assert!(est >= counted_all && est - counted_all <= r["messageCount"].as_u64().unwrap() as usize, "{r}");
+}
+
+#[test]
+fn a_compaction_that_removes_content_reports_a_smaller_after_value() {
+    // estimatedTokensAfter is the figure the app shows for a compaction and anything gated on the new
+    // size reads; reporting the before value there says a compaction saved nothing. The turn being
+    // compacted is far larger than the summary that replaces it, so "strictly less" is true for a real
+    // reason rather than by a hair.
+    let (e, _m, id) = setup(vec![
+        vec![ModelEvent::Text("a".repeat(4000))],
+        vec![ModelEvent::Text("b".repeat(100))],
+        vec![ModelEvent::Text("short summary".into())],
+    ]);
+    let v = e.handle("session/compact", json!({"sessionId": id})).unwrap();
+    let before = v["estimatedTokensBefore"].as_u64().unwrap();
+    let after = v["estimatedTokensAfter"].as_u64().unwrap();
+    assert!(before > 1300, "the compacted turn is what is being measured (a 4000-char answer is ~1333 tokens): {v}");
+    assert!(after < before, "a compaction that removed content must report a smaller after-value: before {before} after {after}");
+}
+
+#[test]
 fn breakdown_total_equals_the_trigger_estimate() {
     let (e, _m, id) = setup(vec![vec![ModelEvent::Text("a".repeat(300))], vec![ModelEvent::Text("b".repeat(600))]]);
     let r = e.handle("session/contextBreakdown", json!({"sessionId": id})).unwrap();

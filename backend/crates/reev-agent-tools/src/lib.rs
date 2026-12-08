@@ -1004,6 +1004,18 @@ mod schema_enforcement_tests {
         assert!(r.prepare_input(&ctx, "Read", &json!({"file_path": p.to_str().unwrap()})).is_ok());
     }
 
+    /// A call naming a tool that does not exist is refused at dispatch: the model must be told it
+    /// asked for something that is not there, not handed an empty success that reads as "ran".
+    #[test]
+    fn a_call_naming_a_tool_that_does_not_exist_is_refused_at_dispatch() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = crate::ctx_for_tests(d.path());
+        let r = crate::Registry::with_builtin();
+        let o = r.execute(&ctx, "NoSuchTool", json!({}));
+        assert!(o.is_error, "an unknown tool must not report success: {:?}", o.text);
+        assert!(o.text.contains("Unknown tool") && o.text.contains("NoSuchTool"), "and it names the tool that was asked for: {}", o.text);
+    }
+
     use super::*;
     use serde_json::json;
 

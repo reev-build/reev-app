@@ -223,7 +223,8 @@ fn steering_injects_into_the_running_turn_and_starts_no_second_turn() {
     let reqs = m.requests.lock().unwrap();
     assert_eq!(reqs.len(), 2);
     let second: Vec<String> = reqs[1].messages.iter().filter(|x| x.role == Role::User).map(|x| x.text()).collect();
-    assert!(second.iter().any(|t| t.contains("second")), "the guide must be in the next step's request: {second:?}");
+    let steered = second.iter().filter(|t| t.contains("second")).count();
+    assert_eq!(steered, 1, "the guide must appear in the next step's request exactly once: {second:?}");
     drop(reqs);
     let k = kinds(&e, &id);
     assert_eq!(k.iter().filter(|x| *x == "turn.started").count(), 1, "a steered guide must not start a second turn: {k:?}");
@@ -500,7 +501,8 @@ fn parallel_tools_overlap_and_keep_order() {
                 std::thread::sleep(Duration::from_millis(150));
             }
             self.spans.lock().unwrap().push((start, std::time::Instant::now()));
-            ToolOutput { content: format!("ran {}", c.name), is_error: false }
+            // distinct per input: identical strings would hide a join order that mis-pairs results
+            ToolOutput { content: format!("ran {} n={}", c.name, c.input["n"]), is_error: false }
         }
     }
     let tools = Arc::new(TimedTools { spans: Mutex::new(Vec::new()) });
@@ -517,6 +519,37 @@ fn parallel_tools_overlap_and_keep_order() {
     let m = e.handle("session/messages", json!({"sessionId": id})).unwrap();
     let ids: Vec<String> = m["messages"].as_array().unwrap().iter().filter(|x| x["role"] == "tool").map(|x| x["parts"][0]["id"].as_str().unwrap().to_string()).collect();
     assert_eq!(ids, ["a", "b", "c", "d"]);
+    // Each call's own output, not another call's. The parallel arm spawns and joins; a join order that
+    // does not follow the call order hands the model one call's result under another call's id, and the
+    // row order above cannot see it. The fixture's results differ per input for exactly this check.
+    let pairs: Vec<(String, String)> = m["messages"].as_array().unwrap().iter().filter(|x| x["role"] == "tool")
+        .map(|x| (x["parts"][0]["id"].as_str().unwrap().to_string(), x["parts"][0]["output"].as_str().unwrap().to_string())).collect();
+    assert_eq!(
+        pairs,
+        vec![
+            ("a".to_string(), "ran pwait n=1".to_string()),
+            ("b".to_string(), "ran pwait n=2".to_string()),
+            ("c".to_string(), "ran pwait n=3".to_string()),
+            ("d".to_string(), "ran echo n=null".to_string()),
+        ],
+        "each call carries its own output: {pairs:?}"
+    );
+}
+
+#[test]
+fn a_duplicate_call_in_one_batch_keeps_its_own_result() {
+    // Two identical calls in one assistant message are two calls: each gets a result row under its own
+    // id. Dropping one leaves the wire with a tool_call that has no result, which the repair path then
+    // fills in as an error for a call that did run.
+    // parallel-safe calls, so both land in one batch: a non-parallel tool is flushed one call per batch
+    // and cannot show a batch-level drop at all
+    let steps = vec![vec![tc("dup1", "pwait", json!({"n": 1})), tc("dup2", "pwait", json!({"n": 1}))], vec![ModelEvent::Text("ok".into())]];
+    let (e, _m) = engine_with(steps, Arc::new(MemStore::new()));
+    let id = new_session(&e);
+    send_wait(&e, &id, "go");
+    let m = e.handle("session/messages", json!({"sessionId": id})).unwrap();
+    let ids: Vec<String> = m["messages"].as_array().unwrap().iter().filter(|x| x["role"] == "tool").map(|x| x["parts"][0]["id"].as_str().unwrap().to_string()).collect();
+    assert_eq!(ids, ["dup1", "dup2"], "one result row per call, in call order: {m}");
 }
 
 #[test]

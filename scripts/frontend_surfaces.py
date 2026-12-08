@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""Print the front-end coverage pair: how many user-visible surfaces have an
+end-to-end assertion, out of how many surfaces there are.
+
+The surfaces and their evidence live in scripts/frontend_surfaces.json. This
+script does not judge anything at run time: it checks that every file and test
+name the manifest cites still exists in the tree, then counts the rows by
+status. A rename or a deletion fails the run instead of quietly moving the
+number, so the pair can only change when someone edits the manifest on purpose.
+
+Usage:
+    scripts/frontend_surfaces.py            # the pair, one screenful
+    scripts/frontend_surfaces.py -v         # plus one line per surface
+    scripts/frontend_surfaces.py --json     # machine-readable
+
+Exit status: 0 when every citation resolves, 1 when any is stale.
+"""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MANIFEST = os.path.join(ROOT, 'scripts', 'frontend_surfaces.json')
+ROUTER = os.path.join(ROOT, 'app', 'lib', 'router.dart')
+
+
+def read(path):
+    with open(path, encoding='utf-8', errors='replace') as f:
+        return f.read()
+
+
+def git_sha():
+    try:
+        out = subprocess.run(['git', '-C', ROOT, 'rev-parse', '--short', 'HEAD'],
+                             capture_output=True, text=True, timeout=20)
+        return out.stdout.strip() if out.returncode == 0 else 'unknown'
+    except (OSError, subprocess.SubprocessError):
+        return 'unknown'
+
+
+def check_surface(s, router_src, problems):
+    wid = s['id']
+    wf = os.path.join(ROOT, s['widget_file'])
+    if not os.path.exists(wf):
+        problems.append('%s: widget_file missing: %s' % (wid, s['widget_file']))
+    anchor = s.get('route_anchor')
+    if anchor:
+        if not os.path.exists(ROUTER):
+            problems.append('%s: router missing: app/lib/router.dart' % wid)
+        elif anchor not in router_src:
+            problems.append('%s: route not in router.dart: %s (%s)'
+                            % (wid, s['route'], anchor))
+    for ev in s.get('evidence', []):
+        tf = os.path.join(ROOT, ev['test_file'])
+        if not os.path.exists(tf):
+            problems.append('%s: test_file missing: %s' % (wid, ev['test_file']))
+            continue
+        if ev['test_name'] not in read(tf):
+            problems.append('%s: test name not found in %s: %s'
+                            % (wid, ev['test_file'], ev['test_name']))
+
+
+def router_paths(problems):
+    """Every route the router declares, resolved to its path literal."""
+    if not os.path.exists(ROUTER):
+        problems.append('router missing: app/lib/router.dart')
+        return []
+    src = read(ROUTER)
+    consts = dict(re.findall(r"static const (\w+) = '([^']*)';", src))
+    out = []
+    for expr in re.findall(r"path:\s*(Routes\.\w+|'[^']*')", src):
+        if expr.startswith('Routes.'):
+            out.append(consts.get(expr.split('.', 1)[1], expr))
+        else:
+            out.append(expr.strip("'"))
+    return out
+
+
+def declared_sections(problems):
+    """Count SettingsSectionId values and the sections hidden by product decision."""
+    path = os.path.join(ROOT, 'packages/reev_settings/lib/src/nav/settings_section.dart')
+    if not os.path.exists(path):
+        problems.append('sections: source missing: packages/reev_settings/lib/src/nav/settings_section.dart')
+        return 0, set()
+    src = read(path)
+    m = re.search(r'enum SettingsSectionId\s*\{(.*?)\}', src, re.S)
+    if not m:
+        problems.append('sections: enum SettingsSectionId not found in its source')
+        return 0, set()
+    body = re.sub(r'//.*', '', m.group(1)).split(';')[0]
+    names = [n.strip() for n in body.split(',') if n.strip()]
+    hidden = set()
+    hm = re.search(r'hiddenSettingsSections[^=]*=\s*\{(.*?)\}', src, re.S)
+    if hm:
+        hidden = set(re.findall(r'SettingsSectionId\.(\w+)', hm.group(1)))
+    return len(names), hidden
+
+
+def pane_kinds(problems):
+    """Count the side-pane kinds that render real content."""
+    path = os.path.join(ROOT, 'app/lib/shell/side_pane_tabs.dart')
+    if not os.path.exists(path):
+        problems.append('panes: source missing: app/lib/shell/side_pane_tabs.dart')
+        return 0
+    m = re.search(r'paneKindsWithRealContent\s*=\s*\{(.*?)\}', read(path), re.S)
+    if not m:
+        problems.append('panes: paneKindsWithRealContent not found in its source')
+        return 0
+    return len(re.findall(r'PaneTabKind\.\w+', m.group(1)))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('-v', '--verbose', action='store_true')
+    ap.add_argument('--json', action='store_true')
+    args = ap.parse_args()
+
+    m = json.loads(read(MANIFEST))
+    router_src = read(ROUTER) if os.path.exists(ROUTER) else ''
+    surfaces = m['surfaces']
+    problems = []
+    for s in surfaces:
+        check_surface(s, router_src, problems)
+
+    sec = m['sections']
+    declared, hidden = declared_sections(problems)
+    if declared and hidden:
+        visible = declared - hidden
+        if visible != sec['visible_count']:
+            problems.append('sections: manifest says %d visible, the enum gives %d '
+                            '(%d declared, %d hidden)'
+                            % (sec['visible_count'], visible, declared, len(hidden)))
+    paths = router_paths(problems)
+    row_paths = {s['route'] for s in surfaces if s.get('route')}
+    unrouted = [p for p in paths if p not in row_paths]
+    panes = pane_kinds(problems)
+    if panes and m['panes'].get('count'):
+        if panes != m['panes']['count']:
+            problems.append('panes: manifest says %d kinds with real content, the tree says %d'
+                            % (m['panes']['count'], panes))
+    for row in sec.get('render_only', []) + sec.get('covered', []):
+        tf = os.path.join(ROOT, row['test_file'])
+        if not os.path.exists(tf):
+            problems.append('section %s: test_file missing: %s' % (row['id'], row['test_file']))
+        elif row['test_name'] not in read(tf):
+            problems.append('section %s: test name not found in %s: %s'
+                            % (row['id'], row['test_file'], row['test_name']))
+
+    by_status = {}
+    for s in surfaces:
+        by_status.setdefault(s['status'], []).append(s)
+    covered = by_status.get('covered', [])
+    mode_a = [s for s in covered
+              if any(ev['mode'] == 'A' for ev in s.get('evidence', []))]
+    mode_b = [s for s in covered if s not in mode_a]
+    total = len(surfaces)
+    n = len(covered)
+
+    visible_sections = sec['visible_count']
+    sec_covered = len(sec.get('covered', []))
+    citations = sum(len(s.get('evidence', [])) for s in surfaces) + len(sec.get('render_only', []))
+
+    result = {
+        'tree': git_sha(),
+        'screens': {'total': total, 'covered': n,
+                    'through_router': len(mode_a), 'at_surface_boundary': len(mode_b),
+                    'partial': len(by_status.get('partial', [])),
+                    'render_only': len(by_status.get('render_only', [])),
+                    'untested': len(by_status.get('untested', [])),
+                    'sentence': '%d of %d screens and pages have an end-to-end assertion' % (n, total)},
+        'settings_sections': {'visible': visible_sections, 'covered': sec_covered,
+                              'sentence': '%d of %d visible settings sections have an end-to-end assertion'
+                                          % (sec_covered, visible_sections)},
+        'panes': {'counted': m['panes']['counted']},
+        'router_paths_without_row': unrouted,
+        'citations': citations,
+        'stale': problems,
+    }
+
+    if args.json:
+        print(json.dumps(result, indent=2))
+        return 1 if problems else 0
+
+    print('front-end surfaces at %s' % result['tree'])
+    print()
+    print('%d of %d screens and pages have an end-to-end assertion '
+          '(through the router: %d, at the surface boundary: %d)'
+          % (n, total, len(mode_a), len(mode_b)))
+    for label, key in (('partial: hub traffic asserted, screen never mounted', 'partial'),
+                       ('render-only: mounted, nothing leaves the widget', 'render_only'),
+                       ('untested', 'untested')):
+        rows = by_status.get(key, [])
+        if rows:
+            print('  %-52s %d  %s' % (label, len(rows), ', '.join(r['id'] for r in rows)))
+    print()
+    print('%d of %d visible settings sections have an end-to-end assertion'
+          % (sec_covered, visible_sections))
+    if sec.get('hidden'):
+        print('  (%d more sections are declared and hidden by product decision: %s)'
+              % (len(sec['hidden']), ', '.join(sec['hidden'])))
+    if sec.get('render_only'):
+        print('  render-only: %s' % ', '.join(r['id'] for r in sec['render_only']))
+    print()
+    if unrouted:
+        print('router paths with no manifest row: %s' % ', '.join(unrouted))
+    print()
+    print('side pane tabs: %d kinds with real content, not counted in this pass'
+          % (panes or m['panes'].get('count') or 0))
+
+    if args.verbose:
+        print()
+        for s in surfaces:
+            print('  %-16s %-12s %s' % (s['id'], s['status'],
+                                        s.get('route') or s['kind']))
+            for ev in s.get('evidence', []):
+                print('      %-4s %s :: %s' % (ev['mode'], ev['test_file'], ev['test_name']))
+
+    print()
+    if problems:
+        print('%d stale citation(s) - the manifest no longer matches the tree:' % len(problems))
+        for p in problems:
+            print('  ' + p)
+        return 1
+    print('verified: %d citations resolve in this tree' % citations)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -1,0 +1,270 @@
+{
+  "about": "Front-end surfaces of the app and the evidence that each one works end to end. Read by scripts/frontend_surfaces.py, which verifies every file and test name below against the tree and prints the fraction. Edit a row only when the evidence actually changes: a status moves for a reason, never by drift.",
+  "status_meaning": {
+    "covered": "a test mounts the real surface and asserts an outbound effect: a recorded wire call (transport or host RPC) or a value the surface hands to the rest of the app",
+    "partial": "the surface's hub or pane has traffic asserted, but the app's own screen widget is never mounted, so the screen wiring is unproven",
+    "render_only": "a test mounts the surface and asserts what it draws (layout, text, golden, a11y); nothing leaves the widget"
+  },
+  "mode_meaning": {
+    "A": "mounted through the app router: ReevApp(router: buildRouter(initialLocation: <route>))",
+    "B": "mounted as the real screen inside the app's provider tree, with only the wire boundary faked",
+    "hub": "no widget mounted; the hub/provider under the screen is driven directly"
+  },
+  "surfaces": [
+    {
+      "id": "home",
+      "kind": "screen",
+      "route": "/",
+      "widget_file": "app/lib/screens/home_screen.dart",
+      "status": "render_only",
+      "evidence": [
+        {
+          "mode": "B",
+          "test_file": "app/test/home_layout_test.dart",
+          "test_name": "empty-chat home: composer at the bottom, greeting above, $loc",
+          "effect": "draws the composer and greeting; no send is asserted"
+        }
+      ],
+      "note": "The home route is filled by the bootstrap slot _HomeHero, so the real app draws bootstrap's hero rather than HomeScreen; the draft-prewarm createSession assertion lives in a hub test with no widget.",
+      "route_anchor": "Routes.home"
+    },
+    {
+      "id": "session",
+      "kind": "screen",
+      "route": "/session/:id",
+      "widget_file": "app/lib/screens/session_screen.dart",
+      "status": "covered",
+      "evidence": [
+        {
+          "mode": "A",
+          "test_file": "app/test/session_load_older_test.dart",
+          "test_name": "a long conversation loads older rows from the server",
+          "effect": "scrolling to the top issues a rowsRange call before the window start and the rows land"
+        },
+        {
+          "mode": "A",
+          "test_file": "app/test/failed_turn_retry_test.dart",
+          "test_name": "the retry sends retryTurn with a numeric row id",
+          "effect": "the retry button sends retryTurn with the row id"
+        },
+        {
+          "mode": "A",
+          "test_file": "app/test/session_switch_test.dart",
+          "test_name": "switching chats drives the chat that was tapped",
+          "effect": "the tapped chat is subscribed and its transcript is the one drawn"
+        }
+      ],
+      "route_anchor": "/session/:id"
+    },
+    {
+      "id": "settings",
+      "kind": "screen",
+      "route": "/settings",
+      "widget_file": "app/lib/screens/settings_screen.dart",
+      "status": "covered",
+      "evidence": [
+        {
+          "mode": "A",
+          "test_file": "app/test/settings_route_test.dart",
+          "test_name": "theme change in settings reaches the app provider",
+          "effect": "a settings change reaches themeModeProvider and localeProvider, the app-level state the rest of the app reads"
+        }
+      ],
+      "note": "Driven through the page's own controller rather than a row tap; the effect is app-wide state, which is what the screen exists to change.",
+      "route_anchor": "Routes.settings"
+    },
+    {
+      "id": "review",
+      "kind": "screen",
+      "route": "/review/:turnId",
+      "widget_file": "app/lib/screens/review_screen.dart",
+      "status": "partial",
+      "evidence": [
+        {
+          "mode": "hub",
+          "test_file": "app/test/review_hub_test.dart",
+          "test_name": "turnSummary maps files per the pinned shape",
+          "effect": "the hub maps host/review/turnSummary into the review model"
+        },
+        {
+          "mode": "A",
+          "test_file": "app/test/review_screen_test.dart",
+          "test_name": "latest-turn route (turnId null) renders via delta-40 path",
+          "effect": "draws the kit from the demo fixture"
+        }
+      ],
+      "note": "The route mounts the real screen, but every assertion on it is a drawing; the commit and secrets-scan traffic is asserted at hub level only.",
+      "route_anchor": "/review/:turnId"
+    },
+    {
+      "id": "notifications",
+      "kind": "screen",
+      "route": "/notifications",
+      "widget_file": "app/lib/shell/notifications_center.dart",
+      "status": "partial",
+      "evidence": [
+        {
+          "mode": "hub",
+          "test_file": "app/test/notifications_feed_test.dart",
+          "test_name": "subscribes on start and on every return to ready; routes events",
+          "effect": "host/_subscribe [notifications] is issued and events are routed"
+        }
+      ],
+      "note": "NotificationsScreen is never mounted in any test.",
+      "route_anchor": "Routes.notifications"
+    },
+    {
+      "id": "marketplace",
+      "kind": "screen",
+      "route": "/marketplace",
+      "widget_file": "app/lib/screens/marketplace_screen.dart",
+      "status": "covered",
+      "evidence": [
+        {
+          "mode": "B",
+          "test_file": "app/test/marketplace_test.dart",
+          "test_name": "store lists, searches, installs ($lang)",
+          "effect": "tapping Install issues installPlugin with the plugin id"
+        },
+        {
+          "mode": "B",
+          "test_file": "app/test/marketplace_test.dart",
+          "test_name": "sources sheet adds a marketplace; detail toggles enabled",
+          "effect": "addPluginMarketplace and setPluginEnabled reach the host"
+        }
+      ],
+      "route_anchor": "Routes.marketplace"
+    },
+    {
+      "id": "automations",
+      "kind": "screen",
+      "route": "/automations",
+      "widget_file": "packages/reev_session_pane/lib/src/screens/automations.dart",
+      "status": "partial",
+      "evidence": [
+        {
+          "mode": "hub",
+          "test_file": "app/test/hub_automations_test.dart",
+          "test_name": "scheduler list/save/toggle map to the pane model and the wire shape",
+          "effect": "host/scheduler/list and host/scheduler/save carry the pinned payloads"
+        }
+      ],
+      "note": "AutomationsScreen comes from package reev_session_pane and is never mounted in any test; only its source is exercised.",
+      "route_anchor": "Routes.automations"
+    },
+    {
+      "id": "subagents",
+      "kind": "screen",
+      "route": "/subagents",
+      "widget_file": "app/lib/screens/subagents_screen.dart",
+      "status": "partial",
+      "evidence": [
+        {
+          "mode": "hub",
+          "test_file": "app/test/subagent_directory_test.dart",
+          "test_name": "the run list splits into running and ended with no second call",
+          "effect": "host/subagent-runs/list is issued once and the run list is split"
+        },
+        {
+          "mode": "hub",
+          "test_file": "app/test/subagents_actions_test.dart",
+          "test_name": "stop, handoff and policy edits hit the hub and refresh",
+          "effect": "host/subagent-runs/stop and subagent/cancel reach the wire"
+        }
+      ],
+      "note": "SubagentsScreen (its app bar, policy editor and row actions) is never mounted; the mounted widget is the package's directory pane.",
+      "route_anchor": "Routes.subagents"
+    },
+    {
+      "id": "signin_chatgpt",
+      "kind": "screen",
+      "route": "/signin/chatgpt",
+      "widget_file": "app/lib/screens/sign_in_screen.dart",
+      "status": "partial",
+      "evidence": [
+        {
+          "mode": "hub",
+          "test_file": "app/test/chatgpt_auth_test.dart",
+          "test_name": "begin omits redirectUri and uses the returned one",
+          "effect": "host/provider.auth.chatgpt/begin and /poll carry the right payloads"
+        }
+      ],
+      "note": "SignInScreen is never mounted in any test.",
+      "route_anchor": "Routes.signInChatGpt"
+    },
+    {
+      "id": "connect",
+      "kind": "screen",
+      "route": null,
+      "widget_file": "app/lib/screens/connect_screen.dart",
+      "status": "covered",
+      "evidence": [
+        {
+          "mode": "B",
+          "test_file": "app/test/connect_screen_test.dart",
+          "test_name": "valid input maps http to ws and passes token, clientId, origin",
+          "effect": "the screen hands the connect call its ws url, token, clientId and origin"
+        }
+      ],
+      "note": "First-run screen, mounted by bootstrap, not a route."
+    },
+    {
+      "id": "folder_picker",
+      "kind": "sheet",
+      "route": null,
+      "widget_file": "app/lib/screens/folder_picker.dart",
+      "status": "covered",
+      "evidence": [
+        {
+          "mode": "B",
+          "test_file": "app/test/folder_picker_test.dart",
+          "test_name": "opens at homedir, lists dirs only, select returns path",
+          "effect": "the sheet lists the host's directories and hands the picked path back"
+        }
+      ]
+    },
+    {
+      "id": "storage_usage",
+      "kind": "page",
+      "route": null,
+      "widget_file": "app/lib/screens/storage_usage_page.dart",
+      "status": "render_only",
+      "evidence": [
+        {
+          "mode": "B",
+          "test_file": "app/test/storage_usage_test.dart",
+          "test_name": "the page renders one row per path with the exact byte count",
+          "effect": "draws rows from an injected loader"
+        }
+      ],
+      "note": "The walk is tested against a real temporary filesystem, but the loader is injected, so the wiring from Settings is unproven."
+    }
+  ],
+  "sections": {
+    "group": "settings sections",
+    "source": "packages/reev_settings/lib/src/nav/settings_section.dart",
+    "hidden": [
+      "automations",
+      "plugins",
+      "workspaceFileSearch"
+    ],
+    "visible_count": 17,
+    "covered": [],
+    "render_only": [
+      {
+        "id": "modelProvider",
+        "test_file": "app/test/settings_providers_seed_test.dart",
+        "test_name": "model providers section seeds from an already-loaded list",
+        "effect": "draws a provider list seeded from an overridden provider"
+      }
+    ],
+    "note": "Counted apart from the screens on purpose: a section is a page inside Settings, and folding 17 of them into a screen count would drown the screens it sits in. None of the 17 visible sections has an end-to-end assertion."
+  },
+  "panes": {
+    "group": "side pane tabs",
+    "source": "app/lib/shell/side_pane_tabs.dart",
+    "counted": false,
+    "note": "16 kinds carry real content (paneKindsWithRealContent, pinned by a test that requires the set to equal the enum minus other). Not counted in this pass: a pane opens inside the session surface and shares its traffic, so a pane fraction would double-count the session.",
+    "count": 16
+  }
+}

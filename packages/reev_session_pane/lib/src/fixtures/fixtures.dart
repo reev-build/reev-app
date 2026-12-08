@@ -160,8 +160,12 @@ SessionPaneState englishFixture({String modelChangedLabel = 'Model changed'}) =>
           ToolCallRow('c0', toolName: 'Grep'),
         ]),
         ToolCallRow('c1', toolName: 'Read', payload: {'path': 'auth.dart'}),
+        // Mid-turn text: the turn keeps working after it (a model marker, a
+        // running tool), so it is not the tail and carries no action row. The
+        // pane used to infer that from the absence of a timestamp.
         AssistantTextRow('a1',
-            markdown: 'The refresh token is never persisted.'),
+            markdown: 'The refresh token is never persisted.',
+            hideActions: true),
         TimelineMarkerRow('m1',
             type: MarkerType.modelChange, label: modelChangedLabel),
         ToolCallRow('c2', toolName: 'Bash', running: true),
@@ -187,7 +191,8 @@ SessionPaneState arabicFixture(
         TurnHeaderRow('h1', turnIndex: 1),
         UserInputRow('u1', text: 'لماذا يفشل تسجيل الدخول على أندرويد؟'),
         ToolCallRow('c1', toolName: 'Read'),
-        AssistantTextRow('a1', markdown: 'رمز التحديث لا يتم حفظه أبدا.'),
+        AssistantTextRow('a1',
+            markdown: 'رمز التحديث لا يتم حفظه أبدا.', hideActions: true),
         TimelineMarkerRow('m1',
             type: MarkerType.modelChange, label: modelChangedLabel),
       ],
@@ -302,7 +307,8 @@ SessionPaneState transcriptFixture({bool rtl = false}) => SessionPaneState(
         AssistantTextRow('a0',
             markdown: rtl
                 ? 'سأفحص المشروع أولاً.'
-                : "I'll inspect the project first."),
+                : "I'll inspect the project first.",
+            hideActions: true),
         const ToolCallRow('c3',
             toolName: 'Bash', payload: {'command': 'ls -la && cat README.md'}),
         const ToolCallRow('c4',
@@ -330,7 +336,8 @@ SessionPaneState toolsFixture(
   ];
   final intro = AssistantTextRow('a0',
       markdown:
-          rtl ? 'سأفحص المشروع أولاً.' : "I'll inspect the project first.");
+          rtl ? 'سأفحص المشروع أولاً.' : "I'll inspect the project first.",
+      hideActions: true);
   return SessionPaneState(
     title: rtl
         ? 'حلل المشروع وأرني الأدوات'

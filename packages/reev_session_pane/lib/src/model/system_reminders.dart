@@ -72,7 +72,10 @@ List<ConversationRow> sanitizeRows(List<ConversationRow> rows) {
         out.add(t == r.markdown
             ? r
             : AssistantTextRow(r.id,
-                markdown: t, state: r.state, timeLabel: r.timeLabel));
+                markdown: t,
+                state: r.state,
+                timeLabel: r.timeLabel,
+                hideActions: r.hideActions));
       case QueuedInputRow():
         final t = stripSystemReminders(r.text);
         if (t.isEmpty) continue;

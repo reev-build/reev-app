@@ -86,6 +86,7 @@ class AssistantTextRow extends ConversationRow {
       bool streaming = false,
       AssistantTextState? state,
       this.timeLabel,
+      this.hideActions = false,
       this.feedback})
       : state = state ??
             (streaming
@@ -100,9 +101,22 @@ class AssistantTextRow extends ConversationRow {
   bool get interrupted => state == AssistantTextState.interrupted;
   bool get failed => state == AssistantTextState.failed;
 
-  /// Set on the final answer of a turn: shows the copy / fork / anchor action
-  /// row with this time label under the text.
+  /// The time drawn beside the action icons, when the host has one. Optional
+  /// content inside the action row, never the switch that decides whether the
+  /// row has one: a reply with no timestamp still offers copy / fork / anchor.
   final String? timeLabel;
+
+  /// True on every segment of a turn except its tail. A turn that keeps
+  /// working after a text segment (tools, another thought) has not ended its
+  /// reply there, so the action row belongs only on the tail.
+  ///
+  /// Reference: ConversationRowView draws the bar on
+  /// `row.state === "complete" && !hideActions && !deferActions`
+  /// (v4/ConversationRowView.tsx:1715 @82a618d4), with the host deciding
+  /// hideActions per segment. Before this flag the pane used the presence of
+  /// [timeLabel] as the tail signal, which made the timestamp the switch that
+  /// drew the bar.
+  final bool hideActions;
 
   /// The rating the row projects, or null when it carries none. The pair's lit
   /// state comes from here, so a re-projection after a tap wins over the tap.
@@ -116,11 +130,13 @@ class AssistantTextRow extends ConversationRow {
           other.markdown == markdown &&
           other.state == state &&
           other.timeLabel == timeLabel &&
+          other.hideActions == hideActions &&
           other.feedback == feedback;
 
   @override
   int get hashCode =>
-      Object.hash(AssistantTextRow, id, markdown, state, timeLabel, feedback);
+      Object.hash(
+          AssistantTextRow, id, markdown, state, timeLabel, hideActions, feedback);
 }
 
 /// A user message waiting to be sent (editable card with cancel / send).

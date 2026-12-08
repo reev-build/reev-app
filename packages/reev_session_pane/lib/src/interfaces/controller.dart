@@ -87,8 +87,10 @@ typedef MarkdownBuilder = Widget Function(
     BuildContext context, String markdown, bool streaming);
 
 /// Host row view. Return null to use the pane's default row. [defaultView] is
-/// the already-built default, so a host can wrap it. For an assistant row with
-/// a timeLabel the pane still appends its action row (copy, fork, anchor).
+/// the already-built default, so a host can wrap it - and it is the default
+/// that carries the assistant action row (copy, fork, anchor, timestamp on a
+/// complete turn tail). A row the host builds itself is the whole row: the pane
+/// does not append a second action row under it.
 typedef RowBuilder = Widget? Function(
     BuildContext context, ConversationRow row, Widget defaultView);
 

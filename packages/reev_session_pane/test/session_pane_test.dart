@@ -39,7 +39,8 @@ void main() {
     expect(find.text('Edit'), findsOneWidget);
   });
 
-  testWidgets('rowBuilder replaces rows, keeps assistant action row, null = default', (t) async {
+  testWidgets('rowBuilder replaces rows and owns their actions, null = default',
+      (t) async {
     tester(t);
     final c = FixtureController(const SessionPaneState(
         title: 'r', modelLabel: 'm', contextUsage: 0.1, tasks: [],
@@ -58,8 +59,11 @@ void main() {
     ));
     expect(find.text('HOST-a1'), findsOneWidget);
     expect(find.text('md body'), findsNothing);
-    expect(find.text('01:00 PM'), findsOneWidget);
-    expect(find.byTooltip('Fork'), findsOneWidget);
+    // A row the host builds is the whole row. The pane used to append its own
+    // copy / fork / anchor bar under any host-built row that carried a
+    // timestamp, which would have put two bars on every reply in the app.
+    expect(find.text('01:00 PM'), findsNothing);
+    expect(find.byTooltip('Fork'), findsNothing);
     expect(find.text('hello user'), findsOneWidget);
   });
 
@@ -475,12 +479,17 @@ void main() {
         reason: 'the second tap of the picked row answers it');
   });
 
-  testWidgets('assistant states: streaming has caret and no actions, interrupted has note and actions', (t) async {
+  testWidgets('assistant states: only the complete reply carries actions', (t) async {
     tester(t);
     await t.pumpWidget(host(FixtureController(statesFixture())));
     expect(find.byKey(const Key('streaming-caret')), findsOneWidget);
     expect(find.byKey(const Key('interrupted-note')), findsOneWidget);
-    expect(find.text('05:16 PM'), findsOneWidget);
+    // The bar is drawn on complete replies only, as the reference does
+    // (ConversationRowView.tsx:1715) and as the shipped transcript already
+    // did. An interrupted reply keeps its text and its note, and carries no
+    // timestamp of its own.
+    expect(find.text('05:15 PM'), findsOneWidget);
+    expect(find.text('05:16 PM'), findsNothing);
     expect(const AssistantTextRow('x', markdown: '', streaming: true).state, AssistantTextState.streaming);
   });
 }

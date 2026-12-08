@@ -165,19 +165,12 @@ class RowView extends StatelessWidget {
   Widget build(BuildContext context) {
     final rc = RowRenderContext.of(context);
     final def = _defaultView(context);
-    final custom = rc.rowBuilder?.call(context, row, def);
-    if (custom == null) return def;
-    final r = row;
-    if (r is AssistantTextRow && r.timeLabel != null) {
-      return Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(9, 6, 9, 6),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          custom,
-          _assistantActions(context, r, rc),
-        ]),
-      );
-    }
-    return custom;
+    // The host's row is the whole row, action bar included: the app draws one
+    // from reev_timeline_rows (message_rows.dart:417). The pane used to append
+    // a second `_assistantActions` under any host-built row that carried a
+    // timestamp, so the day the host supplied one, every reply in the shipped
+    // transcript would have drawn two bars.
+    return rc.rowBuilder?.call(context, row, def) ?? def;
   }
 
   Widget _assistantActions(
@@ -218,18 +211,23 @@ class RowView extends StatelessWidget {
             s.t('retryStronger'),
             () => rc.host.onRetryStronger!(r.id),
           ),
-        const SizedBox(width: 4),
-        SizedBox(
-          width: 64,
-          child: LtrIsland(
-            child: Text(
-              r.timeLabel!,
-              textAlign: TextAlign.start,
-              maxLines: 1,
-              style: TextStyle(fontSize: 11.5, color: colors.foregroundSubtle),
+        // The timestamp is content, not the switch: drawn when the host has
+        // one, absent otherwise, and the bar is the same either way.
+        if (r.timeLabel != null) ...[
+          const SizedBox(width: 4),
+          SizedBox(
+            width: 64,
+            child: LtrIsland(
+              child: Text(
+                r.timeLabel!,
+                textAlign: TextAlign.start,
+                maxLines: 1,
+                style:
+                    TextStyle(fontSize: 11.5, color: colors.foregroundSubtle),
+              ),
             ),
           ),
-        ),
+        ],
       ],
     ));
   }
@@ -403,7 +401,12 @@ class RowView extends StatelessWidget {
                       onRetry: rc.host.onRetryMessage == null
                           ? null
                           : () => rc.host.onRetryMessage!(r.id)),
-                if (r.timeLabel != null && !r.streaming && !r.failed)
+                // The bar belongs to a complete reply that is the turn's tail,
+                // not to a row that happens to carry a timestamp. Reference:
+                // ConversationRowView.tsx:1715 (`state === "complete" &&
+                // !hideActions`), with the time as one item inside the bar
+                // (:1558).
+                if (r.state == AssistantTextState.complete && !r.hideActions)
                   _assistantActions(context, r, rc),
               ],
             ),

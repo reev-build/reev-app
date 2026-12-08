@@ -22,11 +22,12 @@ import '../shell/markdown_context.dart' show notifyToast;
 /// per session (reev-android/src/lib.rs:1100-1101). Each row draws only when its
 /// path arrived, so a host that does not carry one shows no dead row.
 ///
-/// Two reference rows stay out, each for its own reason. View model trajectory:
-/// the sheet and its read exist (connected_sidebar.dart `_openModelTrajectory`,
-/// reading `session/trajectory`), but this menu draws no row for it, so
-/// [onModelTrajectory] is accepted and currently unused. Report issue: there is
-/// no feedback surface while the hub's feedback channel refuses the
+/// View model trajectory is the reference's own row, drawn last where the
+/// reference draws it (TaskActionMenuContent.tsx:210-222: the
+/// `onViewModelTrajectory` item, labelled taskList.viewModelTrajectory), and it
+/// opens the sheet fed by `session/trajectory` (connected_sidebar.dart
+/// `_openModelTrajectory`). One reference row stays out: report issue, because
+/// there is no feedback surface while the hub's feedback channel refuses the
 /// server-coupled commands.
 ///
 /// No delete row: the reference's row menu archives and nothing else
@@ -200,6 +201,20 @@ Future<void> showTaskActionsSheet({
                 notifyToast(r.startupGlobalCopied);
               },
             ),
+            // The reference's trajectory row, after copy session id and the
+            // provider config and in its own group (TaskActionMenuContent.tsx:210-222).
+            // It reads `session/trajectory` for this session, so it needs nothing
+            // but the id; drawn only when a caller can actually open it.
+            if (onModelTrajectory != null)
+              _ActionRow(
+                key: const ValueKey('taskctx.modelTrajectory'),
+                icon: Icons.timeline,
+                label: r.taskListViewModelTrajectory,
+                onTap: () {
+                  Navigator.of(sheetCtx).pop();
+                  onModelTrajectory();
+                },
+              ),
             // No delete here. The reference's row menu archives and nothing
             // else (TaskActionMenuContent.tsx:109-121); permanent delete lives
             // only behind Archives' own confirm (ArchiveGroupCard.tsx:138),

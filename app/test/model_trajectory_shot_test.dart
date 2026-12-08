@@ -1,10 +1,14 @@
 // The model trajectory sheet, rendered from records a real engine turn produced.
 //
-// The records are not authored here: app/test/fixtures/trajectory_turn.json is the verbatim answer
-// of `session/trajectory` from a real turn run through the engine (a reasoning step, one tool call
-// with JSON arguments, one Arabic answer), captured by a Rust test and copied over untouched. This
-// test maps that JSON through the production mapper, pushes the production sheet the way the app
-// pushes it, and writes two PNGs: the turn as recorded, and the same turn with the flag a
+// The records are not authored here. app/test/fixtures/trajectory_turn.json is the verbatim answer
+// of `session/trajectory` - the read command the app calls - dumped by a harness that ran one turn
+// through reev-agent-core's own Engine (session/create, session/send, then the read) and copied
+// over untouched. The model client and the tool runtime are the crate's scripted test fakes: there
+// is no provider and no device in this sandbox, so the content is scripted while the capture path,
+// the record shape and the read are the shipped host code. No line of the file was written by hand.
+//
+// This test maps that JSON through the production mapper, pushes the production sheet the way the
+// app pushes it, and writes two PNGs: the turn as recorded, and the same turn with the flag a
 // ceiling-hit answer carries.
 import 'dart:convert';
 import 'dart:io';
@@ -16,6 +20,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
 import 'package:reev_session_pane/src/logic/trajectory_json.dart';
+import 'package:reev_session_pane/src/logic/trajectory_model.dart';
 import 'package:reev_session_pane/src/widgets/trajectory_sheet.dart';
 
 Future<void> _shoot(WidgetTester t, String name) async {
@@ -62,8 +67,37 @@ void main() {
 
     final raw = File('test/fixtures/trajectory_turn.json').readAsStringSync();
     final records = trajectoryRecordsFromJson(jsonDecode(raw));
-    expect(records, isNotEmpty, reason: 'the fixture is a real turn, not an empty answer');
-    expect(records.first.requestMessages, isNotEmpty);
+    expect(records, hasLength(2), reason: 'the read command answered this turn with two calls');
+    // Every field the sheet draws has to come through the mapper from the host's own names, not
+    // from a record built in this file. These are the read command's values, not the mapper's.
+    final first = records.first;
+    expect(first.requestId, startsWith('req'));
+    expect(first.modelId, 'glm-5.1');
+    expect(first.callSourceKind, 'main');
+    expect(first.startedAt, endsWith('Z'));
+    expect(first.finishReason, 'toolCalls');
+    expect(first.usage?.inputTokens, 12480);
+    expect(first.usage?.outputTokens, 320);
+    expect(first.usage?.totalTokens, 12800);
+    expect([for (final m in first.requestMessages) m.role], ['system', 'user']);
+    final call = first.responseMessage!.parts.whereType<TrajectoryToolCallPart>().single;
+    expect(call.toolName, 'echo');
+    expect(call.toolCallId, 'call_1');
+    expect((call.input as Map)['path'], '/w/lib/sidebar/sidebar.dart');
+    final second = records[1];
+    expect([for (final m in second.requestMessages) m.role],
+        ['system', 'user', 'assistant', 'tool']);
+    final result = second.requestMessages.last.parts
+        .whereType<TrajectoryToolResultPart>()
+        .single;
+    expect(result.toolCallId, 'call_1');
+    expect(result.output, isNotEmpty);
+    expect(second.responseMessage!.parts.whereType<TrajectoryTextPart>().single.text,
+        contains('الشريط الجانبي'));
+    // And the summary line reads the same numbers the host reported.
+    final summary = summarizeTrajectoryRecords(records);
+    expect(summary.totalTokens, 12800 + 13056);
+    expect(summary.models, ['glm-5.1']);
     debugPrint('SHOT records=${records.length}');
 
     // 1. The turn as it was recorded, first call opened: the request that went out, the reasoning,

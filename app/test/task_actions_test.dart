@@ -66,6 +66,48 @@ void main() {
     expect(find.byKey(const ValueKey('taskctx.delete')), findsNothing);
   });
 
+  testWidgets('the model trajectory row opens the sheet when a caller can', (t) async {
+    var opened = 0;
+    await t.pumpWidget(_wrap(Builder(
+      builder: (ctx) => FilledButton(
+        onPressed: () => showTaskActionsSheet(
+            context: ctx,
+            taskId: 'a',
+            title: 'Fix the login redirect bug on mobile',
+            onRename: (_) async {},
+            onModelTrajectory: () => opened++),
+        child: const Text('open'),
+      ),
+    )));
+    await t.pump(const Duration(milliseconds: 100));
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+    // The reference's own row and label (TaskActionMenuContent.tsx:210-222,
+    // taskList.viewModelTrajectory).
+    expect(find.byKey(const ValueKey('taskctx.modelTrajectory')), findsOneWidget);
+    expect(find.text('View model trajectory'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('taskctx.modelTrajectory')));
+    await t.pumpAndSettle();
+    expect(opened, 1);
+  });
+
+  testWidgets('no model trajectory row when nothing can open it', (t) async {
+    await t.pumpWidget(_wrap(Builder(
+      builder: (ctx) => FilledButton(
+        onPressed: () => showTaskActionsSheet(
+            context: ctx,
+            taskId: 'a',
+            title: 'Fix the login redirect bug on mobile',
+            onRename: (_) async {}),
+        child: const Text('open'),
+      ),
+    )));
+    await t.pump(const Duration(milliseconds: 100));
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('taskctx.modelTrajectory')), findsNothing);
+  });
+
   testWidgets('rename dialog confirms trimmed new title', (t) async {
     String? renamed;
     await t.pumpWidget(_wrap(Builder(

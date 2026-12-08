@@ -1,0 +1,59 @@
+name: pseudo-gen-drift
+
+# packages/reev_l10n/dev/pseudo_pkg commits generated localization files, and no
+# job in this repository runs its tests or regenerates its lib/gen.
+# linux-gates' dart-packages loops over packages/* at the top level, and this
+# package sits at packages/reev_l10n/dev/pseudo_pkg, so the glob never reaches
+# it. l10n-gen-drift regenerates and diffs packages/reev_l10n/lib/gen only, and
+# check_i18n.py does not mention the package. So a hand edit inside its gen tree
+# could not be contradicted by anything here.
+#
+# This workflow is standalone and dispatched by hand rather than added to
+# linux-gates, because at this head the package's generator does not run: the
+# committed gen files are hand edits, and regenerating them fails. A job that
+# cannot pass would turn every gate red for a reason no patch can fix. Run it
+# here first, read the size of the divergence, then fold it into linux-gates once
+# the generator is fixed and regenerating produces no diff.
+on:
+  workflow_dispatch:
+  push:
+    branches: [pseudo-gen-drift-scratch]
+
+jobs:
+  pseudo-gen-drift:
+    if: github.repository == 'reev-build/reev-app'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, flutter-version: "3.50.2", cache: true }
+      - name: the package's own tests
+        run: |
+          set -e
+          cd packages/reev_l10n/dev/pseudo_pkg
+          flutter pub get
+          flutter test --no-pub
+      - name: regenerate the pseudo gen files and require no diff
+        run: |
+          set -e
+          ( cd packages/reev_l10n/dev/pseudo_pkg && flutter gen-l10n )
+          # Scoped to lib/gen on purpose. pub get above writes a pubspec.lock in
+          # the package directory; that is not part of the generated tree and is
+          # not what this job judges.
+          untracked=$(git ls-files --others --exclude-standard -- packages/reev_l10n/dev/pseudo_pkg/lib/gen)
+          drift=$(git --no-pager diff -- packages/reev_l10n/dev/pseudo_pkg/lib/gen)
+          if [ -n "$untracked" ] || [ -n "$drift" ]; then
+            echo "PSEUDO GEN DRIFT: the committed gen files are not what the generator produces."
+            if [ -n "$untracked" ]; then
+              echo "Files the generator adds that are not committed:"
+              echo "$untracked"
+            fi
+            if [ -n "$drift" ]; then
+              echo "Diff:"
+              echo "$drift"
+              git --no-pager diff --stat -- packages/reev_l10n/dev/pseudo_pkg/lib/gen
+            fi
+            exit 1
+          fi
+          echo "pseudo gen matches the generator"

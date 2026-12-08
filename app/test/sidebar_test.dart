@@ -154,6 +154,24 @@ void main() {
     }
   }
 
+  // The one frame where the ungrouped sidebar's labels are visible. Every other
+  // sidebar golden is cut at 390 (or 360 for the parity frames), where the
+  // labels are not drawn at all, so no frame in this repo had ever shown them -
+  // which is why the hole survived every earlier sweep.
+  testWidgets('wide sidebar ar: labels visible 900x700', (t) async {
+    await mount(t, 'ar', 900, 700);
+    expect(t.takeException(), isNull);
+    // The control is the task-list header, not the settings row: at 900 the
+    // ungrouped sidebar draws new task, marketplace, automations and the
+    // task-list header, and settings is reached from the account row rather
+    // than a nav row of its own.
+    expectArabicRender(t,
+        subject: find.byType(ReevSidebar),
+        text: lookupReevL10n(const Locale('ar')).taskListTitle);
+    await expectLater(find.byType(ReevSidebar),
+        matchesGoldenFile('goldens/sidebar_wide_ar_900x700.png'));
+  });
+
   group('grouped by project', () {
     const grouped = [
       SidebarProject(id: 'p1', name: 'reev-app', pinned: true, tasks: [

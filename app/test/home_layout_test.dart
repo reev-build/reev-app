@@ -167,6 +167,56 @@ void main() {
     });
   }
 
+  // The band at 15h, read from the Arabic catalog instead of the English
+  // literal above: this is the string an Arabic build actually draws.
+  testWidgets('greeting at 15h draws the Arabic catalog string', (t) async {
+    t.view.physicalSize = const Size(390, 844);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final tr = RecordingWsTransport();
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        localeProvider.overrideWith((_) => const Locale('ar')),
+        activeWorkspaceIdProvider.overrideWith((_) => 'ws-1'),
+        composerCommandsProvider.overrideWithValue(cmds(tr)),
+        composerPortProvider.overrideWithValue(FakePort()),
+        conversationTransportProvider.overrideWithValue(tr),
+        activeComposerBaseProvider.overrideWith((_) => (
+              workspace: const WorkspaceKey('/w'),
+              scope: const ComposerScope('mobile', 'host', null),
+            )),
+      ],
+      child: MaterialApp(
+        theme: ReevTheme.zaiDark(),
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('en'), Locale('ar')],
+        localizationsDelegates: const [
+          ...ReevL10n.localizationsDelegates,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        home: Scaffold(
+          body: HomeScreen(
+            composerKey: const ComposerKey(
+                WorkspaceKey('/w'), ComposerScope('mobile', 'host', null), null),
+            greetingClock: () => DateTime(2026, 1, 1, 15),
+          ),
+        ),
+      ),
+    ));
+    for (var i = 0; i < 6; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    final r = lookupReevL10n(const Locale('ar'));
+    final drawn = t.widget<Text>(find.byKey(const ValueKey('home.greeting'))).data;
+    expect(drawn, r.chatEmptyGreetingAfternoon,
+        reason: 'the 14-18 band must draw the Arabic catalog string');
+    expect(drawn, isNot('Good afternoon! Leave the rest to me.'),
+        reason: 'the English literal reached the Arabic build');
+    expect(RegExp(r'[\u0600-\u06FF]').hasMatch(drawn!), isTrue,
+        reason: 'the greeting drew no Arabic at all');
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('no overflow at 2.0x text, ar', (t) async {
     t.view.physicalSize = const Size(390, 844);
     t.view.devicePixelRatio = 1;

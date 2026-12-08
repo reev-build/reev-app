@@ -10,6 +10,14 @@
 // Service impl is cited at the line that routes through args() or reads the params object.
 // The generator resolves every anchor to exactly one place in its item, and
 // `gen_host_channels.py --verify` re-resolves a committed table the same way.
+//
+// The anchor names the smallest span that resolves to one place: the deciding line, or - when
+// that line is duplicated inside the impl, as onboarding_record's four commands and
+// mcp_apps_svc's five params reads are - the enclosing block that holds it. A change to the
+// deciding line inside that span changes the table and reddens the drift test; a change
+// elsewhere in the same impl does not. A channel whose shape is decided by the absence of
+// args() routing - it forwards the params object instead of decoding it - is cited at the
+// `fn call` that would have to change for the shape to change.
 
 /// How a channel reads its `params`.
 enum HostParamsShape {

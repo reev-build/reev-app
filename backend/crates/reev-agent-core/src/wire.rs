@@ -715,7 +715,7 @@ impl WireConv {
             // `memory.rejected`, :116 `memory.undone`). They keep their own types instead of riding
             // `session.updated` because a proposal is a question with an answer: the client has to
             // tell it apart from telemetry to show it and reply. The recorded CLI wire has no memory
-            // events, and the reference (zai-org/ZCode @ 82a618d43999f50b22115cfba5d602ec2c6b9e8b)
+            // events, and upstream (zai-org/ZCode @ 82a618d43999f50b22115cfba5d602ec2c6b9e8b)
             // writes memory from a memory-agent loop with no proposal or approval flow at all, so
             // these types and the `proposal` wrapper are ours, not the reference's.
             "memory.proposed" | "memory.rejected" | "memory.undone" => {

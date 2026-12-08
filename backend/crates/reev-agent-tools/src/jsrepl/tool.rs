@@ -800,7 +800,8 @@ mod tests {
     }
 
     /// Same shape as ReadSessionContext's maxTokens: the schema check refuses an out-of-range
-    /// timeout_ms (node-repl.ts:9 is `.positive().max(120_000)`), so the `.min(MAX_TIMEOUT_MS)`
+    /// timeout_ms (apps/zcode-cli/packages/contracts/src/tools/node-repl.ts:9-14 is
+    /// `.positive().max(120_000)`), so the `.min(MAX_TIMEOUT_MS)`
     /// further down cannot fire. Reverse them and 999999 is accepted and folded to the ceiling -
     /// a different answer - and the suite stayed green either way until this test existed.
     /// It asserts the refusal, not the clamp.

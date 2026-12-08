@@ -200,7 +200,7 @@ pub(crate) struct QItem {
 /// The keys are absent, never null, when nothing was admitted.
 pub(crate) fn queue_item_json(i: &QItem) -> Value {
     // `delivery` is the reference's own object, not a bare string: `conversationInputDeliverySchema`
-    // (packages/shared/src/zcode-protocol-v4/input-intent.ts:35-41) is `.strict()` with `requested` and
+    // (packages/shared/src/zcode-protocol-v4/input-intent.ts:36-42) is `.strict()` with `requested` and
     // `admitted` required, and the client splits its queue on `delivery.admitted === "guide"`. Both keys
     // go out together or neither does: a client send always carries a requested value, and an item
     // nothing admitted has no delivery key at all rather than a half object a strict reader would reject.
@@ -1324,7 +1324,8 @@ impl Engine {
     /// Reference `completeNewModelSelection` (provider/src/model-selection-config.ts:58-73): a selection
     /// built when a client picks a model, or on a fresh session, carries the model's highest declared
     /// reasoning level (`values.at(-1)`). Construction only: execution never fills one, so a stored
-    /// selection that still lacks a level fails validation at send time (registry.ts:129-150).
+    /// selection that still lacks a level fails validation at send time
+    /// (packages/provider/src/registry.ts:129-150).
     /// A model whose level list is empty keeps the selection as it is.
     fn complete_selection(&self, selection: Option<Value>) -> Option<Value> {
         let mut sel = selection?;

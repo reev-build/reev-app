@@ -1,4 +1,5 @@
-//! A provider's base URL is matched the way the reference matches it (model-config.ts:548-559): the host is
+//! A provider's base URL is matched the way the reference matches it
+//! (packages/provider/src/config/model-config.ts:548-559): the host is
 //! case-insensitive, and a default port or a trailing slash does not change which configuration a provider is.
 //! Path and query case are part of the identity and stay as sent, and nothing is percent-decoded.
 use reev_agent_models::rules::ModelRules;

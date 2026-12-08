@@ -781,13 +781,19 @@ mod tests {
     //                    (app/lib/screens/state_session_controller.dart:2542), so nothing here
     //                    reads them. 993 bytes smaller at the model face than upstream.
     //   TaskOutput       block and timeout are not required. Upstream requires both and says why in
-    //                    a comment (task-output.ts:38-39); his app requires only task_id, and
-    //                    bash.rs:835-836 applies the same defaults upstream's schema states.
-    //   ToolSearch       max_results is not required. Upstream requires it (tool-search.ts:56); his
-    //                    app does not, and catalog.rs:220 defaults it to 5.
+    //                    a comment (upstream zai-org/ZCode 3.16.2, at the same path); his app gives
+    //                    both a default and requires only task_id
+    //                    (apps/zcode-cli/packages/contracts/src/tools/task-output.ts:25-32), and
+    //                    bash.rs:835-836 applies those same defaults.
+    //   ToolSearch       max_results is not required. Upstream requires it (upstream zai-org/ZCode
+    //                    3.16.2, at the same path); his app gives it a default and requires only
+    //                    query (apps/zcode-cli/packages/contracts/src/tools/tool-search.ts:42-46),
+    //                    and catalog.rs:220 defaults it to 5.
     //   TodoWrite        todos' description says multiple in_progress items are allowed. Upstream's
-    //                    text says at most one (todo.ts:57) and its handler does not enforce that
-    //                    either, so his app's wording is the accurate one.
+    //                    text says at most one (upstream zai-org/ZCode 3.16.2, at the same path) and
+    //                    its handler does not enforce that either, while his app's own text allows
+    //                    several (apps/zcode-cli/packages/contracts/src/tools/todo.ts:59-61), which
+    //                    is the accurate wording.
     // Regenerating the snapshot from upstream instead of from his app would turn these four into
     // diffs. That is a change of authority, not a regression.
     const REFERENCE_DEVIATIONS: &[(&str, &str, &str)] = &[

@@ -785,8 +785,9 @@ impl DbProfileService {
     /// Read-only SELECT with the reference caps. Write/DDL is rejected before any network work.
     pub fn query(&self, sql: &str) -> Result<Value, (String, String)> {
         if let Err(kw) = assert_read_only(sql) {
-            // Reference wording, verbatim (dbQueryService.ts:283-289): a model that has seen the
-            // reference behaves the same against us, and the code is the one it acts on.
+            // Reference wording, verbatim (packages/server/src/dbQueryService.ts:275-283): a model
+            // that has seen the reference behaves the same against us, and the code is the one it
+            // acts on.
             return Err(("read_only_violation".into(), format!("write/DDL keyword \"{kw}\" is not allowed — the database connection is read-only (2P Mode)")));
         }
         self.pooled_req(|fingerprint, cfg, resp| DbReq::Query { fingerprint, cfg, sql: sql.to_string(), resp })

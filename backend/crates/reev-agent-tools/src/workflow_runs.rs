@@ -53,7 +53,8 @@ pub trait WorkflowRunsPort: Send + Sync {
 }
 
 /// `limit` the way the reference prepares it: clamped into [1, 50] before any schema sees it
-/// (list-workflow-runs.ts:104-113). The reference does this in `preprocess` and its comment says
+/// (apps/zcode-cli/packages/contracts/src/tools/list-workflow-runs.ts:104-113). The reference does
+/// this in `preprocess` and its comment says
 /// why - a clamp written after the schema check is dead code, because the schema's own min/max
 /// refuse the value first. This tool had exactly that shape: validated at the top, clamped below,
 /// so `limit: 999` was an error the model had to recover from instead of fifty runs and a line
@@ -379,7 +380,8 @@ mod tests {
     }
 
     /// The reference clamps `limit` before its schema sees it and pins that in its tests
-    /// (list-workflow-runs.ts:104-113). This tool used to validate first and clamp second, which
+    /// (apps/zcode-cli/packages/contracts/src/tools/list-workflow-runs.ts:104-113). This tool used to
+    /// validate first and clamp second, which
     /// made the clamp unreachable and turned an out-of-range ask into an error the model had to
     /// recover from. The clamp is only honest if it can be reached, so this is the test that says
     /// it is.

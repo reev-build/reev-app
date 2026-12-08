@@ -97,7 +97,8 @@ pub fn expand_flat_model_config(cfg: &Value) -> Value {
     Value::Object(out)
 }
 
-/// `normalizeBaseURLForRuleMatch` (model-config.ts:548-559): a base URL is matched with its host lowercased
+/// `normalizeBaseURLForRuleMatch` (packages/provider/src/config/model-config.ts:548-559): a base URL is
+/// matched with its host lowercased
 /// and a default port and trailing slashes dropped, because those do not change which provider it is. Path and
 /// query case are part of the identity and stay as sent, and nothing is percent-decoded: a provider whose path
 /// is case-sensitive is real, and "normalising" it would be the same class of bug in the other direction.

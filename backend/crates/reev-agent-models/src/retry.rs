@@ -3,7 +3,8 @@ use crate::types::ModelError;
 use std::time::Duration;
 
 /// A provider hint longer than this is the provider stalling us rather than pacing us
-/// (runner-retry.ts:18 `MAX_REASONABLE_RETRY_AFTER_MS = 5 * 60_000`).
+/// (apps/zcode-cli/packages/adapters/src/model/runner-retry.ts:15
+/// `MAX_REASONABLE_RETRY_AFTER_MS = 5 * 60_000`).
 pub const MAX_REASONABLE_RETRY_AFTER: Duration = Duration::from_secs(300);
 
 #[derive(Debug, Clone)]

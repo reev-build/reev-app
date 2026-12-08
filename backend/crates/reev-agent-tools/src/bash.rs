@@ -830,8 +830,9 @@ impl Tool for TaskOutput {
         crate::contract::get("TaskOutput").unwrap().provider_description()
     }
     fn input_schema(&self) -> Value {
-        // The bounds are the contract's (task-output.ts:29: int nonnegative, max 600000, default
-        // 30000) and the handler already clamps to them at the wait below, so this states in the
+        // The bounds are the contract's (apps/zcode-cli/packages/contracts/src/tools/task-output.ts:29:
+        // int nonnegative, max 600000, default 30000) and the handler already clamps to them at the
+        // wait below, so this states in the
         // schema what the code was already doing instead of leaving the model to learn the ceiling
         // from a truncation.
         json!({"type":"object","properties":{"task_id":{"type":"string"},"block":{"type":"boolean","default":true},"timeout":{"type":"number","minimum":0,"maximum":600000,"default":30000}},"required":["task_id"],"additionalProperties":false})

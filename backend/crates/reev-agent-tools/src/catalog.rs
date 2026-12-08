@@ -523,7 +523,8 @@ mod tests {
         // this port ships is the reference's NATIVE one, which says a fetched tool is "callable
         // exactly like any tool defined at the top of the prompt". In Local mode that is false: the
         // call has to go through DeferredToolCall with {name, input}, and a direct call is refused.
-        // The reference keeps two descriptions for this reason (tool/search/description.ts:31-40,
+        // The reference keeps two descriptions for this reason
+        // (apps/zcode-cli/packages/core/src/tool/search/description.ts:14-26,
         // LOCAL_TOOL_SEARCH_DESCRIPTION).
         let d = crate::contract::get("ToolSearch").expect("contract row").provider_description();
         assert!(

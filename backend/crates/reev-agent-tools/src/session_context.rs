@@ -1758,7 +1758,8 @@ mod tests {
     }
 
     /// The order matters and nothing observed it: parse_input refuses an out-of-range maxTokens
-    /// (read-session-context.ts:60 is `.positive().max(12000)`, so refusing is the reference's
+    /// (apps/zcode-cli/packages/contracts/src/tools/read-session-context.ts:60 is
+    /// `.positive().max(12000)`, so refusing is the reference's
     /// answer too), and the `.min(MAX_TOKENS)` below it can therefore never fire. Reverse the two
     /// and 999999 is accepted and folded to the ceiling instead - a different answer for a model -
     /// and before this test the whole suite stayed green either way.

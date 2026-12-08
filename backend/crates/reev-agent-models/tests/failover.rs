@@ -118,7 +118,8 @@ fn retry_after_http_date_in_the_past_means_retry_now_and_huge_values_are_capped(
 fn a_long_hint_inside_the_reasonable_bound_is_obeyed_in_full() {
     let (c, sl, _) = setup(vec![err(429, "{}", vec![("Retry-After", "180")]), ok(anthropic_stream())], RetryPolicy { max_total_delay: Duration::from_secs(600), ..Default::default() });
     run(&c).0.unwrap();
-    // Three minutes is under MAX_REASONABLE_RETRY_AFTER (runner-retry.ts:18) and under the backoff we
+    // Three minutes is under MAX_REASONABLE_RETRY_AFTER
+    // (apps/zcode-cli/packages/adapters/src/model/runner-retry.ts:15) and under the backoff we
     // would have waited anyway, so the provider's own pacing is obeyed. The port used to cut every
     // hint to 120 s, which retried a minute early into a provider that had asked for three.
     assert_eq!(*sl.0.lock().unwrap(), vec![Duration::from_secs(180)]);

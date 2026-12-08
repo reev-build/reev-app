@@ -3,7 +3,7 @@
 //! (provider/src/model-selection-config.ts:58-73, `optionSpecs.reasoningLevel.values.at(-1)`).
 //!
 //! Execution still never fills a level: a selection that reaches the send path without one fails
-//! validation there (registry.ts:129-150). These tests cover the two states that broke on device: a
+//! validation there (packages/provider/src/registry.ts:129-150). These tests cover the two states that broke on device: a
 //! fresh session on a model whose level pill was never opened, and a model that declares no levels.
 use reev_agent_core::testing::FakeTools;
 use reev_agent_core::{AgentClient, Engine, EngineConfig, InProcessClient, MemStore};

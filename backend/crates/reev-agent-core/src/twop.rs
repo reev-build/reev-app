@@ -1,13 +1,15 @@
 //! 2P mode (spec §34): the "Database Analysis Mode (2P)" system-prompt section.
 //!
 //! Faithful port of the reference `buildTwopDatabaseSection`
-//! (apps/zcode-cli/packages/core/src/context/dynamic-sections.ts, present at 82a618d4) plus the
-//! validation the reference applies to its input. That validation's schema source,
-//! `dbQueryContextEnv.ts`, is not in the 82a618d4 checkout - the checkout has no db* file in
-//! apps/zcode-cli/packages/core/src/tool/handlers at all - so the reference schema a reader can
-//! open here is the generated copy of the reference's tool schemas at
-//! backend/crates/reev-agent-tools/src/contract/reference-schemas.json (generated 2026-12-06 from
-//! the reference's tool sources). The text is tuned for the model: it is
+//! (apps/zcode-cli/packages/core/src/context/dynamic-sections.ts, present in the copy) plus the
+//! validation the reference applies to its input. That validation's schema source is
+//! `dbQueryContextEnv.ts`, which the copy carries at
+//! apps/zcode-cli/packages/bootstrap/src/app/dbQueryContextEnv.ts:13-21: a strict object of engine,
+//! host, port, database and customSystemPrompt and nothing else. It sits under bootstrap rather
+//! than under core/src/tool/handlers, which is why the upstream 82a618d4 checkout has no such file.
+//! The tool input schemas are recorded in the generated copy of the reference's tool schemas at
+//! backend/crates/reev-agent-tools/src/contract/reference-schemas.json (generated 2026-12-06).
+//! The text is tuned for the model: it is
 //! copied verbatim, including the reference's duplicated "3." rule number. Do not reword it -
 //! with TWO deliberate exceptions, each marked in STATIC_BODY. The first: the reference promises
 //! that "writes are rejected by the server", and this build cannot make that promise (MSSQL has no
@@ -106,12 +108,12 @@ const STATIC_BODY: &[&str] = &[
     // automatic departure filter that flag skips (recorded in this tree at
     // backend/crates/reev-agent-tools/src/contract/reference-schemas.json:729, generated 2026-12-06
     // from the reference's tool sources: export dbQueryToolEntry.inputSchema, file
-    // apps/zcode-cli/packages/core/src/tool/handlers/db-query.ts). That file is not in the
-    // 82a618d4 checkout - it has no db* handler in apps/zcode-cli/packages/core/src/tool/handlers at
-    // all - so the schema is visible here only through that generated copy. The server that applies
-    // the filter (db-query-broker.ts) is not in the snapshot either, so what this departs from is
-    // that server's behaviour and not a schema nobody can see. This build has no such server - it
-    // queries the customer's database directly and nothing in the DbQuery path adds the predicate -
+    // apps/zcode-cli/packages/core/src/tool/handlers/db-query.ts:15-24, whose entry description at
+    // :237-241 states that setting the flag skips the automatic departure filter). The server that
+    // applies the filter is the copy's db-query-broker.ts
+    // (apps/zcode-cli/packages/bootstrap/src/zcode-protocol/db-query-broker.ts:43-53), so what this
+    // departs from is that server's behaviour and not a schema nobody can see. This build has no
+    // such server - it queries the customer's database directly and nothing in the DbQuery path adds the predicate -
     // so the reference text would tell the model that departed recruits are already excluded while
     // every count still includes them. DbStatus is the one tool that does filter
     // (db_meta_tools.rs:756-761), and the rule says so rather than generalizing.

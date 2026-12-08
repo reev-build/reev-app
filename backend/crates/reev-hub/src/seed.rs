@@ -223,8 +223,9 @@ mod tests {
                     "parts": [{"type": "text", "text": "hi"}]
                 }])),
                 // The item's `delivery` is an object on the wire - `{requested, admitted, fallbackReasonCode?}`
-                // (zcode-protocol-v4/input-intent.ts:35-41), which is what a client reads `delivery.admitted`
-                // out of. The bare string this stub used to carry was one producer's current output, not the
+                // (packages/shared/src/zcode-protocol-v4/input-intent.ts:36-42), which is what a client
+                // reads `delivery.admitted` out of. The bare string this stub used to carry was one
+                // producer's current output, not the
                 // contract: a fixture in that shape stays green through the producer change and certifies a
                 // wire nothing sends.
                 "queueList" => Ok(json!({

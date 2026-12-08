@@ -112,7 +112,8 @@ struct Sess {
     pending_sources: Vec<(String, Value)>,
     /// `sendText` payload.inputOrigin ("desktop" | "mobile") handed over the same way, matched onto the
     /// `userInput` row by input text. The reference projects the intent's inputOrigin onto the row
-    /// (rows.ts:119) and the task-run events carry it from there; nothing in the engine depends on it.
+    /// (packages/shared/src/zcode-protocol-v4/rows.ts:119) and the task-run events carry it from there;
+    /// nothing in the engine depends on it.
     pending_origins: Vec<(String, String)>,
     /// The admitted v4 `commandId` handed over the same way, matched onto the `userInput` row by input text
     /// and stamped there as `sourceCommandId`. The shell settles an accepted sendText by finding that key on
@@ -1697,7 +1698,7 @@ mod queue_tests {
     }
 
     /// Pinned to the reference shape, not to our output: `conversationInputDeliverySchema` in
-    /// packages/shared/src/zcode-protocol-v4/input-intent.ts:35-41 - `.strict()`, `requested` and `admitted`
+    /// packages/shared/src/zcode-protocol-v4/input-intent.ts:36-42 - `.strict()`, `requested` and `admitted`
     /// both required, `fallbackReasonCode` optional, and "auto" legal only as `requested`. The fixtures
     /// below carry that whole object so a change on either side shows up here.
     ///

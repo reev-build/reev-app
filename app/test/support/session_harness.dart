@@ -19,7 +19,6 @@ import 'package:reev_app/screens/session_pane_registry.dart';
 import 'package:reev_app/screens/session_screen.dart';
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
-import 'package:reev_design/testing.dart';
 import 'package:reev_state/reev_state.dart';
 
 import 'frame_transport.dart';

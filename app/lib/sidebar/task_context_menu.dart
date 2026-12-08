@@ -220,17 +220,14 @@ class _ActionRow extends StatelessWidget {
       {super.key,
       required this.icon,
       required this.label,
-      required this.onTap,
-      this.destructive = false});
+      required this.onTap});
   final IconData icon;
   final String label;
   final VoidCallback onTap;
-  final bool destructive;
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-    final color = destructive ? colors.destructive : colors.foreground;
+    final color = context.colors.foreground;
     return InkWell(
       onTap: onTap,
       child: Container(

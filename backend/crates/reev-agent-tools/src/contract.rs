@@ -394,12 +394,12 @@ pub const KNOWN_BEHAVIOUR_DIVERGENCES: &[&str] = &[
      sandbox-disable is not a feature this build will add on the strength of a schema field: the \
      command still runs sandboxed, which is why the schema this runtime registers says the field is \
      ignored (bash.rs:619) rather than pretending otherwise.",
-    "TodoWrite: priority - the reference requires it (apps/zcode-cli/packages/contracts/src/tools/todo.ts \
-     at 82a618d4: a strict zod object of content/status/priority with no default, and the handler parses \
+    "TodoWrite: priority - the reference requires it (apps/zcode-cli/packages/contracts/src/tools/todo.ts:28-32: \
+     a strict zod object of content/status/priority with no default, and the handler parses \
      with that schema), and the contract here requires it too, but the model-facing adapter fills a \
      missing priority with \"medium\" (simple.rs:371, adapt_todo) before the schema check runs \
      (lib.rs:822), so a call that omits it is accepted as medium instead of refused.",
-    "TodoWrite: status - the reference requires it too (the same strict object at 82a618d4) and the \
+    "TodoWrite: status - the reference requires it too (the same object, todo.ts:28-32) and the \
      contract requires it, but the adapter fills a missing status with \"pending\" (simple.rs:367) \
      before the same check, so the call that gets a defaulted priority also gets a defaulted status.",
     "CreateWorkflow: flat saved_* spellings - the contract declares `saved: {name, args?, scope?}` and \
@@ -800,7 +800,7 @@ mod tests {
         ("DbLookup", "/properties/limit", "we bound limit to 1-50, the range the description states; the reference leaves it unbounded (db_tools.rs)"),
         ("DbLookup", "/required", "entityType is required here: every lookup path in db_tools.rs reads it first. The reference does not require it, so ours is stricter on purpose"),
         ("DbQuery", "/properties/sql", "the statement is capped at 100,000 characters; the reference has no bound"),
-        ("DbQuery", "/properties/includeDeparted", "removed here, not ported: the reference's contract declares the flag and the automatic departure filter it skips (contract/reference-schemas.json:729, generated 2026-12-06 from the reference's tool sources: export dbQueryToolEntry.inputSchema, file apps/zcode-cli/packages/core/src/tool/handlers/db-query.ts, whose includeDeparted description says the automatic departure filter is skipped and is applied by default; that file is not in the 82a618d4 checkout, which has no db* handler in that directory at all, so the schema is visible here only through that generated copy), but the server that applies that filter (db-query-broker.ts) is not in the snapshot, so what we depart from is that server's behaviour and not a schema nobody can see. This build queries the customer's database directly, so there is no server-side filter for a flag to skip and DbQueryPort::query carries only sql (ports.rs:570). twop.rs rule 2 now says DbQuery is unfiltered and DbStatus excludes departed rows"),
+        ("DbQuery", "/properties/includeDeparted", "removed here, not ported: the reference's contract declares the flag and the automatic departure filter it skips (apps/zcode-cli/packages/core/src/tool/handlers/db-query.ts:15-24, whose tool entry description at :237-241 says the automatic departure filter is skipped when it is set; contract/reference-schemas.json:729 records the same flag from the generated copy of 2026-12-06), but the server that applies that filter (db-query-broker.ts, apps/zcode-cli/packages/bootstrap/src/zcode-protocol/db-query-broker.ts:43-53) is a server this build does not have, so what we depart from is that server's behaviour and not a schema nobody can see. This build queries the customer's database directly, so there is no server-side filter for a flag to skip and DbQueryPort::query carries only sql (ports.rs:570). twop.rs rule 2 now says DbQuery is unfiltered and DbStatus excludes departed rows"),
         ("DbSearch", "/properties/limit", "bounded to 1-50, matching the description; the reference has no bound"),
         ("DbSearch", "/properties/query", "capped at 300 characters; the reference has no bound"),
         ("ExitPlanMode", "/additionalProperties", "deliberate and documented: the handler reads plan and allowedPrompts only, so the schema it advertises must not tell the model that anything goes - todo.rs asserts this strictness (exit_plan_mode_declares_that_it_accepts_only_what_it_reads). Stricter than the reference on purpose"),
@@ -818,7 +818,7 @@ mod tests {
     /// Tools we ship that the snapshot has no schema for. Each reason says which kind of gap it is:
     /// a reference tool the snapshot could not cover, or a tool the reference does not have.
     const REFERENCE_SNAPSHOT_GAPS: &[(&str, &str)] = &[
-        ("Read", "snapshot gap, not a deviation: the reference defines Read (packages/contracts/src/tools/read.ts:104) but its module imports @zcode/shared at :7, which is absent from the reference checkout, so the generator could not import it"),
+        ("Read", "snapshot gap, not a deviation: the reference defines Read at apps/zcode-cli/packages/contracts/src/tools/read.ts:100-102, but its module imports @zcode/shared at :7 and the archive carries that workspace package as source only (packages/shared/src, no node_modules), so the bare specifier does not resolve and the generator could not import it"),
         ("Task", "the reference has no separate Task entry in the snapshot; our Task composes Agent's description and schema (agent.rs:147-152)"),
         ("submit_result", "snapshot gap: the reference's SubmitResult handler schema is not zod v3, so the generator skipped it (its skip list records that)"),
     ];

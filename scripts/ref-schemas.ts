@@ -12,13 +12,14 @@ import { readdirSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { dirname, join, resolve } from "node:path";
 
-const CONTRACTS = "/home/sandbox/orig/REEV/apps/zcode-cli/packages/contracts/src/tools";
-
 async function main(): Promise<void> {
+  // The contracts directory is the first path argument, the one the regeneration command recorded in
+  // reference-schemas.json passes. It used to be an absolute path from the machine that first ran this.
+  const dirs = process.argv.slice(2).map((d) => resolve(d));
+  const CONTRACTS = dirs[0];
   const { toToolJsonSchema } = (await import(pathToFileURL(join(CONTRACTS, "json-schema.ts")).href)) as {
     toToolJsonSchema: (s: unknown) => unknown;
   };
-  const dirs = process.argv.slice(2).map((d) => resolve(d));
   const out: Record<string, unknown> = {};
   const files: Record<string, string> = {};
   const chosenPriority = new Map<string, number>();

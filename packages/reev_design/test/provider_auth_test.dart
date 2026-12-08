@@ -65,7 +65,7 @@ const _en = ReevSignInLabels(
       'Use your existing plan instead of an API key. Your browser opens to finish.',
   startAction: 'Sign in with ChatGPT',
   startingTitle: 'Preparing sign-in',
-  waitingTitle: 'Waiting for browser sign-in',
+  waitingTitle: 'Waiting for ChatGPT authentication...',
   waitingBody:
       'Finish signing in in your browser. The app continues on its own.',
   loopbackCaption: 'Listening for the browser on',

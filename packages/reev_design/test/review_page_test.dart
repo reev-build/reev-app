@@ -78,7 +78,7 @@ ReevReviewLabels _l(bool ar) => ReevReviewLabels(
   ciLogTitle: ar ? 'آخر سجل الفشل' : 'Failed log tail',
   emptyTitle: ar ? 'لا تغييرات للمراجعة' : 'Nothing to review',
   errorTitle: ar ? 'تعذّر تحميل المراجعة' : 'Could not load the review',
-  retryLabel: ar ? 'إعادة المحاولة' : 'Try again',
+  retryLabel: ar ? 'إعادة المحاولة' : 'Retry',
   offlineLabel: ar ? 'لا اتصال' : 'Offline',
   progressLabel: ar ? 'جارٍ العمل' : 'Working',
 );

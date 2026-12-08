@@ -39,6 +39,10 @@ List<ContextBreakdownRowView> rowsFromKeys(List<String> keys,
         ),
     ];
 
+/// The panel's three fallback labels, taken from the same bundle the app
+/// passes (`composerLabelsFrom`), not re-typed here.
+final _labels = composerLabelsFrom(l);
+
 Widget panel({
   required List<ContextBreakdownRowView> rows,
   bool loading = false,
@@ -46,9 +50,9 @@ Widget panel({
 }) =>
     ContextBreakdownPanel(
       rows: rows,
-      unavailableLabel: 'not counted',
-      failedLabel: 'breakdown unavailable',
-      estimateLabel: 'estimated over the assembled request',
+      unavailableLabel: _labels.contextBreakdownUnavailable,
+      failedLabel: _labels.contextBreakdownFailed,
+      estimateLabel: _labels.contextBreakdownEstimate,
       loading: loading,
       failed: failed,
     );

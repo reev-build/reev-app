@@ -22,7 +22,7 @@ final _arLabels = ReevSubagentsLabels(
   increaseLabel: 'زيادة',
   stopLabel: 'إيقاف الوكيل',
   handoffLabel: 'تسليم',
-  stopConfirmTitle: 'إيقاف التشغيل؟',
+  stopConfirmTitle: 'إيقاف هذا الوكيل الفرعي؟',
   stopConfirmBody: (n) =>
       'ستتوقف «\u2068$n\u2069» عن العمل. تبقى الملفات التي غيّرتها بالفعل.',
   stopConfirmAction: 'إيقاف',
@@ -332,7 +332,7 @@ void main() {
     await t.tap(stop);
     await t.pumpAndSettle();
     // Confirm dialog: nothing stopped yet; focus starts on Cancel.
-    expect(find.text('إيقاف التشغيل؟'), findsOneWidget);
+    expect(find.text('إيقاف هذا الوكيل الفرعي؟'), findsOneWidget);
     expect(stopped, isEmpty);
     await expectLater(
       find.byType(MaterialApp),

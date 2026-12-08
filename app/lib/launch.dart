@@ -6,6 +6,7 @@ import 'package:reev_l10n/reev_l10n.dart';
 
 import 'l10n/app_localization.dart';
 import 'shell/connection.dart';
+import 'perf/perf_trace.dart';
 import 'shell/connection_store.dart';
 
 /// Where the launch actually is. The splash names these steps with the startup
@@ -89,6 +90,7 @@ class _ReevLaunchState extends State<ReevLaunch> {
       if (sw == null) return;
       final ms = sw.elapsedMilliseconds;
       firstFrameMs.value = ms;
+      if (kPerfEnabled) PerfTrace.instance.mark('first_frame');
       debugPrint('REEV first frame: $ms ms after main()');
     });
     _ticker = Timer.periodic(const Duration(milliseconds: 250), (_) {

@@ -10,6 +10,7 @@ import 'package:reev_state/reev_ws_io.dart';
 import 'bootstrap.dart';
 import 'l10n/date_symbols.dart';
 import 'launch.dart';
+import 'perf/perf_trace.dart';
 import 'shell/app_state.dart' show AppearanceKeys;
 import 'shell/connection.dart';
 import 'shell/demo.dart' show kReevDemo;
@@ -149,8 +150,14 @@ Future<LaunchPrefs?> preframeLaunchPrefs({
 
 Future<void> main() async {
   launchClock.start();
+  // Measured from the same clock as the first-frame log, so every number in the
+  // launch record is on one timebase. Started before the binding: what main()
+  // does before runApp is part of the cold start the user waits through.
+  if (kPerfEnabled) PerfTrace.instance.start(launchClock);
   WidgetsFlutterBinding.ensureInitialized();
+  if (kPerfEnabled) PerfTrace.instance.attach();
   final prefs = await preframeLaunchPrefs();
+  if (kPerfEnabled) PerfTrace.instance.mark('prefs');
   runApp(ReevLaunch(
     startedAt: launchClock,
     initialLocale: prefs?.locale,
@@ -205,7 +212,10 @@ Future<LaunchReady> bootReevApp(
       embeddedLocal: !kReevDemo && kReevEmbedded && Platform.isAndroid);
   onPhase(LaunchPhase.startingServices);
   final embedded = await startEmbeddedHub(repo.clientId(), onProgress: (phase) {
-    if (phase == 'service-started') onPhase(LaunchPhase.waiting);
+    if (phase == 'service-started') {
+      if (kPerfEnabled) PerfTrace.instance.mark('service_started');
+      onPhase(LaunchPhase.waiting);
+    }
     // A start that follows a process death mid-unpack: the boot is redoing work
     // the last one never finished, and the launch log should say so.
     if (phase == 'interrupted-previous') {
@@ -213,5 +223,11 @@ Future<LaunchReady> bootReevApp(
           'REEV launch: the previous start was interrupted while unpacking the sandbox');
     }
   });
+  // The two numbers the launch is judged by, recorded where they happen rather
+  // than inferred from a screen recording: hub_ready is the endpoint the app
+  // can talk to, hub_failed is a launch that ended on the connect screen.
+  if (kPerfEnabled) {
+    PerfTrace.instance.mark(embedded == null ? 'hub_failed' : 'hub_ready');
+  }
   return LaunchReady(repo: repo, connection: embedded);
 }

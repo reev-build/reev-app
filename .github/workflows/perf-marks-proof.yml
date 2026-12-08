@@ -13,9 +13,14 @@ name: perf-marks-proof
 # the same strings must be present, which is what makes the first result mean
 # something: the markers are greppable, and the measurement path still compiles.
 on:
-  push:
-    branches: [perf-marks]
   workflow_dispatch:
+    inputs:
+      base:
+        description: "commit the patch is cut against"
+        required: true
+      patch_b64:
+        description: "the patch, base64, applied on top of base"
+        required: true
 
 env:
   CARGO_INCREMENTAL: "0"
@@ -29,6 +34,16 @@ jobs:
     timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.base }}", fetch-depth: 0 }
+      - name: apply the patch under test
+        env: { PATCH_B64: "${{ inputs.patch_b64 }}" }
+        run: |
+          set -euo pipefail
+          printf '%s' "$PATCH_B64" | base64 -d > /tmp/under-test.patch
+          git apply --check -v /tmp/under-test.patch
+          git apply /tmp/under-test.patch
+          echo "== applied on $(git rev-parse HEAD)"
+          git diff --stat HEAD
       - name: signing keystore, when the secret is present
         env:
           REEV_KEYSTORE_B64: ${{ secrets.REEV_KEYSTORE_B64 }}

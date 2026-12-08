@@ -123,7 +123,7 @@ fn an_arabic_question_and_its_option_labels_survive_the_questions_only_schema() 
 }
 
 #[test]
-fn a_question_with_an_unknown_key_is_refused_and_names_the_fields_it_accepts() {
+fn a_question_with_an_unknown_key_is_refused_and_names_the_key_and_its_path() {
     // 6e903f18 deleted the adapter test that held these arrays to their item schemas
     // (`pass_through_arrays_are_held_to_their_item_schemas`), so at HEAD nothing fed a question with
     // a foreign key to this tool. The refusal is real - `parse_input(Self::contract(), &input)` at

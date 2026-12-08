@@ -700,6 +700,14 @@ mod tests {
              app tracks none of those, so workflow_runs::GET_DESCRIPTION names what it does answer",
         ),
         (
+            "js",
+            "this build embeds QuickJS, which has no module loader, and every call gets a fresh kernel \
+             because a wedged or poisoned one cannot be interrupted from outside and the crate forbids \
+             unsafe (jsrepl/tool.rs, the no-Node ruling); the handler rewrites the three sentences that \
+             promise a persistent Node REPL, declarations that persist across calls and importModule, so \
+             the model is told what it has instead of looking for a module system that is not there",
+        ),
+        (
             "ListWorkflowRuns",
             "the contract describes a per-project journal that keeps every run; this app keeps the most \
              recent ones, so the handler serves the bounded text from simple.rs",
@@ -756,6 +764,11 @@ mod tests {
         }
         assert!(report.is_empty(), "these handlers write a description the contract does not hold:{report}");
         for name in &declared {
+            // A tool this build does not serve cannot be stale: js is served only under `quickjs`,
+            // so its declaration is dormant in a build without that feature, not wrong.
+            if r.get(name).is_none() {
+                continue;
+            }
             assert!(
                 deviating.contains(name),
                 "{name} is declared as a deviation but serves the contract text now - delete its entry"
@@ -924,6 +937,7 @@ mod tests {
         ("Grep", "/properties/glob", "the same claim without the rg --glob clause, a flag this handler never passes"),
         ("Grep", "/properties/path", "the same claim without the rg PATH spelling, which this handler never passes"),
         ("Grep", "/properties/type", "port truth: names the known set, the long spellings and the any-other-name glob (search_tools::type_globs)"),
+        ("js", "/properties/code", "port truth: names the embedded session, not the Node REPL the contract's parameter text names (jsrepl/tool.rs::quickjs_input_schema)"),
     ];
 
     #[test]
@@ -988,6 +1002,10 @@ mod tests {
         assert!(report.is_empty(), "these property descriptions differ and are not declared:{report}");
         for (t, p, reason) in DIFFERING_PROPERTY_DESCRIPTIONS {
             assert!(!reason.trim().is_empty(), "{t} {p} differs for no stated reason");
+            // Dormant, not stale, when the tool is not in this build (js, without `quickjs`).
+            if r.get(t).is_none() {
+                continue;
+            }
             assert!(
                 found.contains(&(t.to_string(), p.to_string())),
                 "{t} {p} is declared as differing but says the same thing now - delete its entry"

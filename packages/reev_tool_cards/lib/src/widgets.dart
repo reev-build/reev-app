@@ -1421,12 +1421,24 @@ class TodoList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = ToolCardTheme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final t in items)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
+    // The reference draws the steps on their own rounded surface inside the
+    // card - `space-y-1 rounded-xl bg-surface px-3 py-2` (todo.tsx:71) - not on
+    // the card background (report row 80). The completed/total counter the row
+    // also asks for is already the card's secondary text
+    // (builders.dart:410), so only the panel is missing here.
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final t in items)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1459,7 +1471,8 @@ class TodoList extends StatelessWidget {
               ],
             ),
           ),
-      ],
+        ],
+      ),
     );
   }
 }

@@ -15,10 +15,11 @@ class ModelTrajectorySheet extends StatefulWidget {
 
   final List<TrajectoryRecord> records;
 
-  /// The answer this sheet was opened with was cut: the turn had more calls than are here (the
-  /// per-turn ceiling, the limit asked for, or the oldest records of the turn rolled away by the
-  /// file bound). A sheet that showed 200 calls and said nothing would look complete and be
-  /// partial, which is the one thing a diagnostic surface must not do.
+  /// The answer this sheet was opened with was cut, so this list is not every call of the session:
+  /// the per-turn ceiling stopped recording, the limit asked for kept only the newest, or the file
+  /// bound rolled the oldest away. A sheet that showed 200 calls and said nothing would look
+  /// complete and be partial, which is the one thing a diagnostic surface must not do. The sentence
+  /// it draws says only what is true in all three cases, because they drop from different ends.
   final bool truncated;
 
   static Future<void> show(BuildContext context,
@@ -217,18 +218,34 @@ class TrajectoryCallCard extends StatelessWidget {
                   ),
                 ],
               ),
-              if (_finishKey(record.finishReason) != null ||
+              if (record.truncated ||
+                  _finishKey(record.finishReason) != null ||
                   record.usage != null) ...[
                 const SizedBox(height: 4),
                 Row(
                   children: [
+                    // A call the host cut to a cap says so on its own card: the
+                    // answer-level notice is about how many calls are here, this one
+                    // is about this call being shorter than what the model saw.
+                    if (record.truncated)
+                      _CutBadge(label: s.t('modelTrajectoryRecordCut')),
+                    if (record.truncated &&
+                        _finishKey(record.finishReason) != null)
+                      const SizedBox(width: 6),
                     if (_finishKey(record.finishReason) != null)
                       Text(
                         s.t('modelTrajectoryFinish${_finishKey(record.finishReason)}'),
                         style: type.xs.copyWith(color: c.foregroundSubtlest),
                       ),
-                    const Spacer(),
-                    TrajectoryUsageBadges(usage: record.usage),
+                    // The badges keep the right edge; the marker keeps its own
+                    // width instead of being squeezed by the spacer.
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: TrajectoryUsageBadges(usage: record.usage),
+                      ),
+                    ),
                   ],
                 ),
               ],
@@ -261,6 +278,32 @@ String? _finishKey(String? reason) => switch (reason) {
       'contentFilter' => 'ContentFilter',
       _ => null,
     };
+
+/// The marker a cut call carries: same tag shape as the source badge, so it
+/// reads as metadata about the call rather than as a label on it.
+class _CutBadge extends StatelessWidget {
+  const _CutBadge({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final type = context.typography;
+    return Container(
+      key: const Key('trajectory-record-truncated'),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        color: c.tag,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: type.xs.copyWith(color: c.foregroundSubtle, fontSize: 10.5)),
+    );
+  }
+}
 
 class _SourceBadge extends StatelessWidget {
   const _SourceBadge({this.kind});

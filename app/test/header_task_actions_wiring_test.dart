@@ -75,5 +75,9 @@ void main() {
     // so the header gains them with the sidebar row.
     expect(find.byKey(const ValueKey('taskctx.fileManager')), findsOneWidget);
     expect(find.byKey(const ValueKey('taskctx.providerConfig')), findsOneWidget);
+    // And the trajectory row, which lives in the same component the reference
+    // renders from both doors (TaskActionMenuContent.tsx:210-222): a header menu
+    // one row shorter than the sidebar's would be the row-88 lesson again.
+    expect(find.byKey(const ValueKey('taskctx.modelTrajectory')), findsOneWidget);
   });
 }

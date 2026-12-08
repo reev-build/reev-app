@@ -6,7 +6,9 @@ import 'trajectory_model.dart';
 /// names were taken from this model in the first place, so this is a copy rather than a
 /// translation: requestId, requestMessages, responseMessage, modelId, callSourceKind, startedAt,
 /// durationMs, finishReason, usage{inputTokens,outputTokens,totalTokens}. The engine adds turnId
-/// and seq, which the sheet does not draw and a reader needs; they are ignored here.
+/// and seq, which the sheet does not draw and a reader needs; they are ignored here. `truncated`
+/// is the record's own flag (the host cut this call to a cap), not the answer's - the sheet gets
+/// the answer's flag separately, and the two say different things.
 List<TrajectoryRecord> trajectoryRecordsFromJson(Object? json) {
   final root = json is Map ? json['records'] : json;
   if (root is! List) return const [];
@@ -28,6 +30,7 @@ TrajectoryRecord _record(Map<String, dynamic> m) {
     durationMs: (m['durationMs'] as num?)?.toInt(),
     finishReason: m['finishReason'] as String?,
     usage: _usage(m['usage']),
+    truncated: m['truncated'] == true,
   );
 }
 

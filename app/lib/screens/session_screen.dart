@@ -41,7 +41,12 @@ import '../shell/markdown_context.dart';
 import '../shell/mermaid_wiring.dart';
 import '../shell/conversation_composer_style.dart';
 import '../sidebar/connected_sidebar.dart'
-    show markSessionUnread, renameSession, sessionFlagOverridesProvider, setSessionFlag;
+    show
+        markSessionUnread,
+        openModelTrajectory,
+        renameSession,
+        sessionFlagOverridesProvider,
+        setSessionFlag;
 import '../sidebar/task_context_menu.dart'
     show showTaskActionsSheet, showTaskRenameDialog;
 import '../sidebar/conversation_find.dart';
@@ -1582,6 +1587,10 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       // implementation in the app yet (see showTaskActionsSheet's note).
       onOpenInFileManager: _showWorkspaceInFiles,
       onGoToConfig: () => context.push(Routes.settingsModels),
+      // The reference's row lives in TaskActionMenuContent, the component both
+      // doors render (TaskListItemContextMenu.tsx:68), so the header's menu gets
+      // it too rather than opening a sheet one row shorter than the sidebar's.
+      onModelTrajectory: () => openModelTrajectory(ref, context, widget.sessionId),
       workspacePath: wsPath.isEmpty ? null : wsPath,
     );
   }

@@ -408,7 +408,8 @@ class PaneStrings {
     'modelTrajectoryEmpty':
         'No model calls recorded (only Reev Agent writes model-io)',
     'modelTrajectoryTruncated':
-        'This turn had more calls than are shown',
+        'Some calls are missing from this list',
+    'modelTrajectoryRecordCut': 'Cut to fit the size limit',
     'modelTrajectorySearchPlaceholder': 'Search trajectory content\u2026',
     'modelTrajectoryRoleSystem': 'System',
     'modelTrajectoryRoleUser': 'User',
@@ -1065,7 +1066,8 @@ class PaneStrings {
     'modelTrajectoryEmpty':
         'لا استدعاءات نماذج مسجلة (وكيل Reev وحده يكتب model-io)',
     'modelTrajectoryTruncated':
-        'هذه الجولة فيها استدعاءات أكثر من المعروضة',
+        'بعض الاستدعاءات غير موجودة في هذه القائمة',
+    'modelTrajectoryRecordCut': 'مقتطع لحد الحجم',
     'modelTrajectorySearchPlaceholder': 'ابحث في محتوى المسار\u2026',
     'modelTrajectoryRoleSystem': 'النظام',
     'modelTrajectoryRoleUser': 'المستخدم',

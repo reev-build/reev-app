@@ -90,6 +90,7 @@ class TrajectoryRecord {
     this.durationMs,
     this.finishReason,
     this.usage,
+    this.truncated = false,
   });
 
   final String requestId;
@@ -111,6 +112,14 @@ class TrajectoryRecord {
   /// 'stop' | 'length' | 'toolCalls' | 'contentFilter'.
   final String? finishReason;
   final TrajectoryUsage? usage;
+
+  /// Set by the host when a part, a message or this whole record was cut to stay
+  /// under the engine's caps (crates/reev-agent-core/src/trajectory.rs: 4k chars of
+  /// text, 2k of tool output, 4k of tool input, 64 KB per record). The call is then
+  /// shorter than what the model actually saw, and a card that drew it as complete
+  /// would be the same kind of lie as a zero standing in for something nobody
+  /// measured.
+  final bool truncated;
 }
 
 /// One row of the timeline: the record plus its resolved input messages.

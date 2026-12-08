@@ -82,12 +82,15 @@ void main() {
     expect(r.single.requestId, 'req_1');
   });
 
-  test('a truncated record keeps its content and its flag is not lost silently', () {
-    final r = trajectoryRecordsFromJson({'records': [record(truncated: true)]});
-    expect(r.single.requestMessages, isNotEmpty, reason: 'a cut record still shows what it kept');
-    // The sheet's model has no field for `truncated`: the flag is on the wire, and the sheet draws
-    // what it has. Asserted here so the gap is visible rather than assumed.
-    expect(r.single.requestMessages.single.parts.single, isA<TrajectoryTextPart>());
+  test('a truncated record keeps its content and carries the host flag', () {
+    final cut = trajectoryRecordsFromJson({'records': [record(truncated: true)]}).single;
+    expect(cut.requestMessages, isNotEmpty, reason: 'a cut record still shows what it kept');
+    // The host cut this call to a cap and said so. The model keeps the fact: a record that dropped
+    // it drew as a complete call, which is the one thing this surface must not do.
+    expect(cut.truncated, isTrue);
+    expect(cut.requestMessages.single.parts.single, isA<TrajectoryTextPart>());
+    expect(trajectoryRecordsFromJson({'records': [record()]}).single.truncated, isFalse,
+        reason: 'a whole record is not marked');
   });
 
   test('an empty answer is an empty list, not a crash', () {
@@ -102,7 +105,7 @@ void main() {
         truncated: true)));
     await t.pump();
     expect(find.byKey(const Key('trajectory-truncated')), findsOneWidget);
-    expect(find.textContaining('more calls than are shown'), findsOneWidget);
+    expect(find.textContaining('Some calls are missing from this list'), findsOneWidget);
   });
 
   testWidgets('an untruncated answer says nothing extra', (t) async {

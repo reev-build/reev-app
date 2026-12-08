@@ -245,7 +245,7 @@ class ConnectedSidebar extends ConsumerWidget {
           onPin: (v) => setSessionFlag(ref, id, 'setSessionPinned', 'pinned', v),
           onArchive: () => setSessionFlag(ref, id, 'setSessionArchived', 'archived', true),
           onMarkUnread: () => markSessionUnread(ref, id),
-          onModelTrajectory: () => _openModelTrajectory(ref, context, id),
+          onModelTrajectory: () => openModelTrajectory(ref, context, id),
           // Row 105's two live entries. The header's ellipsis opens this same
           // sheet, so both entry points gain them together.
           onOpenInFileManager: taskWorkspacePath[id] == null
@@ -372,15 +372,27 @@ class ArchivedSessionRow {
   final int? lastActivityAt;
 }
 
-/// The model trajectory sheet: the calls this session's last turn actually made, read from the
-/// engine's own record (`session/trajectory`) and mapped onto the sheet's model. A failed read
-/// toasts; an empty answer opens the sheet anyway, because "0 calls" is the truth.
-Future<void> _openModelTrajectory(WidgetRef ref, BuildContext context, String sessionId) async {
+/// How many of the session's model calls the sheet asks for.
+///
+/// The read is session-scoped on purpose: the reference's row is "View model trajectory" on a
+/// task, so the door means the session, not one turn. It still needs a bound - the host keeps up
+/// to 200 records per turn and rolls the file at 8 MB, and this sheet is a plain list with no
+/// virtualization - so the engine is asked for the newest [trajectoryCallLimit] calls and sets
+/// `truncated` when it had to drop older ones, which the sheet draws as "showing the most recent
+/// calls".
+const trajectoryCallLimit = 200;
+
+/// The model trajectory sheet: the session's model calls, read from the engine's own record
+/// (`session/trajectory`) and mapped onto the sheet's model. A failed read toasts; an empty answer
+/// opens the sheet anyway, because "0 calls" is the truth.
+Future<void> openModelTrajectory(
+    WidgetRef ref, BuildContext context, String sessionId) async {
   final r = context.r;
   try {
     final api = ref.read(zcodeSessionApiProvider);
     if (api == null) throw StateError('model trajectory requires the WS session api');
-    final answer = await api.readModelTrajectory(sessionId);
+    final answer =
+        await api.readModelTrajectory(sessionId, limit: trajectoryCallLimit);
     final records = trajectoryRecordsFromJson({'records': answer.records});
     if (!context.mounted) return;
     await ModelTrajectorySheet.show(context,

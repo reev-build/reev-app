@@ -118,6 +118,29 @@ void main() {
     expect(find.text('[image · image/png]'), findsOneWidget);
   });
 
+  testWidgets('a call the host cut says so on its card, a whole one does not',
+      (t) async {
+    final whole = fixture().first;
+    await t.pumpWidget(host(SizedBox(
+        width: 400, child: ModelTrajectorySheet(records: [whole]))));
+    expect(find.byKey(const Key('trajectory-record-truncated')), findsNothing);
+
+    final cut = TrajectoryRecord(
+      requestId: whole.requestId,
+      modelId: whole.modelId,
+      callSourceKind: whole.callSourceKind,
+      finishReason: whole.finishReason,
+      usage: whole.usage,
+      truncated: true,
+      requestMessages: whole.requestMessages,
+      responseMessage: whole.responseMessage,
+    );
+    await t.pumpWidget(host(SizedBox(
+        width: 400, child: ModelTrajectorySheet(records: [cut]))));
+    expect(find.byKey(const Key('trajectory-record-truncated')), findsOneWidget);
+    expect(find.text('Cut to fit the size limit'), findsOneWidget);
+  });
+
   testWidgets('plain text filter narrows the list', (t) async {
     await t.pumpWidget(host(SizedBox(
         width: 400, child: ModelTrajectorySheet(records: fixture()))));

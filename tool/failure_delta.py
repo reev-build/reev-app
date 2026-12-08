@@ -27,10 +27,12 @@ code, and then the reporter gets removed.
 """
 
 import argparse
+import http.client
 import io
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -48,6 +50,60 @@ def _get(url, token, raw=False):
     if raw:
         return data
     return json.loads(data.decode("utf-8"))
+
+
+# The connection failed, as opposed to the request being answered badly. A
+# dropped connection is a ConnectionResetError (http.client.RemoteDisconnected is
+# one, and also a BadStatusLine), a reset or abort is a ConnectionError, and a
+# stalled read is a TimeoutError; urllib wraps the same family in URLError.
+_TRANSIENT = (ConnectionError, TimeoutError, http.client.HTTPException)
+
+
+def _is_transient(e):
+    """True when the connection failed, False when the server answered.
+
+    An HTTPError is deliberately not transient. The server answered, so a 401 or a
+    403 means the token is broken or expired, and that is the one failure that has
+    to stay loud: retrying it four times and then printing "previous sets
+    unavailable" would keep the job green while every future delta quietly
+    disappeared. A dropped connection is worth a retry and worth degrading, a
+    rejected credential is not.
+    """
+    if isinstance(e, urllib.error.HTTPError):
+        return False
+    if isinstance(e, urllib.error.URLError):
+        return isinstance(e.reason, _TRANSIENT)
+    return isinstance(e, _TRANSIENT)
+
+
+def _get_retry(url, token, raw=False, attempts=4):
+    """GET, retrying a dropped connection a few times with a short backoff.
+
+    The API closes a connection now and then, and an unhandled one here reddened
+    a job whose 1282 tests had all passed: run 47992910394 at 05:25:06Z died in
+    previous_sets on http.client.RemoteDisconnected, not on anything the tree
+    did. A delta is a convenience over the suite's own totals, so a connection
+    that keeps dropping is raised to the caller, which says the comparison is
+    unavailable and exits 0. It never becomes a red.
+
+    An answered request that failed is not retried and not degraded: it is raised
+    on the first attempt, because a wrong token must redden the step.
+    """
+    delay = 1.0
+    last = None
+    for attempt in range(attempts):
+        try:
+            return _get(url, token, raw=raw)
+        except OSError as e:
+            if not _is_transient(e):
+                raise
+            last = e
+            if attempt + 1 < attempts:
+                print("### github api dropped the connection (%s); retrying in %.0fs (%d of %d)"
+                      % (type(e).__name__, delay, attempt + 1, attempts - 1), flush=True)
+                time.sleep(delay)
+                delay *= 2
+    raise last
 
 
 def parse_failure_set(text):
@@ -83,7 +139,17 @@ def previous_sets(token, repo, workflow, branch, run_id, artifact, limit):
         if str(run.get("id")) == str(run_id):
             continue
         rid = run.get("id")
-        arts = _get("%s/repos/%s/actions/runs/%s/artifacts" % (API, repo, rid), token)
+        try:
+            arts = _get_retry("%s/repos/%s/actions/runs/%s/artifacts" % (API, repo, rid), token)
+        except urllib.error.HTTPError as e:
+            # A 404 here says the API has no artifact list for that run at all,
+            # which is a fact about the run, not a rejected credential: it takes
+            # the same path as a run that uploaded nothing. Anything else is
+            # raised, so a 401 stays loud.
+            if e.code == 404:
+                yield run, None, None, "the API has no artifacts for it (HTTP 404)"
+                continue
+            raise
         hit = None
         for a in arts.get("artifacts", []):
             if a.get("name") == artifact:
@@ -197,16 +263,34 @@ def main():
         return 0
 
     looked = []
-    for run, prev_counts, prev_names, why in previous_sets(
-            token, repo, args.workflow, branch, run_id, args.artifact, args.limit):
-        if why:
-            looked.append("run %s: %s" % (run.get("id"), why))
-            continue
-        reason = comparable(cur_counts, prev_counts)
-        if reason:
-            looked.append("run %s: %s" % (run.get("id"), reason))
-            continue
-        report(cur_counts, cur_names, run, prev_counts, prev_names)
+    try:
+        for run, prev_counts, prev_names, why in previous_sets(
+                token, repo, args.workflow, branch, run_id, args.artifact, args.limit):
+            if why:
+                looked.append("run %s: %s" % (run.get("id"), why))
+                continue
+            reason = comparable(cur_counts, prev_counts)
+            if reason:
+                looked.append("run %s: %s" % (run.get("id"), reason))
+                continue
+            report(cur_counts, cur_names, run, prev_counts, prev_names)
+            return 0
+    except OSError as e:
+        if not _is_transient(e):
+            raise
+        # A connection the API will not hold open is not a result. The delta is a
+        # convenience laid over the suite's own totals, so an unfetchable
+        # baseline says so in words and stops; it does not fail the job, because
+        # a reporter that can redden a run gets removed and then the new-red
+        # sentence is gone for good. A request the server answered and refused
+        # (HTTPError) is re-raised above instead: a broken token must redden the
+        # step rather than turn every future delta into a silent "unavailable".
+        print("PREVIOUS SETS UNAVAILABLE: the GitHub API closed the connection (%s: %s)."
+              % (type(e).__name__, e))
+        print("This run's own failure set stands on its own: %d name(s), executed=%s packages=%s."
+              % (len(cur_names), cur_counts.get("executed"), cur_counts.get("packages")))
+        print("No delta is reported against an earlier run. That is a gap in the comparison, "
+              "not a red in this run.")
         return 0
 
     print("NO COMPARABLE PREVIOUS RUN on %s: every earlier run was unusable as a baseline." % branch)

@@ -426,6 +426,18 @@ pub const KNOWN_BEHAVIOUR_DIVERGENCES: &[&str] = &[
      (simple.rs:402-420, adapt_list_runs).",
     "DeferredToolCall: input as a JSON string - the contract requires an object; the adapter parses a \
      string that holds one (simple.rs:846-851, adapt_deferred).",
+    "WebFetch: maxOutputBytes 200000 against the reference's 100000 - the reference declares its \
+     model budget in BYTES, MAX_WEBFETCH_MODEL_BYTES = 100_000 \
+     (apps/zcode-cli/packages/core/src/tool/handlers/webfetch-constants.ts:6, wired as maxOutputBytes \
+     and resultBudget.maxInlineBytes/maxModelBytes/preview.maxBytes at webfetch.ts:208,230-234), beside \
+     MAX_MODEL_INPUT_CHARS = 100_000 CHARACTERS (:5). Ours keeps the character cap identical - \
+     web.rs:75, 100_000 - and declares the byte ceiling at twice that (web.rs:81), because a character \
+     is two bytes in Arabic: a byte ceiling equal to the character cap silently halves an Arabic page \
+     while leaving an English one whole, and Arabic is a shipped locale rather than a corner case. \
+     Deliberate, with the numbers held by tests on both sides - \
+     web::tests::the_declared_ceiling_covers_the_worst_case (web.rs:1134) holds the declared ceiling \
+     to the contract, and web::tests::a_hundred_thousand_arabic_characters_come_back_whole \
+     (web.rs:1146) holds it to the bytes an Arabic page actually returns.",
 ];
 
 #[cfg(test)]

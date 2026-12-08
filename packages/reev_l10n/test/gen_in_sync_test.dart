@@ -42,21 +42,27 @@ void main() {
     });
   }
 
-  // A method with two or more placeholders takes them POSITIONALLY, in the order the ARB
-  // declares them under `@key.placeholders` - which is neither alphabetical nor the order they
-  // appear in the sentence. 84 of the 199 multi-placeholder strings here declare them in some
-  // other order than the sentence reads, so "Imported {imported}, skipped {skipped}, failed
+  // A method with two or more placeholders takes them POSITIONALLY, in the order the template
+  // ARB declares them under `@key.placeholders` - which is neither alphabetical nor the order
+  // they appear in the sentence. 84 of the 199 multi-placeholder strings here declare them in
+  // some other order than the sentence reads, so "Imported {imported}, skipped {skipped}, failed
   // {failed}" is `(failed, imported, skipped)` and a caller reading the sentence transposes the
   // counts with no analyzer complaint. That shipped once, in the Migration result line; a widget
   // test caught it, not the compiler.
   //
-  // Two things are checked here, both static because there is no reflection to call 199
-  // generated methods by name:
-  //  1. the generated parameter list is the ARB declaration order, so a gen-l10n upgrade that
-  //     reorders arguments is a red build instead of a quiet transposition at every call site;
-  //  2. for strings without a plural, the generated body interpolates each placeholder in the
-  //     slot the sentence puts it in - the same mapping a render-with-sentinels test would see,
-  //     read off the code that does the rendering.
+  // The declaration order is read from app_en.arb for every locale: it is the template, and
+  // gen-l10n builds each locale's signature from it. app_ar.arb carries @-metadata for 7 keys
+  // only, so reading it per locale would have checked almost nothing while still passing.
+  //
+  // Both counts are exact rather than floors. A floor cannot notice its own coverage collapsing:
+  // if a selector change left this matching one string it would still pass. Counted over the
+  // template's 7,614 keys as those whose `@key.placeholders` has two or more entries: 199
+  // multi-placeholder strings, 177 of them without an ICU plural. Adding or removing one moves
+  // this number on purpose - update it in the same change and name the string.
+  const multiPlaceholderStrings = 199;
+  const nonPluralMultiPlaceholderStrings = 177;
+  final template = jsonDecode(File('lib/l10n/app_en.arb').readAsStringSync())
+      as Map<String, dynamic>;
   for (final loc in ['en', 'ar']) {
     test(
         '$loc multi-placeholder methods keep the generated parameter and slot order',
@@ -69,12 +75,12 @@ void main() {
       final wrongSlots = <String>[];
       var checked = 0;
       var slotsChecked = 0;
-      for (final e in arb.entries) {
+      for (final e in template.entries) {
         if (e.key.startsWith('@')) continue;
-        final message = e.value;
+        final message = arb[e.key];
         if (message is! String) continue;
         final placeholders =
-            (arb['@${e.key}'] as Map?)?['placeholders'] as Map?;
+            (template['@${e.key}'] as Map?)?['placeholders'] as Map?;
         if (placeholders == null || placeholders.length < 2) continue;
         checked++;
         final declared = placeholders.keys.toList();
@@ -86,7 +92,7 @@ void main() {
           continue;
         }
         final params = [
-          for (final part in body.group(2 - 1)!.split(','))
+          for (final part in body.group(1)!.split(','))
             if (part.trim().isNotEmpty) part.trim().split(RegExp(r'\s+')).last,
         ];
         if (params.join(',') != declared.join(',')) {
@@ -113,10 +119,12 @@ void main() {
               '${e.key}: body interpolates ($interpolated) vs sentence reads ($appears)');
         }
       }
-      expect(checked, greaterThan(0),
-          reason: 'no multi-placeholder strings found to check');
-      expect(slotsChecked, greaterThan(0),
-          reason: 'no non-plural multi-placeholder strings found');
+      expect(checked, multiPlaceholderStrings,
+          reason: 'the walk covered $checked of $multiPlaceholderStrings '
+              'multi-placeholder strings: a selector change shrank it');
+      expect(slotsChecked, nonPluralMultiPlaceholderStrings,
+          reason: 'the slot walk covered $slotsChecked of '
+              '$nonPluralMultiPlaceholderStrings non-plural strings');
       expect(wrongParams, isEmpty,
           reason: 'generated argument order drifted from the ARB declaration');
       expect(wrongSlots, isEmpty,

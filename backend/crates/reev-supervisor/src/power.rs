@@ -1,4 +1,4 @@
-//! Power policy for the on-device runtime (see reev-runtime-survival.md).
+//! Power policy for the on-device runtime.
 //!
 //! Pure state machine: the Kotlin service reports events (turn started/ended,
 //! app foregrounded/backgrounded, thermal headroom, system suspend/resume)
@@ -7,7 +7,7 @@
 //! restart is worth doing. No Android APIs in this crate; the service maps
 //! the decisions onto WakeLock/FGS/WorkManager calls.
 //!
-//! Design rules encoded here (from the survival doc):
+//! Design rules encoded here:
 //!  - no work when no turn is active: no keepalive pings while idle;
 //!  - wake lock only while a turn (or user-started background task) runs —
 //!    a held wake lock does not buy network in Doze anyway;

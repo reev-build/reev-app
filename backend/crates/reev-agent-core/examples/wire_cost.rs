@@ -124,7 +124,7 @@ impl ModelClient for Mock {
 
 struct Files;
 impl ToolRuntime for Files {
-    fn specs(&self) -> Vec<ToolSpec> {
+    fn specs(&self, _mode: Mode) -> Vec<ToolSpec> {
         vec![
             ToolSpec {
                 name: "Read".into(),

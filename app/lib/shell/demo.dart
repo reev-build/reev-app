@@ -132,11 +132,11 @@ List<Row> demoRows() {
   final rows = <Row>[...head];
   for (var r = 0; r < _demoReps; r++) {
     for (final t in toolBlock) {
-      rows.add(<Row>{...t, 'rowId': ++id, 'toolCallId': '${t['toolCallId']}-$r'});
+      rows.add(<String, dynamic>{...t, 'rowId': ++id, 'toolCallId': '${t['toolCallId']}-$r'});
     }
   }
   for (final t in tail) {
-    rows.add(<Row>{...t, 'rowId': ++id});
+    rows.add(<String, dynamic>{...t, 'rowId': ++id});
   }
   return rows;
 }

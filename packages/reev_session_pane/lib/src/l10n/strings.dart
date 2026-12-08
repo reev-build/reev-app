@@ -222,6 +222,8 @@ class PaneStrings {
     'tasks': 'Tasks',
     'ofDone': '{done} of {total} done',
     'showAll': 'Show all',
+    'more': 'More',
+    'rename': 'Rename',
     'collapse': 'Collapse',
     'cuaGroupLabel': 'Computer Use',
     'older': 'Load older',
@@ -405,6 +407,8 @@ class PaneStrings {
     'modelTrajectoryTitle': 'Model trajectory',
     'modelTrajectoryEmpty':
         'No model calls recorded (only Reev Agent writes model-io)',
+    'modelTrajectoryTruncated':
+        'This turn had more calls than are shown',
     'modelTrajectorySearchPlaceholder': 'Search trajectory content\u2026',
     'modelTrajectoryRoleSystem': 'System',
     'modelTrajectoryRoleUser': 'User',
@@ -878,6 +882,8 @@ class PaneStrings {
     'tasks': 'المهام',
     'ofDone': 'تم {done} من {total}',
     'showAll': 'عرض الكل',
+    'more': 'المزيد',
+    'rename': 'إعادة التسمية',
     'collapse': 'طيّ',
     'cuaGroupLabel': 'استخدام الحاسوب',
     'older': 'تحميل الأقدم',
@@ -1056,6 +1062,8 @@ class PaneStrings {
     'modelTrajectoryTitle': 'مسار النموذج',
     'modelTrajectoryEmpty':
         'لا استدعاءات نماذج مسجلة (وكيل Reev وحده يكتب model-io)',
+    'modelTrajectoryTruncated':
+        'هذه الجولة فيها استدعاءات أكثر من المعروضة',
     'modelTrajectorySearchPlaceholder': 'ابحث في محتوى المسار\u2026',
     'modelTrajectoryRoleSystem': 'النظام',
     'modelTrajectoryRoleUser': 'المستخدم',

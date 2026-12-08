@@ -31,6 +31,42 @@ String? loadSettingsPrefsRaw(KvStore? kv) {
   return null;
 }
 
+/// Appearance > Code switches, read straight from the stored blob: the code
+/// viewer and the diff pane need them before Settings has ever been opened.
+/// Defaults are the widgets' own (numbers on, no wrap), so a missing or
+/// damaged blob leaves rendering exactly as it was.
+({double fontSize, bool showLineNumbers, bool wrapLongLines})
+loadCodePreviewPrefs(KvStore? kv) {
+  const fallback = (
+    fontSize: kCodeFontSizeDefault,
+    showLineNumbers: true,
+    wrapLongLines: false,
+  );
+  final raw = loadSettingsPrefsRaw(kv);
+  if (raw == null || raw.isEmpty) return fallback;
+  try {
+    final d = jsonDecode(raw);
+    if (d is! Map<String, dynamic>) return fallback;
+    final stored = d['codeFontSize'] is num
+        ? (d['codeFontSize'] as num).toDouble()
+        : fallback.fontSize;
+    return (
+      // Clamped on the way in, the way the reference's store load clamps
+      // (store/index.ts:104-107): a size stored under the old 11-18 range, or
+      // a hand-edited blob, must not reach the slider outside its bounds.
+      fontSize: stored.clamp(kCodeFontSizeMin, kCodeFontSizeMax).toDouble(),
+      showLineNumbers: d['showLineNumbers'] is bool
+          ? d['showLineNumbers'] as bool
+          : fallback.showLineNumbers,
+      wrapLongLines: d['wrapLongLines'] is bool
+          ? d['wrapLongLines'] as bool
+          : fallback.wrapLongLines,
+    );
+  } catch (_) {
+    return fallback;
+  }
+}
+
 Map<String, Object?> settingsToPrefs(SettingsController c) => {
       'interfaceMode': c.interfaceMode.name,
       'officeSuggestions': c.officeSuggestions,
@@ -50,7 +86,6 @@ Map<String, Object?> settingsToPrefs(SettingsController c) => {
       'powerTurnNotifications': c.powerTurnNotifications,
       'nativeSearchEnhancements': c.nativeSearchEnhancements,
       'askAutoResolve': c.askAutoResolve,
-      'modelIoFullRetention': c.modelIoFullRetention,
       'showReasoning': c.showReasoning,
       'showTodos': c.showTodos,
       'groupExplore': c.groupExplore,
@@ -117,7 +152,6 @@ void applySettingsPrefs(SettingsController c, String? raw) {
   c.nativeSearchEnhancements =
       b('nativeSearchEnhancements') ?? c.nativeSearchEnhancements;
   c.askAutoResolve = b('askAutoResolve') ?? c.askAutoResolve;
-  c.modelIoFullRetention = b('modelIoFullRetention') ?? c.modelIoFullRetention;
   c.showReasoning = b('showReasoning') ?? c.showReasoning;
   c.showTodos = b('showTodos') ?? c.showTodos;
   c.groupExplore = b('groupExplore') ?? c.groupExplore;

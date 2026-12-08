@@ -1,0 +1,481 @@
+//! Official plugin seeding, ported from the reference's bootstrap
+//! (`apps/zcode-cli/packages/bootstrap/src/app/bundled-plugins.ts`).
+//!
+//! The reference ships its official plugin trees inside the app - on mobile as
+//! loose directories under `assets/node-assets/cli/packages/<name>-plugin/`,
+//! found by `candidateBaseDirs()` (bundled-plugins.ts:657), which looks beside
+//! the running entry file before falling back to monorepo paths. On first run it
+//! copies each tree into the plugin cache
+//! (`officialPluginCacheRoot`, :644-652 - `<storageRoot>/cache/<marketplace>/
+//! <name>/<version>/`), writes a `.zcode-plugin-seed.json` marker carrying the
+//! tree's hash (:36, :174, :478-482), holds a seed lock, and replaces the
+//! version directory atomically.
+//!
+//! What that buys, and why it is worth the code: seeding is gated per definition
+//! by its required paths (:327 `findMissingOfficialPluginSeedPaths`), so a build
+//! that ships eleven of twelve trees seeds eleven and says so, instead of
+//! installing a plugin whose viewer entry exists but whose runtime does not.
+//!
+//! Thirteen trees ship in the reference's mobile bundle: visualize,
+//! node-repl-host, browser-use, documents, pdf, presentations, spreadsheets,
+//! office-tools, plugin-creator, skill-creator, zcode-guide, superpowers and
+//! engineering-skills. node-repl-host is one of them, shipped as a bare
+//! directory rather than `<name>-plugin`, which is why the lookup tries both.
+//! image-search is the one default-enabled definition with no tree in that
+//! bundle. The definitions below carry all eighteen; a definition whose tree is
+//! not in the build is reported as missing rather than silently absent.
+//!
+//! This paragraph previously said twelve trees and described the bundle as the
+//! definition list minus node-repl-host and image-search. The count was wrong -
+//! node-repl-host ships - so a reader who remembers the old number should read
+//! thirteen here.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Value};
+
+use crate::bundles::Registry;
+use crate::plugins::OFFICIAL_MARKETPLACE;
+
+/// Marker the reference writes into a seeded version directory
+/// (`bundled-plugins.ts:36`). Its presence with a matching hash is what makes a
+/// second run a no-op instead of a re-copy.
+pub const SEED_MARKER_FILE: &str = ".zcode-plugin-seed.json";
+
+/// One official plugin, as the reference declares it
+/// (`official-plugin-definitions.ts:100-482`). `default_enabled` is the
+/// `defaultEnabled` flag: content plugins ship on, plugins that bring an MCP
+/// server and a system helper (computer-use) or a device dependency
+/// (android-emulator, ios-simulator) do not.
+pub struct OfficialDefinition {
+    pub name: &'static str,
+    /// The version the reference ships. The manifest inside the tree wins when
+    /// they disagree; this is what the build is expected to carry.
+    pub version: &'static str,
+    pub default_enabled: bool,
+    /// Paths that must exist inside the tree before it is seeded. The reference
+    /// requires these so a plugin cannot be installed in a state where its
+    /// entry point exists but what it calls does not (:327).
+    pub required_paths: &'static [&'static str],
+}
+
+const DOC_PATHS: &[&str] = &["agents/visual-judge.md"];
+
+/// All eighteen definitions, in the reference's order. Thirteen of them ship in
+/// the mobile bundle; the rest are declared so a build that starts shipping one
+/// seeds it without a code change.
+pub const OFFICIAL_DEFINITIONS: &[OfficialDefinition] = &[
+    OfficialDefinition { name: "visualize", version: "0.1.0", default_enabled: true, required_paths: &[] },
+    OfficialDefinition { name: "node-repl-host", version: "0.6.1", default_enabled: true, required_paths: &[] },
+    OfficialDefinition { name: "android-emulator", version: "0.1.0", default_enabled: false, required_paths: &[] },
+    OfficialDefinition { name: "browser-use", version: "0.5.1", default_enabled: true, required_paths: &[] },
+    OfficialDefinition { name: "documents", version: "0.2.0", default_enabled: true, required_paths: DOC_PATHS },
+    OfficialDefinition { name: "pdf", version: "0.2.1", default_enabled: true, required_paths: DOC_PATHS },
+    OfficialDefinition { name: "presentations", version: "0.2.0", default_enabled: true, required_paths: DOC_PATHS },
+    OfficialDefinition { name: "spreadsheets", version: "0.2.0", default_enabled: true, required_paths: DOC_PATHS },
+    OfficialDefinition { name: "office-tools", version: "0.1.0", default_enabled: true, required_paths: &[] },
+    OfficialDefinition { name: "image-search", version: "0.1.1", default_enabled: true, required_paths: &[] },
+    OfficialDefinition { name: "ios-simulator", version: "0.1.0", default_enabled: false, required_paths: &[] },
+    OfficialDefinition { name: "restore-legacy-sessions", version: "0.1.0", default_enabled: false, required_paths: &[] },
+    OfficialDefinition { name: "plugin-creator", version: "0.1.1", default_enabled: true, required_paths: &[] },
+    OfficialDefinition { name: "skill-creator", version: "0.1.0", default_enabled: true, required_paths: &[] },
+    OfficialDefinition { name: "zcode-guide", version: "0.3.0", default_enabled: true, required_paths: &[] },
+    OfficialDefinition { name: "superpowers", version: "5.1.0", default_enabled: true, required_paths: &[] },
+    OfficialDefinition { name: "engineering-skills", version: "0.1.0", default_enabled: true, required_paths: &[] },
+    OfficialDefinition { name: "computer-use", version: "0.6.5", default_enabled: false, required_paths: &[] },
+];
+
+pub fn definition(name: &str) -> Option<&'static OfficialDefinition> {
+    OFFICIAL_DEFINITIONS.iter().find(|d| d.name == name)
+}
+
+/// `<name>@zcode-plugins-official` → the definition's `defaultEnabled`.
+///
+/// This replaces a hand-kept list of ids, which is how the previous set went
+/// stale: it still named `document-skills`, a plugin the reference split into
+/// documents/pdf/presentations/spreadsheets, so four default-on plugins were
+/// off and one id named nothing.
+pub fn is_default_enabled(plugin_id: &str) -> bool {
+    let (name, marketplace) = match plugin_id.split_once('@') {
+        Some((n, m)) => (n, m),
+        None => (plugin_id, OFFICIAL_MARKETPLACE),
+    };
+    if marketplace != OFFICIAL_MARKETPLACE {
+        return false;
+    }
+    definition(name).is_some_and(|d| d.default_enabled)
+}
+
+/// Every default-enabled official plugin id, derived from the definitions.
+pub fn default_enabled_ids() -> Vec<String> {
+    OFFICIAL_DEFINITIONS
+        .iter()
+        .filter(|d| d.default_enabled)
+        .map(|d| format!("{}@{}", d.name, OFFICIAL_MARKETPLACE))
+        .collect()
+}
+
+/// What one seeding pass did. Reported rather than returned as an error: a
+/// build that carries eleven of twelve trees is a normal build, and the reader
+/// needs to know which one is absent.
+#[derive(Debug, Default, PartialEq)]
+pub struct SeedReport {
+    /// name → installed version
+    pub seeded: Vec<(String, String)>,
+    /// name → why it was left alone
+    pub skipped: Vec<(String, String)>,
+    /// name → what went wrong
+    pub failed: Vec<(String, String)>,
+}
+
+impl SeedReport {
+    pub fn to_json(&self) -> Value {
+        let pairs = |v: &[(String, String)]| {
+            v.iter().map(|(a, b)| json!({"name": a, "detail": b})).collect::<Vec<_>>()
+        };
+        json!({
+            "seeded": pairs(&self.seeded),
+            "skipped": pairs(&self.skipped),
+            "failed": pairs(&self.failed),
+            "defaultEnabled": default_enabled_ids(),
+        })
+    }
+}
+
+/// The directory a tree is expected in, given the directory the running binary
+/// or asset bundle lives in. Mirrors `candidateBaseDirs()`: the entry file's own
+/// directory first, then the monorepo layouts, so the same code seeds a packaged
+/// app and a dev tree.
+pub fn candidate_base_dirs(entry_dir: &Path) -> Vec<PathBuf> {
+    vec![
+        entry_dir.to_path_buf(),
+        entry_dir.join("packages"),
+        entry_dir.join("../..").join("packages"),
+        entry_dir.join("node-assets").join("cli").join("packages"),
+    ]
+}
+
+/// Seed every definition whose tree is present under `source`.
+///
+/// `source` is the directory holding `<name>-plugin/` trees. A definition is
+/// skipped, not failed, when its tree is absent or incomplete.
+pub fn seed(storage: &Path, source: &Path) -> SeedReport {
+    let mut report = SeedReport::default();
+    let registry = Registry { root: storage.join("plugins") };
+    for d in OFFICIAL_DEFINITIONS {
+        match seed_one(&registry, storage, source, d) {
+            Ok(true) => {
+                let version = d.version.to_string();
+                report.seeded.push((d.name.to_string(), version));
+            }
+            Ok(false) => report
+                .skipped
+                .push((d.name.to_string(), "already-seeded".to_string())),
+            Err(e) => {
+                let missing = e.starts_with("missing-tree") || e.starts_with("incomplete");
+                if missing {
+                    report.skipped.push((d.name.to_string(), e));
+                } else {
+                    report.failed.push((d.name.to_string(), e));
+                }
+            }
+        }
+    }
+    report
+}
+
+/// One definition: copy its tree into the cache root, marker included, and
+/// record it. `Ok(true)` = seeded now, `Ok(false)` = already seeded.
+fn seed_one(
+    registry: &Registry,
+    storage: &Path,
+    source: &Path,
+    d: &OfficialDefinition,
+) -> Result<bool, String> {
+    // The reference's rootCandidates are not uniform: most trees are
+    // `<name>-plugin`, node-repl-host is a bare `<name>`. Try both rather than
+    // rename a shipped directory.
+    let tree = [format!("{}-plugin", d.name), d.name.to_string()]
+        .into_iter()
+        .map(|d| source.join(d))
+        .find(|p| p.is_dir())
+        .ok_or_else(|| "missing-tree".to_string())?;
+    for p in d.required_paths {
+        if !tree.join(p).exists() {
+            return Err(format!("incomplete: {p}"));
+        }
+    }
+    let hash = tree_hash(&tree)?;
+    let cache = storage
+        .join("plugins")
+        .join("cache")
+        .join(OFFICIAL_MARKETPLACE)
+        .join(d.name);
+    // The manifest is the version of record; the table is what the build is
+    // expected to carry. A mismatch is not an error - a newer tree should seed.
+    let version = manifest_version(&tree).unwrap_or_else(|| d.version.to_string());
+    let target = cache.join(&version);
+    if marker_matches(&target, &hash, &version) {
+        return Ok(false);
+    }
+
+    // Copy beside the target first: the marker must not appear in a directory
+    // that is still being written.
+    let staging = cache.join(format!(".staging-{}", unique()));
+    if staging.exists() {
+        let _ = fs::remove_dir_all(&staging);
+    }
+    crate::bundles::copy_tree(&tree, &staging).map_err(|e| format!("copy: {e}"))?;
+    write_marker(&staging, &hash, &version)?;
+
+    let id = format!("{}@{}", d.name, OFFICIAL_MARKETPLACE);
+    let report = json!({"seed": {"source": tree.to_string_lossy(), "hash": hash, "version": version}});
+    registry
+        .install_staged(&staging, OFFICIAL_MARKETPLACE, report)
+        .map_err(|e| format!("install: {e}"))?;
+    // Default-on means enabled, but never silently over a choice the user
+    // already made: the record was just created by install_staged, so this is
+    // the first and only say on it.
+    let _ = registry.set_enabled(&id, d.default_enabled);
+    remove_other_versions(&cache, &version);
+    Ok(true)
+}
+
+/// `officialPluginCacheRoot`'s leaf: the version directories under a plugin's
+/// cache dir. Only the one just seeded survives; a previous version is removed
+/// after the new one is in place, never before.
+fn remove_other_versions(cache: &Path, keep: &str) {
+    let Ok(rd) = fs::read_dir(cache) else { return };
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if name == keep || name.starts_with('.') {
+            continue;
+        }
+        if e.path().is_dir() {
+            let _ = fs::remove_dir_all(e.path());
+        }
+    }
+}
+
+fn manifest_version(tree: &Path) -> Option<String> {
+    crate::bundles::read_manifest(tree).ok().map(|m| m.version)
+}
+
+/// Hash of a tree's contents: relative paths plus bytes, order-independent of
+/// the filesystem. This is the value the marker carries, so a changed tree
+/// re-seeds and an unchanged one does not.
+fn tree_hash(root: &Path) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let mut files: Vec<(String, PathBuf)> = Vec::new();
+    fn walk(dir: &Path, root: &Path, out: &mut Vec<(String, PathBuf)>) {
+        let Ok(rd) = fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            let name = e.file_name().to_string_lossy().to_string();
+            if name == ".git" || name == "node_modules" {
+                continue;
+            }
+            if p.is_dir() {
+                walk(&p, root, out);
+            } else if p.is_file() {
+                let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().to_string();
+                out.push((rel, p));
+            }
+        }
+    }
+    walk(root, root, &mut files);
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut h = Sha256::new();
+    for (rel, path) in files {
+        h.update(rel.as_bytes());
+        h.update([0u8]);
+        let bytes = fs::read(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        h.update((bytes.len() as u64).to_le_bytes());
+        h.update(&bytes);
+    }
+    Ok(format!("{:x}", h.finalize()))
+}
+
+fn marker_matches(target: &Path, hash: &str, version: &str) -> bool {
+    let Ok(raw) = fs::read_to_string(target.join(SEED_MARKER_FILE)) else {
+        return false;
+    };
+    let Ok(v) = serde_json::from_str::<Value>(&raw) else {
+        return false;
+    };
+    v["hash"] == json!(hash) && v["pluginVersion"] == json!(version) && v["version"] == json!(1)
+}
+
+fn write_marker(dir: &Path, hash: &str, version: &str) -> Result<(), String> {
+    let body = json!({"hash": hash, "pluginVersion": version, "version": 1});
+    fs::write(dir.join(SEED_MARKER_FILE), body.to_string()).map_err(|e| format!("marker: {e}"))
+}
+
+fn unique() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let n = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    format!("{}-{n}", std::process::id())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tree(root: &Path, name: &str, version: &str) -> PathBuf {
+        let dir = root.join(format!("{name}-plugin"));
+        fs::create_dir_all(dir.join(".zcode-plugin")).unwrap();
+        fs::write(
+            dir.join(".zcode-plugin/plugin.json"),
+            json!({"name": name, "version": version, "description": "d"}).to_string(),
+        )
+        .unwrap();
+        fs::create_dir_all(dir.join("skills")).unwrap();
+        fs::write(dir.join("skills/SKILL.md"), "# skill").unwrap();
+        dir
+    }
+
+    #[test]
+    fn seeds_the_trees_a_build_carries_and_reports_the_rest() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("assets");
+        let storage = tmp.path().join("home/.zcode");
+        tree(&src, "documents", "0.2.0");
+        fs::create_dir_all(src.join("documents-plugin/agents")).unwrap();
+        fs::write(src.join("documents-plugin/agents/visual-judge.md"), "x").unwrap();
+        tree(&src, "zcode-guide", "0.3.0");
+
+        let r = seed(&storage, &src);
+        let seeded: Vec<&str> = r.seeded.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(seeded, vec!["documents", "zcode-guide"]);
+        assert!(r.failed.is_empty(), "{:?}", r.failed);
+        // Every other definition is absent from this build, not broken.
+        assert!(r.skipped.iter().all(|(_, why)| why == "missing-tree"));
+        assert_eq!(r.skipped.len(), OFFICIAL_DEFINITIONS.len() - 2);
+
+        let target = storage.join("plugins/cache/zcode-plugins-official/documents/0.2.0");
+        assert!(target.join("skills/SKILL.md").is_file());
+        let marker = fs::read_to_string(target.join(SEED_MARKER_FILE)).unwrap();
+        assert!(marker.contains("\"pluginVersion\":\"0.2.0\""), "{marker}");
+        // Staging directories do not survive the pass.
+        let leftovers: Vec<_> = fs::read_dir(storage.join("plugins/cache/zcode-plugins-official/documents"))
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with(".staging"))
+            .collect();
+        assert!(leftovers.is_empty());
+    }
+
+    #[test]
+    fn the_registry_record_is_enabled_only_for_default_enabled_definitions() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("assets");
+        let storage = tmp.path().join("home/.zcode");
+        tree(&src, "zcode-guide", "0.3.0");
+        tree(&src, "android-emulator", "0.1.0");
+
+        seed(&storage, &src);
+        let reg = Registry { root: storage.join("plugins") };
+        let list = reg.list();
+        let enabled = |id: &str| {
+            list.iter()
+                .find(|r| r["id"] == json!(id))
+                .and_then(|r| r["enabled"].as_bool())
+                .unwrap_or(false)
+        };
+        assert!(enabled("zcode-guide@zcode-plugins-official"));
+        assert!(!enabled("android-emulator@zcode-plugins-official"));
+    }
+
+    #[test]
+    fn a_tree_without_the_plugin_suffix_is_found() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("assets");
+        let storage = tmp.path().join("home/.zcode");
+        // node-repl-host ships as `node-repl-host`, not `node-repl-host-plugin`.
+        let dir = src.join("node-repl-host");
+        fs::create_dir_all(dir.join(".zcode-plugin")).unwrap();
+        fs::write(
+            dir.join(".zcode-plugin/plugin.json"),
+            json!({"name": "node-repl-host", "version": "0.6.1", "description": "d"}).to_string(),
+        )
+        .unwrap();
+
+        let r = seed(&storage, &src);
+        assert_eq!(r.seeded, vec![("node-repl-host".to_string(), "0.6.1".to_string())]);
+        assert!(storage
+            .join("plugins/cache/zcode-plugins-official/node-repl-host/0.6.1")
+            .is_dir());
+    }
+
+    #[test]
+    fn a_second_pass_is_a_no_op_until_the_tree_changes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("assets");
+        let storage = tmp.path().join("home/.zcode");
+        tree(&src, "zcode-guide", "0.3.0");
+
+        assert_eq!(seed(&storage, &src).seeded.len(), 1);
+        let second = seed(&storage, &src);
+        assert!(second.seeded.is_empty());
+        assert!(second.skipped.iter().any(|(n, w)| n == "zcode-guide" && w == "already-seeded"));
+
+        // A changed tree re-seeds: the marker is keyed by content, not by path.
+        fs::write(src.join("zcode-guide-plugin/skills/SKILL.md"), "# skill v2").unwrap();
+        assert_eq!(seed(&storage, &src).seeded.len(), 1);
+    }
+
+    #[test]
+    fn an_incomplete_tree_is_skipped_rather_than_half_installed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("assets");
+        let storage = tmp.path().join("home/.zcode");
+        // documents requires agents/visual-judge.md; without it the viewer entry
+        // would exist and its runtime would not.
+        tree(&src, "documents", "0.2.0");
+
+        let r = seed(&storage, &src);
+        assert!(r.seeded.is_empty());
+        assert!(
+            r.skipped.iter().any(|(n, w)| n == "documents" && w == "incomplete: agents/visual-judge.md"),
+            "{:?}",
+            r.skipped
+        );
+        // Skipped, not failed: an incomplete tree is a build fact, not an error.
+        assert!(r.failed.is_empty(), "{:?}", r.failed);
+        assert!(!storage.join("plugins/cache/zcode-plugins-official/documents").exists());
+    }
+
+    #[test]
+    fn an_older_version_directory_is_removed_after_the_new_one_lands() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("assets");
+        let storage = tmp.path().join("home/.zcode");
+        tree(&src, "zcode-guide", "0.2.0");
+        seed(&storage, &src);
+        let cache = storage.join("plugins/cache/zcode-plugins-official/zcode-guide");
+        assert!(cache.join("0.2.0").is_dir());
+
+        fs::remove_dir_all(src.join("zcode-guide-plugin")).unwrap();
+        tree(&src, "zcode-guide", "0.3.0");
+        seed(&storage, &src);
+        assert!(cache.join("0.3.0").is_dir());
+        assert!(!cache.join("0.2.0").exists(), "old version left behind");
+    }
+
+    #[test]
+    fn the_default_enabled_set_is_derived_from_the_definitions() {
+        let ids = default_enabled_ids();
+        assert!(ids.contains(&"documents@zcode-plugins-official".to_string()));
+        assert!(ids.contains(&"office-tools@zcode-plugins-official".to_string()));
+        assert!(!ids.contains(&"computer-use@zcode-plugins-official".to_string()));
+        assert!(!ids.contains(&"document-skills@zcode-plugins-official".to_string()));
+        // Fourteen of the eighteen definitions are default-on: the ten written
+        // out by name plus the four document plugins the reference generates in
+        // a spread.
+        assert_eq!(ids.len(), 14);
+        assert!(is_default_enabled("visualize@zcode-plugins-official"));
+        assert!(!is_default_enabled("visualize@claude-plugins-official"));
+        assert!(!is_default_enabled("android-emulator"));
+    }
+}

@@ -245,6 +245,7 @@ pub const CLI_METHODS: &[(&str, &str)] = &[
     ("setPlanEnabled", "session/setPlanEnabled"),
     ("cancelBackgroundTask", "session/cancelBackgroundTask"),
     ("readSessionUsage", "session/usage"),
+    ("readModelTrajectory", "session/trajectory"),
     ("readSessionTodos", "session/todos"),
     ("listSubagents", "session/subagents"),
     ("readWorkspacePresentation", "workspace/readPresentation"),
@@ -587,6 +588,7 @@ impl Service for ZCodeSessionService {
             "setPlanEnabled",
             "cancelBackgroundTask",
             "readSessionUsage",
+            "readModelTrajectory",
             "readSessionTodos",
             "listSubagents",
             "renameSession",
@@ -963,7 +965,10 @@ mod tests {
         // the method is named below rather than only counted.
         // 185 is 180 plus the five memory approval commands (memory/propose, approve, reject,
         // undo, pending) added with the approval dock; the client half lands in the same change.
-        assert_eq!(methods.len(), 185);
+        // 186 is 185 plus zcode-session readModelTrajectory (session/trajectory), added by
+        // 14e2ad5c "trajectory sheet: feed it from session/trajectory" together with the client
+        // that calls it.
+        assert_eq!(methods.len(), 186);
         for m in [
             "host/file/readdir",
             "host/git/getRepositorySummary",

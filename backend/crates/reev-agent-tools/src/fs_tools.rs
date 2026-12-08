@@ -11,9 +11,17 @@ use std::sync::Arc;
 pub const READ_MAX_FILE_SIZE_BYTES: u64 = 256 * 1024;
 pub const READ_DEFAULT_MAX_LINES: usize = 2000;
 pub const MAX_LINE_CHARS: usize = 2000;
-/// Byte budget for one Read result: below the registry's generic trim (8000 tokens x 3.3 chars), so
-/// the trim never fires and the "[showing lines X-Y]" footer is the whole truth about what was cut.
-pub const READ_MAX_OUTPUT_CHARS: usize = 24_000;
+/// TS `READ_MAX_OUTPUT_TOKENS` (contracts/src/tools/read.ts:16): the provider-visible ceiling for
+/// one Read result, in estimated tokens. Read bounds itself below this, so the registry's generic
+/// trim never fires and the "[showing lines X-Y]" footer is the whole truth about what was cut.
+pub const READ_MAX_OUTPUT_TOKENS: usize = 25_000;
+
+/// Estimated tokens the way the reference counts them (`estimateTokens`, context/utils.ts): CJK
+/// characters cost two, everything else one, over a divisor of 3 (`ESTIMATED_TOKEN_CHAR_DIVISOR`).
+fn est_read_tokens(s: &str) -> usize {
+    let cjk = s.chars().filter(|c| ('\u{4e00}'..='\u{9fff}').contains(c)).count();
+    (cjk * 2 + (s.chars().count() - cjk)).div_ceil(3)
+}
 pub const IMAGE_MAX_BYTES: u64 = 3_750_000;
 
 const BINARY_EXT: &[&str] = &[
@@ -140,6 +148,12 @@ impl Tool for Read {
     fn kind(&self) -> ToolKind {
         ToolKind::Read
     }
+    /// The reference's own ceiling, declared to the registry: the generic trim must not cut a Read
+    /// below the budget Read already applied, or the middle would vanish while the footer still
+    /// claimed a contiguous range (the defect `read_states_the_range_it_returned_...` guards).
+    fn max_output_tokens(&self) -> Option<usize> {
+        Some(READ_MAX_OUTPUT_TOKENS)
+    }
     fn paths(&self, ctx: &ToolCtx, input: &Value) -> Vec<PathBuf> {
         path_of(ctx, input).into_iter().collect()
     }
@@ -188,12 +202,12 @@ impl Read {
         if BINARY_EXT.contains(&ext.as_str()) {
             return Err(ToolError::InvalidInput(format!("cannot read binary .{ext} file")));
         }
-        if meta.len() > READ_MAX_FILE_SIZE_BYTES && offset == 0 && limit.is_none() {
-            return Err(ToolError::InvalidInput(format!(
-                "File is {} bytes (max {READ_MAX_FILE_SIZE_BYTES} for a full read). Use offset and limit to read a range, or Grep to search.",
-                meta.len()
-            )));
-        }
+        // TS read-text.ts `readTextFileForModel`: a whole-file read is bounded by
+        // READ_MAX_FILE_SIZE_BYTES bytes, not refused. The reference reads that much and lets the
+        // token budget decide what the model sees; refusing here cost the model a whole extra
+        // request to learn what a partial view would have shown it.
+        let byte_clamped =
+            meta.len() > READ_MAX_FILE_SIZE_BYTES && offset == 0 && limit.is_none();
         // Prefetch cache (delta L): a validated entry (same length + mtime) replaces the disk
         // read; a miss reads from disk and warms the cache for the next read of this file.
         let mtime_ms = meta
@@ -220,31 +234,59 @@ impl Read {
                 "type": "text", "filePath": s, "content": "", "numLines": 0, "startLine": 0, "totalLines": 0,
             })));
         }
-        let lines: Vec<&str> = text.split('\n').collect();
-        let total = if text.ends_with('\n') { lines.len() - 1 } else { lines.len() };
+        // The view is what the model may see; `text` stays whole so the hash recorded below is the
+        // file's own hash and a later Edit's stale check is still honest on a clamped read.
+        let view: &str = if byte_clamped {
+            let mut cut = READ_MAX_FILE_SIZE_BYTES as usize;
+            while cut > 0 && !text.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            &text[..cut]
+        } else {
+            &text
+        };
+        let lines: Vec<&str> = view.split('\n').collect();
+        let total = text.matches('\n').count() + usize::from(!text.ends_with('\n') && !text.is_empty());
         let start = offset.saturating_sub(1).min(total); // offset is 1-based
         let n = limit.unwrap_or(READ_DEFAULT_MAX_LINES).min(READ_DEFAULT_MAX_LINES.max(limit.unwrap_or(0)));
         let end = (start + n).min(total);
-        // Read bounds itself, by whole lines, below the registry's generic trim budget (8000 tokens,
-        // 3.3 chars each = 26400). Handing the model more than that used to make trim_tool_output
-        // cut the middle out - keeping head and tail, dropping the lines between - while Read's own
+        // Read bounds itself, by whole lines, under the reference's READ_MAX_OUTPUT_TOKENS. Handing
+        // the model more than the registry's generic trim budget used to make trim_tool_output cut
+        // the middle out - keeping head and tail, dropping the lines between - while Read's own
         // footer still claimed a contiguous range. A range that is true beats a budget that is full.
-        let mut out = String::new();
+        let mut body = String::new();
         let mut shown_end = start;
+        let mut used = 0usize;
         for (i, l) in lines[start..end].iter().enumerate() {
             let l = l.strip_suffix('\r').unwrap_or(l);
             let line = format!("{:>6}\t{}\n", start + i + 1, truncate_chars(l, MAX_LINE_CHARS));
-            if !out.is_empty() && out.len() + line.len() > READ_MAX_OUTPUT_CHARS {
+            let cost = est_read_tokens(&line);
+            if !body.is_empty() && used + cost > READ_MAX_OUTPUT_TOKENS {
                 break;
             }
-            out.push_str(&line);
+            used += cost;
+            body.push_str(&line);
             shown_end = start + i + 1;
         }
         let end = shown_end;
+        let mut out = String::new();
         if start >= total {
             out = format!("(offset {offset} is past the end of the file; it has {total} lines)\n");
-        } else if end < total {
-            out.push_str(&format!("[showing lines {}-{} of {total}; pass offset={} to continue]\n", start + 1, end, end + 1));
+        } else {
+            if end < total && (byte_clamped || used >= READ_MAX_OUTPUT_TOKENS) {
+                // The reference's own notice for a read the budget cut (read-text.ts
+                // `createTokenCapPartialView`): say why, what was shown, and where to continue.
+                out.push_str(&format!(
+                    "<system-reminder>The file is too large to display in full ({} estimated tokens, limit {READ_MAX_OUTPUT_TOKENS}). Showing a partial view of lines {}-{end} of {total}. Use Read with offset {} and limit {READ_DEFAULT_MAX_LINES} to continue, or use a search tool to find a specific section.</system-reminder>\n",
+                    est_read_tokens(view),
+                    start + 1,
+                    end + 1
+                ));
+            }
+            out.push_str(&body);
+            if end < total {
+                out.push_str(&format!("[showing lines {}-{} of {total}; pass offset={} to continue]\n", start + 1, end, end + 1));
+            }
         }
         let turn = ctx.turn.load(std::sync::atomic::Ordering::SeqCst);
         let shown = crate::lock_recover(&ctx.read_cache).filter(&s, &out, turn, offset, limit);
@@ -1239,7 +1281,14 @@ mod tests {
         assert!(!o.is_error, "{}", o.text);
         assert!(!o.text.contains("lines omitted"), "the generic trim must not fire: {}", &o.text[..o.text.len().min(400)]);
         assert!(o.text.contains("[showing lines 1-"), "the footer must name the range: {}", &o.text[o.text.len().saturating_sub(300)..]);
-        assert!(o.text.len() < 26_400, "and it must fit the budget: {} bytes", o.text.len());
+        // Read declares READ_MAX_OUTPUT_TOKENS to the registry, so the generic trim (which cuts at
+        // the tool's own budget) stays above Read's own budget and cannot cut the middle out. The
+        // bound is Read's ceiling in the trim's own chars-per-token convention, plus the footer.
+        assert!(
+            o.text.len() <= READ_MAX_OUTPUT_TOKENS * 33 / 10 + 1_000,
+            "and it must fit the budget: {} bytes",
+            o.text.len()
+        );
         let mut expect = 1usize;
         for l in o.text.lines() {
             if let Some(n) = l.split('\t').next().and_then(|n| n.trim().parse::<usize>().ok()) {
@@ -1248,6 +1297,86 @@ mod tests {
             }
         }
         assert!(expect > 100, "the range should be more than a handful of lines");
+    }
+
+    #[test]
+    fn a_file_over_the_byte_ceiling_reads_a_partial_view_instead_of_refusing() {
+        // TS read-text.ts `readTextFileForModel`: a whole-file read is clamped to
+        // READ_MAX_FILE_SIZE_BYTES and then bounded by the token budget, and the model is shown a
+        // partial view with a notice. Ours refused outright, so the model spent a whole extra
+        // request to be told what the partial view would have shown it.
+        let d = tempfile::tempdir().unwrap();
+        let ctx = crate::ctx_for_tests(d.path());
+        let r = crate::Registry::with_builtin();
+        let p = d.path().join("huge.txt");
+        let body: String = (1..=40_000)
+            .map(|i| format!("line {i} of a large file, some padding text\n"))
+            .collect();
+        fs::write(&p, &body).unwrap();
+        let o = r.execute(&ctx, "Read", json!({"file_path": p.to_str().unwrap()}));
+        assert!(
+            !o.is_error,
+            "a file over the byte ceiling must read, not refuse: {}",
+            &o.text[..o.text.len().min(300)]
+        );
+        assert!(
+            o.text.contains("too large to display in full"),
+            "the reference's notice says why: {}",
+            &o.text[..o.text.len().min(300)]
+        );
+        assert!(
+            o.text.contains("[showing lines 1-"),
+            "and the footer says where to continue: {}",
+            &o.text[o.text.len().saturating_sub(300)..]
+        );
+    }
+
+    #[test]
+    fn a_read_page_stays_under_the_reference_token_ceiling_and_pages_to_the_end() {
+        // The reference's Read budget is READ_MAX_OUTPUT_TOKENS (25,000), so a 3,000-line file is
+        // four reads. At the old 24,000-character budget it took twelve, and every page rode every
+        // later request: 683k tokens to read one 248 KB file.
+        let d = tempfile::tempdir().unwrap();
+        let ctx = crate::ctx_for_tests(d.path());
+        let r = crate::Registry::with_builtin();
+        let p = d.path().join("mid.rs");
+        let body: String = (1..=3_000)
+            .map(|i| format!("    let value_{i:05} = compute(input, options).unwrap_or_default(); // row {i}\n"))
+            .collect();
+        fs::write(&p, &body).unwrap();
+        let mut offset = 0usize;
+        let mut reads = 0usize;
+        loop {
+            let input = if offset == 0 {
+                json!({"file_path": p.to_str().unwrap()})
+            } else {
+                json!({"file_path": p.to_str().unwrap(), "offset": offset})
+            };
+            let o = r.execute(&ctx, "Read", input);
+            reads += 1;
+            assert!(!o.is_error, "{}", &o.text[..o.text.len().min(200)]);
+            let tokens = est_read_tokens(&o.text);
+            assert!(
+                tokens <= READ_MAX_OUTPUT_TOKENS + 500,
+                "one page must stay under the reference ceiling, got {tokens} tokens on read {reads}"
+            );
+            let next = o
+                .text
+                .lines()
+                .rev()
+                .find_map(|l| l.split("pass offset=").nth(1))
+                .and_then(|t| t.split(|c: char| !c.is_ascii_digit()).next())
+                .and_then(|t| t.parse::<usize>().ok());
+            match next {
+                Some(n) => offset = n,
+                None => break,
+            }
+            assert!(reads < 20, "paging must terminate");
+        }
+        assert!(
+            reads <= 5,
+            "3,000 lines at the reference ceiling is four reads; took {reads}"
+        );
     }
 
     #[test]

@@ -677,9 +677,9 @@ jobs:
       # A name that is red prints as KNOWN RED (not a new break), a name that
       # passes prints as NOW GREEN (delete it), and a name that neither passes nor
       # fails prints as NOT OBSERVED (stale entry, renamed or deleted test).
+      # Empty as of 2026-12-08: both entries went green in run 47958306138 on
+      # cc1ed2f3. An entry belongs here only while it is red in the gate.
       KNOWN_RED: |
-        services::tests::a_model_catalog_reaches_the_snapshot_with_its_reasoning_levels|models lane
-        services::tests::without_a_catalog_the_snapshot_carries_no_levels|models lane
       CARGO_INCREMENTAL: "0"
       CARGO_TERM_COLOR: "never"
     steps:
@@ -761,37 +761,6 @@ jobs:
           echo "cargo test -p reev-agent-tools --lib --features quickjs"
           echo "cargo test -p reev-android --no-default-features --test host  <- what the APK ships (codemagic.yaml)"
           echo "cargo test -p reev-android --test host                     <- default features, node on"
-      - name: known red, classified by name after the suite
-        # One line per declared name, and it is a fact rather than a summary:
-        #   KNOWN RED    failed and on the list, so not a new break
-        #   NOW GREEN    passed, so a fix landed and the entry should go
-        #   NOT OBSERVED neither passed nor failed by that name - renamed or
-        #                deleted, and a stale entry is how a gate quietly stops
-        #                gating, so this line is deliberately loud
-        # The list lives in this job's env as KNOWN_RED; emptying it is one edit.
-        if: always()
-        run: |
-          set +e
-          log="$RUNNER_TEMP/suite.log"
-          if [ ! -f "$log" ]; then
-            echo "### known red: the suite did not run, so nothing is classified (see the step above)"
-            exit 0
-          fi
-          clean=$(sed 's/\x1b\[[0-9;]*m//g' "$log")
-          failed=$(printf '%s\n' "$clean" | sed -n 's/^test \(.*\) \.\.\. FAILED$/\1/p' | sort -u)
-          passed=$(printf '%s\n' "$clean" | sed -n 's/^test \(.*\) \.\.\. ok$/\1/p' | sort -u)
-          n=$(printf '%s\n' "$KNOWN_RED" | sed '/^$/d' | wc -l)
-          echo "### declared red: $n"
-          printf '%s\n' "$KNOWN_RED" | sed '/^$/d' | while IFS='|' read -r name owner; do
-            if printf '%s\n' "$failed" | grep -qxF "$name"; then
-              echo "  KNOWN RED     $name   (owner: $owner) - red again, not a new break"
-            elif printf '%s\n' "$passed" | grep -qxF "$name"; then
-              echo "  NOW GREEN     $name   (owner: $owner) - a fix landed; delete this line from KNOWN_RED"
-            else
-              echo "  NOT OBSERVED  $name   (owner: $owner) - neither passed nor failed under this name: renamed or deleted, so this entry is stale"
-            fi
-          done
-          echo "### every failure that is not on that list is a new break and fails the job"
       - name: cargo test
         working-directory: backend
         run: |
@@ -818,6 +787,41 @@ jobs:
             echo "### suite red only on declared reds - see the known red step; not a new break"
           fi
           exit 0
+      - name: known red, classified by name after the suite
+        # One line per declared name, and it is a fact rather than a summary:
+        #   KNOWN RED    failed and on the list, so not a new break
+        #   NOW GREEN    passed, so a fix landed and the entry should go
+        #   NOT OBSERVED neither passed nor failed by that name - renamed or
+        #                deleted, and a stale entry is how a gate quietly stops
+        #                gating, so this line is deliberately loud
+        # The list lives in this job's env as KNOWN_RED; emptying it is one edit.
+        if: always()
+        run: |
+          set +e
+          log="$RUNNER_TEMP/suite.log"
+          if [ ! -f "$log" ]; then
+            echo "### known red: the suite did not run, so nothing is classified (see the step above)"
+            exit 0
+          fi
+          clean=$(sed 's/\x1b\[[0-9;]*m//g' "$log")
+          failed=$(printf '%s\n' "$clean" | sed -n 's/^test \(.*\) \.\.\. FAILED$/\1/p' | sort -u)
+          passed=$(printf '%s\n' "$clean" | sed -n 's/^test \(.*\) \.\.\. ok$/\1/p' | sort -u)
+          n=$(printf '%s\n' "$KNOWN_RED" | sed '/^$/d' | wc -l)
+          if [ "$n" -eq 0 ]; then
+            echo "### declared red: 0 - the list is empty, so every failure is a new break"
+          else
+            echo "### declared red: $n"
+          fi
+          printf '%s\n' "$KNOWN_RED" | sed '/^$/d' | while IFS='|' read -r name owner; do
+            if printf '%s\n' "$failed" | grep -qxF "$name"; then
+              echo "  KNOWN RED     $name   (owner: $owner) - red again, not a new break"
+            elif printf '%s\n' "$passed" | grep -qxF "$name"; then
+              echo "  NOW GREEN     $name   (owner: $owner) - a fix landed; delete this line from KNOWN_RED"
+            else
+              echo "  NOT OBSERVED  $name   (owner: $owner) - neither passed nor failed under this name: renamed or deleted, so this entry is stale"
+            fi
+          done
+          echo "### every failure that is not on that list is a new break and fails the job"
       - name: cargo test reev-agent-tools
         if: always()
         # The tool surface is where the sweep's fixes land, and it was the one
@@ -1139,6 +1143,15 @@ jobs:
     # byte-identical. The toolchain is pinned to the version the APK jobs use: a
     # different SDK produces a different diff, which is a formatter change and not
     # a string change, and the log has to make that distinguishable.
+    # Measured on 2026-12-07: it did not, and this job went red on a correct
+    # regeneration. Flutter 3.50.1 writes the three localization delegates one per
+    # line; 3.50.2 writes GlobalMaterialLocalizations.delegates. A lane on 3.50.1
+    # regenerating its ARB perfectly still differs from this job by exactly five
+    # lines, and no lane can fix that from its own box. So a hunk whose every
+    # changed line names a *Localizations delegate is skipped - no ARB message
+    # ever will - and every other hunk still fails the job. The scaffolding
+    # exception was proven not to hide drift: a message edited without
+    # regenerating still fails here, naming the file.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -1149,17 +1162,69 @@ jobs:
         run: |
           set -e
           ( cd packages/reev_l10n && flutter pub get && flutter gen-l10n )
+          # A hunk is skipped only when every changed line in it names a
+          # localization delegate: that is generator scaffolding, which moves
+          # between Flutter patch releases, and no ARB message contains it. A hunk
+          # that mixes scaffolding with a message still fails, because the message
+          # line does not match.
+          ignore='Global[A-Za-z]*Localizations'
           # Untracked counts too: a generator that adds a file is drift.
-          changed=$(git status --porcelain -- packages/reev_l10n/lib/gen)
-          if [ -n "$changed" ]; then
+          untracked=$(git ls-files --others --exclude-standard -- packages/reev_l10n/lib/gen)
+          drift=$(git --no-pager diff --ignore-matching-lines="$ignore" -- packages/reev_l10n/lib/gen)
+          if [ -n "$untracked" ] || [ -n "$drift" ]; then
             echo "L10N GEN DRIFT: the committed lib/gen is not what the generator produces."
-            echo "Files that differ:"
-            echo "$changed"
-            git --no-pager diff --stat -- packages/reev_l10n/lib/gen
+            if [ -n "$untracked" ]; then
+              echo "Files the generator adds that are not committed:"
+              echo "$untracked"
+            fi
+            if [ -n "$drift" ]; then
+              echo "Hunks that differ (a hunk made only of generator scaffolding is ignored):"
+              echo "$drift"
+            fi
             echo "Regenerate with flutter 3.50.2 (packages/reev_l10n: flutter pub get && flutter gen-l10n) and commit the output."
             exit 1
           fi
-          echo "lib/gen matches the generator output."
+          echo "lib/gen matches the generator output (scaffolding-only hunks aside)."
+  generated-drift:
+    if: github.repository == 'reev-build/reev-app'
+    # app/test/support/host_channels.dart is generated from the Rust that decides each
+    # channel's params rule, and its citations carry line numbers, so the table goes
+    # stale whenever a cited file gains or loses a line above them. On 51c2c710 it was
+    # stale and nothing looked: the committed table cited reev-android/src/lib.rs:737
+    # where the generator produced 765, and the first thing to say so was dart-app's
+    # drift test, nine minutes into run 47952972355. This job runs the same generator
+    # that test runs and diffs the output, so the author hears it in seconds.
+    # It does not prevent drift: a stale table still lands if the push carries it. What
+    # it buys is the report - seconds and a diff, not nine minutes and a test name.
+    # This first version covers the host channels alone. Named so nobody assumes more:
+    # packages/reev_design/tool/gen_dart.py (13ms measured, add next);
+    # packages/reev_design/tool/gen_gallery.py (7.9s, a doc index - left out on cost);
+    # scripts/build-builtin-skills.mjs --check (needs node, 666 committed files, cost
+    # unmeasured); packages/reev_l10n/lib/gen, which l10n-gen-drift owns.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: regenerate the host-channel table, and require no diff
+        run: |
+          set -e
+          committed=app/test/support/host_channels.dart
+          out="$RUNNER_TEMP/host_channels.gen.dart"
+          python3 app/tool/gen_host_channels.py . "$out"
+          if [ ! -f "$committed" ]; then
+            echo "HOST CHANNEL DRIFT: the committed table is not what the generator produces."
+            echo "File: $committed - missing from the tree, and the generator produces one."
+            exit 1
+          fi
+          if ! diff -u "$committed" "$out"; then
+            echo "HOST CHANNEL DRIFT: the committed table is not what the generator produces."
+            echo "File: $committed"
+            echo "The diff above reads committed -> generated."
+            echo "Regenerate it in the same commit as the host change that moved it:"
+            echo "  python3 app/tool/gen_host_channels.py . app/test/support/host_channels.dart"
+            exit 1
+          fi
+          echo "$committed matches what the generator produces."
   # Screens on a runner emulator. Revyl minutes are finite and per project, and
   # what goes wrong most often is visual: a screen that is missing, or a section
   # that never rendered. This boots a headless x86_64 emulator on the runner,

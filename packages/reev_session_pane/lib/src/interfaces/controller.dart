@@ -191,6 +191,8 @@ class SessionPaneHost {
     this.onToggleTerminal,
     this.onToggleSidePane,
     this.onOpenWorkspace,
+    this.onRenameTask,
+    this.onTaskActions,
     this.onEditUserMessage,
     this.onForkMessage,
     this.onAnchorMessage,
@@ -203,6 +205,19 @@ class SessionPaneHost {
     this.onCancelWorkflow,
   });
   final VoidCallback? onOpenWorkspace;
+
+  /// The task title is the rename affordance (reference
+  /// WorkspaceHeaderSections.tsx:468-560 @82a618d4: the title names the task and
+  /// the workspace/git facts live in their own popover). Null leaves the title
+  /// as plain text; it never falls back to [onOpenWorkspace], because a title
+  /// that navigates somewhere else is the defect this callback exists to fix.
+  final VoidCallback? onRenameTask;
+
+  /// The header's more/ellipsis action: rename, archive, pin, mark unread and
+  /// the rest of the task actions the reference puts behind
+  /// WorkspaceHeaderSections.tsx:583-600 @82a618d4. Null hides the button.
+  final VoidCallback? onTaskActions;
+
   final void Function(String rowId)? onEditUserMessage;
   final void Function(String rowId)? onForkMessage;
   final void Function(String rowId)? onAnchorMessage;

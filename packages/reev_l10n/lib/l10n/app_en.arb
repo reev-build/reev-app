@@ -13425,14 +13425,6 @@
   "@settingsDynamicWorkflowSaveError": {
     "description": "Source key: settings.dynamicWorkflow.saveError"
   },
-  "settingsModelIoFullRetention": "Keep complete model I/O",
-  "@settingsModelIoFullRetention": {
-    "description": "Source key: settings.modelIoFullRetention"
-  },
-  "settingsModelIoFullRetentionDescription": "Keep complete model requests and responses without compression, size limits, or automatic deletion.",
-  "@settingsModelIoFullRetentionDescription": {
-    "description": "Source key: settings.modelIoFullRetentionDescription"
-  },
   "settingsPerformanceMode": "Performance mode",
   "@settingsPerformanceMode": {
     "description": "Source key: settings.performanceMode"
@@ -22788,6 +22780,34 @@
   "chatContextUsageBreakdownMcpTools": "MCP tools",
   "@chatContextUsageBreakdownMcpTools": {
     "description": "Source key: chat.contextUsage.breakdown.mcpTools"
+  },
+  "chatContextUsageBreakdownMemoryInstructions": "Memory and instructions",
+  "@chatContextUsageBreakdownMemoryInstructions": {
+    "description": "Breakdown row for the memory and instruction block the engine assembles. New id: the reference has no source of this name."
+  },
+  "chatContextUsageBreakdownSummary": "Summary",
+  "@chatContextUsageBreakdownSummary": {
+    "description": "Breakdown row for the summary that replaces compacted turns. New id: the reference has no source of this name."
+  },
+  "chatContextUsageBreakdownUnavailable": "Not counted",
+  "@chatContextUsageBreakdownUnavailable": {
+    "description": "Value column of a breakdown row the wire carries no number for. A zero there would claim the source is empty, which is a different statement."
+  },
+  "chatContextUsageBreakdownFailed": "Could not load the breakdown",
+  "@chatContextUsageBreakdownFailed": {
+    "description": "The whole breakdown block when the call failed or the answer was not an object."
+  },
+  "chatContextUsageBreakdownEstimate": "Estimated from the assembled request, not a provider count",
+  "@chatContextUsageBreakdownEstimate": {
+    "description": "Caption under the breakdown rows: session/contextBreakdown estimates locally at chars/3, unlike the provider-reported count above it."
+  },
+  "chatContextUsageProviderCaption": "Used in the last request, as counted by the provider (input + cache read + cache write)",
+  "@chatContextUsageProviderCaption": {
+    "description": "Caption under the used/total line, naming where that number comes from (engine.rs:1907). New id, no reference source key."
+  },
+  "chatContextUsageNoProviderCount": "No provider count yet. Nothing has been measured in this session",
+  "@chatContextUsageNoProviderCount": {
+    "description": "Stands in for the used/total line before the first response, when usedTokens is absent rather than zero. New id, no reference source key."
   },
   "chatContextUsageCompress": "Compress",
   "@chatContextUsageCompress": {

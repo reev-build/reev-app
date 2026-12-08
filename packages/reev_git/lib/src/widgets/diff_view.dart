@@ -34,6 +34,7 @@ class GitLargePatch extends StatefulWidget {
     this.notes,
     this.path,
     this.scrollController,
+    this.fontSize,
   });
   final String patch;
   final GitStrings strings;
@@ -46,6 +47,10 @@ class GitLargePatch extends StatefulWidget {
   /// Optional controller so hosts can jump to a line (itemExtent rows).
   final ScrollController? scrollController;
 
+  /// Appearance > Code size for these rows; null keeps the typography's own
+  /// size and the fixed 20 px row.
+  final double? fontSize;
+
   static const double rowHeight = 20;
 
   @override
@@ -53,6 +58,15 @@ class GitLargePatch extends StatefulWidget {
 }
 
 class _GitLargePatchState extends State<GitLargePatch> {
+  /// Rows follow the code size the way the code viewer's rows do, and keep the
+  /// 20 px pitch they have always had until the glyph needs more, so a size
+  /// change never clips a descender.
+  double get _rowHeight {
+    if (widget.fontSize == null) return GitLargePatch.rowHeight;
+    final needed = widget.fontSize! * 1.45;
+    return needed < GitLargePatch.rowHeight ? GitLargePatch.rowHeight : needed;
+  }
+
   @override
   Widget build(BuildContext context) {
     final strings = widget.strings;
@@ -62,8 +76,8 @@ class _GitLargePatchState extends State<GitLargePatch> {
     final t = context.typography;
     final lines = patch.split('\n');
     final maxH = MediaQuery.sizeOf(context).height * 0.7;
-    final h = (lines.length * GitLargePatch.rowHeight)
-        .clamp(GitLargePatch.rowHeight, maxH)
+    final h = (lines.length * _rowHeight)
+        .clamp(_rowHeight, maxH)
         .toDouble();
     return Semantics(
       container: true,
@@ -77,14 +91,14 @@ class _GitLargePatchState extends State<GitLargePatch> {
           child: ListView.builder(
             controller: widget.scrollController,
             itemCount: lines.length,
-            itemExtent: GitLargePatch.rowHeight,
+            itemExtent: _rowHeight,
             itemBuilder: (context, i) {
               final l = lines[i];
               final added = l.startsWith('+') && !l.startsWith('+++');
               final removed = l.startsWith('-') && !l.startsWith('---');
               final hunk = l.startsWith('@@');
               return Container(
-                height: GitLargePatch.rowHeight,
+                height: _rowHeight,
                 padding: const EdgeInsetsDirectional.symmetric(
                   horizontal: ReevSpacing.s2,
                 ),
@@ -118,6 +132,7 @@ class _GitLargePatchState extends State<GitLargePatch> {
                     softWrap: false,
                     overflow: TextOverflow.clip,
                       style: t.monoBase.copyWith(
+                        fontSize: widget.fontSize,
                         color: added
                             ? colors.diffAddedText()
                             : removed
@@ -145,6 +160,9 @@ class GitDiffBody extends StatefulWidget {
     required this.loading,
     required this.strings,
     this.notes,
+    this.showLineNumbers = true,
+    this.wrapLongLines = false,
+    this.fontSize,
   });
   final GitDiffResult? diff;
   final bool loading;
@@ -153,6 +171,17 @@ class GitDiffBody extends StatefulWidget {
   /// Review-note sketch: when set, long-pressing a diff line also offers
   /// "Add note" next to copy, and a notes entry row appears above the diff.
   final GitReviewNotesController? notes;
+
+  /// Appearance > Code switches, passed through to the viewer. The defaults
+  /// are the viewer's own, so a host that does not know the setting renders
+  /// exactly what it rendered before.
+  final bool showLineNumbers;
+  final bool wrapLongLines;
+
+  /// Appearance > Code size. Null keeps each renderer's own default (12 px for
+  /// the diff viewers, the typography's mono size for the large-patch
+  /// fallback), which is what a host that does not know the setting renders.
+  final double? fontSize;
 
   @override
   State<GitDiffBody> createState() => _GitDiffBodyState();
@@ -169,9 +198,12 @@ class _GitDiffBodyState extends State<GitDiffBody> {
 
   void _jumpToLine(int line) {
     if (!_largePatchScroll.hasClients) return;
+    final needed = (widget.fontSize ?? 12) * 1.45;
+    final rowHeight = needed < GitLargePatch.rowHeight
+        ? GitLargePatch.rowHeight
+        : needed;
     final target =
-        (line - 1) * GitLargePatch.rowHeight -
-        MediaQuery.sizeOf(context).height * 0.3;
+        (line - 1) * rowHeight - MediaQuery.sizeOf(context).height * 0.3;
     _largePatchScroll.animateTo(
       target.clamp(0.0, _largePatchScroll.position.maxScrollExtent),
       duration: context.motion.fast,
@@ -245,6 +277,7 @@ class _GitDiffBodyState extends State<GitDiffBody> {
           notes: widget.notes,
           path: d.path,
           scrollController: _largePatchScroll,
+          fontSize: widget.fontSize,
         );
         if (widget.notes == null) return body;
         return Column(
@@ -256,6 +289,9 @@ class _GitDiffBodyState extends State<GitDiffBody> {
         patch: d.patch!,
         labels: gitDiffLabels(strings),
         shrinkWrap: true,
+        showLineNumbers: widget.showLineNumbers,
+        wrapLongLines: widget.wrapLongLines,
+        fontSize: widget.fontSize ?? 12,
         onRowLongPress: (ctx, item, pos) => showGitLineMenu(
           ctx,
           globalPosition: pos,
@@ -287,6 +323,9 @@ class _GitDiffBodyState extends State<GitDiffBody> {
         path: d.path,
         labels: gitDiffLabels(strings),
         shrinkWrap: true,
+        showLineNumbers: widget.showLineNumbers,
+        wrapLongLines: widget.wrapLongLines,
+        fontSize: widget.fontSize ?? 12,
         onRowLongPress: (ctx, item, pos) => showGitLineMenu(
           ctx,
           globalPosition: pos,

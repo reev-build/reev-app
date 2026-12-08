@@ -272,15 +272,13 @@ class GeneralSection extends StatelessWidget {
                 (v) => c.update((s) => s.askAutoResolve = v),
               ),
             ),
-            SettingsRow(
-              label: l.settingsModelIoFullRetention,
-              description: l.settingsModelIoFullRetentionDescription,
-              control: switchControl(
-                l.settingsModelIoFullRetention,
-                c.modelIoFullRetention,
-                (v) => c.update((s) => s.modelIoFullRetention = v),
-              ),
-            ),
+            // The "Keep complete model I/O" switch used to sit here. It was removed on purpose, not
+            // lost: the reference (zcode.cjs, writeModelIODebugRecord) does have a
+            // modelIoFullRetentionEnabled flag, but it governs a debug model-io dump and it never
+            // removes the bound - off is compacted and capped at 64 MiB per session, on is
+            // uncompacted and capped at 2 GiB with a reset valve and a warning. The switch could only
+            // ever have promised "no size limits", which the reference does not offer either. Capture
+            // is bounded by design: see crates/reev-agent-core/src/trajectory.rs.
           ],
         ),
         SettingsGroupCard(

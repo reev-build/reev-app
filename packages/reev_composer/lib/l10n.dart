@@ -4,8 +4,26 @@ library;
 
 import 'package:reev_l10n/reev_l10n.dart';
 
+import 'src/context_breakdown_panel.dart';
 import 'src/suggestions.dart';
 import 'src/view.dart';
+
+/// The catalog's name for a context source in the ring's popup. The five the
+/// engine publishes reuse the reference's own ids (chat.contextUsage.breakdown
+/// .systemPrompt and friends); the two that have no reference counterpart
+/// (memoryInstructions, summary) are new ids, and anything the catalog has not
+/// named yet falls back to the panel's humanizer, which is still words rather
+/// than a wire id.
+String contextSourceLabelFrom(ReevL10n l, String key) => switch (key) {
+      'system' => l.chatContextUsageBreakdownSystemPrompt,
+      'tools' => l.chatContextUsageBreakdownSystemTools,
+      'memoryInstructions' => l.chatContextUsageBreakdownMemoryInstructions,
+      'summary' => l.chatContextUsageBreakdownSummary,
+      'messages' => l.chatContextUsageBreakdownMessages,
+      'meta_user_context' => l.chatContextUsageBreakdownMetaUserContext,
+      'tool_prompt' => l.chatContextUsageBreakdownToolPrompt,
+      _ => contextBreakdownLabel(key),
+    };
 
 enum ComposerHintKind { newTask, followUp }
 
@@ -63,6 +81,12 @@ ComposerLabels composerLabelsFrom(
       contextDescription: l.chatContextUsageDescription,
       contextUsage: (used, total) => l.chatContextUsage(total, used),
       contextCacheHitRate: l.chatContextUsageCacheHitRate,
+      contextSourceLabel: (key) => contextSourceLabelFrom(l, key),
+      contextBreakdownUnavailable: l.chatContextUsageBreakdownUnavailable,
+      contextBreakdownFailed: l.chatContextUsageBreakdownFailed,
+      contextBreakdownEstimate: l.chatContextUsageBreakdownEstimate,
+      contextProviderCaption: l.chatContextUsageProviderCaption,
+      contextNoProviderCount: l.chatContextUsageNoProviderCount,
       // Already in the catalog and Arabic is translated; the widget's own
       // defaults are English stand-ins, so leaving them unpassed showed
       // 'Dictate' and 'Voice input failed.' in an Arabic composer.

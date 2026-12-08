@@ -10173,13 +10173,6 @@ class ReevL10nEn extends ReevL10n {
       'Could not save the dynamic workflow setting';
 
   @override
-  String get settingsModelIoFullRetention => 'Keep complete model I/O';
-
-  @override
-  String get settingsModelIoFullRetentionDescription =>
-      'Keep complete model requests and responses without compression, size limits, or automatic deletion.';
-
-  @override
   String get settingsPerformanceMode => 'Performance mode';
 
   @override
@@ -17470,6 +17463,31 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String get chatContextUsageBreakdownMcpTools => 'MCP tools';
+
+  @override
+  String get chatContextUsageBreakdownMemoryInstructions =>
+      'Memory and instructions';
+
+  @override
+  String get chatContextUsageBreakdownSummary => 'Summary';
+
+  @override
+  String get chatContextUsageBreakdownUnavailable => 'Not counted';
+
+  @override
+  String get chatContextUsageBreakdownFailed => 'Could not load the breakdown';
+
+  @override
+  String get chatContextUsageBreakdownEstimate =>
+      'Estimated from the assembled request, not a provider count';
+
+  @override
+  String get chatContextUsageProviderCaption =>
+      'Used in the last request, as counted by the provider (input + cache read + cache write)';
+
+  @override
+  String get chatContextUsageNoProviderCount =>
+      'No provider count yet. Nothing has been measured in this session';
 
   @override
   String get chatContextUsageCompress => 'Compress';

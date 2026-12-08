@@ -33,6 +33,18 @@ import 'package:reev_l10n/reev_l10n.dart';
 typedef StorageRpc = Future<Object?> Function(
     String method, Map<String, dynamic> params);
 
+/// One measured child of the app root, as the device's own filesystem sees it.
+typedef AppRootChild = ({String name, String path, int bytes, int files});
+
+/// The app root's total plus the children beside files/ and cache/.
+typedef AppRootReadout = ({int bytes, int files, List<AppRootChild> children});
+
+/// Measures the app's data directory. Injected because `host/file/readdir` is
+/// rooted at the workspace and the files/ and cache/ directories, so a writer
+/// living beside them - the WebView data directory, for one - has no row here
+/// at all, and that is the shape that let a cache number go unattributed.
+typedef AppRootMeasurer = Future<AppRootReadout> Function(String appRoot);
+
 /// The file the maintenance loop writes what it last did into. Absent means the
 /// loop has not run on this device, which is a fact and not an error.
 const String maintenanceStatusFile = 'maintenance.json';
@@ -217,6 +229,8 @@ class StorageUsage {
     this.unattributed,
     this.cacheChildren = const [],
     this.cacheUnattributed,
+    this.appRoot,
+    this.appRootChildren = const [],
     this.maintenance = const MaintenanceReadout(),
   });
 
@@ -233,6 +247,14 @@ class StorageUsage {
   /// unpacked tree, the snapshot store, materialized attachments, and anything
   /// else that landed there.
   final List<StorageEntry> children;
+
+  /// The app's own data directory - the parent of files/ and cache/ - measured
+  /// on the device with dart:io, because the host rpc cannot see it.
+  final StorageEntry? appRoot;
+
+  /// Its top-level entries other than files/ and cache/, largest first. The
+  /// WebView's data directory is one of these, which is the whole point.
+  final List<StorageEntry> appRootChildren;
 
   /// The files directory's bytes that no [children] row accounts for. Zero when
   /// the rows close over [files]; non-zero means the walk could not measure
@@ -329,6 +351,8 @@ Future<StorageUsage> loadStorageUsage({
   required StorageRpc rpc,
   required String filesDir,
   required String cacheDir,
+  String? appRootDir,
+  AppRootMeasurer? measureAppRoot,
 }) async {
   Future<StorageEntry> entry(String label, String path) async {
     final m = await _measure(rpc, path, budget: _Budget());
@@ -345,6 +369,21 @@ Future<StorageUsage> loadStorageUsage({
   ];
   final files = await entry('app files', filesDir);
   final cache = await entry('app cache', cacheDir);
+  StorageEntry? appRoot;
+  final appRootChildren = <StorageEntry>[];
+  if (appRootDir != null && measureAppRoot != null) {
+    try {
+      final r = await measureAppRoot(appRootDir);
+      appRoot = StorageEntry(
+          label: 'app root', path: appRootDir, bytes: r.bytes, files: r.files, partial: false);
+      for (final c in r.children) {
+        appRootChildren.add(StorageEntry(
+            label: c.name, path: c.path, bytes: c.bytes, files: c.files, partial: false));
+      }
+    } catch (_) {
+      // A directory the app cannot read is not a zero: leave the rows out.
+    }
+  }
   final composition = await _composition(rpc, filesDir, files);
   final cacheComposition = await _composition(rpc, cacheDir, cache);
   return StorageUsage(
@@ -355,6 +394,8 @@ Future<StorageUsage> loadStorageUsage({
     unattributed: composition.unattributed,
     cacheChildren: cacheComposition.children,
     cacheUnattributed: cacheComposition.unattributed,
+    appRoot: appRoot,
+    appRootChildren: appRootChildren,
     maintenance: await loadMaintenanceStatus(rpc, filesDir),
   );
 }

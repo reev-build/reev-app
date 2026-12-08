@@ -291,6 +291,15 @@ class ReevSubagentRow extends StatelessWidget {
 
 /// hookInvocation: collapsed "Hooks · PreToolUse · N · state"; expands to
 /// one line per execution with source and outcome.
+///
+/// Deliberate deviation, recorded rather than fixed (parity row 66, ruled
+/// 2026-12-07): the reference draws no hook row in the transcript at all. Its
+/// row dispatch has no case for hook invocations and falls through to null
+/// (v4/ConversationRowView.tsx:2075-2130 @82a618d4), because it surfaces hooks
+/// behind the action bar's details button (v4/ConversationRowView.tsx:1547-1550)
+/// - a control we do not have. Deleting this row would not restore parity: it
+/// would hide the information and leave no way to reach it. The reference stays
+/// the default everywhere else; this is the override, written down.
 class ReevHookInvocationRow extends StatefulWidget {
   const ReevHookInvocationRow({super.key, required this.view});
   final HookInvocationView view;

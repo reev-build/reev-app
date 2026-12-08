@@ -1126,13 +1126,15 @@ class StateSessionController implements pane.SessionPaneController {
       goalStatus: _goalStatus(snap),
       runningBash: _runningBashCount(snap),
       runningSubagent: _runningSubagentCount(snap),
-      // No source yet. Up to v3.18.2 the reference read the session's plan
-      // tool-call rows (conversationStatusPanelModel.ts:205, `ExitPlanMode`)
-      // and took a title from their markdown; at 82a618d4 that model is gone
-      // and the panel builds its plan from `PlanState` (`buildPlanModel`, same
-      // file :162). This app's plan rows carry no title field either way, so
-      // the card's saved-plan line stays absent rather than showing a guessed
-      // name.
+      // The saved-plan line is named from the plan's own title, which the
+      // projection carries (plans.first.title, the next field below). Up to
+      // v3.18.2 the reference read the session's plan tool-call rows
+      // (conversationStatusPanelModel.ts:205, `ExitPlanMode`) and took a title
+      // from their markdown; at 82a618d4 that model is gone and the panel
+      // builds its plan from `PlanState` (`buildPlanModel`,
+      // v4/conversationStatusPanelModel.ts:162). What has not changed is the
+      // rule: a plan with no title shows no name rather than a guessed one, so
+      // the line is null when there is no plan at all.
       sessionPlans: [
         for (final p in plans)
           pane.SessionPlanItem(
@@ -1323,7 +1325,9 @@ class StateSessionController implements pane.SessionPaneController {
   /// node has not dispatched). A running work with no run row (a CLI old
   /// enough not to send `workflowRuns`) still shows, appended after the joined
   /// rows; a work that is neither joined nor running is not shown at all.
-  /// Read-only: no cancel, no open target.
+  /// No open target, but not read-only: the panel draws Stop on a cancellable
+  /// work and sends `cancelBackgroundWork {workId}` (cancelBackgroundWork
+  /// below).
   static List<pane.BackgroundWorkItem> _backgroundWorkItems(
       rs.ConversationSnapshot? snap) {
     if (snap == null) return const [];

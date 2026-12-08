@@ -28,6 +28,15 @@ class ComposerKey {
   int get hashCode => Object.hash(workspace, scope, sessionId);
 }
 
+/// The scope a session's prompt history is kept under. The reference keys it to
+/// the session (promptHistoryStorage.ts @82a618d4); a draft has no session id
+/// yet, so its workspace and composer scope stand in until the hub promotes it.
+String promptHistoryScope(ComposerKey key) {
+  final s = key.sessionId;
+  if (s != null) return s;
+  return 'draft:${key.workspace.path}:${key.scope.key}';
+}
+
 class HeldConfirmation {
   const HeldConfirmation(this.queueItemIds, this.delivery);
   final List<String> queueItemIds;
@@ -275,6 +284,11 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
     HeldDisposition? disposition,
     List<String>? expectedHeldQueueItemIds,
     String? text,
+    // Row 30: a command the composer sends on the user's behalf (the context
+    // popup's compression action). It travels the same port and ACK path as a
+    // typed message, but it is not the draft: the draft is neither sent nor
+    // cleared, so a half-written message survives the compression.
+    String? commandText,
     // Structured context the view holds as chips. They are serialized into
     // [text] before it gets here, so their number cannot be recovered from it;
     // the view is the only place that knows. Null means "the view did not say",
@@ -283,7 +297,7 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
     int retryAttempt = 0,
   }) async {
     _retry?.cancel();
-    if (!canSend) return SubmitResult.notSent;
+    if (!canSend && commandText == null) return SubmitResult.notSent;
     // No network: refuse before anything leaves the app. The hub runs on this
     // device, so a send would be ACCEPTED and the turn would only fail later
     // at the provider call, after the text had left the composer. Refusing
@@ -294,7 +308,9 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
     }
     // Read at submit time, not from a copy taken earlier: a user who attaches
     // and sends quickly is exactly the case this gate exists for.
-    final slashRefusal = visibleSlashCommandRefusal(
+    final slashRefusal = commandText != null
+        ? null
+        : visibleSlashCommandRefusal(
       text ?? draft.text,
       attachments: uploads.length,
       contextAttachments:
@@ -340,11 +356,19 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
     final wireMode = submitted.mode == 'plan' ? 'build' : submitted.mode;
     final wirePlan =
         submitted.mode == 'plan' ? true : submitted.planEnabled;
-    final wireText = (text ?? submitted.text).trim();
+    final wireText = (commandText ?? text ?? submitted.text).trim();
     final refs = [for (final a in uploads) if (a.ref != null) a.ref!];
     final submittedUploadIds = [for (final a in uploads) a.id];
     final commandId = ref.read(composerPortProvider).newCommandId();
     final port = ref.read(composerPortProvider);
+    // The reference keeps the last prompts per session in prefs
+    // (promptHistoryStorage.ts @82a618d4), so Up still recalls them after a
+    // restart; the field's own memory alone dies with the composer. A
+    // compression command is not a prompt the user typed (row 30), so it is
+    // not recorded here.
+    if (commandText == null && wireText.isNotEmpty) {
+      ref.read(promptHistoryProvider).push(promptHistoryScope(arg), wireText);
+    }
 
     state = state.copyWith(submitting: true, held: null, error: null, errorDetail: null);
     // Old app (video): the typed text stays visible while the send is in
@@ -354,7 +378,7 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
     conv?.markCommandPending(commandId, 'sendText');
 
     void restore() {
-      if (draft.isEmpty) _draft.update((_) => submitted);
+      if (commandText == null && draft.isEmpty) _draft.update((_) => submitted);
     }
 
     // The reference settles a send from the accepted-input projection, not from
@@ -415,7 +439,7 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
             _uploads.remove(id);
           }
           // Confirmed: clear unless the user already changed the text.
-          if (draft.text == submitted.text) _draft.clear();
+          if (commandText == null && draft.text == submitted.text) _draft.clear();
           _draft.flush();
           // Draft promotion (emulator a4238f1): the hub can answer a send on
           // a prewarmed draft id with its canonical session id. Alias
@@ -500,10 +524,13 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
 
   /// The newest `realUser` userInput row id in the session, or null.
   ///
-  /// A row the engine stamps carries no command id - the bridge copies neither
-  /// sourceCommandId nor the ACK's inputId - so the send's own text plus "newer
-  /// than anything the session held when it left" is what identifies the row it
-  /// produced.
+  /// This is only the baseline for the text fallback. The primary proof that a
+  /// row is ours is its command id: the bridge stamps the admitted v4
+  /// commandId onto the userInput row as `sourceCommandId`
+  /// (backend/crates/reev-protocol/src/v4_bridge.rs:118-121, written at :469),
+  /// and [_projectionHasOurRow] checks it first. The text-plus-recency rule is
+  /// for a row that carries no id at all - an older engine, or a row the engine
+  /// stamped itself - where the id cannot be there to read.
   int? _lastRealUserRowId(String? sid) {
     if (sid == null) return null;
     final snap = ref.read(conversationProvider(sid)).snapshot;

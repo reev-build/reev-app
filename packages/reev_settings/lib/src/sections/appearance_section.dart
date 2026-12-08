@@ -146,9 +146,9 @@ class AppearanceSection extends StatelessWidget {
                   description: l.settingsFontSizeDescription,
                   control: SettingsRangeControl(
                     value: c.codeFontSize,
-                    min: 11,
-                    max: 18,
-                    divisions: 7,
+                    min: kCodeFontSizeMin,
+                    max: kCodeFontSizeMax,
+                    divisions: (kCodeFontSizeMax - kCodeFontSizeMin).round(),
                     valueLabel: '${c.codeFontSize.round()}px',
                     onChanged: (v) => c.update((s) => s.codeFontSize = v),
                   ),

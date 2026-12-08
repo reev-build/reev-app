@@ -53,6 +53,9 @@ void _landscape(WidgetTester t, int keyboard) {
 }
 
 void main() {
+  // The reading position is process-wide, so one test's scroll offset would
+  // be the next test's starting point. Start every test from the top.
+  setUp(() => TimelineScrollMemory.shared.clear());
   setUpAll(loadReevTestFonts);
 
   testWidgets('the field takes a tap', (t) async {

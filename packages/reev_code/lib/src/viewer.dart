@@ -3,9 +3,16 @@ import 'package:reev_design/reev_design.dart';
 
 import 'models.dart';
 
-TextStyle codeSpanStyle(BuildContext context, CodeTokenKind k) {
+TextStyle codeSpanStyle(
+  BuildContext context,
+  CodeTokenKind k, {
+  double? fontSize,
+}) {
   final c = context.colors;
-  final base = context.typography.monoBase.copyWith(color: c.foreground);
+  final base = context.typography.monoBase.copyWith(
+    color: c.foreground,
+    fontSize: fontSize,
+  );
   return switch (k) {
     CodeTokenKind.plain ||
     CodeTokenKind.punctuation ||
@@ -30,9 +37,10 @@ TextStyle codeSpanStyle(BuildContext context, CodeTokenKind k) {
 TextSpan buildCodeSpan(
   BuildContext context,
   String line,
-  List<CodeSpan> spans,
-) {
-  final base = codeSpanStyle(context, CodeTokenKind.plain);
+  List<CodeSpan> spans, {
+  double? fontSize,
+}) {
+  final base = codeSpanStyle(context, CodeTokenKind.plain, fontSize: fontSize);
   if (spans.isEmpty) return TextSpan(text: isolateRtlRuns(line), style: base);
   final out = <TextSpan>[];
   var i = 0;
@@ -48,7 +56,7 @@ TextSpan buildCodeSpan(
       out.add(
         TextSpan(
           text: isolateRtlRuns(line.substring(a, b)),
-          style: codeSpanStyle(context, s.kind),
+          style: codeSpanStyle(context, s.kind, fontSize: fontSize),
         ),
       );
     }
@@ -77,6 +85,9 @@ class ReevCodeViewer extends StatefulWidget {
     this.highlightedLine,
     this.onLineTap,
     this.controller,
+    this.showLineNumbers = true,
+    this.wrapLongLines = false,
+    this.fontSize,
   });
   final CodeLineSource source;
   final String path;
@@ -91,6 +102,16 @@ class ReevCodeViewer extends StatefulWidget {
   /// When set, rows grow to a 44 px tap target and carry a button label.
   final ValueChanged<int>? onLineTap;
   final ScrollController? controller;
+
+  /// Appearance > Code: hide the gutter, or let long lines wrap inside the
+  /// pane's width instead of scrolling sideways. The defaults are the
+  /// rendering this viewer had before the switches were wired.
+  final bool showLineNumbers;
+  final bool wrapLongLines;
+
+  /// Appearance > Code size. Null keeps the typography's mono size, which is
+  /// what every caller rendered before the setting was wired.
+  final double? fontSize;
 
   @override
   State<ReevCodeViewer> createState() => _ReevCodeViewerState();
@@ -151,11 +172,14 @@ class _ReevCodeViewerState extends State<ReevCodeViewer> {
     final n = widget.source.lineCount;
     final digits = n.toString().length.clamp(2, 7);
     final probe = TextPainter(
-      text: TextSpan(text: 'M', style: type.monoBase),
+      text: TextSpan(
+        text: 'M',
+        style: type.monoBase.copyWith(fontSize: widget.fontSize),
+      ),
       textDirection: TextDirection.ltr,
     )..layout();
     final cw = probe.width;
-    final gutterW = digits * cw + 20;
+    final gutterW = widget.showLineNumbers ? digits * cw + 20 : 0.0;
     final sev = <int, CodeSeverity>{
       for (final d in widget.diagnostics)
         if (d.severity == CodeSeverity.error ||
@@ -169,10 +193,13 @@ class _ReevCodeViewerState extends State<ReevCodeViewer> {
         container: true,
         child: LayoutBuilder(
           builder: (context, box) {
-            final width = (gutterW + (_maxChars + 2) * cw).clamp(
-              box.maxWidth,
-              double.infinity,
-            );
+            final wrap = widget.wrapLongLines;
+            final width = wrap
+                ? box.maxWidth
+                : (gutterW + (_maxChars + 2) * cw).clamp(
+                    box.maxWidth,
+                    double.infinity,
+                  );
             return SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: SizedBox(
@@ -181,7 +208,11 @@ class _ReevCodeViewerState extends State<ReevCodeViewer> {
                 child: ListView.builder(
                   controller: widget.controller,
                   itemCount: n,
-                  itemExtent: widget.onLineTap == null
+                  // A wrapped row is as tall as its text, so the fixed extent
+                  // (and the exact jump target it gives) only holds unwrapped.
+                  itemExtent: wrap
+                      ? null
+                      : widget.onLineTap == null
                       ? widget.lineHeight
                       : (widget.lineHeight < 44 ? 44 : widget.lineHeight),
                   itemBuilder: (context, i) {
@@ -191,33 +222,43 @@ class _ReevCodeViewerState extends State<ReevCodeViewer> {
                     final s = sev[i];
                     final row = Container(
                       color: hl ? colors.selected : null,
-                      child: Row(
-                        children: [
-                          Container(
-                            width: gutterW,
-                            padding: const EdgeInsetsDirectional.only(
-                              end: ReevSpacing.s2,
+                      padding: widget.showLineNumbers
+                          ? null
+                          : const EdgeInsetsDirectional.only(
+                              start: ReevSpacing.s2,
                             ),
-                            alignment: AlignmentDirectional.centerEnd,
-                            decoration: s == null
-                                ? null
-                                : BoxDecoration(
-                                    border: BorderDirectional(
-                                      start: BorderSide(
-                                        width: 3,
-                                        color: s == CodeSeverity.error
-                                            ? colors.destructive
-                                            : colors.warning,
+                      child: Row(
+                        crossAxisAlignment: wrap
+                            ? CrossAxisAlignment.start
+                            : CrossAxisAlignment.center,
+                        children: [
+                          if (widget.showLineNumbers)
+                            Container(
+                              width: gutterW,
+                              padding: const EdgeInsetsDirectional.only(
+                                end: ReevSpacing.s2,
+                              ),
+                              alignment: AlignmentDirectional.centerEnd,
+                              decoration: s == null
+                                  ? null
+                                  : BoxDecoration(
+                                      border: BorderDirectional(
+                                        start: BorderSide(
+                                          width: 3,
+                                          color: s == CodeSeverity.error
+                                              ? colors.destructive
+                                              : colors.warning,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                            child: Text(
-                              '${i + 1}',
-                              style: type.monoBase.copyWith(
-                                color: colors.foregroundSubtlest,
+                              child: Text(
+                                '${i + 1}',
+                                style: type.monoBase.copyWith(
+                                  color: colors.foregroundSubtlest,
+                                  fontSize: widget.fontSize,
+                                ),
                               ),
                             ),
-                          ),
                           Expanded(
                             child: line == null
                                 ? const SizedBox.shrink()
@@ -226,9 +267,10 @@ class _ReevCodeViewerState extends State<ReevCodeViewer> {
                                       context,
                                       line,
                                       _spans[i] ?? const [],
+                                      fontSize: widget.fontSize,
                                     ),
-                                    maxLines: 1,
-                                    softWrap: false,
+                                    maxLines: wrap ? null : 1,
+                                    softWrap: wrap,
                                     overflow: TextOverflow.clip,
                                   ),
                           ),

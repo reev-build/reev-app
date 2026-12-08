@@ -5,6 +5,7 @@ import 'package:reev_git/reev_git.dart';
 import 'package:reev_screens/reev_screens.dart';
 
 import '../l10n/app_localization.dart';
+import 'app_state.dart';
 import 'services.dart';
 import 'side_pane_drawer.dart';
 
@@ -170,7 +171,15 @@ class _DiffPaneState extends ConsumerState<DiffPane> {
       );
     }
     return SingleChildScrollView(
-      child: GitDiffBody(diff: _diff, loading: _loading, strings: strings),
+      child: GitDiffBody(
+        diff: _diff,
+        loading: _loading,
+        strings: strings,
+        // Appearance > Code: the same settings the code viewer follows.
+        fontSize: ref.watch(codeFontSizeProvider),
+        showLineNumbers: ref.watch(codeShowLineNumbersProvider),
+        wrapLongLines: ref.watch(codeWrapLongLinesProvider),
+      ),
     );
   }
 

@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_design/reev_design.dart';
+import 'package:reev_settings/reev_settings.dart' show kCodeFontSizeDefault;
 
 /// Appearance prefs. Persistence is wired later through reev_state prefs.
 final themeModeProvider = StateProvider<ReevThemeMode>(
@@ -63,6 +64,24 @@ final chromeProvider =
 /// turn's first reasoning row shows). SettingsScreen keeps this in sync with
 /// the persisted SettingsController value.
 final showReasoningProvider = StateProvider<bool>((_) => true);
+
+/// Appearance > Code, mirrored app-wide so the code viewer and the diff pane
+/// honour them (the reference maps the same two switches onto its code viewer
+/// and its diff preview: `code-viewer.tsx` props `showLineNumbers` /
+/// `wrapLongLines`, `lightweight-diff-preview.tsx` `codePreviewSettings`).
+/// SettingsScreen keeps these in sync with the persisted SettingsController;
+/// bootstrap seeds them from the stored blob so a saved choice holds before
+/// Settings is ever opened.
+final codeShowLineNumbersProvider = StateProvider<bool>((_) => true);
+final codeWrapLongLinesProvider = StateProvider<bool>((_) => false);
+
+/// Appearance > Code font size. The reference renders the setting itself: the
+/// PreviewPane's code tab passes `codePreviewSettings.fontSizePx` to its code
+/// viewer (previewPaneCodeContent.tsx:87) and the git change card passes the
+/// same value to its diff views (GitPaneChangeCard.tsx:175,191).
+final codeFontSizeProvider = StateProvider<double>(
+  (_) => kCodeFontSizeDefault,
+);
 
 /// Bumped by the header "new task" button on home: HomeScreen is keyed with
 /// this counter, so the draft composer is recreated from the (cleared) draft.

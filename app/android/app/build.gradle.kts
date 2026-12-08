@@ -163,6 +163,40 @@ val syncBuiltinSkills = tasks.register<SyncBuiltinSkills>("syncBuiltinSkills") {
     sourceDir.set(rootProject.projectDir.resolve("../../backend/assets/builtin_skills"))
     outputDir.set(layout.buildDirectory.dir("generated/builtinSkills"))
 }
+
+// Bundled official plugin trees: ONE source of truth at <repo>/backend/assets/builtin_plugins, mirrored
+// into the APK as assets/builtin_plugins/. ReevBuiltinPlugins extracts them to
+// <filesDir>/.zcode/assets/builtin_plugins on first launch and the Rust seeder copies them into the
+// plugin cache from there. A build with an empty plugin bundle would ship a store that has nothing
+// installed, which is the state this exists to prevent, so a missing tree fails the build.
+abstract class SyncBuiltinPlugins : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sourceDir: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun run() {
+        val src = sourceDir.get().asFile
+        // A tree counts only when it carries its manifest: a directory of loose files with no
+        // .zcode-plugin/plugin.json is not a plugin and the Rust seeder would skip it.
+        val trees = src.listFiles()?.filter { it.isDirectory && it.resolve(".zcode-plugin/plugin.json").isFile } ?: emptyList()
+        if (trees.isEmpty()) {
+            throw GradleException("bundled plugin trees missing: expected <name>-plugin/.zcode-plugin/plugin.json in $src")
+        }
+        val out = outputDir.get().asFile
+        out.deleteRecursively()
+        val dest = out.resolve("builtin_plugins")
+        src.copyRecursively(dest, overwrite = true)
+    }
+}
+
+val syncBuiltinPlugins = tasks.register<SyncBuiltinPlugins>("syncBuiltinPlugins") {
+    sourceDir.set(rootProject.projectDir.resolve("../../backend/assets/builtin_plugins"))
+    outputDir.set(layout.buildDirectory.dir("generated/builtinPlugins"))
+}
 // Variant API (AGP 9 refuses sourceSets.assets.srcDir with a Provider): the
 // TaskProvider carries the task dependency, so the sync always runs before
 // packaging, and outputDir is the Provider<Directory> the assets source needs.
@@ -233,6 +267,10 @@ androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(
         syncBuiltinSkills,
         SyncBuiltinSkills::outputDir,
+    )
+    variant.sources.assets?.addGeneratedSourceDirectory(
+        syncBuiltinPlugins,
+        SyncBuiltinPlugins::outputDir,
     )
     variant.sources.assets?.addGeneratedSourceDirectory(
         syncDebianRootfs,

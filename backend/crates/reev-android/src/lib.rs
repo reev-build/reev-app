@@ -330,6 +330,33 @@ impl HubRuntime {
         }
     }
 
+    /// Seed the bundled official plugin trees into the plugin cache.
+    ///
+    /// The APK carries them as `assets/builtin_plugins`; ReevBuiltinPlugins extracts that to
+    /// `<files>/.zcode/assets/builtin_plugins`, and `plugins_seed` does the rest - marker, atomic
+    /// replace, per-definition gating, default-enabled state. Nothing to do when the build shipped no
+    /// bundle, which is a log line rather than an error: a store with an empty installed list still
+    /// works, it just has nothing installed.
+    pub(crate) fn seed_builtin_plugins(data_dir: &std::path::Path) {
+        let storage = data_dir.join(".zcode");
+        let source = storage.join("assets").join("builtin_plugins");
+        if !source.is_dir() {
+            log::info!("REEV_PLUGINS seed outcome=missing src={}", source.display());
+            return;
+        }
+        let report = reev_extensions::plugins_seed::seed(&storage, &source);
+        log::info!(
+            "REEV_PLUGINS seed outcome=done seeded={} skipped={} failed={} src={}",
+            report.seeded.len(),
+            report.skipped.len(),
+            report.failed.len(),
+            source.display()
+        );
+        for (name, why) in &report.failed {
+            log::warn!("REEV_PLUGINS seed failed name={name} err={why}");
+        }
+    }
+
     /// The start path: an update re-copies the bundle on its own thread, so the hub and every
     /// `state_json` read do not wait for it (`ffi::start_json` holds the RUNTIME mutex for all of
     /// `start_inner`). Anything else - first install, already current, no bundle - runs here, where it
@@ -547,6 +574,7 @@ impl HubRuntime {
         // the snapshot store (files_dir/snapshots) and the review reads agree. Set before any worker thread starts.
         std::env::set_var("ZCODE_DATA_BASE_DIR", &data_dir);
         Self::seed_builtin_skills_on_start(&data_dir);
+        Self::seed_builtin_plugins(&data_dir);
         Self::prune_orphan_spills(&data_dir);
         // Default Android workspace root: Kotlin normally passes one; when it does not, fall back
         // to <files>/workspace. The Files panel lists it, so it must exist before the first session.

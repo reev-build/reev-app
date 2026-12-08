@@ -68,14 +68,12 @@ pub fn plugin_agent_roots(plugins: &[InstalledPlugin]) -> Vec<PathBuf> {
 
 pub const OFFICIAL_MARKETPLACE: &str = "zcode-plugins-official";
 pub const INLINE_MARKETPLACE: &str = "inline";
-/// Mirrors DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS (@zcode/shared).
-pub const DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS: [&str; 5] = [
-    "browser-use@zcode-plugins-official",
-    "document-skills@zcode-plugins-official",
-    "node-repl-host@zcode-plugins-official",
-    "skill-creator@zcode-plugins-official",
-    "zcode-guide@zcode-plugins-official",
-];
+// The default-enabled set used to be a hand-kept list here, copied from the
+// reference's stale `DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS` (@zcode/shared). It
+// named `document-skills`, which the reference split into documents/pdf/
+// presentations/spreadsheets, so four default-on plugins were off and one id
+// named nothing. It is now derived from the definitions in `plugins_seed`,
+// which is also what seeds the trees.
 const MANIFEST_PATHS: [&str; 3] = [
     ".zcode-plugin/plugin.json",
     ".claude-plugin/plugin.json",
@@ -349,7 +347,7 @@ pub fn plugin_roots_with_enabled(home: &Path, config: &PluginConfig) -> Vec<(Plu
             continue;
         }
         let enabled = config.enabled_plugin(&id)
-            .unwrap_or(cand.default_enabled || DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS.contains(&id.as_str()));
+            .unwrap_or(cand.default_enabled || crate::plugins_seed::is_default_enabled(&id));
         out.push((PluginRoot { plugin_id: id, name, marketplace: cand.marketplace, root: cand.root }, enabled));
     }
     out

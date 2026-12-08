@@ -93,6 +93,13 @@ class ReevRuntimeService : Service() {
                     val n = ReevBuiltinSkills.seed(File(applicationInfo.sourceDir), filesDir)
                     android.util.Log.i("ReevRuntime", "builtin-skills seed: " + (n?.toString() ?: "no bundle in APK"))
                 } catch (t: Throwable) { android.util.Log.w("ReevRuntime", "builtin-skills seed failed: " + t.message) }
+                // Bundled plugin trees: APK assets -> <filesDir>/.zcode/assets/builtin_plugins, where the
+                // Rust seeder (plugins_seed) copies them into the plugin cache. Idempotent (skips when the
+                // archive manifest is unchanged). Same rule as skills: a failure must not stop the hub.
+                try {
+                    val pn = ReevBuiltinPlugins.seed(File(applicationInfo.sourceDir), filesDir)
+                    android.util.Log.i("ReevRuntime", "builtin-plugins seed: " + (pn?.toString() ?: "no bundle in APK"))
+                } catch (t: Throwable) { android.util.Log.w("ReevRuntime", "builtin-plugins seed failed: " + t.message) }
                 // Debian rootfs: APK asset -> <filesDir>/debian-rootfs.tar.xz, where the Rust boot path
                 // reads and extracts it. Before start(), so first boot never races the copy. ~90 MB, copied
                 // once (digest-checked); a missing asset or bad digest only loses Debian, so log and carry on.

@@ -71,12 +71,28 @@ pub trait SessionStore: Send + Sync {
     fn recorder_salt_path(&self) -> Option<std::path::PathBuf> {
         None
     }
+
+    /// Append one trajectory line for a session, keeping the stored file under `max_bytes` by dropping
+    /// the oldest lines first. Default: this store keeps no trajectory.
+    fn append_trajectory(&self, id: &str, line: &str, max_bytes: u64) -> std::io::Result<()> {
+        let _ = (id, line, max_bytes);
+        Ok(())
+    }
+    /// The session's trajectory lines, oldest first. `None`: this store keeps none.
+    fn read_trajectory(&self, id: &str) -> Option<Vec<String>> {
+        let _ = id;
+        None
+    }
 }
 
 #[derive(Default)]
 pub struct MemStore {
     inner: Mutex<HashMap<String, (SessionMeta, Vec<Message>, Vec<Event>)>>,
     wire: Mutex<HashMap<String, Vec<serde_json::Value>>>,
+    /// Trajectory lines per session, bounded the same way the file is (oldest lines go first), with
+    /// their byte total kept alongside: summing the lines on every append made the append itself
+    /// O(turn), which the hot-loop bench noticed.
+    traj: Mutex<HashMap<String, (Vec<String>, u64)>>,
 }
 impl MemStore {
     pub fn new() -> Self {
@@ -93,6 +109,26 @@ impl SessionStore for MemStore {
     fn append_wire(&self, id: &str, evs: &[serde_json::Value]) -> std::io::Result<()> {
         self.wire.lock().unwrap_or_else(|e| e.into_inner()).entry(id.to_string()).or_default().extend(evs.iter().cloned());
         Ok(())
+    }
+    fn append_trajectory(&self, id: &str, line: &str, max_bytes: u64) -> std::io::Result<()> {
+        let mut g = self.traj.lock().unwrap_or_else(|e| e.into_inner());
+        let (v, total) = g.entry(id.to_string()).or_default();
+        v.push(line.to_string());
+        *total += line.len() as u64 + 1;
+        // The same ceiling the file enforces, so a test that runs on MemStore exercises the bound
+        // rather than a mock of it.
+        let mut from = 0usize;
+        while *total > max_bytes && v.len() - from > 1 {
+            *total -= v[from].len() as u64 + 1;
+            from += 1;
+        }
+        if from > 0 {
+            v.drain(0..from);
+        }
+        Ok(())
+    }
+    fn read_trajectory(&self, id: &str) -> Option<Vec<String>> {
+        Some(self.traj.lock().unwrap_or_else(|e| e.into_inner()).get(id).map(|(v, _)| v.clone()).unwrap_or_default())
     }
     fn read_wire(&self, id: &str, after: u64, limit: usize) -> Option<Vec<serde_json::Value>> {
         let g = self.wire.lock().unwrap_or_else(|e| e.into_inner());
@@ -123,6 +159,7 @@ impl SessionStore for MemStore {
     }
     fn delete(&self, id: &str) -> std::io::Result<()> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+        self.traj.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
         Ok(())
     }
 }
@@ -134,6 +171,9 @@ pub struct FileStore {
     /// The spill's cap has to be enforced where the allocation happens; the compaction-time roll is a sweep for
     /// what is already on disk, and a session that never compacts would grow past it forever.
     wire_bytes: Mutex<std::collections::HashMap<String, u64>>,
+    /// Bytes in each session's `trajectory.jsonl` as this process has written them (seeded from the
+    /// file's size on first use), so an append can tell whether a roll is due without reading it.
+    traj_bytes: Mutex<std::collections::HashMap<String, u64>>,
 }
 
 fn safe_id(id: &str) -> bool {
@@ -348,7 +388,7 @@ impl FileStore {
     pub fn new(root: impl Into<PathBuf>) -> std::io::Result<Self> {
         let root = root.into();
         fs::create_dir_all(&root)?;
-        Ok(Self { root, lock: Mutex::new(()), wire_bytes: Mutex::new(std::collections::HashMap::new()) })
+        Ok(Self { root, lock: Mutex::new(()), wire_bytes: Mutex::new(std::collections::HashMap::new()), traj_bytes: Mutex::new(std::collections::HashMap::new()) })
     }
     fn dir(&self, id: &str) -> std::io::Result<PathBuf> {
         if !safe_id(id) {
@@ -494,6 +534,35 @@ impl SessionStore for FileStore {
     }
     fn recorder_path(&self, id: &str) -> Option<PathBuf> {
         self.dir(id).ok().map(|d| d.join("recorder.jsonl"))
+    }
+    fn append_trajectory(&self, id: &str, line: &str, max_bytes: u64) -> std::io::Result<()> {
+        let d = self.dir(id)?;
+        fs::create_dir_all(&d)?;
+        let path = d.join(crate::trajectory::FILE);
+        // Roll before appending, so one append can never take the file past its bound: keep the tail
+        // that still fits with this line. The size is tracked as we append (seeded from the file the
+        // first time this process sees it, the way the wire spill does): re-reading an 8 MB file to
+        // decide whether it needs rolling would make every append cost the whole file.
+        let keep = max_bytes.saturating_sub(line.len() as u64 + 1);
+        {
+            let mut g = self.traj_bytes.lock().unwrap_or_else(|e| e.into_inner());
+            let seen = g.entry(id.to_string()).or_insert_with(|| fs::metadata(&path).map(|m| m.len()).unwrap_or(0));
+            if *seen > keep {
+                drop(g);
+                roll_jsonl(&path, keep)?;
+                *self.traj_bytes.lock().unwrap_or_else(|e| e.into_inner()).entry(id.to_string()).or_insert(0) = keep;
+            }
+        }
+        let mut f = fs::OpenOptions::new().create(true).append(true).open(&path)?;
+        f.write_all(line.as_bytes())?;
+        f.write_all(b"\n")?;
+        *self.traj_bytes.lock().unwrap_or_else(|e| e.into_inner()).entry(id.to_string()).or_insert(0) += line.len() as u64 + 1;
+        Ok(())
+    }
+    fn read_trajectory(&self, id: &str) -> Option<Vec<String>> {
+        let path = self.dir(id).ok()?.join(crate::trajectory::FILE);
+        let raw = fs::read_to_string(path).ok()?;
+        Some(raw.lines().map(str::to_string).collect())
     }
     fn recorder_salt_path(&self) -> Option<PathBuf> {
         Some(self.root.join("recorder.salt"))

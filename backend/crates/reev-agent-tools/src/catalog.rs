@@ -490,6 +490,53 @@ mod tests {
     }
 
     #[test]
+    fn the_description_says_regex_characters_are_literal() {
+        // Every term is escaped before it is matched, so `|`, `.*` and `(` are literal text. The
+        // reference says so in the same paragraph that lists the query forms ("Regular expressions are
+        // not supported... Characters such as \"|\" and \".*\" are treated literally"), and this port
+        // dropped it. A model that writes `grep|search` gets no hits and nothing tells it why.
+        let d = crate::contract::get("ToolSearch").expect("contract row").provider_description();
+        assert!(
+            d.to_lowercase().contains("regular expressions are not supported"),
+            "the sentence the reference has: {d}"
+        );
+        assert!(d.contains("treated literally"), "and what that means for a pattern: {d}");
+        // The reference has no fallback, so its sentence is the whole story there. This port retries a
+        // no-hit query through `search_fallback::bm25_fallback`, which splits on non-word characters -
+        // so "grep|search" does return hits here, and the text has to say so or it is untrue.
+        assert!(
+            d.contains("retried as a keyword search"),
+            "the retry the reference does not have: {d}"
+        );
+        // and the literal claim is true of the name scorer: the pattern is escaped, so "|" is a "|"
+        let re = word_boundary_pattern("grep|search").expect("pattern");
+        assert!(re.is_match("a grep|search query"), "the characters match themselves");
+        assert!(!re.is_match("grep or search"), "and are not an alternation");
+        let catalog = vec![cand("Grep", true), cand("CodeSearch", true)];
+        assert_eq!(search_tools("grep", &catalog, Some(5)).names, vec!["Grep"], "the plain term still matches");
+    }
+
+    #[test]
+    fn the_description_gives_the_calling_convention_this_tree_wires() {
+        // tool_search_host.rs:205-208 wires deferred tools only when the resolved mode is Local and
+        // returns None otherwise ("resolved mode {:?} is not wired in this tree"). The description
+        // this port ships is the reference's NATIVE one, which says a fetched tool is "callable
+        // exactly like any tool defined at the top of the prompt". In Local mode that is false: the
+        // call has to go through DeferredToolCall with {name, input}, and a direct call is refused.
+        // The reference keeps two descriptions for this reason (tool/search/description.ts:31-40,
+        // LOCAL_TOOL_SEARCH_DESCRIPTION).
+        let d = crate::contract::get("ToolSearch").expect("contract row").provider_description();
+        assert!(
+            d.contains("DeferredToolCall"),
+            "the only wired mode needs the wrapper's name in the text: {d}"
+        );
+        assert!(
+            !d.contains("callable exactly like any tool defined at the top of the prompt"),
+            "and must not promise a direct call this tree refuses: {d}"
+        );
+    }
+
+    #[test]
     fn search_tools_port() {
         let catalog = vec![
             ToolSearchCandidate {

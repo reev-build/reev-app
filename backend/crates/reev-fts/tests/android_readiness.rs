@@ -71,6 +71,12 @@ fn checkpoint_traffic_forever() {
     loop {
         batch(&mut ix, i, 50).unwrap();
         i += 50;
+        // Publish the committed row count. A WAL byte count is not a commit signal: a 50-message
+        // batch dirties ~50 FTS pages (~240 KB) before its commit frame, so the parent can see the
+        // WAL past its threshold while nothing has been committed at all.
+        let tmp = dir.join("committed.tmp");
+        std::fs::write(&tmp, i.to_string()).unwrap();
+        std::fs::rename(&tmp, dir.join("committed")).unwrap();
         if i.is_multiple_of(1000) {
             let _ = ix.compact(Some(&path), &reev_data::compact::CompactPolicy::default());
         }
@@ -121,18 +127,32 @@ fn kill_during_checkpoint_recovers() {
             .spawn()
             .unwrap();
         let wal = d.path().join("fts.sqlite-wal");
+        let marker = d.path().join("committed");
+        let committed = |m: &std::path::Path| -> i64 {
+            std::fs::read_to_string(m).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
+        };
+        // A committed batch first, then the WAL threshold. The order matters: the WAL crosses 256 KB
+        // inside the batch's own transaction, so with the byte threshold alone the kill lands on an
+        // empty index whenever the commit has not happened yet (measured 3 of 60 rounds), and
+        // "nothing survived" then says nothing about durability.
         let t0 = Instant::now();
+        while committed(&marker) == 0 {
+            assert!(t0.elapsed() < Duration::from_secs(60), "round {round}: child never committed a batch");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let t1 = Instant::now();
         while wal.metadata().map(|m| m.len()).unwrap_or(0) < 256 * 1024 {
-            assert!(t0.elapsed() < Duration::from_secs(60), "round {round}: WAL never grew");
+            assert!(t1.elapsed() < Duration::from_secs(60), "round {round}: WAL never grew");
             std::thread::sleep(Duration::from_millis(5));
         }
         std::thread::sleep(Duration::from_millis(round * 40)); // land at different checkpoint phases
+        let before = committed(&marker);
         c.kill().unwrap();
         c.wait().unwrap();
         let mut ix = FtsIndex::open(&d.path().join("fts.sqlite")).unwrap();
         ix.integrity_check().unwrap();
-        assert!(ix.message_count().unwrap() > 0, "round {round}: nothing survived the kill");
-        let n = ix.message_count().unwrap() as usize;
-        batch(&mut ix, n, 10).unwrap();
+        let n = ix.message_count().unwrap();
+        assert!(n >= before, "round {round}: {before} rows were committed before the kill, {n} survived: a committed batch was lost");
+        batch(&mut ix, n as usize, 10).unwrap();
     }
 }

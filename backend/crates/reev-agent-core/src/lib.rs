@@ -29,6 +29,7 @@ pub mod offpeak;
 pub mod rpc;
 pub mod store;
 pub mod taskindex;
+pub mod trajectory;
 pub mod testing;
 pub mod text;
 pub mod traits;

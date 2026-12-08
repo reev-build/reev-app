@@ -40,6 +40,10 @@ import '../shell/speech_output_controller.dart';
 import '../shell/markdown_context.dart';
 import '../shell/mermaid_wiring.dart';
 import '../shell/conversation_composer_style.dart';
+import '../sidebar/connected_sidebar.dart'
+    show markSessionUnread, renameSession, sessionFlagOverridesProvider, setSessionFlag;
+import '../sidebar/task_context_menu.dart'
+    show showTaskActionsSheet, showTaskRenameDialog;
 import '../sidebar/conversation_find.dart';
 import '../sidebar/conversation_find_bar.dart';
 import '../sidebar/search_backend.dart' show HubSearchBackend;
@@ -737,7 +741,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         brand: context.colors.brand,
       );
 
-  Widget? _row(BuildContext context, ConversationRow row, Widget def) {
+  Widget? _row(BuildContext context, ConversationRow row, Widget def,
+      {int? retryStrongerRowId}) {
     final raw = _c.rawRow(row.id);
     if (raw == null) return null;
     // Editing replaces the bubble in place (reference ConversationRowView: the
@@ -782,6 +787,14 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           ? null
           : (rowId, fb) =>
               _c.setAssistantFeedback('$rowId', AssistantFeedback.parse(fb)),
+      // Retry with a stronger model, on the answer the host picked as the
+      // target (row 78). Same action the pane host has always carried; the
+      // live transcript is reev_timeline_rows, which had no slot for it.
+      onRetryStrongerAssistant:
+          widget.readOnly || ref.read(hostRpcProvider) == null
+              ? null
+              : (rowId) => _retryStronger(context, '$rowId'),
+      retryStrongerRowId: retryStrongerRowId,
       toolRenderer: (ctx, v) {
         // A permission prompt that timed out comes back as a tool error whose
         // message is the engine's own sentence, "Permission denied: no answer"
@@ -1079,12 +1092,16 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     final wide = MediaQuery.sizeOf(context).width >= 768;
     final side = wide ? 16.0 : 8.0;
     final below = (wide ? 16.0 : 10.0) + MediaQuery.paddingOf(context).bottom;
+    // One label set for both the composer and the ring popup's loader below: the
+    // source names have to come from the same catalog as the rest of the popup,
+    // or an Arabic popup lists its sources in English.
+    final labels = composerLabels(context.r, hint: ComposerHintKind.followUp);
     return _ComposerFit(
       padding: EdgeInsetsDirectional.fromSTEB(side, 4, side, below),
       child: ReevComposerView(
         cardStyle: conversationComposerCardStyle(context),
         composerKey: ComposerKey(base.workspace, base.scope, widget.sessionId),
-        labels: composerLabels(context.r, hint: ComposerHintKind.followUp),
+        labels: labels,
         onAttach: () => pickComposerAttachment(context, ref,
             ComposerKey(base.workspace, base.scope, widget.sessionId)),
         // A pasted image arrives as bytes, not as a picked file; it becomes an
@@ -1120,7 +1137,11 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           if (b == null) return null;
           return [
             for (final r in b.rows)
-              ContextBreakdownRowView.humanized(r.key, tokens: r.tokens),
+              ContextBreakdownRowView(
+                key: r.key,
+                label: labels.contextSourceLabel(r.key),
+                tokens: r.tokens,
+              ),
           ];
         },
         // Levels saved in the model editor land in the live registry catalog;
@@ -1298,13 +1319,21 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
 
   /// Last completed assistant answer, only while nothing is streaming and the
   /// engine has not said the session is at its top tier.
+  ///
+  /// Row 78: this used to keep the row only `if (r.timeLabel != null)`, and
+  /// nothing in production ever sets AssistantTextRow.timeLabel (only tests
+  /// do), so the target was always null and the retry entry never drew on any
+  /// reply. The reference offers retry from the reply's own complete-only bar
+  /// (ConversationAssistantTextActions `onRetry`,
+  /// v4/ConversationRowView.tsx:1726 @82a618d4), so the last complete answer is
+  /// the target, which is what the loop's streaming guard already gives us.
   String? _retryStrongerRowId(SessionPaneState st) {
     if (widget.embedded || !st.capabilities.canSend) return null;
     String? last;
     for (final r in st.rows) {
       if (r is AssistantTextRow) {
         if (r.streaming) return null;
-        if (r.timeLabel != null) last = r.id;
+        last = r.id;
       }
     }
     if (last == null) return null;
@@ -1521,6 +1550,47 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     return null;
   }
 
+  /// The header's more action (row 125). Same sheet, same commands as the
+  /// sidebar row's long-press: rename, pin, archive, mark unread, copy session
+  /// id and copy workspace path. Restart is not here because this app has no
+  /// restart command - it is registered against the hub, not drawn as a dead
+  /// control.
+  void _openTaskActions(
+      BuildContext context, SessionPaneState st, String wsPath) {
+    final flags = ref.read(sessionFlagOverridesProvider)['${widget.sessionId}'] ??
+        const <String, bool>{};
+    showTaskActionsSheet(
+      context: context,
+      taskId: widget.sessionId,
+      title: st.title,
+      pinned: flags['pinned'] ?? false,
+      onRename: (newTitle) => renameSession(ref, widget.sessionId, newTitle),
+      onPin: (v) =>
+          setSessionFlag(ref, widget.sessionId, 'setSessionPinned', 'pinned', v),
+      onArchive: () => setSessionFlag(
+          ref, widget.sessionId, 'setSessionArchived', 'archived', true),
+      onMarkUnread: () => markSessionUnread(ref, widget.sessionId),
+      // Row 105's two live entries: the workspace in the Files tab and the
+      // provider configuration. The other four reference entries have no
+      // implementation in the app yet (see showTaskActionsSheet's note).
+      onOpenInFileManager: _showWorkspaceInFiles,
+      onGoToConfig: () => context.push(Routes.settingsModels),
+      workspacePath: wsPath.isEmpty ? null : wsPath,
+    );
+  }
+
+  /// The workspace in the app's file manager: the Files tab, whose root is the
+  /// workspace. Nothing opens without one - that tab could only show its empty
+  /// state.
+  void _showWorkspaceInFiles() {
+    final ws = ref.read(activeComposerBaseProvider)?.workspace.path;
+    if (ws == null || ws.isEmpty) return;
+    ref
+        .read(paneTabsProvider.notifier)
+        .open(const PaneTab('files', PaneTabKind.files, ''));
+    ref.read(chromeProvider.notifier).openSidePane();
+  }
+
   Widget _pane(BuildContext context, ChromeNotifier chrome) {
     return ValueListenableBuilder<SessionPaneState>(
       valueListenable: _c.state,
@@ -1558,6 +1628,9 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     final gitSummary = wsPath.isEmpty
         ? null
         : ref.watch(gitWorktreeSummaryProvider(wsPath)).valueOrNull;
+    // Read once per build: the probe inside has a side effect, and both the
+    // pane host and the row builder need the same answer.
+    final retryTarget = _retryStrongerRowId(st);
     return SessionPane(
       controller: _c,
       // Per-session reading position for the timeline (row 88): the session id
@@ -1569,7 +1642,8 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           ref.read(activeComposerBaseProvider)?.workspace.path ?? '',
       genUiSessionId: widget.sessionId,
       rowBuilder: (ctx, row, def) {
-        final view = _row(ctx, row, def);
+        final view = _row(ctx, row, def,
+            retryStrongerRowId: int.tryParse(retryTarget ?? ''));
         if (view == null) return null;
         final tint = _markTint(row.id);
         return tint == null ? view : ColoredBox(color: tint, child: view);
@@ -1676,6 +1750,22 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               onToggleSidePane: chrome.toggleSidePane,
               onToggleTerminal: chrome.toggleTerminal,
               onOpenWorkspace: chrome.openSidePane,
+              // Row 126: the title names the task and renames it. It must not
+              // swap in the workspace pane - the folder button beside it is the
+              // workspace entry point (reference WorkspaceHeaderSections.tsx
+              // :468-560 @82a618d4 keeps the two apart).
+              onRenameTask: () => showTaskRenameDialog(
+                    context: context,
+                    initial: st.title,
+                    onConfirm: (newTitle) =>
+                        renameSession(ref, widget.sessionId, newTitle),
+                  ),
+              // Row 125: the header's more action opens the task-action sheet
+              // the sidebar's long-press opens, so rename, pin, archive, mark
+              // unread and copy session id are reachable from the chat header
+              // (reference WorkspaceHeaderSections.tsx:583-600 puts the same
+              // actions behind the header ellipsis).
+              onTaskActions: () => _openTaskActions(context, st, wsPath),
               onEditUserMessage: _c.editUserQueryFn == null
                   ? null
                   : (rowId) => _editUserMessage(context, rowId),
@@ -1697,7 +1787,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               // workflow run's workId is its runId (state_session_controller.dart:1303).
               onCancelWorkflow:
                   _c.cancelWorkFn == null ? null : _c.cancelBackgroundWork,
-              retryStrongerRowId: _retryStrongerRowId(st),
+              retryStrongerRowId: retryTarget,
             ),
     );
   }

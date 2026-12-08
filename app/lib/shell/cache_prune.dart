@@ -22,6 +22,7 @@
 /// than a log line nobody reads.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show ValueNotifier, debugPrint;
@@ -29,6 +30,52 @@ import 'package:flutter/foundation.dart' show ValueNotifier, debugPrint;
 /// The cap. 256 MB: the cache holds derived bytes only, and every writer into it
 /// can regenerate what it lost.
 const int cacheCapBytes = 256 * 1024 * 1024;
+
+/// How often the running trim repeats while the app is up. Five minutes is
+/// short against the ten-minute in-use guard, so each run can still delete
+/// something, and long enough that a directory walk is not itself a cost.
+const Duration cacheTrimInterval = Duration(minutes: 5);
+
+/// The running trim: the boot pass, repeated while the app is up.
+///
+/// The boot pass alone was a bound that fired once per launch, which inside one
+/// long session did nothing at all - and a session is exactly when a writer can
+/// produce megabytes a second. Same three exclusions, same result object, and
+/// every run logged with what it removed and how much, so a number that moves
+/// leaves a record instead of an argument.
+///
+/// This limits the damage and does not stop the writer: if something still
+/// writes at 7 MB/s, a working trim means the cache stays bounded and the user
+/// loses the last ten minutes of derived output rather than finding gigabytes
+/// later. It is not the fix for the 6 GB.
+Timer startCacheTrim({
+  required CacheRpc rpc,
+  required String filesDir,
+  required String cacheDir,
+  Duration interval = cacheTrimInterval,
+  int capBytes = cacheCapBytes,
+}) {
+  return Timer.periodic(interval, (_) async {
+    try {
+      final r = await pruneCacheOnBoot(
+        rpc: rpc,
+        filesDir: filesDir,
+        cacheDir: cacheDir,
+        capBytes: capBytes,
+      );
+      if (r == null) {
+        debugPrint('REEV cache trim: skipped, attribution unavailable');
+        return;
+      }
+      debugPrint('REEV cache trim: ${r.beforeBytes} -> ${r.afterBytes} bytes, '
+          '${r.deletedFiles} files, ${r.freedBytes} bytes freed, '
+          'kept ${r.keptReferenced} referenced and ${r.keptRecent} recent, '
+          '${r.failedDeletes} refused');
+    } catch (e) {
+      debugPrint('REEV cache trim: failed: $e');
+    }
+  });
+}
 
 /// The in-use guard. See the library comment for why ten minutes.
 const Duration cacheMinAge = Duration(minutes: 10);

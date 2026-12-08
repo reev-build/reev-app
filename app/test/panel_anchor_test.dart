@@ -10,6 +10,8 @@ import 'package:reev_app/shell/services.dart';
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
+import 'package:reev_session_pane/reev_session_pane.dart'
+    show TimelineScrollMemory;
 import 'package:reev_state/reev_state.dart';
 
 import 'support.dart';
@@ -60,14 +62,31 @@ List<Row> _rows() => [
 
 void main() {
   setUpAll(loadReevTestFonts);
+  // TimelineView remembers each session's reading position in a process-wide
+  // store. Without this the tests contaminate each other: the notice test was
+  // mounting at the offset the capsule test left behind (240.0), its drag then
+  // clamped at maxScrollExtent, and its numbers depended on file order. Each
+  // test starts at a known position instead.
+  setUp(TimelineScrollMemory.shared.clear);
 
-Future<FakeTransport> mountTr(WidgetTester t, {String lang = 'en', double w = 390, double h = 844, double scale = 1, List<Map<String, dynamic>> pending = const [], List<Map<String, dynamic>> queue = const [], Map<String, dynamic> rest = const {}, bool hookGate = false}) async {
+PrefsRepository? lastPrefs;
+
+Future<FakeTransport> mountTr(WidgetTester t, {String lang = 'en', double w = 390, double h = 844, double scale = 1, List<Map<String, dynamic>> pending = const [], List<Map<String, dynamic>> queue = const [], Map<String, dynamic> rest = const {}, bool hookGate = false, bool seedPendingCommand = false}) async {
     t.view.physicalSize = Size(w * 2, h * 2);
     t.view.devicePixelRatio = 2;
     addTearDown(t.view.reset);
     final tr = FakeTransport();
+    // A command the engine never confirmed: the ledger is what
+    // pendingRecoveryCount reconciles against, so seeding it is the app's own
+    // path to the recovery banner rather than a test-only shortcut.
+    final prefs = PrefsRepository(MemoryKvStore());
+    lastPrefs = prefs;
+    if (seedPendingCommand) {
+      PendingCommandsLedger(prefs).add('cmd-lost-1', 's1', 'sendText', 1);
+    }
     await t.pumpWidget(ProviderScope(
       overrides: [
+        prefsRepositoryProvider.overrideWithValue(prefs),
       demoSessionsIndexOverride,
         localeProvider.overrideWith((_) => Locale(lang)),
         themeModeProvider.overrideWith((_) => ReevThemeMode.zaiDark),
@@ -171,24 +190,43 @@ Future<FakeTransport> mountTr(WidgetTester t, {String lang = 'en', double w = 39
 
   testWidgets('scrolled up: a generic height change (the notice banner) holds too',
       (t) async {
+    // This test passes, and its name still overstates what it covers.
+    //
+    // What it does not test: the notice banner. pendingRecoveryCount is 0 in
+    // this harness - the pending-command ledger is never seeded - so
+    // ReevPendingCommandRecoveryBanner never mounts (measured: an empty rect
+    // before and after the frame). The scene holds its reading line, but
+    // nothing appears above the list while it does, so the banner path its
+    // name describes is UNTESTED. That is a gap, not a green.
+    //
+    // What it does hold: with every test starting from a cleared
+    // TimelineScrollMemory (the setUp above), the line stays inside the 1.0pt
+    // tolerance across the frame.
+    //
     // Same fix, different cause: a notice above the conversation shortens the
     // list the same way, so the compensation must not be about the panel.
+    // The ledger is seeded so the banner this test is named for actually
+    // mounts; without it the scene held its line while nothing appeared.
     final tr = await mountTr(t, h: 600, queue: const []);
     await scrollUp(t);
     final before = t.getRect(find.text('first point'));
+    // The banner has to APPEAR for this test to mean anything, so the ledger
+    // gets its entry now, mid-scene: the next frame makes the controller
+    // reconcile it and pendingRecoveryCount goes from 0 to 1.
+    PendingCommandsLedger(lastPrefs!).add('cmd-lost-1', 's1', 'sendText', 1);
     tr.onFrame!(
         'sub1',
         ConversationFrame.snapshot(
             ConversationSnapshot(
                 seq: 2,
                 rows: RowsWindow(window: _rows(), totalCount: _rows().length, firstRowId: 1),
-                rest: const {'revision': 8, 'pendingCommands': [
-                  {'commandId': 'lost-1'}
-                ]}),
+                rest: const {'revision': 8}),
             toSeq: 2));
     for (var i = 0; i < 8; i++) {
       await t.pump(const Duration(milliseconds: 150));
     }
+    expect(find.textContaining('could not be confirmed'), findsOneWidget,
+        reason: 'the recovery banner is actually up for this scene');
     final after = t.getRect(find.text('first point'));
     expect(after.top, closeTo(before.top, 1.0),
         reason: 'any viewport height change holds the reading position');

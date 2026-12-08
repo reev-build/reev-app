@@ -28,7 +28,7 @@ import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
 import 'package:reev_session_pane/reev_session_pane.dart'
-    show AccessModeDropdown, ApprovalMode;
+    show AccessModeDropdown, ApprovalMode, TimelineScrollMemory;
 import 'package:reev_state/reev_state.dart';
 
 import 'support.dart';
@@ -131,6 +131,9 @@ Future<void> _pickPlan(WidgetTester t) async {
 }
 
 void main() {
+  // The reading position is process-wide, so one test's scroll offset would
+  // be the next test's starting point. Start every test from the top.
+  setUp(() => TimelineScrollMemory.shared.clear());
   setUpAll(loadReevTestFonts);
 
   testWidgets('home: the pick lands in the composer draft, and no mode command '
@@ -171,6 +174,69 @@ void main() {
         reason: 'the control shows the pick the draft carries');
     expect(tr.sent.map((c) => c.$1), ['createSession'],
         reason: 'no revision means no switchCollaborationMode, only the prewarm');
+  });
+
+  // Row 18 says one tap on Full access takes effect with no confirmation. It
+  // does not: the composer's control is AccessModeDropdown, whose _open applies
+  // showFullAccessConfirm before it ever calls onSelected
+  // (access_mode_menu.dart:118-131), which is the reference's own gate
+  // (V4ComposerModeControls.tsx:64-70 useYoloModeConfirmation, drawn in the
+  // ConfirmDialog shape at ConfirmDialog.tsx:135-211). The row's evidence read
+  // _onModeSelected, one layer below the gate. This test pins the behaviour that
+  // is already there, including that exactly one confirmation appears - a second
+  // gate added on top would show two.
+  testWidgets('picking Full access asks first, and the pick lands only after '
+      'the acknowledgement', (t) async {
+    t.view.physicalSize = const Size(412 * 2, 915 * 2);
+    t.view.devicePixelRatio = 2;
+    addTearDown(t.view.reset);
+
+    final tr = _WsTransport();
+    final container = ProviderContainer(overrides: [
+      conversationTransportProvider.overrideWithValue(tr),
+      composerPortProvider.overrideWithValue(FakePort()),
+      activeComposerBaseProvider.overrideWith((_) => _base()),
+    ]);
+    addTearDown(() async {
+      await t.pumpWidget(const SizedBox());
+      container.dispose();
+    });
+
+    await t.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: _app(const Scaffold(
+            resizeToAvoidBottomInset: false,
+            body: SessionScreen(sessionId: 's1')))));
+    await t.pump();
+    tr.push(rowsFrame([userRow()]));
+    await t.pump();
+    await t.pump();
+
+    await t.tap(find.byKey(const Key('access-mode')));
+    await t.pump(const Duration(milliseconds: 300));
+    await t.tap(find.byKey(const Key('access-option-yolo')));
+    await t.pump(const Duration(milliseconds: 300));
+
+    expect(find.byKey(const Key('yolo-confirm-cta')), findsOneWidget,
+        reason: 'entering full access is confirmed first');
+    expect(container.read(composerDraftProvider(_scope)).mode, isNot('yolo'),
+        reason: 'nothing is applied before the acknowledgement');
+
+    await t.tap(find.byKey(const Key('yolo-confirm-ack')));
+    await t.pump();
+    expect(t.widget<Checkbox>(find.byKey(const Key('yolo-confirm-ack'))).value,
+        isTrue,
+        reason: 'the acknowledgement is what enables the confirm');
+    await t.ensureVisible(find.byKey(const Key('yolo-confirm-cta')));
+    await t.pump();
+    await t.tap(find.byKey(const Key('yolo-confirm-cta')));
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pump();
+
+    expect(find.byKey(const Key('yolo-confirm-cta')), findsNothing,
+        reason: 'one confirmation, and it is closed');
+    expect(container.read(composerDraftProvider(_scope)).mode, 'yolo',
+        reason: 'after the confirmation the pick lands like any other');
   });
 
   testWidgets('session: a pick on a snapshot with no revision stays in the '

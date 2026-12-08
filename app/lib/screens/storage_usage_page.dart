@@ -124,6 +124,11 @@ class _StorageUsagePageState extends State<StorageUsagePage> {
         // its own entry names, then the residual.
         for (final c in u.cacheChildren) _entry(context, c, mono),
         if (u.cacheUnattributed != null) _entry(context, u.cacheUnattributed!, mono),
+        // What lives beside files/ and cache/ in the app's own directory. The
+        // WebView's data directory is one of these, and it is the one place a
+        // browser cache can fill with nothing on this page to show it.
+        if (u.appRoot != null) _entry(context, u.appRoot!, mono),
+        for (final c in u.appRootChildren) _entry(context, c, mono),
         const Divider(height: ReevSpacing.s6),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: ReevSpacing.s2),

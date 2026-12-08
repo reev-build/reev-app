@@ -1,8 +1,10 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' show MaterialApp, Material;
+import 'package:reev_composer/reev_composer.dart' show composerLabelsFrom;
 import 'package:reev_composer/src/context_breakdown_panel.dart';
 import 'package:reev_design/reev_design.dart';
+import 'package:reev_l10n/reev_l10n.dart';
 
 Widget host(Widget child) => MaterialApp(
       theme: ReevTheme.zaiDark(),
@@ -36,7 +38,7 @@ Widget panel({
 }) =>
     ContextBreakdownPanel(
       rows: rows,
-      unavailableLabel: 'unavailable',
+      unavailableLabel: 'not counted',
       failedLabel: 'breakdown unavailable',
       estimateLabel: 'estimated over the assembled request',
       loading: loading,
@@ -56,17 +58,57 @@ List<String> renderedTexts(WidgetTester t) => [
     ];
 
 void main() {
-  testWidgets('a row with no number reads unavailable, a sent zero stays zero',
+  testWidgets('a row with no number reads not counted, a sent zero stays zero',
       (t) async {
     await t.pumpWidget(host(panel(rows: rowsFromKeys(
       const ['messages', 'summary', 'system'],
-      tokens: const {'messages': 3300, 'summary': 0},
+      tokens: const {'messages': 3300, 'summary': 0, 'system': 3300},
     ))));
-    expect(find.text('3.3K'), findsOneWidget);
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('unavailable'), findsOneWidget);
+    // Two measured sources of 3300 and one the hub reported as 0: half the
+    // measured breakdown each, and the reported zero is a zero share, not a
+    // blank.
+    expect(find.text('50%'), findsNWidgets(2));
+    expect(find.text('0%'), findsOneWidget);
+    expect(find.text('not counted'), findsNothing);
     expect(find.byKey(const ValueKey('context-breakdown-estimate-note')),
         findsOneWidget);
+  });
+
+  testWidgets('a share is of the measured sources, and the reference shape holds',
+      (t) async {
+    await t.pumpWidget(host(panel(rows: rowsFromKeys(sevenSources, tokens: const {
+      'system': 1500,
+      'tools': 7000,
+      'memoryInstructions': 900,
+      'summary': 0,
+      'messages': 3300,
+    }))));
+    // 12700 measured tokens. Shares are computed from what was measured, like
+    // the reference (contextUsage.tsx:186-192), not from the context window:
+    // a share of the window would be a second claim about the same number.
+    expect(find.text('11.8%'), findsOneWidget); // system 1500
+    expect(find.text('55.1%'), findsOneWidget); // tools 7000
+    expect(find.text('7.1%'), findsOneWidget); // memory 900
+    expect(find.text('0%'), findsOneWidget); // summary, reported 0
+    expect(find.text('26%'), findsOneWidget); // messages 3300
+    expect(find.text('not counted'), findsNWidgets(2));
+  });
+
+  testWidgets('a measured source draws a filled swatch, an unmeasured one hollow',
+      (t) async {
+    await t.pumpWidget(host(panel(rows: rowsFromKeys(sevenSources, tokens: const {
+      'system': 1500,
+      'messages': 3300,
+    }))));
+    BoxDecoration swatch(String key) => t
+        .widget<Container>(find.byKey(ValueKey('context-breakdown-swatch-$key')))
+        .decoration! as BoxDecoration;
+    expect(swatch('system').color, isNot(const Color(0x00000000)));
+    expect(swatch('messages').color, isNot(const Color(0x00000000)));
+    expect(swatch('tool_prompt').color, const Color(0x00000000),
+        reason: 'nothing was measured for it, so the swatch stays hollow');
+    // The tones differ per source, so the rows read as a key rather than a list.
+    expect(swatch('system').color, isNot(swatch('messages').color));
   });
 
   testWidgets('no rendered string is a source identifier', (t) async {
@@ -98,6 +140,14 @@ void main() {
     }
   });
 
+  test('a share of nothing has no denominator and prints none', () {
+    expect(breakdownShareLabel(3000, 12700), '23.6%');
+    expect(breakdownShareLabel(0, 12700), '0%');
+    expect(breakdownShareLabel(1, 3), '33.3%');
+    expect(breakdownShareLabel(5, 0), isNull,
+        reason: 'nothing measured: no share exists to print');
+  });
+
   testWidgets('a failed fetch is one line, never a list of zeroes', (t) async {
     await t.pumpWidget(host(panel(rows: const [], failed: true)));
     expect(find.text('breakdown unavailable'), findsOneWidget);
@@ -113,7 +163,7 @@ void main() {
         calls++;
         return null;
       },
-      unavailableLabel: 'unavailable',
+      unavailableLabel: 'not counted',
       failedLabel: 'breakdown unavailable',
       estimateLabel: 'estimated over the assembled request',
     )));
@@ -122,20 +172,46 @@ void main() {
     expect(find.text('breakdown unavailable'), findsOneWidget);
   });
 
+  // The frames below are the only place in this file that draws the app's own
+  // copy. The panel takes every label as a parameter, so a fixture of its own
+  // would pin strings no user ever sees: the first cut of these frames used the
+  // wire-key humanizer and a hand-written footer, which is exactly the behaviour
+  // this patch removes, and the golden would have kept passing while the shipped
+  // words drifted. These come from the catalog, built the way session_screen
+  // builds them.
+  Future<Widget> catalogPanel(ReevL10n l, {bool failed = false}) async {
+    final labels = composerLabelsFrom(l);
+    return ContextBreakdownPanel(
+      rows: [
+        for (final k in sevenSources)
+          ContextBreakdownRowView(
+            key: k,
+            label: labels.contextSourceLabel(k),
+            tokens: const {
+              'system': 1500,
+              'tools': 7000,
+              'memoryInstructions': 900,
+              'summary': 0,
+              'messages': 3300,
+            }[k],
+          ),
+      ],
+      unavailableLabel: labels.contextBreakdownUnavailable,
+      failedLabel: labels.contextBreakdownFailed,
+      estimateLabel: labels.contextBreakdownEstimate,
+      failed: failed,
+    );
+  }
+
   testWidgets('frames: the three states a user actually hits', (t) async {
     t.view.physicalSize = const Size(320, 220);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
+    final en = await ReevL10n.delegate.load(const Locale('en'));
     for (final entry in {
-      'ok': panel(rows: rowsFromKeys(sevenSources, tokens: const {
-        'system': 1500,
-        'tools': 7000,
-        'memoryInstructions': 900,
-        'summary': 0,
-        'messages': 3300,
-      })),
-      'failed': panel(rows: const [], failed: true),
-      'nohub': panel(rows: const [], failed: true),
+      'ok': await catalogPanel(en),
+      'failed': await catalogPanel(en, failed: true),
+      'nohub': await catalogPanel(en, failed: true),
     }.entries) {
       await t.pumpWidget(host(entry.value));
       await t.pumpAndSettle();

@@ -29,6 +29,7 @@ pub mod pinning;
 pub mod plugin_install;
 pub mod plugin_management;
 pub mod plugins_agent;
+pub mod plugins_seed;
 pub mod plugin_sync;
 pub mod plugin_sync_market;
 pub mod plugins;

@@ -180,6 +180,50 @@ void main() {
     expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '');
   });
 
+  testWidgets('a send mid-composition sends the word the person can see',
+      (tester) async {
+    final h = H();
+    await h.mount(tester);
+    final field = find.byType(TextField);
+    await tester.enterText(field, 'مرحبا بالع');
+    await tester.pump();
+    // An Arabic IME keeps the last word in a composing region until it is
+    // committed; the send circle must commit it rather than ship it open or
+    // swallow the tap.
+    tester.testTextInput.updateEditingValue(const TextEditingValue(
+      text: 'مرحبا بالع',
+      selection: TextSelection.collapsed(offset: 10),
+      composing: TextRange(start: 6, end: 10),
+    ));
+    await tester.pump();
+    await tester.tap(btn('Send'));
+    await tester.pump();
+    await tester.pump();
+    expect(h.port.sent.single.text, 'مرحبا بالع');
+    expect(tester.widget<TextField>(field).controller!.text, '');
+  });
+
+  for (final dir in [TextDirection.ltr, TextDirection.rtl]) {
+    testWidgets('order: field above the row, attach on the start side of send (${dir.name})',
+        (tester) async {
+      final h = H();
+      await h.mount(tester, dir: dir);
+      final l = labels(dir == TextDirection.rtl);
+      final field = tester.getRect(find.byType(TextField));
+      final attach = tester.getRect(find.bySemanticsLabel(l.attach));
+      final send = tester.getRect(find.bySemanticsLabel(l.send));
+      expect(field.bottom, lessThanOrEqualTo(attach.top),
+          reason: 'the field is above the control row');
+      if (dir == TextDirection.ltr) {
+        expect(attach.left, lessThan(send.left),
+            reason: 'ltr: attach sits before send');
+      } else {
+        expect(attach.left, greaterThan(send.left),
+            reason: 'rtl: the row mirrors, so attach sits to the right of send');
+      }
+    });
+  }
+
   for (final dark in [true, false]) {
     testWidgets('picks up the Reev ${dark ? 'dark' : 'light'} theme from material_ui (no explicit overrides)',
         (tester) async {
@@ -597,6 +641,30 @@ void main() {
     // made the node read "Model\nModel" on a fresh install.
     expect(find.bySemanticsLabel('Model'), findsOneWidget);
   });
+  // Row 30: the context popup offers the compression command the reference
+  // sends from it (contextUsage.tsx:237 getContextCompressionCommand ->
+  // "/compact"), and sending it must not eat the draft.
+  testWidgets('the context popup sends /compact and keeps the draft', (tester) async {
+    final h = H();
+    await h.mount(tester,
+        usage: true,
+        delegates: const [
+          ...ReevL10n.localizationsDelegates,
+          ...GlobalMaterialLocalizations.delegates,
+        ]);
+    await tester.enterText(find.byType(TextField), 'half written');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('context-usage')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('context-compress')), findsOneWidget);
+    expect(find.text('Compress'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('context-compress')));
+    await tester.pumpAndSettle();
+    expect(h.port.sent.single.text, '/compact');
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'half written');
+  });
+
   // Row 17: with many models the reference filters by typing
   // (ComposerModelMenu.tsx:225-290 @82a618d4), with a clear button and an empty
   // line. The strings are catalog keys, so this also proves the search row only

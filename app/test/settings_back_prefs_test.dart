@@ -36,7 +36,7 @@ void main() {
     applySettingsPrefs(c, '{not json');
     applySettingsPrefs(c, '{"keepAwake":"yes","codeFontSize":"x"}');
     expect(c.keepAwake, isFalse);
-    expect(c.codeFontSize, 13);
+    expect(c.codeFontSize, kCodeFontSizeDefault);
   });
 
   testWidgets('Back from a section returns to the hub, then leaves Settings',

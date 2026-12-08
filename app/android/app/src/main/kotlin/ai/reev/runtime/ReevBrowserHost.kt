@@ -239,6 +239,10 @@ class ReevBrowserHost(
                         ext.intercept(key, r)
                     } catch (e: Blocked) { WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), "".byteInputStream()) }
                 override fun onPageStarted(v: WebView, url: String?, favicon: Bitmap?) { ext.onPageStarted(key, v) }
+                // The WebView's HTTP cache has no ceiling of its own on Android,
+                // so it is measured here, after each load, and cleared when it
+                // passes one.
+                override fun onPageFinished(v: WebView, url: String?) { enforceCacheCeiling(key, v) }
                 override fun onReceivedHttpError(v: WebView, r: WebResourceRequest, e: WebResourceResponse) { ext.onHttpError(key, r, e.statusCode, e.responseHeaders) }
                 override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) { ext.onNetError(key, r, e.errorCode, e.description?.toString() ?: "") }
             }
@@ -327,6 +331,40 @@ class ReevBrowserHost(
             (t.web.parent as? android.view.ViewGroup)?.removeView(t.web)
             t.web.destroy()
         }
+    }
+
+    /**
+     * Keep the WebView's own HTTP cache under [CACHE_CEILING_BYTES].
+     *
+     * That cache lives in the app's WebView data directory, not in cacheDir, so
+     * the app's cache trim cannot see it and Android's "Clear cache" does not
+     * clear it. WebView exposes no byte quota on Android - the quota belongs to
+     * the HTTP cache it owns - so the honest ceiling is a measurement after each
+     * page load and a clear when it passes it. Measuring a directory is cheap
+     * next to a page load, and this is deliberately the same 256 MB the app's
+     * own prune uses: one cache ceiling in this app, not two.
+     *
+     * Closing a tab already clears the cache (closeTab -> clearCache(true)), so
+     * a session that ends takes its cache with it; this is the case where a
+     * single session browses long enough to fill it while the tab stays open.
+     */
+    private fun enforceCacheCeiling(key: String, web: WebView) {
+        val dir = java.io.File(ctx.applicationInfo.dataDir, WEBVIEW_DATA_DIR)
+        val bytes = dirBytes(dir)
+        if (bytes <= CACHE_CEILING_BYTES) return
+        onUi { web.clearCache(true) }
+        Log.i(TAG, "webview cache over ceiling: $bytes bytes in ${dir.path}, cleared (tab=$key)")
+    }
+
+    /** Bytes under [root], symlinks counted as themselves and never followed. */
+    internal fun dirBytes(root: java.io.File, depth: Int = 0): Long {
+        if (depth > 8) return 0L
+        val entries = root.listFiles() ?: return 0L
+        var total = 0L
+        for (e in entries) {
+            total += if (e.isDirectory) dirBytes(e, depth + 1) else e.length()
+        }
+        return total
     }
 
     private fun <T> onUi(f: () -> T): T {
@@ -595,6 +633,12 @@ class ReevBrowserHost(
     }
 
     companion object {
+        /** The WebView's own data directory, beside files/ and cache/ in the app root. */
+        internal const val WEBVIEW_DATA_DIR = "app_webview"
+
+        /** The same ceiling the app's cache prune uses, so the app has one number. */
+        internal const val CACHE_CEILING_BYTES = 256L * 1024 * 1024
+
         private const val TAG = "ReevBrowserHost"
 
         /** The surface key the pane uses before the engine has driven any workspace. */

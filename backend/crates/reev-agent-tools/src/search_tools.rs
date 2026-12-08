@@ -123,7 +123,7 @@ impl Tool for Grep {
         crate::contract::get("Grep").unwrap().provider_description()
     }
     fn input_schema(&self) -> Value {
-        json!({"type":"object","properties":{
+        let mut schema = json!({"type":"object","properties":{
             "pattern":{"type":"string","description":"The regular expression pattern to search for in file contents"},
             "path":{"type":"string","description":"File or directory to search in. Defaults to current working directory."},
             "glob":{"type":"string","description":"Glob pattern to filter files (e.g. \"*.js\", \"*.{ts,tsx}\")"},
@@ -134,7 +134,9 @@ impl Tool for Grep {
             "type":{"type":"string","description":"Only files of this type: js, ts, py, rust, go, java, kotlin, c, cpp, md, json, yaml, toml, html, css, sh, swift, ruby, txt, sql, xml, log, dart, php, lua (long spellings such as typescript, text and python work too). Omit it to search every file."},
             "head_limit":{"type":"number"},"offset":{"type":"number"},
             "multiline":{"type":"boolean"}
-        },"required":["pattern"],"additionalProperties":false})
+        },"required":["pattern"],"additionalProperties":false});
+        crate::contract::fill_property_descriptions(&mut schema, "Grep");
+        schema
     }
     fn kind(&self) -> ToolKind {
         ToolKind::Read

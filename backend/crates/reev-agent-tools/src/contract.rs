@@ -75,6 +75,61 @@ impl Contract {
     }
 }
 
+/// Fill in the property descriptions a hand-written schema left out, from the contract row of the
+/// same tool. A handler that writes its own `json!` schema is stating the shape, which is its
+/// business; the sentence on each property is the contract's, and copying fifteen of them by hand
+/// makes a second source for text that must not drift, which is the defect this file is about. A
+/// description the schema already carries is left alone, so a handler that wants its own sentence
+/// writes one. Returns how many were filled.
+pub fn fill_property_descriptions(schema: &mut Value, contract_name: &str) -> usize {
+    fn walk(node: &mut Value, want: &Value) -> usize {
+        let mut filled = 0;
+        match node {
+            Value::Object(map) => {
+                let want_map = want.as_object();
+                for (key, child) in map.iter_mut() {
+                    let want_child = want_map.and_then(|m| m.get(key));
+                    if key == "properties" {
+                        if let (Some(props), Some(want_props)) =
+                            (child.as_object_mut(), want_child.and_then(Value::as_object))
+                        {
+                            for (name, prop) in props.iter_mut() {
+                                let Some(want_prop) = want_props.get(name) else { continue };
+                                if prop.get("description").is_some() {
+                                    continue;
+                                }
+                                if let Some(text) = want_prop.get("description").and_then(Value::as_str) {
+                                    if let Some(obj) = prop.as_object_mut() {
+                                        obj.insert("description".to_string(), Value::String(text.to_string()));
+                                        filled += 1;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if let Some(want_child) = want_child {
+                        filled += walk(child, want_child);
+                    }
+                }
+            }
+            Value::Array(items) => {
+                if let Some(want_items) = want.as_array() {
+                    for (i, item) in items.iter_mut().enumerate() {
+                        if let Some(want_item) = want_items.get(i) {
+                            filled += walk(item, want_item);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        filled
+    }
+    let Some(contract) = get(contract_name) else { return 0 };
+    let want = contract.input_schema.clone();
+    walk(schema, &want)
+}
+
 impl Contract {
     /// One dumped row, field for field.
     ///
@@ -784,15 +839,6 @@ mod tests {
         ("ExitPlanMode", "/properties/allowedPrompts"),
         ("ExitPlanMode", "/properties/allowedPrompts/items/properties/prompt"),
         ("ExitPlanMode", "/properties/allowedPrompts/items/properties/tool"),
-        ("Grep", "/properties/-A"),
-        ("Grep", "/properties/-B"),
-        ("Grep", "/properties/-C"),
-        ("Grep", "/properties/-i"),
-        ("Grep", "/properties/context"),
-        ("Grep", "/properties/head_limit"),
-        ("Grep", "/properties/multiline"),
-        ("Grep", "/properties/offset"),
-        ("Grep", "/properties/output_mode"),
         ("TodoWrite", "/properties/todos/items/properties/content"),
         ("TodoWrite", "/properties/todos/items/properties/priority"),
         ("TodoWrite", "/properties/todos/items/properties/status"),

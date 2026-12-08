@@ -40,11 +40,13 @@ const CORE: &[&str] = &[
     // It has no `SIMPLE_TOOLS` entry: its input is the contract's own questions-only array, so the
     // flat adapter has nothing to adapt and must not reshape it.
     "AskUserQuestion",
-    // `js` is ours, not the reference's: the reference ships no JS tool at all, and this is the
-    // only JS execution surface in the harness. It is in CORE deliberately, so the model knows it
-    // exists without having to search for it - a capability the model never sees is a capability
-    // we did not build. It also stays reachable through ToolSearch, because catalog rows are built
-    // per registered tool rather than per CORE membership.
+    // `js` is ours, not the reference's: the reference ships a JS tool and defers it through its
+    // own per-tool metadata, so keeping js resident here is our deviation rather than the
+    // reference's shape. It is resident because it exists only in builds that ship the embedded
+    // runtime, where it is the only JS execution surface. It stays reachable through ToolSearch
+    // either way, since catalog rows are built per registered tool rather than per CORE
+    // membership. This reasoning is about js alone: the reference decides deferral per tool, so a
+    // name in this list says nothing about whether the reference defers that tool.
     "js",
 ];
 

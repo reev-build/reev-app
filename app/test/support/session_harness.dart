@@ -96,11 +96,16 @@ Future<SessionHarness> mountSession(
   String sessionId = 's1',
   bool readOnly = false,
   bool commands = false,
+  List<Override> overrides = const [],
 }) async {
   final transport = commands ? CommandFrameTransport() : FrameTransport();
   final container = ProviderContainer(overrides: [
     conversationTransportProvider.overrideWithValue(transport),
     composerPortProvider.overrideWithValue(_Port()),
+    // The screen's own wiring (host RPC, session pushes) is supplied by a test
+    // that needs a surface mounted on top of it; everything else keeps the
+    // defaults above.
+    ...overrides,
   ]);
   addTearDown(() async {
     // Unmount before disposing: a container disposed under a live tree tears

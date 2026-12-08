@@ -7585,7 +7585,7 @@
   "connectBody": "أدخل عنوان خادم Reev ورمز الدخول.",
   "connectUrlLabel": "عنوان الخادم",
   "connectTokenLabel": "رمز الدخول",
-  "connectOriginLabel": "Origin (اختياري)",
+  "connectOriginLabel": "الأصل (اختياري)",
   "connectErrEmpty": "أدخل عنوان الخادم.",
   "connectErrUrl": "هذا العنوان غير صالح.",
   "connectErrScheme": "استخدم عنوانًا يبدأ بـ ws:// أو wss:// أو http:// أو https://.",

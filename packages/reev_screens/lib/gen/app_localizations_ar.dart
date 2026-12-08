@@ -795,7 +795,7 @@ class ScreensL10nAr extends ScreensL10n {
   String get connectTokenLabel => 'رمز الدخول';
 
   @override
-  String get connectOriginLabel => 'Origin (اختياري)';
+  String get connectOriginLabel => 'الأصل (اختياري)';
 
   @override
   String get connectErrEmpty => 'أدخل عنوان الخادم.';

@@ -74,6 +74,7 @@ class ReevApprovalDock extends StatelessWidget {
     this.freeTextHint,
     this.freeTextSendLabel,
     this.onFreeText,
+    this.noteFocusNode,
     this.pinActions = false,
     this.keyboardHint,
     this.originLabel,
@@ -116,6 +117,11 @@ class ReevApprovalDock extends StatelessWidget {
   final String? freeTextHint;
   final String? freeTextSendLabel;
   final ValueChanged<String>? onFreeText;
+
+  /// Focus target for the free-text note. The host owns it so it can move
+  /// focus onto the field when the note is the row the user picked; without
+  /// it the field is reachable only by tapping.
+  final FocusNode? noteFocusNode;
 
   /// Keep the option rows and Confirm pinned while the content above them
   /// scrolls, the way the reference's bounded permission dialog does
@@ -406,6 +412,7 @@ class ReevApprovalDock extends StatelessWidget {
                         hint: freeTextHint!,
                         sendLabel: freeTextSendLabel ?? '',
                         onSend: onFreeText!,
+                        focusNode: noteFocusNode,
                       ),
                     ],
                   ],
@@ -560,6 +567,11 @@ class _NumberedOption extends StatelessWidget {
         selected: option.selected,
         child: InkWell(
           key: ValueKey('approval-option-$index'),
+          focusNode: option.focusNode,
+          // Programmatic focus (a permission opening, a row being picked) is
+          // for the screen reader, not for the eye: the reference has no focus
+          // ring on these rows either.
+          focusColor: Colors.transparent,
           onTap: option.onTap == null
               ? null
               : () {
@@ -1506,6 +1518,7 @@ class ReevApprovalOption {
     this.onTap,
     this.reject = false,
     this.selected = false,
+    this.focusNode,
   });
 
   /// The row the user picked but has not answered yet: drawn with a wash and
@@ -1523,6 +1536,12 @@ class ReevApprovalOption {
   final IconData? icon;
   final ReevApprovalOptionKind kind;
   final VoidCallback? onTap;
+
+  /// Where focus lands when the row is picked or when the dock opens on it, so
+  /// a screen reader announces the choice rather than leaving focus behind.
+  /// The row paints no focus highlight (see [_NumberedOption]): on a phone a
+  /// ring around a full-width row reads as a stray box, not as focus.
+  final FocusNode? focusNode;
 }
 
 class _ExtraOption extends StatelessWidget {
@@ -1612,10 +1631,12 @@ class _FreeText extends StatefulWidget {
     required this.hint,
     required this.sendLabel,
     required this.onSend,
+    this.focusNode,
   });
   final String hint;
   final String sendLabel;
   final ValueChanged<String> onSend;
+  final FocusNode? focusNode;
   @override
   State<_FreeText> createState() => _FreeTextState();
 }
@@ -1650,6 +1671,7 @@ class _FreeTextState extends State<_FreeText> {
         Expanded(
           child: TextField(
             controller: _c,
+            focusNode: widget.focusNode,
             onChanged: (_) => setState(() {}),
             onSubmitted: (_) => _send(),
             textInputAction: TextInputAction.send,

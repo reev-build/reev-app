@@ -32,11 +32,55 @@ class _PermissionDockState extends State<PermissionDock> {
   /// decision, and one tap away from any row it can be a mis-tap.
   String? _picked;
 
+  /// Focus targets: one per numbered row, keyed by option id, plus the note
+  /// field. A permission that appears moves focus onto its first option, so a
+  /// screen reader announces the choice instead of leaving focus on whatever
+  /// was behind it (PermissionDialog.tsx:637-660 does the same in the web
+  /// dialog). The rows paint no focus highlight of their own, because a ring
+  /// around a full-width row on a phone reads as a stray box.
+  final Map<String, FocusNode> _rowFocus = <String, FocusNode>{};
+  final FocusNode _noteFocus = FocusNode(debugLabel: 'permission-note');
+
+  FocusNode _rowNodeFor(String id) => _rowFocus.putIfAbsent(
+      id, () => FocusNode(debugLabel: 'permission-option-$id'));
+
+  @override
+  void initState() {
+    super.initState();
+    _focusFirstOption();
+  }
+
+  @override
+  void dispose() {
+    for (final n in _rowFocus.values) {
+      n.dispose();
+    }
+    _noteFocus.dispose();
+    super.dispose();
+  }
+
   @override
   void didUpdateWidget(PermissionDock old) {
     super.didUpdateWidget(old);
     // A different prompt is a different question; the pick does not carry.
-    if (old.prompt.id != widget.prompt.id) _picked = null;
+    if (old.prompt.id != widget.prompt.id) {
+      _picked = null;
+      _focusFirstOption();
+    }
+  }
+
+  /// Focus the first row the user can answer, once the dock is laid out - but
+  /// never away from a field that already holds the keyboard. A permission can
+  /// arrive while someone is mid-message in the composer, and pulling focus
+  /// out of that field would swallow what they were writing.
+  void _focusFirstOption() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _noteOwnsKeyboard()) return;
+      final first =
+          widget.prompt.options.where((e) => !e.freeText && e.enabled).firstOrNull;
+      if (first == null) return;
+      _rowNodeFor(first.id).requestFocus();
+    });
   }
 
   /// True when the note field owns the keyboard: a digit typed there is text,
@@ -131,6 +175,20 @@ class _PermissionDockState extends State<PermissionDock> {
       return;
     }
     setState(() => _picked = e.id);
+    _focusPicked(e);
+  }
+
+  /// The picked row takes focus, so a screen reader lands on the choice.
+  ///
+  /// The note is deliberately not focused from here. The reference focuses its
+  /// textarea when the deny-with-a-reason row is selected, and in a browser
+  /// that is free: a caret appears and nothing else happens. On a phone the
+  /// same line raises the keyboard, which is far heavier than the move the
+  /// reference intended, and Deny is the answer people give fastest. So the
+  /// row keeps the focus and the note opens on an explicit tap, which is where
+  /// its focus comes from.
+  void _focusPicked(PermissionOption e) {
+    _rowNodeFor(e.id).requestFocus();
   }
 
   @override
@@ -176,6 +234,7 @@ class _PermissionDockState extends State<PermissionDock> {
                 ? ReevApprovalOptionKind.elevated
                 : ReevApprovalOptionKind.normal,
             onTap: e.enabled ? () => _pick(e) : null,
+            focusNode: _rowNodeFor(e.id),
           ),
     ];
     final risk = switch (prompt.risk) {
@@ -260,6 +319,7 @@ class _PermissionDockState extends State<PermissionDock> {
                     onFreeText: free == null
                         ? null
                         : (text) => onAnswer(free.id, text.trim()),
+                    noteFocusNode: free == null ? null : _noteFocus,
                   ),
                 ),
               ),

@@ -1,89 +1,111 @@
-import 'package:flutter/services.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 
-/// Probe for the focus policy the reference does not have: a prompt arriving
-/// must not take focus away from a composer the user is typing in.
-PermissionPrompt _prompt() => const PermissionPrompt(
+// The permission dock's focus behaviour, the reference's
+// PermissionDialog.tsx:637-660: a request that appears puts focus on the row
+// the user is being asked about, so a screen reader announces the choice; a
+// rejection with a note field moves it to the note. The second test is the one
+// that matters most: a request can arrive while the user is mid-message in the
+// composer, and stealing the keyboard there would swallow what they typed.
+
+PermissionPrompt _prompt({bool withNote = true}) => PermissionPrompt(
       'p1',
-      subject: 'Run the migration',
+      subject: 'echo followup-test-1',
       risk: PermissionRisk.medium,
-      command: 'flutter build apk',
+      command: 'echo followup-test-1',
+      detail: 'echo followup-test-1',
       options: [
-        PermissionOption('a1', 'Allow', kind: 'allowOnce'),
-        PermissionOption('d', 'Deny', kind: 'rejectOnce'),
+        const PermissionOption('a1', 'Allow', kind: 'allowOnce'),
+        const PermissionOption('a2', 'Always allow in this session',
+            kind: 'allowAlways'),
+        const PermissionOption('d1', 'Deny', kind: 'rejectOnce'),
+        if (withNote)
+          const PermissionOption('f1', 'Something else', freeText: true),
       ],
+    );
+
+Widget _app(Widget child) => MaterialApp(
+      theme: ReevTheme.zaiDark(),
+      localizationsDelegates: const [...GlobalMaterialLocalizations.delegates],
+      home: Scaffold(body: child),
     );
 
 void main() {
   setUpAll(loadReevTestFonts);
 
-  testWidgets('a prompt arriving does not take focus from a typing field',
-      (t) async {
-    final answers = <String>[];
-    final field = FocusNode();
-    var showDock = false;
-    late StateSetter setOuter;
-    await t.pumpWidget(MaterialApp(
-      theme: ReevTheme.zaiDark(),
-      localizationsDelegates: const [...GlobalMaterialLocalizations.delegates],
-      home: Scaffold(
-        body: StatefulBuilder(builder: (ctx, setState) {
-          setOuter = setState;
-          return Column(children: [
-            TextField(focusNode: field),
-            if (showDock)
-              PermissionDock(
-                  prompt: _prompt(),
-                  onAnswer: (id, text) async => answers.add(id)),
-          ]);
-        }),
-      ),
-    ));
-    field.requestFocus();
-    await t.pump();
-    expect(field.hasFocus, isTrue, reason: 'setup: the field holds focus');
-    setOuter(() => showDock = true);
-    await t.pump(const Duration(milliseconds: 300));
-    debugPrint('FOCUS-PROBE field.hasFocus=${field.hasFocus} '
-        'primary=${FocusManager.instance.primaryFocus?.debugLabel} '
-        'answers=$answers');
-    expect(field.hasFocus, isTrue,
-        reason: 'the dock must stay passive while the composer has focus');
+  testWidgets('a permission that appears focuses its first option', (t) async {
+    final handle = t.ensureSemantics();
+    await t.pumpWidget(_app(
+        PermissionDock(prompt: _prompt(), onAnswer: (id, text) async {})));
+    await t.pumpAndSettle();
+
+    expect(FocusManager.instance.primaryFocus?.debugLabel,
+        'permission-option-a1');
+    // And a screen reader sees it as the focused element, not just the tree.
+    final node = t.getSemantics(find.byKey(const ValueKey('approval-option-1')));
+    expect(node.hasFlag(SemanticsFlag.isFocused), isTrue);
+    handle.dispose();
   });
 
-  testWidgets('with nothing focused, the arriving dock takes the keyboard',
+  testWidgets('a permission arriving mid-typing leaves the composer alone',
       (t) async {
+    final field = FocusNode(debugLabel: 'composer');
+    addTearDown(field.dispose);
+    Widget tree({required bool docked}) => _app(Column(children: [
+          TextField(focusNode: field),
+          if (docked)
+            PermissionDock(prompt: _prompt(), onAnswer: (id, text) async {}),
+        ]));
+
+    await t.pumpWidget(tree(docked: false));
+    field.requestFocus();
+    await t.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus, field);
+
+    await t.pumpWidget(tree(docked: true));
+    await t.pumpAndSettle();
+
+    // The dock opened and did not take the keyboard: what the user was typing
+    // is still where they left it.
+    expect(FocusManager.instance.primaryFocus, field);
+    expect(find.byKey(const ValueKey('approval-option-1')), findsOneWidget);
+  });
+
+  // Deny is the answer people give fastest, and on a phone focusing the note
+  // would raise the keyboard in their way. The row takes the focus; the note
+  // opens on an explicit tap.
+  testWidgets('picking Deny focuses the row and raises no keyboard', (t) async {
     final answers = <String>[];
-    var showDock = false;
-    late StateSetter setOuter;
-    await t.pumpWidget(MaterialApp(
-      theme: ReevTheme.zaiDark(),
-      localizationsDelegates: const [...GlobalMaterialLocalizations.delegates],
-      home: Scaffold(
-        body: StatefulBuilder(builder: (ctx, setState) {
-          setOuter = setState;
-          return Column(children: [
-            const TextField(),
-            if (showDock)
-              PermissionDock(
-                  prompt: _prompt(),
-                  onAnswer: (id, text) async => answers.add(id)),
-          ]);
-        }),
-      ),
-    ));
-    setOuter(() => showDock = true);
-    await t.pump(const Duration(milliseconds: 300));
-    await t.sendKeyEvent(LogicalKeyboardKey.digit1);
-    await t.pump();
-    debugPrint('FOCUS-PROBE-B answers=$answers '
-        'primary=${FocusManager.instance.primaryFocus?.debugLabel}');
-    expect(answers, ['a1'],
-        reason: 'an arriving prompt answers to a digit when nothing else holds '
-            'the keyboard');
+    await t.pumpWidget(_app(PermissionDock(
+      prompt: _prompt(),
+      onAnswer: (id, text) async => answers.add(id),
+    )));
+    await t.pumpAndSettle();
+
+    await t.tap(find.byKey(const ValueKey('approval-option-3')));
+    await t.pumpAndSettle();
+
+    expect(FocusManager.instance.primaryFocus?.debugLabel,
+        'permission-option-d1');
+    expect(FocusManager.instance.primaryFocus?.context
+        ?.findAncestorWidgetOfExactType<EditableText>(), isNull);
+    // Picking is not answering: the reference answers on the second tap or on
+    // Confirm, and this row still has not answered.
+    expect(answers, isEmpty);
+  });
+
+  testWidgets('the note still takes focus on an explicit tap', (t) async {
+    await t.pumpWidget(_app(
+        PermissionDock(prompt: _prompt(), onAnswer: (id, text) async {})));
+    await t.pumpAndSettle();
+
+    await t.tap(find.byType(TextField).last);
+    await t.pumpAndSettle();
+
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'permission-note');
   });
 }

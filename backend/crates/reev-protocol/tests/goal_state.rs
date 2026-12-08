@@ -1,6 +1,6 @@
 //! The goal row's state, end to end through the bridge: engine event -> wire -> snapshot.goal.
 //!
-//! The row reads snapshot.goal (app/lib/screens/state_session_controller.dart:1269, :1305-1317) for
+//! The row reads snapshot.goal (app/lib/screens/state_session_controller.dart:1269, :1305-1319) for
 //! status and iteration. The key is declared required-but-nullable, seeded null in publisher.rs, and
 //! until this patch nothing ever wrote it, so the row had no status for any goal - active ones
 //! included, not only the paused one that exposed it.

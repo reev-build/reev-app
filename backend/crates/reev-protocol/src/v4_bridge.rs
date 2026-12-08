@@ -864,7 +864,7 @@ impl V4Bridge {
             }
             "goal.updated" => {
                 // The goal row reads `snapshot.goal` (app/lib/screens/state_session_controller.dart:1269,
-                // :1305-1317): objective, status and iteration. That key is declared required-but-nullable in the
+                // :1305-1319): objective, status and iteration. That key is declared required-but-nullable in the
                 // contract, seeded null in publisher.rs, and until now nothing ever wrote it - the goal
                 // existed in SessionMeta and in the projection's `target`, and never in the key the app
                 // reads. So the row drew no status for ANY goal, active ones included, from the day the

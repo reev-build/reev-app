@@ -311,6 +311,108 @@ void main() {
     expect(find.text('app true'), findsOneWidget);
   });
 
+  // A hub that never answers is the case the runtime channel's own 20 s wait
+  // exists for; this pins what the splash does while that wait runs out and
+  // after it would have: it keeps naming the step, it does not invent a failure
+  // the boot has not reported, and the handover still happens if the hub does
+  // answer late.
+  testWidgets('a hub that never answers leaves the splash, not a blank frame or a fake failure',
+      (t) async {
+    final boot = Completer<LaunchReady>();
+    await mount(
+        t, ReevLaunch(boot: (_, __) => boot.future, readyBuilder: app));
+    for (var i = 0; i < 21; i++) {
+      await t.pump(const Duration(seconds: 1));
+    }
+    expect(find.byType(LaunchSplash), findsOneWidget);
+    expect(find.text('Preparing local data'), findsOneWidget,
+        reason: 'the step is still named after 21 s, not a spinner');
+    expect(find.text('Startup preparation failed'), findsNothing,
+        reason: 'the widget does not invent a failure the boot has not reported');
+    expect(find.text('Retry'), findsNothing);
+    expect(t.takeException(), isNull);
+    boot.complete(ready());
+    await t.pump();
+    await t.pump();
+    expect(find.text('app true'), findsOneWidget,
+        reason: 'a late answer still hands over');
+  });
+
+  // The same failure at three points in the launch, each entered from a
+  // different phase, so the failure path is exercised from each phase rather
+  // than three times from the same one. (The elapsed seconds on screen come from
+  // a real Stopwatch, so a widget test can advance the timer but not that
+  // counter; what these pin is the failure, not the number.)
+  group('the hub fails at 1s, 5s and 19s of the launch', () {
+    const cases = [
+      (seconds: 1, phase: LaunchPhase.preparing, label: 'Preparing local data'),
+      (seconds: 5, phase: LaunchPhase.startingServices, label: 'Starting Reev'),
+      (seconds: 19, phase: LaunchPhase.waiting, label: 'Starting Reev'),
+    ];
+    for (final c in cases) {
+      testWidgets(
+          '${c.seconds}s: the reason and a retry, whatever phase it was in',
+          (t) async {
+        final boot = Completer<LaunchReady>();
+        void Function(LaunchPhase)? report;
+        await mount(
+            t,
+            ReevLaunch(
+              boot: (onPhase, __) {
+                report = onPhase;
+                return boot.future;
+              },
+              readyBuilder: app,
+            ));
+        report!(c.phase);
+        await t.pump();
+        await t.pump(Duration(seconds: c.seconds));
+        expect(find.text(c.label), findsOneWidget);
+        boot.completeError(StateError('hub did not answer within 20s'));
+        await t.pump();
+        await t.pump();
+        expect(find.text('Startup preparation failed'), findsOneWidget);
+        expect(find.textContaining('hub did not answer'), findsOneWidget);
+        expect(find.text('Retry'), findsOneWidget);
+        expect(find.text(c.label), findsNothing,
+            reason: 'the phase label is replaced by the failure, not left beside it');
+      });
+    }
+  });
+
+  // Backgrounding mid-boot: the boot is a future the widget does not own, so
+  // what this pins is that neither the lifecycle round trip nor the rebuilds it
+  // causes drop the splash or lose the handover when the boot lands.
+  testWidgets('backgrounding mid-boot neither drops the splash nor loses the handover',
+      (t) async {
+    final boot = Completer<LaunchReady>();
+    var boots = 0;
+    await mount(
+        t,
+        ReevLaunch(
+          boot: (_, __) {
+            boots++;
+            return boot.future;
+          },
+          readyBuilder: app,
+        ));
+    expect(find.byType(LaunchSplash), findsOneWidget);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await t.pump();
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pump();
+    expect(t.takeException(), isNull);
+    expect(find.byType(LaunchSplash), findsOneWidget);
+    expect(find.text('Preparing local data'), findsOneWidget);
+    expect(boots, 1, reason: 'coming back to the foreground does not start the boot again');
+    boot.complete(ready());
+    await t.pump();
+    await t.pump();
+    expect(find.text('app true'), findsOneWidget,
+        reason: 'the boot in flight across the backgrounding still lands');
+    expect(boots, 1, reason: 'still exactly one boot for the whole launch');
+  });
+
   // The pre-frame work is best effort on purpose: a throw in main() before
   // runApp leaves the user on the native launch window (a solid white item) with
   // no reason and no way forward, which is indistinguishable from a crash. These

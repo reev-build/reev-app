@@ -140,9 +140,12 @@ const _longTask =
 /// catalog entry, so it is a parameter rather than a constant: production
 /// builds that divider from the catalog (reev_timeline_rows' chat.modelChange
 /// keys, in both languages), and a fixture cut for an Arabic frame has to carry
-/// the Arabic label. Leaving 'Model changed' in an RTL shot makes a reader
-/// chase a string the app already translates.
-SessionPaneState englishFixture({String modelChangedLabel = 'Model changed'}) =>
+/// the Arabic label. The defaults are what that call site draws for this
+/// fixture's own [modelLabel]: marker_rows.dart:151 renders the source-less
+/// variant as chat.modelChange.using with the model name substituted, so it is
+/// 'Using GLM 4.6' and 'استخدام GLM 4.6', not the 'Model changed' placeholder
+/// that used to stand here.
+SessionPaneState englishFixture({String modelChangedLabel = 'Using GLM 4.6'}) =>
     SessionPaneState(
       title: 'Fix login bug',
       modelLabel: 'GLM 4.6',
@@ -174,7 +177,7 @@ SessionPaneState englishFixture({String modelChangedLabel = 'Model changed'}) =>
     );
 
 SessionPaneState arabicFixture(
-        {String modelChangedLabel = 'تم تبديل النموذج'}) =>
+        {String modelChangedLabel = 'استخدام GLM 4.6'}) =>
     SessionPaneState(
       title: 'إصلاح مشكلة تسجيل الدخول',
       modelLabel: 'GLM 4.6',

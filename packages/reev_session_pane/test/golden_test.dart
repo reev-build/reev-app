@@ -233,7 +233,7 @@ void main() {
   testWidgets('the Arabic fixture draws its divider in Arabic', (t) async {
     await t.pumpWidget(app(arabicFixture(), const Locale('ar'), Brightness.dark));
     await t.pump(const Duration(milliseconds: 200));
-    expect(find.text('تم تبديل النموذج'), findsOneWidget);
-    expect(find.text('Model changed'), findsNothing);
+    expect(find.text('استخدام GLM 4.6'), findsOneWidget);
+    expect(find.text('Using GLM 4.6'), findsNothing);
   });
 }

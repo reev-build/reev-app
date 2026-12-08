@@ -74,13 +74,31 @@ pub(crate) const TYPE_NAMES: &[&str] = &[
     "html", "css", "sh", "swift", "ruby", "txt", "sql", "xml", "log", "dart", "php", "lua",
 ];
 
-/// `None` for a name that is not a type: the caller turns that into [`unknown_type`], which names
-/// the accepted list. Case is ignored, and the long spellings a model reaches for (`typescript`,
-/// `text`, `python`) are accepted: refusing `typescript` while accepting `ts` cost a real audit
-/// round on the device (2026-12-06), and the refusal named neither the alternative nor the list.
-pub(crate) fn type_globs(t: &str) -> Option<&'static [&'static str]> {
+/// The globs a `type` filter turns into.
+///
+/// The reference passes one `--glob` per extension and accepts any name it can turn into one: a
+/// name its own table does not know becomes `*.{name}`, so `vue` searches .vue files instead of
+/// failing. Ours refused every name outside a fixed list, which cost the model every type we had
+/// not enumerated - and an error the model can read is not worth more than the answer it asked for.
+/// So: the table below when it knows the name (it carries the long spellings and the types that
+/// span several extensions), `*.{name}` when it does not, and `None` only for a name that cannot
+/// be a glob at all. Case is ignored and a leading dot is dropped, as the reference does.
+pub(crate) fn type_globs(t: &str) -> Option<Vec<String>> {
     let t = t.trim().to_ascii_lowercase();
-    Some(match t.as_str() {
+    let t = t.strip_prefix('.').unwrap_or(&t);
+    if let Some(known) = known_type_globs(t) {
+        return Some(known.iter().map(|g| (*g).to_string()).collect());
+    }
+    if t.is_empty() || !t.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '+' | '-')) {
+        return None;
+    }
+    Some(vec![format!("*.{t}"), format!("**/*.{t}")])
+}
+
+/// The names we know, and the extensions each stands for. Not rg's table: it is the set a model
+/// actually types, and the fallback above covers everything else.
+fn known_type_globs(t: &str) -> Option<&'static [&'static str]> {
+    Some(match t {
         "js" | "javascript" => &["*.js", "*.jsx", "*.mjs", "*.cjs"],
         "ts" | "typescript" => &["*.ts", "*.tsx", "*.mts", "*.cts"],
         "py" | "python" => &["*.py", "*.pyi"],
@@ -110,17 +128,21 @@ pub(crate) fn type_globs(t: &str) -> Option<&'static [&'static str]> {
     })
 }
 
-/// The refusal for an unknown `type`. It names the accepted list, because "unknown file type: txt"
-/// on its own told the model what was wrong and not what to send instead.
-pub(crate) fn unknown_type(t: &str) -> ToolError {
-    ToolError::InvalidInput(format!("unknown file type: {t}. Accepted: {}", TYPE_NAMES.join(", ")))
+/// The refusal for a `type` that cannot be a glob at all. Only the character set is refused now:
+/// the reference would build a pattern that matches nothing, which reads to the model as an empty
+/// tree rather than a mistake in the argument.
+pub(crate) fn bad_type(t: &str) -> ToolError {
+    ToolError::InvalidInput(format!(
+        "invalid file type {t:?}: a type is letters, digits, '_', '+' or '-', as in \"vue\" or \"ts\". Known types: {}",
+        TYPE_NAMES.join(", ")
+    ))
 }
 
 /// The `type` filter from the input. An absent, empty or whitespace value means "no type filter",
 /// not an error: an empty string used to be refused as an unknown file type.
-pub(crate) fn type_filter(input: &Value) -> Result<Option<&'static [&'static str]>, ToolError> {
+pub(crate) fn type_filter(input: &Value) -> Result<Option<Vec<String>>, ToolError> {
     match input.get("type").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
-        Some(t) => type_globs(t).map(Some).ok_or_else(|| unknown_type(t)),
+        Some(t) => type_globs(t).map(Some).ok_or_else(|| bad_type(t)),
         None => Ok(None),
     }
 }
@@ -143,7 +165,7 @@ impl Tool for Grep {
             "-B":{"type":"number"},"-A":{"type":"number"},"-C":{"type":"number"},"context":{"type":"number"},
             "-n":{"type":"boolean","description":"Show line numbers (content mode). Defaults to true."},
             "-i":{"type":"boolean"},"-o":{"type":"boolean","description":"Only matching parts (content mode). Requires output_mode: \"content\", ignored otherwise. Defaults to false."},
-            "type":{"type":"string","description":"Only files of this type: js, ts, py, rust, go, java, kotlin, c, cpp, md, json, yaml, toml, html, css, sh, swift, ruby, txt, sql, xml, log, dart, php, lua (long spellings such as typescript, text and python work too). Omit it to search every file."},
+            "type":{"type":"string","description":"Only files of this type. Known names: js, ts, py, rust, go, java, kotlin, c, cpp, md, json, yaml, toml, html, css, sh, swift, ruby, txt, sql, xml, log, dart, php, lua, and the long spellings such as typescript, text and python. Any other name matches that extension, so vue searches *.vue. Omit it to search every file."},
             "head_limit":{"type":"number"},"offset":{"type":"number"},
             "multiline":{"type":"boolean"}
         },"required":["pattern"],"additionalProperties":false});
@@ -216,7 +238,7 @@ impl Tool for Grep {
                         continue;
                     }
                 }
-                if let Some(tg) = ty {
+                if let Some(tg) = ty.as_deref() {
                     if !tg.iter().any(|g| glob::matches_path(g, &rel)) {
                         continue;
                     }
@@ -349,7 +371,7 @@ impl Tool for Grep {
             page.join("\n")
         };
         if page.is_empty() && offset == 0 && !bool_arg(&input, "-i").unwrap_or(false) {
-            text.push_str(&ci_hint(&root, pat, multiline, gl.as_deref(), ty));
+            text.push_str(&ci_hint(&root, pat, multiline, gl.as_deref(), ty.as_deref()));
         }
         if truncated {
             text.push_str(&format!("\n[results truncated at head_limit={head}; use offset={} to continue]", offset + head));
@@ -378,7 +400,7 @@ impl Tool for Grep {
 }
 
 /// Zero results with a case-sensitive pattern: say so when a case-insensitive search would have found something.
-fn ci_hint(root: &Path, pat: &str, multiline: bool, gl: Option<&str>, ty: Option<&'static [&'static str]>) -> String {
+fn ci_hint(root: &Path, pat: &str, multiline: bool, gl: Option<&str>, ty: Option<&[String]>) -> String {
     let Ok(re) = RegexBuilder::new(pat).case_insensitive(true).multi_line(true).dot_matches_new_line(multiline).size_limit(20 << 20).build() else { return String::new() };
     let files: Vec<PathBuf> = if root.is_file() { vec![root.to_path_buf()] } else { grep_walker(root).build().filter_map(Result::ok).filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false)).map(|e| e.into_path()).collect() };
     let mut found = vec![];
@@ -780,10 +802,12 @@ mod tests {
     }
 
     #[test]
-    fn grep_type_takes_the_long_spellings_and_names_the_list_when_it_cannot() {
+    fn grep_type_takes_the_long_spellings_and_globs_a_name_it_does_not_know() {
         let (d, ctx, r) = setup();
         fs::write(d.path().join("note.txt"), "NEEDLE in a text file").unwrap();
         fs::write(d.path().join("note.ts"), "const NEEDLE: number = 1;").unwrap();
+        fs::write(d.path().join("App.vue"), "NEEDLE in a component").unwrap();
+        fs::write(d.path().join("src/deep/Deep.vue"), "NEEDLE in a nested component").unwrap();
         // The three names the device audit sent that used to be refused outright.
         for t in ["text", "txt", "typescript", "TS"] {
             let o = r.execute(&ctx, "Grep", json!({"pattern":"NEEDLE","type":t,"output_mode":"content"}));
@@ -792,9 +816,19 @@ mod tests {
         // An empty type is no filter, not an unknown type.
         let o = r.execute(&ctx, "Grep", json!({"pattern":"NEEDLE","type":"","output_mode":"content"}));
         assert!(!o.is_error, "empty type refused: {}", o.text);
-        // A real unknown name says what is accepted.
+        // A name the table does not know is an extension to glob, not a refusal: the reference
+        // searches it, so `vue` has to find the component rather than teach the model our list.
+        for t in ["vue", ".vue", "VUE"] {
+            let o = r.execute(&ctx, "Grep", json!({"pattern":"NEEDLE","type":t,"output_mode":"content"}));
+            assert!(!o.is_error && o.text.contains("App.vue"), "type={t}: {}", o.text);
+            assert!(o.text.contains("src/deep/Deep.vue"), "type={t} missed the nested one: {}", o.text);
+        }
+        // Even a name with no files behind it is an empty result, not an error.
         let o = r.execute(&ctx, "Grep", json!({"pattern":"NEEDLE","type":"cobol"}));
-        assert!(o.is_error && o.text.contains("Accepted:") && o.text.contains("txt"), "{}", o.text);
+        assert!(!o.is_error && o.text.contains("No matches found"), "{}", o.text);
+        // A name that cannot be a glob is refused, and the message says what a type is.
+        let o = r.execute(&ctx, "Grep", json!({"pattern":"NEEDLE","type":"../*.rs"}));
+        assert!(o.is_error && o.text.contains("letters, digits"), "{}", o.text);
     }
 
     #[test]

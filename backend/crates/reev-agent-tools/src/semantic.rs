@@ -879,7 +879,7 @@ impl Tool for CodeSearch {
                         return false;
                     }
                 }
-                if let Some(tg) = ty {
+                if let Some(tg) = ty.as_deref() {
                     if !tg.iter().any(|g| glob::matches_path(g, &f.rel)) {
                         return false;
                     }

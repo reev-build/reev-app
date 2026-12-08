@@ -923,7 +923,7 @@ mod tests {
         ("Grep", "/properties/-o", "the reference's facts with the rg spelling left out, which this handler never passes"),
         ("Grep", "/properties/glob", "the same claim without the rg --glob clause, a flag this handler never passes"),
         ("Grep", "/properties/path", "the same claim without the rg PATH spelling, which this handler never passes"),
-        ("Grep", "/properties/type", "port truth: names the accepted set and the long spellings the mapping accepts (search_tools.rs:73)"),
+        ("Grep", "/properties/type", "port truth: names the known set, the long spellings and the any-other-name glob (search_tools::type_globs)"),
     ];
 
     #[test]

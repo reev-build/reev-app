@@ -12,3 +12,4 @@ export 'src/artifact_images.dart';
 export 'src/directive_parser.dart';
 export 'src/citation.dart';
 export 'src/citation_card.dart';
+export 'src/code_lang_icon.dart';

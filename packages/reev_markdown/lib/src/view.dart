@@ -13,6 +13,7 @@ import 'engine.dart';
 import 'file_link.dart';
 import 'citation.dart';
 import 'citation_card.dart';
+import 'code_lang_icon.dart';
 import 'artifact_images.dart';
 import 'highlight_util.dart';
 import 'mermaid.dart';
@@ -1242,6 +1243,9 @@ class _CodeBlockViewState extends State<CodeBlockView> {
     _maybeHighlight();
   }
 
+  String get _langLabel =>
+      (widget.lang.trim().isEmpty ? 'text' : widget.lang.trim()).toLowerCase();
+
   bool get _canHighlight =>
       widget.ctx.highlight &&
       widget.closed &&
@@ -1331,9 +1335,18 @@ class _CodeBlockViewState extends State<CodeBlockView> {
                 ),
                 child: Row(
                   children: [
+                    Icon(
+                      reevCodeLangIcon(widget.lang),
+                      size: 16,
+                      color: t.muted,
+                    ),
+                    const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        widget.lang.isEmpty ? 'text' : widget.lang,
+                        // Lowercased: the reference's CodeBlockFilename is
+                        // `lowercase` (code-block.tsx:205), so a fence tagged
+                        // ```Dart reads as `dart` there and did not here.
+                        _langLabel,
                         key: const ValueKey('code-lang'),
                         style: t.mono.copyWith(color: t.muted, fontSize: 12),
                       ),

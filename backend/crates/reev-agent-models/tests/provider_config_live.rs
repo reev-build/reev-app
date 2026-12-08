@@ -10,6 +10,7 @@ use reev_agent_core::traits::{ModelClient, ModelRequest};
 use reev_agent_core::types::Message;
 use reev_agent_models::core_adapter::CoreModelClient;
 use reev_agent_models::directory::ProviderDirectory;
+use reev_agent_models::retry::RetryPolicy;
 use reev_agent_models::transport::UreqTransport;
 use reev_services::provider_config::ProviderConfigService;
 use serde_json::{json, Value};
@@ -115,7 +116,13 @@ fn base_url_edit_is_seen_by_the_next_send_without_restart() {
     let pid = created["providerId"].as_str().unwrap().to_string();
 
     let dir = Arc::new(ProviderDirectory::from_file(file.clone()));
-    let cm = CoreModelClient::new(dir.clone(), None, Arc::new(UreqTransport::new()));
+    // The pre-edit send below targets a dead port ON PURPOSE, to prove the engine reads the edited
+    // URL rather than a cached one. A refused connection is retryable, so the default policy walks
+    // its whole ladder (11 attempts, 2 s base, doubling to a 60 s cap - about 362 s of sleep) before
+    // it gives up, which made this test look hung in a gate. The retry budget is what made it slow,
+    // not what made it correct: one attempt proves the same thing.
+    let mut cm = CoreModelClient::new(dir.clone(), None, Arc::new(UreqTransport::new()));
+    cm.retry = RetryPolicy::none();
 
     // Before the edit: the dead URL is used, so the send fails.
     let before = send(&cm, json!({"providerId": pid, "modelId": "tunnel-model"}));

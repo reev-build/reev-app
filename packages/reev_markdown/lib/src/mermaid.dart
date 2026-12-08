@@ -278,27 +278,62 @@ class _MermaidBlockState extends State<MermaidBlock> {
             ),
           ),
         );
-        return Semantics(
-          button: true,
-          excludeSemantics: true,
-          label: '${widget.labels.diagram}. ${widget.labels.openDiagram}',
-          onTap: open,
-          child: GestureDetector(
-            key: const ValueKey('mermaid-image'),
-            onTap: open,
-            child: Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: t.codeBg,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: t.border),
-              ),
-              child: Directionality(
-                textDirection: TextDirection.ltr,
-                child: Image.memory(o.png, fit: BoxFit.contain),
+        // The reference puts the preview control in the code block's header
+        // action row, next to wrap and copy
+        // (packages/ui/src/components/ai-elements/code-block.tsx:212, defined
+        // at :438-448 with a Maximize2Icon and the label
+        // codeBlock.mermaid.openPreview). A mermaid fence here replaces the
+        // code block entirely, so the diagram carries its own header strip and
+        // the control sits where the reference's does: the right of that strip.
+        // It opens the same full-screen route the tap opens.
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              color: t.codeHeaderBg,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.labels.diagram,
+                      key: const ValueKey('mermaid-header'),
+                      style: t.mono.copyWith(color: t.muted, fontSize: 12),
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('mermaid-preview'),
+                    iconSize: 18,
+                    tooltip: widget.labels.openDiagram,
+                    icon: Icon(Icons.open_in_full, color: t.muted),
+                    onPressed: open,
+                  ),
+                ],
               ),
             ),
-          ),
+            Semantics(
+              button: true,
+              excludeSemantics: true,
+              label: '${widget.labels.diagram}. ${widget.labels.openDiagram}',
+              onTap: open,
+              child: GestureDetector(
+                key: const ValueKey('mermaid-image'),
+                onTap: open,
+                child: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: t.codeBg,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: t.border),
+                  ),
+                  child: Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Image.memory(o.png, fit: BoxFit.contain),
+                  ),
+                ),
+              ),
+            ),
+          ],
         );
       case _St.skipped:
       case _St.failed:

@@ -736,6 +736,41 @@ mod tests {
         );
     }
 
+    /// With the simple surface on the model reads `SIMPLE_TOOLS[..].description`; with it off it
+    /// reads the handler's. Two texts on purpose - the simple one is the bounded form - so this does
+    /// not compare them. What it holds is the set: every simple entry carries a non-empty
+    /// description that is not a copy of the contract's (a copy means the short form was dropped and
+    /// the surface quietly became the deep one), and no handler serves the simple text in the deep
+    /// surface unless it is a declared deviation above - ListWorkflowRuns is. The exact count is
+    /// asserted rather than floored, because the point is that this set is visible: a tool joining
+    /// the simple surface is a change to what the model reads and should be looked at once.
+    #[test]
+    fn every_simple_surface_description_is_the_short_form_it_declares_to_be() {
+        let r = reev_agent_tools_testkit::registry();
+        let mut checked = 0usize;
+        for st in crate::simple::SIMPLE_TOOLS {
+            assert!(!st.description.trim().is_empty(), "{} has no simple description", st.name);
+            let Some(contract) = get(st.name) else { continue };
+            let long = contract.provider_description();
+            assert_ne!(
+                st.description, long,
+                "{}'s simple description is a copy of the contract's, not the short form",
+                st.name
+            );
+            if let Some(tool) = r.get(st.name) {
+                if tool.description() != long {
+                    assert!(
+                        DECLARED_DESCRIPTION_DEVIATIONS.iter().any(|(n, _)| *n == st.name),
+                        "{} serves the simple text in the deep surface without being a declared deviation",
+                        st.name
+                    );
+                }
+            }
+            checked += 1;
+        }
+        assert_eq!(checked, 12, "the simple surface changed size - check what the model reads now");
+    }
+
     /// A contract claim that contradicts the tree is worse than a thin description, because it
     /// ships. Two did: Read promised video input this port cannot produce, and Bash promised a
     /// login shell initialised from the profile plus a `gh` CLI that the device does not have.

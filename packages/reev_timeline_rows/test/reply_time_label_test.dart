@@ -57,14 +57,28 @@ void main() {
     // pinned to today looks stable all evening and reds the next morning, when
     // the same instant stops being "today". Two nows over one instant is the
     // cheap way to hold that boundary still.
+    //
+    // The first test in this file compares parts because CLDR separates the time
+    // from the period with a narrow no-break space in some locales. This one is
+    // stricter on purpose: it normalises that separator on both sides and then
+    // compares the label whole, so a wrong hour, a missing period or a leading
+    // zero still fails. A contains() check would pass on "9:33 XPM", which reads
+    // as coverage without being any.
     const en = Locale('en');
     final at = DateTime(2026, 1, 1, 21, 33);
     final sameDay = await _label(t, en, at: at, now: at.add(const Duration(minutes: 5)));
     final nextDay = await _label(t, en, at: at, now: at.add(const Duration(days: 1)));
     final nextYear = await _label(t, en, at: at, now: at.add(const Duration(days: 400)));
-    expect(sameDay, '9:33 PM');
-    expect(nextDay, contains('Yesterday'));
+    expect(_plain(sameDay), _plain('9:33 PM'));
+    expect(_plain(nextDay), contains('Yesterday'));
     expect(nextYear, isNot(equals(nextDay)),
         reason: 'a date more than a year back is not yesterday');
   });
 }
+
+/// U+202F (narrow no-break space) and U+00A0 (no-break space) both separate a
+/// time from its period in CLDR. The label is compared whole, so the separator
+/// is normalised on both sides rather than skipped: dropping the byte, keeping
+/// every other character exact.
+String _plain(String s) =>
+    s.replaceAll('\u202F', ' ').replaceAll('\u00A0', ' ');

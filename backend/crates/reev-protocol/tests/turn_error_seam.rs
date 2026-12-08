@@ -1,5 +1,6 @@
 //! o126 seam gate, end to end: a turn that errors in the ENGINE must produce a
-//! control.lastError the app's banner reads (chat_error_banner.dart -> PaneUiError), through the
+//! control.lastError the app's banner reads
+//! (packages/reev_session_pane/lib/src/widgets/chat_error_banner.dart:32 -> PaneUiError), through the
 //! real production hops - engine emit -> wire converter (turn.error -> turn.failed) -> V4Bridge.
 //! A mapping tested only on the protocol side proves nothing about what the app receives.
 use reev_agent_core::testing::FakeTools;

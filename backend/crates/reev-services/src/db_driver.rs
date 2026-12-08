@@ -111,7 +111,7 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        // The reference's caps for a model-facing query (dbQueryService.ts:322-337).
+        // The reference's caps for a model-facing query (packages/server/src/dbQueryService.ts:322-337).
         Self { max_rows: 500, max_bytes: 1 << 20, timeout: std::time::Duration::from_secs(30) }
     }
 }

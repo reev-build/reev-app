@@ -110,7 +110,7 @@ fn retry_after_http_date_in_the_past_means_retry_now_and_huge_values_are_capped(
     run(&c).0.unwrap();
     // A day-long hint is the provider stalling us: over the 5-minute reasonable bound AND over the
     // backoff we would have waited anyway, so the hint is ignored and our own backoff stands
-    // (runner-retry.ts:223-233). It used to be shortened to 120 s instead.
+    // (apps/zcode-cli/packages/adapters/src/model/runner-retry.ts:223-233). It used to be shortened to 120 s instead.
     assert_eq!(*sl.0.lock().unwrap(), vec![Duration::from_millis(2000)], "an unreasonable hint falls back to our own backoff");
 }
 
@@ -132,8 +132,8 @@ fn overloaded_5xx_family_retries_with_the_same_backoff_as_any_other_5xx() {
     r.unwrap();
     assert_eq!((retries, seen.lock().unwrap().len()), (4, 5));
     let d = sl.0.lock().unwrap().clone();
-    // No overload term: the reference's calculateRetryDelay has none (runner-retry.ts:38-56), so 529
-    // and 503 back off exactly like 502 and 500. Base 2000 ms (retry-policy.ts:15), factor 2, so the
+    // No overload term: the reference's calculateRetryDelay has none (apps/zcode-cli/packages/adapters/src/model/runner-retry.ts:38-56), so 529
+    // and 503 back off exactly like 502 and 500. Base 2000 ms (apps/zcode-cli/packages/adapters/src/model/retry-policy.ts:15), factor 2, so the
     // four waits are 2000, 4000, 8000, 16000.
     assert_eq!(d, vec![Duration::from_millis(2000), Duration::from_millis(4000), Duration::from_millis(8000), Duration::from_millis(16000)]);
 }

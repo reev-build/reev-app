@@ -33,7 +33,7 @@ fn defaults_metrics_and_policy_threshold_once_with_rearm() {
     assert_eq!(rep(&r, "a", 420)["directive"], "compact");
     // A `get` row is the wire row: rpc.rs `wire_row` renames the store's own names on the way out
     // (status->state, tokensUsed->tokens, runId->id, agentName->name, updatedMs->updatedAt), which are
-    // the names the app reads (app/lib/shell/subagents_hub.dart:318-336). These assert the wire.
+    // the names the app reads (app/lib/shell/subagents_hub.dart:326-345). These assert the wire.
     let run = call(&r, "get", json!({"runId": "a"}))["run"].clone();
     assert_eq!(run["tokens"], 420);
     assert_eq!(run["state"], "running");

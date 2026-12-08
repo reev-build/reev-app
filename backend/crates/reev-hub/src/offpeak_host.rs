@@ -315,12 +315,12 @@ impl OffPeakHost {
             http,
             // The ticket API lives on the runtime zcode endpoint origin, not on a model provider host.
             // Read off the reference chain: the client appends the path to one origin
-            // (`${origin}/api/v1/off-peak${path}`, offPeakServerClient.ts:165); that origin is injected
-            // (resolveOrigin :130, wired in node.ts:2968-2976); the resolver returns
-            // `new URL(buildRuntimeZCodeApiUrl(env, "/")).origin` (offPeakRuntimeModel.ts:337), whose only
+            // (`${origin}/api/v1/off-peak${path}`, packages/services/src/session/offPeakServerClient.ts:165); that origin is injected
+            // (resolveOrigin :130, wired in packages/services/src/node.ts:2968-2976); the resolver returns
+            // `new URL(buildRuntimeZCodeApiUrl(env, "/")).origin` (packages/services/src/session/offPeakRuntimeModel.ts:337), whose only
             // other branch is the localhost mock gateway under ZCODE_OFFPEAK_MOCK; and
             // buildRuntimeZCodeApiUrl -> resolveRuntimeZCodeEndpointOrigin defaults to
-            // DEFAULT_ZCODE_ENDPOINT_ORIGIN = "https://zcode.z.ai" (zcodeEndpoint.ts:3, :205-233).
+            // DEFAULT_ZCODE_ENDPOINT_ORIGIN = "https://zcode.z.ai" (packages/shared/src/zcodeEndpoint.ts:3, :205-233).
             // The ZAI/BigModel split never moves the host: it changes the credentials and headers on the
             // request (X-Coding-Plan-Api-Key plus bigmodel-organization/bigmodel-project), which is what
             // `credentials` below is for. Overrides, in order: ZCODE_BASE_URL, ZCODE_ENDPOINT_ORIGIN, then

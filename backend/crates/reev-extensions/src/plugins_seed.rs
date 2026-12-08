@@ -3,7 +3,7 @@
 //!
 //! The reference ships its official plugin trees inside the app - on mobile as
 //! loose directories under `assets/node-assets/cli/packages/<name>-plugin/`,
-//! found by `candidateBaseDirs()` (bundled-plugins.ts:657), which looks beside
+//! found by `candidateBaseDirs()` (apps/zcode-cli/packages/bootstrap/src/app/bundled-plugins.ts:657), which looks beside
 //! the running entry file before falling back to monorepo paths. On first run it
 //! copies each tree into the plugin cache
 //! (`officialPluginCacheRoot`, :644-652 - `<storageRoot>/cache/<marketplace>/
@@ -39,12 +39,12 @@ use crate::bundles::Registry;
 use crate::plugins::OFFICIAL_MARKETPLACE;
 
 /// Marker the reference writes into a seeded version directory
-/// (`bundled-plugins.ts:36`). Its presence with a matching hash is what makes a
+/// (`apps/zcode-cli/packages/bootstrap/src/app/bundled-plugins.ts:36`). Its presence with a matching hash is what makes a
 /// second run a no-op instead of a re-copy.
 pub const SEED_MARKER_FILE: &str = ".zcode-plugin-seed.json";
 
 /// One official plugin, as the reference declares it
-/// (`official-plugin-definitions.ts:100-482`). `default_enabled` is the
+/// (`apps/zcode-cli/packages/bootstrap/src/app/official-plugin-definitions.ts:100-482`). `default_enabled` is the
 /// `defaultEnabled` flag: content plugins ship on, plugins that bring an MCP
 /// server and a system helper (computer-use) or a device dependency
 /// (android-emulator, ios-simulator) do not.

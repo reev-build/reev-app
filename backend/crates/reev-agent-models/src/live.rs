@@ -155,7 +155,7 @@ pub fn is_google_endpoint(base_url: &str) -> bool { base_url.contains("generativ
 
 /// Chat-Completions tool declarations -> Gemini's Schema subset, in place. Gemini's OpenAI-compatible endpoint converts
 /// `function.parameters` into a Gemini `Schema` and refuses anything outside it, so the chat path needs the same boundary
-/// as the Live setup frame: the reference's `toGeminiSchema` (google-live-language-model.ts:84-105) whitelists type,
+/// as the Live setup frame: the reference's `toGeminiSchema` (apps/zcode-cli/packages/adapters/src/model/google-live-language-model.ts:84-105) whitelists type,
 /// description, enum, properties, items, required and never emits `title` at all, which is why it never hits
 /// "schema at top-level requires unspecified property 'title'".
 pub fn clean_chat_tools(body: &mut Value) {

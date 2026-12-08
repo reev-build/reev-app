@@ -2,8 +2,8 @@
 //!
 //! The app reads `subagents.running` out of the conversation snapshot
 //! (packages/reev_state/lib/src/conversation/models.dart:82, rendered at
-//! app/lib/screens/state_session_controller.dart:1091) and nothing on the server wrote the key, so on a
-//! real session the strip was empty and only the app's fixtures kept it looking alive. These tests start
+//! app/lib/screens/state_session_controller.dart:1090-1093) and nothing on the server wrote the key, so on
+//! a real session the strip was empty and only the app's fixtures kept it looking alive. These tests start
 //! from a real spawn, not from a fixture: a fixture would pass whatever the server does.
 use reev_agent_core::testing::{FakeTools, ScriptedModel};
 use reev_agent_core::{Engine, EngineConfig, MemStore, ModelEvent, SubagentRequest};

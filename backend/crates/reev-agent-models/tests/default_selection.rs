@@ -20,7 +20,7 @@ fn a_provider_with_a_key_becomes_the_default_with_its_default_reasoning_level() 
     let sel = d.default_selection(&d.rules()).unwrap();
     assert_eq!((sel["providerId"].as_str(), sel["modelId"].as_str()), (Some("p2"), Some("deepseek-v4-flash")));
     // The default level is the model's highest declared value (reference completeNewModelSelection,
-    // model-selection-config.ts:58-73 `values.at(-1)`); deepseek-v4-flash declares
+    // packages/provider/src/model-selection-config.ts:58-73 `values.at(-1)`); deepseek-v4-flash declares
     // ["disabled","low","high","max"], so a fresh selection carries "max".
     assert_eq!(sel["options"]["reasoningLevel"], "max");
     let f = d.find(None).unwrap();

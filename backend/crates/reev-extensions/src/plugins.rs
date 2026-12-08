@@ -382,7 +382,7 @@ impl PluginRoot {
     }
     /// Command roots from the manifest `commands` list; `<root>/commands` only when the field is
     /// absent - the same fallback shape as `skill_roots`, which is how the reference resolves both
-    /// (resolvePluginCommandRoots, commandsService.ts:330-347: `roots.length === 0 && manifest.commands
+    /// (resolvePluginCommandRoots, packages/services/src/commands/commandsService.ts:330-347: `roots.length === 0 && manifest.commands
     /// === undefined`). Declared-and-resolving-to-nothing gets no fallback, so a plugin cannot silence
     /// its conventional directory by declaring an empty list.
     pub fn command_roots(&self) -> Vec<PathBuf> {

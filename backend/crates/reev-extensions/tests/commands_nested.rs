@@ -1,5 +1,5 @@
 //! Command discovery walks subdirectories, the way the reference does
-//! (discoverPluginCommandsRecursive, commandsService.ts:801). A flat read_dir could not see
+//! (discoverPluginCommandsRecursive, packages/services/src/commands/commandsService.ts:801). A flat read_dir could not see
 //! `<root>/commands/ops/restart.md`, so a nested command was drawn by the UI and loaded by nothing.
 use reev_extensions::commands;
 use std::collections::HashSet;

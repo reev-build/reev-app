@@ -135,7 +135,7 @@ pub fn generate_command_file(
 
 /// Every command file under `dir`, recursively: subdirectories are walked, entries whose name starts
 /// with "." are skipped, and the extension match is case-insensitive. Mirrors
-/// discoverPluginCommandsRecursive (reference commandsService.ts:801), which both the plugin source and
+/// discoverPluginCommandsRecursive (reference packages/services/src/commands/commandsService.ts:801), which both the plugin source and
 /// the user/project source go through. The flat read this replaces could not see
 /// `<root>/commands/ops/restart.md`, so a nested command was drawn by the UI and loaded by nothing.
 fn command_files(dir: &Path, out: &mut Vec<PathBuf>) {

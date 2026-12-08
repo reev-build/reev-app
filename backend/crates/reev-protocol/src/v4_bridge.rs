@@ -484,7 +484,7 @@ impl V4Bridge {
                 st.last_user = None;
             }
             // The retry the turn is waiting on. Published as part of the control object, which is the first
-            // path the reference reads for it (payload.apiRetry, zcodeSessionApiRetry.ts:111), and sent
+            // path the reference reads for it (payload.apiRetry, packages/services/src/zcode-session/zcodeSessionApiRetry.ts:111), and sent
             // before the sleep: an announcement that arrives when the retry fires tells the user nothing.
             "model.retry" => {
                 let mut m = Map::new();
@@ -863,8 +863,8 @@ impl V4Bridge {
                 out.push(patch("plan", json!({"items": items})));
             }
             "goal.updated" => {
-                // The goal row reads `snapshot.goal` (state_session_controller.dart:1253, :1288, :1296):
-                // objective, status and iteration. That key is declared required-but-nullable in the
+                // The goal row reads `snapshot.goal` (app/lib/screens/state_session_controller.dart:1269,
+                // :1305-1317): objective, status and iteration. That key is declared required-but-nullable in the
                 // contract, seeded null in publisher.rs, and until now nothing ever wrote it - the goal
                 // existed in SessionMeta and in the projection's `target`, and never in the key the app
                 // reads. So the row drew no status for ANY goal, active ones included, from the day the

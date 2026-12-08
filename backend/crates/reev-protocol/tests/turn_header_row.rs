@@ -1,7 +1,8 @@
 //! The turn's header row exists on the wire, and it learns how the turn ended.
 //!
 //! turnHeader is one of the nine row kinds in the reference (rows.ts, a closed union) and the app reads it
-//! for a turn's end state (state_session_controller.dart:1620-1626 keys `endByTurn` by turnId from it).
+//! for a turn's end state (app/lib/screens/state_session_controller.dart:2060-2069 keys `endByTurn` by
+//! turnId from it).
 //! Nothing in Rust produced one, so a finished turn's header never populated. These tests pin the row, its
 //! fields, and the fact that one turn cannot end up with two of them.
 use reev_protocol::frame::{Delta, RowKind};

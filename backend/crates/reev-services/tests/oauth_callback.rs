@@ -185,7 +185,7 @@ fn attribution_values_trimmed_empty_dropped() {
 }
 
 // save_login_attribution round-trips through the credential repo (temporary expiring record
-// written by an earlier branch revision is read back, per oauthService.test.ts:922).
+// written by an earlier branch revision is read back, per packages/services/test/oauthService.test.ts:922).
 #[test]
 fn attribution_roundtrip_and_corrupt_tolerance() {
     let d = tempfile::tempdir().unwrap();

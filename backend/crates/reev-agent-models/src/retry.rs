@@ -67,7 +67,7 @@ impl RetryPolicy {
     pub fn delay(&self, attempt: u32, err: &ModelError, rand01: f64) -> Duration {
         let uncapped = self.base.as_millis() as f64 * self.factor.max(1.0).powi(attempt.saturating_sub(1).min(16) as i32);
         let capped = uncapped.min(self.cap.as_millis() as f64);
-        // A provider hint is honoured when it is reasonable (runner-retry.ts:223-233): within
+        // A provider hint is honoured when it is reasonable (apps/zcode-cli/packages/adapters/src/model/runner-retry.ts:223-233): within
         // MAX_REASONABLE_RETRY_AFTER, or below the backoff we would have waited anyway. A hint longer
         // than both is the provider stalling us, so our own backoff stands. The port used to shorten
         // every hint to 120 s, which obeyed a three-minute hint at two minutes.

@@ -63,7 +63,7 @@ pub fn components(root: &Path) -> Value {
 
 /// Components a bundle contributes, in the shape the plugin detail's component card consumes: one group per
 /// kind, each with the authoritative count and one item per component (the reference's
-/// PluginComponentGroups.tsx:7-22 - `{kind, count, items:[{name, description}]}`).
+/// packages/ui/src/settings/PluginComponentGroups.tsx:7-22 - `{kind, count, items:[{name, description}]}`).
 ///
 /// A kind the bundle does not contribute is ABSENT, not an empty group. "This plugin ships no MCP servers" and
 /// "we could not read its MCP servers" are different facts, and a card that draws them the same is lying about
@@ -76,7 +76,7 @@ pub fn component_groups(root: &Path) -> Vec<Value> {
     let by_name = |a: &Value, b: &Value| {
         a["name"].as_str().unwrap_or("").cmp(b["name"].as_str().unwrap_or(""))
     };
-    // Groups come out in the reference's fixed kind order (pluginManagedResourceGroups.ts:22-28:
+    // Groups come out in the reference's fixed kind order (packages/ui/src/settings/pluginManagedResourceGroups.ts:22-28:
     // agent, command, skill, hook, mcp), not in discovery order, so the card reads the same way on
     // every plugin. A kind with nothing in it is absent, never an empty group.
     let plugin = crate::plugins::PluginRoot::at(root);

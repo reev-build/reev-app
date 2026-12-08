@@ -110,7 +110,7 @@ struct TestOutcome {
 
 /// Certificate-trust words as they arrive from tiberius and rustls. Same
 /// list, same order, as `_certTokens` in
-/// packages/reev_settings/lib/src/sections/db_profile_text.dart, so the
+/// packages/reev_settings/lib/src/sections/db_profile_text.dart:6-16, so the
 /// settings screen and a tool card can never disagree about what failed.
 const CERT_TOKENS: [&str; 9] = [
     "certificate",
@@ -1127,7 +1127,7 @@ async fn connect_client(cfg: &ConnCfg) -> Result<PooledClient, (String, String)>
     }
 }
 
-/// Reference `dbQueryService.ts:296`: every statement runs inside a transaction that is ALWAYS rolled
+/// Reference `packages/server/src/dbQueryService.ts:296`: every statement runs inside a transaction that is ALWAYS rolled
 /// back, so a write effect is undone mechanically even when the keyword guard above missed it.
 /// `SET TRANSACTION READ ONLY` is not valid T-SQL (the reference's own field note, 2026-10-30: it broke
 /// DbSchema and DbQuery outright once the connection succeeded), so this wrapper - not an isolation

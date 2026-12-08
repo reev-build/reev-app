@@ -147,6 +147,20 @@ class _ReevMigrationOnboardingDialogState
     _selected.addAll(widget.candidates.map((c) => c.workspacePath));
   }
 
+  @override
+  void didUpdateWidget(covariant ReevMigrationOnboardingDialog old) {
+    super.didUpdateWidget(old);
+    // The scan is asynchronous, so on the real first run the candidates arrive AFTER this
+    // dialog is built and initState has already run on an empty list: every discovered
+    // workspace then stayed unticked, and "Begin migration" stayed disabled with nothing on
+    // screen saying why. Select what is new to this build; never re-select one the person
+    // has unticked, so a rescan does not overrule a choice.
+    final known = old.candidates.map((c) => c.workspacePath).toSet();
+    for (final c in widget.candidates) {
+      if (!known.contains(c.workspacePath)) _selected.add(c.workspacePath);
+    }
+  }
+
   String _stepTitle(ReevOnboardingStrings s, ReevWizardStep step) =>
       switch (step) {
         ReevWizardStep.session => s.stepSession,

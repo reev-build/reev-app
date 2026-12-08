@@ -334,10 +334,14 @@ void main() {
       useDesktopSurface(tester);
       await tester.pumpWidget(
         wrap(
-          const ReevMigrationOnboardingDialog(
+          ReevMigrationOnboardingDialog(
             onStart: _noop,
             onFinish: _noop,
             onClose: _noop,
+            // A host with no import route passes nothing here and the wizard disables
+            // Begin migration rather than lying about what pressing it does, so this
+            // test has to supply the handler to reach the finish step at all.
+            onBeginMigration: (_, __) {},
             candidates: [
               ReevWorkspaceCandidate(
                 workspacePath: '/x',

@@ -339,3 +339,67 @@ fn a_change_to_the_live_timeout_reaches_the_next_prompt() {
     assert_eq!(resolved[1]["reason"], "no answer", "the second prompt used the changed value");
     assert_eq!(*ran.lock().unwrap(), 1, "the answered one ran, the timed-out one did not");
 }
+
+// The registry's requestId -> sessionId map is what tells a client which session a countdown change
+// belongs to, and it must not grow: a question that ends has to leave nothing behind. These three
+// drive the real exits - answered, auto-resolved, cancelled - because the cleanup is one unregister
+// call after the wait loop (engine.rs:3640) and a refactor that adds a second exit would leave the
+// map growing with nothing failing.
+
+fn ask_engine(ar: Arc<reev_agent_core::auto_resolution::AutoResolution>) -> (Engine, Arc<Mutex<Option<Value>>>) {
+    let model = vec![
+        vec![ModelEvent::ToolCall(ToolCall { id: "c1".into(), name: "Ask".into(), input: json!({}) })],
+        vec![ModelEvent::Text("after".into())],
+    ];
+    let mut c = cfg(model, Arc::new(AskInput), 3_600_000);
+    c.auto_resolution = ar;
+    let e = Engine::new(c);
+    let slot = Arc::new(Mutex::new(None::<Value>));
+    let s2 = slot.clone();
+    e.set_request_handler(Arc::new(move |id, _m, _p: Value| { *s2.lock().unwrap() = Some(id); }));
+    (e, slot)
+}
+
+fn start_question(e: &Engine, slot: &Arc<Mutex<Option<Value>>>) -> String {
+    let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    let _ = request_id_from(slot);
+    id
+}
+
+#[test]
+fn an_answered_question_leaves_nothing_in_the_registry() {
+    let ar = fast_registry();
+    ar.set_enabled(false); // the person answers: no deadline racing the test
+    let (e, slot) = ask_engine(ar.clone());
+    let id = start_question(&e, &slot);
+    let rid = request_id_from(&slot);
+    assert_eq!(ar.tracked(), 1, "a waiting question is tracked");
+    e.respond(&rid, json!({"action": "accept", "content": {"answers": {"q": "a"}}}));
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+    assert_eq!(ar.tracked(), 0, "an answered question leaves no entry behind");
+}
+
+#[test]
+fn an_auto_resolved_question_leaves_nothing_in_the_registry() {
+    let ar = fast_registry();
+    let (e, slot) = ask_engine(ar.clone());
+    let id = start_question(&e, &slot);
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+    let resolved = events_of(&e, &id, "userInput.resolved");
+    assert_eq!(resolved.len(), 1, "the deadline answered it");
+    assert_eq!(resolved[0]["reason"], "auto-resolution", "this is the auto-resolved exit, not a person");
+    assert_eq!(ar.tracked(), 0, "an auto-resolved question leaves no entry behind");
+}
+
+#[test]
+fn a_cancelled_question_leaves_nothing_in_the_registry() {
+    let ar = fast_registry();
+    ar.set_enabled(false); // it waits, so the stop is what ends it
+    let (e, slot) = ask_engine(ar.clone());
+    let id = start_question(&e, &slot);
+    assert_eq!(ar.tracked(), 1, "the question is waiting");
+    e.handle("session/stop", json!({"sessionId": id})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+    assert_eq!(ar.tracked(), 0, "a cancelled question leaves no entry behind");
+}

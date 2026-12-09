@@ -264,6 +264,22 @@ class PaneTabsNotifier extends StateNotifier<PaneTabsState> {
 
   void activate(String id) => state = _s(state.tabs, id);
 
+  /// Moves the tab [id] to where [overId] sits, keeping every other tab's order
+  /// and leaving the active tab alone: a reorder is not an activation. Same
+  /// splice as the copy (reorderSidePaneTab, workspaceSidePane.ts:2399-2420 @
+  /// REEV archive 2026-12-01, copy c7735821): both indices come from the list
+  /// before the removal, and an unknown or identical id changes nothing.
+  void reorder(String id, String overId) {
+    if (id == overId) return;
+    final from = state.tabs.indexWhere((t) => t.id == id);
+    final to = state.tabs.indexWhere((t) => t.id == overId);
+    if (from < 0 || to < 0) return;
+    final next = [...state.tabs];
+    final moved = next.removeAt(from);
+    next.insert(to, moved);
+    state = _s(next, state.activeId);
+  }
+
   void close(String id) {
     final i = state.tabs.indexWhere((t) => t.id == id);
     if (i < 0) return;
@@ -375,6 +391,7 @@ class WorkspaceSidePane extends ConsumerWidget {
               onCloseAll: n.closeAll,
               onAdd: n.add,
               onOverview: n.toggleOverview,
+              onReorder: n.reorder,
             ),
           ),
           PaneRoundButton(

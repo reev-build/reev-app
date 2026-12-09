@@ -51,6 +51,29 @@ everybody, and a thing that cannot be reconstructed later.
    was retired for passing on an empty directory, so an unchecked patch is a
    patch nobody ran the checker on, not a patch that passed it.
 
+   What that check is worth, on a patch that looked like two files and was
+   three: a `git add -A` in a worktree that still held a stray copy of a doc
+   swept it into a cut, and the checker refused it for touching that doc without
+   declaring it. The diff was small and otherwise correct, and no one reading it
+   would have caught the third file in a glance. That is the case for running the
+   check rather than eyeballing the patch.
+
+   A test result is a claim about a binary and about a count, and it needs three
+   things, not one: the exit code is 0, the run's own log shows it compiled the
+   tree it claims to have tested, and the number of tests that ran is the number
+   you expected. `cargo test <filter>` exits 0 when the filter matches nothing, so
+   "exit 0" beside "0 tests run" reads exactly like a green - which is how a run
+   that executed nothing gets reported as a pass.
+   The two toolchains fail differently. Cargo: a killed rustc exits
+   101 and prints `(signal: 9, SIGKILL: kill)`, and cargo does not run tests after
+   a failed compile, so checking the code or grepping the log cannot produce a
+   stale green. Flutter: a killed child returns no exit code at all - flutter_tools
+   simply stops returning - so wrap the run in a timeout, where 124 means it never
+   finished, and count the files that actually loaded against the number the shard
+   listed, because a run killed during compilation can exit 0 having never reached
+   the later files. Never run `target/debug/deps/<binary>` or a `.dill` by hand to
+   get a result: that is the one path to a stale green.
+
 3. **Apply it with `git am`**, which keeps the author and the commit message:
 
        git am /downloads/change.patch
@@ -72,6 +95,61 @@ everybody, and a thing that cannot be reconstructed later.
 
 6. **Push by sha, never by branch name**, then wait for `linux-gates` on that
    sha. A push starts its own run, so do not push again until it concludes.
+
+## Compile it before you export it
+
+Until 2026-12-09 every Rust change in this repo reached CI as its first-ever
+compile, so the gate was the first compiler for every one of them. That was not a
+lane being careless: a rule that says "compile first" without saying "you can" is
+one more thing to fail at. You can.
+
+- Work from `backend/`, which is the cargo workspace root, not the repo root.
+  Inside it, rustup selects the pinned compiler from `backend/rust-toolchain.toml`.
+  Outside it the default may be a different version, so run the check from
+  `backend/` or set the toolchain explicitly.
+- Find out what you have before installing anything: `cargo --version` inside
+  `backend/`. If there is no toolchain, rustup with the minimal profile takes
+  under a minute and picks the pin up on its own.
+- Then `cargo check --locked --tests -p <the crates you touched>`, with the
+  feature arrangement CI uses. `--tests` is not optional: the error that got
+  through was inside a `#[cfg(test)]` module, at `workflow_amend.rs:1379`.
+- Set `CARGO_TARGET_DIR` once and reuse it. Cold is minutes on one core - 5m26s
+  for `-p reev-agent-tools --features quickjs,auth` on a single-core box - and
+  warm is under a minute. That difference is a lane's whole budget. Start a cold
+  check detached with `setsid nohup` and poll it; one run outlives a two-minute
+  call.
+- `cargo check` does not link and does not run. It buys "compiles against the
+  tip", which is more than nothing and less than "works". Run the touched
+  package's tests for the behaviour, and say in the patch preamble which of the
+  two you ran. "Check clean, tests not run" is honest and placeable; saying
+  nothing is what gets trusted for the wrong reason.
+- On a one-core box the failure mode is slow rather than absent, and a build
+  killed early means the test you ran used a stale binary. A lane nearly reported
+  a fix that was not in the binary yet and caught it only because the output
+  still carried the old marker. That is the `-3` problem in different clothes -
+  the check ran, against the wrong tree - so this rule and the re-cut rule above
+  are the same rule.
+
+## A pushed sha with no run on it is not gated
+
+A rerun holds the concurrency group, and a newer push does not supersede it - the
+newer push is the one that gets cancelled. So this can happen, and did on
+2026-12-09:
+
+- the branch is at the sha you pushed, and `ls-remote` agrees with you;
+- the push printed `old..new  sha -> batch-rb2`, no error anywhere;
+- there are zero runs on that sha. The run that would have judged it was
+  cancelled a second after it was created, by a rerun of an older sha that was
+  still in flight.
+
+Nothing in the push output distinguishes that from a verified tip. Before you
+report any sha as gated, confirm a run exists on that exact sha, by workflow name,
+and that its conclusion is not `cancelled`. When a rerun has been overtaken by a
+newer tip, cancel it before pushing, not after: cancelling the stale run frees the
+group, and the push then gets its own run.
+
+A cancelled run is not a verdict, in either direction. It does not say the sha is
+bad and it does not say the red before it was spurious; it says nothing ran.
 
 ## What used to be here, and why it is not
 

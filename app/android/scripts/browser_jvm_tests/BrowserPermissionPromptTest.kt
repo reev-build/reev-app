@@ -80,6 +80,6 @@ fun main() {
         check("a new request gets a new prompt", (again as BrowserPromptResult.Show).prompt.id != prompt.id, "$again")
     }
 
-    println(if (failures == 0) "all $checks checks passed" else "$failures of $checks checks FAILED")
+    println("browser permission prompt: $checks checks, $failures failed")
     if (failures != 0) kotlin.system.exitProcess(1)
 }

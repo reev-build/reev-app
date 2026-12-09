@@ -115,6 +115,6 @@ fun main() {
         checkThrows("a directory is not a store", java.io.IOException::class.java) { BrowserPermissionStore.loadFrom(dir) }
     }
 
-    println(if (failures == 0) "all $checks checks passed" else "$failures of $checks checks FAILED")
+    println("browser permission store: $checks checks, $failures failed")
     if (failures != 0) kotlin.system.exitProcess(1)
 }

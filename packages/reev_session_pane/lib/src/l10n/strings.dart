@@ -58,7 +58,7 @@ const Map<String, Map<String, String>> _pluralsEn = {
 
 const Map<String, Map<String, String>> _pluralsAr = {
   'chatToolCallWorkflowFeedbackCount': {
-    'zero': 'لا ملاحظات',
+    'zero': '{count} ملاحظة',
     'one': 'ملاحظة واحدة',
     'two': 'ملاحظتان',
     'few': '{count} ملاحظات',
@@ -143,7 +143,7 @@ const Map<String, Map<String, String>> _pluralsAr = {
     'two': 'سؤالان',
     'few': '{count} أسئلة',
     'many': '{count} سؤالًا',
-    'other': '{count} سؤال',
+    'other': '{count} سؤالًا',
   },
   'chatToolCallWorkflowRunArtifactsPresetItems': {
     'zero': 'لا عناصر',
@@ -151,7 +151,7 @@ const Map<String, Map<String, String>> _pluralsAr = {
     'two': 'عنصران',
     'few': '{count} عناصر',
     'many': '{count} عنصرًا',
-    'other': '{count} عنصر',
+    'other': '{count} عنصرًا',
   },
 };
 

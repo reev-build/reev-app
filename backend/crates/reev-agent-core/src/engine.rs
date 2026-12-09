@@ -3616,7 +3616,14 @@ impl Engine {
         // no timeout at all - the question waits until it is answered or the turn is interrupted, which is what
         // the setting says it does.
         let slot = self.0.cfg.auto_resolution.register(&sid, &rid);
-        self.emit(s, "userInput.requested", json!({"requestId": rid, "prompt": req.prompt, "questions": req.questions}));
+        // The clock the app has to draw. It is created before the request goes out, so this is the one
+        // moment the app can learn when the ring starts (visibleAt) and when it runs out (deadlineAt);
+        // without it the badge has no deadline to ring against and isSnoozed reads a field nothing sends.
+        let mut asked = json!({"requestId": rid, "prompt": req.prompt, "questions": req.questions});
+        if let Some(st) = slot.snapshot() {
+            asked["autoResolution"] = st.to_json();
+        }
+        self.emit(s, "userInput.requested", asked);
         host(Value::String(rid.clone()), "interaction/requestUserInput", params);
         let mut auto_resolved = false;
         let result = loop {

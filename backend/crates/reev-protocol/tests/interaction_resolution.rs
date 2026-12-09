@@ -31,6 +31,32 @@ fn asked(b: &V4Bridge, p: &mut ConversationPublisher) {
 }
 
 #[test]
+fn the_countdown_reaches_the_pending_item_where_the_client_reads_it() {
+    let b = V4Bridge::new();
+    let mut p = publisher("s1");
+    // The engine's event carries the clock beside the prompt (engine.rs request_user_input).
+    apply(&b, &mut p, &ev("userInput.requested", 1, json!({"requestId": "r1", "prompt": "Which branch?",
+        "autoResolution": {"state": "hiddenGrace", "startedAt": 1000, "visibleAt": 61000, "deadlineAt": 301000}})));
+    let st = Value::Object(p.snapshot().state.clone());
+    let item = &st["pendingInteractions"][0];
+    // A sibling of payload, which is where the client reads it (interactions.dart:46-50), and the
+    // deadline is the field the badge has nothing to ring against without.
+    assert_eq!(item["autoResolution"]["state"], json!("hiddenGrace"), "{item}");
+    assert_eq!(item["autoResolution"]["visibleAt"], json!(61000), "{item}");
+    assert_eq!(item["autoResolution"]["deadlineAt"], json!(301000), "{item}");
+    assert!(item["payload"]["autoResolution"].is_null(), "it is not inside payload: {item}");
+}
+
+#[test]
+fn a_question_without_a_clock_projects_a_null_one_rather_than_no_key() {
+    let b = V4Bridge::new();
+    let mut p = publisher("s1");
+    asked(&b, &mut p);
+    let st = Value::Object(p.snapshot().state.clone());
+    assert!(st["pendingInteractions"][0]["autoResolution"].is_null(), "no clock is a null, not a missing key: {st}");
+}
+
+#[test]
 fn an_auto_resolved_question_carries_its_reason_into_the_projection() {
     let b = V4Bridge::new();
     let mut p = publisher("s1");

@@ -748,7 +748,12 @@ impl V4Bridge {
                 };
                 let anchor = d["toolCallId"].as_str().and_then(|c| st.tools.get(c)).map(|r| json!(r.row_id)).unwrap_or(Value::Null);
                 st.pending.push(json!({"interactionId": rid, "kind": if perm {"permission"} else {"userInput"},
-                    "anchorRowId": anchor, "createdAt": ts, "payload": payload}));
+                    "anchorRowId": anchor, "createdAt": ts, "payload": payload,
+                    // The countdown, as the client reads it: a sibling of payload, not inside it
+                    // (interactions.dart:46-50 reads raw['autoResolution'], and isSnoozed is its state).
+                    // Null for a permission, which never has a clock, and for a build of the engine that
+                    // does not send one - a null here is a badge with no ring, not a wrong one.
+                    "autoResolution": d.get("autoResolution").cloned().unwrap_or(Value::Null)}));
                 out.push(patch("pendingInteractions", Value::Array(st.pending.clone())));
             }
             "permission.resolved" | "userInput.resolved" => {

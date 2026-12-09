@@ -1554,7 +1554,7 @@ class SettingsController extends ChangeNotifier {
     this.interactionBehavior = InteractionBehavior.queue,
     this.powerMode = PowerMode.balanced,
     this.powerTurnNotifications = true,
-    this.askAutoResolve = false,
+    this.askAutoResolve = true,
     this.showReasoning = true,
     this.showTodos = true,
     this.groupExplore = true,

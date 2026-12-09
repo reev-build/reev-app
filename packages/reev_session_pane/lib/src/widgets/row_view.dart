@@ -40,6 +40,7 @@ import 'gen_ui_card.dart';
 import 'group_open_memo.dart';
 import 'turn_row_store.dart';
 import 'min_hit_target.dart';
+import 'change_summary_panel.dart';
 import 'workflow_timeline/run_digest.dart';
 import 'workflow_timeline/settings_change_row.dart';
 import 'pane_markdown.dart';
@@ -254,6 +255,22 @@ class RowView extends StatelessWidget {
     final colors = context.colors;
     return switch (row) {
       TurnHeaderRow() => const SizedBox(height: 8),
+      // The turn's change summary sits at the turn's tail, where the reference
+      // draws it (v4/ConversationTurnGroup.tsx:1579): after the workflow
+      // completion and digest blocks, before the assistant work items.
+      ChangeSummaryRow r => Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 10, 4),
+          child: MessageChangeSummaryPanel(
+            summary: PaneChangeSummary(
+              fileState: r.state,
+              files: [
+                for (final f in r.files)
+                  ChangeSummaryFile(
+                      path: f.path, added: f.added, removed: f.removed),
+              ],
+            ),
+          ),
+        ),
       UserInputRow r => Column(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [

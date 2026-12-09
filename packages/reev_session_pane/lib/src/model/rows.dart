@@ -406,6 +406,43 @@ class WorkedForRow extends ConversationRow {
 ///
 /// The row carries the projection the host already sends (`workflowRuns.runs`)
 /// and invents nothing. `run.resumable` is the whole resume gate.
+/// One changed file in a turn's summary (v4ConversationFileChangesResult
+/// items[]: path, additions, deletions).
+typedef ChangedFile = ({String path, int added, int removed});
+
+/// The turn's file-change summary, drawn at the turn's tail. The reference
+/// mounts it there and nowhere else: v4/ConversationTurnGroup.tsx:1579 puts
+/// ConversationFileSummaryPanel after the workflow completion and digest
+/// blocks and before the assistant work items, gated on the turn header
+/// carrying fileChanges. The per-file detail list behind it is the
+/// v4/conversation/fileChanges read (reev-protocol/src/hub.rs:1729).
+class ChangeSummaryRow extends ConversationRow {
+  const ChangeSummaryRow(super.id,
+      {required this.files, this.state = 'active'});
+
+  final List<ChangedFile> files;
+
+  /// Wire `state`: 'active' | 'reverted' (v4ConversationFileChangesResult).
+  /// Only 'reverted' changes the panel's label.
+  final String state;
+
+  int get added => files.fold(0, (a, f) => a + f.added);
+  int get removed => files.fold(0, (a, f) => a + f.removed);
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ChangeSummaryRow &&
+          other.id == id &&
+          other.state == state &&
+          other.files.length == files.length &&
+          [for (var i = 0; i < files.length; i++) files[i] == other.files[i]]
+              .every((same) => same);
+
+  @override
+  int get hashCode => Object.hash(id, state, files.length, added, removed);
+}
+
 class WorkflowRunRow extends ConversationRow {
   const WorkflowRunRow(super.id,
       {required this.runId,

@@ -1100,10 +1100,12 @@ class StateSessionController implements pane.SessionPaneController {
       tasks: _planTasks(snap),
       rows: _applyReasoningVisibility(_lastTimelineRows = _withNotices([
         ..._withFailedAssistantRow(
-            _withWorkflowDigests(
-                _groupedRows(settled, live: canStop, loadingBlocked: loadingBlocked),
-                settled,
-                snap)),
+            _withChangeSummaries(
+                _withWorkflowDigests(
+                    _groupedRows(settled, live: canStop, loadingBlocked: loadingBlocked),
+                    settled,
+                    snap),
+                settled)),
         // Live child sessions from the v4 subagent projection. The row id IS
         // the engine's childSessionId, so the tap opens the session the
         // engine mounted (never a host-side run id).
@@ -2237,6 +2239,83 @@ class StateSessionController implements pane.SessionPaneController {
   /// after the turn's group rather than into it: `_groupedRows` only turns the
   /// rows it scans into work items, so a row added after that scan can never
   /// reach the group builder or its skeleton fallback.
+  /// The turn's file-change summary, at the turn's tail. The reference mounts
+  /// it there and only there (v4/ConversationTurnGroup.tsx:1579: after the
+  /// workflow completion card and the run digests, before the assistant work
+  /// items and the turn's action row), so this runs after _withWorkflowDigests
+  /// and lands after the digest rows it inserts.
+  ///
+  /// It reads the summary the turn header carries (`fileChanges`, the
+  /// v4ConversationFileChangesResult shape: files/additions/deletions/state/
+  /// items[]) and emits nothing when the header has none. That is deliberate:
+  /// the summary is the host's to emit, and computing one here from git would
+  /// be a local answer to a host question. Today no host sets it - the
+  /// turnHeader rows in reev-protocol/src/v4_bridge.rs:447 and :788 carry
+  /// kind/origin/state/startedAt/endedAt/durationMs/turnIndex and nothing
+  /// else - and the read that would supply it, v4/conversation/fileChanges
+  /// (hub.rs:1729), has no Dart client method and its host callback
+  /// (cfg.file_changes) is set only by the protocol's own e2e test. So the
+  /// mount is real and draws nothing until the host emits the field.
+  List<pane.ConversationRow> _withChangeSummaries(
+      List<pane.ConversationRow> rows, List<rs.Row> wire) {
+    if (rows.isEmpty) return rows;
+    final summaryByTurn = <String, Map>{};
+    for (final r in wire) {
+      if (r['kind'] != 'turnHeader') continue;
+      final turn = '${r['turnId'] ?? ''}';
+      final fc = r['fileChanges'];
+      if (turn.isEmpty || fc is! Map) continue;
+      final items = fc['items'];
+      if (items is! List || items.isEmpty) continue;
+      summaryByTurn[turn] = fc;
+    }
+    if (summaryByTurn.isEmpty) return rows;
+    final turnOfRow = <String, String>{};
+    for (final r in wire) {
+      final id = '${r['rowId'] ?? ''}';
+      final turn = '${r['turnId'] ?? ''}';
+      if (id.isEmpty || turn.isEmpty) continue;
+      turnOfRow[id] = turn;
+    }
+    // Only the turn's last row: a summary on every row of the turn would draw
+    // the same card once per tool call.
+    final lastOfTurn = <String, int>{};
+    for (var i = 0; i < rows.length; i++) {
+      final turn = turnOfRow[rows[i].id];
+      if (turn != null && summaryByTurn.containsKey(turn)) lastOfTurn[turn] = i;
+    }
+    final at = <int, pane.ChangeSummaryRow>{};
+    lastOfTurn.forEach((turn, i) {
+      final fc = summaryByTurn[turn]!;
+      final files = <pane.ChangedFile>[
+        for (final it in fc['items'] as List)
+          if (it is Map && it['path'] is String)
+            (
+              path: it['path'] as String,
+              added: (it['additions'] as num?)?.toInt() ?? 0,
+              removed: (it['deletions'] as num?)?.toInt() ?? 0,
+            ),
+      ];
+      if (files.isEmpty) return;
+      // After the run digests, which the previous pass put at this same index.
+      var index = i;
+      while (index + 1 < rows.length &&
+          rows[index + 1].id.startsWith('workflow:')) {
+        index++;
+      }
+      at[index] = pane.ChangeSummaryRow('changes:$turn',
+          files: files, state: '${fc['state'] ?? 'active'}');
+    });
+    if (at.isEmpty) return rows;
+    final out = <pane.ConversationRow>[];
+    for (var i = 0; i < rows.length; i++) {
+      out.add(rows[i]);
+      final summary = at[i];
+      if (summary != null) out.add(summary);
+    }
+    return out;
+  }
+
   List<pane.ConversationRow> _withWorkflowDigests(
       List<pane.ConversationRow> rows,
       List<rs.Row> wire,

@@ -1728,10 +1728,9 @@ impl Engine {
                 // switch compacts against the new window, not the build-time one), then the
                 // configured default, then DEFAULT_WINDOW - the same chain the usage badge uses.
                 let meta = MetaLite::of(s);
-                let win = self.0.cfg.model.context_window(meta.model.as_deref(), meta.model_selection.as_ref())
-                    .map(|w| w as usize)
-                    .or(self.0.cfg.context_window)
-                    .unwrap_or(DEFAULT_WINDOW);
+                // Compaction has to act on a number even when no window is known, so it keeps a
+                // fallback - named here, never presented as the model's window.
+                let win = self.live_context_window(s).map(|w| w as usize).unwrap_or(DEFAULT_WINDOW);
                 let view = self.view_arc(s);
                 let est = estimate_tokens(&view);
                 c.note_activity(now_step);
@@ -1744,23 +1743,27 @@ impl Engine {
                     self.append_message(s, m);
                     let after = estimate_tokens(&model_view(&s.messages.lock().unwrap_or_else(|e| e.into_inner())));
                     self.emit(s, "compact.completed", json!({"compacted": true, "background": true, "estimatedTokensBefore": est, "estimatedTokensAfter": after}));
+                    self.emit_context_estimate(s, after as u64);
                 }
             } else {
                 // Live window first, then the configured one, then the default: compact against the
                 // model actually selected, or the whole history stays resident and is sent to the
                 // model (measured 35 KB RSS/turn in the tool-heavy soak)
                 let meta = MetaLite::of(s);
-                let win = self.0.cfg.model.context_window(meta.model.as_deref(), meta.model_selection.as_ref())
-                    .map(|w| w as usize)
-                    .or(self.0.cfg.context_window)
-                    .unwrap_or(DEFAULT_WINDOW);
+                // Compaction has to act on a number even when no window is known, so it keeps a
+                // fallback - named here, never presented as the model's window.
+                let win = self.live_context_window(s).map(|w| w as usize).unwrap_or(DEFAULT_WINDOW);
                 let est = estimate_tokens(&self.view_arc(s));
                 // Reference policy: reserve output space, then the buffer; percent only scales below 100.
                 let thr = crate::compact_prompt::auto_compact_threshold(win, None, Some(self.0.cfg.compact_threshold_pct));
                 if est >= thr {
                     self.emit(s, "compact.started", json!({"turnId": turn_id, "reason": "auto", "estimatedTokens": est}));
                     match self.compact_inner(s, &cancel) {
-                        Ok(v) => self.emit(s, "compact.completed", v),
+                        Ok(v) => {
+                            let after = v.get("estimatedTokensAfter").and_then(Value::as_u64).unwrap_or(0);
+                            self.emit(s, "compact.completed", v);
+                            self.emit_context_estimate(s, after);
+                        }
                         Err(m) => self.emit(s, "compact.failed", json!({"message": m})),
                     }
                 }
@@ -1789,10 +1792,9 @@ impl Engine {
             let exec = s.turn_exec.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let mut view = self.view_arc(s);
             if let Some(h) = self.0.cfg.history_context.clone() {
-                let win = self.0.cfg.model.context_window(meta.model.as_deref(), meta.model_selection.as_ref())
-                    .map(|w| w as usize)
-                    .or(self.0.cfg.context_window)
-                    .unwrap_or(DEFAULT_WINDOW);
+                // Compaction has to act on a number even when no window is known, so it keeps a
+                // fallback - named here, never presented as the model's window.
+                let win = self.live_context_window(s).map(|w| w as usize).unwrap_or(DEFAULT_WINDOW);
                 if hist_block.is_none() {
                     let outgrew = self.spilled(s) > 0 || estimate_tokens(&view) >= win || s.messages.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|m| m.kind.as_deref() == Some("compactSummary"));
                     let query = view.iter().rev().find(|m| m.role == Role::User && m.kind.is_none()).map(|m| m.text()).unwrap_or_default();
@@ -1927,8 +1929,7 @@ impl Engine {
                             // build-time one), and the running session cumulative. Values copied out of
                             // the meta lock before emit; no lock is held across the client call or emit.
                             let used = u.input_tokens + u.cache_read_tokens + u.cache_creation;
-                            let win = self.0.cfg.model.context_window(meta.model.as_deref(), meta.model_selection.as_ref())
-                                .or_else(|| self.0.cfg.context_window.map(|w| w as u64));
+                            let win = self.live_context_window(s);
                             let cum = {
                                 let m = s.meta.lock().unwrap_or_else(|e| e.into_inner());
                                 let mut c = m.usage.clone();
@@ -1947,7 +1948,7 @@ impl Engine {
                             let breakdown = self.usage_breakdown(s);
                             self.emit(s, "usage", json!({"turnId": turn_id, "messageId": step_msg_id, "usage": u,
                                 "breakdown": breakdown, "cache": {"hitRate": hit_rate},
-                                "contextWindow": {"usedTokens": used, "maxTokens": win.unwrap_or(0), "autoCompactThresholdTokens": null},
+                                "contextWindow": {"usedTokens": used, "maxTokens": win.unwrap_or(0), "autoCompactThresholdTokens": null, "source": "provider"},
                                 "cumulative": {"inputTokens": cum.input_tokens, "outputTokens": cum.output_tokens, "cacheReadTokens": cum.cache_read_tokens, "cacheWriteTokens": cum.cache_creation}}));
                         }
                     }
@@ -2084,7 +2085,9 @@ impl Engine {
                         self.emit(s, "compact.started", json!({"turnId": turn_id, "reason": "context_overflow"}));
                         let recovered = match self.compact_inner(s, &cancel) {
                             Ok(v) => {
+                                let after = v.get("estimatedTokensAfter").and_then(Value::as_u64).unwrap_or(0);
                                 self.emit(s, "compact.completed", v);
+                                self.emit_context_estimate(s, after);
                                 true
                             }
                             Err(m) => {
@@ -3733,7 +3736,9 @@ impl Engine {
         self.emit(&s, "compact.started", json!({"reason": "manual"}));
         match self.compact_core_i(&s, &cancel, None, instructions) {
             Ok(v) => {
+                let after = v.get("estimatedTokensAfter").and_then(Value::as_u64).unwrap_or(0);
                 self.emit(&s, "compact.completed", v.clone());
+                self.emit_context_estimate(&s, after);
                 Ok(v)
             }
             Err(m) => {
@@ -3741,6 +3746,30 @@ impl Engine {
                 Err(RpcError::new(RpcError::INTERNAL, m))
             }
         }
+    }
+
+    /// The one resolver for "how big is this session's window": the live model first (a mid-session
+    /// switch reports the new window, not the build-time one), then the configured default, and None
+    /// when neither knows. None is a real answer rather than a zero: the badge draws no arc and the
+    /// popup prints no percentage, because a share of a window nobody knows is a fabricated number.
+    /// Compaction is the one caller that has to act on something, and it names its own fallback where
+    /// it uses one.
+    fn live_context_window(&self, s: &Arc<Session>) -> Option<u64> {
+        let meta = MetaLite::of(s);
+        self.0.cfg.model.context_window(meta.model.as_deref(), meta.model_selection.as_ref())
+            .or_else(|| self.0.cfg.context_window.map(|w| w as u64))
+    }
+
+    /// After a compaction the view has been rewritten, so the fill the provider last billed describes a
+    /// context that no longer exists. Publish the engine's own estimate of the rewritten view on the same
+    /// key the badge reads, tagged `estimate` so nothing downstream can mistake it for a provider count.
+    /// The next provider usage event replaces it, which is the only thing that should.
+    fn emit_context_estimate(&self, s: &Arc<Session>, after: u64) {
+        self.emit(s, "context.estimate", json!({
+            "usedTokens": after,
+            "maxTokens": self.live_context_window(s).unwrap_or(0),
+            "source": "estimate",
+        }));
     }
 
     /// Split of the context estimate. `estimatedTokens` is EXACTLY what the compaction trigger compares
@@ -3843,7 +3872,9 @@ impl Engine {
         self.emit(&s, "compact.started", json!({"reason": "manual", "from": message_id}));
         match self.compact_core(&s, &cancel, Some(message_id)) {
             Ok(v) => {
+                let after = v.get("estimatedTokensAfter").and_then(Value::as_u64).unwrap_or(0);
                 self.emit(&s, "compact.completed", v.clone());
+                self.emit_context_estimate(&s, after);
                 Ok(v)
             }
             Err(m) => {

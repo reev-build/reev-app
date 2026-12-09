@@ -106,6 +106,10 @@ struct Sess {
     /// `snapshot.subagents`, per session: the block only moves when a child starts, moves to
     /// another tool, or ends.
     sub: Subagents,
+    /// The last `usage` object this bridge emitted for the session. Kept so an update that moves only
+    /// part of it - the post-compaction estimate moves the fill and nothing else - can merge instead of
+    /// replacing the whole key, which would drop the cumulative and the cache rate.
+    usage: Option<Value>,
     /// `sendText` payload.source values handed over by the engine executor before the turn
     /// starts, FIFO per session. Matched onto the `userInput` row by input text on
     /// `turn.started`, mirroring TS where admission projects the intent's source onto the row.
@@ -984,8 +988,20 @@ impl V4Bridge {
                     if let Some(c) = d.get("cache") {
                         u["cache"] = c.clone();
                     }
+                    st.usage = Some(u.clone());
                     out.push(patch("usage", u));
                 }
+            }
+            "context.estimate" => {
+                // A compaction rewrote the view, so the fill the provider last billed no longer describes
+                // it. Replace the count and keep everything else the usage object carried, and say where
+                // the number came from: an estimate must never be readable as a provider count.
+                let used = d.get("usedTokens").and_then(Value::as_u64).unwrap_or(0);
+                let max = d.get("maxTokens").and_then(Value::as_u64).unwrap_or(0);
+                let mut u = st.usage.clone().unwrap_or_else(|| json!({"contextWindow": Value::Null, "cumulative": json!({})}));
+                u["contextWindow"] = json!({"usedTokens": used, "maxTokens": max, "autoCompactThresholdTokens": Value::Null, "source": "estimate"});
+                st.usage = Some(u.clone());
+                out.push(patch("usage", u));
             }
             // `snapshot.subagents` (see `Subagents`). Each arm moves the block at most once per
             // event and only when the projection actually changed, so a repeated progress poll
@@ -2037,6 +2053,30 @@ mod source_tests {
         let u = usage_patch(&d).expect("usage patch");
         assert!(u.get("breakdown").is_none() && u.get("cache").is_none(), "{u}");
     }
+    #[test]
+    fn a_compaction_estimate_replaces_the_fill_and_keeps_the_rest_of_the_usage() {
+        // What this breaks to fail: the behaviour before the fix, where a compaction rewrote the view and
+        // the badge kept asserting the pre-compaction fill until the next provider request.
+        let b = V4Bridge::new();
+        let d = run1(&b, ev("usage", 1, json!({"turnId": "t1", "messageId": "m1", "usage": {"inputTokens": 5000},
+            "contextWindow": {"usedTokens": 7500, "maxTokens": 200000, "autoCompactThresholdTokens": null, "source": "provider"},
+            "cumulative": {"inputTokens": 5000, "outputTokens": 12, "cacheReadTokens": 2000, "cacheWriteTokens": 500},
+            "cache": {"hitRate": 0.25}})));
+        assert_eq!(usage_patch(&d).unwrap()["contextWindow"]["usedTokens"], 7500);
+        let d = run1(&b, ev("context.estimate", 2, json!({"usedTokens": 900, "maxTokens": 200000, "source": "estimate"})));
+        let u = usage_patch(&d).expect("a usage patch after the compaction");
+        assert_eq!(u["contextWindow"]["usedTokens"], 900, "the fill is the rewritten view's: {u}");
+        assert_eq!(u["contextWindow"]["source"], json!("estimate"), "and it says so: {u}");
+        assert_eq!(u["cumulative"]["inputTokens"], 5000, "the cumulative survives the estimate: {u}");
+        assert_eq!(u["cache"]["hitRate"], json!(0.25), "so does the cache rate: {u}");
+        let d = run1(&b, ev("usage", 3, json!({"turnId": "t3", "messageId": "m3", "usage": {"inputTokens": 1200},
+            "contextWindow": {"usedTokens": 1200, "maxTokens": 200000, "autoCompactThresholdTokens": null, "source": "provider"},
+            "cumulative": {"inputTokens": 6200, "outputTokens": 12, "cacheReadTokens": 2000, "cacheWriteTokens": 500}})));
+        let u = usage_patch(&d).unwrap();
+        assert_eq!(u["contextWindow"]["usedTokens"], 1200);
+        assert_eq!(u["contextWindow"]["source"], json!("provider"));
+    }
+
     #[test]
     fn usage_event_without_window_is_ignored() {
         let b = V4Bridge::new();

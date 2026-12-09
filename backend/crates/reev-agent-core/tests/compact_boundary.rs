@@ -64,3 +64,37 @@ fn compact_completed_names_the_summary_and_the_surviving_head() {
     assert_eq!(detail["keepFrom"], json!(keep_from), "{done}");
     let _ = d;
 }
+
+/// The badge reads `usage.contextWindow`. A compaction rewrites the view, so the fill the provider last
+/// billed describes a context that no longer exists; the engine must say so on the wire, tagged as an
+/// estimate, or the ring keeps asserting a full context that was just emptied. What this breaks to
+/// fail: the behaviour before the fix, where `compact.completed` was the last word and the badge kept
+/// the pre-compaction number until the next provider request.
+#[test]
+fn a_compaction_republishes_the_fill_it_rewrote() {
+    let mut steps: Vec<Vec<ModelEvent>> = (0..8).map(|i| vec![ModelEvent::Text(format!("answer {i}"))]).collect();
+    steps.push(vec![ModelEvent::Text("the summary".into())]);
+    let (d, e, id) = session(steps);
+    for i in 0..8 {
+        e.handle("session/send", json!({"sessionId": id, "text": format!("turn {i}")})).unwrap();
+        assert!(e.wait_idle(&id, Duration::from_secs(10)), "turn {i} did not finish");
+    }
+    let v = e.handle("session/compact", json!({"sessionId": id})).expect("compaction runs");
+    let after = v["estimatedTokensAfter"].as_u64().expect("estimatedTokensAfter on compact.completed");
+
+    let ev = e.handle_wire("session/events", json!({"sessionId": id, "afterSeq": 0, "limit": 100000})).unwrap();
+    let est = ev["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| {
+            let k = x["payload"]["kind"].as_str().or_else(|| x["kind"].as_str()).unwrap_or("");
+            k == "context_estimate" || k == "context.estimate"
+        })
+        .cloned()
+        .unwrap_or_else(|| panic!("no context.estimate event after the compaction: {ev}"));
+    let p = if est["payload"]["detail"].is_object() { &est["payload"]["detail"] } else { &est["payload"] };
+    assert_eq!(p["usedTokens"], json!(after), "the fill the engine published is the one it just measured: {est}");
+    assert_eq!(p["source"], json!("estimate"), "and it is tagged so it cannot pass as a provider count: {est}");
+    let _ = d;
+}

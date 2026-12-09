@@ -42281,24 +42281,6 @@ abstract class ReevL10n {
   /// **'Model'**
   String get composerModel;
 
-  /// Source key: composer.heldTitle
-  ///
-  /// In en, this message translates to:
-  /// **'Queued messages are paused'**
-  String get composerHeldTitle;
-
-  /// Source key: composer.heldClear
-  ///
-  /// In en, this message translates to:
-  /// **'Clear queue and send'**
-  String get composerHeldClear;
-
-  /// Source key: composer.heldKeep
-  ///
-  /// In en, this message translates to:
-  /// **'Keep queue and send'**
-  String get composerHeldKeep;
-
   /// Source key: composer.sendFailed
   ///
   /// In en, this message translates to:

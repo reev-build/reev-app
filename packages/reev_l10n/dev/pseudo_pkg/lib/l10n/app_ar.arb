@@ -32534,18 +32534,6 @@
  "@composerModel": {
   "description": "Source key: composer.model"
  },
- "composerHeldTitle": "ظقجقجث شجغغاخجغ اعج طاقغجث",
- "@composerHeldTitle": {
-  "description": "Source key: composer.heldTitle"
- },
- "composerHeldClear": "تسجاع ظقجقج اصث غجصث",
- "@composerHeldClear": {
-  "description": "Source key: composer.heldClear"
- },
- "composerHeldKeep": "زججط ظقجقج اصث غجصث",
- "@composerHeldKeep": {
-  "description": "Source key: composer.heldKeep"
- },
  "composerSendFailed": "تضقسث صضف غجصث. نضقع فجمف ذغ عجغفضعجث.",
  "@composerSendFailed": {
   "description": "Source key: composer.sendFailed"

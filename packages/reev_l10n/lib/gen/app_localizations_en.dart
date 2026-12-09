@@ -24573,15 +24573,6 @@ class ReevL10nEn extends ReevL10n {
   String get composerModel => 'Model';
 
   @override
-  String get composerHeldTitle => 'Queued messages are paused';
-
-  @override
-  String get composerHeldClear => 'Clear queue and send';
-
-  @override
-  String get composerHeldKeep => 'Keep queue and send';
-
-  @override
   String get composerSendFailed => 'Could not send. Your text is restored.';
 
   @override

@@ -24573,15 +24573,6 @@ class ReevPseudoL10nAr extends ReevPseudoL10n {
   String get composerModel => 'شضثجس';
 
   @override
-  String get composerHeldTitle => 'ظقجقجث شجغغاخجغ اعج طاقغجث';
-
-  @override
-  String get composerHeldClear => 'تسجاع ظقجقج اصث غجصث';
-
-  @override
-  String get composerHeldKeep => 'زججط ظقجقج اصث غجصث';
-
-  @override
   String get composerSendFailed => 'تضقسث صضف غجصث. نضقع فجمف ذغ عجغفضعجث.';
 
   @override
@@ -53235,15 +53226,6 @@ class ReevPseudoL10nArXb extends ReevPseudoL10nAr {
 
   @override
   String get composerModel => 'شضثجس';
-
-  @override
-  String get composerHeldTitle => 'ظقجقجث شجغغاخجغ اعج طاقغجث';
-
-  @override
-  String get composerHeldClear => 'تسجاع ظقجقج اصث غجصث';
-
-  @override
-  String get composerHeldKeep => 'زججط ظقجقج اصث غجصث';
 
   @override
   String get composerSendFailed => 'تضقسث صضف غجصث. نضقع فجمف ذغ عجغفضعجث.';

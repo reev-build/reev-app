@@ -32534,18 +32534,6 @@
  "@composerModel": {
   "description": "Source key: composer.model"
  },
- "composerHeldTitle": "Queued messages are paused",
- "@composerHeldTitle": {
-  "description": "Source key: composer.heldTitle"
- },
- "composerHeldClear": "Clear queue and send",
- "@composerHeldClear": {
-  "description": "Source key: composer.heldClear"
- },
- "composerHeldKeep": "Keep queue and send",
- "@composerHeldKeep": {
-  "description": "Source key: composer.heldKeep"
- },
  "composerSendFailed": "Could not send. Your text is restored.",
  "@composerSendFailed": {
   "description": "Source key: composer.sendFailed"

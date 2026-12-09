@@ -24573,15 +24573,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get composerModel => 'Model';
 
   @override
-  String get composerHeldTitle => 'Queued messages are paused';
-
-  @override
-  String get composerHeldClear => 'Clear queue and send';
-
-  @override
-  String get composerHeldKeep => 'Keep queue and send';
-
-  @override
   String get composerSendFailed => 'Could not send. Your text is restored.';
 
   @override
@@ -53120,15 +53111,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get composerModel => '[Mõđéł·]';
-
-  @override
-  String get composerHeldTitle => '[Qüéüéđ méššàgéš àré pàüšéđ····~~~~]';
-
-  @override
-  String get composerHeldClear => '[Çłéàr qüéüé àñđ šéñđ····~]';
-
-  @override
-  String get composerHeldKeep => '[Kéép qüéüé àñđ šéñđ····~]';
 
   @override
   String get composerSendFailed =>

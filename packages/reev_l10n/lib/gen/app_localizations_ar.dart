@@ -24518,15 +24518,6 @@ class ReevL10nAr extends ReevL10n {
   String get composerModel => 'النموذج';
 
   @override
-  String get composerHeldTitle => 'الرسائل في الطابور متوقفة مؤقتًا';
-
-  @override
-  String get composerHeldClear => 'مسح الطابور والإرسال';
-
-  @override
-  String get composerHeldKeep => 'إبقاء الطابور والإرسال';
-
-  @override
   String get composerSendFailed => 'تعذّر الإرسال. تمت استعادة نصك.';
 
   @override

@@ -34,7 +34,7 @@ void main() {
           localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
           home: SessionPane(rowBuilder: shippedRowBuilder(), controller: FixtureController(st),
             markdownBuilder: fixtureMarkdown,
-            host: SessionPaneHost(onToggleSidebar: () {}, onNewTask: () {}, onToggleTerminal: () {}, onToggleSidePane: () {}, onOpenWorkspace: () {}, onForkMessage: (_) {}, onAnchorMessage: (_) {}, onEditUserMessage: (_) {}),
+            host: SessionPaneHost(onToggleSidebar: () {}, onNewTask: () {}, onToggleTerminal: () {}, onToggleSidePane: () {}, onOpenWorkspace: () {}, onForkMessage: (_) {}, onEditUserMessage: (_) {}),
           ),
         ),
       ));

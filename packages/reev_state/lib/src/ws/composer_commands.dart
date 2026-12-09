@@ -97,6 +97,9 @@ class ReevComposerCommands {
     required String text,
     String? workspaceId,
     Map<String, dynamic>? modelSelection,
+    /// The accelerated turn's execution (card credentials plus the fallback
+    /// rules). It rides beside [modelSelection], never instead of it.
+    Map<String, dynamic>? modelExecution,
     /// Submission mode, frozen from the composer's draft at submit. The host
     /// pins it on the session before running the input (engine_executor.rs
     /// apply_submission_state), which is the only way a mode picked before the
@@ -126,6 +129,7 @@ class ReevComposerCommands {
         'text': text,
         if (atts.isNotEmpty) 'attachments': atts,
         if (modelSelection != null) 'modelSelection': modelSelection,
+        if (modelExecution != null) 'modelExecution': modelExecution,
         if (mode != null) 'mode': mode,
         if (planEnabled != null) 'planEnabled': planEnabled,
       };
@@ -135,6 +139,7 @@ class ReevComposerCommands {
         if (atts.isNotEmpty) 'attachments': atts,
         if (delivery != null) 'requestedDelivery': delivery,
         if (modelSelection != null) 'modelSelection': modelSelection,
+        if (modelExecution != null) 'modelExecution': modelExecution,
         if (mode != null) 'mode': mode,
         if (planEnabled != null) 'planEnabled': planEnabled,
         if (heldQueueDisposition != null) 'heldQueueDisposition': heldQueueDisposition,

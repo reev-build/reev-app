@@ -25,6 +25,7 @@ class ReevWsComposerPort implements ComposerPort {
       text: r.text,
       workspaceId: r.sessionId == null ? workspaceIdForDraft?.call() : null,
       modelSelection: r.modelSelection,
+      modelExecution: r.modelExecution,
       mode: r.mode,
       planEnabled: r.planEnabled,
       attachmentRefs: r.attachmentRefs,

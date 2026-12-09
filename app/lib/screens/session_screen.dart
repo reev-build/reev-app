@@ -1035,8 +1035,28 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           ],
         );
       },
-      assistantTextBuilder: (ctx, md, streaming) =>
-          MarkdownView(text: md, streaming: streaming, context: _md),
+      // The reply's own text, with the gen-ui projection applied: a reply that
+      // carries a reference draws the card where the reference was, and a
+      // pending or invalid one draws its status there. The reference does this
+      // inside the component that draws the reply (GenUiMessageResponse.tsx,
+      // mounted at v4/ConversationRowView.tsx:1662-1680), which is why this
+      // belongs here and not in a row type of its own. Text segments keep the
+      // app's markdown; the projection is handed a renderer rather than the
+      // builder it is inside, so it cannot recurse.
+      assistantTextBuilder: (ctx, md, streaming) {
+        final parts = genUiAssistantParts(
+          ctx,
+          markdown: md,
+          streaming: streaming,
+          renderText: (text, s) =>
+              MarkdownView(text: text, streaming: s, context: _md),
+        );
+        return parts.length == 1
+            ? parts.single
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: parts);
+      },
     );
   }
 

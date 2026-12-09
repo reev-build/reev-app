@@ -1213,6 +1213,25 @@ jobs:
             exit 1
           fi
           echo "packages/reev_screens/lib/gen matches the generator output (scaffolding-only hunks aside)."
+  builtin-skills-bundle:
+    if: github.repository == 'reev-build/reev-app'
+    # backend/assets/builtin_skills is hand-maintained: index.json, the skill
+    # directories and the files inside them are edited by people, and nothing
+    # else compares them. This job is the only thing that would notice a skill
+    # that is indexed and ships with an empty SKILL.md, a directory no index
+    # entry names, an index entry with no directory, or an empty file inside a
+    # skill. Measured at the commit that added it: 51 index entries against 51
+    # directories and 666 files, and it goes red on each of those four, naming
+    # the skill or the path rather than only the count. __init__.py is exempt
+    # from the no-empty-file rule by name, and the guard says so in its own
+    # failure message so a red does not read as a broken rule.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: the shipped builtin-skills bundle agrees with itself
+        run: python3 tool/skills_bundle_check.py
+
   generated-drift:
     if: github.repository == 'reev-build/reev-app'
     # app/test/support/host_channels.dart is generated from the Rust that decides each

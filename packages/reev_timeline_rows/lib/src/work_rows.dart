@@ -80,7 +80,7 @@ class _ReevToolCallRowState extends State<ReevToolCallRow> {
             onTap: () => setState(() => _open = !_open),
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: ReevSpacing.minTouchTarget - 16),
-              child: Row(children: [
+              child: LayoutBuilder(builder: (ctx, box) => Row(children: [
                 Icon(Icons.build_outlined, size: 16, color: colors.foregroundSubtle),
                 const SizedBox(width: ReevSpacing.s2),
                 Expanded(
@@ -88,9 +88,20 @@ class _ReevToolCallRowState extends State<ReevToolCallRow> {
                       style: context.typography.base.copyWith(color: colors.foreground, fontWeight: FontWeight.w600)),
                 ),
                 const SizedBox(width: ReevSpacing.s2),
-                ReevBadge(status: _toolBadge(v.status), label: t('chat.row.tool.status.${v.status}')),
+                // Flexible: at 2x and 3x text scale the status word is wider
+                // than the whole row, and a badge that cannot shrink pushes the
+                // chevron off the right edge instead of truncating.
+                // Capped at 42% of the row: at 1x the status word is far under
+                // that and nothing moves, but at 2x and 3x it is wider than the
+                // whole row and would push the chevron off the edge. A flex
+                // child cannot do this - it would take a share of the free space
+                // and leave the tool name less than it had.
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: box.maxWidth * 0.42),
+                  child: ReevBadge(status: _toolBadge(v.status), label: t('chat.row.tool.status.${v.status}')),
+                ),
                 Icon(_open ? Icons.expand_less : Icons.expand_more, size: 18, color: colors.foregroundSubtle),
-              ]),
+              ])),
             ),
           ),
           // Reference ToolCallBlocks/fallback: a failed tool shows the

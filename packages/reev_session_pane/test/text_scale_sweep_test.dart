@@ -1,13 +1,12 @@
 // Text-scale / high-contrast overflow sweep. Any RenderFlex overflow or build error
 // surfaces as a test exception. Reusable pattern: copy sweep() into other packages.
-// Left on the pane's own row for now: wired to the shipped row, its tool card
-// overflows by 47px at 2x and 3x text scale. That is a defect in the shipped
-// row, so the wire-up waits for it.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
+
+import 'support/shipped_rows.dart';
 
 // Overflows owned by other packages: flutter_math_fork formula line in the
 // markdown renderer (transcript, x3) and ReevQuestionPanel in reev_design (x2+).
@@ -30,7 +29,7 @@ Widget _app(SessionPaneState st,
       child: Directionality(
           textDirection: rtl ? TextDirection.rtl : TextDirection.ltr, child: child!),
     ),
-    home: SessionPane(controller: FixtureController(st)),
+    home: SessionPane(rowBuilder: shippedRowBuilder(), controller: FixtureController(st)),
   );
 }
 

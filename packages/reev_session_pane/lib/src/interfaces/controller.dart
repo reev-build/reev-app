@@ -197,7 +197,6 @@ class SessionPaneHost {
     this.onTaskActions,
     this.onEditUserMessage,
     this.onForkMessage,
-    this.onAnchorMessage,
     this.onAssistantFeedback,
     this.onRetryStronger,
     this.retryStrongerRowId,
@@ -222,7 +221,6 @@ class SessionPaneHost {
 
   final void Function(String rowId)? onEditUserMessage;
   final void Function(String rowId)? onForkMessage;
-  final void Function(String rowId)? onAnchorMessage;
 
   /// Persists the rating on a complete assistant answer. Null means the surface
   /// is off and the pair is not rendered. Returns false when the dispatch did

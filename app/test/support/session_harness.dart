@@ -97,6 +97,10 @@ Future<SessionHarness> mountSession(
   bool readOnly = false,
   bool commands = false,
   List<Override> overrides = const [],
+  /// The app's locale for the mounted screen. Defaults to English so every
+  /// existing caller is unchanged; an Arabic caller asserts the catalog's own
+  /// text rather than a stand-in.
+  Locale locale = const Locale('en'),
 }) async {
   final transport = commands ? CommandFrameTransport() : FrameTransport();
   final container = ProviderContainer(overrides: [
@@ -118,7 +122,7 @@ Future<SessionHarness> mountSession(
     container: container,
     child: MaterialApp(
       theme: ReevTheme.zaiDark(),
-      locale: const Locale('en'),
+      locale: locale,
       supportedLocales: AppL10n.supportedLocales,
       localizationsDelegates: AppL10n.delegates,
       home: SessionScreen(sessionId: sessionId, readOnly: readOnly),

@@ -2759,6 +2759,7 @@ dependencies = [
  "notify",
  "portable-pty",
  "reev-agent-core",
+ "reev-agent-tools",
  "reev-data",
  "reev-highlight",
  "reev-index",

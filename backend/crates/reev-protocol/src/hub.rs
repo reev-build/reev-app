@@ -1137,7 +1137,9 @@ impl State {
 impl Hub {
     pub fn new(cfg: HubConfig) -> Self {
         let cfg = Arc::new(cfg);
-        let bridge = Arc::new(crate::v4_bridge::V4Bridge::new());
+        // The row a surface draws and the `turnChanges` method answer from one recorder: both go
+        // through the same `turn_changes` hook.
+        let bridge = Arc::new(crate::v4_bridge::V4Bridge::new().with_turn_changes(cfg.turn_changes.clone()));
         let hub = Self {
             st: Arc::new(Mutex::new(State {
                 sessions: HashMap::new(),

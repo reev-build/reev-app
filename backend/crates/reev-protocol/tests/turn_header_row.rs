@@ -95,3 +95,57 @@ fn the_next_turn_gets_its_own_header() {
     assert_eq!(h[0].1["turnIndex"], 2, "and its index: {}", h[0].1);
     assert_eq!(h[0].1["state"], "running", "{}", h[0].1);
 }
+
+// ---- the turn's own changes, measured through the real recorder -------------------------------
+
+fn bridge_over(rec: std::sync::Arc<reev_agent_tools::change_log::ChangeRecorder>) -> V4Bridge {
+    let r = rec.clone();
+    let hook: reev_protocol::hub::TurnChangesFn = std::sync::Arc::new(move |sid: &str, t: Option<&str>| {
+        r.turn_changes_payload(sid, t).map_err(|e| ("fault.turnChanges.encode".to_string(), e))
+    });
+    V4Bridge::new().with_turn_changes(Some(hook))
+}
+
+/// A real file edit through the recorder, and the header row carries what the edit actually did.
+#[test]
+fn a_turn_that_edited_a_file_carries_its_measured_changes() {
+    use reev_agent_tools::ports::FileHistoryPort;
+    let dir = tempfile::tempdir().unwrap();
+    let ws = dir.path().join("ws");
+    std::fs::create_dir_all(&ws).unwrap();
+    let f = ws.join("a.txt");
+    std::fs::write(&f, "one\n").unwrap();
+    let rec = std::sync::Arc::new(reev_agent_tools::change_log::ChangeRecorder::new(dir.path().join("sessions")));
+
+    // Exactly what the write tools do around an edit.
+    FileHistoryPort::before_edit(&*rec, "s1", "t1", &ws, std::slice::from_ref(&f)).unwrap();
+    std::fs::write(&f, "one\ntwo\n").unwrap();
+    FileHistoryPort::after_edit(&*rec, "s1", "t1", &ws, std::slice::from_ref(&f)).unwrap();
+
+    let b = bridge_over(rec);
+    run(&b, ev("turn.started", 1, 1_000, json!({"turnId": "t1", "input": "hi"})));
+    let d = run(&b, ev("turn.completed", 2, 9_000, json!({"duration": 7_500, "response": "ok"})));
+    let h = headers(&d);
+    assert_eq!(h.len(), 1, "{d:?}");
+    let fc = &h[0].1["fileChanges"];
+    assert_eq!(fc["files"], 1, "one file changed: {fc}");
+    assert_eq!(fc["additions"], 1, "the edit added one line: {fc}");
+    assert_eq!(fc["deletions"], 0, "{fc}");
+    assert_eq!(fc["state"], "applied", "{fc}");
+    assert_eq!(fc["items"][0]["path"], "a.txt", "{fc}");
+    assert_eq!(fc["items"][0]["additions"], 1, "{fc}");
+}
+
+/// A turn with no edits carries no field at all. Zeros are what a client renders as "0 files
+/// changed", which is a claim; an absent field draws nothing, which is the truth here.
+#[test]
+fn a_turn_with_no_edits_carries_no_field_rather_than_zeros() {
+    let dir = tempfile::tempdir().unwrap();
+    let rec = std::sync::Arc::new(reev_agent_tools::change_log::ChangeRecorder::new(dir.path().join("sessions")));
+    let b = bridge_over(rec);
+    run(&b, ev("turn.started", 1, 1_000, json!({"turnId": "t1", "input": "hi"})));
+    let d = run(&b, ev("turn.completed", 2, 9_000, json!({"duration": 7_500, "response": "ok"})));
+    let h = headers(&d);
+    assert_eq!(h.len(), 1, "{d:?}");
+    assert!(h[0].1.get("fileChanges").is_none(), "absent, not zeros: {}", h[0].1);
+}

@@ -147,6 +147,49 @@ struct Sess {
 #[derive(Default)]
 pub struct V4Bridge {
     s: Mutex<HashMap<String, Sess>>,
+    /// Host source for a turn's change summary, the same hook the hub's `turnChanges` method answers
+    /// from. None = rows carry no `fileChanges`, as before.
+    turn_changes: Option<crate::hub::TurnChangesFn>,
+}
+
+/// The turn's change summary in the reference's own shape (`transport.ts:632`: `files`, `additions`,
+/// `deletions`, `state`, and `items[]` of `path`/`additions`/`deletions`), or None when there is
+/// nothing to say.
+///
+/// Absent, never zeros. A turn that edited nothing, and a turn the recorder never observed, both
+/// carry no field at all: a zero would be a claim ("0 files changed") that a client renders, and
+/// drawing nothing is the honest picture of a turn with no changes.
+fn turn_file_changes(f: Option<&crate::hub::TurnChangesFn>, sid: &str, turn: &str) -> Option<Value> {
+    let f = f?;
+    if turn.is_empty() {
+        return None;
+    }
+    let v = f(sid, Some(turn)).ok()?;
+    if v.get("known").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    let items: Vec<Value> = v
+        .get("files")?
+        .as_array()?
+        .iter()
+        .map(|x| {
+            json!({
+                "path": x.get("path").cloned().unwrap_or(Value::Null),
+                "additions": x.get("added").and_then(Value::as_u64).unwrap_or(0),
+                "deletions": x.get("removed").and_then(Value::as_u64).unwrap_or(0),
+            })
+        })
+        .collect();
+    if items.is_empty() {
+        return None;
+    }
+    Some(json!({
+        "files": v.get("fileCount").and_then(Value::as_u64).unwrap_or(items.len() as u64),
+        "additions": v.get("added").and_then(Value::as_u64).unwrap_or(0),
+        "deletions": v.get("removed").and_then(Value::as_u64).unwrap_or(0),
+        "state": v.get("state").cloned().unwrap_or(json!("applied")),
+        "items": items,
+    }))
 }
 
 fn row(v: Value) -> Row {
@@ -270,6 +313,13 @@ fn sub_label(tool: &str, input: &Value) -> String {
 }
 
 impl V4Bridge {
+    /// Attach the host's per-turn change source. Called by `Hub::new` with the config's
+    /// `turn_changes`, so a row and the `turnChanges` method answer from one recorder.
+    pub fn with_turn_changes(mut self, f: Option<crate::hub::TurnChangesFn>) -> Self {
+        self.turn_changes = f;
+        self
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -803,9 +853,13 @@ impl V4Bridge {
                         Some(s) => Some(d.get("duration").and_then(as_ms).unwrap_or_else(|| ts.saturating_sub(s))),
                         None => None,
                     };
-                    out.push(Delta::RowUpserted {
-                        row: base(rid, json!({"kind": "turnHeader", "origin": "userInput", "state": row_state, "startedAt": started, "endedAt": ts, "durationMs": dur, "turnIndex": st.turns})),
-                    });
+                    let mut hdr = json!({"kind": "turnHeader", "origin": "userInput", "state": row_state, "startedAt": started, "endedAt": ts, "durationMs": dur, "turnIndex": st.turns});
+                    // The turn's own changes, from the recorder that watched it write. Absent when the
+                    // turn changed nothing or was never observed - see turn_file_changes.
+                    if let Some(fc) = turn_file_changes(self.turn_changes.as_ref(), &sid, st.turn.as_str()) {
+                        hdr["fileChanges"] = fc;
+                    }
+                    out.push(Delta::RowUpserted { row: base(rid, hdr) });
                 }
                 // One claim, not two: the control phase follows the header through its own
                 // vocabulary ('failed' is the row's word, 'error' the control's). A turn whose

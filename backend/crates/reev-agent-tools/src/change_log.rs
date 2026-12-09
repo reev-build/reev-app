@@ -353,6 +353,28 @@ mod tests {
 }
 
 impl ChangeRecorder {
+    /// The `turnChanges` payload. One place the recorder's numbers become JSON, so the wire answer and
+    /// the row a surface draws cannot drift apart: both call this.
+    pub fn turn_changes_payload(&self, session_id: &str, turn: Option<&str>) -> Result<serde_json::Value, String> {
+        use serde_json::json;
+        let Some(t) = turn else {
+            // No turn asked: the session's totals, which may legitimately be zero.
+            let c = SessionChanges::read(&self.root.join(session_id)).unwrap_or_default();
+            return serde_json::to_value(json!({"scope": "session", "summary": c})).map_err(|e| e.to_string());
+        };
+        Ok(match self.turn_summary(session_id, t) {
+            TurnLookup::Known(s) => json!({
+                "scope": "turn", "turnId": s.turn_id, "known": true,
+                "fileCount": s.file_count, "added": s.added, "removed": s.removed, "state": s.state,
+                "files": s.files.iter().map(|f| json!({
+                    "path": f.path, "added": f.added, "removed": f.removed, "writeCount": f.write_count,
+                })).collect::<Vec<_>>(),
+            }),
+            // Not observed is not zero: the marker carries no counts at all.
+            TurnLookup::NotObserved => json!({"scope": "turn", "turnId": t, "known": false}),
+        })
+    }
+
     /// The recorder for one sessions root, shared by everything that reads it.
     ///
     /// A host installs this instance as the engine's [`FileHistoryPort`] and also answers `turnChanges`

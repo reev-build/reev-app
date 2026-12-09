@@ -976,26 +976,9 @@ impl HubRuntime {
                     {
                         let root = sessions_root.clone();
                         hc.turn_changes = Some(Arc::new(move |sid: &str, turn: Option<&str>| {
-                            use reev_agent_tools::change_log::{ChangeRecorder, TurnLookup};
-                            let Some(t) = turn else {
-                                // No turn asked: the session's totals, which may legitimately be zero.
-                                let c = reev_agent_core::filechanges::SessionChanges::read(&root.join(sid)).unwrap_or_default();
-                                return serde_json::to_value(serde_json::json!({"scope": "session", "summary": c}))
-                                    .map_err(|e| ("fault.turnChanges.encode".to_string(), e.to_string()));
-                            };
-                            let rec = ChangeRecorder::shared(&root);
-                            Ok(match rec.turn_summary(sid, t) {
-                                TurnLookup::Known(s) => serde_json::json!({
-                                    "scope": "turn", "turnId": s.turn_id, "known": true,
-                                    "fileCount": s.file_count, "added": s.added, "removed": s.removed,
-                                    "state": s.state,
-                                    "files": s.files.iter().map(|f| serde_json::json!({
-                                        "path": f.path, "added": f.added, "removed": f.removed, "writeCount": f.write_count,
-                                    })).collect::<Vec<_>>(),
-                                }),
-                                // Not observed is not zero: the marker carries no counts at all.
-                                TurnLookup::NotObserved => serde_json::json!({"scope": "turn", "turnId": t, "known": false}),
-                            })
+                            reev_agent_tools::change_log::ChangeRecorder::shared(&root)
+                                .turn_changes_payload(sid, turn)
+                                .map_err(|e| ("fault.turnChanges.encode".to_string(), e))
                         }));
                     }
                     let hc = hc.with_engine_executor();

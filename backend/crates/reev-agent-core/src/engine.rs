@@ -4606,6 +4606,7 @@ mod resume_anchor_tests {
 
 #[cfg(test)]
 mod grant_key_tests {
+
     #[test]
     fn edit_family_shares_one_session_grant() {
         assert_eq!(super::grant_key("Write"), "fs:edit");
@@ -4958,5 +4959,34 @@ mod live_status_tests {
         let e2 = eng(store);
         assert_eq!(e2.live_status(&id), None, "a stored session is not a running one");
         assert!(e2.handle("session/read", json!({"sessionId": id})).is_ok(), "and it still reads");
+    }
+}
+
+#[cfg(test)]
+mod snooze_auto_resolution_tests {
+    use crate::testing::{FakeTools, ScriptedModel};
+    use crate::{Engine, EngineConfig, MemStore};
+    use serde_json::json;
+    use std::sync::Arc;
+
+    #[test]
+    fn a_snooze_request_answers_with_the_state_the_badge_draws() {
+        let e = Engine::new(EngineConfig::new(Arc::new(MemStore::new()), Arc::new(ScriptedModel::new(vec![])), Arc::new(FakeTools)));
+        let slot = e.0.cfg.auto_resolution.register("s", "q1");
+        let r = e.handle_wire("interaction/snoozeAutoResolution", json!({"requestId": "q1"})).unwrap();
+        assert_eq!(r["snoozed"], json!(true), "{r}");
+        assert_eq!(r["state"]["state"], json!("snoozed"), "the badge draws the phase: {r}");
+        assert!(r["state"]["snoozedAt"].is_number(), "and when it stopped: {r}");
+        assert_eq!(slot.snapshot().unwrap().phase, crate::auto_resolution::Phase::Snoozed);
+        // Twice is not snoozable, and the answer says so instead of accepting.
+        let again = e.handle_wire("interaction/snoozeAutoResolution", json!({"requestId": "q1"})).unwrap();
+        assert_eq!(again["snoozed"], json!(false), "{again}");
+        assert_eq!(again["state"]["state"], json!("snoozed"), "{again}");
+        // No slot at all: a permission prompt (which never registers) or a question that has expired.
+        let none = e.handle_wire("interaction/snoozeAutoResolution", json!({"requestId": "perm"})).unwrap();
+        assert_eq!(none["snoozed"], json!(false), "{none}");
+        assert_eq!(none["state"], json!(null), "{none}");
+        // A request with no id is a bad request, not a silent no-op.
+        assert!(e.handle_wire("interaction/snoozeAutoResolution", json!({})).is_err());
     }
 }

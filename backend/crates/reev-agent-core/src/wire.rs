@@ -794,6 +794,23 @@ impl Engine {
                     let id = v.get("sessionId").and_then(Value::as_str).map(String::from).or_else(|| v.pointer("/session/sessionId").and_then(Value::as_str).map(String::from)).ok_or_else(|| RpcError::new(RpcError::INTERNAL, "no session id"))?;
                     snap(self, &id)
                 }
+                // The badge tap: pause one question's countdown. The clock lives in the engine, so
+                // this is the only surface that can stop it - a client that hid a countdown the engine
+                // was still running would be a worse lie than no snooze at all. `snoozed: false` with
+                // the state as it stands is the honest answer for a prompt that is not waiting: already
+                // snoozed, queued behind the head, answered, expired, or a permission prompt, which
+                // never registers a slot in the first place.
+                "interaction/snoozeAutoResolution" => {
+                    let id = p
+                        .get("requestId")
+                        .or_else(|| p.get("interactionId"))
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| RpcError::new(RpcError::INVALID_PARAMS, "requestId"))?
+                        .to_string();
+                    let reg = &self.0.cfg.auto_resolution;
+                    let snoozed = reg.snooze_one(&id);
+                    Ok(json!({"snoozed": snoozed, "state": reg.state_of(&id).map(|s| s.to_json())}))
+                }
                 "session/resume" | "session/read" => {
                     if method == "session/resume" {
                         self.handle(method, p.clone()).map_err(|e| fix_err(e, sid.as_deref()))?;

@@ -975,7 +975,26 @@ class _ReevQuestionPanelState extends State<ReevQuestionPanel> {
     }
   }
 
+  /// The reference fills in the option the user has focused but never tapped
+  /// when they advance, so a question they navigated and left alone still
+  /// submits a real answer; a question they never navigated at all submits
+  /// nothing, which is an explicit skip (`getDraftsWithAutoSelectedOption`,
+  /// ElicitationDialog.tsx:493-511, applied on advance at :544 and :575
+  /// @ REEV archive 2026-12-01 (copy c7735821, 26,141 files)). It does not
+  /// apply to multi-select, and it never overrides an answer the user has
+  /// already given, whether that is a tapped option or a typed Other.
+  void _autoSelectFocused() {
+    final q = widget.questions[_i];
+    if (q.multiSelect || _sel[_i].isNotEmpty) return;
+    // A typed Other answer is an answer: the reference tests the draft's
+    // custom answer as well as its selected values before filling.
+    if (_otherOn[_i] && _other[_i].text.trim().isNotEmpty) return;
+    if (_cursor < 0 || _cursor >= q.options.length) return;
+    _sel[_i].add(q.options[_cursor].id);
+  }
+
   void _advance() {
+    _autoSelectFocused();
     if (_last) {
       widget.onSubmit([
         for (var k = 0; k < widget.questions.length; k++) _answer(k),

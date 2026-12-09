@@ -9,7 +9,7 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   ReevPseudoL10nEn([String locale = 'en']) : super(locale);
 
   @override
-  String get fileViewerTruncatedChip => 'Truncated';
+  String get fileViewerTruncatedChip => 'TruncatedX';
 
   @override
   String fileViewerTruncatedDetail(String size) {

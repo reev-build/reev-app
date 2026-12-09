@@ -1,6 +1,6 @@
 {
  "@@locale": "en_XA",
- "fileViewerTruncatedChip": "[Ŧrüñçàŧéđ···]",
+ "fileViewerTruncatedChip": "[Ŧrüñçàŧéđ··X]",
  "@fileViewerTruncatedChip": {
   "description": "Source key: fileViewer.truncated.chip"
  },

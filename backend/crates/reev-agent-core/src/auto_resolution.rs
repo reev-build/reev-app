@@ -264,6 +264,23 @@ impl AutoResolution {
         self.slots.lock().unwrap_or_else(|e| e.into_inner()).get(id).and_then(|s| s.snapshot())
     }
 
+    /// Snooze one waiting question, the per-interaction affordance. False when there is nothing to
+    /// snooze: no slot for this id (a permission prompt never gets one), a question queued behind
+    /// the head that is not counting yet, or one that is already snoozed. The reference offers the
+    /// tap only on a live countdown and refuses the other cases, which is what this bool carries -
+    /// a caller that answers "accepted" to all four is telling the client something untrue.
+    pub fn snooze_one(&self, id: &str) -> bool {
+        let slot = self.slots.lock().unwrap_or_else(|e| e.into_inner()).get(id).cloned();
+        let Some(slot) = slot else { return false };
+        if !slot.snooze(now_ms()) {
+            return false;
+        }
+        if let Some(st) = slot.snapshot() {
+            self.notify(id, &st);
+        }
+        true
+    }
+
     /// The explicit workspace command. Returns how many live countdowns it snoozed.
     pub fn set_enabled(&self, enabled: bool) -> usize {
         self.command_applied.store(true, Ordering::SeqCst);
@@ -369,6 +386,23 @@ mod tests {
         assert_eq!(slot.snapshot().unwrap().phase, Phase::Snoozed, "re-enabling does not restart a paused question");
         let fresh = r.register("s2", "q2");
         assert!(fresh.snapshot().is_some(), "a question registered after the switch does count");
+    }
+
+    #[test]
+    fn snoozing_one_question_refuses_everything_that_is_not_counting() {
+        let r = fast();
+        assert!(!r.snooze_one("nope"), "no slot at all - the shape a permission prompt has");
+        let head = r.register("s", "q1");
+        let second = r.register("s", "q2");
+        assert!(r.snooze_one("q1"), "a live countdown snoozes");
+        let st = head.snapshot().unwrap();
+        assert_eq!(st.phase, Phase::Snoozed);
+        assert!(st.snoozed_at_ms.is_some());
+        assert!(!head.is_due(now_ms() + 10_000), "a snoozed question never fires");
+        assert!(!r.snooze_one("q1"), "already snoozed");
+        assert!(!r.snooze_one("q2"), "queued behind the head, so not counting yet");
+        assert!(second.snapshot().is_none());
+        assert!(r.is_enabled(), "a per-question snooze leaves the workspace switch alone");
     }
 
     #[test]

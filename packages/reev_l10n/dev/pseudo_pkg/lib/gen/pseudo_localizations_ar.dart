@@ -24488,6 +24488,12 @@ class ReevPseudoL10nAr extends ReevPseudoL10n {
   String get explorerTabCloseAll => 'تسضغج اسس فابغ';
 
   @override
+  String get explorerTabMoveLeft => 'شضكج سجحف';
+
+  @override
+  String get explorerTabMoveRight => 'شضكج عذخدف';
+
+  @override
   String get explorerTabAdd => 'اثث فاب';
 
   @override
@@ -53377,6 +53383,12 @@ class ReevPseudoL10nArXb extends ReevPseudoL10nAr {
 
   @override
   String get explorerTabCloseAll => 'تسضغج اسس فابغ';
+
+  @override
+  String get explorerTabMoveLeft => 'شضكج سجحف';
+
+  @override
+  String get explorerTabMoveRight => 'شضكج عذخدف';
 
   @override
   String get explorerTabAdd => 'اثث فاب';

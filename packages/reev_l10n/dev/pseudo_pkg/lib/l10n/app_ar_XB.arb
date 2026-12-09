@@ -32429,6 +32429,14 @@
  "@explorerTabCloseAll": {
   "description": "Source key: explorer.tabCloseAll"
  },
+ "explorerTabMoveLeft": "شضكج سجحف",
+ "@explorerTabMoveLeft": {
+  "description": "Source key: explorer.tabMoveLeft"
+ },
+ "explorerTabMoveRight": "شضكج عذخدف",
+ "@explorerTabMoveRight": {
+  "description": "Source key: explorer.tabMoveRight"
+ },
  "explorerTabAdd": "اثث فاب",
  "@explorerTabAdd": {
   "description": "Source key: explorer.tabAdd"

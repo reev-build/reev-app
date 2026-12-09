@@ -24488,6 +24488,12 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get explorerTabCloseAll => 'Close all tabs';
 
   @override
+  String get explorerTabMoveLeft => 'Move left';
+
+  @override
+  String get explorerTabMoveRight => 'Move right';
+
+  @override
   String get explorerTabAdd => 'Add tab';
 
   @override
@@ -53262,6 +53268,12 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get explorerTabCloseAll => '[Çłõšé àłł ŧàbš····]';
+
+  @override
+  String get explorerTabMoveLeft => '[Mõvé łéfŧ··]';
+
+  @override
+  String get explorerTabMoveRight => '[Mõvé rîghŧ···]';
 
   @override
   String get explorerTabAdd => '[Àđđ ŧàb··]';

@@ -42131,6 +42131,18 @@ abstract class ReevL10n {
   /// **'Close all tabs'**
   String get explorerTabCloseAll;
 
+  /// Source key: explorer.tabMoveLeft
+  ///
+  /// In en, this message translates to:
+  /// **'Move left'**
+  String get explorerTabMoveLeft;
+
+  /// Source key: explorer.tabMoveRight
+  ///
+  /// In en, this message translates to:
+  /// **'Move right'**
+  String get explorerTabMoveRight;
+
   /// Source key: explorer.tabAdd
   ///
   /// In en, this message translates to:

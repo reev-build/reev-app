@@ -7030,6 +7030,8 @@
  "explorer.tabClose": "explorerTabClose",
  "explorer.tabCloseOthers": "explorerTabCloseOthers",
  "explorer.tabCloseAll": "explorerTabCloseAll",
+ "explorer.tabMoveLeft": "explorerTabMoveLeft",
+ "explorer.tabMoveRight": "explorerTabMoveRight",
  "explorer.tabAdd": "explorerTabAdd",
  "explorer.tabOverview": "explorerTabOverview",
  "explorer.tabSearch": "explorerTabSearch",

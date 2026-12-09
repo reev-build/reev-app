@@ -24433,6 +24433,12 @@ class ReevL10nAr extends ReevL10n {
   String get explorerTabCloseAll => 'إغلاق كل التبويبات';
 
   @override
+  String get explorerTabMoveLeft => 'تحريك لليسار';
+
+  @override
+  String get explorerTabMoveRight => 'تحريك لليمين';
+
+  @override
   String get explorerTabAdd => 'إضافة تبويب';
 
   @override

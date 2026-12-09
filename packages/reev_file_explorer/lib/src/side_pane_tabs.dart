@@ -61,7 +61,7 @@ bool tabMatchesQuery(SidePaneTab tab, String query, ExplorerStrings s) {
       .contains(q);
 }
 
-enum _TabMenu { close, others, all }
+enum _TabMenu { close, others, all, moveLeft, moveRight }
 
 /// Tab strip (SidePaneTabTrigger.tsx): 28px triggers, rounded-lg, selected
 /// token fill on the active tab, 16px icon, title faded at the end edge when
@@ -98,6 +98,21 @@ class SidePaneTabBar extends StatelessWidget {
   /// REEV archive 2026-12-01, copy c7735821).
   final void Function(String id, String overId)? onReorder;
 
+  /// The menu's move-left / move-right for tab [i], or null at the end it
+  /// cannot go past. "Left" is what the user sees: the strip follows the text
+  /// direction, so in a right-to-left strip the tab to a tab's left is the next
+  /// one in the order. The move is the same splice a drag ends in, onto the
+  /// neighbour the tab is stepping over.
+  VoidCallback? _moveToward(BuildContext context, int i, {required bool left}) {
+    final reorder = onReorder;
+    if (reorder == null) return null;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final step = (left != rtl) ? -1 : 1;
+    final to = i + step;
+    if (to < 0 || to >= tabs.length) return null;
+    return () => reorder(tabs[i].id, tabs[to].id);
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -124,6 +139,9 @@ class SidePaneTabBar extends StatelessWidget {
                 onClose: () => onClose(tabs[i].id),
                 onCloseOthers: () => onCloseOthers?.call(tabs[i].id),
                 onCloseAll: onCloseAll,
+                onMoveLeft: _moveToward(context, i, left: true),
+                onMoveRight: _moveToward(context, i, left: false),
+                showMove: onReorder != null && tabs.length > 1,
               ),
             ),
           ),
@@ -539,6 +557,9 @@ class SidePaneTabTrigger extends StatefulWidget {
     this.onCloseOthers,
     this.onCloseAll,
     this.canCloseOthers = true,
+    this.onMoveLeft,
+    this.onMoveRight,
+    this.showMove = false,
   });
   final SidePaneTab tab;
   final ExplorerStrings strings;
@@ -548,6 +569,14 @@ class SidePaneTabTrigger extends StatefulWidget {
   final VoidCallback onClose;
   final VoidCallback? onCloseOthers;
   final VoidCallback? onCloseAll;
+
+  /// The accessible equivalent of a drag: two menu entries that move the tab one
+  /// place. They are listed when [showMove] is set (the host can reorder and
+  /// there is more than one tab) and disabled at the end the tab cannot pass,
+  /// which is a null callback.
+  final VoidCallback? onMoveLeft;
+  final VoidCallback? onMoveRight;
+  final bool showMove;
 
   @override
   State<SidePaneTabTrigger> createState() => _SidePaneTabTriggerState();
@@ -590,6 +619,20 @@ class _SidePaneTabTriggerState extends State<SidePaneTabTrigger> {
           height: 36,
           child: Text(s.tabCloseAll, style: style),
         ),
+        if (widget.showMove) ...[
+          PopupMenuItem(
+            value: _TabMenu.moveLeft,
+            enabled: widget.onMoveLeft != null,
+            height: 36,
+            child: Text(s.tabMoveLeft, style: style),
+          ),
+          PopupMenuItem(
+            value: _TabMenu.moveRight,
+            enabled: widget.onMoveRight != null,
+            height: 36,
+            child: Text(s.tabMoveRight, style: style),
+          ),
+        ],
       ],
     );
     switch (v) {
@@ -599,6 +642,10 @@ class _SidePaneTabTriggerState extends State<SidePaneTabTrigger> {
         widget.onCloseOthers?.call();
       case _TabMenu.all:
         widget.onCloseAll?.call();
+      case _TabMenu.moveLeft:
+        widget.onMoveLeft?.call();
+      case _TabMenu.moveRight:
+        widget.onMoveRight?.call();
       case null:
         break;
     }

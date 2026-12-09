@@ -32429,6 +32429,14 @@
  "@explorerTabCloseAll": {
   "description": "Source key: explorer.tabCloseAll"
  },
+ "explorerTabMoveLeft": "[Mõvé łéfŧ··]",
+ "@explorerTabMoveLeft": {
+  "description": "Source key: explorer.tabMoveLeft"
+ },
+ "explorerTabMoveRight": "[Mõvé rîghŧ···]",
+ "@explorerTabMoveRight": {
+  "description": "Source key: explorer.tabMoveRight"
+ },
  "explorerTabAdd": "[Àđđ ŧàb··]",
  "@explorerTabAdd": {
   "description": "Source key: explorer.tabAdd"

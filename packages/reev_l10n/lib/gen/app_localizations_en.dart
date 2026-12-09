@@ -24488,6 +24488,12 @@ class ReevL10nEn extends ReevL10n {
   String get explorerTabCloseAll => 'Close all tabs';
 
   @override
+  String get explorerTabMoveLeft => 'Move left';
+
+  @override
+  String get explorerTabMoveRight => 'Move right';
+
+  @override
   String get explorerTabAdd => 'Add tab';
 
   @override

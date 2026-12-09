@@ -7063,6 +7063,8 @@
   "explorerTabClose": "إغلاق التبويب",
   "explorerTabCloseOthers": "إغلاق التبويبات الأخرى",
   "explorerTabCloseAll": "إغلاق كل التبويبات",
+  "explorerTabMoveLeft": "تحريك لليسار",
+  "explorerTabMoveRight": "تحريك لليمين",
   "explorerTabAdd": "إضافة تبويب",
   "explorerTabOverview": "البحث في التبويبات",
   "explorerTabSearch": "ابحث في التبويبات...",

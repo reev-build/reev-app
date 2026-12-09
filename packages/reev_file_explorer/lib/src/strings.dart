@@ -65,6 +65,8 @@ class ExplorerStrings {
     required this.tabClose,
     required this.tabCloseOthers,
     required this.tabCloseAll,
+    required this.tabMoveLeft,
+    required this.tabMoveRight,
     required this.tabAdd,
     required this.tabOverview,
     required this.tabSearch,
@@ -100,6 +102,9 @@ class ExplorerStrings {
   final String dirTitle, dirPathPlaceholder, dirGo, dirShowHidden, dirHideHidden;
   final String dirNoSubdirs, dirSelect, dirOpening, cancel;
   final String tabClose, tabCloseOthers, tabCloseAll, tabAdd, tabOverview;
+  // The long-press menu pair that does what a drag does without a pointer that
+  // can hold and travel. Left and right are what the user sees.
+  final String tabMoveLeft, tabMoveRight;
   final String tabSearch, tabsOpen, tabsRecentlyClosed, tabNew, tabReview;
   final String tabCodeViewer, tabDiff;
   final String viewerClose, viewerLoading, viewerMissing, viewerBinary;
@@ -156,6 +161,8 @@ class ExplorerStrings {
     tabClose: 'Close tab',
     tabCloseOthers: 'Close other tabs',
     tabCloseAll: 'Close all tabs',
+    tabMoveLeft: 'Move left',
+    tabMoveRight: 'Move right',
     tabAdd: 'Add tab',
     tabOverview: 'Search tabs',
     tabSearch: 'Search tabs...',
@@ -223,6 +230,8 @@ class ExplorerStrings {
     tabClose: 'إغلاق التبويب',
     tabCloseOthers: 'إغلاق التبويبات الأخرى',
     tabCloseAll: 'إغلاق كل التبويبات',
+    tabMoveLeft: 'تحريك لليسار',
+    tabMoveRight: 'تحريك لليمين',
     tabAdd: 'إضافة تبويب',
     tabOverview: 'البحث في التبويبات',
     tabSearch: 'ابحث في التبويبات...',

@@ -51,6 +51,8 @@ ExplorerStrings explorerStringsOf(ReevL10n r) => ExplorerStrings(
       tabClose: r.explorerTabClose,
       tabCloseOthers: r.explorerTabCloseOthers,
       tabCloseAll: r.explorerTabCloseAll,
+      tabMoveLeft: r.explorerTabMoveLeft,
+      tabMoveRight: r.explorerTabMoveRight,
       tabAdd: r.explorerTabAdd,
       tabOverview: r.explorerTabOverview,
       tabSearch: r.explorerTabSearch,

@@ -485,6 +485,90 @@ void main() {
       expect(log, ['re:cv->df']);
     });
 
+    group('move left / right, the menu twin of a drag (row 114)', () {
+      // Drag needs a pointer that can hold and travel; the long-press menu has
+      // to reach the same move. Left and right are what the user sees.
+      Future<void> openMenu(WidgetTester t, String title) async {
+        final g = await t.startGesture(t.getCenter(find.text(title)),
+            kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+        await g.up();
+        await t.pumpAndSettle();
+      }
+
+      bool? enabled(WidgetTester t, String label) {
+        final f = find.ancestor(
+            of: find.text(label), matching: find.byWidgetPredicate((w) => w is PopupMenuItem));
+        return f.evaluate().isEmpty ? null : (t.widget(f) as PopupMenuItem).enabled;
+      }
+
+      Widget strip(List<String> log, {TextDirection dir = TextDirection.ltr, bool reorder = true}) => host(
+            SidePaneTabBar(
+              tabs: tabs, activeId: 'cv', strings: en,
+              onActivate: (_) {}, onClose: (_) {},
+              onReorder: reorder ? (id, over) => log.add('re:$id->$over') : null,
+            ),
+            theme: lightTheme(), dir: dir, width: 420,
+          );
+
+      testWidgets('the middle tab can go both ways, and each is the neighbour splice', (t) async {
+        final log = <String>[];
+        await t.pumpWidget(strip(log));
+        await openMenu(t, 'main.dart');
+        expect(enabled(t, en.tabMoveLeft), isTrue);
+        expect(enabled(t, en.tabMoveRight), isTrue);
+        await t.tap(find.text(en.tabMoveLeft));
+        await t.pumpAndSettle();
+        expect(log, ['re:cv->fm']);
+        await openMenu(t, 'main.dart');
+        await t.tap(find.text(en.tabMoveRight));
+        await t.pumpAndSettle();
+        expect(log, ['re:cv->fm', 're:cv->df']);
+      });
+
+      testWidgets('the first tab cannot go left and the last cannot go right', (t) async {
+        final log = <String>[];
+        await t.pumpWidget(strip(log));
+        await openMenu(t, en.fileManagerTitle);
+        expect(enabled(t, en.tabMoveLeft), isFalse, reason: 'nothing to the left of the first tab');
+        expect(enabled(t, en.tabMoveRight), isTrue);
+        await t.tap(find.text(en.tabMoveLeft), warnIfMissed: false);
+        await t.pumpAndSettle();
+        expect(log, isEmpty, reason: 'a disabled entry does nothing');
+        await t.tapAt(const Offset(2, 2));
+        await t.pumpAndSettle();
+
+        await openMenu(t, 'patch.diff');
+        expect(enabled(t, en.tabMoveRight), isFalse, reason: 'nothing to the right of the last tab');
+        expect(enabled(t, en.tabMoveLeft), isTrue);
+        await t.tap(find.text(en.tabMoveRight), warnIfMissed: false);
+        await t.pumpAndSettle();
+        expect(log, isEmpty);
+      });
+
+      testWidgets('in a right-to-left strip left is the next tab in the order', (t) async {
+        final log = <String>[];
+        await t.pumpWidget(strip(log, dir: TextDirection.rtl));
+        await openMenu(t, 'main.dart');
+        await t.tap(find.text(en.tabMoveLeft));
+        await t.pumpAndSettle();
+        expect(log, ['re:cv->df'], reason: 'the tab drawn to the left of cv is df');
+
+        await t.pumpWidget(strip(log, dir: TextDirection.rtl));
+        await openMenu(t, en.fileManagerTitle);
+        expect(enabled(t, en.tabMoveRight), isFalse,
+            reason: 'the first tab sits at the right edge, so it cannot go further right');
+        expect(enabled(t, en.tabMoveLeft), isTrue);
+      });
+
+      testWidgets('a strip that cannot reorder offers no move entries', (t) async {
+        await t.pumpWidget(strip([], reorder: false));
+        await openMenu(t, 'main.dart');
+        expect(find.text(en.tabClose), findsOneWidget);
+        expect(find.text(en.tabMoveLeft), findsNothing);
+        expect(find.text(en.tabMoveRight), findsNothing);
+      });
+    });
+
     testWidgets('context menu offers close/others/all', (t) async {
       final log = <String>[];
       await t.pumpWidget(bar(log: log));

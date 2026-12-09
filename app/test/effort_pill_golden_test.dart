@@ -31,14 +31,23 @@ import 'support.dart';
 
 const scope = ComposerScope('mobile', 'host', null);
 
-/// A golden that tolerates a small share of differing pixels (renderer and
-/// font antialiasing noise differ between machines) and fails on everything
-/// else. Without the tolerance the image is machine-specific; without the
-/// failure it would be rewritten silently.
-class _TolerantGolden extends LocalFileComparator {
-  _TolerantGolden(super.testFile, {this.tolerance = 0.01});
+/// The most the effort pill may differ from its master, as a fraction of the
+/// image's pixels (what GoldenFileComparator.diffPercent reports: 0.0001 is
+/// 0.01%, about 40 of this image's 400000 px; the GOLDEN_DIFF line prints the
+/// same number times 100).
+///
+/// It was 0.01 (1%) because masters were once cut on a different machine than
+/// they were checked on, and that let a 0.33% redraw sit unseen. The runner
+/// (dart-test 48272618033) and the sandbox now both read exactly 0 against the
+/// current masters, so the slack is only a hair above zero.
+const double effortPillGoldenTolerance = 0.0001;
 
-  final double tolerance;
+/// A golden that tolerates a hair of differing pixels and fails on everything
+/// else. A master that moves is rewritten on purpose, never silently.
+class _TolerantGolden extends LocalFileComparator {
+  _TolerantGolden(super.testFile);
+
+  static const tolerance = effortPillGoldenTolerance;
 
   @override
   Future<bool> compare(Uint8List imageBytes, Uri golden) async {

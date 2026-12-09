@@ -23,6 +23,7 @@ pub mod goal_read;
 pub mod histctx;
 pub mod holdpolicy;
 pub mod hooks;
+pub mod loaded_skills;
 pub mod loopguard;
 pub mod microcompact;
 pub mod offpeak;

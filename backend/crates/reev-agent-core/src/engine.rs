@@ -4242,6 +4242,16 @@ impl Engine {
             .collect();
         Ok(json!({"messages": page, "total": v.len()}))
     }
+
+    /// Whether this session's visible history holds a successful `Skill` call for `skill`
+    /// (see [`crate::loaded_skills`]). The workflow authoring tools' gate reads it through the
+    /// probe the host wires at registration. A session id that does not resolve answers `false`,
+    /// which closes the gate rather than opening it.
+    pub fn session_loaded_skill(&self, id: &str, skill: &str) -> bool {
+        let Ok(s) = self.get(id) else { return false };
+        let msgs = s.messages.lock().unwrap_or_else(|e| e.into_inner());
+        crate::loaded_skills::session_has_loaded_skill(&msgs, skill)
+    }
 }
 
 impl Session {

@@ -99,3 +99,51 @@ fn two_plugins_with_colliding_server_names_both_survive() {
     assert!(names.contains(&"acme@inline:db"), "the first plugin's server is missing: {names:?}");
     assert!(names.contains(&"other@inline:DB"), "the second plugin's server was dropped on a case collision: {names:?}");
 }
+
+/// office-tools declares its server in the manifest (`mcpServers` in plugin.json), not in a
+/// `.mcp.json`. Reference: adapters/src/plugins/mcp.ts:23-30 reads both. Before this, the loader read
+/// only the file, so an approved office-tools contributed nothing and the review the user approved
+/// listed no servers.
+#[test]
+fn a_server_declared_in_the_manifest_reaches_the_session_after_approval() {
+    let home = tempfile::tempdir().unwrap();
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/builtin_plugins");
+    let r = reev_extensions::plugins_seed::seed(&home.path().join(".zcode"), &assets);
+    assert!(r.seeded.iter().any(|(n, _)| n == "office-tools"), "office-tools did not seed: {r:?}");
+
+    let id = "office-tools@zcode-plugins-official";
+    let reg = reev_extensions::bundles::Registry { root: home.path().join(".zcode/plugins") };
+    assert!(reg.set_allow(id, "mcp", true).unwrap());
+
+    let got = effective_servers(home.path(), None);
+    let row = got
+        .iter()
+        .find(|r| r.name == format!("{id}:office-tools"))
+        .unwrap_or_else(|| panic!("approved office-tools contributes no server: {got:?}"));
+    assert_eq!(row.config["command"], "node");
+
+    // what the reviewer was shown at install time names the server too
+    let t = fs::read_to_string(home.path().join(".zcode/plugins/installed_plugins.json")).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&t).unwrap();
+    let rec = v["plugins"].as_array().unwrap().iter().find(|p| p["id"] == id).unwrap();
+    assert_eq!(rec["review"]["executable"]["mcpServers"], json!(["office-tools"]), "{rec}");
+}
+
+/// Manifest shapes the reference accepts (mcp.ts:80-106): a path inside the root, a list, the map;
+/// a path that leaves the root is refused; the manifest wins over the file on a shared name.
+#[test]
+fn manifest_mcp_shapes_follow_the_reference() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    write(&r.join(".mcp.json"), json!({"mcpServers": {"a": {"command": "from-file"}, "b": {"command": "b"}}}));
+    write(&r.join("extra/s.json"), json!({"c": {"command": "c"}, "skip": "not-an-object"}));
+    write(
+        &r.join(".zcode-plugin/plugin.json"),
+        json!({"name": "p", "mcpServers": ["extra/s.json", "../escape.json", {"a": {"command": "from-manifest"}}]}),
+    );
+    let got = reev_extensions::bundles::bundle_mcp(r);
+    let mut keys: Vec<_> = got.keys().cloned().collect();
+    keys.sort();
+    assert_eq!(keys, ["a", "b", "c"]);
+    assert_eq!(got["a"]["command"], "from-manifest");
+}

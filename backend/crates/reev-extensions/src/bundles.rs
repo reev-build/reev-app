@@ -57,7 +57,7 @@ pub fn components(root: &Path) -> Value {
         "commands": names("command"),
         "rules": list("rules", Some("md")),
         "hooks": root.join("hooks/hooks.json").exists() || root.join("hooks.json").exists(),
-        "mcp": root.join(".mcp.json").exists() || root.join("mcp.json").exists(),
+        "mcp": root.join(".mcp.json").exists() || root.join("mcp.json").exists() || !bundle_mcp(root).is_empty(),
     })
 }
 
@@ -231,16 +231,53 @@ pub fn bundle_hooks(root: &Path) -> Option<Value> {
     for p in ["hooks/hooks.json", "hooks.json"] { if let Ok(t) = fs::read_to_string(root.join(p)) { return serde_json::from_str(&t).ok() } }
     None
 }
-/// MCP servers shipped by the bundle (`.mcp.json` / `mcp.json`, `mcpServers` map or bare map).
+/// MCP servers shipped by the bundle: the `.mcp.json` / `mcp.json` file, then the manifest's own
+/// `mcpServers`, which wins on a shared name.
+///
+/// Reference: apps/zcode-cli/packages/adapters/src/plugins/mcp.ts:23-30 (`{ ...fromFile, ...fromManifest }`),
+/// :80-106 (the manifest value is a path inside the plugin root, a list of those, or the map itself),
+/// :130-148 (a `mcpServers` key is unwrapped, otherwise the object is the map; non-object entries
+/// are dropped). A path that leaves the plugin root is refused (helpers.ts:6-12 `resolveInside`).
 pub fn bundle_mcp(root: &Path) -> serde_json::Map<String, Value> {
+    let mut out = serde_json::Map::new();
     for p in [".mcp.json", "mcp.json"] {
         if let Ok(t) = fs::read_to_string(root.join(p)) {
-            if let Ok(Value::Object(o)) = serde_json::from_str::<Value>(&t) {
-                return o.get("mcpServers").and_then(|m| m.as_object()).cloned().unwrap_or(o);
+            if let Ok(v @ Value::Object(_)) = serde_json::from_str::<Value>(&t) {
+                out.extend(mcp_shape(&v));
+                break;
             }
         }
     }
-    Default::default()
+    if let Some(spec) = manifest_value(root).and_then(|m| m.get("mcpServers").cloned()) {
+        out.extend(mcp_spec(root, &spec));
+    }
+    out
+}
+
+fn mcp_shape(v: &Value) -> serde_json::Map<String, Value> {
+    let Some(o) = v.as_object() else { return Default::default() };
+    let servers = o.get("mcpServers").and_then(|m| m.as_object()).unwrap_or(o);
+    servers.iter().filter(|(_, c)| c.is_object()).map(|(k, c)| (k.clone(), c.clone())).collect()
+}
+
+fn mcp_spec(root: &Path, spec: &Value) -> serde_json::Map<String, Value> {
+    match spec {
+        Value::String(rel) => {
+            let r = Path::new(rel);
+            if r.is_absolute() || r.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+                return Default::default();
+            }
+            fs::read_to_string(root.join(r)).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).map(|v| mcp_shape(&v)).unwrap_or_default()
+        }
+        Value::Array(items) => items.iter().flat_map(|i| mcp_spec(root, i)).collect(),
+        Value::Object(_) => mcp_shape(spec),
+        _ => Default::default(),
+    }
+}
+
+/// The manifest as JSON, from the first of the manifest paths that exists (`read_manifest` order).
+fn manifest_value(root: &Path) -> Option<Value> {
+    MANIFESTS.iter().find_map(|m| fs::read_to_string(root.join(m)).ok()).and_then(|t| serde_json::from_str(&t).ok())
 }
 
 pub(crate) fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<()> {

@@ -632,6 +632,31 @@ mod tests {
     }
 
     #[test]
+    fn every_shipped_tree_carries_the_manifest_android_keeps() {
+        // The guard that matters is not in the build script: it is whether the tree carries, in the
+        // repository, the one manifest that survives Android asset packaging. The hidden
+        // `.zcode-plugin/` is dropped there (bundled-plugins.ts:360-364), and the reference writes
+        // the visible mirror when it stages the mobile bundle
+        // (scripts/build-mobile-runtime.mjs:521-525). A tree added with only the hidden directory
+        // would seed nothing on device while every other test here still passed, because those
+        // build their own trees; this one reads the trees that ship.
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/builtin_plugins");
+        let mut trees = 0;
+        for e in fs::read_dir(&assets).expect("shipped asset trees").flatten() {
+            if !e.path().is_dir() {
+                continue;
+            }
+            trees += 1;
+            assert!(
+                e.path().join("zcode-plugin/plugin.json").is_file(),
+                "{} carries no visible manifest, so it cannot install on a device",
+                e.path().display()
+            );
+        }
+        assert_eq!(trees, 13, "shipped tree count changed");
+    }
+
+    #[test]
     fn the_default_enabled_set_is_derived_from_the_definitions() {
         let ids = default_enabled_ids();
         assert!(ids.contains(&"documents@zcode-plugins-official".to_string()));

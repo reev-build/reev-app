@@ -99,6 +99,31 @@ for k in keys:
     if re.search('[\u2190-\u21ff\u2700-\u27bf\u2600-\u26ff]',av): errs.append(f'{k}: ar uses an arrow/symbol glyph that Arabic fonts may lack (tofu risk); use words')
 for k in ar:
     if not k.startswith('@') and k not in en: errs.append(f'{k}: ar key not in en template')
+# ---- declared placeholders must be exactly the message's own arguments -------
+# This gate compared the English text with the Arabic text and never read the
+# "placeholders" metadata at all, so a key whose message uses {count} but
+# declares {"number"} passed: errors=0. gen-l10n types the generated parameter
+# from the declaration, not from the message, so the two disagreeing is how a
+# signature ends up taking the wrong thing. Both directions are errors - an
+# argument with no declaration is a placeholder the signature drops, and a
+# declaration the message never uses is a parameter every caller must pass for
+# nothing - so the two name sets have to be equal, not merely overlapping.
+def argnames(v):
+    # An ICU argument is `{name}` or `{name, type...}`. The branch keywords
+    # (one{...}, other{...}, =0{...}) are not followed by a comma or a closing
+    # brace, so they never match; quoted runs are literal text under
+    # use-escaping and are stripped the way phs() strips them.
+    v=v.replace("''","")
+    v=re.sub(r"'[^']*'","",v)
+    return set(re.findall(r'\{(\w+)\s*[,}]',v))
+for k in keys:
+    decl=set((en.get('@'+k) or {}).get('placeholders') or {})
+    used=argnames(en[k])
+    if decl!=used:
+        why=[]
+        if used-decl: why.append(f'used but not declared: {sorted(used-decl)}')
+        if decl-used: why.append(f'declared but not used: {sorted(decl-used)}')
+        errs.append(f'{k}: placeholders declared {sorted(decl)} vs used {sorted(used)} ('+'; '.join(why)+')')
 if strict and untranslated: errs.append(f'--strict: {len(untranslated)} untranslated non-deferred keys (first 5: {untranslated[:5]})')
 # pending-review keys are required and not written yet. They used to WARN, and that
 # is how an Arabic user came to see English on the models page while this gate said

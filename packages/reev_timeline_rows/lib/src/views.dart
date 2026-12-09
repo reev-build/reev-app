@@ -232,12 +232,23 @@ class SubagentView extends RowBase {
 
 class HookExecutionView {
   HookExecutionView(Map e)
-      : displayName = _s(e['displayName']),
+      : hookRunId = _s(e['hookRunId']),
+        hookIndex = _i(e['hookIndex']) ?? 0,
+        didExecute = e['didExecute'] == true,
+        displayName = _s(e['displayName']),
         state = _s(e['state']),
         outcome = _n(e['outcome']),
         sourceKind = _s(e['sourceKind']),
         durationMs = _d(e['durationMs']),
         blockReason = _n(e['blockReason']);
+  final String hookRunId;
+
+  /// Order within the invocation: the details list sorts by it.
+  final int hookIndex;
+
+  /// False for a hook the engine admitted and never started. The reference
+  /// lists only the ones that ran.
+  final bool didExecute;
   final String displayName;
   final String state;
   final String? outcome;

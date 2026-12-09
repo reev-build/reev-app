@@ -27,7 +27,7 @@ class ReevConversationRowView extends StatelessWidget {
     this.onRetryStrongerAssistant,
     this.retryStrongerRowId,
     this.hookInvocations = const [],
-    this.onHookDetails,
+    this.hookTurnId,
   });
   final RowMap row;
   final void Function(String parentSessionId, int parentRowId)? onNavigateToRow;
@@ -59,10 +59,10 @@ class ReevConversationRowView extends StatelessWidget {
   final void Function(int rowId)? onRetryStrongerAssistant;
   final int? retryStrongerRowId;
 
-  /// The turn's hook invocations for the reply's details entry, and the host's
-  /// way of opening them. Empty hides the entry; a null callback does too.
+  /// The turn's hook invocations and its id, for the reply's details entry:
+  /// the reference's two inputs. Empty hides the entry; so does a null turn id.
   final List<HookInvocationView> hookInvocations;
-  final VoidCallback? onHookDetails;
+  final String? hookTurnId;
 
   static const kinds = [
     'turnHeader', 'userInput', 'assistantText', 'reasoning', 'toolCall',
@@ -79,7 +79,7 @@ class ReevConversationRowView extends StatelessWidget {
       'assistantText' => ReevAssistantTextRow(
           view: AssistantTextView(row),
           hookInvocations: hookInvocations,
-          onHookDetails: onHookDetails,
+          hookTurnId: hookTurnId,
           textBuilder: assistantTextBuilder,
           onFork: onForkAssistant == null ? null : () => onForkAssistant!(AssistantTextView(row).rowId),
           onSpeak: onSpeakAssistant == null

@@ -978,6 +978,15 @@ class StateSessionController implements pane.SessionPaneController {
   /// The original wire row behind a pane row id.
   rs.Row? rawRow(String id) => _raw[id];
 
+  /// The turn's hook invocations in wire order: the reply bar's hook details
+  /// takes exactly rows + turnId, the way the reference hands it
+  /// (ConversationRowView.tsx:1547). Empty for a turn that ran no hooks.
+  List<rs.Row> hookInvocationsFor(String turnId) => [
+        for (final r in _raw.values)
+          if (r['kind'] == 'hookInvocation' && r['turnId'] == turnId) r,
+      ]..sort((a, b) =>
+          ((a['rowId'] as num?) ?? 0).compareTo((b['rowId'] as num?) ?? 0));
+
   /// The last conversation snapshot, for host-side reads the pane state does
   /// not carry (the status card's ended-run count).
   rs.ConversationSnapshot? get lastSnapshot => _lastConv?.snapshot;

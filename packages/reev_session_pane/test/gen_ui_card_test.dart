@@ -146,6 +146,65 @@ void main() {
     expect(find.byType(GenUiCard), findsOneWidget);
   });
 
+  testWidgets('a host builder gets the same projection', (t) async {
+    // The app draws assistant text with its own builder (session_screen.dart's
+    // assistantTextBuilder), so the pane's row is not the only surface that has
+    // to project a reply. genUiAssistantParts is what a host builder calls, and
+    // this drives it the way that builder does: text through the host's own
+    // renderer, everything else from the projection.
+    final host = _FakeHost();
+    Widget hostRow(String markdown, {bool streaming = false}) => MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: ReevTheme.zaiLight(),
+          localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
+          home: Scaffold(
+            body: RowRenderContext(
+              genUiHost: host,
+              genUiWorkspacePath: '/w',
+              genUiSessionId: 's1',
+              child: Builder(builder: (ctx) {
+                final parts = genUiAssistantParts(
+                  ctx,
+                  markdown: markdown,
+                  streaming: streaming,
+                  renderText: (text, s) => Text(text),
+                );
+                return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: parts);
+              }),
+            ),
+          ),
+        );
+    Future<void> pumpN() async {
+      for (var i = 0; i < 5; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    await t.pumpWidget(hostRow(
+        'text before\n\n::visualize{"path":"/w/chart.html","title":"Chart"}'));
+    await pumpN();
+    expect(find.byType(GenUiCard), findsOneWidget,
+        reason: 'a valid reference becomes the card, not text');
+    expect(find.textContaining('::visualize'), findsNothing);
+
+    await t.pumpWidget(hostRow('::visualize{"path":""}'));
+    await pumpN();
+    expect(find.byKey(const Key('gen-ui-invalid')), findsOneWidget,
+        reason: 'a recognised directive with no usable path gets its status');
+    // The notice's own sentence names the directive syntax, so the absence to
+    // assert is the raw marker itself, not the word.
+    expect(find.text('::visualize{"path":""}'), findsNothing,
+        reason: 'the marker is replaced by the notice, not left beside it');
+
+    await t.pumpWidget(hostRow('intro\n\n::visualize{', streaming: true));
+    await pumpN();
+    expect(find.byKey(const Key('gen-ui-pending')), findsOneWidget,
+        reason: 'a half-arrived directive is pending while the text grows');
+    expect(find.textContaining('::visualize'), findsNothing);
+  });
+
   testWidgets('an expanded card comes back expanded after its row remounts',
       (t) async {
     // An expanded card is 560 tall plus its header: give the surface room.

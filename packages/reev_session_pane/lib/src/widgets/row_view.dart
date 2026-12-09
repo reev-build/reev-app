@@ -105,19 +105,46 @@ class RowRenderContext extends InheritedWidget {
 /// a single markdown block.
 List<Widget> _assistantContent(
     BuildContext context, AssistantTextRow r, RowRenderContext rc) {
+  return genUiAssistantParts(
+    context,
+    markdown: r.markdown,
+    streaming: r.streaming,
+    renderText: (text, streaming) =>
+        rc.markdownBuilder?.call(context, text, streaming) ??
+        PaneMarkdown(text),
+  );
+}
+
+/// The assistant body as parts, for a host that draws the reply itself.
+///
+/// The reference projects the reply's text inside the component that already
+/// draws it: GenUiMessageResponse.tsx:11-24 splits visibleText with
+/// projectGenUiReferences and :50-58 renders a text part through the markdown
+/// renderer and a ui part as the card, mounted at
+/// v4/ConversationRowView.tsx:1662-1680 for every assistant text row. A host
+/// whose own row draws the reply has to do the same projection, or the card is
+/// only reachable through the pane's row and the app's transcript never shows
+/// one - which is the state this was written to end.
+///
+/// [renderText] draws a text part in the host's own markdown: passing the
+/// pane's builder back in here would recurse, so the caller supplies its own.
+List<Widget> genUiAssistantParts(
+  BuildContext context, {
+  required String markdown,
+  required bool streaming,
+  required Widget Function(String text, bool streaming) renderText,
+}) {
+  final rc = RowRenderContext.of(context);
   final host = rc.genUiHost;
   final workspacePath = rc.genUiWorkspacePath;
   final sessionId = rc.genUiSessionId;
   final s = PaneStrings.of(context);
   if (host == null || workspacePath == null || sessionId == null) {
-    return [
-      rc.markdownBuilder?.call(context, r.markdown, r.streaming) ??
-          PaneMarkdown(r.markdown)
-    ];
+    return [renderText(markdown, streaming)];
   }
   final parts = projectGenUiReferences(
-    r.markdown,
-    !r.streaming,
+    markdown,
+    !streaming,
     GenUiReferenceResolutionContext(workspacePath: workspacePath),
   );
   final uiIndexes = [
@@ -130,8 +157,7 @@ List<Widget> _assistantContent(
     switch (part) {
       case GenUiTextPart(text: final text):
         if (text.trim().isNotEmpty) {
-          widgets.add(rc.markdownBuilder?.call(context, text, r.streaming) ??
-              PaneMarkdown(text));
+          widgets.add(renderText(text, streaming));
         }
       case GenUiReferencePart(reference: final reference):
         widgets.add(Padding(
@@ -145,7 +171,7 @@ List<Widget> _assistantContent(
             ),
             host: host,
             finalPreview:
-                !r.streaming && uiIndexes.isNotEmpty && i == uiIndexes.last,
+                !streaming && uiIndexes.isNotEmpty && i == uiIndexes.last,
           ),
         ));
       case GenUiPendingPart():
@@ -157,7 +183,7 @@ List<Widget> _assistantContent(
     }
   }
   if (widgets.isEmpty) {
-    widgets.add(PaneMarkdown(r.markdown));
+    widgets.add(renderText(markdown, streaming));
   }
   return widgets;
 }

@@ -29,6 +29,20 @@
 //! definition list minus node-repl-host and image-search. The count was wrong -
 //! node-repl-host ships - so a reader who remembers the old number should read
 //! thirteen here.
+//!
+//! Android's asset packager drops hidden directories, so a tree that arrives from
+//! an APK may have no `.zcode-plugin` at all. The reference ships a visible copy
+//! for exactly that case: `scripts/build-mobile-runtime.mjs:521-525` writes
+//! `zcode-plugin/` beside `.zcode-plugin/` when the mobile bundle is staged, and
+//! `apps/zcode-cli/packages/bootstrap/src/app/bundled-plugins.ts:360-364` says
+//! why - "Android assets strip hidden directories, so staged runtimes may carry
+//! the official manifest under the visible zcode-plugin fallback". A tree is
+//! resolved from either path (:355-372), and the visible directory is collected
+//! as `.zcode-plugin/...` (:380-386) so the cache always carries the canonical
+//! hidden path. Both halves are here: a tree whose only manifest is the visible
+//! one seeds, and what lands in the cache is `.zcode-plugin/plugin.json`. Without
+//! them every shipped tree fails to install on device with "no plugin manifest
+//! found" - which is the empty plugin store this module exists to prevent.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -165,15 +179,14 @@ pub fn seed(storage: &Path, source: &Path) -> SeedReport {
     let registry = Registry { root: storage.join("plugins") };
     for d in OFFICIAL_DEFINITIONS {
         match seed_one(&registry, storage, source, d) {
-            Ok(true) => {
-                let version = d.version.to_string();
-                report.seeded.push((d.name.to_string(), version));
-            }
-            Ok(false) => report
+            Ok(Some(version)) => report.seeded.push((d.name.to_string(), version)),
+            Ok(None) => report
                 .skipped
                 .push((d.name.to_string(), "already-seeded".to_string())),
             Err(e) => {
-                let missing = e.starts_with("missing-tree") || e.starts_with("incomplete");
+                let missing = e.starts_with("missing-tree")
+                    || e.starts_with("missing-manifest")
+                    || e.starts_with("incomplete");
                 if missing {
                     report.skipped.push((d.name.to_string(), e));
                 } else {
@@ -186,13 +199,16 @@ pub fn seed(storage: &Path, source: &Path) -> SeedReport {
 }
 
 /// One definition: copy its tree into the cache root, marker included, and
-/// record it. `Ok(true)` = seeded now, `Ok(false)` = already seeded.
+/// record it. `Ok(Some(version))` = seeded now, and the version is the one that
+/// was actually installed (the manifest wins over the table, so reporting the
+/// table's number here would be a lie whenever the two disagree). `Ok(None)` =
+/// already seeded.
 fn seed_one(
     registry: &Registry,
     storage: &Path,
     source: &Path,
     d: &OfficialDefinition,
-) -> Result<bool, String> {
+) -> Result<Option<String>, String> {
     // The reference's rootCandidates are not uniform: most trees are
     // `<name>-plugin`, node-repl-host is a bare `<name>`. Try both rather than
     // rename a shipped directory.
@@ -201,6 +217,13 @@ fn seed_one(
         .map(|d| source.join(d))
         .find(|p| p.is_dir())
         .ok_or_else(|| "missing-tree".to_string())?;
+    // A directory with no manifest in either place is not a plugin, and the
+    // reference does not treat it as a seed candidate at all (:355-372 returns
+    // undefined, so the plugin is simply absent from the source). Skipped, not
+    // failed: it is a fact about the build, not an error in it.
+    if manifest_path(&tree).is_none() {
+        return Err("missing-manifest".to_string());
+    }
     for p in d.required_paths {
         if !tree.join(p).exists() {
             return Err(format!("incomplete: {p}"));
@@ -217,7 +240,7 @@ fn seed_one(
     let version = manifest_version(&tree).unwrap_or_else(|| d.version.to_string());
     let target = cache.join(&version);
     if marker_matches(&target, &hash, &version) {
-        return Ok(false);
+        return Ok(None);
     }
 
     // Copy beside the target first: the marker must not appear in a directory
@@ -227,6 +250,20 @@ fn seed_one(
         let _ = fs::remove_dir_all(&staging);
     }
     crate::bundles::copy_tree(&tree, &staging).map_err(|e| format!("copy: {e}"))?;
+    // The reference renames the visible directory on the way in (:380-386), so a
+    // tree that arrived without its hidden manifest still lands canonical and every
+    // reader of the cache - the store, the component walk, the MCP loader - finds
+    // `.zcode-plugin/plugin.json` where it looks.
+    if !staging.join(".zcode-plugin").join("plugin.json").is_file() {
+        let visible = staging.join("zcode-plugin");
+        if visible.join("plugin.json").is_file() {
+            let hidden = staging.join(".zcode-plugin");
+            if hidden.exists() {
+                let _ = fs::remove_dir_all(&hidden);
+            }
+            fs::rename(&visible, &hidden).map_err(|e| format!("manifest: {e}"))?;
+        }
+    }
     write_marker(&staging, &hash, &version)?;
 
     let id = format!("{}@{}", d.name, OFFICIAL_MARKETPLACE);
@@ -239,7 +276,7 @@ fn seed_one(
     // the first and only say on it.
     let _ = registry.set_enabled(&id, d.default_enabled);
     remove_other_versions(&cache, &version);
-    Ok(true)
+    Ok(Some(version))
 }
 
 /// `officialPluginCacheRoot`'s leaf: the version directories under a plugin's
@@ -258,8 +295,24 @@ fn remove_other_versions(cache: &Path, keep: &str) {
     }
 }
 
+/// The manifest a tree carries, in either of the two places it can be.
+///
+/// `.zcode-plugin/plugin.json` is the canonical one; `zcode-plugin/plugin.json`
+/// is the visible mirror the reference's mobile staging writes
+/// (`scripts/build-mobile-runtime.mjs:521-525`) because Android asset packaging
+/// strips hidden directories - see `bundled-plugins.ts:360-364`.
+pub fn manifest_path(tree: &Path) -> Option<PathBuf> {
+    [".zcode-plugin/plugin.json", "zcode-plugin/plugin.json"]
+        .into_iter()
+        .map(|p| tree.join(p))
+        .find(|p| p.is_file())
+}
+
 fn manifest_version(tree: &Path) -> Option<String> {
-    crate::bundles::read_manifest(tree).ok().map(|m| m.version)
+    let path = manifest_path(tree)?;
+    let raw = fs::read_to_string(path).ok()?;
+    let v: Value = serde_json::from_str(&raw).ok()?;
+    v.get("version").and_then(|x| x.as_str()).map(str::to_string)
 }
 
 /// Hash of a tree's contents: relative paths plus bytes, order-independent of
@@ -461,6 +514,121 @@ mod tests {
         seed(&storage, &src);
         assert!(cache.join("0.3.0").is_dir());
         assert!(!cache.join("0.2.0").exists(), "old version left behind");
+    }
+
+    #[test]
+    fn a_tree_that_arrived_without_its_hidden_manifest_still_seeds() {
+        // What a tree looks like after Android packaged it: the visible mirror is there and
+        // `.zcode-plugin/` is not (bundled-plugins.ts:360-364). Before the fallback this seeded
+        // nothing and reported `install: no plugin manifest found` for every shipped tree, which
+        // is the empty store on a fresh install.
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("assets");
+        let storage = tmp.path().join("home/.zcode");
+        let dir = src.join("zcode-guide-plugin");
+        fs::create_dir_all(dir.join("zcode-plugin")).unwrap();
+        fs::write(
+            dir.join("zcode-plugin/plugin.json"),
+            // The manifest is the version of record, and this one differs from the table's
+            // 0.3.0 so the test cannot pass by reading the definition instead.
+            json!({"name": "zcode-guide", "version": "0.3.1", "description": "d"}).to_string(),
+        )
+        .unwrap();
+        fs::create_dir_all(dir.join("skills")).unwrap();
+        fs::write(dir.join("skills/SKILL.md"), "# skill").unwrap();
+        assert!(!dir.join(".zcode-plugin").exists());
+
+        let r = seed(&storage, &src);
+        assert_eq!(r.seeded, vec![("zcode-guide".to_string(), "0.3.1".to_string())]);
+        assert!(r.failed.is_empty(), "{:?}", r.failed);
+
+        let target = storage.join("plugins/cache/zcode-plugins-official/zcode-guide/0.3.1");
+        // Canonical in the cache, as the reference collects it (:380-386): the visible
+        // directory does not survive into the installed tree.
+        assert!(target.join(".zcode-plugin/plugin.json").is_file());
+        assert!(!target.join("zcode-plugin").exists(), "visible mirror left in the cache");
+        assert!(target.join("skills/SKILL.md").is_file());
+        // And it is installed, not just copied: the store lists it as enabled.
+        let reg = Registry { root: storage.join("plugins") };
+        let rec = reg
+            .list()
+            .into_iter()
+            .find(|r| r["id"] == json!("zcode-guide@zcode-plugins-official"))
+            .expect("record");
+        assert_eq!(rec["enabled"], json!(true));
+        assert_eq!(rec["version"], json!("0.3.1"));
+    }
+
+    #[test]
+    fn a_directory_with_no_manifest_at_all_is_skipped_not_failed() {
+        // A loose directory is not a plugin; the reference does not even consider it a seed
+        // candidate (:355-372). Skipped keeps the count honest without calling the build broken.
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("assets");
+        let storage = tmp.path().join("home/.zcode");
+        fs::create_dir_all(src.join("zcode-guide-plugin/skills")).unwrap();
+        fs::write(src.join("zcode-guide-plugin/skills/SKILL.md"), "# skill").unwrap();
+
+        let r = seed(&storage, &src);
+        assert!(r.seeded.is_empty());
+        assert!(r.failed.is_empty(), "{:?}", r.failed);
+        assert!(r.skipped.iter().any(|(n, w)| n == "zcode-guide" && w == "missing-manifest"));
+        assert!(!storage.join("plugins/cache/zcode-plugins-official/zcode-guide").exists());
+    }
+
+    #[test]
+    fn the_shipped_trees_seed_from_the_repo_and_from_what_android_packages() {
+        // The trees the APK carries, from the one source of truth
+        // (app/android/app/build.gradle.kts SyncBuiltinPlugins reads this directory). Run the same
+        // pass twice: over the tree as committed, and over a copy with every `.zcode-plugin/`
+        // removed - which is what the device sees, because Android asset packaging drops hidden
+        // directories. Both passes must seed all thirteen; a build that loses a tree fails here
+        // instead of shipping a store with nothing installed.
+        let assets =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/builtin_plugins");
+        assert!(assets.is_dir(), "shipped asset trees missing: {}", assets.display());
+        let tmp = tempfile::tempdir().unwrap();
+        let packaged = tmp.path().join("packaged");
+        crate::bundles::copy_tree(&assets, &packaged).unwrap();
+        let mut stripped = 0;
+        for e in fs::read_dir(&packaged).unwrap().flatten() {
+            let dir = e.path();
+            if dir.join(".zcode-plugin").is_dir() {
+                fs::remove_dir_all(dir.join(".zcode-plugin")).unwrap();
+                stripped += 1;
+            }
+        }
+        assert_eq!(stripped, 13, "expected thirteen trees carrying a hidden manifest");
+
+        for (i, source) in [assets, packaged].into_iter().enumerate() {
+            let storage = tmp.path().join(format!("home{i}"));
+            let r = seed(&storage, &source);
+            assert_eq!(
+                r.seeded.len(),
+                13,
+                "source {}: seeded {:?} skipped {:?} failed {:?}",
+                source.display(),
+                r.seeded,
+                r.skipped,
+                r.failed
+            );
+            assert!(r.failed.is_empty(), "source {}: {:?}", source.display(), r.failed);
+            // The five definitions with no tree in the bundle, and nothing else.
+            assert_eq!(r.skipped.len(), OFFICIAL_DEFINITIONS.len() - 13);
+            for (name, version) in &r.seeded {
+                assert!(is_default_enabled(name), "{name} shipped without being enabled");
+                let root = storage
+                    .join("plugins/cache")
+                    .join(OFFICIAL_MARKETPLACE)
+                    .join(name)
+                    .join(version);
+                assert!(
+                    root.join(".zcode-plugin/plugin.json").is_file(),
+                    "{name} landed without its manifest: {}",
+                    root.display()
+                );
+            }
+        }
     }
 
     #[test]

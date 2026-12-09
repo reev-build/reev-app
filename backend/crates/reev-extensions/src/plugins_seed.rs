@@ -68,36 +68,143 @@ pub struct OfficialDefinition {
     /// they disagree; this is what the build is expected to carry.
     pub version: &'static str,
     pub default_enabled: bool,
-    /// Paths that must exist inside the tree before it is seeded. The reference
-    /// requires these so a plugin cannot be installed in a state where its
-    /// entry point exists but what it calls does not (:327).
+    /// Paths that must exist inside the tree before it is seeded, the reference's
+    /// `requiredSeedPaths` (official-plugin-definitions.ts:55) checked by
+    /// `findMissingOfficialPluginSeedPaths` (bundled-plugins.ts:327). They exist so a
+    /// plugin cannot be installed in a state where its entry point is there and what
+    /// it calls is not.
     pub required_paths: &'static [&'static str],
 }
 
+/// The four document plugins share one list because the reference generates them inside a
+/// spread (official-plugin-definitions.ts:200-215), which is also why a grep for `name:` finds ten
+/// definitions instead of eighteen.
 const DOC_PATHS: &[&str] = &["agents/visual-judge.md"];
+
+/// `requiredSeedPaths` transcribed from official-plugin-definitions.ts:109-133.
+const VISUALIZE_PATHS: &[&str] = &[
+    "skills/visualize/SKILL.md",
+    "skills/visualize/references/api.md",
+    "skills/visualize/references/styles.md",
+    "skills/visualize/tweak.md",
+    "skills/visualize/LICENSE.md",
+    "skills/visualize/scripts/render.py",
+    "skills/visualize/assets/visualize.css",
+    "skills/visualize/assets/visualize.html",
+    "skills/visualize/assets/calendar.js",
+    "skills/visualize/assets/runtime-manifest.json",
+    "skills/visualize/scripts/vendor.py",
+    "skills/visualize/assets/vendor/manifest.json",
+    "skills/visualize/assets/vendor/floating-ui-core-1.7.3.min.js",
+    "skills/visualize/assets/vendor/floating-ui-core-1.7.3.min.js.LICENSE",
+    "skills/visualize/assets/vendor/floating-ui-dom-1.7.4.min.js",
+    "skills/visualize/assets/vendor/floating-ui-dom-1.7.4.min.js.LICENSE",
+    "skills/visualize/assets/vendor/lucide-1.17.0.js",
+    "skills/visualize/assets/vendor/lucide-1.17.0.js.LICENSE",
+    "skills/visualize/assets/vendor/d3-7.9.0.min.js",
+    "skills/visualize/assets/vendor/d3-7.9.0.min.js.LICENSE",
+    "skills/visualize/widgets/calendar.md",
+    "skills/visualize/examples/calendar.html",
+    "skills/visualize/assets/standalone-host-bridge.js",
+    "skills/visualize/assets/standalone-shell.js",
+];
+
+/// `requiredSeedPaths` transcribed from official-plugin-definitions.ts:74-84, the shared OFFICIAL_BROWSER_USE_REQUIRED_SEED_PATHS const.
+const BROWSER_USE_PATHS: &[&str] = &[
+    "docs/api.json",
+    "docs/documents.json",
+    "docs/overview.md",
+    "docs/recording.md",
+    "docs/workflow.md",
+    "scripts/browser-client.mjs",
+    "skills/control-browser/SKILL.md",
+    "skills/web-gui-tester/SKILL.md",
+];
+
+/// `requiredSeedPaths` transcribed from official-plugin-definitions.ts:272.
+const IMAGE_SEARCH_PATHS: &[&str] = &[
+    ".mcp.json",
+];
+
+/// `requiredSeedPaths` transcribed from official-plugin-definitions.ts:329-338.
+const PLUGIN_CREATOR_PATHS: &[&str] = &[
+    "skills/plugin-creator/SKILL.md",
+    "skills/plugin-creator/scripts/create-basic-plugin.mjs",
+    "skills/plugin-creator/scripts/marketplace-files.mjs",
+    "skills/plugin-creator/scripts/upsert-dev-marketplace.mjs",
+    "skills/plugin-creator/scripts/scaffold-files.mjs",
+    "skills/plugin-creator/scripts/validate-plugin.mjs",
+    "skills/plugin-creator/references/plugin-json-spec.md",
+    "skills/plugin-creator/references/installing-and-updating.md",
+];
+
+/// `requiredSeedPaths` transcribed from official-plugin-definitions.ts:96-98, the OFFICIAL_ZCODE_GUIDE_REQUIRED_SEED_PATHS const.
+const ZCODE_GUIDE_PATHS: &[&str] = &[
+    "skills/zcode-configuration-guide/SKILL.md",
+];
+
+/// `requiredSeedPaths` transcribed from official-plugin-definitions.ts:391-397.
+const SUPERPOWERS_PATHS: &[&str] = &[
+    "skills/using-superpowers/SKILL.md",
+    "skills/brainstorming/SKILL.md",
+    "skills/systematic-debugging/SKILL.md",
+    "skills/test-driven-development/SKILL.md",
+    "skills/writing-plans/SKILL.md",
+];
+
+/// `requiredSeedPaths` transcribed from official-plugin-definitions.ts:418-439.
+const ENGINEERING_SKILLS_PATHS: &[&str] = &[
+    "skills/frontend-design/SKILL.md",
+    "skills/web-artifacts-builder/SKILL.md",
+    "skills/webapp-testing/SKILL.md",
+    "skills/code-architect/SKILL.md",
+    "skills/code-explorer/SKILL.md",
+    "skills/design-patterns/SKILL.md",
+    "skills/frontend-architecture/SKILL.md",
+    "skills/backend-architecture/SKILL.md",
+    "skills/security-review/SKILL.md",
+    "skills/security-threat-model/SKILL.md",
+    "skills/insecure-defaults/SKILL.md",
+    "skills/sharp-edges/SKILL.md",
+    "skills/code-review/SKILL.md",
+    "skills/performance/SKILL.md",
+    "skills/react/SKILL.md",
+    "skills/python/SKILL.md",
+    "skills/document-processing/SKILL.md",
+    "skills/media-handling/SKILL.md",
+    "skills/deep-research/SKILL.md",
+    "skills/agent-efficiency/SKILL.md",
+];
+
+/// `requiredSeedPaths` transcribed from official-plugin-definitions.ts:86-90, the OFFICIAL_CUA_REQUIRED_SEED_PATHS const.
+const CUA_PATHS: &[&str] = &[
+    "docs/computer-use.md",
+    "scripts/computer-use-client.mjs",
+    "skills/computer-use/SKILL.md",
+];
 
 /// All eighteen definitions, in the reference's order. Thirteen of them ship in
 /// the mobile bundle; the rest are declared so a build that starts shipping one
 /// seeds it without a code change.
 pub const OFFICIAL_DEFINITIONS: &[OfficialDefinition] = &[
-    OfficialDefinition { name: "visualize", version: "0.1.0", default_enabled: true, required_paths: &[] },
+    OfficialDefinition { name: "visualize", version: "0.1.0", default_enabled: true, required_paths: VISUALIZE_PATHS },
     OfficialDefinition { name: "node-repl-host", version: "0.6.1", default_enabled: true, required_paths: &[] },
     OfficialDefinition { name: "android-emulator", version: "0.1.0", default_enabled: false, required_paths: &[] },
-    OfficialDefinition { name: "browser-use", version: "0.5.1", default_enabled: true, required_paths: &[] },
+    OfficialDefinition { name: "browser-use", version: "0.5.1", default_enabled: true, required_paths: BROWSER_USE_PATHS },
     OfficialDefinition { name: "documents", version: "0.2.0", default_enabled: true, required_paths: DOC_PATHS },
     OfficialDefinition { name: "pdf", version: "0.2.1", default_enabled: true, required_paths: DOC_PATHS },
     OfficialDefinition { name: "presentations", version: "0.2.0", default_enabled: true, required_paths: DOC_PATHS },
     OfficialDefinition { name: "spreadsheets", version: "0.2.0", default_enabled: true, required_paths: DOC_PATHS },
     OfficialDefinition { name: "office-tools", version: "0.1.0", default_enabled: true, required_paths: &[] },
-    OfficialDefinition { name: "image-search", version: "0.1.1", default_enabled: true, required_paths: &[] },
+    OfficialDefinition { name: "image-search", version: "0.1.1", default_enabled: true, required_paths: IMAGE_SEARCH_PATHS },
     OfficialDefinition { name: "ios-simulator", version: "0.1.0", default_enabled: false, required_paths: &[] },
     OfficialDefinition { name: "restore-legacy-sessions", version: "0.1.0", default_enabled: false, required_paths: &[] },
-    OfficialDefinition { name: "plugin-creator", version: "0.1.1", default_enabled: true, required_paths: &[] },
+    OfficialDefinition { name: "plugin-creator", version: "0.1.1", default_enabled: true, required_paths: PLUGIN_CREATOR_PATHS },
     OfficialDefinition { name: "skill-creator", version: "0.1.0", default_enabled: true, required_paths: &[] },
-    OfficialDefinition { name: "zcode-guide", version: "0.3.0", default_enabled: true, required_paths: &[] },
-    OfficialDefinition { name: "superpowers", version: "5.1.0", default_enabled: true, required_paths: &[] },
-    OfficialDefinition { name: "engineering-skills", version: "0.1.0", default_enabled: true, required_paths: &[] },
-    OfficialDefinition { name: "computer-use", version: "0.6.5", default_enabled: false, required_paths: &[] },
+    OfficialDefinition { name: "zcode-guide", version: "0.3.0", default_enabled: true, required_paths: ZCODE_GUIDE_PATHS },
+    OfficialDefinition { name: "superpowers", version: "5.1.0", default_enabled: true, required_paths: SUPERPOWERS_PATHS },
+    OfficialDefinition { name: "engineering-skills", version: "0.1.0", default_enabled: true, required_paths: ENGINEERING_SKILLS_PATHS },
+    OfficialDefinition { name: "computer-use", version: "0.6.5", default_enabled: false, required_paths: CUA_PATHS },
 ];
 
 pub fn definition(name: &str) -> Option<&'static OfficialDefinition> {
@@ -385,6 +492,15 @@ mod tests {
         .unwrap();
         fs::create_dir_all(dir.join("skills")).unwrap();
         fs::write(dir.join("skills/SKILL.md"), "# skill").unwrap();
+        // A synthetic tree satisfies the same per-definition gate a shipped one does, so a test
+        // that is about something else does not fail on a path it never meant to exercise.
+        if let Some(d) = definition(name) {
+            for p in d.required_paths {
+                let path = dir.join(p);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(&path, "x").unwrap();
+            }
+        }
         dir
     }
 
@@ -485,7 +601,8 @@ mod tests {
         let storage = tmp.path().join("home/.zcode");
         // documents requires agents/visual-judge.md; without it the viewer entry
         // would exist and its runtime would not.
-        tree(&src, "documents", "0.2.0");
+        let dir = tree(&src, "documents", "0.2.0");
+        fs::remove_file(dir.join("agents/visual-judge.md")).unwrap();
 
         let r = seed(&storage, &src);
         assert!(r.seeded.is_empty());
@@ -536,6 +653,11 @@ mod tests {
         .unwrap();
         fs::create_dir_all(dir.join("skills")).unwrap();
         fs::write(dir.join("skills/SKILL.md"), "# skill").unwrap();
+        // zcode-guide declares skills/zcode-configuration-guide/SKILL.md
+        // (official-plugin-definitions.ts:96-98); a tree without it is incomplete and never
+        // reaches the manifest lookup this test is about.
+        fs::create_dir_all(dir.join("skills/zcode-configuration-guide")).unwrap();
+        fs::write(dir.join("skills/zcode-configuration-guide/SKILL.md"), "# guide").unwrap();
         assert!(!dir.join(".zcode-plugin").exists());
 
         let r = seed(&storage, &src);
@@ -654,6 +776,43 @@ mod tests {
             );
         }
         assert_eq!(trees, 13, "shipped tree count changed");
+    }
+
+    #[test]
+    fn every_declared_seed_path_exists_in_the_tree_that_ships() {
+        // The gate is only worth having if its paths are real. The reference declares these lists
+        // per definition (official-plugin-definitions.ts:55, checked by
+        // findMissingOfficialPluginSeedPaths at bundled-plugins.ts:327), and a path that does not
+        // exist in the shipped tree would make the seeder skip that plugin on device. Here it fails
+        // the suite instead.
+        //
+        // node-repl-host and office-tools declare runtime bundles the source export does not carry:
+        // `dist/mcp/server.js` (definitions :65-72) and `dist/server.cjs` plus two fonts (:250-254).
+        // They are deliberately left ungated below rather than declared and made to skip, and that
+        // gap is reported rather than papered over here.
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/builtin_plugins");
+        let mut checked = 0;
+        for d in OFFICIAL_DEFINITIONS {
+            if d.required_paths.is_empty() {
+                continue;
+            }
+            let tree = [format!("{}-plugin", d.name), d.name.to_string()]
+                .into_iter()
+                .map(|n| assets.join(n))
+                .find(|p| p.is_dir());
+            let Some(tree) = tree else { continue };
+            for p in d.required_paths {
+                assert!(
+                    tree.join(p).exists(),
+                    "{} declares {p} and the shipped tree does not carry it",
+                    d.name
+                );
+                checked += 1;
+            }
+        }
+        // Ten definitions with a tree carry a list: visualize 24, browser-use 8, the four document
+        // plugins 1 each, plugin-creator 8, zcode-guide 1, superpowers 5, engineering-skills 20.
+        assert_eq!(checked, 24 + 8 + 4 + 8 + 1 + 5 + 20, "declared path count changed");
     }
 
     #[test]

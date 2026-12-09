@@ -1302,6 +1302,15 @@ jobs:
             exit 1
           fi
           echo "$committed matches what the generator produces."
+      - name: SCRATCH measure build-builtin-skills --check on the runner
+        run: |
+          start=$(date +%s.%N)
+          set +e
+          node scripts/build-builtin-skills.mjs --check
+          rc=$?
+          end=$(date +%s.%N)
+          echo "SKILLS_CHECK exit=$rc seconds=$(echo "$end - $start" | bc)"
+          exit 0
       - name: regenerate the design tokens, and require the same tokens
         # packages/reev_design/tool/gen_dart.py writes three ThemeExtension files from
         # assets/tokens.resolved.json (0.05s). The committed copies were passed through

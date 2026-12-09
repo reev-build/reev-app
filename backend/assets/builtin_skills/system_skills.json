@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "note": "Skills listed here ship in this bundle but are system skills: always on, no switch, not in the Skills page, the catalog, the $ picker or slash resolution. The Skill tool and the model's skill list still see them. A system skill has no entry in index.json.",
+  "skills": [
+    {
+      "id": "dynamic-workflows",
+      "requiredFiles": [
+        "SKILL.md",
+        "examples.md",
+        "patterns.md"
+      ],
+      "source": {
+        "archive": "REEV archive 2026-12-01",
+        "path": "apps/zcode-cli/packages/bundled-skills/skills/dynamic-workflows",
+        "license": "Apache-2.0, the archive's top-level LICENSE; the skill carries no per-file license"
+      }
+    }
+  ]
+}

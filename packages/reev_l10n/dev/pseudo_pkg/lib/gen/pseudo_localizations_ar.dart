@@ -9158,6 +9158,10 @@ class ReevPseudoL10nAr extends ReevPseudoL10n {
       'فدج حذسج قصثض عجظقجغف حاذسجث. طسجاغج فعن اخاذص.';
 
   @override
+  String get chatChangeSummaryRewindDialogHostUnavailable =>
+      'حذسج قصثض ذغ صضف اكاذسابسج ضص فدذغ ثجكذتج.';
+
+  @override
   String chatChangeSummaryRewindDialogOperationCount(num count) {
     return '$count تداصخج(غ)';
   }
@@ -38064,6 +38068,10 @@ class ReevPseudoL10nArXb extends ReevPseudoL10nAr {
   @override
   String get chatChangeSummaryRewindDialogError =>
       'فدج حذسج قصثض عجظقجغف حاذسجث. طسجاغج فعن اخاذص.';
+
+  @override
+  String get chatChangeSummaryRewindDialogHostUnavailable =>
+      'حذسج قصثض ذغ صضف اكاذسابسج ضص فدذغ ثجكذتج.';
 
   @override
   String chatChangeSummaryRewindDialogOperationCount(num count) {

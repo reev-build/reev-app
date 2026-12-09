@@ -9158,6 +9158,10 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'The file undo request failed. Please try again.';
 
   @override
+  String get chatChangeSummaryRewindDialogHostUnavailable =>
+      'File undo is not available on this device.';
+
+  @override
   String chatChangeSummaryRewindDialogOperationCount(num count) {
     return '$count change(s)';
   }
@@ -37584,6 +37588,10 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String get chatChangeSummaryRewindDialogError =>
       '[Ŧhé fîłé üñđõ réqüéšŧ fàîłéđ. Płéàšé ŧrý àgàîñ.····~~~~~~~~~]';
+
+  @override
+  String get chatChangeSummaryRewindDialogHostUnavailable =>
+      '[Fîłé üñđõ îš ñõŧ àvàîłàbłé õñ ŧhîš đévîçé.····~~~~~~~]';
 
   @override
   String chatChangeSummaryRewindDialogOperationCount(num count) {

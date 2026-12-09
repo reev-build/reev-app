@@ -12144,6 +12144,10 @@
  "@chatChangeSummaryRewindDialogError": {
   "description": "Source key: chat.changeSummary.rewindDialog.error"
  },
+ "chatChangeSummaryRewindDialogHostUnavailable": "File undo is not available on this device.",
+ "@chatChangeSummaryRewindDialogHostUnavailable": {
+  "description": "Source key: chat.changeSummary.rewindDialog.hostUnavailable"
+ },
  "chatChangeSummaryRewindDialogOperationCount": "{count} change(s)",
  "@chatChangeSummaryRewindDialogOperationCount": {
   "description": "Source key: chat.changeSummary.rewindDialog.operationCount",

@@ -31,6 +31,8 @@ class ReevMessageActions extends StatelessWidget {
     this.feedback,
     this.onFeedback,
     this.onRetryStronger,
+    this.hookInvocations = const [],
+    this.onHookDetails,
   });
 
   /// The rating stored on the reply and the sink for a new one. The pair is
@@ -65,6 +67,16 @@ class ReevMessageActions extends StatelessWidget {
   /// `onRetry`, v4/ConversationRowView.tsx:1726 @82a618d4).
   final VoidCallback? onRetryStronger;
 
+  /// The turn's hook invocations, for the details entry.
+  ///
+  /// The reference does not draw hooks as transcript rows: it puts them behind
+  /// this bar's details control (ConversationHookDetailsAction, rows + turnId).
+  /// So the entry exists only when the turn has hooks, and [onHookDetails] is
+  /// the host's way of opening them - until a host supplies it there is nowhere
+  /// to go and nothing is drawn.
+  final List<HookInvocationView> hookInvocations;
+  final VoidCallback? onHookDetails;
+
   /// Read-aloud entry (shown only when the host supplies it). [speaking]
   /// turns it into the stop action.
   final VoidCallback? onSpeak;
@@ -88,6 +100,14 @@ class ReevMessageActions extends StatelessWidget {
             onTap: onSpeak!),
       if (onFork != null)
         _GhostAction(icon: Icons.call_split, label: t('chat.message.fork'), onTap: onFork!),
+      if (hookInvocations.isNotEmpty && onHookDetails != null)
+        _GhostAction(
+          key: const ValueKey('message-hook-details'),
+          compact: compact,
+          icon: Icons.rule,
+          label: t('chat.hooks.label'),
+          onTap: onHookDetails,
+        ),
       if (onRetryStronger != null)
         _GhostAction(
             key: const ValueKey('message-retry-stronger'),
@@ -365,7 +385,9 @@ class _ReevUserInputRowState extends State<ReevUserInputRow> {
 /// failed end states get a muted note.
 class ReevAssistantTextRow extends StatelessWidget {
   const ReevAssistantTextRow(
-      {super.key, required this.view, this.textBuilder, this.onFork, this.onSpeak, this.speaking = false, this.onFeedback, this.onRetryStronger});
+      {super.key, required this.view, this.textBuilder, this.onFork, this.onSpeak, this.speaking = false, this.onFeedback, this.onRetryStronger, this.hookInvocations = const [], this.onHookDetails});
+  final List<HookInvocationView> hookInvocations;
+  final VoidCallback? onHookDetails;
   final AssistantTextView view;
   final Widget Function(BuildContext, String text, bool streaming)? textBuilder;
 
@@ -435,6 +457,8 @@ class ReevAssistantTextRow extends StatelessWidget {
               feedback: view.feedback,
               onFeedback: onFeedback,
               onRetryStronger: onRetryStronger,
+              hookInvocations: hookInvocations,
+              onHookDetails: onHookDetails,
               timeText: replyTimeLabel(context, view.createdAtMs,
                   now: ReevRowClock.of(context)())),
       ],

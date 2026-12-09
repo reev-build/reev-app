@@ -442,6 +442,49 @@ void main() {
       expect(find.text(en.tabClose), findsOneWidget, reason: 'the tab menu still opens');
     });
 
+    testWidgets('the tabs a drag passes slide on the copy\'s 200ms ease', (t) async {
+      // The copy gives its sortable tab a 200ms ease transition
+      // (SidePaneTabTrigger.tsx:91 @ REEV archive 2026-12-01, copy c7735821), so
+      // a tab stepping aside slides; it does not jump. Drag fm onto df and read
+      // the tab between them part-way through the slide.
+      expect(sidePaneTabSettleDuration, const Duration(milliseconds: 200));
+      final log = <String>[];
+      await t.pumpWidget(bar(log: log));
+      Finder tab(String id) => find.byWidgetPredicate(
+          (w) => w is SidePaneTabTrigger && w.tab.id == id);
+
+      double dxOf(String id) {
+        final el = find
+            .ancestor(of: tab(id), matching: find.byType(Transform))
+            .first;
+        return t.widget<Transform>(el).transform.getTranslation().x;
+      }
+
+      // Drag cv rightwards onto df; df is the tab that has to step aside.
+      final g = await t.startGesture(t.getCenter(tab('cv')));
+      await g.moveBy(const Offset(20, 0));
+      await t.pump();
+      await g.moveBy(const Offset(140, 0));
+      await t.pump();
+      expect(dxOf('df'), 0.0, reason: 'at rest until the slide starts');
+
+      await t.pump(const Duration(milliseconds: 100));
+      final mid = dxOf('df');
+      expect(mid, lessThan(-1.0), reason: 'a frame in, the tab has moved');
+      expect(mid, greaterThan(-110.0),
+          reason: 'and it has not arrived: the step is animated, not a jump');
+
+      await t.pump(const Duration(milliseconds: 300));
+      final settled = dxOf('df');
+      expect(settled, closeTo(-114.9, 1.0),
+          reason: 'it comes to rest one tab-width aside');
+      expect(settled, lessThan(mid), reason: 'and it only ever moves one way');
+
+      await g.up();
+      await t.pumpAndSettle();
+      expect(log, ['re:cv->df']);
+    });
+
     testWidgets('context menu offers close/others/all', (t) async {
       final log = <String>[];
       await t.pumpWidget(bar(log: log));

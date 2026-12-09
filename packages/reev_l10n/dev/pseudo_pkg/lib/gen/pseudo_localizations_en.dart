@@ -24151,9 +24151,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
     return 'Highspeed card expires at $time';
   }
 
-  @override
-  String get chatHighspeedModelLocked =>
-      'Model is locked while Highspeed is active';
 
   @override
   String chatHighspeedOriginalModel(String model) {
@@ -52671,9 +52668,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
     return '[Hîghšpééđ çàrđ éxpîréš àŧ ····~~~$time]';
   }
 
-  @override
-  String get chatHighspeedModelLocked =>
-      '[Mõđéł îš łõçkéđ whîłé Hîghšpééđ îš àçŧîvé····~~~~~~~~]';
 
   @override
   String chatHighspeedOriginalModel(String model) {

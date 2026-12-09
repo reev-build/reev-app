@@ -202,7 +202,6 @@ class ComposerLabels {
     this.contextNoProviderCount =
         'No provider count yet. Nothing has been measured in this session',
     this.highspeedLabel = 'Highspeed',
-    this.highspeedModelLocked = 'Model locked while Highspeed is active',
     this.highspeedOriginalModel = _originalModelLine,
     this.highspeedExpiresAt = _expiresAtLine,
     this.highspeedRemainingTime = _remainingLine,
@@ -288,7 +287,7 @@ class ComposerLabels {
   /// reference builds `${model} HighSpeed` (HighspeedModelIndicator.tsx:24-30).
   /// The three functions are the catalog's lines for the indicator's tooltip,
   /// the countdown's absolute expiry and its remaining time.
-  final String highspeedLabel, highspeedModelLocked;
+  final String highspeedLabel;
   final String Function(String model) highspeedOriginalModel;
   final String Function(String time) highspeedExpiresAt, highspeedRemainingTime;
 }
@@ -1114,14 +1113,13 @@ class _State extends ConsumerState<ReevComposerView> {
   final _modelMenuKey = GlobalKey<PopupMenuButtonState<String>>();
 
   void _pickModel(ModelCatalog catalog, ComposerDraftNotifier draftN, ModelOption m) {
-    // Row 29: the card decides the model for the turn it covers, so a switch
-    // mid-card is refused and said out loud rather than silently reverted
-    // (reference SessionPane.tsx:5326-5333 @82a618d4, chat.highspeed.modelLocked).
-    final hsLock = widget.highspeed;
-    if (hsLock != null && hsLock.phase == HighspeedCardPhase.active) {
-      setState(() => _modelRefusal = widget.labels.highspeedModelLocked);
-      return;
-    }
+    // Rows 28/29: no pick can arrive here while a card is active. The copy
+    // removes the model control rather than refusing a switch - the toolbar
+    // renders HighspeedModelIndicator in its place whenever a card is presented
+    // (V4ComposerToolbar.tsx:1274-1281 @ REEV archive 2026-12-01, copy
+    // c7735821) - and this build gates the pill on the same condition that
+    // would have to hold to refuse (`hsCard != null` <=> phase active), so the
+    // branch that used to sit here could never run and its string was dead copy.
     // What the draft held before this pick: a rejected switch goes back to
     // exactly that, never to a selection the session does not have.
     final before = draftN.state.modelSelection;

@@ -31961,10 +31961,6 @@
    }
   }
  },
- "chatHighspeedModelLocked": "[Mõđéł îš łõçkéđ whîłé Hîghšpééđ îš àçŧîvé····~~~~~~~~]",
- "@chatHighspeedModelLocked": {
-  "description": "Source key: chat.highspeed.modelLocked"
- },
  "chatHighspeedOriginalModel": "[Õrîgîñàł mõđéł: ····{model}]",
  "@chatHighspeedOriginalModel": {
   "description": "Source key: chat.highspeed.originalModel",

@@ -24103,9 +24103,6 @@ class ReevL10nAr extends ReevL10n {
   }
 
   @override
-  String get chatHighspeedModelLocked => 'النموذج مقفل أثناء تفعيل Highspeed';
-
-  @override
   String chatHighspeedOriginalModel(String model) {
     return 'النموذج الأصلي: ⁨$model⁩';
   }

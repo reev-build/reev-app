@@ -31961,10 +31961,6 @@
    }
   }
  },
- "chatHighspeedModelLocked": "Model is locked while Highspeed is active",
- "@chatHighspeedModelLocked": {
-  "description": "Source key: chat.highspeed.modelLocked"
- },
  "chatHighspeedOriginalModel": "Original model: {model}",
  "@chatHighspeedOriginalModel": {
   "description": "Source key: chat.highspeed.originalModel",

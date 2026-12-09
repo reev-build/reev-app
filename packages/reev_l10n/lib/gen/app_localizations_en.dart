@@ -24155,10 +24155,6 @@ class ReevL10nEn extends ReevL10n {
   }
 
   @override
-  String get chatHighspeedModelLocked =>
-      'Model is locked while Highspeed is active';
-
-  @override
   String chatHighspeedOriginalModel(String model) {
     return 'Original model: $model';
   }

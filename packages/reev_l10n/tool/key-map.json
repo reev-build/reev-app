@@ -6928,7 +6928,6 @@
  "scheduledPreview.addSchedule": "scheduledPreviewAddSchedule",
  "chat.highspeed.label": "chatHighspeedLabel",
  "chat.highspeed.expiresAt": "chatHighspeedExpiresAt",
- "chat.highspeed.modelLocked": "chatHighspeedModelLocked",
  "chat.highspeed.originalModel": "chatHighspeedOriginalModel",
  "chat.highspeed.remainingTime": "chatHighspeedRemainingTime",
  "chat.highspeed.generatedBy": "chatHighspeedGeneratedBy",

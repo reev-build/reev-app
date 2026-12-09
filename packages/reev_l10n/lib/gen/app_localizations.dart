@@ -41519,12 +41519,6 @@ abstract class ReevL10n {
   /// **'Highspeed card expires at {time}'**
   String chatHighspeedExpiresAt(String time);
 
-  /// Source key: chat.highspeed.modelLocked
-  ///
-  /// In en, this message translates to:
-  /// **'Model is locked while Highspeed is active'**
-  String get chatHighspeedModelLocked;
-
   /// Source key: chat.highspeed.originalModel
   ///
   /// In en, this message translates to:

@@ -24151,9 +24151,6 @@ class ReevPseudoL10nAr extends ReevPseudoL10n {
     return 'دذخدغطججث تاعث جمطذعجغ اف ⁨$time⁩';
   }
 
-  @override
-  String get chatHighspeedModelLocked =>
-      'شضثجس ذغ سضتزجث لدذسج دذخدغطججث ذغ اتفذكج';
 
   @override
   String chatHighspeedOriginalModel(String model) {
@@ -52792,9 +52789,6 @@ class ReevPseudoL10nArXb extends ReevPseudoL10nAr {
     return 'دذخدغطججث تاعث جمطذعجغ اف ⁨$time⁩';
   }
 
-  @override
-  String get chatHighspeedModelLocked =>
-      'شضثجس ذغ سضتزجث لدذسج دذخدغطججث ذغ اتفذكج';
 
   @override
   String chatHighspeedOriginalModel(String model) {

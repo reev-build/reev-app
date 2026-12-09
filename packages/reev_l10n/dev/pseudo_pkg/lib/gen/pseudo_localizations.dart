@@ -41520,7 +41520,6 @@ abstract class ReevPseudoL10n {
   ///
   /// In en, this message translates to:
   /// **'Model is locked while Highspeed is active'**
-  String get chatHighspeedModelLocked;
 
   /// Source key: chat.highspeed.originalModel
   ///

@@ -1,0 +1,42 @@
+# THROWAWAY MEASUREMENT - held branch only, never lands.
+# Answers one question: how long does :app:testDebugUnitTest take on this runner, and does the
+# Robolectric test the app-kotlin-test patch adds actually run and pass under it.
+name: measure-kotlin-unit-test
+on:
+  workflow_dispatch:
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, flutter-version: "3.50.2", cache: true }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { cache-read-only: false }
+      - name: Flutter deps
+        working-directory: app
+        run: flutter pub get
+      - name: time :app:testDebugUnitTest
+        working-directory: app/android
+        run: |
+          set -o pipefail
+          start=$(date +%s)
+          rc=0
+          ./gradlew :app:testDebugUnitTest --console=plain 2>&1 | tail -60 || rc=$?
+          end=$(date +%s)
+          echo "MEASURED_WALL_SECONDS=$((end-start))"
+          echo "GRADLE_EXIT=$rc"
+          exit "$rc"
+      - name: what ran
+        if: always()
+        run: |
+          set -e
+          echo "--- test result xml:"
+          find app/android/app/build/test-results -name '*.xml' 2>/dev/null | head -20 || true
+          for f in $(find app/android/app/build/test-results -name '*.xml' 2>/dev/null); do
+            echo "== $f"
+            head -c 400 "$f"; echo
+          done

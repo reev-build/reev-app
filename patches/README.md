@@ -138,6 +138,18 @@ everybody, and a thing that cannot be reconstructed later.
    push - `git log --oneline <remote-tip>..<sha>` - because `git push` prints it
    only after it has moved it.
 
+   A range can also start a workflow you did not ask for, on the branch you are
+   proving on. `regenerate-goldens` (`.github/workflows/goldens.yml`) fires on any
+   push to `wip-stack` whose range touches `goldens.trigger`, and its last step
+   commits the re-cut goldens and runs `git push HEAD:wip-stack`. On 2026-12-10 a
+   proof push to `wip-stack` fast-forwarded the branch from an old head, so the
+   range carried 1529 commits and one of them touched the marker: the goldens job
+   started beside the proof run, and since `linux-gates` cancels in progress per
+   ref it would have moved the head and rewritten goldens under the run that was
+   reading them. The fix is to read what the range touches before the push, and
+   cancel that run (or push a range that does not touch the marker) - a proof run
+   overwritten mid-flight proves nothing about either head.
+
    The third instance of that shape, from the same night, is worth more than the
    push range: a guard that scans text proves nothing about whether the tree
    builds. `row_target_is_built_once_test.dart` imports only `dart:io` and

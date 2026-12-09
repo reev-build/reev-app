@@ -4766,7 +4766,7 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get subagentDirectoryPhaseIdle => 'Idle';
 
   @override
-  String subagentDirectoryQueued(Object count) {
+  String subagentDirectoryQueued(int count) {
     return '$count queued';
   }
 
@@ -27602,7 +27602,7 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get terminalRun => 'Run';
 
   @override
-  String tableSaved(Object name) {
+  String tableSaved(String name) {
     return 'Saved $name';
   }
 
@@ -32832,7 +32832,7 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get subagentDirectoryPhaseIdle => '[Îđłé·]';
 
   @override
-  String subagentDirectoryQueued(Object count) {
+  String subagentDirectoryQueued(int count) {
     return '[$count qüéüéđ··]';
   }
 
@@ -56172,7 +56172,7 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String get terminalRun => '[Rüñ·]';
 
   @override
-  String tableSaved(Object name) {
+  String tableSaved(String name) {
     return '[Šàvéđ ·$name]';
   }
 

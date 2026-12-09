@@ -6211,7 +6211,12 @@
   },
   "subagentDirectoryQueued": "{count} queued",
   "@subagentDirectoryQueued": {
-    "description": "Source key: subagentDirectory.queued"
+    "description": "Source key: subagentDirectory.queued",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "subagentDirectoryStatusRunning": "Running",
   "@subagentDirectoryStatusRunning": {
@@ -34987,6 +34992,13 @@
   "terminalLocalShellHint": "Interactive local shell. The agent''s command runs appear in the chat, not here.",
   "terminalRun": "Run",
   "tableSaved": "Saved {name}",
+  "@tableSaved": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "userInputHint": "Type your answer",
   "userInputSkip": "Skip",
   "userInputOther": "Other",

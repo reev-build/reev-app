@@ -4766,7 +4766,7 @@ class ReevL10nEn extends ReevL10n {
   String get subagentDirectoryPhaseIdle => 'Idle';
 
   @override
-  String subagentDirectoryQueued(Object count) {
+  String subagentDirectoryQueued(int count) {
     return '$count queued';
   }
 
@@ -27602,7 +27602,7 @@ class ReevL10nEn extends ReevL10n {
   String get terminalRun => 'Run';
 
   @override
-  String tableSaved(Object name) {
+  String tableSaved(String name) {
     return 'Saved $name';
   }
 

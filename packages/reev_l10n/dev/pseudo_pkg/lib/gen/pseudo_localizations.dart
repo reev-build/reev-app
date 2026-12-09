@@ -8349,7 +8349,7 @@ abstract class ReevPseudoL10n {
   ///
   /// In en, this message translates to:
   /// **'{count} queued'**
-  String subagentDirectoryQueued(Object count);
+  String subagentDirectoryQueued(int count);
 
   /// Source key: subagentDirectory.status.running
   ///
@@ -45427,7 +45427,7 @@ abstract class ReevPseudoL10n {
   ///
   /// In en, this message translates to:
   /// **'Saved {name}'**
-  String tableSaved(Object name);
+  String tableSaved(String name);
 
   /// No description provided for @userInputHint.
   ///

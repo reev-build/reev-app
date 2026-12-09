@@ -386,6 +386,38 @@ mod tests {
             .expect("ok")
     }
 
+    /// The end-to-end reading for the plugin the store ships: with the user's approval recorded and
+    /// no `node` on the device (the Local profile), host/mcp/list names office-tools and says it
+    /// failed with runtime_unavailable. Before the manifest loader, `statuses` was empty: the server
+    /// was neither healthy nor failed, it was not there. Reference for the declaration and the
+    /// variables: adapters/src/plugins/mcp.ts:23-30, :185-303.
+    #[test]
+    fn an_approved_office_tools_without_node_reports_failed_runtime_unavailable() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/builtin_plugins");
+        let seeded = reev_extensions::plugins_seed::seed(&home.join(".zcode"), &assets);
+        assert!(seeded.seeded.iter().any(|(n, _)| n == "office-tools"), "{seeded:?}");
+        let id = "office-tools@zcode-plugins-official";
+        reev_extensions::bundles::Registry { root: home.join(".zcode/plugins") }.set_allow(id, "mcp", true).unwrap();
+
+        // A device without Node: an empty PATH for the duration of the call (restored after).
+        let empty = tmp.path().join("empty-bin");
+        std::fs::create_dir_all(&empty).unwrap();
+        let old = std::env::var_os("PATH");
+        std::env::set_var("PATH", &empty);
+        let r = McpStatus::new(home).handle("mcp/list", &json!({"mode": "connect"})).expect("handled");
+        match old {
+            Some(p) => std::env::set_var("PATH", p),
+            None => std::env::remove_var("PATH"),
+        }
+        let r = r.expect("ok");
+        let s = &r["statuses"][format!("{id}:office-tools")];
+        assert_eq!(s["status"], "failed", "{r}");
+        assert_eq!(s["failureKind"], "runtime_unavailable", "{r}");
+        assert_eq!(s["transport"], "stdio");
+    }
+
     #[test]
     fn stdio_missing_command_fails_fast_runtime_unavailable() {
         let r = list(json!([{"name": "mcpt-missing", "command": "reev-no-such-cmd-xyz", "args": ["-y", "srv"]}]), "connect");

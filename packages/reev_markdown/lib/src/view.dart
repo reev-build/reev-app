@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart' show ReevPageSlideRoute;
 import 'package:flutter/services.dart';
@@ -1426,7 +1428,12 @@ String buildCsvTableText(List<List<String>> rows) {
 
 /// Rounded table frame + the original's toolbar (copy Markdown, download
 /// CSV, preview, plus a cell-wrap toggle), edge shadows on horizontal
-/// overflow. Toolbar sits on the end edge of the table direction.
+/// overflow, and the reference's scroll-area toggle, which widens the frame
+/// into the end gutter and slides it into the start gutter as the table
+/// scrolls, and is offered only when that would actually gain width
+/// (`packages/ui/src/components/ai-elements/markdown-table.tsx:315-344`,
+/// `:632-673`, `:1149-1216` @ REEV archive 2026-12-01 (copy c7735821,
+/// 26,141 files)). Toolbar sits on the end edge of the table direction.
 class _TableFrame extends StatefulWidget {
   const _TableFrame({
     super.key,
@@ -1448,8 +1455,13 @@ class _TableFrame extends StatefulWidget {
 
 class _TableFrameState extends State<_TableFrame> {
   final _scroll = ScrollController();
+  final _frameKey = GlobalKey();
   bool _wrap = true;
   bool _more0 = false, _more1 = false; // content beyond start / end edge
+  bool _expanded = false; // scroll area widened into the gutters
+  bool _canToggle = false; // widening would gain width, or is already on
+  double _baseWidth = 0, _startDistance = 0, _endDistance = 0;
+  double _borrow = 0; // how far the frame has slid toward the start edge
 
   @override
   void initState() {
@@ -1464,14 +1476,95 @@ class _TableFrameState extends State<_TableFrame> {
   }
 
   void _measure() {
-    if (!_scroll.hasClients) return;
-    final p = _scroll.position;
-    final a = p.pixels > 1, b = p.pixels < p.maxScrollExtent - 1;
-    if (a != _more0 || b != _more1)
+    if (!mounted) return;
+    final has = _scroll.hasClients;
+    final p = has ? _scroll.position : null;
+    final a = p != null && p.pixels > 1;
+    final b = p != null && p.pixels < p.maxScrollExtent - 1;
+    // The gutters are measured while the frame is at its natural width. Once
+    // expanded the frame has moved, so a fresh measurement would describe the
+    // expanded state and the gate would drift; the collapsed numbers stand
+    // until the frame is put back.
+    if (!_expanded) {
+      final g = _measureGutters();
+      _baseWidth = g.width;
+      _startDistance = g.start;
+      _endDistance = g.end;
+    }
+    final overflow = p != null && p.maxScrollExtent > 1;
+    final canToggle =
+        _expanded || (overflow && (_endDistance > 1 || _startDistance > 1));
+    final borrow = _expanded ? math.min(_startDistance, p?.pixels ?? 0.0) : 0.0;
+    if (a != _more0 ||
+        b != _more1 ||
+        canToggle != _canToggle ||
+        borrow != _borrow) {
       setState(() {
         _more0 = a;
         _more1 = b;
+        _canToggle = canToggle;
+        _borrow = borrow;
       });
+    }
+  }
+
+  /// Space between the frame and the scroll viewport it sits in, in the
+  /// direction of the table: [start] is the gutter the frame can slide into,
+  /// [end] the one it can grow into. The reference measures the same two
+  /// distances from the frame and root rects (`markdown-table.tsx:315-344`
+  /// @ REEV archive 2026-12-01 (copy c7735821, 26,141 files)).
+  ({double start, double end, double width}) _measureGutters() {
+    final frame = _frameKey.currentContext?.findRenderObject();
+    if (frame is! RenderBox || !frame.hasSize) {
+      return (start: 0, end: 0, width: 0);
+    }
+    final width = frame.size.width;
+    final origin = frame.localToGlobal(Offset.zero);
+    final root = Scrollable.maybeOf(context)?.context.findRenderObject();
+    if (root is! RenderBox || !root.hasSize) {
+      return (start: 0, end: 0, width: width);
+    }
+    final rootOrigin = root.localToGlobal(Offset.zero);
+    final frameStart = origin.dx, frameEnd = origin.dx + width;
+    final rootStart = rootOrigin.dx, rootEnd = rootOrigin.dx + root.size.width;
+    final ltr = widget.tableDir == TextDirection.ltr;
+    final start = ltr ? frameStart - rootStart : rootEnd - frameEnd;
+    final end = ltr ? rootEnd - frameEnd : frameStart - rootStart;
+    return (start: math.max(0.0, start), end: math.max(0.0, end), width: width);
+  }
+
+  void _toggleExpanded() {
+    setState(() {
+      _expanded = !_expanded;
+      if (!_expanded) _borrow = 0;
+    });
+    // The frame width and the scroll extent both change with the mode, so the
+    // gate is re-measured on the frame that follows; the reference re-measures
+    // on toggle for the same reason (`markdown-table.tsx:1149-1170`).
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+  }
+
+  /// Collapse and expand arrows point at the edge the table grows toward, so
+  /// they swap with the table direction (`markdown-table.tsx:1206-1216`).
+  IconData _scrollModeIcon({required bool collapse}) {
+    final ltr = widget.tableDir == TextDirection.ltr;
+    return collapse != ltr
+        ? Icons.keyboard_double_arrow_right
+        : Icons.keyboard_double_arrow_left;
+  }
+
+  /// Lays the frame out wider than the column it sits in when the scroll area
+  /// is expanded, and slides it toward the start edge by as much as has been
+  /// scrolled, never past the gutter. The frame keeps its own column width in
+  /// the layout, so nothing above it re-flows; only its paint extends.
+  Widget _expandedFrame(Widget frame) {
+    if (!_expanded || !_canToggle) return frame;
+    final target = _baseWidth + _endDistance;
+    if (target <= _baseWidth + 1) return frame;
+    final dx = widget.tableDir == TextDirection.ltr
+        ? -_borrow
+        : -_endDistance + _borrow;
+    return _GutterFrame(width: target, dx: dx, child: frame);
   }
 
   void _notify(String m) {
@@ -1495,7 +1588,8 @@ class _TableFrameState extends State<_TableFrame> {
       );
       if (mounted) _notify(l.tableCopied);
     } catch (e) {
-      if (mounted) _notify(l.tableCopyFailedOf?.call('$e') ?? l.tableCopyFailed);
+      if (mounted)
+        _notify(l.tableCopyFailedOf?.call('$e') ?? l.tableCopyFailed);
     }
   }
 
@@ -1563,7 +1657,10 @@ class _TableFrameState extends State<_TableFrame> {
   Widget _tableBody(double maxCell, bool wrap, {bool border = false}) {
     final t = widget.theme;
     // faint hairlines, theme-aware; the outer frame keeps the stronger border
-    final inner = BorderSide(color: t.border.withValues(alpha: 0.55), width: 0.75);
+    final inner = BorderSide(
+      color: t.border.withValues(alpha: 0.55),
+      width: 0.75,
+    );
     // Wrap off means "let the long cell be one line and scroll the table".
     // A flexed intrinsic column cannot do that: Table shrinks flexible columns
     // to the width it is given, so the cell stayed narrower than its text and
@@ -1666,52 +1763,155 @@ class _TableFrameState extends State<_TableFrame> {
                 _wrap ? Icons.wrap_text : Icons.swap_horiz,
                 () => setState(() => _wrap = !_wrap),
               ),
+              if (_canToggle)
+                _btn(
+                  _expanded ? l.tableCollapseScroll : l.tableExpandScroll,
+                  _scrollModeIcon(collapse: _expanded),
+                  _toggleExpanded,
+                ),
               _btn(l.tablePreview, Icons.open_in_full, _preview),
             ],
           ),
-          Container(
-            decoration: BoxDecoration(
-              border: Border.all(color: t.border),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: LayoutBuilder(
-              builder: (context, box) {
-                WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
-                return Stack(
-                  children: [
-                    Scrollbar(
-                      controller: _scroll,
-                      child: SingleChildScrollView(
-                        controller: _scroll,
-                        scrollDirection: Axis.horizontal,
-                        child: ConstrainedBox(
-                          // min-w-full: narrow tables fill the frame. With wrap
-                          // off the table must be free to grow past the frame
-                          // instead, or its columns get squeezed back to the
-                          // frame width and the long cell wraps (or clips)
-                          // anyway - which is exactly what the wrap toggle is
-                          // supposed to stop.
-                          constraints: BoxConstraints(
-                              minWidth: _wrap ? box.maxWidth : 0),
-                          child: _tableBody(
-                            _wrap
-                                ? (box.maxWidth * 0.62).clamp(140.0, 424.0)
-                                : 4000,
-                            _wrap,
+          _expandedFrame(
+            KeyedSubtree(
+              key: _frameKey,
+              child: Container(
+                key: const ValueKey('table-frame'),
+                decoration: BoxDecoration(
+                  border: Border.all(color: t.border),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    WidgetsBinding.instance.addPostFrameCallback(
+                      (_) => _measure(),
+                    );
+                    return Stack(
+                      children: [
+                        Scrollbar(
+                          controller: _scroll,
+                          child: SingleChildScrollView(
+                            controller: _scroll,
+                            scrollDirection: Axis.horizontal,
+                            child: ConstrainedBox(
+                              // min-w-full: narrow tables fill the frame. With wrap
+                              // off the table must be free to grow past the frame
+                              // instead, or its columns get squeezed back to the
+                              // frame width and the long cell wraps (or clips)
+                              // anyway - which is exactly what the wrap toggle is
+                              // supposed to stop.
+                              constraints: BoxConstraints(
+                                minWidth: _wrap ? box.maxWidth : 0,
+                              ),
+                              child: _tableBody(
+                                _wrap
+                                    ? (box.maxWidth * 0.62).clamp(140.0, 424.0)
+                                    : 4000,
+                                _wrap,
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                    if (_more0) _shadow(true),
-                    if (_more1) _shadow(false),
-                  ],
-                );
-              },
+                        if (_more0) _shadow(true),
+                        if (_more1) _shadow(false),
+                      ],
+                    );
+                  },
+                ),
+              ),
             ),
           ),
         ],
       ),
     );
+  }
+}
+
+/// Lays [child] out at [width] and paints it shifted by [dx], so a table can
+/// take the gutters beside the column it lives in without anything above it
+/// re-flowing. Flutter has no negative margin, and an [OverflowBox] cannot
+/// stand in: the timeline hands its children unbounded height, and an
+/// overflow box inside an unbounded parent has no height to report.
+class _GutterFrame extends SingleChildRenderObjectWidget {
+  const _GutterFrame({
+    required this.width,
+    required this.dx,
+    required super.child,
+  });
+
+  final double width;
+  final double dx;
+
+  @override
+  _RenderGutterFrame createRenderObject(BuildContext context) =>
+      _RenderGutterFrame(width: width, dx: dx);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderGutterFrame renderObject,
+  ) {
+    renderObject
+      ..width = width
+      ..dx = dx;
+  }
+}
+
+class _RenderGutterFrame extends RenderProxyBox {
+  _RenderGutterFrame({required double width, required double dx})
+    : _width = width,
+      _dx = dx;
+
+  double get width => _width;
+  double _width;
+  set width(double value) {
+    if (value == _width) return;
+    _width = value;
+    markNeedsLayout();
+  }
+
+  double get dx => _dx;
+  double _dx;
+  set dx(double value) {
+    if (value == _dx) return;
+    _dx = value;
+    markNeedsPaint();
+  }
+
+  @override
+  void performLayout() {
+    final child = this.child;
+    if (child == null) {
+      size = constraints.smallest;
+      return;
+    }
+    child.layout(
+      BoxConstraints(
+        minWidth: _width,
+        maxWidth: _width,
+        minHeight: constraints.minHeight,
+        maxHeight: constraints.maxHeight,
+      ),
+      parentUsesSize: true,
+    );
+    size = constraints.constrain(
+      Size(
+        constraints.hasBoundedWidth ? constraints.maxWidth : _width,
+        child.size.height,
+      ),
+    );
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final child = this.child;
+    if (child != null) context.paintChild(child, offset + Offset(_dx, 0));
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    final child = this.child;
+    return child?.hitTest(result, position: position - Offset(_dx, 0)) ?? false;
   }
 }

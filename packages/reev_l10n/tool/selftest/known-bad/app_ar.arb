@@ -1,0 +1,20 @@
+{
+  "selftestPlaceholderDrift": "عرض الأول {size}",
+  "@selftestPlaceholderDrift": {
+    "description": "Source key: selftest.placeholderDrift",
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "selftestPlural": "{count, plural, zero{لا عناصر} one{عنصر واحد} two{عنصران} few{{count} عناصر} many{{count} عنصرًا} other{{count} عنصر}}",
+  "@selftestPlural": {
+    "description": "Source key: selftest.plural",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
+}

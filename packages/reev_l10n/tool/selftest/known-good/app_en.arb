@@ -1,0 +1,20 @@
+{
+  "selftestPlaceholderDrift": "Showing the first {size}",
+  "@selftestPlaceholderDrift": {
+    "description": "Source key: selftest.placeholderDrift",
+    "placeholders": {
+      "size": {
+        "type": "int"
+      }
+    }
+  },
+  "selftestPlural": "{count, plural, one{One item} other{{count} items}}",
+  "@selftestPlural": {
+    "description": "Source key: selftest.plural",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
+}

@@ -100,6 +100,16 @@ jobs:
         # toolchain. Exit 1 fails this step and the job; linux-gates keeps
         # running its other jobs, so the run is red with dart-gates named.
         run: python3 packages/reev_l10n/tool/check_i18n.py
+      - name: the i18n gate is red when its placeholder comparison breaks
+        # check_i18n.py reported errors=0 for a week on a tree whose placeholder
+        # declarations did not match its messages, because it compared English
+        # against Arabic and never read the metadata. 75820479 added that
+        # comparison; this step runs the checker over a known-bad ARB pair kept in
+        # tool/selftest/ and requires it to fail, so the comparison cannot go quiet
+        # again without the job going red. It builds a throwaway repo from the
+        # fixture rather than editing a real catalog, and runs the checker from an
+        # unrelated cwd because the checker walks two levels up from its own path.
+        run: python3 packages/reev_l10n/tool/check_i18n_selftest.py
       - name: analyze
         # Runs even when an earlier step failed. A resource error - one unmatched
         # apostrophe in an .arb is enough - used to fail the i18n step and take
@@ -406,6 +416,16 @@ jobs:
         # toolchain. Exit 1 fails this step and the job; linux-gates keeps
         # running its other jobs, so the run is red with dart-gates named.
         run: python3 packages/reev_l10n/tool/check_i18n.py
+      - name: the i18n gate is red when its placeholder comparison breaks
+        # check_i18n.py reported errors=0 for a week on a tree whose placeholder
+        # declarations did not match its messages, because it compared English
+        # against Arabic and never read the metadata. 75820479 added that
+        # comparison; this step runs the checker over a known-bad ARB pair kept in
+        # tool/selftest/ and requires it to fail, so the comparison cannot go quiet
+        # again without the job going red. It builds a throwaway repo from the
+        # fixture rather than editing a real catalog, and runs the checker from an
+        # unrelated cwd because the checker walks two levels up from its own path.
+        run: python3 packages/reev_l10n/tool/check_i18n_selftest.py
       - name: analyze
         # Runs even when an earlier step failed. A resource error - one unmatched
         # apostrophe in an .arb is enough - used to fail the i18n step and take

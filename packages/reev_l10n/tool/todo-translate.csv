@@ -2646,6 +2646,7 @@ chatChangeSummaryRewindDialogNoPreview,chat,wave1,core,No preview is available y
 chatChangeSummaryRewindDialogConfirm,chat,wave1,core,Undo files,التراجع عن الملفات,
 chatChangeSummaryRewindDialogCannotApply,chat,wave1,core,"At least one file is unsafe, so no files were written.",ملف واحد على الأقل غير آمن، لذا لم تُكتب أي ملفات.,
 chatChangeSummaryRewindDialogError,chat,wave1,core,The file undo request failed. Please try again.,فشل طلب التراجع عن الملفات. حاول مرة أخرى.,
+chatChangeSummaryRewindDialogHostUnavailable,chat,wave1,core,File undo is not available on this device.,التراجع عن الملفات غير متاح على هذا الجهاز.,
 chatChangeSummaryRewindDialogOperationCount,chat,wave1,core,{count} change(s),{count} تغيير,
 chatChangeSummaryRewindDialogReasonBashIgnored,chat,wave1,core,bash/shell change ignored,تم تجاهل تغيير bash/shell,
 chatChangeSummaryRewindDialogReasonCheckpointMissing,chat,wave1,core,checkpoint missing,نقطة الحفظ مفقودة,

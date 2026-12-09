@@ -57,6 +57,8 @@ import 'active_composer_base.dart';
 import '../shell/no_model_banner.dart';
 import 'home_screen.dart' show composerLabels;
 import 'state_session_controller.dart';
+import 'file_rewind.dart';
+import 'file_rewind_dialog.dart';
 import 'user_edit_row.dart';
 import 'user_input_card.dart';
 import '../shell/attach.dart';
@@ -142,6 +144,10 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   /// The user row currently open in the inline editor, if any. Editing replaces
   /// the bubble in place; there is no dialog.
   String? _editingRowId;
+
+  /// The row whose rewind preview is being fetched. The entry waits on this
+  /// instead of opening a second preview.
+  String? _rewindBusyRowId;
   MdContext get _md => markdownContextFor(
     Localizations.localeOf(context).languageCode,
     ref.read(tableSaverProvider),
@@ -365,6 +371,54 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               return res is Map<String, dynamic> ? res : null;
             }
           : null,
+      // The read-only half of the rewind split: the preview query. Nothing here
+      // can apply a rewind, so the entry that shows files before they change
+      // cannot become the thing that changes them.
+      previewFileRewindFn:
+          ref.read(rs.conversationTransportProvider)
+                  is rs.ReevWsConversationTransport
+              ? (rowId, entityId, baseRevision) async {
+                  final t =
+                      ref.read(rs.conversationTransportProvider)
+                          as rs.ReevWsConversationTransport;
+                  final rid = int.tryParse(rowId);
+                  if (rid == null) {
+                    throw const rs.FileRewindRefused(
+                        rs.FileRewindRefusal.unresolved,
+                        'row names no turn');
+                  }
+                  if (baseRevision == null) {
+                    // The query is revision-guarded; with no revision yet there is
+                    // nothing to guard against, so it is a retry, not a refusal.
+                    throw const rs.FileRewindRefused(
+                        rs.FileRewindRefusal.other, 'no revision yet');
+                  }
+                  return t.previewFileRewind(id,
+                      rowId: rid,
+                      entityId: entityId,
+                      baseRevision: baseRevision);
+                }
+              : null,
+      applyFileRewindFn:
+          ref.read(rs.conversationTransportProvider) is rs.CommandTransport
+              ? (rowId, entityId, baseRevision) async {
+                  final t =
+                      ref.read(rs.conversationTransportProvider)
+                          as rs.CommandTransport;
+                  final rid = int.tryParse(rowId);
+                  if (rid == null) return false;
+                  final ack = await t.sendCommand(
+                    type: 'applyFileRewind',
+                    sessionId: id,
+                    payload: {
+                      'target': {'rowId': rid, 'entityId': entityId},
+                    },
+                    baseRevision: baseRevision,
+                    commandId: rs.newCommandId(),
+                  );
+                  return ack.isAdmitted;
+                }
+              : null,
       forkAssistantFn:
           ref.read(rs.conversationTransportProvider) is rs.CommandTransport
           ? (rowId, entityId, baseRevision) async {
@@ -788,6 +842,14 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         initialText: '${raw['text'] ?? ''}',
         onCancel: () => setState(() => _editingRowId = null),
         onSend: (text) => _submitEdit('${row.id}', text),
+        // The reference's fourth entry: "Reset chat + files" beside cancel and
+        // send, gated on the turn's own fileChanges and offering the reason in its
+        // tooltip (v4/ConversationRowView.tsx:1132, :1255-1280).
+        rewind: widget.readOnly || _c.previewFileRewindFn == null
+            ? null
+            : _c.fileRewindAvailability('${row.id}'),
+        onRewind: (text) => _rewindThenEdit(context, '${row.id}', text),
+        rewindBusy: _rewindBusyRowId == '${row.id}',
       );
     }
     return ReevConversationRowView(
@@ -1302,10 +1364,11 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     setState(() => _editingRowId = rowId);
   }
 
-  Future<void> _submitEdit(String rowId, String text) async {
+  Future<void> _submitEdit(String rowId, String text,
+      {String workspaceMode = 'preserve'}) async {
     final ctx = context;
     try {
-      await _c.editUser(rowId, text);
+      await _c.editUser(rowId, text, workspaceMode: workspaceMode);
       if (mounted) setState(() => _editingRowId = null);
     } catch (e) {
       if (!mounted) return;
@@ -1316,6 +1379,67 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       );
     }
   }
+
+  /// The composer's rewind entry: read the preview, then decide.
+  ///
+  /// The reference sends the edit with `workspaceMode: "rewind"` and lets the host
+  /// answer "blocked" with a preview (v4/ConversationRowView.tsx:1104-1119). Ours
+  /// asks the read-only query first, so the safety is in the arrangement of the two
+  /// calls and not in the host remembering not to apply: an all-safe turn sends the
+  /// edit with the rewind, and a turn with unsafe files opens the conflict dialog,
+  /// where the only send left is the conversation-only one.
+  Future<void> _rewindThenEdit(
+      BuildContext context, String rowId, String text) async {
+    if (_rewindBusyRowId != null) return;
+    final r = context.r;
+    setState(() => _rewindBusyRowId = rowId);
+    rs.FileRewindPreview preview;
+    try {
+      preview = await _c.previewFileRewind(rowId);
+    } on rs.FileRewindRefused catch (e) {
+      if (!mounted) return;
+      setState(() => _rewindBusyRowId = null);
+      ReevToaster.show(
+        context,
+        message: fileRewindRefusalText(r, e.refusal),
+        kind: ReevToastKind.warning,
+      );
+      return;
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _rewindBusyRowId = null);
+      ReevToaster.show(
+        context,
+        message: r.chatChangeSummaryRewindDialogError,
+        kind: ReevToastKind.warning,
+      );
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _rewindBusyRowId = null);
+    if (preview.canApply) {
+      await _submitEdit(rowId, text, workspaceMode: 'rewind');
+      return;
+    }
+    final outcome = await showFileRewindDialog(
+      context: context,
+      variant: FileRewindDialogVariant.editConflict,
+      known: preview,
+    );
+    if (outcome == FileRewindDialogResult.conversationOnly) {
+      await _submitEdit(rowId, text, workspaceMode: 'preserve');
+    }
+  }
+
+  /// The change-summary card's rewind entry: the read-only preview, then the apply
+  /// the user confirms in the dialog.
+  Future<void> _previewAndRewind(BuildContext context, String rowId) =>
+      showFileRewindDialog(
+        context: context,
+        variant: FileRewindDialogVariant.fileRewind,
+        preview: () => _c.previewFileRewind(rowId),
+        apply: () => _c.applyFileRewind(rowId),
+      );
 
   /// "Reev" with no active workspace, else project name, else folder label.
   String _headerTitle() {
@@ -1867,6 +1991,12 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               onEditUserMessage: _c.editUserQueryFn == null
                   ? null
                   : (rowId) => _editUserMessage(context, rowId),
+              // The turn's change-summary card carries the other rewind entry: it
+              // previews through the read-only query and applies only on confirm
+              // (v4/ConversationFileSummaryPanel.tsx:184-214).
+              onRewindFiles: _c.previewFileRewindFn == null
+                  ? null
+                  : (rowId) => _previewAndRewind(context, rowId),
               onRetryStronger: ref.read(hostRpcProvider) == null
                   ? null
                   : (rowId) => _retryStronger(context, rowId),

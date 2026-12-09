@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../conversation/conversation_repository.dart';
+import '../conversation/file_rewind.dart';
 import '../conversation/models.dart';
 import '../conversation/transport.dart';
 import '../core/errors.dart';
@@ -185,6 +186,58 @@ class ReevWsConversationTransport
         {'sessionId': sessionId, 'beforeRowId': beforeRowId, 'limit': limit.clamp(1, 200)}) as Map;
     return (res['rows'] as List).cast<Row>();
   }
+
+  /// The read-only rewind preview for one row's turn
+  /// (`v4/conversation/fileRewindPreview`). Read-only by construction: the host
+  /// reaches the rewinder's `preview`, which cannot restore anything
+  /// (reev-hub/src/rewind.rs:150-181), so this call can never apply a rewind.
+  ///
+  /// The query is revision-guarded (reev-protocol/src/hub.rs:1802-1812), so the
+  /// caller passes the revision it is looking at and this adds the session's own
+  /// log epoch. A refusal is thrown as [FileRewindRefused] with the host's code
+  /// kept verbatim, because the three refusals lead to different sentences.
+  Future<Map<String, dynamic>> previewFileRewind(
+    String sessionId, {
+    required int rowId,
+    required String entityId,
+    required int baseRevision,
+  }) async {
+    final epoch = _epochBySession[sessionId];
+    if (epoch == null || epoch.isEmpty) {
+      // The hub refuses a query with no epoch as an invalid payload; saying so
+      // here points at the real cause (nothing subscribed yet) instead of
+      // blaming the payload.
+      throw StateError('previewFileRewind needs the session log epoch: subscribe first');
+    }
+    try {
+      final res = await _call('v4/conversation/fileRewindPreview', {
+        'sessionId': sessionId,
+        'target': {'rowId': rowId, 'entityId': entityId},
+        'baseRevision': baseRevision,
+        'baseLogEpoch': epoch,
+      });
+      return (res as Map).cast<String, dynamic>();
+    } on TransportError catch (e) {
+      throw FileRewindRefused(fileRewindRefusalFor(e.message), e.message);
+    }
+  }
+
+  /// The apply half (`applyFileRewind`, row-targeted CAS). The preview above is
+  /// what the user sees first; this runs only after they confirm.
+  Future<CommandAckResult> applyFileRewind(
+    String sessionId, {
+    required int rowId,
+    required String entityId,
+    required int baseRevision,
+  }) =>
+      sendCommand(
+        type: 'applyFileRewind',
+        sessionId: sessionId,
+        payload: {
+          'target': {'rowId': rowId, 'entityId': entityId},
+        },
+        baseRevision: baseRevision,
+      );
 
   // ---- commands (never replayed) ----
 

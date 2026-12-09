@@ -9158,6 +9158,10 @@ class ReevL10nEn extends ReevL10n {
       'The file undo request failed. Please try again.';
 
   @override
+  String get chatChangeSummaryRewindDialogHostUnavailable =>
+      'File undo is not available on this device.';
+
+  @override
   String chatChangeSummaryRewindDialogOperationCount(num count) {
     return '$count change(s)';
   }

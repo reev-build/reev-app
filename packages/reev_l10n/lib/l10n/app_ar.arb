@@ -1351,6 +1351,7 @@
   "chatChangeSummaryRewindDialogConfirm": "التراجع عن الملفات",
   "chatChangeSummaryRewindDialogCannotApply": "ملف واحد على الأقل غير آمن، لذا لم تُكتب أي ملفات.",
   "chatChangeSummaryRewindDialogError": "فشل طلب التراجع عن الملفات. حاول مرة أخرى.",
+  "chatChangeSummaryRewindDialogHostUnavailable": "التراجع عن الملفات غير متاح على هذا الجهاز.",
   "chatChangeSummaryRewindDialogOperationCount": "{count} تغيير",
   "chatChangeSummaryRewindDialogReasonBashIgnored": "تم تجاهل تغيير bash/shell",
   "chatChangeSummaryRewindDialogReasonCheckpointMissing": "نقطة الحفظ مفقودة",

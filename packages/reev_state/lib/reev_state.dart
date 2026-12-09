@@ -4,6 +4,7 @@ export 'src/composer/composer.dart';
 export 'src/conversation/apply.dart';
 export 'src/conversation/conversation_providers.dart';
 export 'src/conversation/conversation_repository.dart';
+export 'src/conversation/file_rewind.dart';
 export 'src/conversation/models.dart';
 export 'src/conversation/transport.dart';
 export 'src/conversation/workflow_runs_delta.dart';

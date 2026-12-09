@@ -2686,6 +2686,7 @@
  "chat.changeSummary.rewindDialog.confirm": "Undo files",
  "chat.changeSummary.rewindDialog.cannotApply": "At least one file is unsafe, so no files were written.",
  "chat.changeSummary.rewindDialog.error": "The file undo request failed. Please try again.",
+ "chat.changeSummary.rewindDialog.hostUnavailable": "File undo is not available on this device.",
  "chat.changeSummary.rewindDialog.operationCount": "{count} change(s)",
  "chat.changeSummary.rewindDialog.reason.bashIgnored": "bash/shell change ignored",
  "chat.changeSummary.rewindDialog.reason.checkpointMissing": "checkpoint missing",

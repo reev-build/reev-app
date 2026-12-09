@@ -11,10 +11,13 @@ import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_session_pane/reev_session_pane.dart' as pane;
 import 'package:reev_settings/reev_settings.dart' show BudgetExceeded;
 import 'package:reev_state/reev_state.dart' as rs;
+import 'package:reev_state/reev_state.dart'
+    show FileRewindPreview, FileRewindRefused, FileRewindRefusal;
 import 'package:reev_timeline_rows/reev_timeline_rows.dart'
     show expandBotGroupRows, isBotGroupBatchRow, sessionPlanItems;
 
 import '../shell/access_mode.dart';
+import 'file_rewind.dart';
 import '../shell/workflow_permission_header.dart';
 import '../shell/hub_boot.dart';
 
@@ -104,6 +107,8 @@ class StateSessionController implements pane.SessionPaneController {
     this.cancelWorkFn,
     this.modeCommandFn,
     this.editUserQueryFn,
+    this.previewFileRewindFn,
+    this.applyFileRewindFn,
     this.retryTurnFn,
     this.assistantFeedbackFn,
     this.forkAssistantFn,
@@ -660,6 +665,21 @@ class StateSessionController implements pane.SessionPaneController {
     required List<Map<String, dynamic>> attachments,
     required List<Map<String, dynamic>> conversationQuotes,
   })? editUserQueryFn;
+
+  /// Reads the rewind preview for a row's turn (`v4/conversation/fileRewindPreview`).
+  /// Null when not the WS transport. Returns the engine's answer, whose `preview`
+  /// member [FileRewindPreview.fromAnswer] reads.
+  ///
+  /// This is the read-only half. Nothing here can apply a rewind: the host reaches
+  /// the rewinder's `preview`, and the restore loop is only in `rewind`
+  /// (reev-hub/src/rewind.rs:150-181).
+  final Future<Map<String, dynamic>> Function(String rowId, String entityId,
+      int? baseRevision)? previewFileRewindFn;
+
+  /// Applies the rewind the preview described (`applyFileRewind`, row-targeted
+  /// CAS). Called only after the user confirms in the dialog.
+  final Future<bool> Function(String rowId, String entityId, int? baseRevision)?
+      applyFileRewindFn;
 
   /// Sends retryTurn (CAS: baseRevision). Payload {target: {rowId, entityId}}.
   /// Protocol capability only: the original product UI renders no retry row
@@ -2740,6 +2760,71 @@ class StateSessionController implements pane.SessionPaneController {
         workspaceMode: workspaceMode,
         attachments: attachments,
         conversationQuotes: conversationQuotes);
+  }
+
+  /// The rewind preview for a row's turn, read without touching a file.
+  ///
+  /// Throws [FileRewindRefused] with the host's own classification: a running
+  /// prompt, a row that names no turn, and a host that does not serve the preview
+  /// are three different situations and the caller says which one happened.
+  Future<FileRewindPreview> previewFileRewind(String rowId) async {
+    final f = previewFileRewindFn;
+    if (f == null) {
+      throw const FileRewindRefused(
+          FileRewindRefusal.unsupported, 'no preview transport');
+    }
+    final entityId = '${_raw[rowId]?['entityId'] ?? ''}';
+    if (entityId.isEmpty || int.tryParse(rowId) == null) {
+      throw const FileRewindRefused(
+          FileRewindRefusal.unresolved, 'row names no turn');
+    }
+    return FileRewindPreview.fromAnswer(await f(rowId, entityId, _revision));
+  }
+
+  /// Applies the rewind the preview described. False when the host did not admit
+  /// it; the caller says so rather than closing the dialog on a refusal.
+  Future<bool> applyFileRewind(String rowId) async {
+    final f = applyFileRewindFn;
+    if (f == null) return false;
+    final entityId = '${_raw[rowId]?['entityId'] ?? ''}';
+    if (entityId.isEmpty || int.tryParse(rowId) == null) return false;
+    return f(rowId, entityId, _revision);
+  }
+
+  /// Whether the edit composer may offer "Reset chat + files" on [rowId], and the
+  /// reason it may not.
+  ///
+  /// The facts are the reference's (v4/ConversationTurnGroup.tsx:1460-1469): the
+  /// turn's own `fileChanges` for the count and the reverted state, the turn
+  /// header's state for a running turn, and whether this build can ask for the
+  /// preview. A row with no turn has no reversible files, so it answers noFiles.
+  FileRewindAvailability fileRewindAvailability(String rowId) {
+    final turn = '${_raw[rowId]?['turnId'] ?? ''}';
+    var files = 0;
+    var reverted = false;
+    var running = false;
+    if (turn.isNotEmpty) {
+      for (final r in _raw.values) {
+        if (r['kind'] != 'turnHeader' || '${r['turnId'] ?? ''}' != turn) {
+          continue;
+        }
+        final fc = r['fileChanges'];
+        if (fc is Map) {
+          files = (fc['files'] as num?)?.toInt() ??
+              (fc['items'] as List?)?.length ??
+              0;
+          reverted = '${fc['state'] ?? ''}' == 'reverted';
+        }
+        running = '${r['state'] ?? ''}' == 'running';
+        break;
+      }
+    }
+    return fileRewindAvailabilityFor(
+      files: files,
+      reverted: reverted,
+      running: running,
+      served: previewFileRewindFn != null,
+    );
   }
 
   /// forkAssistant from a completed assistant row (reference: the action

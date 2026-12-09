@@ -1,7 +1,9 @@
 /// MessageChangeSummaryPanel, ported from the original
 /// ui/src/MessageChangeSummaryPanel.tsx: collapsible "N files changed +A -B"
-/// card with a per-file list (name, per-file counts, Review action) and a
-/// Rewind/Undone toggle. Mobile follows the original's
+/// card with a per-file list (name, per-file counts, Review action) and the
+/// turn's rewind entry. The entry opens the read-only preview and never rewinds
+/// on the tap: the dialog's confirm is the only thing that applies
+/// (v4/ConversationFileSummaryPanel.tsx:184-214). Mobile follows the original's
 /// compactForRemoteControl behavior: the desktop "open with" split menu is
 /// hidden, the row tap opens the in-app diff preview.
 library;
@@ -53,14 +55,24 @@ class MessageChangeSummaryPanel extends StatefulWidget {
   const MessageChangeSummaryPanel({
     super.key,
     required this.summary,
-    this.onToggleFiles,
+    this.onRewind,
+    this.rewindBusy = false,
     this.onOpenDiff,
   });
 
   final PaneChangeSummary summary;
 
-  /// Original onToggleFiles: null hides the Rewind button.
-  final VoidCallback? onToggleFiles;
+  /// Opens the rewind preview for this turn's files. Null hides the entry, which
+  /// is what a session with no preview capability and a read-only session do.
+  ///
+  /// It is a preview, not the rewind: the reference's panel button calls the
+  /// read-only query and opens the dialog
+  /// (v4/ConversationFileSummaryPanel.tsx:184-196), and only the dialog's confirm
+  /// applies (:199-214).
+  final VoidCallback? onRewind;
+
+  /// A preview or an apply is in flight for this turn.
+  final bool rewindBusy;
 
   /// Original onOpenCodeViewer for the per-file diff. Null: rows inert.
   final void Function(String path)? onOpenDiff;
@@ -84,7 +96,7 @@ class _MessageChangeSummaryPanelState extends State<MessageChangeSummaryPanel> {
     final toggleLabel =
         s.t(summary.isRewindApplied ? 'csReverted' : 'csRewind');
     final panelToggleLabel = s.t(_open ? 'csCollapse' : 'csExpand');
-    final canRewind = widget.onToggleFiles != null &&
+    final canRewind = widget.onRewind != null &&
         summary.fileCount > 0 &&
         !summary.isRewindApplied;
 
@@ -158,14 +170,22 @@ class _MessageChangeSummaryPanelState extends State<MessageChangeSummaryPanel> {
                     ),
                   ),
                 ),
-                if (widget.onToggleFiles != null && summary.fileCount > 0)
+                if (widget.onRewind != null && summary.fileCount > 0)
                   Padding(
                     padding: const EdgeInsetsDirectional.only(end: 6),
                     child: MinHitTarget(
                       child: TextButton.icon(
                         key: const Key('cs-rewind'),
-                        onPressed: canRewind ? widget.onToggleFiles : null,
-                        icon: const Icon(Icons.undo, size: 14),
+                        onPressed: canRewind && !widget.rewindBusy
+                            ? widget.onRewind
+                            : null,
+                        icon: widget.rewindBusy
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.undo, size: 14),
                         label: Text(toggleLabel),
                       ),
                     ),

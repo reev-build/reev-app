@@ -2649,6 +2649,7 @@
  "chat.changeSummary.rewindDialog.confirm": "chatChangeSummaryRewindDialogConfirm",
  "chat.changeSummary.rewindDialog.cannotApply": "chatChangeSummaryRewindDialogCannotApply",
  "chat.changeSummary.rewindDialog.error": "chatChangeSummaryRewindDialogError",
+ "chat.changeSummary.rewindDialog.hostUnavailable": "chatChangeSummaryRewindDialogHostUnavailable",
  "chat.changeSummary.rewindDialog.operationCount": "chatChangeSummaryRewindDialogOperationCount",
  "chat.changeSummary.rewindDialog.reason.bashIgnored": "chatChangeSummaryRewindDialogReasonBashIgnored",
  "chat.changeSummary.rewindDialog.reason.checkpointMissing": "chatChangeSummaryRewindDialogReasonCheckpointMissing",

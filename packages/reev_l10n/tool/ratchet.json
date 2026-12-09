@@ -705,6 +705,7 @@
 "chatChangeSummaryRewindDialogConfirm",
 "chatChangeSummaryRewindDialogDescription",
 "chatChangeSummaryRewindDialogError",
+"chatChangeSummaryRewindDialogHostUnavailable",
 "chatChangeSummaryRewindDialogIgnoredTitle",
 "chatChangeSummaryRewindDialogLoading",
 "chatChangeSummaryRewindDialogNoPreview",

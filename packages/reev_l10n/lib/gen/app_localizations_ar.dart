@@ -9143,6 +9143,10 @@ class ReevL10nAr extends ReevL10n {
       'فشل طلب التراجع عن الملفات. حاول مرة أخرى.';
 
   @override
+  String get chatChangeSummaryRewindDialogHostUnavailable =>
+      'التراجع عن الملفات غير متاح على هذا الجهاز.';
+
+  @override
   String chatChangeSummaryRewindDialogOperationCount(num count) {
     return '$count تغيير';
   }

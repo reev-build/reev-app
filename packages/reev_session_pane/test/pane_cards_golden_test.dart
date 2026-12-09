@@ -31,7 +31,7 @@ class _Scene extends StatelessWidget {
                 hasDiff: true),
             ChangeSummaryFile(path: 'README.md', added: 3, hasDiff: true),
           ]),
-          onToggleFiles: _noop,
+          onRewind: _noop,
           onOpenDiff: _noopDiff,
         ),
         SizedBox(height: 12),

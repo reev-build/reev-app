@@ -15991,6 +15991,12 @@ abstract class ReevL10n {
   /// **'The file undo request failed. Please try again.'**
   String get chatChangeSummaryRewindDialogError;
 
+  /// Source key: chat.changeSummary.rewindDialog.hostUnavailable
+  ///
+  /// In en, this message translates to:
+  /// **'File undo is not available on this device.'**
+  String get chatChangeSummaryRewindDialogHostUnavailable;
+
   /// Source key: chat.changeSummary.rewindDialog.operationCount
   ///
   /// In en, this message translates to:

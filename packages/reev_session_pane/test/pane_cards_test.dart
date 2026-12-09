@@ -182,7 +182,7 @@ void main() {
     ]);
     await t.pumpWidget(_app(MessageChangeSummaryPanel(
       summary: summary,
-      onToggleFiles: () => rewound = true,
+      onRewind: () => rewound = true,
       onOpenDiff: (p) => opened = p,
     )));
     await t.pumpAndSettle();
@@ -206,7 +206,7 @@ void main() {
         files: [ChangeSummaryFile(path: 'a', added: 1)],
         fileState: 'reverted');
     await t.pumpWidget(_app(MessageChangeSummaryPanel(
-        summary: summary, onToggleFiles: () {})));
+        summary: summary, onRewind: () {})));
     await t.pumpAndSettle();
     final button = t.widget<TextButton>(
         find.ancestor(of: find.text('Undone'), matching: find.byType(TextButton)));

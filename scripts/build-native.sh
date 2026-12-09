@@ -19,4 +19,10 @@ FEATURES="${REEV_ANDROID_FEATURES--no-default-features}"
 echo "build-native: reev-android ${FEATURES:-<cargo default: node>}"
 # shellcheck disable=SC2086  # $FEATURES is a flag list on purpose
 cargo ndk -t arm64-v8a -t x86_64 -o "$OUT" build --release -p reev-android $FEATURES
+# A cargo-ndk run the kernel kills leaves the previous .so sitting here, and the APK
+# build packages whatever is in this directory without rebuilding Rust - so a green
+# APK can carry Rust that was never compiled. Measured on 2026-12-10: a SIGKILLed
+# rustc leaves target/ byte-identical, and `flutter build apk` never looks at mtimes.
+# This is where the app will read those files, so this is where freshness is asserted.
+"$ROOT/scripts/artifact-fresh.sh" "$OUT/arm64-v8a" "$OUT/x86_64" "$ROOT/backend/crates" "$ROOT/backend/Cargo.lock"
 ls -la "$OUT/arm64-v8a/" "$OUT/x86_64/"

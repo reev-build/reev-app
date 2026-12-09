@@ -411,7 +411,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                     type: 'applyFileRewind',
                     sessionId: id,
                     payload: {
-                      'target': {'rowId': rid, 'entityId': entityId},
+                      'target': rowTarget(rid, entityId),
                     },
                     baseRevision: baseRevision,
                     commandId: rs.newCommandId(),

@@ -2955,7 +2955,7 @@ impl Engine {
                     if !id.is_empty() {
                         let cmd = call.input["command"].as_str().unwrap_or("");
                         bg.retain(|t| t["taskId"] != id);
-                        bg.push(json!({"taskId": id, "toolCallId": call.id, "toolName": "Bash", "taskKind": "bash", "command": cmd, "description": call.input["description"].as_str().unwrap_or(cmd),
+                        bg.push(json!({"taskId": id, "toolCallId": call.id, "toolName": "Bash", "taskKind": "bash", "command": cmd, "description": call.input["description"].as_str().filter(|d| !d.is_empty()),
                             "status": "running", "cancellable": true, "startedAt": now_ms()}));
                     }
                 }

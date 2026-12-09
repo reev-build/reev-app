@@ -199,6 +199,18 @@ fn turn_file_changes(f: Option<&crate::hub::TurnChangesFn>, sid: &str, turn: &st
 fn row(v: Value) -> Row {
     serde_json::from_value(v).expect("bridge row")
 }
+/// What a background task is called, in the reference's own order (`background-tasks.ts:840-846`:
+/// `description || command || toolCall.name || taskId`). The first three are the caller's own words and
+/// the id is the last resort, so a row is never blank while something about it is known. `||` skips an
+/// empty string, so an empty description falls through to the command rather than naming the row nothing.
+fn bg_task_title(j: &Value) -> String {
+    ["description", "command", "toolName", "taskId"]
+        .iter()
+        .find_map(|k| j.get(*k).and_then(Value::as_str).filter(|s| !s.is_empty()))
+        .unwrap_or("")
+        .to_string()
+}
+
 fn patch(k: &str, v: Value) -> Delta {
     let mut m = Map::new();
     m.insert(k.into(), v);
@@ -1114,7 +1126,7 @@ impl V4Bridge {
                     _ => "bash",
                 };
                 let mut w = json!({"workId": j["taskId"], "kind": kind,
-                    "title": j["description"].as_str().or(j["command"].as_str()).unwrap_or(""),
+                    "title": bg_task_title(&j),
                     "status": status, "startedAt": j["startedAt"], "cancellable": j["cancellable"] == true && status == "running",
                     "anchorRowId": Value::Null});
                 // The engine stamps a finished background job with `completedAt` (engine.rs: TaskOutput
@@ -2075,6 +2087,29 @@ mod source_tests {
         let u = usage_patch(&d).unwrap();
         assert_eq!(u["contextWindow"]["usedTokens"], 1200);
         assert_eq!(u["contextWindow"]["source"], json!("provider"));
+    }
+
+    #[test]
+    fn a_background_task_is_named_the_way_the_reference_names_it() {
+        // background-tasks.ts:840-846: description || command || toolCall.name || taskId.
+        let job = |d: Value| json!({"taskId": "t1", "toolName": "Bash", "command": "npm test", "description": d});
+        assert_eq!(bg_task_title(&job(json!("run the suite"))), "run the suite", "the caller's own name wins");
+        assert_eq!(bg_task_title(&job(Value::Null)), "npm test", "no description falls to the command");
+        assert_eq!(bg_task_title(&job(json!(""))), "npm test", "an empty description is not a name");
+        assert_eq!(bg_task_title(&json!({"taskId": "t1", "toolName": "Bash"})), "Bash", "then the tool name");
+        assert_eq!(bg_task_title(&json!({"taskId": "t1"})), "t1", "then the id");
+        assert_eq!(bg_task_title(&json!({})), "", "and nothing only when nothing is known");
+        // The surface, not just the helper: an empty description used to produce a blank row title,
+        // because `.as_str()` yields Some("") and the old expression never fell through.
+        let b = V4Bridge::new();
+        let jobs = json!([{"taskId": "t9", "toolName": "Bash", "command": "npm test", "description": "",
+            "status": "running", "cancellable": true, "startedAt": 1}]);
+        let p = b.background_patch("s9", &jobs).expect("a background patch");
+        let row = match &p[0][0] {
+            Delta::StateUpdated { patch } => patch["backgroundWorks"][0].clone(),
+            _ => panic!("expected a state patch"),
+        };
+        assert_eq!(row["title"], json!("npm test"), "the row is named by the command, not by nothing: {row}");
     }
 
     #[test]

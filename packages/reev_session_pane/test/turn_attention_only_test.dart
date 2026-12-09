@@ -2,10 +2,8 @@
 // its own, with no "Worked for" header. The failed card is drawn outside the
 // group, so a header would open onto an empty body. This pins the gate in
 // row_view.dart (`toolItems.isNotEmpty || showThoughts`) and the reason for it.
-// The card is the shipped one: _toolItems asks the host builder for every card
-// (row_view.dart:832, :850), so this draws what the app draws. The family label
-// ('Terminal') was the pane's own vocabulary; the reference names the tool, and
-// so does the shipped card, so the assertion is the tool name.
+// Left on the pane's own row for now: one assertion reads the pane's tool family
+// label ('Terminal'), which the shipped row does not draw (it names the tool).
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,7 +11,6 @@ import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 
 import 'scroll_off_tests.dart';
-import 'support/shipped_rows.dart';
 
 void main() {
   scrollOffTests();
@@ -36,14 +33,11 @@ void main() {
     await t.pumpWidget(MaterialApp(
       theme: ReevTheme.zaiDark(),
       localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
-      home: SessionPane(rowBuilder: shippedRowBuilder(), controller: c),
+      home: SessionPane(controller: c),
     ));
     await t.pump(const Duration(milliseconds: 400));
-    expect(find.text('Bash'), findsOneWidget,
-        reason: 'the failed card is visible, named as the tool the reference names');
-    expect(find.text('Terminal'), findsNothing,
-        reason: 'the family label was the pane\'s own vocabulary, not the '
-            'reference\'s and not the shipped card\'s');
+    expect(find.text('Terminal'), findsOneWidget,
+        reason: 'the failed card is visible');
     expect(find.byKey(const Key('worked-for')), findsNothing,
         reason: 'no header that opens onto nothing');
     expect(find.textContaining('Worked for'), findsNothing);

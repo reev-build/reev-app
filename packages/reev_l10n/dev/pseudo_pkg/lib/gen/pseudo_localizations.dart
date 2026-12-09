@@ -2798,6 +2798,12 @@ abstract class ReevPseudoL10n {
   /// **'Startup preparation failed'**
   String get startupGlobalFailed;
 
+  /// Source key: startup.global.failedReason
+  ///
+  /// In en, this message translates to:
+  /// **'The app could not finish starting.'**
+  String get startupGlobalFailedReason;
+
   /// Source key: startup.global.help
   ///
   /// In en, this message translates to:
@@ -41516,11 +41522,6 @@ abstract class ReevPseudoL10n {
   /// **'Highspeed card expires at {time}'**
   String chatHighspeedExpiresAt(String time);
 
-  /// Source key: chat.highspeed.modelLocked
-  ///
-  /// In en, this message translates to:
-  /// **'Model is locked while Highspeed is active'**
-
   /// Source key: chat.highspeed.originalModel
   ///
   /// In en, this message translates to:
@@ -45685,6 +45686,54 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'unattributed'**
   String get storageUnattributed;
+
+  /// Storage page row: the session store.
+  ///
+  /// In en, this message translates to:
+  /// **'chat history'**
+  String get storageLabelChatHistory;
+
+  /// Storage page row: rows trimmed past the resident cap.
+  ///
+  /// In en, this message translates to:
+  /// **'row spill'**
+  String get storageLabelRowSpill;
+
+  /// Storage page row: background job logs.
+  ///
+  /// In en, this message translates to:
+  /// **'job logs'**
+  String get storageLabelJobLogs;
+
+  /// Storage page row: the full-text index.
+  ///
+  /// In en, this message translates to:
+  /// **'search index'**
+  String get storageLabelSearchIndex;
+
+  /// Storage page row: the temporary directory.
+  ///
+  /// In en, this message translates to:
+  /// **'cache'**
+  String get storageLabelCache;
+
+  /// Storage page row: the application support directory.
+  ///
+  /// In en, this message translates to:
+  /// **'app files'**
+  String get storageLabelAppFiles;
+
+  /// Storage page row: the app cache directory.
+  ///
+  /// In en, this message translates to:
+  /// **'app cache'**
+  String get storageLabelAppCache;
+
+  /// Storage page row: the directory above filesDir, where the WebView keeps its data.
+  ///
+  /// In en, this message translates to:
+  /// **'app root'**
+  String get storageLabelAppRoot;
 
   /// Storage page: the file count under one entry.
   ///

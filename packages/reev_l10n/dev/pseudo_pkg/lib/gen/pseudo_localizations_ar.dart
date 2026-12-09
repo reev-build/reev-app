@@ -1514,6 +1514,9 @@ class ReevPseudoL10nAr extends ReevPseudoL10n {
   String get startupGlobalFailed => 'غفاعفقط طعجطاعافذضص حاذسجث';
 
   @override
+  String get startupGlobalFailedReason => 'فدج اطط تضقسث صضف حذصذغد غفاعفذصخ.';
+
+  @override
   String get startupGlobalHelp =>
       'عججك لذسس ضطجص لدجص طعجطاعافذضص حذصذغدجغ. ساعخج دذغفضعذجغ شان فازج سضصخجع. طسجاغج زججط فدج اطط عقصصذصخ.';
 
@@ -24151,7 +24154,6 @@ class ReevPseudoL10nAr extends ReevPseudoL10n {
     return 'دذخدغطججث تاعث جمطذعجغ اف ⁨$time⁩';
   }
 
-
   @override
   String chatHighspeedOriginalModel(String model) {
     return 'ضعذخذصاس شضثجس: ⁨$model⁩';
@@ -28445,6 +28447,30 @@ class ReevPseudoL10nAr extends ReevPseudoL10n {
 
   @override
   String get storageUnattributed => 'قصاففعذبقفجث';
+
+  @override
+  String get storageLabelChatHistory => 'تداف دذغفضعن';
+
+  @override
+  String get storageLabelRowSpill => 'عضل غطذسس';
+
+  @override
+  String get storageLabelJobLogs => 'رضب سضخغ';
+
+  @override
+  String get storageLabelSearchIndex => 'غجاعتد ذصثجم';
+
+  @override
+  String get storageLabelCache => 'تاتدج';
+
+  @override
+  String get storageLabelAppFiles => 'اطط حذسجغ';
+
+  @override
+  String get storageLabelAppCache => 'اطط تاتدج';
+
+  @override
+  String get storageLabelAppRoot => 'اطط عضضف';
 
   @override
   String storageEntryFiles(int count) {
@@ -30152,6 +30178,9 @@ class ReevPseudoL10nArXb extends ReevPseudoL10nAr {
   String get startupGlobalFailed => 'غفاعفقط طعجطاعافذضص حاذسجث';
 
   @override
+  String get startupGlobalFailedReason => 'فدج اطط تضقسث صضف حذصذغد غفاعفذصخ.';
+
+  @override
   String get startupGlobalHelp =>
       'عججك لذسس ضطجص لدجص طعجطاعافذضص حذصذغدجغ. ساعخج دذغفضعذجغ شان فازج سضصخجع. طسجاغج زججط فدج اطط عقصصذصخ.';
 
@@ -52789,7 +52818,6 @@ class ReevPseudoL10nArXb extends ReevPseudoL10nAr {
     return 'دذخدغطججث تاعث جمطذعجغ اف ⁨$time⁩';
   }
 
-
   @override
   String chatHighspeedOriginalModel(String model) {
     return 'ضعذخذصاس شضثجس: ⁨$model⁩';
@@ -57083,6 +57111,30 @@ class ReevPseudoL10nArXb extends ReevPseudoL10nAr {
 
   @override
   String get storageUnattributed => 'قصاففعذبقفجث';
+
+  @override
+  String get storageLabelChatHistory => 'تداف دذغفضعن';
+
+  @override
+  String get storageLabelRowSpill => 'عضل غطذسس';
+
+  @override
+  String get storageLabelJobLogs => 'رضب سضخغ';
+
+  @override
+  String get storageLabelSearchIndex => 'غجاعتد ذصثجم';
+
+  @override
+  String get storageLabelCache => 'تاتدج';
+
+  @override
+  String get storageLabelAppFiles => 'اطط حذسجغ';
+
+  @override
+  String get storageLabelAppCache => 'اطط تاتدج';
+
+  @override
+  String get storageLabelAppRoot => 'اطط عضضف';
 
   @override
   String storageEntryFiles(int count) {

@@ -1514,6 +1514,9 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get startupGlobalFailed => 'Startup preparation failed';
 
   @override
+  String get startupGlobalFailedReason => 'The app could not finish starting.';
+
+  @override
   String get startupGlobalHelp =>
       'Reev will open when preparation finishes. Large histories may take longer. Please keep the app running.';
 
@@ -24151,7 +24154,6 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
     return 'Highspeed card expires at $time';
   }
 
-
   @override
   String chatHighspeedOriginalModel(String model) {
     return 'Original model: $model';
@@ -27766,6 +27768,30 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get storageUnattributed => 'unattributed';
 
   @override
+  String get storageLabelChatHistory => 'chat history';
+
+  @override
+  String get storageLabelRowSpill => 'row spill';
+
+  @override
+  String get storageLabelJobLogs => 'job logs';
+
+  @override
+  String get storageLabelSearchIndex => 'search index';
+
+  @override
+  String get storageLabelCache => 'cache';
+
+  @override
+  String get storageLabelAppFiles => 'app files';
+
+  @override
+  String get storageLabelAppCache => 'app cache';
+
+  @override
+  String get storageLabelAppRoot => 'app root';
+
+  @override
   String storageEntryFiles(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -29483,6 +29509,10 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get startupGlobalFailed => '[Šŧàrŧüp prépàràŧîõñ fàîłéđ····~~~~]';
+
+  @override
+  String get startupGlobalFailedReason =>
+      '[Ŧhé àpp çõüłđ ñõŧ fîñîšh šŧàrŧîñg.····~~~~~]';
 
   @override
   String get startupGlobalHelp =>
@@ -52668,7 +52698,6 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
     return '[Hîghšpééđ çàrđ éxpîréš àŧ ····~~~$time]';
   }
 
-
   @override
   String chatHighspeedOriginalModel(String model) {
     return '[Õrîgîñàł mõđéł: ····$model]';
@@ -56317,6 +56346,30 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get storageUnattributed => '[üñàŧŧrîbüŧéđ····]';
+
+  @override
+  String get storageLabelChatHistory => '[çhàŧ hîšŧõrý···]';
+
+  @override
+  String get storageLabelRowSpill => '[rõw špîłł··]';
+
+  @override
+  String get storageLabelJobLogs => '[jõb łõgš··]';
+
+  @override
+  String get storageLabelSearchIndex => '[šéàrçh îñđéx···]';
+
+  @override
+  String get storageLabelCache => '[çàçhé·]';
+
+  @override
+  String get storageLabelAppFiles => '[àpp fîłéš··]';
+
+  @override
+  String get storageLabelAppCache => '[àpp çàçhé··]';
+
+  @override
+  String get storageLabelAppRoot => '[àpp rõõŧ··]';
 
   @override
   String storageEntryFiles(int count) {

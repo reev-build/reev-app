@@ -1918,6 +1918,10 @@
  "@startupGlobalFailed": {
   "description": "Source key: startup.global.failed"
  },
+ "startupGlobalFailedReason": "فدج اطط تضقسث صضف حذصذغد غفاعفذصخ.",
+ "@startupGlobalFailedReason": {
+  "description": "Source key: startup.global.failedReason"
+ },
  "startupGlobalHelp": "عججك لذسس ضطجص لدجص طعجطاعافذضص حذصذغدجغ. ساعخج دذغفضعذجغ شان فازج سضصخجع. طسجاغج زججط فدج اطط عقصصذصخ.",
  "@startupGlobalHelp": {
   "description": "Source key: startup.global.help"
@@ -35209,6 +35213,38 @@
  "storageUnattributed": "قصاففعذبقفجث",
  "@storageUnattributed": {
   "description": "Storage page row for bytes the walk could not attribute to a directory."
+ },
+ "storageLabelChatHistory": "تداف دذغفضعن",
+ "@storageLabelChatHistory": {
+  "description": "Storage page row: the session store."
+ },
+ "storageLabelRowSpill": "عضل غطذسس",
+ "@storageLabelRowSpill": {
+  "description": "Storage page row: rows trimmed past the resident cap."
+ },
+ "storageLabelJobLogs": "رضب سضخغ",
+ "@storageLabelJobLogs": {
+  "description": "Storage page row: background job logs."
+ },
+ "storageLabelSearchIndex": "غجاعتد ذصثجم",
+ "@storageLabelSearchIndex": {
+  "description": "Storage page row: the full-text index."
+ },
+ "storageLabelCache": "تاتدج",
+ "@storageLabelCache": {
+  "description": "Storage page row: the temporary directory."
+ },
+ "storageLabelAppFiles": "اطط حذسجغ",
+ "@storageLabelAppFiles": {
+  "description": "Storage page row: the application support directory."
+ },
+ "storageLabelAppCache": "اطط تاتدج",
+ "@storageLabelAppCache": {
+  "description": "Storage page row: the app cache directory."
+ },
+ "storageLabelAppRoot": "اطط عضضف",
+ "@storageLabelAppRoot": {
+  "description": "Storage page row: the directory above filesDir, where the WebView keeps its data."
  },
  "storageEntryFiles": "{count, plural, zero{{count} حذسجغ} one{1 حذسج} two{{count} حذسجغ} few{{count} حذسجغ} many{{count} حذسجغ} other{{count} حذسجغ}}",
  "@storageEntryFiles": {

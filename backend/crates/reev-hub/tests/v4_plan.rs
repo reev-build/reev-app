@@ -120,10 +120,10 @@ fn a_spawned_child_reaches_the_subagent_strip() {
 
 /// `subagents.running[].lastTool`: the child moved to a tool.
 ///
-/// Ignored, and the reason is a finding rather than a flake: `subagent.progress` is declared silent on
-/// the wire (wire.rs:453, "progress on it is a product call"), so the live path never carries it and no
-/// unfold can light this key. The bridge arm fires only from a restored session's event log.
-#[ignore = "wire.rs:453 declares subagent.progress silent: the key has no live path until the wire routes it"]
+/// This was ignored because `subagent.progress` was declared silent on the wire, so the live path
+/// never carried it and only a restored session's event log could light the key. The engine had been
+/// producing it all along (engine/subwatch.rs:148, one event per second per running child); the wire
+/// now routes it, so this test runs the live path and goes red if either half stops.
 #[test]
 fn a_child_running_a_tool_reaches_the_strip() {
     let (h, engine, _t) = boot(vec![vec![ModelEvent::ToolCall(ToolCall { id: "s1".into(), name: "slow".into(), input: json!({}) })], vec![ModelEvent::Text("child done".into())]]);

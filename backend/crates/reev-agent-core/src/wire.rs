@@ -445,7 +445,6 @@ const SILENT_KINDS: &[(&str, &str)] = &[
     ("model.selection.fallback", "the resolved model reaches the client in the snapshot"),
     ("sched.batch", "turn.completed carries the same schedule on its dedicated arm"),
     ("session.persistError", "diagnostic; no client reader exists"),
-    ("subagent.progress", "the strip is fed by subagent.started and subagent.finished; progress on it is a product call"),
     ("subagent.result", "the child's final text already arrives on the Agent tool's result row"),
     ("tools.held", "no held-tools surface exists yet"),
     ("usage", "turn.completed carries the same usage on its dedicated arm"),
@@ -726,7 +725,7 @@ impl WireConv {
                 // memwrite.rs emits {proposal, undoable}: the written proposal and whether undo applies.
                 self.push(ev.ts, "memory.updated", json!({"proposal": ev.data["proposal"], "undoable": ev.data["undoable"]}), &mut fresh);
             }
-            "todos.updated" | "goal.updated" | "context.cleared" | "history.context" | "compact.started" | "compact.completed" | "compact.failed" | "queue.updated" | "input.steered" | "input.blocked" | "input.dropped" | "hook.result" | "model.error" | "mcp-apps.toolResult" | "session.historyImported" | "instructions.changed" | "skills.live" | "subagent.directive" | "subagent.reportFailed" | "subagent.handoffFailed" | "tool.argsInvalid" | "model.switchQueued" | "model.switchApplied" | "model.switchFailed" | "model.switchCancelled" | "model.switchSuperseded" | "subagent.started" | "subagent.finished" | "turn.notice" => {
+            "todos.updated" | "goal.updated" | "context.cleared" | "history.context" | "compact.started" | "compact.completed" | "compact.failed" | "queue.updated" | "input.steered" | "input.blocked" | "input.dropped" | "hook.result" | "model.error" | "mcp-apps.toolResult" | "session.historyImported" | "instructions.changed" | "skills.live" | "subagent.directive" | "subagent.reportFailed" | "subagent.handoffFailed" | "tool.argsInvalid" | "model.switchQueued" | "model.switchApplied" | "model.switchFailed" | "model.switchCancelled" | "model.switchSuperseded" | "subagent.started" | "subagent.progress" | "subagent.finished" | "turn.notice" => {
                 let kind = ev.kind.replace('.', "_");
                 self.push(ev.ts, "session.updated", json!({"kind": kind, "detail": ev.data}), &mut fresh);
             }
@@ -1103,6 +1102,21 @@ mod routing_tests {
         let mut w = WireConv::new("s1");
         let out = w.feed_auto(&ev("compact.started", json!({"turnId": "t1"})), false);
         assert!(out.iter().any(|v| v["type"] == "session.updated" && v["payload"]["kind"] == "compact_started"), "{out:?}");
+    }
+
+    #[test]
+    fn a_running_childs_progress_reaches_the_client() {
+        // The subagent strip's lastTool has no other live path: the engine emits this once per second
+        // per running child (engine/subwatch.rs:148) and the bridge unfolds the folded kind back to
+        // `subagent.progress`. Drop the arm and this panics as an unrouted kind.
+        let mut w = WireConv::new("s1");
+        let out = w.feed_auto(&ev("subagent.progress", json!({"childSessionId": "ses_c", "tool": "Bash"})), false);
+        assert!(
+            out.iter().any(|v| v["type"] == "session.updated"
+                && v["payload"]["kind"] == "subagent_progress"
+                && v["payload"]["detail"]["tool"] == "Bash"),
+            "{out:?}"
+        );
     }
 
     #[test]

@@ -1,5 +1,5 @@
 // Not a regression test: exports DPR 1 PNGs for the parity audit.
-// Run: PARITY_OUT=/tmp/parity flutter test test/parity_export_test.dart
+// Run: PARITY_OUT=/tmp/parity flutter test tool/parity_export.dart
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 
-import 'support/shipped_rows.dart';
+import '../test/support/shipped_rows.dart';
 
 void main() {
   final out = Platform.environment['PARITY_OUT'];

@@ -1827,6 +1827,10 @@ class _State extends ConsumerState<ReevComposerView> {
                 // predicate is canStop, not showStop: showStop is false
                 // whenever the draft has content, which is every send.
                 delivery: delivery,
+                // Rows 28/29: the card's draw happens inside the send, so the
+                // controller the host handed this view is what makes an
+                // accelerated turn reachable at all.
+                highspeed: widget.highspeed,
               )
               .then((r) {
             if (r == SubmitResult.sent) {

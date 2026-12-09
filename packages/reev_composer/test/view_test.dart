@@ -42,7 +42,7 @@ ComposerLabels labels(bool ar) =>
     composerLabelsFrom(lookupReevL10n(Locale(ar ? 'ar' : 'en')));
 
 class H {
-  H({ConversationSnapshot? snap, this.mentions = const MentionCatalog(), ModelCatalog? models, SpeechInputGateway? speech, this.onManageModels, this.onReconnect, bool offline = false, FakePort? portOverride}) {
+  H({ConversationSnapshot? snap, this.mentions = const MentionCatalog(), ModelCatalog? models, SpeechInputGateway? speech, this.onManageModels, this.onReconnect, bool offline = false, FakePort? portOverride, this.highspeed}) {
     port = portOverride ?? FakePort();
     c = ProviderContainer(overrides: [
       conversationTransportProvider.overrideWithValue(t),
@@ -60,6 +60,7 @@ class H {
   final MentionCatalog mentions;
   final VoidCallback? onManageModels;
   final VoidCallback? onReconnect;
+  final HighspeedCardController? highspeed;
   final t = FakeTransport();
   late final FakePort port;
   final clock = FakeClock();
@@ -100,6 +101,7 @@ class H {
                 onReconnect: onReconnect,
                 onModelMenuOpened: () => menuOpened++,
                 onClientAction: actions.add,
+                highspeed: highspeed,
               ),
             ),
           ),
@@ -113,6 +115,76 @@ class H {
     clock.flushFrames();
     await tester.pump();
   }
+
+}
+
+/// A session whose saved model is the levelled zai/glm the catalog above
+/// carries, so the composer has a submit selection to hand the card.
+Map<String, dynamic> _levelledSettings() => {
+      'model': {
+        'current': {
+          'ref': {'providerId': 'zai', 'modelId': 'glm'},
+        },
+        'available': [
+          {
+            'ref': {'providerId': 'zai', 'modelId': 'glm'},
+            'label': 'GLM-4.6',
+            'reasoning': {
+              'levels': [
+                {'value': 'low', 'label': 'Low'},
+                {'value': 'high', 'label': 'High'},
+              ],
+            },
+          },
+        ],
+      },
+      'thoughtLevel': {'current': 'high'},
+    };
+
+/// The highspeed service, answering accelerated with the copy's shape.
+class _HsApi implements HighspeedCardApi {
+  final prepares = <Map<String, Object?>>[];
+
+  @override
+  Future<HighspeedSnapshot> snapshot() async => const HighspeedSnapshot();
+
+  @override
+  Future<HighspeedPrepareResult> prepareTurn({
+    required String taskId,
+    required String providerId,
+    required String model,
+    String? reasoningLevel,
+    int? waitBudgetMs,
+    String? automationId,
+  }) async {
+    prepares.add(
+        {'providerId': providerId, 'model': model, 'reasoningLevel': reasoningLevel});
+    return HighspeedPrepareResult(
+      kind: 'accelerated',
+      card: HighspeedCard(
+        cardId: 'c1',
+        taskId: taskId,
+        provider: 'account:zai-highspeed-card',
+        model: 'glm-x',
+        issuedAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+        expiresAt: DateTime.fromMillisecondsSinceEpoch(600000, isUtc: true),
+      ),
+      execution: const {
+        'modelSelection': {
+          'providerId': 'account:zai-highspeed-card',
+          'modelId': 'glm-x',
+        },
+        'requestAuth': {'scheme': 'card', 'token': 't0k'},
+        'selectionFallback': {'mode': 'session'},
+      },
+    );
+  }
+
+  @override
+  Future<bool> invalidateCard(String cardId) async => true;
+
+  @override
+  Future<HighspeedHealth?> healthy(String cardId) async => null;
 }
 
 class _FakeSpeech implements SpeechInputGateway {
@@ -1376,5 +1448,35 @@ void main() {
         reason: 'with no catalog the composer names the key it wanted');
     expect(find.text('chatComposerContextSearchHint'), findsOneWidget,
         reason: 'with no catalog the composer names the key it wanted');
+  });
+
+  testWidgets('Send carries the session highspeed execution to the port', (tester) async {
+    // The last link: the host hands the view a controller, the view hands it to
+    // submit, and the request that reaches the port carries the card's
+    // selection and execution. Without this the draw never happens in the app.
+    final api = _HsApi();
+    final h = H(
+        highspeed: HighspeedCardController(api: api),
+        snap: snapshotWith(settings: _levelledSettings()));
+    await h.mount(tester);
+    await tester.enterText(find.byType(TextField), 'accelerate me');
+    await tester.pump();
+    await tester.tap(btn('Send'));
+    await tester.pump();
+    await tester.pump();
+    final r = h.port.sent.single;
+    expect(r.text, 'accelerate me');
+    expect(r.modelExecution, {
+      'selectionScope': 'execution',
+      'requestAuth': {'scheme': 'card', 'token': 't0k'},
+      'selectionFallback': {'mode': 'session'},
+    });
+    expect(r.modelSelection,
+        {'providerId': 'account:zai-highspeed-card', 'modelId': 'glm-x'});
+    expect(api.prepares.single, {
+      'providerId': 'zai',
+      'model': 'glm',
+      'reasoningLevel': 'high',
+    });
   });
 }

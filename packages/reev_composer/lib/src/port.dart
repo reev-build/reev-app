@@ -61,7 +61,8 @@ class SendTextRequest {
   /// The execution the accelerated turn runs on: the card's credentials and the
   /// rules that let the same turn continue on the session's own selection when
   /// the card is refused (reference buildHighspeedRuntimeOverride,
-  /// highspeedSend.ts:59-85 @82a618d4). Null on an ordinary send.
+  /// highspeedSend.ts:63-85 @ REEV archive 2026-12-01, copy c7735821). Null on
+  /// an ordinary send.
   final Map<String, dynamic>? modelExecution;
   /// The submission's execution mode, frozen from the draft at submit
   /// (reference ComposerSubmissionConfig.mode). Plan travels as `build`.

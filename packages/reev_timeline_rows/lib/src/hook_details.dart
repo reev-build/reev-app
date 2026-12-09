@@ -227,10 +227,17 @@ class _HookDetailRow extends StatelessWidget {
                     Text(strings('chat.hooks.state.${status.name}'),
                         style: small),
                     if (item.blockReason != null)
+                      // The reason is engine text, usually Latin, sitting in an
+                      // Arabic sentence. Isolated left-to-right it keeps its own
+                      // order and the colon stays with the status word; without
+                      // this the colon jumps to the far side of the phrase.
                       Flexible(
-                        child: Text(': ${item.blockReason}',
-                            style: typography.xs
-                                .copyWith(color: colors.warning)),
+                        child: Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: Text(': ${item.blockReason}',
+                              style: typography.xs
+                                  .copyWith(color: colors.warning)),
+                        ),
                       ),
                   ]),
               ],

@@ -274,97 +274,88 @@ class RowView extends StatelessWidget {
       UserInputRow r => Column(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            GestureDetector(
-              onLongPress: () => _showRowActions(context, [
-                _RowAction('copy', Icons.content_copy, s.t('copy'),
-                    () => Clipboard.setData(ClipboardData(text: r.text))),
-                if (rc.host.onEditUserMessage != null)
-                  _RowAction('edit', Icons.edit_outlined, s.t('edit'),
-                      () => rc.host.onEditUserMessage!(r.id)),
-              ]),
-              child: Container(
-                margin: const EdgeInsetsDirectional.fromSTEB(48, 8, 10, 0),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                decoration: BoxDecoration(
-                  // Video (dark): near-black bubble (#101010) with a thin
-                  // #1E1E1E border; light theme keeps the input tokens.
-                  color: th.brightness == Brightness.dark
-                      ? const Color(0xFF101010)
-                      : colors.input,
-                  border: Border.all(
-                      color: r.status == SendStatus.failed
-                          ? colors.destructive
-                          : (th.brightness == Brightness.dark
-                              ? const Color(0xFF1E1E1E)
-                              : colors.inputBorder)),
-                  // original: flat end edge, radius on the start side only
-                  borderRadius: const BorderRadiusDirectional.only(
-                    topStart: Radius.circular(12),
-                    bottomStart: Radius.circular(12),
-                    bottomEnd: Radius.circular(12),
-                  ),
+            Container(
+              margin: const EdgeInsetsDirectional.fromSTEB(48, 8, 10, 0),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                // Video (dark): near-black bubble (#101010) with a thin
+                // #1E1E1E border; light theme keeps the input tokens.
+                color: th.brightness == Brightness.dark
+                    ? const Color(0xFF101010)
+                    : colors.input,
+                border: Border.all(
+                    color: r.status == SendStatus.failed
+                        ? colors.destructive
+                        : (th.brightness == Brightness.dark
+                            ? const Color(0xFF1E1E1E)
+                            : colors.inputBorder)),
+                // original: flat end edge, radius on the start side only
+                borderRadius: const BorderRadiusDirectional.only(
+                  topStart: Radius.circular(12),
+                  bottomStart: Radius.circular(12),
+                  bottomEnd: Radius.circular(12),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    AutoDirText(
-                      r.text,
-                      style: TextStyle(
-                        fontSize: 13,
-                        height: 1.5,
-                        color: colors.foreground,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AutoDirText(
+                    r.text,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.5,
+                      color: colors.foreground,
+                    ),
+                  ),
+                  if (r.status == SendStatus.pending)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          SizedBox(
+                            width: 12,
+                            height: 12,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 1.5,
+                                color: colors.foregroundSubtle),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(s.t('sending'),
+                              style: TextStyle(
+                                  fontSize: 12,
+                                  color: colors.foregroundSubtle)),
+                        ]),
                       ),
                     ),
-                    if (r.status == SendStatus.pending)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Semantics(
-                          liveRegion: true,
-                          child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            SizedBox(
-                              width: 12,
-                              height: 12,
-                              child: CircularProgressIndicator(
-                                  strokeWidth: 1.5,
-                                  color: colors.foregroundSubtle),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(s.t('sending'),
-                                style: TextStyle(
-                                    fontSize: 12,
-                                    color: colors.foregroundSubtle)),
-                          ]),
+                  if (r.status == SendStatus.failed)
+                    Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.error_outline,
+                          size: 14, color: colors.destructive),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          s.t('failed'),
+                          style: TextStyle(
+                              fontSize: 12, color: colors.destructive),
                         ),
                       ),
-                    if (r.status == SendStatus.failed)
-                      Row(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(Icons.error_outline,
-                            size: 14, color: colors.destructive),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            s.t('failed'),
-                            style: TextStyle(
-                                fontSize: 12, color: colors.destructive),
+                      if (rc.controller != null)
+                        MinHitTarget(
+                          child: TextButton(
+                            key: Key('retry-send-${r.id}'),
+                            style: TextButton.styleFrom(
+                                minimumSize: const Size(44, 44),
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8)),
+                            onPressed: () => rc.controller!.retrySend(r.id),
+                            child: Text(s.t('retry')),
                           ),
                         ),
-                        if (rc.controller != null)
-                          MinHitTarget(
-                            child: TextButton(
-                              key: Key('retry-send-${r.id}'),
-                              style: TextButton.styleFrom(
-                                  minimumSize: const Size(44, 44),
-                                  visualDensity: VisualDensity.compact,
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8)),
-                              onPressed: () => rc.controller!.retrySend(r.id),
-                              child: Text(s.t('retry')),
-                            ),
-                          ),
-                      ]),
-                  ],
-                ),
+                    ]),
+                ],
               ),
             ),
             // Video: bubble bottom to icon centre 17pt, to the next row's
@@ -409,36 +400,27 @@ class RowView extends StatelessWidget {
       // a rebuild cannot hand this group's open state to another turn, and a
       // different turn gets its own state from its own default.
       WorkedForRow r => _WorkedFor(r, key: ValueKey(r.id)),
-      AssistantTextRow r => GestureDetector(
-          onLongPress: () => _showRowActions(context, [
-            _RowAction('copy', Icons.content_copy, s.t('copy'),
-                () => Clipboard.setData(ClipboardData(text: r.markdown))),
-            if (rc.host.onForkMessage != null)
-              _RowAction('fork', Icons.call_split, s.t('fork'),
-                  () => rc.host.onForkMessage!(r.id)),
-          ]),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(9, 17, 9, 6),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ..._assistantContent(context, r, rc),
-                if (r.streaming) const _Caret(),
-                if (r.interrupted) _InterruptedNote(s.t('interrupted')),
-                if (r.failed)
-                  _FailedActions(
-                      onRetry: rc.host.onRetryMessage == null
-                          ? null
-                          : () => rc.host.onRetryMessage!(r.id)),
-                // The bar belongs to a complete reply that is the turn's tail,
-                // not to a row that happens to carry a timestamp. Reference:
-                // ConversationRowView.tsx:1715 (`state === "complete" &&
-                // !hideActions`), with the time as one item inside the bar
-                // (:1558).
-                if (r.state == AssistantTextState.complete && !r.hideActions)
-                  _assistantActions(context, r, rc),
-              ],
-            ),
+      AssistantTextRow r => Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(9, 17, 9, 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ..._assistantContent(context, r, rc),
+              if (r.streaming) const _Caret(),
+              if (r.interrupted) _InterruptedNote(s.t('interrupted')),
+              if (r.failed)
+                _FailedActions(
+                    onRetry: rc.host.onRetryMessage == null
+                        ? null
+                        : () => rc.host.onRetryMessage!(r.id)),
+              // The bar belongs to a complete reply that is the turn's tail,
+              // not to a row that happens to carry a timestamp. Reference:
+              // ConversationRowView.tsx:1715 (`state === "complete" &&
+              // !hideActions`), with the time as one item inside the bar
+              // (:1558).
+              if (r.state == AssistantTextState.complete && !r.hideActions)
+                _assistantActions(context, r, rc),
+            ],
           ),
         ),
       ReasoningRow r => rc.showReasoning
@@ -1306,61 +1288,6 @@ class _InterruptedNote extends StatelessWidget {
       ]),
     );
   }
-}
-
-/// INFERRED: the original library has no message long-press menu (desktop
-/// uses the inline action row; mobile selection uses the selection tooltip).
-/// Per parent decision this is a bottom sheet with the same items as the
-/// inline row, following mobile-ui/bottom-sheet.tsx (drag handle, rounded
-/// top, overlay) via the kit's ReevSheet.
-class _RowAction {
-  const _RowAction(this.key, this.icon, this.label, this.run);
-  final String key;
-  final IconData icon;
-  final String label;
-  final void Function() run;
-}
-
-void _showRowActions(BuildContext context, List<_RowAction> actions) {
-  showReevSheet<void>(
-    context: context,
-    builder: (sheetContext) => ReevSheet(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final a in actions)
-            MinHitTarget(
-              child: InkWell(
-                key: Key('row-action-${a.key}'),
-                borderRadius: BorderRadius.circular(8),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  a.run();
-                },
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-                  child: Row(
-                    children: [
-                      Icon(a.icon,
-                          size: 18, color: context.colors.foregroundSubtle),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(a.label,
-                            style: TextStyle(
-                                fontSize: 13,
-                                color: context.colors.foreground)),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    ),
-  );
 }
 
 /// The like / dislike pair on a complete assistant answer.

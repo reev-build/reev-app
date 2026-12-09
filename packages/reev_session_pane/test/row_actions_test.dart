@@ -1,15 +1,21 @@
-// Row actions: copy 1200ms check state, disabled-empty copy, and the
-// INFERRED long-press bottom sheet (same items as the inline row).
-// Left on the pane's own row for now: the shipped row has no long-press sheet
-// (no onLongPress anywhere in reev_timeline_rows) and no row-action-* keys, so
-// the sheet this file asserts is a pane-only affordance. Wiring it would test
-// a control the app does not draw.
+// Row actions: the shipped row's action bar, which is what the app draws.
+//
+// The reference has no message long-press menu (zero hits for onLongPress
+// anywhere under packages/ui/src). Its action row is revealed at the turn tail
+// on a completed assistant row (v4/ConversationRowView.tsx:1712-1731 @82a618d4:
+// copy with a 1200ms check state, fork only when a fork target exists, hook
+// details, the timestamp as a read-only label, connected-bot delivery). The
+// pane's own long-press sheet was an affordance the reference does not have, so
+// it was deleted rather than covered; this file now draws the shipped row and
+// pins the bar in its place.
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
+
+import 'support/shipped_rows.dart';
 
 Widget _app(SessionPaneController c,
     {required bool rtl, SessionPaneHost? host}) {
@@ -19,7 +25,24 @@ Widget _app(SessionPaneController c,
     locale: Locale(rtl ? 'ar' : 'en'),
     supportedLocales: const [Locale('en'), Locale('ar')],
     localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
-    home: SessionPane(controller: c, host: host ?? const SessionPaneHost()),
+    home: SessionPane(
+      rowBuilder: shippedRowBuilder(),
+      controller: c,
+      host: host ?? const SessionPaneHost(),
+    ),
+  );
+}
+
+/// The pane's own row, with no rowBuilder: the only path that ever drew the
+/// long-press sheet, and the one the deletion touched.
+Widget _paneRowApp(SessionPaneController c, {required bool rtl}) {
+  return MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: ReevTheme.zaiLight(),
+    locale: Locale(rtl ? 'ar' : 'en'),
+    supportedLocales: const [Locale('en'), Locale('ar')],
+    localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
+    home: SessionPane(controller: c),
   );
 }
 
@@ -69,63 +92,52 @@ void main() {
       expect(find.byTooltip(rtl ? 'نسخ' : 'Copy').first, findsOneWidget);
     });
 
-    testWidgets('long-press user bubble: sheet with copy + edit ($tag)',
+    testWidgets('long-press opens no menu: the sheet is gone ($tag)',
         (t) async {
       _phone(t);
-      var edited = '';
-      await t.pumpWidget(_app(_fixture(),
-          rtl: rtl,
-          host: SessionPaneHost(onEditUserMessage: (id) => edited = id)));
-      await t.longPress(find.text('hello user'));
+      await t.pumpWidget(_paneRowApp(_fixture(), rtl: rtl));
+      await t.longPress(find.text('md body'));
       await t.pump(const Duration(milliseconds: 300));
-      expect(find.byKey(const Key('row-action-copy')), findsOneWidget);
-      expect(find.byKey(const Key('row-action-edit')), findsOneWidget);
+      // The deleted sheet's own keys, and the sheet itself: neither the bar's
+      // controls nor a sheet surface may appear from a long press. This mounts
+      // the pane's own row because that is the row that had the sheet; before
+      // the deletion this finds row-action-copy and a ReevSheet.
+      expect(find.byKey(const Key('row-action-copy')), findsNothing);
       expect(find.byKey(const Key('row-action-fork')), findsNothing);
-      await t.tap(find.byKey(const Key('row-action-edit')));
-      await t.pumpAndSettle();
-      expect(edited, 'u1');
-      expect(find.byKey(const Key('row-action-copy')), findsNothing,
-          reason: 'sheet popped');
+      expect(find.byType(ReevSheet), findsNothing);
     });
 
-    testWidgets('long-press assistant row: sheet with copy + fork ($tag)',
+    testWidgets('fork sits in the bar only when a fork target exists ($tag)',
         (t) async {
       _phone(t);
       var forked = '';
+      final label = rtl ? 'تفريع' : 'Fork';
       await t.pumpWidget(_app(_fixture(),
-          rtl: rtl,
-          host: SessionPaneHost(
-            onForkMessage: (id) => forked = id,
-          )));
-      await t.longPress(find.text('md body'));
-      await t.pump(const Duration(milliseconds: 300));
-      expect(find.byKey(const Key('row-action-copy')), findsOneWidget);
-      expect(find.byKey(const Key('row-action-fork')), findsOneWidget);
-      expect(find.byKey(const Key('row-action-edit')), findsNothing);
-      await t.tap(find.byKey(const Key('row-action-fork')));
-      await t.pumpAndSettle();
+          rtl: rtl, host: SessionPaneHost(onForkMessage: (id) => forked = id)));
+      expect(find.byTooltip(label), findsOneWidget);
+      await t.tap(find.byTooltip(label));
       expect(forked, 'a1');
+      await t.pumpWidget(_app(_fixture(), rtl: rtl));
+      expect(find.byTooltip(label), findsNothing,
+          reason: 'no fork target, no fork action (ConversationRowView.tsx:1723)');
     });
 
-    testWidgets('long-press sheet omits unavailable host actions ($tag)',
-        (t) async {
+    testWidgets('edit on a sent user row is in the bar ($tag)', (t) async {
       _phone(t);
-      await t.pumpWidget(_app(_fixture(), rtl: rtl));
-      await t.longPress(find.text('md body'));
-      await t.pump(const Duration(milliseconds: 300));
-      expect(find.byKey(const Key('row-action-copy')), findsOneWidget);
-      expect(find.byKey(const Key('row-action-fork')), findsNothing);
-      // The reference's row has no anchor entry (ConversationRowView.tsx:
-      // copy, fork, hook details, timestamp, bot delivery).
-      expect(find.byKey(const Key('row-action-anchor')), findsNothing);
-      await t.tap(find.byKey(const Key('row-action-copy')));
-      await t.pumpAndSettle();
-      expect(find.byKey(const Key('row-action-copy')), findsNothing);
+      var edited = '';
+      final label = rtl ? 'تعديل' : 'Edit';
+      await t.pumpWidget(_app(_fixture(),
+          rtl: rtl,
+          host: SessionPaneHost(onEditUserMessage: (id) => edited = id)));
+      expect(find.byTooltip(label), findsOneWidget);
+      await t.tap(find.byTooltip(label));
+      expect(edited, 'u1');
     });
 
     testWidgets('retry-stronger shows only on the designated row ($tag)',
         (t) async {
       _phone(t);
+      final semantics = t.ensureSemantics();
       var got = '';
       final label = rtl ? 'أعد المحاولة بنموذج أقوى' : 'Retry with stronger model';
       await t.pumpWidget(_app(_fixture(),
@@ -134,7 +146,12 @@ void main() {
               onRetryStronger: (id) => got = id,
               retryStrongerRowId: 'a1')));
       expect(find.byTooltip(label), findsOneWidget);
-      expect(t.getSize(find.ancestor(of: find.byTooltip(label), matching: find.byType(SizedBox)).first).height, greaterThanOrEqualTo(44));
+      // The shipped bar keeps the visual at 33dp and grows the target to 44
+      // (MinHitTarget: layout and paint unchanged, hit test and semantics rect
+      // expanded), so the 44dp rule is measured on the semantics rect.
+      expect(t.getSize(find.ancestor(of: find.byTooltip(label), matching: find.byType(MinHitTarget)).first).height, 33.0);
+      expect(t.getSemantics(find.byTooltip(label)).rect.height, greaterThanOrEqualTo(44));
+      semantics.dispose();
       await t.tap(find.byTooltip(label));
       expect(got, 'a1');
       await t.pumpWidget(_app(_fixture(),

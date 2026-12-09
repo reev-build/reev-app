@@ -103,7 +103,7 @@ The range starts at `b25d246` (webfetch links, itself placed tonight and superse
 
 ## Gate, as it stands
 
-`linux-gates.yml` jobs: `changes`, `dart-gates`, `rust-gates`, `android-aarch64`, `patch-guard`, `android-host-compile`, `kotlin-overrides`, `emu-demo-apks` (dispatch-only), `emu-screens` (dispatch-only).
+`linux-gates.yml` jobs: `changes`, `dart-gates`, `rust-gates`, `android-aarch64`, `android-host-compile`, `kotlin-overrides`, `emu-demo-apks` (dispatch-only), `emu-screens` (dispatch-only).
 
 `android-host-compile` and `kotlin-overrides` are new tonight and exist because the browser host's Android call sites were compiling nowhere. Both are digest-pinned downloads and both treat an unavailable toolchain as its own outcome (`exit 3`), a harness that printed nothing as `DID NOT RUN`, and zero checks as `exit 4`.
 

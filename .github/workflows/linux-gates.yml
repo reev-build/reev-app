@@ -20,8 +20,8 @@ on:
     # second run producing the same verdict.
     branches: [wip-stack, batch-rb2]
 # If this workflow ever stops running, the symptom is specific and worth
-# recognising: a run appears, finishes in about nineteen seconds, three
-# independent jobs (changes, patch-guard, rust-test-compile) report failure, and
+# recognising: a run appears, finishes in about nineteen seconds, two
+# independent jobs (changes, rust-test-compile) report failure, and
 # the log archive is EMPTY rather than short. That is not a test failure and not
 # a YAML error - it is the jobs never reaching a runner, which is what a
 # private-repo minutes boundary looks like. Seen on 2026-12-06 in
@@ -1116,35 +1116,6 @@ jobs:
         working-directory: backend
         env: { ANDROID_NDK_HOME: "${{ steps.ndk.outputs.ndk-path }}" }
         run: cargo ndk -t arm64-v8a check -p reev-android --no-default-features
-  patch-guard:
-    if: github.repository == 'reev-build/reev-app'
-    # Every patch lands through scripts/verify_patch.py, so the checker itself is
-    # gated: its self-test runs here on every push, and every patch parked in
-    # patches/ is checked against this checkout. A patch cut against a skeleton
-    # carries placeholder lines in its hunk context and fails two hunks on the
-    # real tree; that is how the ChatGPT account card was lost from a build and
-    # found on the phone instead. The self-test proves the guard still catches
-    # that case and still refuses a patch that does not apply.
-    # The guard also refuses a patch that carries an image as a text hunk: the
-    # bytes that land are not the image, so placement passes and the next golden
-    # run fails on a master nobody can read. A .png has to arrive in a
-    # `GIT binary patch` section, cut with `git diff --binary`.
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - name: self-test the patch checker
-        run: bash scripts/verify_patch_selftest.sh
-      - name: every parked patch applies to this tree
-        run: |
-          set -e
-          shopt -s nullglob
-          patches=(patches/*.patch)
-          if [ ${#patches[@]} -eq 0 ]; then
-            echo "no patches parked in patches/"
-            exit 0
-          fi
-          python3 scripts/verify_patch.py "${patches[@]}"
   l10n-gen-drift:
     if: github.repository == 'reev-build/reev-app'
     # lib/gen is derived from the ARB, and until this job existed nothing checked

@@ -1,43 +1,57 @@
 # patches/
 
-Park a patch here when it has to be checked by CI before it lands.
+Park a patch here when it has to be read before it lands. Nothing in CI reads
+this directory.
 
-`scripts/verify_patch.py` is the landing check. The `patch-guard` job in
-`linux-gates` runs it over every `*.patch` in this directory on each push, after
-self-testing the checker itself.
+## How a patch is placed
 
-What it enforces, in order:
+1. **Match the digest the sender gave you.** If it does not match, stop: you are
+   not placing what they verified.
 
-0. **A declared base, and it has to be the head.** The patch says which commit it
-   was cut against, in a `Base-Commit:` line in its preamble or a `<patch>.base`
-   sidecar. If that commit is not the current head, the patch is refused: a patch
-   cut against a stale base can pass its own hunks and still revert work that
-   landed after the base. `--allow-stale-base` is for a patch already in flight,
-   and it warns instead of refusing while still checking every hunk.
+       sha256sum change.patch
 
-1. **No skeleton placeholders.** A patch cut against a skeleton tree carries the
-   skeleton's stand-in lines (for example `// (unseen 1234)`) inside hunk
-   context. Those lines pass on the skeleton and fail on the real tree, so the
-   patch is refused here, with line numbers only and never the line itself.
-2. **A declared file set.** The patch has to say which files it touches: a
-   `Declared-Files:` block in its preamble, or a `<patch>.files` sidecar next to
-   it, one path per line. That set is compared with the diff headers, so a patch
-   cannot quietly carry a fifth file.
+2. **Apply-check it against the commit you are placing it on**, in a clean
+   worktree. `git apply --check` writes nothing; it only reports.
 
-   ```
-   Declared-Files:
-   crates/reev-agent-models/src/live.rs
-   Base-Commit: 54e1db7
+       git worktree add --detach /tmp/wt-place <base-sha>
+       cd /tmp/wt-place && git apply --check /downloads/change.patch
 
-   diff --git a/crates/reev-agent-models/src/live.rs ...
-   ```
-3. **The real tree.** Every hunk's pre-image (its context and removed lines) must
-   appear verbatim and contiguously in the target file, under exactly one path
-   root: our diffs arrive rooted at the repo root (`a/app/lib/...`) or at
-   `backend/` (`a/crates/reev-agent-models/...`). The check names the hunk that
-   is wrong, which `git apply` does not; `git apply --check` then has to pass as
-   the confirmation.
+   A failure names the file and the hunk. Report it to whoever cut the patch.
+   Do not resolve it by hand unless they ask you to, and never skip a hunk.
 
-Run it before landing anything:
+3. **Apply it with `git am`**, which keeps the author and the commit message:
 
-    python3 scripts/verify_patch.py path/to/change.patch
+       git am /downloads/change.patch
+
+   If `git am` stops, `git am --abort` restores the tree. Do not hand-resolve a
+   conflict and do not push the partial state.
+
+4. **The commit carries the row it closes** as a trailer line:
+
+       Row: todo-01M9...
+
+   If the patch arrived without one and the row is known, add it to your own
+   unpushed commit (`git commit --amend --no-edit --trailer "Row: todo-..."`).
+   Never rewrite a message that arrived with the patch.
+
+5. **Regenerate what the change touches** and require `git status` to be empty
+   afterwards. For l10n that is `tool/l10n_regen.sh`, which is the only command
+   that regenerates all four parts.
+
+6. **Push by sha, never by branch name**, then wait for `linux-gates` on that
+   sha. A push starts its own run, so do not push again until it concludes.
+
+## What used to be here, and why it is not
+
+`scripts/verify_patch.py` and a `patch-guard` job in `linux-gates` used to check
+patches parked in this directory. The job was retired on 2026-12-09 on a
+measurement: this directory held nothing but this README, so the job exited
+through its "no patches parked" branch and passed by having nothing to check,
+while lane patches reached CI as commits. The checker required a `Base-Commit:`
+line and a `Declared-Files:` block that no patch we ship carries, so it would
+have refused every one of them at its first check - the documented procedure and
+the real one had diverged that far.
+
+Both were deleted rather than restored. A self-test for a tool nothing invokes is
+a green check on something that cannot affect the tree, and the placement that
+actually happens is the six steps above.

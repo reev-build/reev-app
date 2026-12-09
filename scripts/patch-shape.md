@@ -1,7 +1,12 @@
 # The shape a patch has to arrive in
 
-`verify_patch.py` refuses a patch that does not carry this. The refusals below are
-what you get, and each one names the thing to fix rather than asking you to guess.
+These are the rules a patch has to satisfy to be placeable on this tree. They
+were written for `scripts/verify_patch.py`, which checked them automatically from
+2026-12 to 2026-12-09 and was then deleted with the `patch-guard` job: the job
+passed by having nothing to check, and the checker required a `Base-Commit:` line
+and a `Declared-Files:` block that no patch we ship carries, so it would have
+refused every one of them. The rules are still true and still what a bad patch
+gets caught by; the commands below are the ones we actually run.
 
 ## Preamble, above the first diff header
 
@@ -9,46 +14,57 @@ what you get, and each one names the thing to fix rather than asking you to gues
     From: Your Name <you@example.com>
     Subject: one line, no block header, no trailing colon
 
-    Base-Commit: <the upstream sha you cut against>
-    Declared-Files: <one path per line, or comma-separated on the header line>
-    Note: what the patch does, one line
-
-`From` comes first. A preamble written above the `From` line is read by `git am` as
-part of the subject, so the commit message lands as junk - that is what
-`verify_patch.py --message` exists to catch.
-
-`Declared-Files` must match the diff headers exactly. A file the patch touches and
-does not declare is a refusal; so is a file it declares and does not touch. A count
-in parentheses after the header (`Declared-Files (2):`) is checked against the block.
+`From` comes first. A preamble written above the `From` line is read by `git am`
+as part of the subject, so the commit message lands as junk. Cut with
+`git format-patch` or `git commit` and you get this for free; a hand-assembled
+patch is where it goes wrong.
 
 ## Fetching the base you cut against
 
-A lane box usually cannot fetch, so it cuts against whatever it happens to have and
-declares a sha nobody else has. `Base-Commit` must be a commit that exists upstream.
+A lane box usually cannot fetch, so it cuts against whatever it happens to have
+and names a sha nobody else has. Say which sha you cut against in the patch, even
+though nothing enforces it now, because the person placing it needs to know
+whether the base is the tip:
 
     git fetch --depth=200 origin <base-sha> && git checkout -q FETCH_HEAD
 
-Then cut, then declare that sha. In a shallow clone without the fetch, declare the
-nearest upstream commit the stack sits on - the pre-image check reads the tree, not
-the base, so a patch cut from a local stack still passes the content checks.
+In a shallow clone without the fetch, name the nearest upstream commit the stack
+sits on. The pre-image check reads the tree, not the base, so a patch cut from a
+local stack can still apply cleanly - which is exactly why a stale base is worth
+saying out loud: it can apply and still revert work that landed after the base.
 
-## What the checks are, in the order they run
+## What the rules are, in the order they bite
 
-1. Skeleton placeholders - a patch cut against a skeleton carries its stand-in lines
-   in hunk context. Refused with line numbers, never the line.
-2. Declared file set - compared with the diff headers, both directions.
-3. Binary files - an image has to travel in a `GIT binary patch` section.
-4. The real tree - `git apply --check` under one path root, then every hunk's
-   pre-image verbatim and contiguous.
+1. **No skeleton placeholders.** A patch cut against a skeleton tree carries the
+   skeleton's stand-in lines (for example `// (unseen 1234)`) inside hunk context.
+   Those lines pass on the skeleton and fail on the real tree. Read the context
+   lines of every hunk before you apply.
+2. **A declared file set.** The patch should say which files it touches. The set
+   is what you compare with the diff headers, so a patch cannot quietly carry a
+   fifth file:
 
-If a hunk's pre-image is another patch's post-image, check 4 refuses - and the
-refusal carries a `HINT` line naming the patch in this batch that touched the file.
-Apply them in order and run the check again. The refusal is the same either way; the
-hint is what tells you which kind it was.
+       git apply --numstat /downloads/change.patch
+
+   Compare that list against what the sender said the patch does. A file nobody
+   mentioned is a question for the sender, not a detail.
+3. **Binary files.** An image has to travel in a `GIT binary patch` section, cut
+   with `git diff --binary`. An image sent as a text hunk applies and lands bytes
+   that are not the image, so the next golden run fails on a master nobody can
+   read.
+4. **The real tree.** Every hunk's pre-image (its context and removed lines) must
+   appear verbatim and contiguously in the target file, under one path root: our
+   diffs arrive rooted at the repo root (`a/app/lib/...`) or at `backend/`
+   (`a/crates/reev-agent-models/...`). `git apply --check` is the confirmation:
+
+       git apply --check /downloads/change.patch
+
+If a hunk's pre-image is another patch's post-image, check 4 fails. Apply them in
+order and run the check again; the order is part of what the sender tells you.
 
 ## Commands
 
-    python3 scripts/verify_patch.py PATCH [PATCH...]     # place-ability
-    python3 scripts/verify_patch.py --triage PATCH       # per-hunk diagnosis
-    python3 scripts/verify_patch.py --message MSGFILE    # the built commit message
-    scripts/verify_patch_selftest.sh                     # the guard against itself
+    sha256sum /downloads/change.patch                  # match the sender's digest
+    git apply --numstat /downloads/change.patch        # the file set and its size
+    git apply --check /downloads/change.patch          # place-ability, writes nothing
+    git am /downloads/change.patch                     # place it, keeping author and message
+    git am --abort                                     # undo a stopped `git am`

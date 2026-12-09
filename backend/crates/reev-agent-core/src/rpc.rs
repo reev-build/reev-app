@@ -79,6 +79,7 @@ pub const METHODS: &[&str] = &[
     "session/setAssistantFeedback",
     "session/setHighspeedMetrics",
     "session/applyFileRewind",
+    "session/previewFileRewind",
 ];
 
 /// Row target of the v4 commands: `{rowId, entityId}` (entityId = message id) or a plain `messageId`.
@@ -462,6 +463,7 @@ impl Engine {
             "session/resumeGoal" => self.resume_goal(sid(&p)?),
             "session/discardSharedContext" => self.discard_shared_context(sid(&p)?, s(&p, &["contextId"]).ok_or_else(|| RpcError::invalid("contextId required"))?),
             "session/applyFileRewind" => self.apply_file_rewind(sid(&p)?, s(&p, &["turnId"]), p.get("dryRun").and_then(Value::as_bool).unwrap_or(false)),
+            "session/previewFileRewind" => self.preview_file_rewind(sid(&p)?, s(&p, &["turnId"])),
             "session/setHighspeedMetrics" => self.set_highspeed_metrics(sid(&p)?, target_of(&p).as_deref(), p.get("metrics").cloned().ok_or_else(|| RpcError::invalid("metrics required"))?),
             "session/setAssistantFeedback" => {
                 let mid = target_of(&p).ok_or_else(|| RpcError::invalid("target required"))?;

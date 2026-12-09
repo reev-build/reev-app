@@ -415,4 +415,13 @@ pub trait TurnObserver: Send + Sync {
 /// Returns `{applied, preview:{canApply, safeFiles, unsafeFiles, ignoredFiles}, response}`.
 pub trait FileRewinder: Send + Sync {
     fn rewind(&self, session_id: &str, from_turn_id: &str, dry_run: bool) -> Result<serde_json::Value, String>;
+
+    /// What `rewind` would do, without doing any of it.
+    ///
+    /// Required rather than defaulted to `rewind(.., true)`. A preview that shares the apply
+    /// function is read-only only while an early return happens to sit above the write, and the
+    /// next person who moves that write for a good local reason turns every preview into an apply
+    /// with every test still green, because no test asserts that the files did not change. A
+    /// separate method is a fact; a flag is a promise.
+    fn preview(&self, session_id: &str, from_turn_id: &str) -> Result<serde_json::Value, String>;
 }

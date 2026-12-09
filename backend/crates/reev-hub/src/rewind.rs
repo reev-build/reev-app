@@ -48,64 +48,101 @@ impl SnapshotRewinder {
     }
 }
 
-impl FileRewinder for SnapshotRewinder {
-    fn rewind(&self, session_id: &str, from_turn_id: &str, dry_run: bool) -> Result<Value, String> {
-        let store = crate::lock_recover(&self.store);
-        let mut snaps = store.list(&Filter { session_id: Some(session_id), ..Default::default() }).map_err(|e| e.to_string())?;
-        snaps.sort_by_key(|s| s.id.0);
-        let from = snaps.iter().position(|s| s.turn_id == from_turn_id);
-        // a turn that edited nothing has no snapshot: rewind from the next recorded turn on
-        let Some(from) = from else {
-            return Ok(empty("No files were recorded for this turn."));
-        };
-        let chain: Vec<_> = snaps[from..].iter().rev().collect();
-        let (mut safe, mut unsafe_files): (Vec<Value>, Vec<Value>) = (vec![], vec![]);
-        let mut touched: HashSet<String> = HashSet::new();
-        for s in &chain {
-            let r = store.restore(s.id, &RestoreOpts { dry_run: true, ..Default::default() }).map_err(|e| e.to_string())?;
-            for p in &r.would_restore {
-                safe.push(json!({"action": "restore", "operationCount": 1, "path": p, "toolNames": []}));
-            }
-            for p in &r.would_delete {
-                safe.push(json!({"action": "delete", "operationCount": 1, "path": p, "toolNames": []}));
-            }
-            for c in &r.conflicts {
-                // the older turn's expected state is only reached after the newer rewind: not an external edit
-                if !touched.contains(&c.path) {
-                    unsafe_files.push(json!({"operationCount": 1, "path": c.path, "reason": "external_modified", "message": c.reason, "toolNames": []}));
-                }
-            }
-            for k in &r.skipped {
-                unsafe_files.push(json!({"operationCount": 1, "path": k.path, "reason": "checkpoint_missing", "message": k.reason, "toolNames": []}));
-            }
-            for p in r.would_restore.iter().chain(&r.would_delete).chain(&r.unchanged) {
-                touched.insert(p.clone());
-            }
-            for c in &r.conflicts {
-                touched.insert(c.path.clone());
-            }
-        }
-        let can_apply = unsafe_files.is_empty();
-        let preview = json!({"canApply": can_apply, "ignoredFiles": [], "safeFiles": safe, "unsafeFiles": unsafe_files});
-        if !can_apply {
-            return Ok(json!({"applied": false, "preview": preview, "response": "File rewind was not applied because at least one file is unsafe."}));
-        }
-        if dry_run {
-            return Ok(json!({"applied": false, "preview": preview, "response": "File rewind preview."}));
-        }
-        for s in &chain {
-            let r = store.restore(s.id, &RestoreOpts::default()).map_err(|e| e.to_string())?;
-            if !r.complete() {
-                return Ok(json!({"applied": false, "preview": preview, "response": "File rewind stopped because a file changed during the rewind."}));
-            }
-        }
-        let n = preview["safeFiles"].as_array().map_or(0, Vec::len);
-        Ok(json!({"applied": true, "preview": preview, "response": format!("Rewound {n} file{} from summary checkpoints.", if n == 1 { "" } else { "s" })}))
+/// What a rewind would do, computed without touching a single file.
+///
+/// `preview` is the object the wire has always returned; `snapshots` is the chain a rewind would
+/// restore, newest first. An empty chain means the turn recorded nothing, which is not an obstacle.
+struct RewindPlan {
+    preview: Value,
+    snapshots: Vec<reev_snapshots::SnapshotId>,
+}
+
+impl RewindPlan {
+    fn can_apply(&self) -> bool {
+        self.preview["canApply"].as_bool().unwrap_or(false)
     }
 }
 
-fn empty(msg: &str) -> Value {
-    json!({"applied": true, "preview": {"canApply": true, "ignoredFiles": [], "safeFiles": [], "unsafeFiles": []}, "response": msg})
+/// The plan, computed against a store the caller already holds the lock on. Read-only: the store is
+/// asked what it *would* restore, and nothing here writes a file or a snapshot. `rewind` keeps the
+/// same lock from the plan through the apply, so a snapshot recorded in between cannot move the
+/// target out from under it.
+fn plan_rewind(store: &SnapshotStore, session_id: &str, from_turn_id: &str) -> Result<RewindPlan, String> {
+    let mut snaps = store.list(&Filter { session_id: Some(session_id), ..Default::default() }).map_err(|e| e.to_string())?;
+    snaps.sort_by_key(|s| s.id.0);
+    let from = snaps.iter().position(|s| s.turn_id == from_turn_id);
+    // a turn that edited nothing has no snapshot: rewind from the next recorded turn on
+    let Some(from) = from else {
+        return Ok(RewindPlan { preview: json!({"canApply": true, "ignoredFiles": [], "safeFiles": [], "unsafeFiles": []}), snapshots: vec![] });
+    };
+    let chain: Vec<_> = snaps[from..].iter().rev().collect();
+    let (mut safe, mut unsafe_files): (Vec<Value>, Vec<Value>) = (vec![], vec![]);
+    let mut touched: HashSet<String> = HashSet::new();
+    for s in &chain {
+        let r = store.restore(s.id, &RestoreOpts { dry_run: true, ..Default::default() }).map_err(|e| e.to_string())?;
+        for p in &r.would_restore {
+            safe.push(json!({"action": "restore", "operationCount": 1, "path": p, "toolNames": []}));
+        }
+        for p in &r.would_delete {
+            safe.push(json!({"action": "delete", "operationCount": 1, "path": p, "toolNames": []}));
+        }
+        for c in &r.conflicts {
+            // the older turn's expected state is only reached after the newer rewind: not an external edit
+            if !touched.contains(&c.path) {
+                unsafe_files.push(json!({"operationCount": 1, "path": c.path, "reason": "external_modified", "message": c.reason, "toolNames": []}));
+            }
+        }
+        for k in &r.skipped {
+            unsafe_files.push(json!({"operationCount": 1, "path": k.path, "reason": "checkpoint_missing", "message": k.reason, "toolNames": []}));
+        }
+        for p in r.would_restore.iter().chain(&r.would_delete).chain(&r.unchanged) {
+            touched.insert(p.clone());
+        }
+        for c in &r.conflicts {
+            touched.insert(c.path.clone());
+        }
+    }
+    let can_apply = unsafe_files.is_empty();
+    let preview = json!({"canApply": can_apply, "ignoredFiles": [], "safeFiles": safe, "unsafeFiles": unsafe_files});
+    Ok(RewindPlan { preview, snapshots: chain.iter().map(|s| s.id).collect() })
+}
+
+fn nothing_recorded() -> Value {
+    json!({"applied": true, "preview": {"canApply": true, "ignoredFiles": [], "safeFiles": [], "unsafeFiles": []}, "response": "No files were recorded for this turn."})
+}
+
+impl FileRewinder for SnapshotRewinder {
+    fn rewind(&self, session_id: &str, from_turn_id: &str, dry_run: bool) -> Result<Value, String> {
+        let store = crate::lock_recover(&self.store);
+        let plan = plan_rewind(&store, session_id, from_turn_id)?;
+        if plan.snapshots.is_empty() {
+            return Ok(nothing_recorded());
+        }
+        if !plan.can_apply() {
+            return Ok(json!({"applied": false, "preview": plan.preview, "response": "File rewind was not applied because at least one file is unsafe."}));
+        }
+        if dry_run {
+            return Ok(json!({"applied": false, "preview": plan.preview, "response": "File rewind preview."}));
+        }
+        for id in &plan.snapshots {
+            let r = store.restore(*id, &RestoreOpts::default()).map_err(|e| e.to_string())?;
+            if !r.complete() {
+                return Ok(json!({"applied": false, "preview": plan.preview, "response": "File rewind stopped because a file changed during the rewind."}));
+            }
+        }
+        let n = plan.preview["safeFiles"].as_array().map_or(0, Vec::len);
+        Ok(json!({"applied": true, "preview": plan.preview, "response": format!("Rewound {n} file{} from summary checkpoints.", if n == 1 { "" } else { "s" })}))
+    }
+
+    /// The preview path. It cannot write: the restore loop lives only in `rewind`.
+    fn preview(&self, session_id: &str, from_turn_id: &str) -> Result<Value, String> {
+        let store = crate::lock_recover(&self.store);
+        let plan = plan_rewind(&store, session_id, from_turn_id)?;
+        if plan.snapshots.is_empty() {
+            return Ok(nothing_recorded());
+        }
+        Ok(json!({"applied": false, "preview": plan.preview, "response": "File rewind preview."}))
+    }
 }
 
 impl reev_agent_core::TurnObserver for SnapshotRewinder {

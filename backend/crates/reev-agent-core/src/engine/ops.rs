@@ -282,6 +282,22 @@ impl Engine {
         r.rewind(id, turn, dry_run).map_err(|e| RpcError::new(RpcError::INTERNAL, e))
     }
 
+    /// `previewFileRewind`: what a rewind would do. Read-only by construction - it calls the
+    /// rewinder's `preview`, which has no restore loop to reach - so no caller can apply by accident.
+    pub fn preview_file_rewind(&self, id: &str, turn_id: Option<&str>) -> Result<Value, RpcError> {
+        let s = self.get(id)?;
+        let turn = turn_id.ok_or_else(|| RpcError::invalid("turnId required"))?;
+        if s.queue.lock().unwrap_or_else(|e| e.into_inner()).running {
+            return Err(RpcError::new(RpcError::BUSY, "Cannot preview a file rewind while a prompt is running"));
+        }
+        let r = self.0.rewinder.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let Some(r) = r else {
+            return Ok(json!({"applied": false, "preview": {"canApply": false, "ignoredFiles": [], "safeFiles": [], "unsafeFiles": []},
+                "response": "File rewind was not applied because the file-system adapter is unavailable."}));
+        };
+        r.preview(id, turn).map_err(|e| RpcError::new(RpcError::INTERNAL, e))
+    }
+
     /// `setHighspeedMetrics`: attach the client-measured highspeed numbers to a user message.
     pub fn set_highspeed_metrics(&self, id: &str, message_id: Option<&str>, metrics: Value) -> Result<Value, RpcError> {
         let s = self.get(id)?;

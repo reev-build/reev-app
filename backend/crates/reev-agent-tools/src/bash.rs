@@ -621,7 +621,7 @@ impl Tool for Bash {
             "timeout":{"type":"number","description":"Optional timeout in milliseconds (max 600000)"},
             "description":{"type":"string"},
             "run_in_background":{"type":"boolean","description":"Set to true to run this command in the background."},
-            "dangerouslyDisableSandbox":{"type":"boolean","description":"Not supported on this runtime; ignored."}
+            "dangerouslyDisableSandbox":{"type":"boolean","description":"Not supported on this runtime: setting it to true refuses the call and the command does not run."}
         },"required":["command"],"additionalProperties":false});
         crate::contract::fill_property_descriptions(&mut schema, "Bash");
         schema
@@ -636,6 +636,14 @@ impl Tool for Bash {
         vec![ctx.cwd()]
     }
     fn call(&self, ctx: &ToolCtx, input: Value) -> ToolResult {
+        // The reference offers this field; this runtime cannot honour it. Refused loudly rather than
+        // run as if it had been granted: a model that sets it is stating an intent to run outside the
+        // sandbox, and silently ignoring that is the worst of the three possible answers.
+        if bool_arg(&input, "dangerouslyDisableSandbox").unwrap_or(false) {
+            return Err(ToolError::InvalidInput(
+                "dangerouslyDisableSandbox is not supported on this runtime: it cannot run a command outside the sandbox, so this call is refused and the command did not run. Send the command again without that field.".into(),
+            ));
+        }
         let command = str_arg(&input, "command")?;
         if command.trim().is_empty() {
             return Err(ToolError::InvalidInput("command is empty".into()));
@@ -1198,6 +1206,25 @@ mod tests {
         let id = o.meta["backgroundTaskId"].as_str().unwrap().to_string();
         let o = r.execute(&ctx, "TaskOutput", json!({"task_id":id,"block":true}));
         assert!(o.text.contains("completed") && o.text.contains("one") && o.text.contains("two"), "{}", o.text);
+    }
+
+    #[test]
+    fn a_request_to_disable_the_sandbox_is_refused_and_the_command_does_not_run() {
+        // What this breaks to fail: the old behaviour, where the field was declared, ignored, and the
+        // command ran anyway - a model stating an intent it was never told had no effect.
+        let d = tempfile::tempdir().unwrap();
+        let ctx = ctx_for_tests(d.path());
+        let r = Registry::with_builtin();
+        let marker = d.path().join("ran.txt");
+        let cmd = format!("touch {}", marker.display());
+        let o = r.execute(&ctx, "Bash", json!({"command": cmd, "dangerouslyDisableSandbox": true}));
+        assert!(o.is_error, "{}", o.text);
+        assert!(o.text.contains("dangerouslyDisableSandbox"), "the error names the field: {}", o.text);
+        assert!(o.text.contains("did not run"), "and says the command did not run: {}", o.text);
+        assert!(!marker.exists(), "the command ran despite the refusal");
+        let ok = r.execute(&ctx, "Bash", json!({"command": cmd, "dangerouslyDisableSandbox": false}));
+        assert!(!ok.is_error, "{}", ok.text);
+        assert!(marker.exists(), "a false value must not block the command");
     }
 
     #[test]

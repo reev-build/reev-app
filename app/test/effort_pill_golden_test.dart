@@ -45,6 +45,14 @@ class _TolerantGolden extends LocalFileComparator {
     final result = await GoldenFileComparator.compareLists(
         imageBytes, await getGoldenBytes(golden));
     final ok = result.passed || result.diffPercent <= tolerance;
+    // One line per compare, pass or fail: the gate prints nothing for a pass,
+    // so a master that has drifted inside the bound is invisible. The tolerance
+    // is chosen from this number, not guessed.
+    // ignore: avoid_print
+    print('GOLDEN_DIFF ${golden.pathSegments.last} '
+        'diffPercent=${(result.diffPercent * 100).toStringAsFixed(4)}% '
+        'bound=${(tolerance * 100).toStringAsFixed(2)}% '
+        'passed=${result.passed} accepted=$ok');
     result.dispose();
     if (ok) return true;
     // Let the base class write the failure diff and report the percentage.

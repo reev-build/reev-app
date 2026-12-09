@@ -1752,6 +1752,17 @@ class _State extends ConsumerState<ReevComposerView> {
       final s = _attachmentStatusText(u, l, l10n, tooLargeText);
       return s.isEmpty ? null : s;
     }
+    // Quoted passages sit in the same outside-the-card row as attachments:
+    // the field keeps its size and the chips scroll sideways.
+    final quoteStrip = flow.quotes.isEmpty
+        ? null
+        : ReevQuoteStrip(
+            removeLabelFor: l.remove,
+            onRemove: (q) => flow.removeQuote(q.id),
+            quotes: [
+              for (final q in flow.quotes) ReevQuote(id: q.id, label: q.text),
+            ],
+          );
     final strip = uploads.isEmpty
         ? null
         : ReevAttachmentStrip(
@@ -1988,6 +1999,11 @@ class _State extends ConsumerState<ReevComposerView> {
                   color: context.colors.destructive,
                 ),
               ),
+            ),
+          if (quoteStrip != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(bottom: ReevSpacing.s2),
+              child: quoteStrip,
             ),
           if (strip != null)
             Padding(

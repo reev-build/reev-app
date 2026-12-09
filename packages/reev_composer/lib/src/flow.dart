@@ -8,6 +8,7 @@ import 'package:reev_state/reev_state.dart';
 import 'catalog.dart';
 import 'network_gate.dart';
 import 'port.dart';
+import 'quotes.dart';
 import 'session_view.dart';
 
 /// Identity of one composer instance. [sessionId] null = draft task
@@ -234,6 +235,16 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
   AttachmentUploadsNotifier get _uploads => ref.read(attachmentUploadsProvider(arg.scope).notifier);
   List<AttachmentUpload> get uploads => ref.read(attachmentUploadsProvider(arg.scope));
 
+  /// Passages quoted into this draft. Read where the draft is read, so the
+  /// chips and the send cannot disagree about what is attached.
+  List<ComposerQuote> get quotes => ref.read(composerQuotesProvider(arg));
+
+  void addQuote(ComposerQuote quote) =>
+      ref.read(composerQuotesProvider(arg).notifier).add(quote);
+
+  void removeQuote(String id) =>
+      ref.read(composerQuotesProvider(arg).notifier).remove(id);
+
   ComposerSessionView get session {
     if (arg.sessionId == null) return const ComposerSessionView();
     final snap = ref.read(conversationProvider(arg.sessionId!)).snapshot;
@@ -245,7 +256,11 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
 
   bool get attachmentsReady => !_uploads.anyBusy && uploads.every((a) => a.status == UploadStatus.done);
 
-  bool get hasDraftToSubmit => draft.text.trim().isNotEmpty || uploads.isNotEmpty || draft.mention != null;
+  bool get hasDraftToSubmit =>
+      draft.text.trim().isNotEmpty ||
+      uploads.isNotEmpty ||
+      quotes.isNotEmpty ||
+      draft.mention != null;
 
   bool get canSend =>
       !state.submitting &&
@@ -357,6 +372,10 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
     final wirePlan =
         submitted.mode == 'plan' ? true : submitted.planEnabled;
     final wireText = (commandText ?? text ?? submitted.text).trim();
+    // What the engine receives: the visible draft plus the quoted passages.
+    // `wireText` stays the visible text - it is what prompt history records and
+    // what "did the user edit since" compares against.
+    final outboundText = composerPromptText(wireText, quotes);
     final refs = [for (final a in uploads) if (a.ref != null) a.ref!];
     final submittedUploadIds = [for (final a in uploads) a.id];
     final commandId = ref.read(composerPortProvider).newCommandId();
@@ -393,7 +412,7 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
     final accepted = Completer<void>();
     void settle() {
       if (accepted.isCompleted) return;
-      if (_projectionHasOurRow(arg.sessionId, commandId, wireText, baseline)) {
+      if (_projectionHasOurRow(arg.sessionId, commandId, outboundText, baseline)) {
         accepted.complete();
       }
     }
@@ -410,7 +429,7 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
       final ack = port.sendText(SendTextRequest(
         commandId: commandId,
         sessionId: arg.sessionId,
-        text: wireText,
+        text: outboundText,
         mention: submitted.mention,
         // Only a model the catalog still has may travel: a stale pick (a
         // removed model, or a saved default from another account) is dropped
@@ -438,6 +457,9 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
           for (final id in submittedUploadIds) {
             _uploads.remove(id);
           }
+          // The quoted passages were consumed by this send; a quote left behind
+          // would ride the next message too.
+          ref.read(composerQuotesProvider(arg).notifier).clear();
           // Confirmed: clear unless the user already changed the text.
           if (commandText == null && draft.text == submitted.text) _draft.clear();
           _draft.flush();
@@ -472,7 +494,7 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
       // Neither answered inside the bound. The text comes back only when the
       // transcript still has no row for it: a send the authority accepted is
       // never put back in the draft, or the user sends it twice.
-      if (_projectionHasOurRow(arg.sessionId, commandId, wireText, baseline)) {
+      if (_projectionHasOurRow(arg.sessionId, commandId, outboundText, baseline)) {
         conv?.settleCommand(commandId);
         if (draft.text == submitted.text) _draft.clear();
         _draft.flush();

@@ -696,3 +696,100 @@ class ReevBottomDock extends StatelessWidget {
     );
   }
 }
+
+/// One passage quoted into the draft, as the strip draws it.
+///
+/// The label is the passage itself, already trimmed by whoever made the
+/// selection; the strip only shortens it for display.
+@immutable
+class ReevQuote {
+  const ReevQuote({required this.id, required this.label});
+
+  final String id;
+  final String label;
+}
+
+/// Quoted passages above the composer, beside the attachment strip and for the
+/// same reason: the composer card keeps its natural size (user ruling on
+/// attachments). One horizontal row, fixed height, so adding a quote never
+/// moves the field.
+class ReevQuoteStrip extends StatelessWidget {
+  const ReevQuoteStrip({
+    super.key,
+    required this.quotes,
+    required this.onRemove,
+    this.removeLabel = '',
+    this.removeLabelFor,
+  });
+
+  final List<ReevQuote> quotes;
+  final ValueChanged<ReevQuote> onRemove;
+
+  /// Localized "Remove", combined with the passage for the semantics label.
+  final String removeLabel;
+  final String Function(String passage)? removeLabelFor;
+
+  @override
+  Widget build(BuildContext context) {
+    if (quotes.isEmpty) return const SizedBox.shrink();
+    final colors = context.colors;
+    final typography = context.typography;
+    return SizedBox(
+      height: 44,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsetsDirectional.symmetric(horizontal: ReevSpacing.s1),
+        itemCount: quotes.length,
+        separatorBuilder: (_, _) => const SizedBox(width: ReevSpacing.s2),
+        itemBuilder: (c, i) {
+          final q = quotes[i];
+          return Semantics(
+            container: true,
+            label: q.label,
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 220),
+              padding: const EdgeInsetsDirectional.only(
+                start: ReevSpacing.s2,
+                end: ReevSpacing.s1,
+              ),
+              decoration: BoxDecoration(
+                color: colors.panel,
+                borderRadius: context.shape.xlRadius,
+                border: Border.all(color: colors.border),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.format_quote,
+                    size: 16,
+                    color: colors.foregroundSubtle,
+                  ),
+                  const SizedBox(width: ReevSpacing.s1),
+                  Flexible(
+                    child: Text(
+                      q.label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: typography.sm.copyWith(color: colors.foreground),
+                    ),
+                  ),
+                  IconButton(
+                    key: ValueKey('quote-remove-${q.id}'),
+                    tooltip: removeLabelFor?.call(q.label) ?? removeLabel,
+                    onPressed: () => onRemove(q),
+                    icon: Icon(
+                      Icons.close,
+                      size: 16,
+                      color: colors.foregroundSubtle,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}

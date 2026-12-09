@@ -285,7 +285,10 @@ impl Tool for Grep {
                 "content" => {
                     let lines: Vec<&str> = text.lines().collect();
                     // line numbers (0-based) that match
-                    let mut hits: Vec<(usize, Vec<String>)> = vec![];
+                    // (first matching line, last matching line, the matches themselves). The last line matters:
+                    // a match that spans lines used to record only where it started, so content mode printed the
+                    // first line and dropped the rest - half a match with no sign the rest existed.
+                    let mut hits: Vec<(usize, usize, Vec<String>)> = vec![];
                     if multiline {
                         let mut starts = vec![0usize];
                         for (i, b) in text.bytes().enumerate() {
@@ -295,12 +298,16 @@ impl Tool for Grep {
                         }
                         for m in re.find_iter(&text) {
                             let ln = starts.partition_point(|s| *s <= m.start()) - 1;
-                            hits.push((ln, vec![m.as_str().to_string()]));
+                            // The line the match ends on: the last byte it consumed, not the byte after it, so a
+                            // match ending in a newline does not claim the following line.
+                            let last_byte = m.end().saturating_sub(1).max(m.start());
+                            let end_ln = starts.partition_point(|s| *s <= last_byte).saturating_sub(1);
+                            hits.push((ln, end_ln, vec![m.as_str().to_string()]));
                         }
                     } else {
                         for (i, l) in lines.iter().enumerate() {
                             if re.is_match(l) {
-                                hits.push((i, re.find_iter(l).map(|m| m.as_str().to_string()).collect()));
+                                hits.push((i, i, re.find_iter(l).map(|m| m.as_str().to_string()).collect()));
                             }
                         }
                     }
@@ -310,7 +317,7 @@ impl Tool for Grep {
                     matched_files.push(shown.clone());
                     num_matches += hits.len();
                     if only {
-                        for (ln, ms) in &hits {
+                        for (ln, _, ms) in &hits {
                             for m in ms.iter().filter(|m| !m.is_empty()) {
                                 let m = clip_line(m);
                                 entries.push(if show_n { format!("{shown}:{}:{m}", ln + 1) } else { format!("{shown}:{m}") });
@@ -320,10 +327,11 @@ impl Tool for Grep {
                     }
                     // merge context windows
                     let mut last_end: Option<usize> = None;
-                    let hit_set: std::collections::HashSet<usize> = hits.iter().map(|h| h.0).collect();
-                    for (ln, _) in &hits {
+                    let hit_set: std::collections::HashSet<usize> =
+                        hits.iter().flat_map(|(a, b, _)| *a..=*b).collect();
+                    for (ln, end_ln, _) in &hits {
                         let s = ln.saturating_sub(before);
-                        let e = (ln + after).min(lines.len().saturating_sub(1));
+                        let e = (end_ln + after).min(lines.len().saturating_sub(1));
                         let from = match last_end {
                             Some(le) if s <= le + 1 => le + 1,
                             Some(_) => {
@@ -730,6 +738,23 @@ mod tests {
     }
 
         #[test]
+    fn a_multiline_match_prints_every_line_it_spans() {
+        // Half a match with no sign the rest existed is worse than no match: a model reads the first line as
+        // the whole of it and reasons on that. The fixture is the case that caught it.
+        let dir = std::env::temp_dir().join(format!("reev-grep-ml-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("ml.rs"), "start foo\nbar end\n").unwrap();
+        let ctx = crate::ctx_for_tests(&dir);
+        let reg = crate::Registry::with_builtin();
+        let out = reg.execute(&ctx, "Grep", json!({"pattern":"foo\\nbar","output_mode":"content","multiline":true}));
+        let lines: Vec<&str> = out.text.lines().collect();
+        assert!(lines.contains(&"ml.rs:1:start foo"), "the first line of the match: {}", out.text);
+        assert!(lines.contains(&"ml.rs:2:bar end"), "and the line it ends on, not just where it began: {}", out.text);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn grep_paths_are_relative_to_the_working_directory() {
         let dir = std::env::temp_dir().join(format!("reev-grep-rel-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

@@ -3,6 +3,27 @@
 Park a patch here when it has to be read before it lands. Nothing in CI reads
 this directory.
 
+## Which ref lands, and where to cut from
+
+- One landing ref: `refs/heads/batch-rb2` in `reev-build/reev-app`. Everything
+  lands there and nowhere else.
+- `main` in `ahmedabdo29cc-otlobx/reev-app` mirrors the last green tip. It
+  fast-forwards only, and it is never a cutting base.
+- Every other ref is scratch and never lands: `precheck-*`, `batch-*`, `queue*`,
+  and every lane branch.
+- Cut at the current `batch-rb2` tip, read from `ls-remote` at cutting time -
+  never from memory, and never from another branch. Fetch the landing ref before
+  cutting, not only before pushing: a clone shows a lane its own history, and an
+  old commit on the landing branch looks exactly like a branch tip from inside
+  one.
+- If you cut anywhere else, say so in the patch preamble. A base that is not the
+  tip is the one thing that cannot be read off the patch when the context happens
+  to fit.
+
+A base behind the tip comes back for a re-cut rather than a merge. A re-cut is
+one command for the lane and a review for nobody; a merge is a review for
+everybody, and a thing that cannot be reconstructed later.
+
 ## How a patch is placed
 
 1. **Match the digest the sender gave you.** If it does not match, stop: you are

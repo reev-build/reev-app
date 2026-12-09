@@ -6,6 +6,9 @@
 //   notify({kind: approval|done, id, title, text}) -> posts a PRIVATE-visibility notification (generic text only)
 //   notificationsPermission() -> true when POST_NOTIFICATIONS is granted (always true below API 33)
 //   requestNotificationsPermission() -> prompts (API 33+) and returns the grant result
+//   openNotificationSettings() -> opens this app's notification settings page (below API 26, the app details page). This is the route
+//     back after a deny: Android does not show the POST_NOTIFICATIONS prompt a second time, so the system page is the only way in.
+//     Returns true when a settings screen started.
 //   hasAllFilesAccess() -> true when the app may read/write all files (MANAGE_EXTERNAL_STORAGE on API 30+, WRITE_EXTERNAL_STORAGE below)
 //   requestAllFilesAccess() -> opens the system all-files-access screen (API 30+) or prompts (API 29-); returns the CURRENT state,
 //     so callers re-check hasAllFilesAccess() when the app resumes
@@ -208,6 +211,31 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
                 if (notifGranted()) r.success(true)
                 else if (a == null || pendingPerm != null) r.success(false)
                 else { pendingPerm = r; a.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), PERM_REQ) }
+            }
+            "openNotificationSettings" -> {
+                // The route back after a deny. Android will not show the POST_NOTIFICATIONS prompt again once it has been
+                // denied, so the app has to send the person to the page that owns the switch. ACTION_APP_NOTIFICATION_SETTINGS
+                // exists from API 26; below that the app details page carries the same switch. Returns false when no activity
+                // could start it, so Dart can tell "opened" from "nothing happened" and does not claim a route it lacks.
+                val a = activity
+                if (a == null) r.success(false)
+                else {
+                    val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.packageName))
+                    val ok = try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            a.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, a.packageName))
+                        } else {
+                            a.startActivity(details)
+                        }
+                        true
+                    } catch (t: Throwable) {
+                        // A ROM without the notification-settings activity: the app's own details page is one step further
+                        // from the switch but still shows it.
+                        try { a.startActivity(details); true } catch (t2: Throwable) { false }
+                    }
+                    r.success(ok)
+                }
             }
             "setNotificationStrings" -> {
                 // Dart's localized catalog text for the notifications the service posts on its own. Keys: runningTitle, stopLabel,

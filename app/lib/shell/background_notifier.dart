@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart'
+    show ScaffoldMessenger, SnackBar, SnackBarAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reev_state/reev_state.dart' show KvStore, kvStoreProvider;
 
@@ -253,10 +255,30 @@ class _BgState extends ConsumerState<ReevBackgroundHost>
   Future<void> _prompt() async {
     final KvStore? kv = ref.read(kvStoreProvider);
     if (kv == null) return;
+    final ch = ref.read(reevRuntimeChannelProvider);
     try {
-      await promptNotificationsOnce(
-          kv: kv, ch: ref.read(reevRuntimeChannelProvider));
+      final record = await promptNotificationsOnce(kv: kv, ch: ch);
+      if (record == notifDeniedRecord) _offerNotificationSettings(ch);
     } catch (_) {}
+  }
+
+  /// Android will not show the permission prompt a second time, so a person who
+  /// has just tapped no would otherwise never hear about it again. This is the
+  /// one moment they are known to be looking at the app: say what is off and
+  /// offer the page that turns it on. Dismissing it costs nothing - the settings
+  /// row says the same thing for as long as the OS keeps the permission off.
+  void _offerNotificationSettings(ReevRuntimeChannel ch) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    final r = context.r;
+    messenger.showSnackBar(SnackBar(
+      content: Text(r.notificationDeniedHint),
+      action: SnackBarAction(
+        label: r.notificationOpenSettings,
+        onPressed: () => unawaited(ch.openNotificationSettings()),
+      ),
+    ));
   }
 
   /// Locale the service was last told about, so a rebuild that is not a

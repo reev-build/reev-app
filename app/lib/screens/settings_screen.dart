@@ -19,6 +19,8 @@ import '../sidebar/connected_sidebar.dart'
     show archivedSessionsProvider, ArchivedSessionRow, deleteSession, setSessionFlag;
 import '../router.dart';
 import '../shell/app_state.dart';
+import '../shell/background_notifier.dart'
+    show reevRuntimeChannelProvider;
 import '../shell/hub_http.dart';
 import '../shell/power_hub.dart';
 import 'active_composer_base.dart';
@@ -60,7 +62,9 @@ SettingsEnv settingsEnvFor(TargetPlatform platform,
     PermissionTimeoutWire? permissionTimeoutWire,
     AskAutoResolutionWire? askAutoResolutionWire,
     DbPoolIdleWire? dbPoolIdleWire,
-    SessionMigrationWire? sessionMigration}) {
+    SessionMigrationWire? sessionMigration,
+    Future<bool> Function()? notificationsPermission,
+    Future<bool> Function()? openNotificationSettings}) {
   final desktop = !isWeb &&
       (platform == TargetPlatform.macOS ||
           platform == TargetPlatform.windows ||
@@ -76,6 +80,8 @@ SettingsEnv settingsEnvFor(TargetPlatform platform,
     dbPoolIdleWire: dbPoolIdleWire,
     workspacePath: workspacePath,
     sessionMigration: sessionMigration,
+    notificationsPermission: notificationsPermission,
+    openNotificationSettings: openNotificationSettings,
   );
 }
 
@@ -1188,6 +1194,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           env: settingsEnvFor(
             defaultTargetPlatform,
             isWeb: kIsWeb,
+            // Android answers POST_NOTIFICATIONS once: after a deny the prompt
+            // never returns, so the notifications row says the OS is blocking
+            // them and opens the system page instead of flipping a preference
+            // the OS overrules. Every other target keeps the plain switch.
+            notificationsPermission: kIsWeb ||
+                    defaultTargetPlatform != TargetPlatform.android
+                ? null
+                : () => ref
+                    .read(reevRuntimeChannelProvider)
+                    .notificationsPermission(),
+            openNotificationSettings: kIsWeb ||
+                    defaultTargetPlatform != TargetPlatform.android
+                ? null
+                : () => ref
+                    .read(reevRuntimeChannelProvider)
+                    .openNotificationSettings(),
             // The card only renders once the hub echoes the setting back, so a
             // host with no hub connection (web, desktop, tests) shows nothing.
             powerWire: kIsWeb

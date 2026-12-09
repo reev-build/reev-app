@@ -8,6 +8,7 @@ import 'common.dart';
 import 'db_pool_idle_section.dart';
 import 'db_profile_section.dart';
 import 'execution_section.dart';
+import 'notification_row.dart';
 import 'power_section.dart';
 import 'permission_timeout_section.dart';
 
@@ -199,15 +200,7 @@ class GeneralSection extends StatelessWidget {
         ),
         SettingsGroupCard(
           children: [
-            SettingsRow(
-              label: l.settingsNotification,
-              description: l.settingsNotificationDescription,
-              control: switchControl(
-                l.settingsNotification,
-                c.notificationEnabled,
-                (v) => c.update((s) => s.notificationEnabled = v),
-              ),
-            ),
+            NotificationRow(l: l, c: c, env: env),
             SettingsRow(
               label: l.settingsNotificationSound,
               description: l.settingsNotificationSoundDescription,

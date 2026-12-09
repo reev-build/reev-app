@@ -10,6 +10,15 @@ import '../state/settings_state.dart';
 import '../widgets/parts.dart';
 
 /// Platform facts the original reads from `usePlatform()`.
+/// Reads the OS notification permission. Null where no OS prompt exists
+/// (desktop, web, a test fixture): the notifications row then stays the plain
+/// local preference it has always been, because that is all it is there.
+typedef NotificationsPermissionRead = Future<bool> Function();
+
+/// Opens this app's system notification settings page - the route back after a
+/// deny. Null on the same hosts as [NotificationsPermissionRead].
+typedef NotificationSettingsOpen = Future<bool> Function();
+
 class SettingsEnv {
   const SettingsEnv({
     this.isDesktop = false,
@@ -24,6 +33,8 @@ class SettingsEnv {
     this.askAutoResolutionWire,
     this.dbPoolIdleWire,
     this.sessionMigration,
+    this.notificationsPermission,
+    this.openNotificationSettings,
   });
   final bool isDesktop,
       isWindows,
@@ -62,6 +73,16 @@ class SettingsEnv {
   /// unavailable state instead of an empty result, because a control with nowhere to go is
   /// not a control and an empty list is a claim.
   final SessionMigrationWire? sessionMigration;
+
+  /// Reads the OS notification permission. Null where no OS prompt exists
+  /// (desktop, web, a fixture): the row is then the plain local preference it
+  /// has always been, because that is all it is there.
+  final NotificationsPermissionRead? notificationsPermission;
+
+  /// Opens this app's system notification settings page. Null on the same hosts
+  /// as [notificationsPermission]: with nowhere to open, the row keeps its
+  /// switch instead of an action that would do nothing.
+  final NotificationSettingsOpen? openNotificationSettings;
 }
 
 /// What every section builder receives.

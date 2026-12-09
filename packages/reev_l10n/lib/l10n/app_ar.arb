@@ -6884,6 +6884,8 @@
   "notificationPlanApprovalRequired": "الخطة بانتظار الموافقة",
   "notificationPlanApprovalBody": "راجع الخطة للمتابعة.",
   "notificationCommand": "الأمر: ⁨{command}⁩",
+  "notificationDeniedHint": "الإشعارات متوقفة لهذا التطبيق. شغّلها من إعدادات أندرويد.",
+  "notificationOpenSettings": "فتح الإعدادات",
   "notificationFile": "الملف: ⁨{paths}⁩",
   "welcomeTitle": "مرحبًا بك في Reev",
   "welcomeUsername": "اسم المستخدم",

@@ -250,6 +250,20 @@ class ReevRuntimeChannel {
   Future<bool> requestNotificationsPermission() async =>
       await _ch.invokeMethod<bool>('requestNotificationsPermission') ?? false;
 
+  /// Opens the system notification settings for this app. This is the route back after a deny: Android does
+  /// not show the POST_NOTIFICATIONS prompt a second time, so the system page is the only place the switch
+  /// can be turned on. True when a settings screen started; false without the plugin (tests, desktop) or when
+  /// the device has no activity to open.
+  Future<bool> openNotificationSettings() async {
+    try {
+      return await _ch.invokeMethod<bool>('openNotificationSettings') ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// All-files access (MANAGE_EXTERNAL_STORAGE). Without the plugin (tests,
   /// desktop) there is nothing to ask for, so it reads as granted.
   Future<bool> hasAllFilesAccess() async {

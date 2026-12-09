@@ -41,8 +41,14 @@ void main() {
     _phone(t);
     await t.pumpWidget(_app(_controller(
         const AssistantTextRow('a1', markdown: 'the answer'))));
+    // The bar existing without a timestamp is this test's point, and Copy is
+    // what proves it. The anchor that used to sit beside it is gone on purpose:
+    // the reference's assistant MessageActions has no anchor control
+    // (ConversationRowView.tsx:1560-1640 - copy, fork when a target exists, hook
+    // details, the timestamp, bot delivery), so its absence is pinned here
+    // instead of being left untested.
     expect(find.byTooltip('Copy'), findsOneWidget);
-    expect(find.byTooltip('Anchor'), findsOneWidget);
+    expect(find.byTooltip('Anchor'), findsNothing);
   });
 
   testWidgets('a mid-turn segment carries no bar', (t) async {

@@ -336,12 +336,21 @@ int? _apiRetryInt(Object? v) => v is int
 /// `workflowRuns` projection (`workId` ≡ `runId` in the v4 protocol).
 class BackgroundWorkItem {
   const BackgroundWorkItem(this.workId, this.title,
-      {this.kind, this.settled, this.total, this.cancellable = false});
+      {this.kind,
+      this.settled,
+      this.total,
+      this.cancellable = false,
+      this.startedAt});
   final String workId;
   final String title;
   final String? kind;
   final int? settled;
   final int? total;
+
+  /// When the work started, from the wire's `startedAt` (epoch ms). Null when
+  /// the wire did not carry one: the row then shows no elapsed time, never one
+  /// counted from when the row was first drawn.
+  final DateTime? startedAt;
 
   /// Running and cancellable per the wire (`cancellable !== false`).
   final bool cancellable;

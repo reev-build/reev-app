@@ -190,4 +190,89 @@ void main() {
     await t.pump();
     expect(find.byKey(const Key('status-panel-work-stop-refusal')), findsNothing);
   });
+
+  group('elapsed label on a background work row', () {
+    // Reference ConversationStatusPanel.tsx:1011 + BackgroundTaskElapsedLabel
+    // .tsx:9-30: now - work.startedAt, seconds floored, never below 1.
+    final base = DateTime.utc(2026, 12, 9, 12);
+    Widget panel(List<ReevBackgroundWorkItem> works, {bool rtl = false}) =>
+        ReevRowClock(
+          now: () => base,
+          child: app(ReevStatusPanel(running: true, works: works), rtl: rtl),
+        );
+    Finder elapsed(String id) =>
+        find.byKey(Key('status-panel-work-elapsed-$id'));
+
+    testWidgets('minutes and seconds come from the wire start, not the first draw',
+        (t) async {
+      await t.pumpWidget(panel([
+        ReevBackgroundWorkItem(
+            workId: 'b1',
+            title: 'pnpm test',
+            kind: 'bash',
+            startedAt: base.subtract(const Duration(seconds: 192))),
+      ]));
+      await expandPanel(t);
+      expect(find.text('Running for 3m 12s'), findsOneWidget);
+    });
+
+    testWidgets('under a minute shows seconds; under one second shows 1s',
+        (t) async {
+      await t.pumpWidget(panel([
+        ReevBackgroundWorkItem(
+            workId: 'b1',
+            title: 'a',
+            kind: 'bash',
+            startedAt: base.subtract(const Duration(seconds: 45))),
+        ReevBackgroundWorkItem(
+            workId: 'b2',
+            title: 'b',
+            kind: 'bash',
+            startedAt: base.subtract(const Duration(milliseconds: 300))),
+      ]));
+      await expandPanel(t);
+      expect(find.text('Running for 45s'), findsOneWidget);
+      expect(find.text('Running for 1s'), findsOneWidget);
+    });
+
+    testWidgets('a work with no wire start shows no elapsed label', (t) async {
+      await t.pumpWidget(panel(const [
+        ReevBackgroundWorkItem(workId: 'b1', title: 'no start', kind: 'bash'),
+      ]));
+      await expandPanel(t);
+      expect(find.text('no start'), findsOneWidget);
+      expect(elapsed('b1'), findsNothing);
+      expect(find.textContaining('Running for'), findsNothing);
+    });
+
+    testWidgets('the label re-reads the clock every second', (t) async {
+      var now = base;
+      await t.pumpWidget(ReevRowClock(
+        now: () => now,
+        child: app(ReevStatusPanel(running: true, works: [
+          ReevBackgroundWorkItem(
+              workId: 'b1', title: 'a', kind: 'bash', startedAt: base),
+        ])),
+      ));
+      await expandPanel(t);
+      expect(find.text('Running for 1s'), findsOneWidget);
+      now = base.add(const Duration(seconds: 75));
+      await t.pump(const Duration(seconds: 1));
+      expect(find.text('Running for 1m 15s'), findsOneWidget);
+    });
+
+    testWidgets('Arabic copy, and the row keeps its title and the clock in RTL',
+        (t) async {
+      await t.pumpWidget(panel([
+        ReevBackgroundWorkItem(
+            workId: 'b1',
+            title: 'اختبار',
+            kind: 'bash',
+            startedAt: base.subtract(const Duration(seconds: 192))),
+      ], rtl: true));
+      await expandPanel(t);
+      expect(find.text('قيد التشغيل منذ 3 د 12 ث'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+  });
 }

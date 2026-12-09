@@ -58,7 +58,7 @@ List<Row> rows() => [
 /// One snapshot with something in every section the panel can show tonight:
 /// a live turn, a goal, queued inputs, one workflow run joined to its work,
 /// and one running work with no run row (the older-CLI skew case).
-ConversationFrame populated() => ConversationFrame.snapshot(
+ConversationFrame populated({int? bashStartedAt}) => ConversationFrame.snapshot(
       ConversationSnapshot(
         seq: 1,
         rows: RowsWindow(window: rows(), totalCount: 3, firstRowId: 1),
@@ -81,7 +81,7 @@ ConversationFrame populated() => ConversationFrame.snapshot(
           'goal': {'objective': 'Green the settings lane', 'iteration': 2, 'status': 'active'},
           'backgroundWorks': [
             {'workId': 'run-7', 'kind': 'workflow', 'title': 'Migrate settings to the new schema', 'status': 'running'},
-            {'workId': 'work-bash', 'kind': 'bash', 'title': 'pnpm test --filter settings', 'status': 'running'},
+            {'workId': 'work-bash', 'kind': 'bash', 'title': 'pnpm test --filter settings', 'status': 'running', if (bashStartedAt != null) 'startedAt': bashStartedAt},
             {'workId': 'run-done', 'kind': 'workflow', 'title': 'Finished run', 'status': 'completed'},
           ],
           'queue': {
@@ -215,6 +215,31 @@ void main() {
     expect(find.byKey(const Key('status-panel-ended-workflows')), findsOneWidget);
     // A finished run is not in the live list.
     expect(find.text('Finished run'), findsNothing);
+  });
+
+  testWidgets('a background work row shows the elapsed time the wire carries',
+      (t) async {
+    // Reference ConversationStatusPanel.tsx:1011: now - work.startedAt. The
+    // start is the engine's own stamp (engine.rs:2913), passed through
+    // v4_bridge.rs:1013. The engine only tracks Bash jobs today, so this is a
+    // terminal row; a work with no startedAt (the default frame) shows none.
+    await pump(
+        t,
+        populated(
+            bashStartedAt:
+                DateTime.now().millisecondsSinceEpoch - 192 * 1000));
+    await expandPanel(t);
+    expect(find.text('pnpm test --filter settings'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^Running for 3m \d+s$')),
+        findsOneWidget);
+  });
+
+  testWidgets('a background work row without a wire start shows no elapsed time',
+      (t) async {
+    await pump(t, populated());
+    await expandPanel(t);
+    expect(find.text('pnpm test --filter settings'), findsOneWidget);
+    expect(find.textContaining('Running for'), findsNothing);
   });
 
   testWidgets('status panel never overlaps the composer', (t) async {

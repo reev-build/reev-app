@@ -62,6 +62,10 @@ const _en = <String, String>{
   // 'العمل في الخلفية (%d)'. {count} carries the %d. Fold into the ARB via
   // the i18n pipeline (this table is the package stand-in).
   'chat.backgroundWorks.header': 'Background work ({count})',
+  // Elapsed label on a background work row (reference
+  // formatBackgroundTaskElapsedLabel, BackgroundTaskElapsedLabel.tsx:9-30).
+  'chat.longRunning.elapsedSeconds': 'Running for {seconds}s',
+  'chat.longRunning.elapsedMinutesSeconds': 'Running for {minutes}m {seconds}s',
   // Reference's own key for the works Stop control (chat.statusPanel.runningStop).
   'chat.statusPanel.runningStop': 'Stop',
   // Status panel Progress section (reference chat.statusPanel.todo*). The
@@ -209,6 +213,9 @@ const _ar = <String, String>{
   'chat.summaryPanel.goalIterationValue': 'التكرار {count}',
   'chat.goalBanner.label': 'الهدف',
   'chat.backgroundWorks.header': 'العمل في الخلفية ({count})',
+  'chat.longRunning.elapsedSeconds': 'قيد التشغيل منذ {seconds} ث',
+  'chat.longRunning.elapsedMinutesSeconds':
+      'قيد التشغيل منذ {minutes} د {seconds} ث',
   'chat.statusPanel.runningStop': 'إيقاف',
   'chat.statusPanel.todo': 'التقدّم',
   'chat.statusPanel.todoCompletedFold': '{count} مكتملة',

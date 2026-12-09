@@ -1375,7 +1375,8 @@ class StateSessionController implements pane.SessionPaneController {
             // say otherwise. A pending or completed run is not cancellable.
             cancellable: w != null &&
                 '${w['status'] ?? ''}' == 'running' &&
-                w['cancellable'] != false));
+                w['cancellable'] != false,
+            startedAt: _workStartedAt(w)));
       }
     }
     for (final w in snap.backgroundWorks) {
@@ -1384,9 +1385,17 @@ class StateSessionController implements pane.SessionPaneController {
       if ('${w['status'] ?? ''}' != 'running') continue;
       out.add(pane.BackgroundWorkItem(id, _workTitle(w) ?? id,
           kind: w['kind'] is String ? w['kind'] as String : null,
-          cancellable: w['cancellable'] != false));
+          cancellable: w['cancellable'] != false,
+          startedAt: _workStartedAt(w)));
     }
     return out;
+  }
+
+  /// The wire's `startedAt` (epoch ms) for a background work, or null when it
+  /// carries none. Used as is: a work without one shows no elapsed time.
+  static DateTime? _workStartedAt(Map? m) {
+    final v = m?['startedAt'];
+    return v is num ? DateTime.fromMillisecondsSinceEpoch(v.toInt()) : null;
   }
 
   static String? _workTitle(Map? m) {

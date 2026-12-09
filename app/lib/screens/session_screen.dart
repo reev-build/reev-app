@@ -1566,6 +1566,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               settled: w.settled,
               total: w.total,
               cancellable: w.cancellable,
+              startedAt: w.startedAt,
             ),
       ],
       goalStatus: st.goalStatus,

@@ -404,9 +404,14 @@ class ReevBackgroundWorkItem {
     this.settled,
     this.total,
     this.cancellable = false,
+    this.startedAt,
   });
   final String workId;
   final String title;
+
+  /// The wire's `startedAt` for this work. Null hides the elapsed label; it is
+  /// never filled from a local clock.
+  final DateTime? startedAt;
 
   /// True only while the work is running and the wire says it can be
   /// cancelled (`cancellable !== false`). A completed work is never
@@ -1504,12 +1509,30 @@ class _ReevStatusPanelState extends State<ReevStatusPanel> {
                                   ),
                                 ),
                                 Expanded(
-                                  child: Text(
-                                    w.title,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: sm.copyWith(
-                                        color: colors.foreground),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        w.title,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: sm.copyWith(
+                                            color: colors.foreground),
+                                      ),
+                                      // Reference ConversationStatusPanel.tsx:1011,
+                                      // now - work.startedAt, ticking while any
+                                      // work is listed (:1046).
+                                      if (w.startedAt != null)
+                                        _WorkElapsed(
+                                          key: Key(
+                                              'status-panel-work-elapsed-${w.workId}'),
+                                          startedAt: w.startedAt!,
+                                          style: sm.copyWith(
+                                              color: colors.foregroundSubtle),
+                                        ),
+                                    ],
                                   ),
                                 ),
                                 if (w.settled != null && w.total != null)
@@ -1864,4 +1887,49 @@ String _compact(int n) {
   if (n >= 1000000) return '${(n / 1000000).toStringAsFixed(1)}M';
   if (n >= 1000) return '${(n / 1000).toStringAsFixed(1)}K';
   return '$n';
+}
+
+/// `Running for 3m 12s` for a background work, from the wire's start time.
+///
+/// The count is `clock - startedAt`, floored to whole seconds and never below
+/// 1 (reference formatBackgroundTaskElapsedLabel). The clock is the row clock,
+/// so a golden pins it; the label re-reads it once a second while mounted.
+class _WorkElapsed extends StatefulWidget {
+  const _WorkElapsed({super.key, required this.startedAt, required this.style});
+  final DateTime startedAt;
+  final TextStyle style;
+
+  @override
+  State<_WorkElapsed> createState() => _WorkElapsedState();
+}
+
+class _WorkElapsedState extends State<_WorkElapsed> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = ReevRowClock.of(context)();
+    final ms = now.difference(widget.startedAt).inMilliseconds;
+    final total = ms < 1000 ? 1 : ms ~/ 1000;
+    final t = ReevRowStrings.of(context);
+    final label = total >= 60
+        ? t.call('chat.longRunning.elapsedMinutesSeconds',
+            {'minutes': '${total ~/ 60}', 'seconds': '${total % 60}'})
+        : t.call('chat.longRunning.elapsedSeconds', {'seconds': '$total'});
+    return Text(label, style: widget.style, maxLines: 1);
+  }
 }

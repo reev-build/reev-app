@@ -95,6 +95,9 @@ void main() {
     await t.pump(const Duration(milliseconds: 100));
     expect(find.text(en.t('done')), findsNothing);
     expect(find.text(en.t('failed')), findsNothing);
+    // The fact lives in the body, and the body is one tap away now.
+    await t.tap(find.text(en.t('terminal')));
+    await t.pumpAndSettle();
     expect(find.textContaining('Exit code 1'), findsOneWidget);
   });
 

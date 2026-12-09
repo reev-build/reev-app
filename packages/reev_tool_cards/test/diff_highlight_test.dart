@@ -101,6 +101,10 @@ void main() {
       (t) async {
     await t.pumpWidget(_card(arabic: false));
     await t.pump();
+    // The card arrives closed; open it, because the spans its body draws are
+    // the surface this asserts.
+    await t.tap(find.byType(InkWell).first);
+    await t.pump(const Duration(milliseconds: 250));
 
     final keyword = _span(t, 'final');
     expect(keyword, isNotNull, reason: 'no keyword span was drawn');
@@ -235,6 +239,12 @@ void main() {
       await t.binding.setSurfaceSize(const Size(390, 320));
       addTearDown(() => t.binding.setSurfaceSize(null));
       await t.pumpWidget(_card(arabic: arabic));
+      // The card arrives closed; open it, because the diff body it draws is
+      // what this golden exists to show.
+      await t.tap(find.byType(InkWell).first);
+      // Settle the open animation and the tap's ink splash: either would put a
+      // tint on the frame that has nothing to do with the highlighting.
+      await t.pumpAndSettle();
       await expectLater(
         find.byType(Scaffold),
         matchesGoldenFile(

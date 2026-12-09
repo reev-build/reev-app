@@ -182,17 +182,24 @@ class _ToolCardState extends State<ToolCard> {
 
   /// A failed card opens by itself so the reason is on screen without a tap.
   /// Deliberate departure (user ruling, 2026-12-06) from the reference, where
-  /// the failure sat behind the "Failed" word (ToolLayout.tsx:241-290 @82a618d4). Running
-  /// and finished cards keep the reference default. What the user toggled is
-  /// in the store and wins.
-  /// A card that bears a body opens by default: the owner's complaint was that
-  /// he could not see inside a tool row without knowing to press it. Read and
-  /// Search opt out by kind (`collapseByDefault`), and a failed card always
-  /// opens so the reason is on screen.
+  /// the failure sat behind the "Failed" word (ToolLayout.tsx:241-290 @82a618d4).
+  /// What the user toggled is in the store and wins.
+  ///
+  /// A finished card starts closed, which is the reference's rule rather than
+  /// ours: ToolLayout.tsx:108-111 initialises isOpen from the persisted map or
+  /// false, :113 makes isExpanded forceOpen || (canToggle && isOpen), and :319
+  /// draws the summary row either way - so a closed card still shows the kind
+  /// label, the primary and secondary text and the status. Its autoOpen path
+  /// (:155-170) is one-shot and no renderer sets it; `autoOpen` here is that
+  /// same switch, kept for a renderer that wants it.
+  ///
+  /// This used to open every card that had a body, on the owner's complaint
+  /// that he could not see inside a tool row without knowing to press it. The
+  /// summary row answers that without the departure: the row a closed card
+  /// draws carries the kind label and the command, and the body is one tap
+  /// away.
   static bool _openByDefault(ToolCardSpec s) =>
-      s.autoOpen ||
-      s.status == CardStatus.failed ||
-      (s.hasBody && !s.collapseByDefault);
+      s.autoOpen || s.status == CardStatus.failed;
 
   @override
   void initState() {
@@ -216,15 +223,12 @@ class _ToolCardState extends State<ToolCard> {
         widget.store?.get(widget.id) == null) {
       _open = true;
     }
-    // A live row can arrive before its output does. When the body lands the
-    // card opens on the same rule, unless the reader has already decided for
-    // this row (the store holds their choice).
-    if (!old.spec.hasBody &&
-        s.hasBody &&
-        !s.collapseByDefault &&
-        widget.store?.get(widget.id) == null) {
-      _open = true;
-    }
+    // A body that lands after the row was built does not open the card: the
+    // default is closed and the summary row already shows what ran, so opening
+    // here would put back the departure the default above removes - and for a
+    // live row it would fire on every call, since the output arrives after the
+    // row. A reader who opened it keeps it open (the store holds their choice),
+    // and a failure still opens by the rule above.
     if (old.spec.status != s.status &&
         s.autoCollapseOnComplete &&
         (s.status == CardStatus.done) &&

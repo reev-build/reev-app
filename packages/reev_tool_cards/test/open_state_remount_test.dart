@@ -42,9 +42,13 @@ void main() {
     final store = OpenStateStore();
     final spec = reg.build(rows['bash_ok']!, ctx);
     await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), id: 'a', spec: spec, store: store)));
-    expect(find.text('a\nb'), findsOneWidget,
-        reason: 'a body-bearing card opens itself');
+    expect(find.text('a\nb'), findsNothing,
+        reason: 'a card starts closed');
 
+    await t.tap(headerOf());
+    await t.pumpAndSettle();
+    expect(find.text('a\nb'), findsOneWidget,
+        reason: 'the header opens it');
     await t.tap(headerOf());
     await t.pumpAndSettle();
     expect(find.text('a\nb'), findsNothing);
@@ -58,21 +62,21 @@ void main() {
     // A different card in the same list is unaffected: it keeps the default.
     await t.pumpWidget(host(
         ToolCard(l10n: stringsFor('en'), id: 'b', spec: reg.build(rows['bash_ok']!, ctx), store: store)));
-    expect(find.text('a\nb'), findsOneWidget,
-        reason: 'a card nobody touched opens on the default, which is open');
+    expect(find.text('a\nb'), findsNothing,
+        reason: 'a card nobody touched is closed, which is the default');
   });
 
-  testWidgets('without a store a remount resets to the default, which is open',
+  testWidgets('without a store a remount resets to the default, which is closed',
       (t) async {
     final spec = reg.build(rows['bash_ok']!, ctx);
     await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), id: 'a', spec: spec)));
-    expect(find.text('a\nb'), findsOneWidget);
+    expect(find.text('a\nb'), findsNothing);
     await t.tap(headerOf());
     await t.pumpAndSettle();
-    expect(find.text('a\nb'), findsNothing);
+    expect(find.text('a\nb'), findsOneWidget);
     await t.pumpWidget(host(const SizedBox.shrink()));
     await t.pumpWidget(host(ToolCard(l10n: stringsFor('en'), id: 'a', spec: spec)));
-    expect(find.text('a\nb'), findsOneWidget,
+    expect(find.text('a\nb'), findsNothing,
         reason: 'no store: state is only the widget, so a remount returns to '
             'the default rather than to the reader\'s last choice');
   });

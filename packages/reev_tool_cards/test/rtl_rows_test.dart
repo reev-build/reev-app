@@ -63,6 +63,21 @@ void main() {
                       {'file_path': '/ws/lib/a.dart', 'old_string': 'a', 'new_string': 'b'}),
                 ], registry: reg, ctx: ctx))))));
         await t.pump(const Duration(milliseconds: 100));
+        // The cards arrive closed; open each one, because three open detailed
+        // rows are what this measures for overflow. The tap goes to the header
+        // that owns the chevron, and ensureVisible reaches a row that opening
+        // the ones above it pushed past the fold.
+        for (var k = 0; k < 3; k++) {
+          final header = find
+              .descendant(of: find.byType(ToolCard).at(k), matching: find.byType(InkWell))
+              .first;
+          await t.ensureVisible(header);
+          await t.pump();
+          await t.tap(header);
+          // Settle the open animation and the tap's ink splash, which would
+          // otherwise tint the frame this golden measures.
+          await t.pumpAndSettle();
+        }
         expect(t.takeException(), isNull);
         await expectLater(find.byType(Scaffold),
             matchesGoldenFile('goldens/rtl_detailed_${w.toInt()}_${ar ? 'ar' : 'en'}.png'));
@@ -103,11 +118,8 @@ void main() {
         (t) async {
       await t.pumpWidget(card(dir, name, bash));
       await t.pump(const Duration(milliseconds: 250));
-      // The card arrives open; close it, because this is about the closed
-      // chevron. Tap the header that owns the chevron, not a string: once the
-      // card is open the command text also lives in the body.
-      await t.tap(find.ancestor(of: chevron(), matching: find.byType(InkWell)).first);
-      await t.pump(const Duration(milliseconds: 250));
+      // The card arrives closed, which is the state this asserts: no tap
+      // first, so nothing here depends on a toggle working.
       // chevron_right in both directions: Icon mirrors it for right-to-left
       // layouts itself (IconData.matchTextDirection), so choosing
       // chevron_left by hand would draw a right-pointing chevron in Arabic.
@@ -118,7 +130,12 @@ void main() {
 
     testWidgets('$name: open chevron points down', (t) async {
       await t.pumpWidget(card(dir, name, bash));
-      // It arrives open, which is the state this asserts.
+      await t.pump(const Duration(milliseconds: 250));
+      // It arrives closed; open it, because the open chevron is the state
+      // this asserts. Tap the header that owns the chevron, not a string:
+      // once the card is open the command text also lives in the body.
+      await t.tap(
+          find.ancestor(of: chevron(), matching: find.byType(InkWell)).first);
       await t.pump(const Duration(milliseconds: 250));
       // Down is clockwise from the closed chevron in a left-to-right layout
       // and counter-clockwise in a right-to-left one. Mirroring the icon and

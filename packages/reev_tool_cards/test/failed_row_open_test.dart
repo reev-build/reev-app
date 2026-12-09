@@ -1,7 +1,8 @@
-// Every row that bears a body opens by itself, so its content is on screen
-// without a tap; a failure opens for the same reason and shows its message.
-// A tap always wins. An empty error message is no message: the output text
-// takes its place.
+// A card starts closed and its body is one tap away, which is the reference's
+// rule (widgets.dart _openByDefault). A failure is the exception: it opens by
+// itself so the reason is on screen without a tap. A tap always wins, and the
+// store carries the reader's choice across a remount. An empty error message is
+// no message: the output text takes its place.
 import 'package:flutter/widgets.dart' show Key, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -47,22 +48,33 @@ void main() {
     expect(find.textContaining('No such file'), findsWidgets);
   });
 
-  testWidgets('a finished row shows its output', (t) async {
+  testWidgets('a finished row shows its output once it is opened', (t) async {
     await show(t, bash('success', out: 'hello-output'));
+    expect(find.text('hello-output'), findsNothing,
+        reason: 'a finished card starts closed');
+    await t.tap(find.text('Terminal'));
+    await t.pumpAndSettle();
     expect(find.text('hello-output'), findsOneWidget,
-        reason: 'a row with a body opens itself: the owner could not see '
-            'inside a tool row without knowing to press it');
+        reason: 'the body is one tap away, and the summary row already shows '
+            'what ran');
   });
 
-  testWidgets('a running row shows what it has so far', (t) async {
+  testWidgets('a running row shows what it has so far once it is opened',
+      (t) async {
     await show(t, bash('running', out: 'live-output'));
+    await t.tap(find.text('Running'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
     expect(find.textContaining('live-output'), findsWidgets);
   });
 
-  testWidgets('a tap closes it and it stays closed across a remount',
-      (t) async {
+  testWidgets('a tap opens it, a tap closes it, and the close survives a '
+      'remount', (t) async {
     final store = OpenStateStore();
     await show(t, bash('success', out: 'hello-output'), store: store);
+    expect(find.text('hello-output'), findsNothing);
+    await t.tap(find.text('Terminal'));
+    await t.pumpAndSettle();
     expect(find.text('hello-output'), findsOneWidget);
     store.set('a', false); // what a tap on the row records
     await show(t, bash('success', out: 'hello-output'),

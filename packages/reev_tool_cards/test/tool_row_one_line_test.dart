@@ -44,15 +44,13 @@ void main() {
         ),
       );
 
-  // A body-bearing card opens by default now, so the header's height is
-  // measured with the card closed: the invariant is that the header is one
-  // 14px line in both states, not that the card never shows a body.
+  // A card starts closed, so the header's height is measured as it arrives:
+  // the invariant is that the header is one 14px line in both states, not that
+  // the card never shows a body.
   testWidgets('a running call and the same call finished are one header line of '
       'the same height', (t) async {
     await t.pumpWidget(host(ToolCard(
         id: 'a', spec: reg.build(call('running'), ctx), l10n: en)));
-    await t.pump(const Duration(milliseconds: 400));
-    await t.tap(find.text('Running'));
     // The running card shimmers forever, so settle never returns.
     await t.pump();
     await t.pump(const Duration(milliseconds: 400));
@@ -65,9 +63,6 @@ void main() {
     await t.pumpWidget(host(ToolCard(
         id: 'a', spec: reg.build(call('success'), ctx), l10n: en)));
     await t.pump(const Duration(milliseconds: 400));
-    await t.tap(find.text('Terminal'));
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 400));
     final done = t.getSize(find.byType(ToolCard)).height;
 
     expect(done, lessThanOrEqualTo(28.5),
@@ -78,13 +73,18 @@ void main() {
             'running $running, done $done');
   });
 
-  testWidgets('a finished call that has output opens itself', (t) async {
+  testWidgets('a finished call that has output opens on a tap', (t) async {
     await t.pumpWidget(host(ToolCard(
         id: 'a', spec: reg.build(call('success'), ctx), l10n: en)));
     await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('a\nb'), findsNothing,
+        reason: 'a finished card starts closed, the reference\'s rule');
+    expect(t.getSize(find.byType(ToolCard)).height, lessThanOrEqualTo(28.5),
+        reason: 'closed, the row is its summary line');
+    await t.tap(find.text('Terminal'));
+    await t.pumpAndSettle();
     expect(find.text('a\nb'), findsOneWidget,
-        reason: 'the owner could not see inside a tool row; a row with a body '
-            'shows it without being asked');
+        reason: 'the body is one tap away');
     expect(t.getSize(find.byType(ToolCard)).height, greaterThan(28.5));
   });
 
@@ -117,11 +117,6 @@ void main() {
     final spec = reg.build(call('running'), ctx);
     await t.pumpWidget(host(ToolCard(id: 'a', spec: spec, l10n: en)));
     await t.pump(const Duration(milliseconds: 400));
-    // Open by default: the command is repeated in the body, so the header's
-    // copy is the one that has to stay on the header line. Collapse first.
-    await t.tap(find.text('Running'));
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 400));
     expect(spec.kindLabel, 'Running');
     expect(spec.secondaryText, 'ls -la');
     final name = t.getCenter(find.text(spec.kindLabel)).dy;
@@ -152,13 +147,9 @@ void main() {
       ToolCard(id: 'b', spec: reg.build(call('success'), ctx), l10n: en),
     ])));
     await t.pump(const Duration(milliseconds: 400));
-    // The card arrives open; close it first so the measurement is an expand
-    // and not a no-op tap.
-    await t.tap(find.text('Terminal').first);
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 400));
+    // The card arrives closed, so the measurement below is an expand.
     final closed = t.getSize(find.byType(ToolCard).at(0)).height;
-    expect(closed, lessThan(28.5), reason: 'the first tap must close the row');
+    expect(closed, lessThan(28.5), reason: 'a closed row is its summary line');
     final before = t.getTopLeft(find.byType(ToolCard).at(0)).dy;
     await t.tap(find.text('Terminal').first);
     await t.pump();

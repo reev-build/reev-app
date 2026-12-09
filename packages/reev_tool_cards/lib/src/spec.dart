@@ -617,10 +617,10 @@ class ToolCardSpec {
   final String? summaryActionId; // e.g. open child session id
   final bool canToggle; // Read/Search cards have no body in the original
 
-  /// A kind that bears a body but still starts closed. The default is open:
-  /// a card that has something inside it shows it without being asked. Read
-  /// and Search are the two exceptions the owner named, and this flag is how a
-  /// third kind joins them without another ruling.
+  /// Every card starts closed now (widgets.dart's _openByDefault, the
+  /// reference's rule), so this no longer changes what a card does. It is kept
+  /// because Read and Search still name it and a test pins them naming it;
+  /// removing it is a separate call, not a side effect of the default flip.
   final bool collapseByDefault;
   final bool hideSecondaryWhenOpen;
   final bool secondaryMono;

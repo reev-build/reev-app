@@ -33,13 +33,15 @@ void main() {
       childBuilder: (c, rows) =>
           Text('HOSTCHILD-${rows.length}', textDirection: TextDirection.ltr),
     )));
-    // A group that bears a body opens by default, so the host's child body is
-    // on screen without a tap.
+    // A card starts closed, so the host's child body is one tap away.
     await t.pumpAndSettle();
-    expect(find.text('HOSTCHILD-3'), findsOneWidget);
+    expect(find.text('HOSTCHILD-3'), findsNothing);
     // Only the group card itself: the package built no child cards.
     expect(find.byType(ToolCard), findsOneWidget);
-    // The header still closes it.
+    await t.tap(find.text('3 files'));
+    await t.pumpAndSettle();
+    expect(find.text('HOSTCHILD-3'), findsOneWidget);
+    // The header closes it again.
     await t.tap(find.text('3 files'));
     await t.pumpAndSettle();
     expect(find.text('HOSTCHILD-3'), findsNothing);
@@ -52,13 +54,14 @@ void main() {
       registry: ToolRendererRegistry(),
       ctx: _ctx(),
     )));
-    // Open by default: the group card plus its three children, no tap.
+    // Closed by default: the group card alone until the header is tapped.
     await t.pumpAndSettle();
     expect(find.text('HOSTCHILD-3'), findsNothing);
-    expect(find.byType(ToolCard), findsNWidgets(4));
-    await t.tap(find.text('3 files'));
-    await t.pumpAndSettle();
     expect(find.byType(ToolCard), findsOneWidget,
         reason: 'the closed group keeps only its own header');
+    await t.tap(find.text('3 files'));
+    await t.pumpAndSettle();
+    expect(find.byType(ToolCard), findsNWidgets(4),
+        reason: 'the group card plus its three children');
   });
 }

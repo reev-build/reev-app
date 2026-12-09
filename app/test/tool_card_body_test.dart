@@ -9,10 +9,11 @@
 //
 // What the code says should happen, so the assertions can be read against it:
 // hasBody is true for an execute body (spec.dart:727), the only tap target is
-// the header InkWell and it is live when hasBody (widgets.dart:491-493), and the
-// default open state is autoOpen || failed || (hasBody && !collapseByDefault)
-// (widgets.dart:193-195) - which for a card with a body is open. So the body is
-// expected to be on screen without a tap, and the tap is expected to close it.
+// the header InkWell and it is live when hasBody (widgets.dart:496), and the
+// default open state is autoOpen || failed (widgets.dart:201-202) - which for a
+// card with a body is closed. So the body is off screen until the header is
+// tapped, and the closed header is what carries the command it ran
+// (widgets.dart:294 keeps the secondary text while the card is closed).
 import 'package:flutter/widgets.dart' hide Row;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -60,7 +61,7 @@ List<Row> _rows() => [
         'kind': 'toolCall',
         'toolName': 'Bash',
         'status': 'success',
-        'inputText': 'echo hi',
+        'inputText': '{"command":"echo hi"}',
         // The app reads the body from output.text (reev_tool_cards
         // model.dart:379, `outputText: _str(out?['text'])`).
         'output': {'text': kBodyText},
@@ -137,24 +138,31 @@ void main() {
         reason: 'the fixture has to give the card a body, or the tap has '
             'nothing to open and the test proves nothing');
 
-    // widgets.dart:193-195: a card with a body opens by default, so the body is
-    // on screen before anything is tapped.
-    expect(find.text(kBodyText), findsOneWidget,
-        reason: 'a card with a body opens by default');
+    // widgets.dart:201-202: a card with a body starts closed, so the body is
+    // off screen before anything is tapped.
+    expect(find.text(kBodyText), findsNothing,
+        reason: 'a card with a body starts closed');
 
-    // The header is the only tap target (widgets.dart:491-493).
+    // ...and the closed header is what says what ran: the kind label and the
+    // command, which is the whole point of the one-line row.
+    expect(find.text('Terminal'), findsOneWidget);
+    expect(find.textContaining('echo hi'), findsOneWidget,
+        reason: 'the closed header carries the command it ran');
+
+    // The header is the only tap target (widgets.dart:496).
+    await t.tap(find.text('Terminal'));
+    for (var i = 0; i < 4; i++) {
+      await t.pump(const Duration(milliseconds: 150));
+    }
+    expect(find.text(kBodyText), findsOneWidget,
+        reason: 'the header tap opens the card');
+
     await t.tap(find.text('Terminal'));
     for (var i = 0; i < 4; i++) {
       await t.pump(const Duration(milliseconds: 150));
     }
     expect(find.text(kBodyText), findsNothing,
-        reason: 'the header tap closes the card');
-
-    await t.tap(find.text('Terminal'));
-    for (var i = 0; i < 4; i++) {
-      await t.pump(const Duration(milliseconds: 150));
-    }
-    expect(find.text(kBodyText), findsOneWidget,
-        reason: 'and the second tap brings the body back');
+        reason: 'and the second tap closes it again');
   });
+
 }

@@ -44,25 +44,33 @@ void main() {
     }
   });
 
-  testWidgets('bash card shows its output by default; tap toggles', (t) async {
+  testWidgets('bash card shows its summary; a tap toggles the body',
+      (t) async {
     await t.pumpWidget(
         host(ToolCard(l10n: stringsFor('en'), id: 'a', spec: reg.build(rows['bash_ok']!, ctx))));
-    // A row with a body opens itself.
+    // Closed: the summary row carries the kind label and the command.
     expect(find.text('ls -la'), findsOneWidget);
+    expect(find.text('a\nb'), findsNothing);
+    await t.tap(find.text('Terminal'));
+    await t.pumpAndSettle();
     expect(find.text('a\nb'), findsOneWidget);
+    expect(find.text('ls -la'), findsOneWidget,
+        reason: 'the header copy goes while the card is open '
+            '(hideSecondaryWhenOpen), and the body carries the command line');
     await t.tap(find.text('Terminal'));
     await t.pumpAndSettle();
     expect(find.text('a\nb'), findsNothing);
     expect(find.text('ls -la'), findsOneWidget);
-    await t.tap(find.text('Terminal'));
-    await t.pumpAndSettle();
-    expect(find.text('a\nb'), findsOneWidget);
   });
 
-  testWidgets('todo is open by default and never truncates long text',
+  testWidgets('todo card opens on a tap and never truncates long text',
       (t) async {
     await t.pumpWidget(
         host(ToolCard(l10n: stringsFor('en'), id: 'a', spec: reg.build(rows['todo']!, ctx)), w: 300));
+    await t.pumpAndSettle();
+    // Closed, only the header carries the line.
+    expect(find.textContaining('must never be truncated'), findsOneWidget);
+    await t.tap(find.textContaining('Todo'));
     await t.pumpAndSettle();
     final full = find.textContaining('must never be truncated');
     expect(full, findsNWidgets(2)); // header (truncated) + body (wrapped)
@@ -87,8 +95,9 @@ void main() {
     await t.pumpWidget(
         host(ToolCard(l10n: stringsFor('en'), id: 'a', spec: reg.build(rows['edit']!, ctx))));
     expect(find.text('+2 -1'), findsOneWidget);
-    // The diff is the body, so it is on screen without a tap. The rows are
-    // spans now, and the +/- marker is the row's kind, not part of the text.
+    // The diff is the body, so it is one tap away. The rows are spans now, and
+    // the +/- marker is the row's kind, not part of the text.
+    await t.tap(find.textContaining('Edit'));
     await t.pumpAndSettle();
     expect(find.text('new1'), findsOneWidget);
     expect(find.text('old'), findsOneWidget);
@@ -99,8 +108,10 @@ void main() {
         ToolCard(l10n: stringsFor('en'), id: 'a', spec: reg.build(rows['bash_ok']!, arCtx)),
         dir: TextDirection.rtl));
     expect(find.text('الطرفية'), findsOneWidget);
-    // Open by default, so the command is in the header and in the body: both
-    // stay left to right.
+    // Opened, the command is in the header and in the body: both stay left to
+    // right.
+    await t.tap(find.text('الطرفية'));
+    await t.pumpAndSettle();
     final cmds = find.text('ls -la');
     expect(cmds, findsWidgets);
     for (final e in cmds.evaluate()) {
@@ -144,7 +155,10 @@ void main() {
     await t.pumpWidget(
         host(ToolRowList(rows: list, registry: reg, ctx: ctx, store: store)));
     expect(find.text('Explore'), findsOneWidget);
-    // The group bears a body, so its children are on screen by default.
+    // Closed, so its children are behind the header tap.
+    await t.pumpAndSettle();
+    expect(find.text('a.ts'), findsNothing);
+    await t.tap(find.text('Explore'));
     await t.pumpAndSettle();
     expect(find.text('a.ts'), findsOneWidget);
     expect(find.text('foo'), findsOneWidget);
@@ -265,13 +279,12 @@ void extraTests() {
     await t.pumpAndSettle();
     expect(find.text('Explore'), findsOneWidget);
     expect(find.text('1 search, 1 file'), findsOneWidget);
-    // The explore group opens itself too, so the children are already there;
-    // the tap is the close.
-    await t.pumpAndSettle();
-    expect(find.text('a.ts'), findsOneWidget);
-    await t.tap(find.text('Explore'));
+    // The explore group is closed like every other card, so the tap opens it.
     await t.pumpAndSettle();
     expect(find.text('a.ts'), findsNothing);
+    await t.tap(find.text('Explore'));
+    await t.pumpAndSettle();
+    expect(find.text('a.ts'), findsOneWidget);
   });
 
   testWidgets('golden: turn group + explore + agent/fetch', (t) async {

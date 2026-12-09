@@ -53,7 +53,14 @@ class HighspeedCardController {
   /// The one number a send waits for a draw. The reference waits inside its send
   /// (HIGHSPEED_SEND_WAIT_BUDGET_MS); ours is the same idea and lives here so no call
   /// site invents its own.
-  static const int sendWaitBudgetMs = 800;
+  /// 1000, from the copy: HIGHSPEED_SEND_WAIT_BUDGET_MS
+  /// (highspeedSend.ts:104 @ REEV archive 2026-12-01, copy c7735821, 26,141
+  /// files). The copy stages a second, decorative read after the draw
+  /// (HIGHSPEED_REGULAR_TPS_WAIT_BUDGET_MS, :109, spent from the remainder); we
+  /// do not, because it only computes the savings figure and nothing here draws
+  /// it - so this is the whole wait, and our send can never be slower than the
+  /// copy's.
+  static const int sendWaitBudgetMs = 1000;
 
   HighspeedCard? _card;
   bool _drawing = false;

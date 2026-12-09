@@ -412,7 +412,8 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
     // first, the ACK or the row in the transcript. The bound below is the last
     // resort that gives the button back, because `submitting` gates canSend.
     // The highspeed draw, before the turn is handed off: the reference waits
-    // inside its send (the 800ms budget is owned by the controller). A fallback
+    // inside its send, on its own budget (HIGHSPEED_SEND_WAIT_BUDGET_MS,
+    // highspeedSend.ts:104 @ REEV archive 2026-12-01, copy c7735821). A fallback
     // is not a failed send - the turn goes out on the session's own selection -
     // and a throw is caught here so a card problem can never cost the user
     // their message. The draft is untouched either way.
@@ -435,7 +436,8 @@ class ComposerFlow extends AutoDisposeFamilyNotifier<ComposerFlowState, Composer
           final execution = ex?['modelExecution'];
           // Both or neither: the copy returns no override at all when an
           // accelerated answer carries no execution material
-          // (highspeedSend.ts:59-88 @82a618d4), so the mock draw keeps its card
+          // (highspeedSend.ts:63-85, early returns :70 and :75 @ REEV archive
+          // 2026-12-01, copy c7735821), so the mock draw keeps its card
           // and the turn runs on the session's own selection. An execution with
           // no credentials would claim an accelerated turn the engine cannot run.
           if (executionSelection is Map && execution is Map) {

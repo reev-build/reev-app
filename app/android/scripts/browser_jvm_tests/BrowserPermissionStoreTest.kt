@@ -96,6 +96,25 @@ fun main() {
         checkThrows("an unknown decision is an error", IllegalArgumentException::class.java) { BrowserPermissionStore.load("https://a.test\tcamera\tmaybe") }
     }
 
+    // ---- the file on disk ----------------------------------------------------------------------
+    run {
+        val dir = java.nio.file.Files.createTempDirectory("perm-store").toFile()
+        val f = java.io.File(dir, "browser-permissions.txt")
+        check("a missing file is a first run, not an error", BrowserPermissionStore.loadFrom(f).size() == 0)
+        val s = BrowserPermissionStore()
+        s.remember("https://a.test", BrowserCapability.Camera, BrowserDecision.Allow)
+        s.saveTo(f)
+        check("saved", f.isFile)
+        check("no temp file is left behind", dir.listFiles()!!.none { it.name.endsWith(".tmp") }, dir.list()!!.joinToString())
+        val back = BrowserPermissionStore.loadFrom(f)
+        check("and it reads back", back.outcome("https://a.test", BrowserCapability.Camera) == BrowserOutcome.Granted)
+        f.writeText("https://a.test\tcamera\tallow\nnot a real line\n")
+        val thrown = try { BrowserPermissionStore.loadFrom(f); null } catch (e: IllegalArgumentException) { e }
+        check("a corrupt file throws rather than reading as empty", thrown != null, "$thrown")
+        check("and the message names the file", thrown?.message?.contains("browser-permissions.txt") == true, thrown?.message ?: "")
+        checkThrows("a directory is not a store", java.io.IOException::class.java) { BrowserPermissionStore.loadFrom(dir) }
+    }
+
     println(if (failures == 0) "all $checks checks passed" else "$failures of $checks checks FAILED")
     if (failures != 0) kotlin.system.exitProcess(1)
 }

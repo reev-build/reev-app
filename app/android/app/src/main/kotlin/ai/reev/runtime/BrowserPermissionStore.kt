@@ -127,12 +127,52 @@ class BrowserPermissionStore private constructor(
         .sortedWith(compareBy({ it.key.first }, { it.key.second.id }))
         .joinToString("\n") { (k, v) -> "${k.first}\t${k.second.id}\t${v.wire}" }
 
+    /**
+     * Write the answers to [file].
+     *
+     * Written beside the target and renamed over it, so a process that dies mid-write leaves the
+     * previous file intact rather than a truncated one that reads as "no answers remembered".
+     */
+    fun saveTo(file: java.io.File) {
+        val dir = file.absoluteFile.parentFile ?: throw IllegalArgumentException("no parent directory for $file")
+        if (!dir.isDirectory && !dir.mkdirs()) throw java.io.IOException("cannot create $dir")
+        val tmp = java.io.File(dir, file.name + ".tmp")
+        tmp.writeText(save())
+        if (!tmp.renameTo(file)) {
+            // A rename that fails would leave the new answers in a file nothing reads.
+            val kept = tmp.delete()
+            throw java.io.IOException("cannot replace $file (temp file ${if (kept) "removed" else "left at $tmp"})")
+        }
+    }
+
     companion object {
         /**
          * Read what [save] wrote. An unreadable line is an error, not a skip; an unknown capability
          * id is an error too, because a store that forgets a capability silently is how a "deny"
          * turns into a prompt.
          */
+        /**
+         * Read the answers written by [saveTo].
+         *
+         * A missing file is a first run and reads as an empty store. Everything else throws, and the
+         * message names the file: an unreadable or corrupt store that came back empty would turn
+         * every remembered deny into a fresh prompt, which looks like a bug in the prompt.
+         */
+        fun loadFrom(file: java.io.File): BrowserPermissionStore {
+            if (!file.exists()) return BrowserPermissionStore()
+            if (!file.isFile) throw java.io.IOException("permission store $file is not a file")
+            val text = try {
+                file.readText()
+            } catch (e: java.io.IOException) {
+                throw java.io.IOException("cannot read permission store $file: ${e.message}", e)
+            }
+            try {
+                return load(text)
+            } catch (e: IllegalArgumentException) {
+                throw IllegalArgumentException("permission store $file is corrupt: ${e.message}", e)
+            }
+        }
+
         fun load(text: String): BrowserPermissionStore {
             val m = LinkedHashMap<Pair<String, BrowserCapability>, BrowserDecision>()
             for ((i, line) in text.split("\n").withIndex()) {

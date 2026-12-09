@@ -339,7 +339,7 @@ class _UsageEntryState extends State<_UsageEntry> {
           if (widget.fraction != null) ...[
             // Divided by source, from the rows below (row 131). The reference
             // segments this bar with the breakdown's own shares
-            // (contextUsage.tsx:884-891, :1004-1020), so the colour in the bar is
+            // (contextUsage.tsx:206-215, drawn at :1013-1018), so the colour in the bar is
             // the colour of the swatch beside the row that explains it.
             ContextBreakdownBar(
               rows: breakdown?.rows ?? const [],

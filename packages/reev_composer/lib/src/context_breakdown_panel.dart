@@ -237,8 +237,8 @@ class ContextBreakdownPanel extends StatelessWidget {
 /// The usage bar the popup draws above the description, divided by source.
 ///
 /// The reference draws one Progress whose `segments` are the breakdown's own
-/// shares (contextUsage.tsx:884-891 buildContextUsageProgressSegments,
-/// :1004-1020 the bar), so the colours in the bar and the swatches beside the
+/// shares (contextUsage.tsx:206-215 buildContextUsageProgressSegments, fed
+/// at :884-886 and drawn at :1013-1018), so the colours in the bar and the swatches beside the
 /// rows are the same source in the same order. With nothing measured it stays
 /// the plain fraction bar it has always been: an unsegmented bar is honest when
 /// there is nothing to divide by, and a single segment coloured as if it were a

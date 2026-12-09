@@ -97,6 +97,90 @@ class SidebarTask {
   final int? createdAtMs, updatedAtMs;
 }
 
+/// The period a session's last activity falls in, in local time with Monday as
+/// the first day of the week. The reference's own grouping (taskTimeline.today
+/// .. older) and the reason these are the labels the list passes in.
+enum SidebarPeriod {
+  today,
+  yesterday,
+  thisWeek,
+  lastWeek,
+  thisMonth,
+  lastMonth,
+  older,
+}
+
+DateTime _dayOf(DateTime t) => DateTime(t.year, t.month, t.day);
+
+/// Which period [ms] (epoch millis) belongs to, read against [now]. A timestamp
+/// in the future reads as today: a clock that disagrees with the index is not a
+/// reason to hide a row.
+SidebarPeriod sidebarPeriodOf(int ms, DateTime now) {
+  final at = _dayOf(DateTime.fromMillisecondsSinceEpoch(ms));
+  final today = _dayOf(now);
+  final days = today.difference(at).inDays;
+  if (days <= 0) return SidebarPeriod.today;
+  if (days == 1) return SidebarPeriod.yesterday;
+  final weekStart = today.subtract(Duration(days: today.weekday - 1));
+  if (!at.isBefore(weekStart)) return SidebarPeriod.thisWeek;
+  final lastWeekStart = weekStart.subtract(const Duration(days: 7));
+  if (!at.isBefore(lastWeekStart)) return SidebarPeriod.lastWeek;
+  if (at.year == today.year && at.month == today.month) {
+    return SidebarPeriod.thisMonth;
+  }
+  final lastMonth = DateTime(today.year, today.month - 1, 1);
+  if (at.year == lastMonth.year && at.month == lastMonth.month) {
+    return SidebarPeriod.lastMonth;
+  }
+  return SidebarPeriod.older;
+}
+
+/// The words the sections are drawn with, passed in by the call site from the
+/// catalog so the list never keeps its own copy of them.
+class SidebarSectionLabels {
+  const SidebarSectionLabels({required this.pinned, required this.periods});
+  final String pinned;
+  final Map<SidebarPeriod, String> periods;
+}
+
+/// One labelled stretch of the recently-updated list. A null [label] means the
+/// rows carry no timestamp at all: they are still listed, at the end, with no
+/// period claimed for them, because inventing one would be a date nobody
+/// reported.
+class SidebarSection {
+  const SidebarSection(this.label, this.tasks);
+  final String? label;
+  final List<SidebarTask> tasks;
+}
+
+/// The recently-updated list, sectioned: pinned sessions first under their own
+/// label, then the rest by the period of their last activity, in the reference's
+/// order. Order inside a section is the order it arrived in, which is the sort
+/// the user chose; this never re-sorts, and a pinned session appears once, in
+/// the pinned section, never again in its period.
+List<SidebarSection> sidebarSections(
+    List<SidebarTask> tasks, DateTime now, SidebarSectionLabels labels) {
+  final pinned = [for (final t in tasks) if (t.pinned) t];
+  final buckets = <SidebarPeriod, List<SidebarTask>>{};
+  final undated = <SidebarTask>[];
+  for (final t in tasks) {
+    if (t.pinned) continue;
+    final ms = t.updatedAtMs ?? t.createdAtMs;
+    if (ms == null) {
+      undated.add(t);
+      continue;
+    }
+    buckets.putIfAbsent(sidebarPeriodOf(ms, now), () => []).add(t);
+  }
+  return [
+    if (pinned.isNotEmpty) SidebarSection(labels.pinned, pinned),
+    for (final p in SidebarPeriod.values)
+      if ((buckets[p] ?? const <SidebarTask>[]).isNotEmpty)
+        SidebarSection(labels.periods[p], buckets[p]!),
+    if (undated.isNotEmpty) SidebarSection(null, undated),
+  ];
+}
+
 /// A project node with its tasks (original "by project" view).
 class SidebarProject {
   const SidebarProject(
@@ -161,6 +245,7 @@ class ReevSidebar extends StatelessWidget {
     this.onRetry,
     this.onReorderTask,
     this.reorderHandleLabel = '',
+    this.now,
   });
   final List<SidebarTask> tasks;
   final List<SidebarProject> projects;
@@ -189,6 +274,11 @@ class ReevSidebar extends StatelessWidget {
 
   /// Accessible name for a row's drag handle.
   final String reorderHandleLabel;
+
+  /// The clock the list's date sections are read against. Null uses the system
+  /// clock; tests pass a fixed one so a bucket boundary is a fact and not the
+  /// hour the suite happened to run at.
+  final DateTime? now;
   final String? accountLabel;
   final bool loading;
 
@@ -382,24 +472,55 @@ class ReevSidebar extends StatelessWidget {
                               .copyWith(color: colors.foregroundSubtle),
                         ),
                       )
-                    : ListView.builder(
-                        padding: const EdgeInsetsDirectional.fromSTEB(8, 8, 8, 8),
-                        itemCount: tasks.length,
-                        itemBuilder: (context, i) {
-                          final t = tasks[i];
-                          return _TaskCard(
-                            key: ValueKey('sb.task.${t.id}'),
-                            task: t,
-                            title:
-                                t.title.isEmpty ? r.taskListUntitled : t.title,
-                            selected: t.id == selectedId,
-                            onTap: () => onOpenTask(t.id),
-                            onLongPress: onTaskAction == null
-                                ? null
-                                : () => onTaskAction!(t.id),
-                          );
-                        },
-                      ),
+                    : Builder(builder: (context) {
+                        // Rows 135 and 122: the recently-updated list is
+                        // sectioned. Pinned sessions get their own labelled
+                        // section instead of being floated to the top
+                        // unlabelled (the reference's taskList.pinnedSection),
+                        // and the rest are grouped by the period of their last
+                        // activity (taskTimeline.today .. older).
+                        final sections = sidebarSections(
+                            tasks,
+                            now ?? DateTime.now(),
+                            SidebarSectionLabels(
+                              pinned: r.taskListPinnedSection,
+                              periods: {
+                                SidebarPeriod.today: r.taskTimelineToday,
+                                SidebarPeriod.yesterday:
+                                    r.taskTimelineYesterday,
+                                SidebarPeriod.thisWeek: r.taskTimelineThisWeek,
+                                SidebarPeriod.lastWeek: r.taskTimelineLastWeek,
+                                SidebarPeriod.thisMonth: r.taskTimelineThisMonth,
+                                SidebarPeriod.lastMonth: r.taskTimelineLastMonth,
+                                SidebarPeriod.older: r.taskTimelineOlder,
+                              },
+                            ));
+                        return ListView(
+                          padding:
+                              const EdgeInsetsDirectional.fromSTEB(8, 8, 8, 8),
+                          children: [
+                            for (final s in sections) ...[
+                              if (s.label != null)
+                                _SectionHeader(
+                                    key: ValueKey('sb.section.${s.label}'),
+                                    label: s.label!),
+                              for (final t in s.tasks)
+                                _TaskCard(
+                                  key: ValueKey('sb.task.${t.id}'),
+                                  task: t,
+                                  title: t.title.isEmpty
+                                      ? r.taskListUntitled
+                                      : t.title,
+                                  selected: t.id == selectedId,
+                                  onTap: () => onOpenTask(t.id),
+                                  onLongPress: onTaskAction == null
+                                      ? null
+                                      : () => onTaskAction!(t.id),
+                                ),
+                            ],
+                          ],
+                        );
+                      }),
           ),
           Padding(
             padding: EdgeInsetsDirectional.fromSTEB(8, 8, 8, 8 + safe.bottom),
@@ -537,6 +658,35 @@ class _NavRow extends StatelessWidget {
 /// Original task row: 12px-radius card, border/25, card/40 fill, selected
 /// fill with border; 16px status slot (unread blue dot, error dot, spinner),
 /// title fades at the end instead of an ellipsis.
+/// A section label in the recently-updated list: the pinned section and the
+/// period buckets. Same words and shape as the list's own band title, so a
+/// section reads as a label and not as a row.
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({super.key, required this.label});
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final words = label.toUpperCase();
+    return Semantics(
+      container: true,
+      header: true,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(10, 10, 10, 4),
+        child: Text(
+          words,
+          style: context.typography.xs.copyWith(
+            color: colors.foregroundSubtle,
+            fontWeight: FontWeight.w500,
+            letterSpacing: hasCursiveLetters(label) ? 0 : 1.4,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _TaskCard extends StatelessWidget {
   const _TaskCard({super.key, required this.task, required this.title, required this.selected, required this.onTap, this.onLongPress});
   final SidebarTask task;

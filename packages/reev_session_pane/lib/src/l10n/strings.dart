@@ -917,7 +917,7 @@ class PaneStrings {
         'تحتاج هذه الأداة إلى مكتبة نصية غير مخزنة بعد. اتصل بالإنترنت وأعد المحاولة.',
     'genUiSnapshot': 'معاينة محفوظة',
     'genUiExpand': 'توسيع',
-    'genUiCollapse': 'طي',
+    'genUiCollapse': 'طيّ',
     'genUiConfirm': 'يريد العرض التفاعلي إرسال رسالة',
     'genUiOpenLink': 'فتح الرابط؟',
     'genUiOpenLinkGo': 'فتح',

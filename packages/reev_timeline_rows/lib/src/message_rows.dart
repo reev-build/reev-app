@@ -450,6 +450,20 @@ class ReevAssistantTextRow extends StatelessWidget {
               hookTurnId: hookTurnId,
               timeText: replyTimeLabel(context, view.createdAtMs,
                   now: ReevRowClock.of(context)())),
+        // The reference's second mount: a turn that ran hooks but has no reply
+        // bar to carry them still offers the entry, alone. That is the case
+        // someone most wants to reach - a hook blocked or failed and the reply
+        // never completed - and ConversationTurnGroup draws a bar holding just
+        // the hook details when there is no assistant action bar for it.
+        if (view.state != 'complete' &&
+            !view.hideActions &&
+            hookInvocations.isNotEmpty &&
+            hookTurnId != null)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: ReevHookDetailsAction(
+                rows: hookInvocations, turnId: hookTurnId!, compact: true),
+          ),
       ],
     );
   }

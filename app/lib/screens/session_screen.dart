@@ -777,6 +777,9 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       {int? retryStrongerRowId}) {
     final raw = _c.rawRow(row.id);
     if (raw == null) return null;
+    // The reply bar's hook details takes the turn's hook rows plus its id; a
+    // row with no turn has neither, so the entry does not draw.
+    final turnId = raw['turnId'] as String?;
     // Editing replaces the bubble in place (reference ConversationRowView: the
     // bubble is not rendered while editing).
     if ('${row.id}' == _editingRowId) {
@@ -827,6 +830,13 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               ? null
               : (rowId) => _retryStronger(context, '$rowId'),
       retryStrongerRowId: retryStrongerRowId,
+      hookInvocations: turnId == null
+          ? const <HookInvocationView>[]
+          : [
+              for (final h in _c.hookInvocationsFor(turnId))
+                HookInvocationView(h),
+            ],
+      hookTurnId: turnId,
       toolRenderer: (ctx, v) {
         // A permission prompt that timed out comes back as a tool error whose
         // message is the engine's own sentence, "Permission denied: no answer"

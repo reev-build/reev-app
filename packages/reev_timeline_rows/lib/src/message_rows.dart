@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_design/reev_design.dart';
 
+import 'hook_details.dart';
 import 'row_clock.dart';
 import 'strings.dart';
 import 'bot_group.dart';
@@ -32,7 +33,7 @@ class ReevMessageActions extends StatelessWidget {
     this.onFeedback,
     this.onRetryStronger,
     this.hookInvocations = const [],
-    this.onHookDetails,
+    this.hookTurnId,
   });
 
   /// The rating stored on the reply and the sink for a new one. The pair is
@@ -70,12 +71,12 @@ class ReevMessageActions extends StatelessWidget {
   /// The turn's hook invocations, for the details entry.
   ///
   /// The reference does not draw hooks as transcript rows: it puts them behind
-  /// this bar's details control (ConversationHookDetailsAction, rows + turnId).
-  /// So the entry exists only when the turn has hooks, and [onHookDetails] is
-  /// the host's way of opening them - until a host supplies it there is nowhere
-  /// to go and nothing is drawn.
+  /// this bar's details control, which takes exactly these two inputs
+  /// (ConversationHookDetailsAction, rows + turnId, ConversationRowView.tsx:1547).
+  /// The entry draws only when the turn has hooks that ran, and the popover is
+  /// the control's own - there is no host callback behind it.
   final List<HookInvocationView> hookInvocations;
-  final VoidCallback? onHookDetails;
+  final String? hookTurnId;
 
   /// Read-aloud entry (shown only when the host supplies it). [speaking]
   /// turns it into the stop action.
@@ -100,14 +101,9 @@ class ReevMessageActions extends StatelessWidget {
             onTap: onSpeak!),
       if (onFork != null)
         _GhostAction(icon: Icons.call_split, label: t('chat.message.fork'), onTap: onFork!),
-      if (hookInvocations.isNotEmpty && onHookDetails != null)
-        _GhostAction(
-          key: const ValueKey('message-hook-details'),
-          compact: compact,
-          icon: Icons.rule,
-          label: t('chat.hooks.label'),
-          onTap: onHookDetails,
-        ),
+      if (hookInvocations.isNotEmpty && hookTurnId != null)
+        ReevHookDetailsAction(
+            rows: hookInvocations, turnId: hookTurnId!, compact: compact),
       if (onRetryStronger != null)
         _GhostAction(
             key: const ValueKey('message-retry-stronger'),
@@ -385,9 +381,9 @@ class _ReevUserInputRowState extends State<ReevUserInputRow> {
 /// failed end states get a muted note.
 class ReevAssistantTextRow extends StatelessWidget {
   const ReevAssistantTextRow(
-      {super.key, required this.view, this.textBuilder, this.onFork, this.onSpeak, this.speaking = false, this.onFeedback, this.onRetryStronger, this.hookInvocations = const [], this.onHookDetails});
+      {super.key, required this.view, this.textBuilder, this.onFork, this.onSpeak, this.speaking = false, this.onFeedback, this.onRetryStronger, this.hookInvocations = const [], this.hookTurnId});
   final List<HookInvocationView> hookInvocations;
-  final VoidCallback? onHookDetails;
+  final String? hookTurnId;
   final AssistantTextView view;
   final Widget Function(BuildContext, String text, bool streaming)? textBuilder;
 
@@ -458,7 +454,7 @@ class ReevAssistantTextRow extends StatelessWidget {
               onFeedback: onFeedback,
               onRetryStronger: onRetryStronger,
               hookInvocations: hookInvocations,
-              onHookDetails: onHookDetails,
+              hookTurnId: hookTurnId,
               timeText: replyTimeLabel(context, view.createdAtMs,
                   now: ReevRowClock.of(context)())),
       ],

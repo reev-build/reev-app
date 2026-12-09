@@ -27948,6 +27948,242 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String settingsPluginsReviewAllowed(String kinds) {
     return 'Allowed: $kinds';
   }
+
+  @override
+  String get sessionPaneRewindTitle => 'Rewind';
+
+  @override
+  String get sessionPaneRewindHere => 'Rewind to here';
+
+  @override
+  String get sessionPaneRewindSwipeHint => 'Swipe to rewind to this message';
+
+  @override
+  String get sessionPaneRewindActions => 'Rewind options';
+
+  @override
+  String get sessionPaneActRestoreAll => 'Restore code and conversation';
+
+  @override
+  String get sessionPaneActRestoreAllHint =>
+      'Files and chat go back to this point';
+
+  @override
+  String get sessionPaneActConversation => 'Restore conversation only';
+
+  @override
+  String get sessionPaneActConversationHint =>
+      'Chat goes back, files stay as they are';
+
+  @override
+  String get sessionPaneActCode => 'Restore code only';
+
+  @override
+  String get sessionPaneActCodeHint => 'Files go back, chat stays as it is';
+
+  @override
+  String get sessionPaneActSummarize => 'Summarize from here';
+
+  @override
+  String get sessionPaneActSummarizeHint =>
+      'Replace later messages with a short summary';
+
+  @override
+  String get sessionPaneDryRun => 'Files that will change';
+
+  @override
+  String get sessionPaneDryRunNone => 'No files will change';
+
+  @override
+  String get sessionPaneDryRunLoading => 'Checking files';
+
+  @override
+  String get sessionPaneConfirmRewind => 'Rewind';
+
+  @override
+  String get sessionPaneConfirmSummarize => 'Summarize';
+
+  @override
+  String get sessionPaneChooseConflict => 'Choose how to handle the conflicts';
+
+  @override
+  String get sessionPaneTurnDone => 'Done';
+
+  @override
+  String get sessionPaneTurnUpcoming => 'Not run';
+
+  @override
+  String sessionPaneFilesSelected(String n, String total) {
+    return '$n of $total files selected';
+  }
+
+  @override
+  String get sessionPaneSession => 'This session';
+
+  @override
+  String get sessionPaneCacheHit => 'Cache hit';
+
+  @override
+  String get sessionPaneModels => 'By model';
+
+  @override
+  String get sessionPaneBudgets => 'Budgets';
+
+  @override
+  String sessionPaneBudgetOf(String spent, String limit) {
+    return '$spent of $limit';
+  }
+
+  @override
+  String get sessionPaneOverBudget => 'Over budget';
+
+  @override
+  String get sessionPaneNearBudget => 'Close to the limit';
+
+  @override
+  String get sessionPaneMobileData => 'Mobile data';
+
+  @override
+  String get sessionPaneWifiOnly => 'Wi-Fi only';
+
+  @override
+  String get sessionPaneWifiOnlyHint => 'Pause large transfers on mobile data';
+
+  @override
+  String get sessionPaneDataThisMonth => 'Used this month';
+
+  @override
+  String get sessionPaneRecorder => 'Recorder';
+
+  @override
+  String sessionPaneShare(String pct) {
+    return '$pct% of cost';
+  }
+
+  @override
+  String get sessionPaneSubError => 'Could not load subagents';
+
+  @override
+  String sessionPaneSubSummary(String running, String done, String failed) {
+    return '$running running, $done done, $failed failed';
+  }
+
+  @override
+  String get sessionPaneTabInbox => 'Inbox';
+
+  @override
+  String get sessionPaneInboxEmpty => 'Inbox is empty';
+
+  @override
+  String sessionPaneInboxUnread(String n) {
+    return '$n unread';
+  }
+
+  @override
+  String get sessionPaneNewAuto => 'New automation';
+
+  @override
+  String get sessionPaneTemplates => 'Templates';
+
+  @override
+  String get sessionPaneEditAuto => 'Edit automation';
+
+  @override
+  String get sessionPanePrompt => 'What should it do?';
+
+  @override
+  String get sessionPaneBudget => 'Budget per run (USD)';
+
+  @override
+  String get sessionPaneDeleteAuto => 'Delete automation';
+
+  @override
+  String get sessionPaneDeleteAutoBody =>
+      'This removes the automation and its run history.';
+
+  @override
+  String get sessionPaneProfile => 'Profile';
+
+  @override
+  String get sessionPaneWeekdays => 'Weekdays';
+
+  @override
+  String get sessionPaneCronExpr => 'Cron expression';
+
+  @override
+  String get sessionPaneCronInvalid => 'Use 5 fields, e.g. 0 9 * * 1-5';
+
+  @override
+  String get sessionPaneOnce => 'Once';
+
+  @override
+  String sessionPaneEveryN(String n) {
+    return 'Every $n min';
+  }
+
+  @override
+  String get sessionPaneEveryOne => 'Every 1 min';
+
+  @override
+  String get sessionPaneEveryTwo => 'Every 2 min';
+
+  @override
+  String get sessionPanePaused => 'Paused';
+
+  @override
+  String sessionPaneNextAt(String when) {
+    return 'Next: $when';
+  }
+
+  @override
+  String sessionPaneLastAt(String when) {
+    return 'Last: $when';
+  }
+
+  @override
+  String get sessionPaneNeverRun => 'Never ran';
+
+  @override
+  String sessionPaneMissed(String n) {
+    return '$n missed';
+  }
+
+  @override
+  String sessionPaneMissedHint(String n) {
+    return '$n runs were missed while the device was off';
+  }
+
+  @override
+  String get sessionPaneApprovalNeeded => 'Needs approval';
+
+  @override
+  String get sessionPaneExactCommand => 'Exact command';
+
+  @override
+  String get sessionPaneExactDiff => 'Exact change';
+
+  @override
+  String get sessionPaneRunFailed => 'Run failed';
+
+  @override
+  String get sessionPanePromptRequired => 'Describe what it should do';
+
+  @override
+  String get sessionPaneBudgetInvalid => 'Enter a number';
+
+  @override
+  String get sessionPaneUseTemplate => 'Use template';
+
+  @override
+  String sessionPaneFromAuto(String name) {
+    return 'From $name';
+  }
+
+  @override
+  String get sessionPaneHourly => 'Hourly';
+
+  @override
+  String get sessionPaneAt => 'at';
 }
 
 /// The translations for English (`en_XA`).
@@ -56524,4 +56760,246 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String settingsPluginsReviewAllowed(String kinds) {
     return '[Àłłõwéđ: ··$kinds]';
   }
+
+  @override
+  String get sessionPaneRewindTitle => '[Réwîñđ··]';
+
+  @override
+  String get sessionPaneRewindHere => '[Réwîñđ ŧõ héré····]';
+
+  @override
+  String get sessionPaneRewindSwipeHint =>
+      '[Šwîpé ŧõ réwîñđ ŧõ ŧhîš méššàgé····~~~~~]';
+
+  @override
+  String get sessionPaneRewindActions => '[Réwîñđ õpŧîõñš····]';
+
+  @override
+  String get sessionPaneActRestoreAll =>
+      '[Réšŧõré çõđé àñđ çõñvéršàŧîõñ····~~~~~]';
+
+  @override
+  String get sessionPaneActRestoreAllHint =>
+      '[Fîłéš àñđ çhàŧ gõ bàçk ŧõ ŧhîš põîñŧ····~~~~~~]';
+
+  @override
+  String get sessionPaneActConversation =>
+      '[Réšŧõré çõñvéršàŧîõñ õñłý····~~~~]';
+
+  @override
+  String get sessionPaneActConversationHint =>
+      '[Çhàŧ gõéš bàçk, fîłéš šŧàý àš ŧhéý àré····~~~~~~]';
+
+  @override
+  String get sessionPaneActCode => '[Réšŧõré çõđé õñłý····~]';
+
+  @override
+  String get sessionPaneActCodeHint =>
+      '[Fîłéš gõ bàçk, çhàŧ šŧàýš àš îŧ îš····~~~~~]';
+
+  @override
+  String get sessionPaneActSummarize => '[Šümmàrîzé frõm héré····~]';
+
+  @override
+  String get sessionPaneActSummarizeHint =>
+      '[Répłàçé łàŧér méššàgéš wîŧh à šhõrŧ šümmàrý····~~~~~~~~]';
+
+  @override
+  String get sessionPaneDryRun => '[Fîłéš ŧhàŧ wîłł çhàñgé····~~]';
+
+  @override
+  String get sessionPaneDryRunNone => '[Ñõ fîłéš wîłł çhàñgé····~]';
+
+  @override
+  String get sessionPaneDryRunLoading => '[Çhéçkîñg fîłéš····]';
+
+  @override
+  String get sessionPaneConfirmRewind => '[Réwîñđ··]';
+
+  @override
+  String get sessionPaneConfirmSummarize => '[Šümmàrîzé···]';
+
+  @override
+  String get sessionPaneChooseConflict =>
+      '[Çhõõšé hõw ŧõ hàñđłé ŧhé çõñfłîçŧš····~~~~~~]';
+
+  @override
+  String get sessionPaneTurnDone => '[Đõñé·]';
+
+  @override
+  String get sessionPaneTurnUpcoming => '[Ñõŧ rüñ··]';
+
+  @override
+  String sessionPaneFilesSelected(String n, String total) {
+    return '[$n õf ·$total fîłéš šéłéçŧéđ····]';
+  }
+
+  @override
+  String get sessionPaneSession => '[Ŧhîš šéššîõñ···]';
+
+  @override
+  String get sessionPaneCacheHit => '[Çàçhé hîŧ··]';
+
+  @override
+  String get sessionPaneModels => '[Bý mõđéł··]';
+
+  @override
+  String get sessionPaneBudgets => '[Büđgéŧš··]';
+
+  @override
+  String sessionPaneBudgetOf(String spent, String limit) {
+    return '[$spent õf ·$limit]';
+  }
+
+  @override
+  String get sessionPaneOverBudget => '[Õvér büđgéŧ···]';
+
+  @override
+  String get sessionPaneNearBudget => '[Çłõšé ŧõ ŧhé łîmîŧ····~]';
+
+  @override
+  String get sessionPaneMobileData => '[Mõbîłé đàŧà···]';
+
+  @override
+  String get sessionPaneWifiOnly => '[Wî-Fî õñłý··]';
+
+  @override
+  String get sessionPaneWifiOnlyHint =>
+      '[Pàüšé łàrgé ŧràñšférš õñ mõbîłé đàŧà····~~~~~~]';
+
+  @override
+  String get sessionPaneDataThisMonth => '[Üšéđ ŧhîš mõñŧh····]';
+
+  @override
+  String get sessionPaneRecorder => '[Réçõrđér··]';
+
+  @override
+  String sessionPaneShare(String pct) {
+    return '[$pct% õf çõšŧ··]';
+  }
+
+  @override
+  String get sessionPaneSubError => '[Çõüłđ ñõŧ łõàđ šübàgéñŧš····~~~]';
+
+  @override
+  String sessionPaneSubSummary(String running, String done, String failed) {
+    return '[$running rüññîñg, ··$done đõñé, ·$failed fàîłéđ··]';
+  }
+
+  @override
+  String get sessionPaneTabInbox => '[Îñbõx·]';
+
+  @override
+  String get sessionPaneInboxEmpty => '[Îñbõx îš émpŧý····]';
+
+  @override
+  String sessionPaneInboxUnread(String n) {
+    return '[$n üñréàđ··]';
+  }
+
+  @override
+  String get sessionPaneNewAuto => '[Ñéw àüŧõmàŧîõñ····]';
+
+  @override
+  String get sessionPaneTemplates => '[Ŧémpłàŧéš···]';
+
+  @override
+  String get sessionPaneEditAuto => '[Éđîŧ àüŧõmàŧîõñ····]';
+
+  @override
+  String get sessionPanePrompt => '[Whàŧ šhõüłđ îŧ đõ?····]';
+
+  @override
+  String get sessionPaneBudget => '[Büđgéŧ pér rüñ (ÜŠĐ)····~]';
+
+  @override
+  String get sessionPaneDeleteAuto => '[Đéłéŧé àüŧõmàŧîõñ····~]';
+
+  @override
+  String get sessionPaneDeleteAutoBody =>
+      '[Ŧhîš rémõvéš ŧhé àüŧõmàŧîõñ àñđ îŧš rüñ hîšŧõrý.····~~~~~~~~~~]';
+
+  @override
+  String get sessionPaneProfile => '[Prõfîłé··]';
+
+  @override
+  String get sessionPaneWeekdays => '[Wéékđàýš··]';
+
+  @override
+  String get sessionPaneCronExpr => '[Çrõñ éxpréššîõñ····]';
+
+  @override
+  String get sessionPaneCronInvalid => '[Üšé 5 fîéłđš, é.g. 0 9 * * 1-5····~]';
+
+  @override
+  String get sessionPaneOnce => '[Õñçé·]';
+
+  @override
+  String sessionPaneEveryN(String n) {
+    return '[Évérý ·$n mîñ·]';
+  }
+
+  @override
+  String get sessionPaneEveryOne => '[Évérý 1 mîñ···]';
+
+  @override
+  String get sessionPaneEveryTwo => '[Évérý 2 mîñ···]';
+
+  @override
+  String get sessionPanePaused => '[Pàüšéđ··]';
+
+  @override
+  String sessionPaneNextAt(String when) {
+    return '[Ñéxŧ: ·$when]';
+  }
+
+  @override
+  String sessionPaneLastAt(String when) {
+    return '[Łàšŧ: ·$when]';
+  }
+
+  @override
+  String get sessionPaneNeverRun => '[Ñévér ràñ··]';
+
+  @override
+  String sessionPaneMissed(String n) {
+    return '[$n mîššéđ··]';
+  }
+
+  @override
+  String sessionPaneMissedHint(String n) {
+    return '[$n rüñš wéré mîššéđ whîłé ŧhé đévîçé wàš õff····~~~~~~~]';
+  }
+
+  @override
+  String get sessionPaneApprovalNeeded => '[Ñééđš àpprõvàł····]';
+
+  @override
+  String get sessionPaneExactCommand => '[Éxàçŧ çõmmàñđ····]';
+
+  @override
+  String get sessionPaneExactDiff => '[Éxàçŧ çhàñgé···]';
+
+  @override
+  String get sessionPaneRunFailed => '[Rüñ fàîłéđ···]';
+
+  @override
+  String get sessionPanePromptRequired => '[Đéšçrîbé whàŧ îŧ šhõüłđ đõ····~~~]';
+
+  @override
+  String get sessionPaneBudgetInvalid => '[Éñŧér à ñümbér····]';
+
+  @override
+  String get sessionPaneUseTemplate => '[Üšé ŧémpłàŧé···]';
+
+  @override
+  String sessionPaneFromAuto(String name) {
+    return '[Frõm ·$name]';
+  }
+
+  @override
+  String get sessionPaneHourly => '[Hõürłý··]';
+
+  @override
+  String get sessionPaneAt => '[àŧ·]';
 }

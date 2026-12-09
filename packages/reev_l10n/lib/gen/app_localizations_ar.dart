@@ -5031,7 +5031,7 @@ class ReevL10nAr extends ReevL10n {
   String get genUiExpand => 'توسيع';
 
   @override
-  String get genUiCollapse => 'طي';
+  String get genUiCollapse => 'طيّ';
 
   @override
   String get genUiExpanded => 'معروض في العرض الموسَّع';
@@ -21823,7 +21823,7 @@ class ReevL10nAr extends ReevL10n {
   String get feedbackProcessCurrentLatest => 'الأحدث:';
 
   @override
-  String get feedbackProgressTitle => 'التقدم';
+  String get feedbackProgressTitle => 'التقدّم';
 
   @override
   String get feedbackProgressCurrentHandler => 'المسؤول الحالي:';
@@ -24796,7 +24796,7 @@ class ReevL10nAr extends ReevL10n {
       count,
       locale: localeName,
       other: '$count أداة',
-      many: '$count أداة',
+      many: '$count أداةً',
       few: '$count أدوات',
       two: 'أداتان',
       one: 'أداة واحدة',
@@ -25251,7 +25251,7 @@ class ReevL10nAr extends ReevL10n {
       count,
       locale: localeName,
       other: '$count أداة',
-      many: '$count أداة',
+      many: '$count أداةً',
       few: '$count أدوات',
       two: 'أداتان',
       one: 'أداة واحدة',
@@ -25266,7 +25266,7 @@ class ReevL10nAr extends ReevL10n {
       count,
       locale: localeName,
       other: '$count أداة',
-      many: '$count أداة',
+      many: '$count أداةً',
       few: '$count أدوات',
       two: 'أداتان',
       one: 'أداة واحدة',
@@ -25281,7 +25281,7 @@ class ReevL10nAr extends ReevL10n {
       count,
       locale: localeName,
       other: '$count أداة',
-      many: '$count أداة',
+      many: '$count أداةً',
       few: '$count أدوات',
       two: 'أداتان',
       one: 'أداة واحدة',
@@ -27041,7 +27041,7 @@ class ReevL10nAr extends ReevL10n {
   String get screensExpand => 'توسيع';
 
   @override
-  String get screensCollapse => 'طي';
+  String get screensCollapse => 'طيّ';
 
   @override
   String get automationsErrorTitle => 'تعذّر تحميل الأتمتة';
@@ -27598,7 +27598,7 @@ class ReevL10nAr extends ReevL10n {
   String get reviewKindAdded => 'مضاف';
 
   @override
-  String get reviewKindModified => 'معدّل';
+  String get reviewKindModified => 'معدَّل';
 
   @override
   String get reviewKindDeleted => 'محذوف';

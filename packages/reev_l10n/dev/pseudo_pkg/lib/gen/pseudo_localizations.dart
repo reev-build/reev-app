@@ -45884,6 +45884,426 @@ abstract class ReevPseudoL10n {
   /// In en, this message translates to:
   /// **'Allowed: {kinds}'**
   String settingsPluginsReviewAllowed(String kinds);
+
+  /// Session pane rewindTitle, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Rewind'**
+  String get sessionPaneRewindTitle;
+
+  /// Session pane rewindHere, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Rewind to here'**
+  String get sessionPaneRewindHere;
+
+  /// Session pane rewindSwipeHint, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Swipe to rewind to this message'**
+  String get sessionPaneRewindSwipeHint;
+
+  /// Session pane rewindActions, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Rewind options'**
+  String get sessionPaneRewindActions;
+
+  /// Session pane actRestoreAll, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore code and conversation'**
+  String get sessionPaneActRestoreAll;
+
+  /// Session pane actRestoreAllHint, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Files and chat go back to this point'**
+  String get sessionPaneActRestoreAllHint;
+
+  /// Session pane actConversation, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore conversation only'**
+  String get sessionPaneActConversation;
+
+  /// Session pane actConversationHint, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Chat goes back, files stay as they are'**
+  String get sessionPaneActConversationHint;
+
+  /// Session pane actCode, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore code only'**
+  String get sessionPaneActCode;
+
+  /// Session pane actCodeHint, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Files go back, chat stays as it is'**
+  String get sessionPaneActCodeHint;
+
+  /// Session pane actSummarize, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Summarize from here'**
+  String get sessionPaneActSummarize;
+
+  /// Session pane actSummarizeHint, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace later messages with a short summary'**
+  String get sessionPaneActSummarizeHint;
+
+  /// Session pane dryRun, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Files that will change'**
+  String get sessionPaneDryRun;
+
+  /// Session pane dryRunNone, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'No files will change'**
+  String get sessionPaneDryRunNone;
+
+  /// Session pane dryRunLoading, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking files'**
+  String get sessionPaneDryRunLoading;
+
+  /// Session pane confirmRewind, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Rewind'**
+  String get sessionPaneConfirmRewind;
+
+  /// Session pane confirmSummarize, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Summarize'**
+  String get sessionPaneConfirmSummarize;
+
+  /// Session pane chooseConflict, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose how to handle the conflicts'**
+  String get sessionPaneChooseConflict;
+
+  /// Session pane turnDone, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get sessionPaneTurnDone;
+
+  /// Session pane turnUpcoming, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Not run'**
+  String get sessionPaneTurnUpcoming;
+
+  /// Session pane filesSelected, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'{n} of {total} files selected'**
+  String sessionPaneFilesSelected(String n, String total);
+
+  /// Session pane session, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'This session'**
+  String get sessionPaneSession;
+
+  /// Session pane cacheHit, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Cache hit'**
+  String get sessionPaneCacheHit;
+
+  /// Session pane models, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'By model'**
+  String get sessionPaneModels;
+
+  /// Session pane budgets, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Budgets'**
+  String get sessionPaneBudgets;
+
+  /// Session pane budgetOf, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'{spent} of {limit}'**
+  String sessionPaneBudgetOf(String spent, String limit);
+
+  /// Session pane overBudget, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Over budget'**
+  String get sessionPaneOverBudget;
+
+  /// Session pane nearBudget, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Close to the limit'**
+  String get sessionPaneNearBudget;
+
+  /// Session pane mobileData, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Mobile data'**
+  String get sessionPaneMobileData;
+
+  /// Session pane wifiOnly, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Wi-Fi only'**
+  String get sessionPaneWifiOnly;
+
+  /// Session pane wifiOnlyHint, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause large transfers on mobile data'**
+  String get sessionPaneWifiOnlyHint;
+
+  /// Session pane dataThisMonth, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Used this month'**
+  String get sessionPaneDataThisMonth;
+
+  /// Session pane recorder, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Recorder'**
+  String get sessionPaneRecorder;
+
+  /// Session pane share, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'{pct}% of cost'**
+  String sessionPaneShare(String pct);
+
+  /// Session pane subError, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load subagents'**
+  String get sessionPaneSubError;
+
+  /// Session pane subSummary, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'{running} running, {done} done, {failed} failed'**
+  String sessionPaneSubSummary(String running, String done, String failed);
+
+  /// Session pane tabInbox, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Inbox'**
+  String get sessionPaneTabInbox;
+
+  /// Session pane inboxEmpty, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Inbox is empty'**
+  String get sessionPaneInboxEmpty;
+
+  /// Session pane inboxUnread, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'{n} unread'**
+  String sessionPaneInboxUnread(String n);
+
+  /// Session pane newAuto, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'New automation'**
+  String get sessionPaneNewAuto;
+
+  /// Session pane templates, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Templates'**
+  String get sessionPaneTemplates;
+
+  /// Session pane editAuto, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit automation'**
+  String get sessionPaneEditAuto;
+
+  /// Session pane prompt, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'What should it do?'**
+  String get sessionPanePrompt;
+
+  /// Session pane budget, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Budget per run (USD)'**
+  String get sessionPaneBudget;
+
+  /// Session pane deleteAuto, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete automation'**
+  String get sessionPaneDeleteAuto;
+
+  /// Session pane deleteAutoBody, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'This removes the automation and its run history.'**
+  String get sessionPaneDeleteAutoBody;
+
+  /// Session pane profile, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile'**
+  String get sessionPaneProfile;
+
+  /// Session pane weekdays, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Weekdays'**
+  String get sessionPaneWeekdays;
+
+  /// Session pane cronExpr, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Cron expression'**
+  String get sessionPaneCronExpr;
+
+  /// Session pane cronInvalid, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Use 5 fields, e.g. 0 9 * * 1-5'**
+  String get sessionPaneCronInvalid;
+
+  /// Session pane once, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Once'**
+  String get sessionPaneOnce;
+
+  /// Session pane everyN, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Every {n} min'**
+  String sessionPaneEveryN(String n);
+
+  /// Session pane everyOne, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Every 1 min'**
+  String get sessionPaneEveryOne;
+
+  /// Session pane everyTwo, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Every 2 min'**
+  String get sessionPaneEveryTwo;
+
+  /// Session pane paused, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused'**
+  String get sessionPanePaused;
+
+  /// Session pane nextAt, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Next: {when}'**
+  String sessionPaneNextAt(String when);
+
+  /// Session pane lastAt, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Last: {when}'**
+  String sessionPaneLastAt(String when);
+
+  /// Session pane neverRun, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Never ran'**
+  String get sessionPaneNeverRun;
+
+  /// Session pane missed, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'{n} missed'**
+  String sessionPaneMissed(String n);
+
+  /// Session pane missedHint, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'{n} runs were missed while the device was off'**
+  String sessionPaneMissedHint(String n);
+
+  /// Session pane approvalNeeded, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs approval'**
+  String get sessionPaneApprovalNeeded;
+
+  /// Session pane exactCommand, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Exact command'**
+  String get sessionPaneExactCommand;
+
+  /// Session pane exactDiff, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Exact change'**
+  String get sessionPaneExactDiff;
+
+  /// Session pane runFailed, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Run failed'**
+  String get sessionPaneRunFailed;
+
+  /// Session pane promptRequired, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Describe what it should do'**
+  String get sessionPanePromptRequired;
+
+  /// Session pane budgetInvalid, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a number'**
+  String get sessionPaneBudgetInvalid;
+
+  /// Session pane useTemplate, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Use template'**
+  String get sessionPaneUseTemplate;
+
+  /// Session pane fromAuto, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'From {name}'**
+  String sessionPaneFromAuto(String name);
+
+  /// Session pane hourly, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'Hourly'**
+  String get sessionPaneHourly;
+
+  /// Session pane at, moved out of the hand-maintained ScreenStrings map.
+  ///
+  /// In en, this message translates to:
+  /// **'at'**
+  String get sessionPaneAt;
 }
 
 class _ReevPseudoL10nDelegate extends LocalizationsDelegate<ReevPseudoL10n> {

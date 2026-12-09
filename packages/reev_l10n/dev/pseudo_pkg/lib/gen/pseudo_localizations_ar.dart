@@ -28657,6 +28657,242 @@ class ReevPseudoL10nAr extends ReevPseudoL10n {
   String settingsPluginsReviewAllowed(String kinds) {
     return 'اسسضلجث: ⁨$kinds⁩';
   }
+
+  @override
+  String get sessionPaneRewindTitle => 'عجلذصث';
+
+  @override
+  String get sessionPaneRewindHere => 'عجلذصث فض دجعج';
+
+  @override
+  String get sessionPaneRewindSwipeHint => 'غلذطج فض عجلذصث فض فدذغ شجغغاخج';
+
+  @override
+  String get sessionPaneRewindActions => 'عجلذصث ضطفذضصغ';
+
+  @override
+  String get sessionPaneActRestoreAll => 'عجغفضعج تضثج اصث تضصكجعغافذضص';
+
+  @override
+  String get sessionPaneActRestoreAllHint =>
+      'حذسجغ اصث تداف خض باتز فض فدذغ طضذصف';
+
+  @override
+  String get sessionPaneActConversation => 'عجغفضعج تضصكجعغافذضص ضصسن';
+
+  @override
+  String get sessionPaneActConversationHint =>
+      'تداف خضجغ باتز, حذسجغ غفان اغ فدجن اعج';
+
+  @override
+  String get sessionPaneActCode => 'عجغفضعج تضثج ضصسن';
+
+  @override
+  String get sessionPaneActCodeHint => 'حذسجغ خض باتز, تداف غفانغ اغ ذف ذغ';
+
+  @override
+  String get sessionPaneActSummarize => 'غقششاعذهج حعضش دجعج';
+
+  @override
+  String get sessionPaneActSummarizeHint =>
+      'عجطساتج سافجع شجغغاخجغ لذفد ا غدضعف غقششاعن';
+
+  @override
+  String get sessionPaneDryRun => 'حذسجغ فداف لذسس تداصخج';
+
+  @override
+  String get sessionPaneDryRunNone => 'صض حذسجغ لذسس تداصخج';
+
+  @override
+  String get sessionPaneDryRunLoading => 'تدجتزذصخ حذسجغ';
+
+  @override
+  String get sessionPaneConfirmRewind => 'عجلذصث';
+
+  @override
+  String get sessionPaneConfirmSummarize => 'غقششاعذهج';
+
+  @override
+  String get sessionPaneChooseConflict => 'تدضضغج دضل فض داصثسج فدج تضصحسذتفغ';
+
+  @override
+  String get sessionPaneTurnDone => 'ثضصج';
+
+  @override
+  String get sessionPaneTurnUpcoming => 'صضف عقص';
+
+  @override
+  String sessionPaneFilesSelected(String n, String total) {
+    return '⁨$n⁩ ضح ⁨$total⁩ حذسجغ غجسجتفجث';
+  }
+
+  @override
+  String get sessionPaneSession => 'فدذغ غجغغذضص';
+
+  @override
+  String get sessionPaneCacheHit => 'تاتدج دذف';
+
+  @override
+  String get sessionPaneModels => 'بن شضثجس';
+
+  @override
+  String get sessionPaneBudgets => 'بقثخجفغ';
+
+  @override
+  String sessionPaneBudgetOf(String spent, String limit) {
+    return '⁨$spent⁩ ضح ⁨$limit⁩';
+  }
+
+  @override
+  String get sessionPaneOverBudget => 'ضكجع بقثخجف';
+
+  @override
+  String get sessionPaneNearBudget => 'تسضغج فض فدج سذشذف';
+
+  @override
+  String get sessionPaneMobileData => 'شضبذسج ثافا';
+
+  @override
+  String get sessionPaneWifiOnly => 'لذ-حذ ضصسن';
+
+  @override
+  String get sessionPaneWifiOnlyHint => 'طاقغج ساعخج فعاصغحجعغ ضص شضبذسج ثافا';
+
+  @override
+  String get sessionPaneDataThisMonth => 'قغجث فدذغ شضصفد';
+
+  @override
+  String get sessionPaneRecorder => 'عجتضعثجع';
+
+  @override
+  String sessionPaneShare(String pct) {
+    return '⁨$pct⁩% ضح تضغف';
+  }
+
+  @override
+  String get sessionPaneSubError => 'تضقسث صضف سضاث غقباخجصفغ';
+
+  @override
+  String sessionPaneSubSummary(String running, String done, String failed) {
+    return '⁨$running⁩ عقصصذصخ, ⁨$done⁩ ثضصج, ⁨$failed⁩ حاذسجث';
+  }
+
+  @override
+  String get sessionPaneTabInbox => 'ذصبضم';
+
+  @override
+  String get sessionPaneInboxEmpty => 'ذصبضم ذغ جشطفن';
+
+  @override
+  String sessionPaneInboxUnread(String n) {
+    return '⁨$n⁩ قصعجاث';
+  }
+
+  @override
+  String get sessionPaneNewAuto => 'صجل اقفضشافذضص';
+
+  @override
+  String get sessionPaneTemplates => 'فجشطسافجغ';
+
+  @override
+  String get sessionPaneEditAuto => 'جثذف اقفضشافذضص';
+
+  @override
+  String get sessionPanePrompt => 'لداف غدضقسث ذف ثض?';
+
+  @override
+  String get sessionPaneBudget => 'بقثخجف طجع عقص (قغث)';
+
+  @override
+  String get sessionPaneDeleteAuto => 'ثجسجفج اقفضشافذضص';
+
+  @override
+  String get sessionPaneDeleteAutoBody =>
+      'فدذغ عجشضكجغ فدج اقفضشافذضص اصث ذفغ عقص دذغفضعن.';
+
+  @override
+  String get sessionPaneProfile => 'طعضحذسج';
+
+  @override
+  String get sessionPaneWeekdays => 'لججزثانغ';
+
+  @override
+  String get sessionPaneCronExpr => 'تعضص جمطعجغغذضص';
+
+  @override
+  String get sessionPaneCronInvalid => 'قغج 5 حذجسثغ, ج.خ. 0 9 * * 1-5';
+
+  @override
+  String get sessionPaneOnce => 'ضصتج';
+
+  @override
+  String sessionPaneEveryN(String n) {
+    return 'جكجعن ⁨$n⁩ شذص';
+  }
+
+  @override
+  String get sessionPaneEveryOne => 'جكجعن 1 شذص';
+
+  @override
+  String get sessionPaneEveryTwo => 'جكجعن 2 شذص';
+
+  @override
+  String get sessionPanePaused => 'طاقغجث';
+
+  @override
+  String sessionPaneNextAt(String when) {
+    return 'صجمف: ⁨$when⁩';
+  }
+
+  @override
+  String sessionPaneLastAt(String when) {
+    return 'ساغف: ⁨$when⁩';
+  }
+
+  @override
+  String get sessionPaneNeverRun => 'صجكجع عاص';
+
+  @override
+  String sessionPaneMissed(String n) {
+    return '⁨$n⁩ شذغغجث';
+  }
+
+  @override
+  String sessionPaneMissedHint(String n) {
+    return '⁨$n⁩ عقصغ لجعج شذغغجث لدذسج فدج ثجكذتج لاغ ضحح';
+  }
+
+  @override
+  String get sessionPaneApprovalNeeded => 'صججثغ اططعضكاس';
+
+  @override
+  String get sessionPaneExactCommand => 'جماتف تضششاصث';
+
+  @override
+  String get sessionPaneExactDiff => 'جماتف تداصخج';
+
+  @override
+  String get sessionPaneRunFailed => 'عقص حاذسجث';
+
+  @override
+  String get sessionPanePromptRequired => 'ثجغتعذبج لداف ذف غدضقسث ثض';
+
+  @override
+  String get sessionPaneBudgetInvalid => 'جصفجع ا صقشبجع';
+
+  @override
+  String get sessionPaneUseTemplate => 'قغج فجشطسافج';
+
+  @override
+  String sessionPaneFromAuto(String name) {
+    return 'حعضش ⁨$name⁩';
+  }
+
+  @override
+  String get sessionPaneHourly => 'دضقعسن';
+
+  @override
+  String get sessionPaneAt => 'اف';
 }
 
 /// The translations for Arabic (`ar_XB`).
@@ -57312,4 +57548,240 @@ class ReevPseudoL10nArXb extends ReevPseudoL10nAr {
   String settingsPluginsReviewAllowed(String kinds) {
     return 'اسسضلجث: ⁨$kinds⁩';
   }
+
+  @override
+  String get sessionPaneRewindTitle => 'عجلذصث';
+
+  @override
+  String get sessionPaneRewindHere => 'عجلذصث فض دجعج';
+
+  @override
+  String get sessionPaneRewindSwipeHint => 'غلذطج فض عجلذصث فض فدذغ شجغغاخج';
+
+  @override
+  String get sessionPaneRewindActions => 'عجلذصث ضطفذضصغ';
+
+  @override
+  String get sessionPaneActRestoreAll => 'عجغفضعج تضثج اصث تضصكجعغافذضص';
+
+  @override
+  String get sessionPaneActRestoreAllHint =>
+      'حذسجغ اصث تداف خض باتز فض فدذغ طضذصف';
+
+  @override
+  String get sessionPaneActConversation => 'عجغفضعج تضصكجعغافذضص ضصسن';
+
+  @override
+  String get sessionPaneActConversationHint =>
+      'تداف خضجغ باتز, حذسجغ غفان اغ فدجن اعج';
+
+  @override
+  String get sessionPaneActCode => 'عجغفضعج تضثج ضصسن';
+
+  @override
+  String get sessionPaneActCodeHint => 'حذسجغ خض باتز, تداف غفانغ اغ ذف ذغ';
+
+  @override
+  String get sessionPaneActSummarize => 'غقششاعذهج حعضش دجعج';
+
+  @override
+  String get sessionPaneActSummarizeHint =>
+      'عجطساتج سافجع شجغغاخجغ لذفد ا غدضعف غقششاعن';
+
+  @override
+  String get sessionPaneDryRun => 'حذسجغ فداف لذسس تداصخج';
+
+  @override
+  String get sessionPaneDryRunNone => 'صض حذسجغ لذسس تداصخج';
+
+  @override
+  String get sessionPaneDryRunLoading => 'تدجتزذصخ حذسجغ';
+
+  @override
+  String get sessionPaneConfirmRewind => 'عجلذصث';
+
+  @override
+  String get sessionPaneConfirmSummarize => 'غقششاعذهج';
+
+  @override
+  String get sessionPaneChooseConflict => 'تدضضغج دضل فض داصثسج فدج تضصحسذتفغ';
+
+  @override
+  String get sessionPaneTurnDone => 'ثضصج';
+
+  @override
+  String get sessionPaneTurnUpcoming => 'صضف عقص';
+
+  @override
+  String sessionPaneFilesSelected(String n, String total) {
+    return '⁨$n⁩ ضح ⁨$total⁩ حذسجغ غجسجتفجث';
+  }
+
+  @override
+  String get sessionPaneSession => 'فدذغ غجغغذضص';
+
+  @override
+  String get sessionPaneCacheHit => 'تاتدج دذف';
+
+  @override
+  String get sessionPaneModels => 'بن شضثجس';
+
+  @override
+  String get sessionPaneBudgets => 'بقثخجفغ';
+
+  @override
+  String sessionPaneBudgetOf(String spent, String limit) {
+    return '⁨$spent⁩ ضح ⁨$limit⁩';
+  }
+
+  @override
+  String get sessionPaneOverBudget => 'ضكجع بقثخجف';
+
+  @override
+  String get sessionPaneNearBudget => 'تسضغج فض فدج سذشذف';
+
+  @override
+  String get sessionPaneMobileData => 'شضبذسج ثافا';
+
+  @override
+  String get sessionPaneWifiOnly => 'لذ-حذ ضصسن';
+
+  @override
+  String get sessionPaneWifiOnlyHint => 'طاقغج ساعخج فعاصغحجعغ ضص شضبذسج ثافا';
+
+  @override
+  String get sessionPaneDataThisMonth => 'قغجث فدذغ شضصفد';
+
+  @override
+  String get sessionPaneRecorder => 'عجتضعثجع';
+
+  @override
+  String sessionPaneShare(String pct) {
+    return '⁨$pct⁩% ضح تضغف';
+  }
+
+  @override
+  String get sessionPaneSubError => 'تضقسث صضف سضاث غقباخجصفغ';
+
+  @override
+  String sessionPaneSubSummary(String running, String done, String failed) {
+    return '⁨$running⁩ عقصصذصخ, ⁨$done⁩ ثضصج, ⁨$failed⁩ حاذسجث';
+  }
+
+  @override
+  String get sessionPaneTabInbox => 'ذصبضم';
+
+  @override
+  String get sessionPaneInboxEmpty => 'ذصبضم ذغ جشطفن';
+
+  @override
+  String sessionPaneInboxUnread(String n) {
+    return '⁨$n⁩ قصعجاث';
+  }
+
+  @override
+  String get sessionPaneNewAuto => 'صجل اقفضشافذضص';
+
+  @override
+  String get sessionPaneTemplates => 'فجشطسافجغ';
+
+  @override
+  String get sessionPaneEditAuto => 'جثذف اقفضشافذضص';
+
+  @override
+  String get sessionPanePrompt => 'لداف غدضقسث ذف ثض?';
+
+  @override
+  String get sessionPaneBudget => 'بقثخجف طجع عقص (قغث)';
+
+  @override
+  String get sessionPaneDeleteAuto => 'ثجسجفج اقفضشافذضص';
+
+  @override
+  String get sessionPaneDeleteAutoBody =>
+      'فدذغ عجشضكجغ فدج اقفضشافذضص اصث ذفغ عقص دذغفضعن.';
+
+  @override
+  String get sessionPaneProfile => 'طعضحذسج';
+
+  @override
+  String get sessionPaneWeekdays => 'لججزثانغ';
+
+  @override
+  String get sessionPaneCronExpr => 'تعضص جمطعجغغذضص';
+
+  @override
+  String get sessionPaneCronInvalid => 'قغج 5 حذجسثغ, ج.خ. 0 9 * * 1-5';
+
+  @override
+  String get sessionPaneOnce => 'ضصتج';
+
+  @override
+  String sessionPaneEveryN(String n) {
+    return 'جكجعن ⁨$n⁩ شذص';
+  }
+
+  @override
+  String get sessionPaneEveryOne => 'جكجعن 1 شذص';
+
+  @override
+  String get sessionPaneEveryTwo => 'جكجعن 2 شذص';
+
+  @override
+  String get sessionPanePaused => 'طاقغجث';
+
+  @override
+  String sessionPaneNextAt(String when) {
+    return 'صجمف: ⁨$when⁩';
+  }
+
+  @override
+  String sessionPaneLastAt(String when) {
+    return 'ساغف: ⁨$when⁩';
+  }
+
+  @override
+  String get sessionPaneNeverRun => 'صجكجع عاص';
+
+  @override
+  String sessionPaneMissed(String n) {
+    return '⁨$n⁩ شذغغجث';
+  }
+
+  @override
+  String sessionPaneMissedHint(String n) {
+    return '⁨$n⁩ عقصغ لجعج شذغغجث لدذسج فدج ثجكذتج لاغ ضحح';
+  }
+
+  @override
+  String get sessionPaneApprovalNeeded => 'صججثغ اططعضكاس';
+
+  @override
+  String get sessionPaneExactCommand => 'جماتف تضششاصث';
+
+  @override
+  String get sessionPaneExactDiff => 'جماتف تداصخج';
+
+  @override
+  String get sessionPaneRunFailed => 'عقص حاذسجث';
+
+  @override
+  String get sessionPanePromptRequired => 'ثجغتعذبج لداف ذف غدضقسث ثض';
+
+  @override
+  String get sessionPaneBudgetInvalid => 'جصفجع ا صقشبجع';
+
+  @override
+  String get sessionPaneUseTemplate => 'قغج فجشطسافج';
+
+  @override
+  String sessionPaneFromAuto(String name) {
+    return 'حعضش ⁨$name⁩';
+  }
+
+  @override
+  String get sessionPaneHourly => 'دضقعسن';
+
+  @override
+  String get sessionPaneAt => 'اف';
 }

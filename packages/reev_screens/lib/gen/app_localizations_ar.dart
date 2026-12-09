@@ -24,7 +24,7 @@ class ScreensL10nAr extends ScreensL10n {
   String get screensExpand => 'توسيع';
 
   @override
-  String get screensCollapse => 'طي';
+  String get screensCollapse => 'طيّ';
 
   @override
   String get automationsEmptyTitle => 'لا توجد أتمتة بعد';
@@ -547,7 +547,7 @@ class ScreensL10nAr extends ScreensL10n {
   String get reviewKindAdded => 'مضاف';
 
   @override
-  String get reviewKindModified => 'معدّل';
+  String get reviewKindModified => 'معدَّل';
 
   @override
   String get reviewKindDeleted => 'محذوف';

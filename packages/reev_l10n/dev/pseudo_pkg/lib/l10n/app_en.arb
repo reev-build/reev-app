@@ -35461,5 +35461,352 @@
     "type": "String"
    }
   }
+ },
+ "sessionPaneRewindTitle": "Rewind",
+ "@sessionPaneRewindTitle": {
+  "description": "Session pane rewindTitle, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneRewindHere": "Rewind to here",
+ "@sessionPaneRewindHere": {
+  "description": "Session pane rewindHere, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneRewindSwipeHint": "Swipe to rewind to this message",
+ "@sessionPaneRewindSwipeHint": {
+  "description": "Session pane rewindSwipeHint, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneRewindActions": "Rewind options",
+ "@sessionPaneRewindActions": {
+  "description": "Session pane rewindActions, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneActRestoreAll": "Restore code and conversation",
+ "@sessionPaneActRestoreAll": {
+  "description": "Session pane actRestoreAll, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneActRestoreAllHint": "Files and chat go back to this point",
+ "@sessionPaneActRestoreAllHint": {
+  "description": "Session pane actRestoreAllHint, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneActConversation": "Restore conversation only",
+ "@sessionPaneActConversation": {
+  "description": "Session pane actConversation, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneActConversationHint": "Chat goes back, files stay as they are",
+ "@sessionPaneActConversationHint": {
+  "description": "Session pane actConversationHint, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneActCode": "Restore code only",
+ "@sessionPaneActCode": {
+  "description": "Session pane actCode, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneActCodeHint": "Files go back, chat stays as it is",
+ "@sessionPaneActCodeHint": {
+  "description": "Session pane actCodeHint, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneActSummarize": "Summarize from here",
+ "@sessionPaneActSummarize": {
+  "description": "Session pane actSummarize, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneActSummarizeHint": "Replace later messages with a short summary",
+ "@sessionPaneActSummarizeHint": {
+  "description": "Session pane actSummarizeHint, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneDryRun": "Files that will change",
+ "@sessionPaneDryRun": {
+  "description": "Session pane dryRun, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneDryRunNone": "No files will change",
+ "@sessionPaneDryRunNone": {
+  "description": "Session pane dryRunNone, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneDryRunLoading": "Checking files",
+ "@sessionPaneDryRunLoading": {
+  "description": "Session pane dryRunLoading, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneConfirmRewind": "Rewind",
+ "@sessionPaneConfirmRewind": {
+  "description": "Session pane confirmRewind, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneConfirmSummarize": "Summarize",
+ "@sessionPaneConfirmSummarize": {
+  "description": "Session pane confirmSummarize, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneChooseConflict": "Choose how to handle the conflicts",
+ "@sessionPaneChooseConflict": {
+  "description": "Session pane chooseConflict, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneTurnDone": "Done",
+ "@sessionPaneTurnDone": {
+  "description": "Session pane turnDone, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneTurnUpcoming": "Not run",
+ "@sessionPaneTurnUpcoming": {
+  "description": "Session pane turnUpcoming, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneFilesSelected": "{n} of {total} files selected",
+ "@sessionPaneFilesSelected": {
+  "description": "Session pane filesSelected, moved out of the hand-maintained ScreenStrings map.",
+  "placeholders": {
+   "n": {
+    "type": "String"
+   },
+   "total": {
+    "type": "String"
+   }
+  }
+ },
+ "sessionPaneSession": "This session",
+ "@sessionPaneSession": {
+  "description": "Session pane session, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneCacheHit": "Cache hit",
+ "@sessionPaneCacheHit": {
+  "description": "Session pane cacheHit, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneModels": "By model",
+ "@sessionPaneModels": {
+  "description": "Session pane models, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneBudgets": "Budgets",
+ "@sessionPaneBudgets": {
+  "description": "Session pane budgets, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneBudgetOf": "{spent} of {limit}",
+ "@sessionPaneBudgetOf": {
+  "description": "Session pane budgetOf, moved out of the hand-maintained ScreenStrings map.",
+  "placeholders": {
+   "spent": {
+    "type": "String"
+   },
+   "limit": {
+    "type": "String"
+   }
+  }
+ },
+ "sessionPaneOverBudget": "Over budget",
+ "@sessionPaneOverBudget": {
+  "description": "Session pane overBudget, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneNearBudget": "Close to the limit",
+ "@sessionPaneNearBudget": {
+  "description": "Session pane nearBudget, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneMobileData": "Mobile data",
+ "@sessionPaneMobileData": {
+  "description": "Session pane mobileData, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneWifiOnly": "Wi-Fi only",
+ "@sessionPaneWifiOnly": {
+  "description": "Session pane wifiOnly, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneWifiOnlyHint": "Pause large transfers on mobile data",
+ "@sessionPaneWifiOnlyHint": {
+  "description": "Session pane wifiOnlyHint, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneDataThisMonth": "Used this month",
+ "@sessionPaneDataThisMonth": {
+  "description": "Session pane dataThisMonth, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneRecorder": "Recorder",
+ "@sessionPaneRecorder": {
+  "description": "Session pane recorder, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneShare": "{pct}% of cost",
+ "@sessionPaneShare": {
+  "description": "Session pane share, moved out of the hand-maintained ScreenStrings map.",
+  "placeholders": {
+   "pct": {
+    "type": "String"
+   }
+  }
+ },
+ "sessionPaneSubError": "Could not load subagents",
+ "@sessionPaneSubError": {
+  "description": "Session pane subError, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneSubSummary": "{running} running, {done} done, {failed} failed",
+ "@sessionPaneSubSummary": {
+  "description": "Session pane subSummary, moved out of the hand-maintained ScreenStrings map.",
+  "placeholders": {
+   "running": {
+    "type": "String"
+   },
+   "done": {
+    "type": "String"
+   },
+   "failed": {
+    "type": "String"
+   }
+  }
+ },
+ "sessionPaneTabInbox": "Inbox",
+ "@sessionPaneTabInbox": {
+  "description": "Session pane tabInbox, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneInboxEmpty": "Inbox is empty",
+ "@sessionPaneInboxEmpty": {
+  "description": "Session pane inboxEmpty, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneInboxUnread": "{n} unread",
+ "@sessionPaneInboxUnread": {
+  "description": "Session pane inboxUnread, moved out of the hand-maintained ScreenStrings map.",
+  "placeholders": {
+   "n": {
+    "type": "String"
+   }
+  }
+ },
+ "sessionPaneNewAuto": "New automation",
+ "@sessionPaneNewAuto": {
+  "description": "Session pane newAuto, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneTemplates": "Templates",
+ "@sessionPaneTemplates": {
+  "description": "Session pane templates, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneEditAuto": "Edit automation",
+ "@sessionPaneEditAuto": {
+  "description": "Session pane editAuto, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPanePrompt": "What should it do?",
+ "@sessionPanePrompt": {
+  "description": "Session pane prompt, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneBudget": "Budget per run (USD)",
+ "@sessionPaneBudget": {
+  "description": "Session pane budget, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneDeleteAuto": "Delete automation",
+ "@sessionPaneDeleteAuto": {
+  "description": "Session pane deleteAuto, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneDeleteAutoBody": "This removes the automation and its run history.",
+ "@sessionPaneDeleteAutoBody": {
+  "description": "Session pane deleteAutoBody, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneProfile": "Profile",
+ "@sessionPaneProfile": {
+  "description": "Session pane profile, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneWeekdays": "Weekdays",
+ "@sessionPaneWeekdays": {
+  "description": "Session pane weekdays, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneCronExpr": "Cron expression",
+ "@sessionPaneCronExpr": {
+  "description": "Session pane cronExpr, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneCronInvalid": "Use 5 fields, e.g. 0 9 * * 1-5",
+ "@sessionPaneCronInvalid": {
+  "description": "Session pane cronInvalid, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneOnce": "Once",
+ "@sessionPaneOnce": {
+  "description": "Session pane once, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneEveryN": "Every {n} min",
+ "@sessionPaneEveryN": {
+  "description": "Session pane everyN, moved out of the hand-maintained ScreenStrings map.",
+  "placeholders": {
+   "n": {
+    "type": "String"
+   }
+  }
+ },
+ "sessionPaneEveryOne": "Every 1 min",
+ "@sessionPaneEveryOne": {
+  "description": "Session pane everyOne, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneEveryTwo": "Every 2 min",
+ "@sessionPaneEveryTwo": {
+  "description": "Session pane everyTwo, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPanePaused": "Paused",
+ "@sessionPanePaused": {
+  "description": "Session pane paused, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneNextAt": "Next: {when}",
+ "@sessionPaneNextAt": {
+  "description": "Session pane nextAt, moved out of the hand-maintained ScreenStrings map.",
+  "placeholders": {
+   "when": {
+    "type": "String"
+   }
+  }
+ },
+ "sessionPaneLastAt": "Last: {when}",
+ "@sessionPaneLastAt": {
+  "description": "Session pane lastAt, moved out of the hand-maintained ScreenStrings map.",
+  "placeholders": {
+   "when": {
+    "type": "String"
+   }
+  }
+ },
+ "sessionPaneNeverRun": "Never ran",
+ "@sessionPaneNeverRun": {
+  "description": "Session pane neverRun, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneMissed": "{n} missed",
+ "@sessionPaneMissed": {
+  "description": "Session pane missed, moved out of the hand-maintained ScreenStrings map.",
+  "placeholders": {
+   "n": {
+    "type": "String"
+   }
+  }
+ },
+ "sessionPaneMissedHint": "{n} runs were missed while the device was off",
+ "@sessionPaneMissedHint": {
+  "description": "Session pane missedHint, moved out of the hand-maintained ScreenStrings map.",
+  "placeholders": {
+   "n": {
+    "type": "String"
+   }
+  }
+ },
+ "sessionPaneApprovalNeeded": "Needs approval",
+ "@sessionPaneApprovalNeeded": {
+  "description": "Session pane approvalNeeded, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneExactCommand": "Exact command",
+ "@sessionPaneExactCommand": {
+  "description": "Session pane exactCommand, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneExactDiff": "Exact change",
+ "@sessionPaneExactDiff": {
+  "description": "Session pane exactDiff, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneRunFailed": "Run failed",
+ "@sessionPaneRunFailed": {
+  "description": "Session pane runFailed, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPanePromptRequired": "Describe what it should do",
+ "@sessionPanePromptRequired": {
+  "description": "Session pane promptRequired, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneBudgetInvalid": "Enter a number",
+ "@sessionPaneBudgetInvalid": {
+  "description": "Session pane budgetInvalid, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneUseTemplate": "Use template",
+ "@sessionPaneUseTemplate": {
+  "description": "Session pane useTemplate, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneFromAuto": "From {name}",
+ "@sessionPaneFromAuto": {
+  "description": "Session pane fromAuto, moved out of the hand-maintained ScreenStrings map.",
+  "placeholders": {
+   "name": {
+    "type": "String"
+   }
+  }
+ },
+ "sessionPaneHourly": "Hourly",
+ "@sessionPaneHourly": {
+  "description": "Session pane hourly, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneAt": "at",
+ "@sessionPaneAt": {
+  "description": "Session pane at, moved out of the hand-maintained ScreenStrings map."
  }
 }

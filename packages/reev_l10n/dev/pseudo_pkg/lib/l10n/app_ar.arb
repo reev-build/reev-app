@@ -35461,5 +35461,352 @@
     "type": "String"
    }
   }
+ },
+ "sessionPaneRewindTitle": "عجلذصث",
+ "@sessionPaneRewindTitle": {
+  "description": "Session pane rewindTitle, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneRewindHere": "عجلذصث فض دجعج",
+ "@sessionPaneRewindHere": {
+  "description": "Session pane rewindHere, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneRewindSwipeHint": "غلذطج فض عجلذصث فض فدذغ شجغغاخج",
+ "@sessionPaneRewindSwipeHint": {
+  "description": "Session pane rewindSwipeHint, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneRewindActions": "عجلذصث ضطفذضصغ",
+ "@sessionPaneRewindActions": {
+  "description": "Session pane rewindActions, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneActRestoreAll": "عجغفضعج تضثج اصث تضصكجعغافذضص",
+ "@sessionPaneActRestoreAll": {
+  "description": "Session pane actRestoreAll, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneActRestoreAllHint": "حذسجغ اصث تداف خض باتز فض فدذغ طضذصف",
+ "@sessionPaneActRestoreAllHint": {
+  "description": "Session pane actRestoreAllHint, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneActConversation": "عجغفضعج تضصكجعغافذضص ضصسن",
+ "@sessionPaneActConversation": {
+  "description": "Session pane actConversation, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneActConversationHint": "تداف خضجغ باتز, حذسجغ غفان اغ فدجن اعج",
+ "@sessionPaneActConversationHint": {
+  "description": "Session pane actConversationHint, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneActCode": "عجغفضعج تضثج ضصسن",
+ "@sessionPaneActCode": {
+  "description": "Session pane actCode, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneActCodeHint": "حذسجغ خض باتز, تداف غفانغ اغ ذف ذغ",
+ "@sessionPaneActCodeHint": {
+  "description": "Session pane actCodeHint, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneActSummarize": "غقششاعذهج حعضش دجعج",
+ "@sessionPaneActSummarize": {
+  "description": "Session pane actSummarize, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneActSummarizeHint": "عجطساتج سافجع شجغغاخجغ لذفد ا غدضعف غقششاعن",
+ "@sessionPaneActSummarizeHint": {
+  "description": "Session pane actSummarizeHint, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneDryRun": "حذسجغ فداف لذسس تداصخج",
+ "@sessionPaneDryRun": {
+  "description": "Session pane dryRun, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneDryRunNone": "صض حذسجغ لذسس تداصخج",
+ "@sessionPaneDryRunNone": {
+  "description": "Session pane dryRunNone, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneDryRunLoading": "تدجتزذصخ حذسجغ",
+ "@sessionPaneDryRunLoading": {
+  "description": "Session pane dryRunLoading, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneConfirmRewind": "عجلذصث",
+ "@sessionPaneConfirmRewind": {
+  "description": "Session pane confirmRewind, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneConfirmSummarize": "غقششاعذهج",
+ "@sessionPaneConfirmSummarize": {
+  "description": "Session pane confirmSummarize, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneChooseConflict": "تدضضغج دضل فض داصثسج فدج تضصحسذتفغ",
+ "@sessionPaneChooseConflict": {
+  "description": "Session pane chooseConflict, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneTurnDone": "ثضصج",
+ "@sessionPaneTurnDone": {
+  "description": "Session pane turnDone, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneTurnUpcoming": "صضف عقص",
+ "@sessionPaneTurnUpcoming": {
+  "description": "Session pane turnUpcoming, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneFilesSelected": "⁨{n}⁩ ضح ⁨{total}⁩ حذسجغ غجسجتفجث",
+ "@sessionPaneFilesSelected": {
+  "description": "Session pane filesSelected, moved out of the hand-maintained ScreenStrings map.",
+  "placeholders": {
+   "n": {
+    "type": "String"
+   },
+   "total": {
+    "type": "String"
+   }
+  }
+ },
+ "sessionPaneSession": "فدذغ غجغغذضص",
+ "@sessionPaneSession": {
+  "description": "Session pane session, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneCacheHit": "تاتدج دذف",
+ "@sessionPaneCacheHit": {
+  "description": "Session pane cacheHit, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneModels": "بن شضثجس",
+ "@sessionPaneModels": {
+  "description": "Session pane models, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneBudgets": "بقثخجفغ",
+ "@sessionPaneBudgets": {
+  "description": "Session pane budgets, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneBudgetOf": "⁨{spent}⁩ ضح ⁨{limit}⁩",
+ "@sessionPaneBudgetOf": {
+  "description": "Session pane budgetOf, moved out of the hand-maintained ScreenStrings map.",
+  "placeholders": {
+   "spent": {
+    "type": "String"
+   },
+   "limit": {
+    "type": "String"
+   }
+  }
+ },
+ "sessionPaneOverBudget": "ضكجع بقثخجف",
+ "@sessionPaneOverBudget": {
+  "description": "Session pane overBudget, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneNearBudget": "تسضغج فض فدج سذشذف",
+ "@sessionPaneNearBudget": {
+  "description": "Session pane nearBudget, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneMobileData": "شضبذسج ثافا",
+ "@sessionPaneMobileData": {
+  "description": "Session pane mobileData, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneWifiOnly": "لذ-حذ ضصسن",
+ "@sessionPaneWifiOnly": {
+  "description": "Session pane wifiOnly, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneWifiOnlyHint": "طاقغج ساعخج فعاصغحجعغ ضص شضبذسج ثافا",
+ "@sessionPaneWifiOnlyHint": {
+  "description": "Session pane wifiOnlyHint, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneDataThisMonth": "قغجث فدذغ شضصفد",
+ "@sessionPaneDataThisMonth": {
+  "description": "Session pane dataThisMonth, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneRecorder": "عجتضعثجع",
+ "@sessionPaneRecorder": {
+  "description": "Session pane recorder, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneShare": "⁨{pct}⁩% ضح تضغف",
+ "@sessionPaneShare": {
+  "description": "Session pane share, moved out of the hand-maintained ScreenStrings map.",
+  "placeholders": {
+   "pct": {
+    "type": "String"
+   }
+  }
+ },
+ "sessionPaneSubError": "تضقسث صضف سضاث غقباخجصفغ",
+ "@sessionPaneSubError": {
+  "description": "Session pane subError, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneSubSummary": "⁨{running}⁩ عقصصذصخ, ⁨{done}⁩ ثضصج, ⁨{failed}⁩ حاذسجث",
+ "@sessionPaneSubSummary": {
+  "description": "Session pane subSummary, moved out of the hand-maintained ScreenStrings map.",
+  "placeholders": {
+   "running": {
+    "type": "String"
+   },
+   "done": {
+    "type": "String"
+   },
+   "failed": {
+    "type": "String"
+   }
+  }
+ },
+ "sessionPaneTabInbox": "ذصبضم",
+ "@sessionPaneTabInbox": {
+  "description": "Session pane tabInbox, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneInboxEmpty": "ذصبضم ذغ جشطفن",
+ "@sessionPaneInboxEmpty": {
+  "description": "Session pane inboxEmpty, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneInboxUnread": "⁨{n}⁩ قصعجاث",
+ "@sessionPaneInboxUnread": {
+  "description": "Session pane inboxUnread, moved out of the hand-maintained ScreenStrings map.",
+  "placeholders": {
+   "n": {
+    "type": "String"
+   }
+  }
+ },
+ "sessionPaneNewAuto": "صجل اقفضشافذضص",
+ "@sessionPaneNewAuto": {
+  "description": "Session pane newAuto, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneTemplates": "فجشطسافجغ",
+ "@sessionPaneTemplates": {
+  "description": "Session pane templates, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneEditAuto": "جثذف اقفضشافذضص",
+ "@sessionPaneEditAuto": {
+  "description": "Session pane editAuto, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPanePrompt": "لداف غدضقسث ذف ثض?",
+ "@sessionPanePrompt": {
+  "description": "Session pane prompt, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneBudget": "بقثخجف طجع عقص (قغث)",
+ "@sessionPaneBudget": {
+  "description": "Session pane budget, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneDeleteAuto": "ثجسجفج اقفضشافذضص",
+ "@sessionPaneDeleteAuto": {
+  "description": "Session pane deleteAuto, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneDeleteAutoBody": "فدذغ عجشضكجغ فدج اقفضشافذضص اصث ذفغ عقص دذغفضعن.",
+ "@sessionPaneDeleteAutoBody": {
+  "description": "Session pane deleteAutoBody, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneProfile": "طعضحذسج",
+ "@sessionPaneProfile": {
+  "description": "Session pane profile, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneWeekdays": "لججزثانغ",
+ "@sessionPaneWeekdays": {
+  "description": "Session pane weekdays, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneCronExpr": "تعضص جمطعجغغذضص",
+ "@sessionPaneCronExpr": {
+  "description": "Session pane cronExpr, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneCronInvalid": "قغج 5 حذجسثغ, ج.خ. 0 9 * * 1-5",
+ "@sessionPaneCronInvalid": {
+  "description": "Session pane cronInvalid, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneOnce": "ضصتج",
+ "@sessionPaneOnce": {
+  "description": "Session pane once, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneEveryN": "جكجعن ⁨{n}⁩ شذص",
+ "@sessionPaneEveryN": {
+  "description": "Session pane everyN, moved out of the hand-maintained ScreenStrings map.",
+  "placeholders": {
+   "n": {
+    "type": "String"
+   }
+  }
+ },
+ "sessionPaneEveryOne": "جكجعن 1 شذص",
+ "@sessionPaneEveryOne": {
+  "description": "Session pane everyOne, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneEveryTwo": "جكجعن 2 شذص",
+ "@sessionPaneEveryTwo": {
+  "description": "Session pane everyTwo, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPanePaused": "طاقغجث",
+ "@sessionPanePaused": {
+  "description": "Session pane paused, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneNextAt": "صجمف: ⁨{when}⁩",
+ "@sessionPaneNextAt": {
+  "description": "Session pane nextAt, moved out of the hand-maintained ScreenStrings map.",
+  "placeholders": {
+   "when": {
+    "type": "String"
+   }
+  }
+ },
+ "sessionPaneLastAt": "ساغف: ⁨{when}⁩",
+ "@sessionPaneLastAt": {
+  "description": "Session pane lastAt, moved out of the hand-maintained ScreenStrings map.",
+  "placeholders": {
+   "when": {
+    "type": "String"
+   }
+  }
+ },
+ "sessionPaneNeverRun": "صجكجع عاص",
+ "@sessionPaneNeverRun": {
+  "description": "Session pane neverRun, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneMissed": "⁨{n}⁩ شذغغجث",
+ "@sessionPaneMissed": {
+  "description": "Session pane missed, moved out of the hand-maintained ScreenStrings map.",
+  "placeholders": {
+   "n": {
+    "type": "String"
+   }
+  }
+ },
+ "sessionPaneMissedHint": "⁨{n}⁩ عقصغ لجعج شذغغجث لدذسج فدج ثجكذتج لاغ ضحح",
+ "@sessionPaneMissedHint": {
+  "description": "Session pane missedHint, moved out of the hand-maintained ScreenStrings map.",
+  "placeholders": {
+   "n": {
+    "type": "String"
+   }
+  }
+ },
+ "sessionPaneApprovalNeeded": "صججثغ اططعضكاس",
+ "@sessionPaneApprovalNeeded": {
+  "description": "Session pane approvalNeeded, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneExactCommand": "جماتف تضششاصث",
+ "@sessionPaneExactCommand": {
+  "description": "Session pane exactCommand, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneExactDiff": "جماتف تداصخج",
+ "@sessionPaneExactDiff": {
+  "description": "Session pane exactDiff, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneRunFailed": "عقص حاذسجث",
+ "@sessionPaneRunFailed": {
+  "description": "Session pane runFailed, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPanePromptRequired": "ثجغتعذبج لداف ذف غدضقسث ثض",
+ "@sessionPanePromptRequired": {
+  "description": "Session pane promptRequired, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneBudgetInvalid": "جصفجع ا صقشبجع",
+ "@sessionPaneBudgetInvalid": {
+  "description": "Session pane budgetInvalid, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneUseTemplate": "قغج فجشطسافج",
+ "@sessionPaneUseTemplate": {
+  "description": "Session pane useTemplate, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneFromAuto": "حعضش ⁨{name}⁩",
+ "@sessionPaneFromAuto": {
+  "description": "Session pane fromAuto, moved out of the hand-maintained ScreenStrings map.",
+  "placeholders": {
+   "name": {
+    "type": "String"
+   }
+  }
+ },
+ "sessionPaneHourly": "دضقعسن",
+ "@sessionPaneHourly": {
+  "description": "Session pane hourly, moved out of the hand-maintained ScreenStrings map."
+ },
+ "sessionPaneAt": "اف",
+ "@sessionPaneAt": {
+  "description": "Session pane at, moved out of the hand-maintained ScreenStrings map."
  }
 }

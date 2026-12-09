@@ -673,7 +673,15 @@ impl WireConv {
                 self.push(ev.ts, "userInput.requested", json!({"requestId": ev.data["requestId"], "prompt": ev.data["prompt"]}), &mut fresh);
             }
             "userInput.resolved" => {
-                self.push(ev.ts, "userInput.resolved", json!({"requestId": ev.data["requestId"], "value": ev.data["value"], "cancelled": ev.data["cancelled"]}), &mut fresh);
+                let mut p = json!({"requestId": ev.data["requestId"], "value": ev.data["value"], "cancelled": ev.data["cancelled"]});
+                // The engine answers an unanswered question itself at its own deadline and marks it
+                // (`reason: "auto-resolution"`, engine.rs). This field used to be dropped here, which left
+                // the app showing an empty answer it could not tell from one the person had given. Absent on
+                // a real answer, so it stays off the payload rather than riding as null.
+                if let Some(r) = ev.data.get("reason").filter(|r| !r.is_null()) {
+                    p["reason"] = r.clone();
+                }
+                self.push(ev.ts, "userInput.resolved", p, &mut fresh);
             }
             "permission.resolved" => {
                 self.push(ev.ts, "permission.resolved", json!({"requestId": ev.data["requestId"], "toolCallId": ev.data["toolCallId"], "decision": ev.data["decision"]}), &mut fresh);
@@ -1083,6 +1091,23 @@ mod routing_tests {
 
     fn ev(kind: &str, data: Value) -> Event {
         Event { seq: 1, ts: 5, kind: kind.to_string(), data }
+    }
+
+    #[test]
+    fn an_auto_resolved_question_keeps_its_reason() {
+        // The engine answers an unanswered question itself at its deadline and says so with
+        // `reason: "auto-resolution"` (engine.rs). Dropping the field here left the app unable to tell
+        // that from an empty answer somebody gave - an answer nobody gave, reading as one that was.
+        let mut w = WireConv::new("s1");
+        let out = w.feed_auto(&ev("userInput.resolved", json!({"requestId": "r1", "value": {"answers": {}}, "cancelled": false, "reason": "auto-resolution"})), false);
+        let e = out.iter().find(|v| v["type"] == "userInput.resolved").expect("the resolution reaches the client");
+        assert_eq!(e["payload"]["reason"], json!("auto-resolution"), "{out:?}");
+        // A real answer carries no reason, and must not gain a null one: a field that is always present
+        // and usually null is a field the app will read as "auto" when it is not.
+        let mut w2 = WireConv::new("s1");
+        let out2 = w2.feed_auto(&ev("userInput.resolved", json!({"requestId": "r2", "value": {"answers": {"q": "a"}}, "cancelled": false})), false);
+        let e2 = out2.iter().find(|v| v["type"] == "userInput.resolved").expect("the resolution reaches the client");
+        assert!(e2["payload"].get("reason").is_none(), "no reason means the person answered: {out2:?}");
     }
 
     #[test]

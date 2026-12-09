@@ -98,6 +98,9 @@ pub const STATE_PATCH_KEYS: &[&str] = &[
     "usage",
     "queue",
     "pendingInteractions",
+    /// The last interaction's outcome, when the engine said why it ended (an auto-resolved question).
+    /// Null for an answer a person gave, so a reason cannot outlive the resolution it describes.
+    "resolvedInteraction",
     "pendingCommands",
     "backgroundWorks",
     "subagents",

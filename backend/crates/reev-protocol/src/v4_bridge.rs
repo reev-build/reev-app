@@ -704,6 +704,17 @@ impl V4Bridge {
             "permission.resolved" | "userInput.resolved" => {
                 st.pending.retain(|p| p["interactionId"] != d["requestId"]);
                 out.push(patch("pendingInteractions", Value::Array(st.pending.clone())));
+                // Why a question ended, when the engine said so: an unanswered question is answered by its
+                // own countdown (engine.rs:3633) and a client that only sees the prompt disappear cannot
+                // tell that from a person submitting nothing. Null for a real answer, so a reason left
+                // behind can never describe the next resolution.
+                if kind == "userInput.resolved" {
+                    let resolved = match d.get("reason").and_then(|r| r.as_str()) {
+                        Some(reason) => json!({"interactionId": d["requestId"], "reason": reason}),
+                        None => Value::Null,
+                    };
+                    out.push(patch("resolvedInteraction", resolved));
+                }
             }
             "model.error" => {
                 // The engine sends all four fields (engine.rs:1945: turnId, kind, message, retryable,

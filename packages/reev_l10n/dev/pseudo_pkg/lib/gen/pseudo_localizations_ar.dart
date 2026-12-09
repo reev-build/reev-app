@@ -28284,7 +28284,7 @@ class ReevPseudoL10nAr extends ReevPseudoL10n {
 
   @override
   String tableSaved(String name) {
-    return 'غاكجث $name';
+    return 'غاكجث ⁨$name⁩';
   }
 
   @override
@@ -56939,7 +56939,7 @@ class ReevPseudoL10nArXb extends ReevPseudoL10nAr {
 
   @override
   String tableSaved(String name) {
-    return 'غاكجث $name';
+    return 'غاكجث ⁨$name⁩';
   }
 
   @override

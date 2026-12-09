@@ -481,6 +481,22 @@ void main() {
         matchesGoldenFile('goldens/mcp_ar_dark_phone.png'),
       );
     });
+    // The 412 and 430 masters sat on disk with no test behind them, so nothing
+    // noticed when they stopped matching the page. Build them here so they
+    // cannot go stale again.
+    for (final sz in const [Size(412, 915), Size(430, 932)]) {
+      testWidgets('mcp ar rtl dark ${sz.width.toInt()}', (t) async {
+        await pumpAt(
+          t,
+          settingsApp(section: SettingsSectionId.mcp, rtl: true),
+          sz,
+        );
+        await expectLater(
+          find.byType(SettingsPage),
+          matchesGoldenFile('goldens/mcp_ar_dark_${sz.width.toInt()}.png'),
+        );
+      });
+    }
     for (final sz in const [Size(390, 844), Size(412, 915), Size(430, 932)]) {
       testWidgets('hub ar rtl dark ${sz.width.toInt()}', (t) async {
         await pumpAt(

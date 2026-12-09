@@ -57,7 +57,7 @@ void main() {
   // two-form pairs, which rendered "2 ملاحظة" where Arabic has its own dual
   // form, and "واحد للإصلاح" where the catalog keeps the numeral.
   test('Arabic feedback counts select the catalog\'s six categories', () {
-    expect(arabic.workflowFeedbackCount(0), '0 ملاحظة');
+    expect(arabic.workflowFeedbackCount(0), 'لا ملاحظات');
     expect(arabic.workflowFeedbackCount(1), 'ملاحظة واحدة');
     expect(arabic.workflowFeedbackCount(2), 'ملاحظتان');
     expect(arabic.workflowFeedbackCount(3), '3 ملاحظات');

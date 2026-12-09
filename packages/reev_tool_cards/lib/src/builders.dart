@@ -1645,9 +1645,7 @@ ToolCardSpec buildWorkflowDraftRow(ToolCallRow r, ToolContext c) {
       [l.t('wfScript'), numbered(script), 'code'],
     if (compileErrors)
       [
-        '${l.t('wfFeedback')} · ${l.t(errCount == 1 ? 'wfCountOne' : 'wfCount', {
-              'count': '$errCount'
-            })}',
+        '${l.t('wfFeedback')} · ${l.workflowFeedbackCount(errCount)}',
         '${l.t('wfLede')}',
         'subtle',
       ],
@@ -1687,9 +1685,7 @@ ToolCardSpec buildWorkflowDraftRow(ToolCallRow r, ToolContext c) {
     // neither showStatusLabel nor showFailureStatus was set.
     status: CardStatus.pending,
     showStatusLabel: true,
-    statusLabel: '${l.t(errCount == 1 ? 'wfToFixOne' : 'wfToFix', {
-          'count': '$errCount'
-        })} · ${l.t('wfNotRun')}',
+    statusLabel: '${l.workflowToFix(errCount)} · ${l.t('wfNotRun')}',
     errorText: diags
         .map((d) => 'L${d['line']}:C${d['column']} ${d['message']}')
         .join('\n'),

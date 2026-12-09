@@ -49,13 +49,9 @@ class ToolStrings {
     'wfValidating': 'Validating workflow',
     'wfScript': 'Script',
     'wfFeedback': 'Compiler feedback',
-    'wfCount': '{count} notes',
-    'wfCountOne': '1 note',
     'wfLede':
         'Typecheck did not pass, so nothing ran. The feedback went back to the model to revise and resubmit.',
     'wfRule': 'rule {code}',
-    'wfToFix': '{count} to fix',
-    'wfToFixOne': '1 to fix',
     'wfNotRun': 'not run',
     'subSubmitting': 'Submitting result',
     'subSubmitted': 'Result submitted',
@@ -279,13 +275,9 @@ class ToolStrings {
     'wfValidating': 'جارٍ التحقق من سير العمل',
     'wfScript': 'السكربت',
     'wfFeedback': 'ملاحظات المترجم',
-    'wfCount': '{count} ملاحظة',
-    'wfCountOne': 'ملاحظة واحدة',
     'wfLede':
         'لم يجتز فحص الأنواع، لذا لم يُشغَّل شيء. أُعيدت الملاحظات إلى النموذج لينقّح ويعيد التسليم.',
     'wfRule': 'القاعدة ⁨{code}⁩',
-    'wfToFix': '{count} للإصلاح',
-    'wfToFixOne': 'واحد للإصلاح',
     'wfNotRun': 'لم يُشغَّل',
     'subSubmitting': 'جارٍ تسليم النتيجة',
     'subSubmitted': 'تم تسليم النتيجة',
@@ -488,6 +480,17 @@ class ToolStrings {
 
   String workflowSteps(int count, String done) =>
       generated.chatToolCallWorkflowCardSteps(count, done);
+
+  /// The workflow card's other two counted strings: the compiler-feedback
+  /// count in the body and the "N to fix" status label. They used to be flat
+  /// two-form pairs in the maps above ("1 note" / "{count} notes"), which is
+  /// wrong in Arabic the first time the count is 2 or 3 (dual and few are
+  /// their own forms). Same generated catalog as the two above, so the card
+  /// has one plural mechanism rather than one per message.
+  String workflowFeedbackCount(int count) =>
+      generated.chatToolCallWorkflowFeedbackCount(count);
+
+  String workflowToFix(int count) => generated.chatToolCallWorkflowToFix(count);
 
   /// The diff preview's two counted notes ("3 lines omitted", "2 unmodified
   /// lines"). They carry a count, so they come from the generated catalog like

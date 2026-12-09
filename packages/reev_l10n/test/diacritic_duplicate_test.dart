@@ -42,14 +42,16 @@ void main() {
         }
       }
     }
-    // Measured on the tree this landed on: 16 collisions, 5 distinct words -
-    // collapse (طي / طيّ), modified (معدَّل / معدّل), progress (التقدّم / التقدم),
-    // and one ICU pair on أداة / أداةً. None involves a sessionPane key, so the
-    // map move added none. The ratchet is a count rather than a list on purpose:
-    // a list of key names goes stale the moment one of them is fixed, while a
-    // count only stops the number from growing. When the five words are settled,
-    // drop the number to 0 and this becomes a plain isEmpty.
-    expect(collisions.length, lessThanOrEqualTo(16),
+    // Measured on the tree this landed on: 9 collisions, 3 words - collapse
+    // (طي / طيّ), modified (معدَّل / معدّل) and progress (التقدّم / التقدم). The
+    // أداة / أداةً ICU pair is gone: all five tool-count keys now use the
+    // accusative singular Arabic wants after 11-99. None of the remaining nine
+    // involves a sessionPane key, so the map move added none. The ratchet is a
+    // count rather than a list on purpose: a list of key names goes stale the
+    // moment one of them is fixed, while a count only stops the number from
+    // growing. When the three words are settled, drop the number to 0 and this
+    // becomes a plain isEmpty.
+    expect(collisions.length, lessThanOrEqualTo(9),
         reason: 'the same English with Arabic that differs only in diacritics '
             'is one word spelled twice; give the new key the existing Arabic. '
             'Currently:\n${collisions.join('\n')}');

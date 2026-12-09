@@ -1510,6 +1510,11 @@ class PaneStrings {
   String retrying(int a, int n) =>
       _m['retrying']!.replaceAll('{a}', '$a').replaceAll('{n}', '$n');
   String workingFor(int n) => _m['workingFor']!.replaceAll('{n}', '$n');
+  /// Both maps, for test/pane_strings_complete_test.dart: a key with one
+  /// language and not the other renders blank, and nothing else notices.
+  static Map<String, String> get englishMap => _en;
+  static Map<String, String> get arabicMap => _ar;
+
   String t(String k) => _m[k] ?? k;
 
   /// t with {placeholder} interpolation.

@@ -38,6 +38,11 @@ class ScreenStrings {
     'yesterday': (r, _) => r.taskTimelineYesterday,
     'success': (r, _) => r.automationsRunSuccess,
     'failed': (r, _) => r.subagentFailed,
+    // The row note for a permission prompt that expired with no answer. It says
+    // what happened and what it cost, which is what the person needs; it is not
+    // the catalog's "No answer provided", which is the phrase for a question the
+    // app continued past, and this call did not continue - it did not run.
+    'permissionExpired': (r, _) => r.chatPermissionTimeoutNoAnswer,
     'running': (r, _) => r.subagentRunning,
     'skipped': (r, _) => r.automationsRunSkipped,
     'rewindTitle': (r, _) => r.sessionPaneRewindTitle,

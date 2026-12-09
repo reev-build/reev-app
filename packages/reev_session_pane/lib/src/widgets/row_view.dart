@@ -35,6 +35,7 @@ import '../model/rows.dart';
 import 'package:reev_design/reev_design.dart';
 import 'bidi.dart';
 import 'thought_row.dart';
+import '../screens/screen_strings.dart';
 import 'cua_group.dart';
 import 'gen_ui_card.dart';
 import 'group_open_memo.dart';
@@ -885,7 +886,10 @@ Widget _toolItems(BuildContext context, RowRenderContext rc,
   final buf = <ToolCallRow>[];
   void flush() {
     if (buf.isEmpty) return;
-    final adapted = [for (final r in buf) adaptToolRow(r)];
+    final adapted = [
+      for (final r in buf)
+        adaptToolRow(r, noteText: expiredPermissionNote(context, r)),
+    ];
     for (final it in tc.groupRows(adapted,
         settings: kToolGroupSettings, segmentRunning: running)) {
       switch (it) {
@@ -912,7 +916,8 @@ Widget _toolItems(BuildContext context, RowRenderContext rc,
     // which owns the child-session expansion, not a card children slot.
     if (isCuaToolRow(r)) {
       flush();
-      out.add(hostCard(context, adaptToolRow(r)));
+      out.add(hostCard(context,
+          adaptToolRow(r, noteText: expiredPermissionNote(context, r))));
       continue;
     }
     buf.add(r);
@@ -932,7 +937,10 @@ Widget toolRowsFor(BuildContext context, List<ToolCallRow> rows,
   final ctx = tc.ToolContext(l10n: _toolStrings(context));
   if (!rows.any(isCuaToolRow)) {
     return tc.ToolRowList(
-      rows: [for (final r in rows) adaptToolRow(r)],
+      rows: [
+        for (final r in rows)
+          adaptToolRow(r, noteText: expiredPermissionNote(context, r)),
+      ],
       registry: registry,
       ctx: ctx,
       settings: kToolGroupSettings,
@@ -948,7 +956,10 @@ Widget toolRowsFor(BuildContext context, List<ToolCallRow> rows,
   void flush() {
     if (buf.isEmpty) return;
     segments.add(tc.ToolRowList(
-      rows: [for (final r in buf) adaptToolRow(r)],
+      rows: [
+        for (final r in buf)
+          adaptToolRow(r, noteText: expiredPermissionNote(context, r)),
+      ],
       registry: registry,
       ctx: ctx,
       settings: kToolGroupSettings,
@@ -976,7 +987,10 @@ Widget toolRowsFor(BuildContext context, List<ToolCallRow> rows,
       rows: cua,
       running: segmentRunning && i == rows.length - 1,
       childBuilder: (c, kids) => tc.ToolRowList(
-        rows: [for (final k in kids) adaptToolRow(k)],
+        rows: [
+          for (final k in kids)
+            adaptToolRow(k, noteText: expiredPermissionNote(c, k)),
+        ],
         registry: registry,
         ctx: ctx,
         segmentRunning: segmentRunning,
@@ -1013,7 +1027,31 @@ Object? _decodeInput(Object? raw) {
 
 /// Pane ToolCallRow -> tool-cards ToolCallRow. The pane payload is sparse;
 /// read fields defensively and fall back to a plain running/success row.
-tc.ToolCallRow adaptToolRow(ToolCallRow r) => tc.ToolCallRow(
+/// The words an expired permission prompt carries on its row.
+///
+/// A prompt nobody answered is nobody's decision, and the engine stamps
+/// `permission.timeout` on it (DenyReason in engine.rs, copied onto the row by
+/// v4_bridge.rs:694). The row has to say so in the app's language rather than
+/// borrow the denial's sentence, and it has to say it while the card is closed,
+/// because the prompt itself is gone from the dock by the time the denial
+/// lands. One rule, one place: the app's own row builder calls this too.
+String? expiredPermissionNote(BuildContext context, ToolCallRow r) {
+  // The row's error reaches this adapter as text: sometimes the map the wire
+  // decodes to ({code: ..., message: ...}), sometimes the plain sentence. Both
+  // forms are searched for the two marks the engine leaves on a prompt that
+  // expired unanswered - the code it stamps (DenyReason in engine.rs, copied
+  // onto the row by v4_bridge.rs:694) and the message it writes when the code
+  // is absent. One rule, one place: the app's own row builder calls this too.
+  final raw = r.payload['error'];
+  final text = raw is Map
+      ? '${raw['code'] ?? ''} ${raw['message'] ?? ''}'
+      : '${raw ?? ''}';
+  final expired = text.contains('permission.timeout') ||
+      text.contains('Permission denied: no answer');
+  return expired ? ScreenStrings.of(context).t('permissionExpired') : null;
+}
+
+tc.ToolCallRow adaptToolRow(ToolCallRow r, {String? noteText}) => tc.ToolCallRow(
       toolCallId: r.id,
       toolName: r.toolName,
       status: r.running
@@ -1037,6 +1075,7 @@ tc.ToolCallRow adaptToolRow(ToolCallRow r) => tc.ToolCallRow(
       // while the result is live, so a reloaded row has none; a meta that is
       // not a map is not meta, and dropping it keeps the row drawing.
       meta: _mapOrNull(r.payload['meta']),
+      noteText: noteText,
     );
 
 /// A payload field that has to be a map. Anything else is not it.

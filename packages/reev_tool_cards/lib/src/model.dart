@@ -319,6 +319,13 @@ class ToolCallRow {
   /// the tool name. Null -> the builders' own summary from the input.
   final String? subLabel;
 
+  /// Words the host needs on this row while the card is closed - a prompt that
+  /// expired with nobody answering it. It lives on the row rather than on the
+  /// spec because a group has to be able to see it: a closed group builds no
+  /// children, so a group opens itself when a child carries one of these
+  /// (widgets.dart's ToolGroupCard), and it can only know that from the row.
+  final String? noteText;
+
   /// o127 (optional, live only): the tool's own structured result metadata - the
   /// `result.meta` the tool attached, carried by the bridge onto the row
   /// (v4_bridge.rs:447-449). Decoded here and interpreted nowhere: the field exists so a
@@ -348,8 +355,28 @@ class ToolCallRow {
     this.startedAt,
     this.endedAt,
     this.subLabel,
+    this.noteText,
     this.meta,
   });
+
+  ToolCallRow withNote(String text) => ToolCallRow(
+        toolCallId: toolCallId,
+        toolName: toolName,
+        status: status,
+        inputText: inputText,
+        input: input,
+        outputText: outputText,
+        outputTruncated: outputTruncated,
+        display: display,
+        errorMessage: errorMessage,
+        outputPreview: outputPreview,
+        backgrounded: backgrounded,
+        startedAt: startedAt,
+        endedAt: endedAt,
+        subLabel: subLabel,
+        noteText: text,
+        meta: meta,
+      );
 
   Map<String, Object?> get inputMap => _asMap(input) ?? const {};
 

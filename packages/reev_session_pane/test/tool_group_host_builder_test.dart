@@ -57,8 +57,14 @@ void main() {
     // The run grouped: one card for three edits, not three cards.
     expect(find.byType(tc.ToolGroupCard), findsOneWidget);
     expect(find.text('3 files'), findsOneWidget);
-    // The group bears a body, so its children are on screen without a tap,
-    // and they are the host's widgets. The header closes it.
+    // A completed run carries no note, so the card starts closed and none of
+    // its children are built. The header opens it, and closes it again.
+    expect(find.text('HOST-e1'), findsNothing);
+    expect(find.text('HOST-e2'), findsNothing);
+    expect(find.text('HOST-e3'), findsNothing);
+    await t.tap(find.text('3 files'));
+    await t.pumpAndSettle();
+    // Opened: the children are on screen, and they are the host's widgets.
     expect(find.text('HOST-e1'), findsOneWidget);
     expect(find.text('HOST-e2'), findsOneWidget);
     expect(find.text('HOST-e3'), findsOneWidget);
@@ -89,8 +95,13 @@ void main() {
     await openTurnGroup(t);
     expect(find.text('Explore'), findsOneWidget);
     expect(find.text('HOST-b1'), findsOneWidget);
-    // The explore group opens itself too, so the two reads are already there;
-    // the tap is the close.
+    // A completed run carries no note, so the explore group starts closed and
+    // the two reads are not built yet. The header opens it, and closes it again.
+    expect(find.text('HOST-r1'), findsNothing);
+    expect(find.text('HOST-r2'), findsNothing);
+    await t.tap(find.text('Explore'));
+    await t.pumpAndSettle();
+    // Opened: both reads are there, as the host's cards.
     expect(find.text('HOST-r1'), findsOneWidget);
     expect(find.text('HOST-r2'), findsOneWidget);
     await t.tap(find.text('Explore'));

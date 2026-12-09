@@ -859,7 +859,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         final timedOut = errorCode == 'permission.timeout' ||
             ((errorCode == null || errorCode == 'tool.failed') &&
                 errorMessage.trim() == 'Permission denied: no answer');
-        final call = tc.ToolCallRow.fromJson(<String, Object?>{
+        var call = tc.ToolCallRow.fromJson(<String, Object?>{
           ...Map<String, Object?>.from(raw),
           if (timedOut)
             'error': <String, Object?>{
@@ -883,7 +883,26 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           // a child tab never offers a jump it cannot honour.
           openFile: widget.readOnly ? null : _openFile,
         );
-        final spec = _tools.build(call, tctx);
+        // A prompt that expired with nobody answering it says so on the card
+        // itself. It used to be a widget below the card, which a closed group
+        // never builds, so the one row that most needs reading vanished the
+        // moment cards started closed. The words are the card's own closed-row
+        // note now (reev_tool_cards spec.noteText), and the group echoes them on
+        // its closed summary line.
+        if (timedOut) {
+          // The note lives on the row, not only on the card: a closed group
+          // builds no children, so the group has to be able to see that this
+          // row has something to say before it can decide to open itself
+          // (reev_tool_cards' ToolGroupCard).
+          call = call.withNote(ctx.r.chatPermissionTimeoutNoAnswer);
+        }
+        var spec = _tools.build(call, tctx);
+        if (call.noteText != null) {
+          spec = spec.withNote(
+            call.noteText!,
+            key: const ValueKey('permission-timeout-note'),
+          );
+        }
         // Plan / exit-plan cards use the original switch-mode card; "View
         // full plan" opens the plan-detail side-pane tab (original
         // PlanDetailSidePane).
@@ -997,22 +1016,6 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               // and until now unreferenced.
               label: Text(tctx.l10n.t('chat.toolCall.agent.openInSidePane')),
               onPressed: () => _openChildSession(childId),
-            ),
-          ));
-        }
-        if (timedOut) {
-          // The collapsed card says only "Failed", and the prompt that
-          // expired is gone from the dock by the time the denial lands. So the
-          // reason has to be visible without expanding, in the user's language,
-          // and worded as what it is: a prompt nobody answered and a call that
-          // did not run, not a decision the user made.
-          extras.add(Padding(
-            key: const ValueKey('permission-timeout-note'),
-            padding: const EdgeInsetsDirectional.only(start: 4, top: 2),
-            child: Text(
-              ctx.r.chatPermissionTimeoutNoAnswer,
-              style: ctx.typography.sm
-                  .copyWith(color: ctx.colors.foregroundSubtle),
             ),
           ));
         }

@@ -587,6 +587,21 @@ class ToolCardSpec {
   final String? kindDetailTint;
   final String primaryText;
   final String? secondaryText;
+
+  /// Words that have to be readable while the card is CLOSED - a prompt that
+  /// expired with no answer, say. The reference's own mechanism for "nobody
+  /// answered" is the collapsed summary (ask-question.tsx:26-33 and :74-82 put
+  /// chat.askQuestion.noAnswerProvided in the closed row's secondary text), and
+  /// it is a line of text rather than a status word because the status
+  /// vocabulary there is denied/failed and an expired prompt is neither.
+  ///
+  /// It is drawn under the summary row, inside the card, so it survives the
+  /// card being closed; a group echoes it on its own closed row
+  /// (widgets.dart's ToolGroupCard) because a closed group builds no children.
+  final String? noteText;
+
+  /// Key for that line, so a host that pins one row's note can find it.
+  final Key? noteKey;
   final String? diffCount; // e.g. "+3 -1"
   final CardStatus status;
   final String statusLabel;
@@ -676,6 +691,8 @@ class ToolCardSpec {
     this.kindDetailTint,
     this.primaryText = '',
     this.secondaryText,
+    this.noteText,
+    this.noteKey,
     this.diffCount,
     required this.status,
     required this.statusLabel,
@@ -713,6 +730,56 @@ class ToolCardSpec {
     this.automationRecurring,
     this.rowless = false,
   });
+
+  /// A copy carrying a closed-card note. A full copyWith over forty fields would
+  /// be a second place to forget a field; this is the one thing a host needs to
+  /// add to a spec its own builders did not know about.
+  ToolCardSpec withNote(String text, {Key? key}) => ToolCardSpec(
+        icon: icon,
+        kindLabel: kindLabel,
+        kindDetail: kindDetail,
+        kindDetailTint: kindDetailTint,
+        primaryText: primaryText,
+        secondaryText: secondaryText,
+        noteText: text,
+        noteKey: key,
+        diffCount: diffCount,
+        status: status,
+        statusLabel: statusLabel,
+        copyErrorLabel: copyErrorLabel,
+        copyErrorCopiedLabel: copyErrorCopiedLabel,
+        bodyKind: bodyKind,
+        bodyText: bodyText,
+        errorText: errorText,
+        truncated: truncated,
+        truncatedBytes: truncatedBytes,
+        autoOpen: autoOpen,
+        autoCollapseOnComplete: autoCollapseOnComplete,
+        forceLtr: forceLtr,
+        bodyData: bodyData,
+        summaryActionId: summaryActionId,
+        filePath: filePath,
+        canToggle: canToggle,
+        collapseByDefault: collapseByDefault,
+        hideSecondaryWhenOpen: hideSecondaryWhenOpen,
+        secondaryMono: secondaryMono,
+        primaryMono: primaryMono,
+        showStatusLabel: showStatusLabel,
+        statusIndicator: statusIndicator,
+        showFailureStatus: showFailureStatus,
+        isRunning: isRunning,
+        startedAt: startedAt,
+        expandedPrimaryText: expandedPrimaryText,
+        primaryTag: primaryTag,
+        separator: separator,
+        fileChip: fileChip,
+        automationTitle: automationTitle,
+        automationCron: automationCron,
+        automationRuleUnit: automationRuleUnit,
+        automationRuleInterval: automationRuleInterval,
+        automationRecurring: automationRecurring,
+        rowless: rowless,
+      );
 
   /// The truncated note: the approved word alone, or the word plus the true
   /// size of the output when the host sent one. No new words in either

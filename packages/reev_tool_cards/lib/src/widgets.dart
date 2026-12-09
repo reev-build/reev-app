@@ -553,6 +553,19 @@ class _ToolCardState extends State<ToolCard> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               header,
+              // The closed-card note. A card that starts closed can no longer
+              // hang a reason off its body, and the reasons that matter most
+              // (a prompt that expired with nobody answering it) are exactly
+              // the ones a person must not have to go looking for.
+              if (s.noteText != null)
+                Padding(
+                  key: s.noteKey,
+                  padding: const EdgeInsetsDirectional.only(start: 24, top: 2),
+                  child: Text(
+                    s.noteText!,
+                    style: TextStyle(color: tc(c.subtlest), fontSize: 12),
+                  ),
+                ),
               bodySlot,
               if (s.automationTitle != null || s.automationCron != null)
                 Padding(
@@ -1762,12 +1775,48 @@ class ToolGroupCard extends StatelessWidget {
         summary = '${group.rows.length} ${l.t('files')}';
         icon = Icons.edit_outlined;
     }
+    // A closed group builds no children, so the one thing it can say about a
+    // child that still needs the person is on its own summary line. Pick the
+    // child by the condition, not by position: the newest child that is not
+    // finished - still running, still waiting on an answer, or carrying a note
+    // that says something did not run - and fall back to the latest child only
+    // when every child is done. In practice the unresolved row is the last one;
+    // writing the condition rather than the position is what keeps the group
+    // honest on the day it is not.
+    String? collapsedNote;
+    var anyUnresolved = false;
+    for (final r in group.rows.reversed) {
+      final cs = registry.build(r, ctx);
+      // A note is the one thing on a child that has no other surface: a running
+      // child already speaks through the group's live summary line, a failed
+      // one through its status word, a pending approval through the dock in
+      // pending_approvals.dart. A note exists because the host had something to
+      // say that the package could not know to draw, so a note is the only
+      // reason a group has to open itself. It is a general condition on the row,
+      // not a test for one error code.
+      final note = r.noteText ?? cs.noteText;
+      final unresolved = note != null && note.isNotEmpty;
+      if (!unresolved) {
+        continue;
+      }
+      anyUnresolved = true;
+      collapsedNote ??= note;
+      break;
+    }
     final spec = ToolCardSpec(
       icon: icon,
       kindLabel: label,
       primaryText: collapsedRunning ?? summary,
       expandedPrimaryText: summary,
-      secondaryText: extra,
+      secondaryText: collapsedNote ?? extra,
+      // A group opens by itself while a child still needs the person, and only
+      // then: a run whose last command expired with nobody answering it is not
+      // a finished run, and the row that says so is inside the group. The
+      // condition is "some child is unresolved", not "this child carries this
+      // code", so any future unresolved state gets the same treatment. What the
+      // person chose is in the store and still wins - widgets.dart's
+      // _openByDefault only decides the first frame.
+      autoOpen: anyUnresolved,
       separator: group.kind == GroupKind.explore,
       status: st,
       statusLabel: statusLabel(st, l),

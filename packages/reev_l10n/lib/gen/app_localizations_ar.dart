@@ -10265,7 +10265,7 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get settingsMigrationNoticeDescription =>
-      'ينسخ الترحيل ملفات jsonl الأصلية وينشئ لقطات مهام دنيا. وبدون مرشح مساحة العمل يشمل الفحص كل سجلات Claude ويعيد استيراد كل جلسة إلى مساحة عملها المصدر.';
+      'ينسخ الترحيل ملفات jsonl الأصلية وينشئ لقطات مهام مصغّرة. وبدون مرشح مساحة العمل يشمل الفحص كل سجلات Claude ويعيد استيراد كل جلسة إلى مساحة عملها المصدر.';
 
   @override
   String get settingsMigrationUnsupportedTitle => 'الترحيل غير متاح هنا';
@@ -10326,7 +10326,7 @@ class ReevL10nAr extends ReevL10n {
   }
 
   @override
-  String get settingsMigrationCandidatesTitle => 'المرشحة';
+  String get settingsMigrationCandidatesTitle => 'المرشحات';
 
   @override
   String get settingsMigrationCandidatesDescription =>
@@ -10360,7 +10360,7 @@ class ReevL10nAr extends ReevL10n {
   @override
   String settingsMigrationResultSummary(
       String failed, String imported, String skipped) {
-    return 'استُورد ⁨$imported⁩، وتُخطي ⁨$skipped⁩، وفشل ⁨$failed⁩.';
+    return 'استُورد ⁨$imported⁩، وتم تخطي ⁨$skipped⁩، وفشل ⁨$failed⁩.';
   }
 
   @override
@@ -10379,7 +10379,7 @@ class ReevL10nAr extends ReevL10n {
   }
 
   @override
-  String get settingsMigrationSkippedTitle => 'المتخطاة';
+  String get settingsMigrationSkippedTitle => 'المتخطّيات';
 
   @override
   String get settingsMigrationFailedTitle => 'الإخفاقات';

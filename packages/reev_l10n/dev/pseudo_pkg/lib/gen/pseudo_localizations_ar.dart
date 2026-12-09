@@ -20949,6 +20949,10 @@ class ReevPseudoL10nAr extends ReevPseudoL10n {
       'اططعضكاس ثذث صضف تضشطسجفج. طسجاغج عجفعن.';
 
   @override
+  String get chatPermissionTimeoutNoAnswer =>
+      'فدج طجعشذغغذضص طعضشطف جمطذعجث لذفد صض اصغلجع, غض فدذغ ثذث صضف عقص.';
+
+  @override
   String get chatPermissionFullAccess => 'حقسس اتتجغغ';
 
   @override
@@ -49844,6 +49848,10 @@ class ReevPseudoL10nArXb extends ReevPseudoL10nAr {
   @override
   String get chatPermissionResponseFailed =>
       'اططعضكاس ثذث صضف تضشطسجفج. طسجاغج عجفعن.';
+
+  @override
+  String get chatPermissionTimeoutNoAnswer =>
+      'فدج طجعشذغغذضص طعضشطف جمطذعجث لذفد صض اصغلجع, غض فدذغ ثذث صضف عقص.';
 
   @override
   String get chatPermissionFullAccess => 'حقسس اتتجغغ';

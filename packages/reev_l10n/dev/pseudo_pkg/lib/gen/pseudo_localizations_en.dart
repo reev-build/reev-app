@@ -20949,6 +20949,10 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'Approval did not complete. Please retry.';
 
   @override
+  String get chatPermissionTimeoutNoAnswer =>
+      'The permission prompt expired with no answer, so this did not run.';
+
+  @override
   String get chatPermissionFullAccess => 'Full access';
 
   @override
@@ -49649,6 +49653,10 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String get chatPermissionResponseFailed =>
       '[Àpprõvàł đîđ ñõŧ çõmpłéŧé. Płéàšé réŧrý.····~~~~~~~]';
+
+  @override
+  String get chatPermissionTimeoutNoAnswer =>
+      '[Ŧhé pérmîššîõñ prõmpŧ éxpîréđ wîŧh ñõ àñšwér, šõ ŧhîš đîđ ñõŧ rüñ.····~~~~~~~~~~~~~~]';
 
   @override
   String get chatPermissionFullAccess => '[Füłł àççéšš···]';

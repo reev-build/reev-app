@@ -27636,6 +27636,10 @@
  "@chatPermissionResponseFailed": {
   "description": "Source key: chat.permission.responseFailed"
  },
+ "chatPermissionTimeoutNoAnswer": "The permission prompt expired with no answer, so this did not run.",
+ "@chatPermissionTimeoutNoAnswer": {
+  "description": "Under a failed tool card whose approval prompt expired unanswered: the prompt got no answer and the call was not run, and that is not a refusal by the user."
+ },
  "chatPermissionFullAccess": "Full access",
  "@chatPermissionFullAccess": {
   "description": "Source key: chat.permission.fullAccess"

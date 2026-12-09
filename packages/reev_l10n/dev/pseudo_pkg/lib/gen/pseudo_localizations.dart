@@ -35978,6 +35978,12 @@ abstract class ReevPseudoL10n {
   /// **'Approval did not complete. Please retry.'**
   String get chatPermissionResponseFailed;
 
+  /// Under a failed tool card whose approval prompt expired unanswered: the prompt got no answer and the call was not run, and that is not a refusal by the user.
+  ///
+  /// In en, this message translates to:
+  /// **'The permission prompt expired with no answer, so this did not run.'**
+  String get chatPermissionTimeoutNoAnswer;
+
   /// Source key: chat.permission.fullAccess
   ///
   /// In en, this message translates to:

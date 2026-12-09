@@ -161,6 +161,13 @@ const Map<String, Map<String, String>> _pluralsAr = {
 String paneMessageKey(String dottedId) => dottedId.replaceAllMapped(
     RegExp(r'\.([a-zA-Z0-9])'), (m) => m.group(1)!.toUpperCase());
 
+/// The plural form tables, for test/plural_strings_complete_test.dart: a key
+/// with a missing Arabic category falls through to whatever the table returns,
+/// which is the blank-value defect one function away from the PaneStrings
+/// guard.
+const Map<String, Map<String, String>> pluralFormsEn = _pluralsEn;
+const Map<String, Map<String, String>> pluralFormsAr = _pluralsAr;
+
 class PaneStrings {
   const PaneStrings._(this._m, {this.arabic = false});
   final Map<String, String> _m;

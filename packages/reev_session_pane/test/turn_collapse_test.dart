@@ -76,12 +76,14 @@ void main() {
     await t.pump(const Duration(milliseconds: 400));
     expect(find.textContaining('Worked for'), findsOneWidget);
     expect(find.text('Read'), findsNothing, reason: 'collapsed on completion');
+    // 'Bash' is the wire row's tool label (work_rows.dart:87); the app's card reads 'Terminal' (spec.dart:32).
     expect(find.text('Bash'), findsNothing, reason: 'nothing to act on yet');
 
     // Same call, now failed or waiting on the user.
     (c.state as ValueNotifier<SessionPaneState>).value = st(needsAction: true);
     await t.pump(const Duration(milliseconds: 400));
     expect(find.textContaining('Worked for'), findsOneWidget);
+    // 'Bash' is the wire row's tool label (work_rows.dart:87); the app's card reads 'Terminal' (spec.dart:32).
     expect(find.text('Bash'), findsOneWidget,
         reason: 'an action item must not hide behind the collapse');
     expect(find.text('Read'), findsNothing,
@@ -90,6 +92,7 @@ void main() {
     await t.tap(find.textContaining('Worked for'));
     await t.pump(const Duration(milliseconds: 600));
     expect(find.text('Read'), findsOneWidget, reason: 'tap expands');
+    // 'Bash' is the wire row's tool label (work_rows.dart:87); the app's card reads 'Terminal' (spec.dart:32).
     expect(find.text('Bash'), findsOneWidget);
   });
 }

@@ -7,10 +7,20 @@
 // row mid-stream could therefore reorder the run, and a card the reader had
 // closed could come back open.
 //
-// The cards are the shipped ones: _toolItems asks the host builder for every card
-// (row_view.dart:832, :850), so this draws what the app draws. The shipped card
-// carries its body behind a tap, so the reader opens it here the way they would
-// on screen.
+// What this mounts, exactly, because the difference is easy to misread as
+// coverage of the app's card. The group is a row the controller invents, so the
+// app's builder answers null for it and the pane's own row draws it - production
+// for every synthesized row, and the same here. The cards inside it come from the
+// host builder (_toolItems asks for each one, row_view.dart:832, :850), and in
+// this harness that builder answers with the wire row, whose tool label is the
+// raw tool name (reev_timeline_rows/lib/src/work_rows.dart:87) and whose body
+// sits behind a tap. The app's own path draws a different widget for a tool
+// call - reev_tool_cards' ToolCard, built through its registry, labelled with the
+// kind label 'Terminal' for a shell call (reev_tool_cards/lib/src/spec.dart:32).
+// So the word in the finds below is 'Bash' because this mounts the wire row; the
+// app's card for the same row reads 'Terminal'. Neither is wrong, and neither
+// should be changed to match the other: this test pins the store, not the app's
+// card.
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -77,9 +87,10 @@ void main() {
   testWidgets('a mid-stream rebuild keeps the run in order and the card open',
       (t) async {
     final c = await _pump(t, _st(running: true));
-    // The shipped card carries its body behind a tap: closed until the reader
+    // The wire row's card carries its body behind a tap: closed until the reader
     // opens it, and only Bash has a body to open.
     expect(find.text('one'), findsNothing, reason: 'closed until opened');
+    // 'Bash' is the wire row's tool label (work_rows.dart:87); the app's card reads 'Terminal' (spec.dart:32).
     await t.tap(find.text('Bash'));
     await t.pump(const Duration(milliseconds: 300));
     expect(find.text('one'), findsOneWidget, reason: 'opened by the reader');
@@ -91,6 +102,7 @@ void main() {
 
     expect(find.text('one'), findsOneWidget,
         reason: 'the card the reader opened stays open across a rebuild');
+    // 'Bash' is the wire row's tool label (work_rows.dart:87); the app's card reads 'Terminal' (spec.dart:32).
     expect(t.getTopLeft(find.text('Bash')).dy,
         lessThan(t.getTopLeft(find.text('Read')).dy),
         reason: 'the run keeps the order the calls arrived in');

@@ -7,6 +7,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
+import 'package:reev_timeline_rows/reev_timeline_rows.dart';
+
+/// The rows currently mounted, whichever renderer draws them: the pane's own
+/// row or the shipped one the app passes a builder for. The guard is about how
+/// many rows the window holds, not about which renderer drew them, so it must
+/// not stop counting the day one renderer replaces the other.
+final Finder _mountedRows = find.byWidgetPredicate(
+    (w) => w is RowView || w is ReevConversationRowView);
 
 /// Wall-clock budgets only mean something on a quiet machine: on a shared
 /// CI runner they fail regardless of behaviour. Run with REEV_PERF=1.
@@ -73,7 +81,7 @@ void main() {
     await t.pumpWidget(_app(rows));
     await t.pump();
     sw.stop();
-    final mounted = find.byType(RowView).evaluate().length;
+    final mounted = _mountedRows.evaluate().length;
     expect(mounted, lessThan(40), reason: 'only visible rows plus cache extent');
     expect(sw.elapsedMilliseconds, lessThan(3000), reason: 'first build of 5000 rows');
     expect(find.byKey(const Key('load-older')), findsNothing, reason: 'older button is past the window until scrolled');
@@ -91,7 +99,7 @@ void main() {
     // ignore: avoid_print
     print('scroll step p95 ${_p95(us)} ms, max ${us.last ~/ 1000} ms');
     expect(_p95(us), lessThan(150));
-    expect(find.byType(RowView).evaluate().length, lessThan(60));
+    expect(_mountedRows.evaluate().length, lessThan(60));
   }, skip: !_perf);
 
   testWidgets('5000 rows: fling then jump-to-latest returns to newest quickly', (t) async {
@@ -150,7 +158,7 @@ void main() {
     }
     expect(ctl.maxScrollExtent, greaterThan(startExtent),
         reason: 'window auto-grows at the top of the history, no tap');
-    expect(find.byType(RowView).evaluate().length, lessThan(60));
+    expect(_mountedRows.evaluate().length, lessThan(60));
   });
 
   testWidgets('reading history while rows stream in: visible text must not jump', (t) async {

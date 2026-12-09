@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
+import 'package:reev_timeline_rows/reev_timeline_rows.dart';
 
 const _portrait = Size(412, 915);
 const _landscape = Size(915, 412);
@@ -22,17 +23,40 @@ List<ConversationRow> _rows(int n) => [
 ScrollPosition _pos(WidgetTester t) =>
     t.state<ScrollableState>(find.byType(Scrollable).first).position;
 
+/// The rows currently mounted, whichever renderer draws them: the pane's own
+/// row or the shipped one. This guard is about where a reader is, not about
+/// which renderer drew the row under them.
+final Finder _mountedRows = find.byWidgetPredicate(
+    (w) => w is RowView || w is ReevConversationRowView);
+
+/// The row's id, from whichever row widget is mounted: the pane's row carries
+/// it, and a shipped row carries the timeline's own ValueKey<String>.
+String? _idOf(Element e) {
+  final w = e.widget;
+  if (w is RowView) return w.row.id;
+  String? id;
+  e.visitAncestorElements((a) {
+    final k = a.widget.key;
+    if (k is ValueKey<String>) {
+      id = k.value;
+      return false;
+    }
+    return true;
+  });
+  return id;
+}
+
 /// Id of the row nearest the top of the viewport: the row a reader is on.
 String? _topRow(WidgetTester t) {
   String? id;
   double? best;
-  for (final e in find.byType(RowView).evaluate()) {
+  for (final e in _mountedRows.evaluate()) {
     final box = e.renderObject as RenderBox?;
     if (box == null || !box.hasSize) continue;
     final top = box.localToGlobal(Offset.zero).dy;
     if (top >= 0 && (best == null || top < best)) {
       best = top;
-      id = (e.widget as RowView).row.id;
+      id = _idOf(e);
     }
   }
   return id;

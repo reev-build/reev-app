@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
@@ -79,6 +80,7 @@ class SidePaneTabBar extends StatelessWidget {
     this.onCloseAll,
     this.onAdd,
     this.onOverview,
+    this.onReorder,
   });
   final List<SidePaneTab> tabs;
   final String? activeId;
@@ -89,6 +91,12 @@ class SidePaneTabBar extends StatelessWidget {
   final VoidCallback? onCloseAll;
   final VoidCallback? onAdd;
   final VoidCallback? onOverview;
+
+  /// Moves [id] to where [overId] sits. Null leaves the strip undraggable, which
+  /// is what a host that cannot reorder wants rather than a drag that does
+  /// nothing (reference reorderSidePaneTab, workspaceSidePane.ts:2399-2420 @
+  /// REEV archive 2026-12-01, copy c7735821).
+  final void Function(String id, String overId)? onReorder;
 
   @override
   Widget build(BuildContext context) {
@@ -106,6 +114,7 @@ class SidePaneTabBar extends StatelessWidget {
             child: _ScrollableStrip(
               tabs: tabs,
               activeId: activeId,
+              onReorder: onReorder,
               builder: (i) => SidePaneTabTrigger(
                 tab: tabs[i],
                 strings: strings,
@@ -140,10 +149,12 @@ class _ScrollableStrip extends StatefulWidget {
     required this.tabs,
     required this.activeId,
     required this.builder,
+    this.onReorder,
   });
   final List<SidePaneTab> tabs;
   final String? activeId;
   final Widget Function(int) builder;
+  final void Function(String id, String overId)? onReorder;
   @override
   State<_ScrollableStrip> createState() => _ScrollableStripState();
 }
@@ -151,6 +162,131 @@ class _ScrollableStrip extends StatefulWidget {
 class _ScrollableStripState extends State<_ScrollableStrip> {
   final _controller = ScrollController();
   final _keys = <String, GlobalKey>{};
+
+  // The tab being dragged, how far it has moved, and the tab it would land on.
+  // Rects come from the per-tab keys the strip already keeps, so nothing has to
+  // be measured ahead of time and a scroll during the drag is still read right.
+  String? _dragId;
+  double _dragDx = 0;
+  String? _overId;
+  double _accumulated = 0;
+  // The dragged tab's width, taken once when the drag starts: a strip that
+  // scrolls can unmount the tab's own box mid-drag, and the tabs stepping aside
+  // still need the number.
+  double _dragWidth = 0;
+
+  Rect? _rectOf(String id) {
+    final ctx = _keys[id]?.currentContext;
+    if (ctx == null) return null;
+    final box = ctx.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  String? _tabAt(double globalX) {
+    String? best;
+    var bestDistance = double.infinity;
+    for (final t in widget.tabs) {
+      final r = _rectOf(t.id);
+      if (r == null) continue;
+      if (globalX >= r.left && globalX <= r.right) return t.id;
+      final d = (r.center.dx - globalX).abs();
+      if (d < bestDistance) {
+        bestDistance = d;
+        best = t.id;
+      }
+    }
+    return best;
+  }
+
+  void _dragStart(String id) => setState(() {
+        _dragId = id;
+        _dragDx = 0;
+        _overId = id;
+        _dragWidth = _rectOf(id)?.width ?? 0;
+      });
+
+  void _dragUpdate(String id, double dx, double globalX) => setState(() {
+        _dragId = id;
+        _dragDx = dx;
+        _overId = _tabAt(globalX);
+      });
+
+  void _dragEnd(String id) {
+    final over = _overId;
+    setState(() {
+      _dragId = null;
+      _dragDx = 0;
+      _overId = null;
+    });
+    // Nothing to say when the tab landed on itself: the copy returns the same
+    // state for a same-id or unknown-id move (workspaceSidePane.ts:2404-2412).
+    if (over != null && over != id) widget.onReorder?.call(id, over);
+  }
+
+  void _dragCancel() => setState(() {
+        _dragId = null;
+        _dragDx = 0;
+        _overId = null;
+      });
+
+  /// The tab's own drag surface. The copy puts its sortable listeners on the tab
+  /// itself, so there is no handle (SidePaneTabTrigger.tsx:77-84, :110-140 @
+  /// REEV archive 2026-12-01, copy c7735821), and it activates at 4 logical
+  /// pixels (AnimatedSidePanePanel.tsx:560-565). Winning the arena at that
+  /// distance is also what keeps a drag from also activating the tab, which the
+  /// copy has to do by hand with its wasDraggingRef.
+  Widget _dragSurface(String id, Widget child) {
+    if (widget.onReorder == null) return child;
+    return RawGestureDetector(
+      behavior: HitTestBehavior.translucent,
+      gestures: <Type, GestureRecognizerFactory>{
+        HorizontalDragGestureRecognizer:
+            GestureRecognizerFactoryWithHandlers<HorizontalDragGestureRecognizer>(
+          () => HorizontalDragGestureRecognizer(debugOwner: this),
+          (r) {
+            r
+              ..onStart = (_) {
+                _accumulated = 0;
+                _dragStart(id);
+              }
+              ..onUpdate = (d) {
+                _accumulated += d.delta.dx;
+                _dragUpdate(id, _accumulated, d.globalPosition.dx);
+              }
+              ..onEnd = (_) {
+                _accumulated = 0;
+                _dragEnd(id);
+              }
+              ..onCancel = () {
+                _accumulated = 0;
+                _dragCancel();
+              };
+          },
+        ),
+      },
+      child: child,
+    );
+  }
+
+  /// How far tab [i] sits from its resting place: the dragged tab follows the
+  /// pointer, and the tabs it is passing step aside by its width so the gap it
+  /// will land in is visible before the release (the copy's sortable transforms).
+  double _offsetFor(int i) {
+    final from = _dragId;
+    if (from == null) return 0;
+    final id = widget.tabs[i].id;
+    if (id == from) return 0;
+    final over = _overId;
+    if (over == null || over == from) return 0;
+    final fromI = widget.tabs.indexWhere((t) => t.id == from);
+    final toI = widget.tabs.indexWhere((t) => t.id == over);
+    if (fromI < 0 || toI < 0 || fromI == toI) return 0;
+    final width = _dragWidth + 2;
+    if (fromI < toI && i > fromI && i <= toI) return -width;
+    if (fromI > toI && i >= toI && i < fromI) return width;
+    return 0;
+  }
 
   @override
   void initState() {
@@ -188,12 +324,41 @@ class _ScrollableStripState extends State<_ScrollableStrip> {
       scrollDirection: Axis.horizontal,
       itemCount: widget.tabs.length,
       separatorBuilder: (_, _) => const SizedBox(width: 2),
-      itemBuilder: (_, i) => KeyedSubtree(
-        key: _keys.putIfAbsent(widget.tabs[i].id, GlobalKey.new),
-        child: widget.builder(i),
-      ),
+      itemBuilder: (_, i) {
+        final id = widget.tabs[i].id;
+        return KeyedSubtree(
+          key: _keys.putIfAbsent(id, GlobalKey.new),
+          child: Transform.translate(
+            offset: Offset(_offsetFor(i), 0),
+            // The dragged tab is drawn once, floating above the strip (see the
+            // overlay below), so the list's own copy must not paint under the
+            // tabs it is passing.
+            child: Opacity(
+              opacity: _dragId == id ? 0 : 1,
+              child: _dragSurface(id, widget.builder(i)),
+            ),
+          ),
+        );
+      },
     );
-    return ShaderMask(
+    // The copy's tab sensor activates after 4 logical pixels
+    // (AnimatedSidePanePanel.tsx:560-565 @ REEV archive 2026-12-01, copy
+    // c7735821), not the platform's touch slop: small enough that a long-press
+    // with a finger's drift still opens the tab menu. Scoping it here keeps the
+    // number with the strip that depends on it.
+    final dragIndex =
+        _dragId == null ? -1 : widget.tabs.indexWhere((t) => t.id == _dragId);
+    final dragRect = _dragId == null ? null : _rectOf(_dragId!);
+    final self = context.findRenderObject() as RenderBox?;
+    final dragOrigin = (dragRect != null && self != null && self.hasSize)
+        ? self.globalToLocal(dragRect.topLeft)
+        : null;
+    return MediaQuery(
+      data: MediaQuery.of(context)
+          .copyWith(gestureSettings: const DeviceGestureSettings(touchSlop: 4)),
+      child: Stack(
+        children: [
+          ShaderMask(
       blendMode: BlendMode.dstIn,
       shaderCallback: (r) {
         // 8px fully hidden, then a 28px ramp, so no sliver shows beside the buttons.
@@ -215,6 +380,44 @@ class _ScrollableStripState extends State<_ScrollableStrip> {
         ).createShader(r, textDirection: Directionality.of(context));
       },
       child: list,
+          ),
+          // The copy lifts the dragged tab into a DragOverlay (zIndex 10,
+          // opacity 0.85, AnimatedSidePanePanel.tsx:1157-1167 @ REEV archive
+          // 2026-12-01, copy c7735821). Same idea here: the tab being dragged is
+          // painted once, above its neighbours, following the pointer.
+          if (dragIndex >= 0 && dragOrigin != null && dragRect != null)
+            Positioned(
+              left: dragOrigin.dx + _dragDx,
+              top: dragOrigin.dy,
+              width: dragRect.width,
+              height: dragRect.height,
+              child: IgnorePointer(
+                // The floating copy is decoration: the tab itself is still in
+                // the strip, so a second semantics node would read the label
+                // twice.
+                child: ExcludeSemantics(
+                  // Opaque, not translucent: the copy's overlay is a whole tab
+                  // over the strip (SidePaneTabDragOverlay), and a see-through
+                  // copy prints its label on top of the tab it is passing.
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: context.colors.surface,
+                      borderRadius: context.shape.lgRadius,
+                      boxShadow: [
+                        BoxShadow(
+                          color: context.colors.foreground.withValues(alpha: 0.18),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: widget.builder(dragIndex),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

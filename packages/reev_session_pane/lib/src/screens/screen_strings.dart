@@ -167,6 +167,10 @@ class ScreenStrings {
     'stCanceled': (r, _) => r.subagentCanceled,
   };
 
+  /// Every key [t] dispatches, for the call-site guard in
+  /// test/screen_strings_dispatch_test.dart.
+  static Set<String> get keys => _table.keys.toSet();
+
   String t(String key, [Map<String, Object> args = const {}]) {
     final f = _table[key];
     if (f == null) return key;

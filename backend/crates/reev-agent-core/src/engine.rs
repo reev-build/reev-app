@@ -2067,9 +2067,11 @@ impl Engine {
                 if let Ok(st) = &res {
                     done["stopReason"] = json!(stop_reason_token(st));
                 }
-                // The live window of the model this step ran on (same resolution the usage event uses), so
-                // the client's context meter is not fed a constant.
-                if let Some(w) = self.0.cfg.model.context_window(meta.model.as_deref(), meta.model_selection.as_ref()).or_else(|| self.0.cfg.context_window.map(|w| w as u64)) {
+                // The live window of the model this step ran on, through the one resolver every other
+                // surface uses, so the step payload and the usage event cannot disagree about it. Omitted
+                // when nobody knows the window: the client's meter then draws a count and no arc, which is
+                // what the badge does in the same state.
+                if let Some(w) = self.live_context_window(s) {
                     done["contextWindow"] = json!(w);
                 }
                 self.emit(s, "message.completed", done);

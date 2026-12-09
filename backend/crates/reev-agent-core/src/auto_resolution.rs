@@ -150,6 +150,9 @@ impl Slot {
 }
 
 type UpdateFn = Arc<dyn Fn(&str, &State) + Send + Sync>;
+/// (sessionId, requestId, the state to show). Separate from [`UpdateFn`] because it carries the
+/// session the client needs and the update callback does not.
+type EmitFn = Arc<dyn Fn(&str, &str, &State) + Send + Sync>;
 
 /// The registry the question wait consults, and the thing a settings change talks to.
 pub struct AutoResolution {
@@ -161,7 +164,13 @@ pub struct AutoResolution {
     slots: Mutex<HashMap<String, Arc<Slot>>>,
     /// Per-session order, so only the head counts (reference: `activateHead`).
     queues: Mutex<HashMap<String, Vec<String>>>,
+    /// requestId -> sessionId, so a change to a slot can name the session it belongs to: the update
+    /// callback only gets the requestId, and the thing that tells the app needs both. Inserted on
+    /// register and removed on unregister, so a resolved question leaves nothing behind.
+    owners: Mutex<HashMap<String, String>>,
     on_update: Mutex<Option<UpdateFn>>,
+    /// Where a change goes when the host wants to tell a client. (sessionId, requestId, the state).
+    on_emit: Mutex<Option<EmitFn>>,
 }
 
 impl std::fmt::Debug for AutoResolution {
@@ -184,7 +193,9 @@ impl AutoResolution {
             deadline,
             slots: Mutex::new(HashMap::new()),
             queues: Mutex::new(HashMap::new()),
+            owners: Mutex::new(HashMap::new()),
             on_update: Mutex::new(None),
+            on_emit: Mutex::new(None),
         })
     }
 
@@ -202,10 +213,32 @@ impl AutoResolution {
         *self.on_update.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
     }
 
+    /// Where a state change goes when the host wants to tell a client: the badge's ring has to move
+    /// when the grace ends or a question is snoozed, and nothing else in the engine does that.
+    pub fn set_emitter(&self, f: EmitFn) {
+        *self.on_emit.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    /// The session a question belongs to. Present from register to unregister.
+    pub fn session_of(&self, id: &str) -> Option<String> {
+        self.owners.lock().unwrap_or_else(|e| e.into_inner()).get(id).cloned()
+    }
+
+    /// How many questions the registry is tracking. A resolved question must leave nothing here.
+    pub fn tracked(&self) -> usize {
+        self.owners.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+
     fn notify(&self, id: &str, st: &State) {
         let f = self.on_update.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some(f) = f {
             f(id, st);
+        }
+        let emit = self.on_emit.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(emit) = emit {
+            if let Some(sid) = self.session_of(id) {
+                emit(&sid, id, st);
+            }
         }
     }
 
@@ -214,6 +247,7 @@ impl AutoResolution {
     pub fn register(&self, session_id: &str, id: &str) -> Arc<Slot> {
         let slot = Arc::new(Slot { state: Mutex::new(None), eligible: AtomicBool::new(self.is_enabled()) });
         self.slots.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), slot.clone());
+        self.owners.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), session_id.to_string());
         {
             let mut q = self.queues.lock().unwrap_or_else(|e| e.into_inner());
             q.entry(session_id.to_string()).or_default().push(id.to_string());
@@ -224,6 +258,7 @@ impl AutoResolution {
 
     pub fn unregister(&self, session_id: &str, id: &str) {
         self.slots.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+        self.owners.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
         {
             let mut q = self.queues.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(v) = q.get_mut(session_id) {
@@ -403,6 +438,25 @@ mod tests {
         assert!(!r.snooze_one("q2"), "queued behind the head, so not counting yet");
         assert!(second.snapshot().is_none());
         assert!(r.is_enabled(), "a per-question snooze leaves the workspace switch alone");
+    }
+
+    #[test]
+    fn a_resolved_question_leaves_nothing_behind_and_a_change_names_its_session() {
+        let r = fast();
+        let seen: Arc<Mutex<Vec<(String, String, Phase)>>> = Arc::new(Mutex::new(vec![]));
+        let s2 = seen.clone();
+        r.set_emitter(Arc::new(move |sid, rid, st| s2.lock().unwrap().push((sid.to_string(), rid.to_string(), st.phase))));
+        assert_eq!(r.tracked(), 0, "nothing is tracked before a question arrives");
+        r.register("s", "q1");
+        assert_eq!(r.tracked(), 1, "a waiting question is tracked");
+        assert_eq!(r.session_of("q1").as_deref(), Some("s"));
+        assert!(r.snooze_one("q1"), "the snooze moves the state");
+        r.unregister("s", "q1");
+        assert_eq!(r.tracked(), 0, "a resolved question leaves no entry: this map must not grow");
+        assert_eq!(r.session_of("q1"), None);
+        let got = seen.lock().unwrap().clone();
+        assert!(got.iter().all(|(sid, _, _)| sid == "s"), "every change names its session: {got:?}");
+        assert!(got.iter().any(|(_, _, p)| *p == Phase::Snoozed), "the snooze was emitted: {got:?}");
     }
 
     #[test]

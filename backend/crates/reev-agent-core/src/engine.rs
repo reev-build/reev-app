@@ -886,7 +886,7 @@ impl Engine {
                 _ => b,
             });
         }
-        Engine(Arc::new(Inner {
+        let e = Engine(Arc::new(Inner {
             cfg,
             sessions: Mutex::default(),
             aliases: Mutex::default(),
@@ -903,7 +903,21 @@ impl Engine {
             turn_observer: Mutex::default(),
             budget_hook: Mutex::default(),
             unattended_listener: Mutex::default(),
-        }))
+        }));
+        // Tell a client when a question's countdown moves. The grace ending, a snooze and the
+        // workspace toggle all go through the registry's notify, so one hook here covers all three
+        // without any of them knowing what an event is.
+        {
+            let me = e.clone();
+            e.0.cfg.auto_resolution.set_emitter(Arc::new(
+                move |sid: &str, rid: &str, st: &crate::auto_resolution::State| {
+                    if let Ok(s) = me.get(sid) {
+                        me.emit(&s, "userInput.autoResolution", json!({"requestId": rid, "autoResolution": st.to_json()}));
+                    }
+                },
+            ));
+        }
+        e
     }
 
     pub fn set_notification_handler(&self, f: NotifyFn) {

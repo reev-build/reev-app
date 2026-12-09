@@ -756,6 +756,17 @@ impl V4Bridge {
                     "autoResolution": d.get("autoResolution").cloned().unwrap_or(Value::Null)}));
                 out.push(patch("pendingInteractions", Value::Array(st.pending.clone())));
             }
+            "userInput.autoResolution" => {
+                // A question that is already pending moved: the grace ended, it was snoozed, or the
+                // workspace toggle silenced it. The item is the only place the client reads the clock
+                // from, so the array is re-pushed with the refreshed map on the item that changed.
+                let rid = d["requestId"].clone();
+                let ar = d.get("autoResolution").cloned().unwrap_or(Value::Null);
+                for item in st.pending.iter_mut().filter(|p| p["interactionId"] == rid) {
+                    item["autoResolution"] = ar.clone();
+                }
+                out.push(patch("pendingInteractions", Value::Array(st.pending.clone())));
+            }
             "permission.resolved" | "userInput.resolved" => {
                 st.pending.retain(|p| p["interactionId"] != d["requestId"]);
                 out.push(patch("pendingInteractions", Value::Array(st.pending.clone())));

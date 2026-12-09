@@ -57,6 +57,33 @@ fn a_question_without_a_clock_projects_a_null_one_rather_than_no_key() {
 }
 
 #[test]
+fn a_phase_change_moves_the_clock_on_the_pending_item() {
+    let b = V4Bridge::new();
+    let mut p = publisher("s1");
+    apply(&b, &mut p, &ev("userInput.requested", 1, json!({"requestId": "r1", "prompt": "Which branch?",
+        "autoResolution": {"state": "hiddenGrace", "startedAt": 1000, "visibleAt": 61000, "deadlineAt": 301000}})));
+    // The grace ends: the ring has to start moving, and the item is where the client reads the clock.
+    apply(&b, &mut p, &ev("userInput.autoResolution", 2, json!({"requestId": "r1",
+        "autoResolution": {"state": "visibleCountdown", "startedAt": 1000, "visibleAt": 61000, "deadlineAt": 301000}})));
+    let st = Value::Object(p.snapshot().state.clone());
+    assert_eq!(st["pendingInteractions"][0]["autoResolution"]["state"], json!("visibleCountdown"), "{st}");
+    // A snooze takes the same path, and isSnoozed reads this exact field.
+    apply(&b, &mut p, &ev("userInput.autoResolution", 3, json!({"requestId": "r1",
+        "autoResolution": {"state": "snoozed", "startedAt": 1000, "snoozedAt": 5000}})));
+    let st = Value::Object(p.snapshot().state.clone());
+    let item = &st["pendingInteractions"][0];
+    assert_eq!(item["autoResolution"]["state"], json!("snoozed"), "{st}");
+    assert_eq!(item["autoResolution"]["snoozedAt"], json!(5000), "{st}");
+    // The item is refreshed, not duplicated, and a change for an unknown id changes nothing.
+    assert_eq!(st["pendingInteractions"].as_array().map(|a| a.len()), Some(1), "{st}");
+    apply(&b, &mut p, &ev("userInput.autoResolution", 4, json!({"requestId": "other",
+        "autoResolution": {"state": "snoozed", "startedAt": 1, "snoozedAt": 2}})));
+    let st = Value::Object(p.snapshot().state.clone());
+    assert_eq!(st["pendingInteractions"][0]["autoResolution"]["state"], json!("snoozed"), "{st}");
+    assert_eq!(st["pendingInteractions"][0]["autoResolution"]["snoozedAt"], json!(5000), "unchanged: {st}");
+}
+
+#[test]
 fn an_auto_resolved_question_carries_its_reason_into_the_projection() {
     let b = V4Bridge::new();
     let mut p = publisher("s1");

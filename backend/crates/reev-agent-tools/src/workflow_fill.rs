@@ -501,7 +501,7 @@ impl Tool for FillWorkflowHole {
 
     fn resolve_input(&self, ctx: &ToolCtx, input: &Value) -> Result<Value, HandlerFailure> {
         // The skill gate runs before the run is resolved: a fill is always script writing.
-        if let Some(refused) = require_dynamic_workflow_skill(self.skill_probe.as_ref(), FILL_WORKFLOW_HOLE_TOOL_NAME) {
+        if let Some(refused) = require_dynamic_workflow_skill(self.skill_probe.as_ref(), FILL_WORKFLOW_HOLE_TOOL_NAME, &call_info(ctx).session_id) {
             return Err(refused);
         }
         self.resolve_fill_input(ctx, input)
@@ -866,7 +866,7 @@ mod tests {
 
     #[test]
     fn skill_gate_runs_before_run_resolution() {
-        let t = tool(port(okres())).with_skill_probe(Arc::new(|_| false));
+        let t = tool(port(okres())).with_skill_probe(Arc::new(|_, _| false));
         let dir = tempfile::tempdir().unwrap();
         let ctx = ctx_for_tests(dir.path());
         let e = t.resolve_input(&ctx, &json!({"run_id": "r", "hole_id": "hole#a", "script": "x"})).unwrap_err();

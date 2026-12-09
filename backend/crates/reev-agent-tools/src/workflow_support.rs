@@ -969,11 +969,14 @@ pub fn read_workflow_script_file(
 // ---------------------------------------------------------------------------
 
 /// Probe for "has this session loaded skill X" (TS `context.hasLoadedSkill`); absent = gate open.
-pub type SkillProbe = std::sync::Arc<dyn Fn(&str) -> bool + Send + Sync>;
+/// The session id is the second argument because the reference's probe is per-call context
+/// (`context.hasLoadedSkill`), not a registration-time flag: the answer is about one session's
+/// visible history, and the registry that holds these tools is shared by every session.
+pub type SkillProbe = std::sync::Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
 
 /// TS `requireDynamicWorkflowSkill`.
-pub fn require_dynamic_workflow_skill(probe: Option<&SkillProbe>, tool_name: &str) -> Option<HandlerFailure> {
-    let loaded = probe.map(|p| p(DYNAMIC_WORKFLOW_SKILL_NAME)).unwrap_or(true);
+pub fn require_dynamic_workflow_skill(probe: Option<&SkillProbe>, tool_name: &str, session_id: &str) -> Option<HandlerFailure> {
+    let loaded = probe.map(|p| p(DYNAMIC_WORKFLOW_SKILL_NAME, session_id)).unwrap_or(true);
     if loaded {
         return None;
     }
@@ -1367,4 +1370,27 @@ pub fn describe_workflow_concurrency_limit(limit: Option<u64>, default_concurren
     let Some(limit) = limit else { return String::new() };
     let subject = if limit == 1 { "1 subagent runs".to_string() } else { format!("{limit} subagents run") };
     format!(" At most {subject} at once{}.", if Some(limit) == default_concurrency { " (the default)" } else { "" })
+}
+
+#[cfg(test)]
+mod skill_gate_probe_tests {
+    use super::*;
+
+    /// The probe carries the session id, not only the skill name: the answer is about one session's
+    /// visible history while the registry that holds these tools is shared by every session. This
+    /// pins the plumbing so a later change cannot quietly turn the gate into one global answer.
+    #[test]
+    fn the_gate_asks_the_probe_about_this_session() {
+        let probe: SkillProbe = std::sync::Arc::new(|skill: &str, session: &str| {
+            assert_eq!(skill, DYNAMIC_WORKFLOW_SKILL_NAME);
+            session == "session-b"
+        });
+        assert!(require_dynamic_workflow_skill(Some(&probe), "CreateWorkflow", "session-b").is_none());
+        let refused = require_dynamic_workflow_skill(Some(&probe), "CreateWorkflow", "session-a").unwrap();
+        assert_eq!(refused.error_code, WORKFLOW_SKILL_NOT_LOADED_CODE);
+        assert!(refused.message.starts_with("CreateWorkflow needs the `dynamic-workflows` skill"), "{}", refused.message);
+        // No probe - a session with no Skill tool, or a bare test context - leaves the gate open:
+        // the gate must never be a wall no session can satisfy.
+        assert!(require_dynamic_workflow_skill(None, "CreateWorkflow", "session-a").is_none());
+    }
 }

@@ -507,7 +507,7 @@ impl Tool for CreateWorkflow {
     fn resolve_input(&self, ctx: &ToolCtx, input: &Value) -> Result<Value, HandlerFailure> {
         // The skill gate runs before any resolution.
         if create_workflow_needs_skill(input) {
-            if let Some(refused) = require_dynamic_workflow_skill(self.skill_probe.as_ref(), CREATE_WORKFLOW_TOOL_NAME) {
+            if let Some(refused) = require_dynamic_workflow_skill(self.skill_probe.as_ref(), CREATE_WORKFLOW_TOOL_NAME, &call_info(ctx).session_id) {
                 return Err(refused);
             }
         }
@@ -979,7 +979,7 @@ mod tests {
     fn skill_gate_refuses_scripts_but_not_saved_only() {
         let dir = tempfile::tempdir().unwrap();
         let ctx = ctx_for_tests(dir.path());
-        let probe: SkillProbe = Arc::new(|_| false);
+        let probe: SkillProbe = Arc::new(|_, _| false);
         let t = tool().with_skill_probe(probe);
         let f = t.resolve_input(&ctx, &json!({"script": "s"})).unwrap_err();
         assert_eq!(f.error_code, 428);

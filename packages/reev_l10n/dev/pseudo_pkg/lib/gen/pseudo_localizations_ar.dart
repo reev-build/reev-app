@@ -9995,6 +9995,13 @@ class ReevPseudoL10nAr extends ReevPseudoL10n {
   }
 
   @override
+  String get notificationDeniedHint =>
+      'صضفذحذتافذضصغ اعج فقعصجث ضحح حضع فدذغ اطط. فقعص فدجش ضص ذص اصثعضذث غجففذصخغ.';
+
+  @override
+  String get notificationOpenSettings => 'ضطجص غجففذصخغ';
+
+  @override
   String notificationFile(String paths) {
     return 'حذسج: ⁨$paths⁩';
   }
@@ -38894,6 +38901,13 @@ class ReevPseudoL10nArXb extends ReevPseudoL10nAr {
   String notificationCommand(String command) {
     return 'تضششاصث: ⁨$command⁩';
   }
+
+  @override
+  String get notificationDeniedHint =>
+      'صضفذحذتافذضصغ اعج فقعصجث ضحح حضع فدذغ اطط. فقعص فدجش ضص ذص اصثعضذث غجففذصخغ.';
+
+  @override
+  String get notificationOpenSettings => 'ضطجص غجففذصخغ';
 
   @override
   String notificationFile(String paths) {

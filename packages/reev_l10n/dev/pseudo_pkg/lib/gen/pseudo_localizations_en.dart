@@ -9995,6 +9995,13 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   }
 
   @override
+  String get notificationDeniedHint =>
+      'Notifications are turned off for this app. Turn them on in Android settings.';
+
+  @override
+  String get notificationOpenSettings => 'Open settings';
+
+  @override
   String notificationFile(String paths) {
     return 'File: $paths';
   }
@@ -38442,6 +38449,13 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   String notificationCommand(String command) {
     return '[Çõmmàñđ: ··$command]';
   }
+
+  @override
+  String get notificationDeniedHint =>
+      '[Ñõŧîfîçàŧîõñš àré ŧürñéđ õff fõr ŧhîš àpp. Ŧürñ ŧhém õñ îñ Àñđrõîđ šéŧŧîñgš.····~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String get notificationOpenSettings => '[Õpéñ šéŧŧîñgš····]';
 
   @override
   String notificationFile(String paths) {

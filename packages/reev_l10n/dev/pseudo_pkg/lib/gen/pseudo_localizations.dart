@@ -17435,6 +17435,18 @@ abstract class ReevPseudoL10n {
   /// **'Command: {command}'**
   String notificationCommand(String command);
 
+  /// Android only, no reference source key: what the person sees once POST_NOTIFICATIONS has been denied and Android will not prompt again. Shown at the moment of the deny and on the settings row.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications are turned off for this app. Turn them on in Android settings.'**
+  String get notificationDeniedHint;
+
+  /// Android only, no reference source key: the action that opens this app's notification settings page.
+  ///
+  /// In en, this message translates to:
+  /// **'Open settings'**
+  String get notificationOpenSettings;
+
   /// Source key: notification.file
   ///
   /// In en, this message translates to:

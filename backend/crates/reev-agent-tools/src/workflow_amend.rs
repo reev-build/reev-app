@@ -1376,7 +1376,7 @@ mod tests {
     fn skill_gate_only_for_scripted_calls() {
         let dir = tempfile::tempdir().unwrap();
         let ctx = ctx_session(dir.path());
-        let probe: SkillProbe = Arc::new(|_| false);
+        let probe: SkillProbe = Arc::new(|_, _| false);
         let t = tool(Some(Arc::new(FakePort::new().task("r1", snap("sess-1")).script("r1", "s")))).with_skill_probe(probe);
         let f = t.resolve_input(&ctx, &json!({"run_id": "r1", "script": "n"})).unwrap_err();
         assert_eq!(f.error_code, 428);

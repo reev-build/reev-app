@@ -20912,6 +20912,10 @@ class ReevL10nAr extends ReevL10n {
   String get chatPermissionResponseFailed => 'لم تكتمل الموافقة. أعد المحاولة.';
 
   @override
+  String get chatPermissionTimeoutNoAnswer =>
+      'انتهت مهلة طلب الإذن دون رد، لذلك لم يُنفَّذ هذا الإجراء.';
+
+  @override
   String get chatPermissionFullAccess => 'وصول كامل';
 
   @override

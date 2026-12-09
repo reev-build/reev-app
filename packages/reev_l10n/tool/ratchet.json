@@ -1067,6 +1067,7 @@
 "chatPermissionScopeCommandPrefix",
 "chatPermissionScopeExactCommand",
 "chatPermissionSwitchModePlaceholder",
+"chatPermissionTimeoutNoAnswer",
 "chatPermissionTitle",
 "chatPermissionWorkflowAllowForSession",
 "chatPermissionWorkflowAllowForSessionAdjusted",

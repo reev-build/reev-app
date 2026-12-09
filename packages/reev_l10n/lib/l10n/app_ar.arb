@@ -2476,6 +2476,7 @@
   "chatPermissionApproveAlways": "سماح دائمًا",
   "chatPermissionAllowForSession": "سماح لهذه الجلسة",
   "chatPermissionResponseFailed": "لم تكتمل الموافقة. أعد المحاولة.",
+  "chatPermissionTimeoutNoAnswer": "انتهت مهلة طلب الإذن دون رد، لذلك لم يُنفَّذ هذا الإجراء.",
   "chatPermissionFullAccess": "وصول كامل",
   "chatPermissionFullAccessDescription": "منح الوكيل وصولًا كاملًا دون تأكيد إضافي.",
   "chatPermissionAllowCommandDescription": "عدم السؤال مجددًا عن الأوامر المطابقة في هذا المشروع",

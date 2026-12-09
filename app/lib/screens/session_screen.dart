@@ -838,27 +838,34 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
             ],
       hookTurnId: turnId,
       toolRenderer: (ctx, v) {
-        // A permission prompt that timed out comes back as a tool error whose
-        // message is the engine's own sentence, "Permission denied: no answer"
-        // (engine.rs:1917 builds it from the deny reason, and the timeout's
-        // reason is "no answer" at engine.rs:3041). That is a machine's word
-        // for a fact about the user's absence, it is English in every locale,
-        // and nothing else in the UI says the prompt expired - so the card is
-        // where it has to be said, in the user's language.
+        // A permission prompt that expired comes back as a failed tool call.
+        // The engine stamps a code on the refusals it produced - a prompt
+        // nobody answered is "permission.timeout", a refusal the user made is
+        // "permission.denied", a stopped turn is "permission.cancelled"
+        // (engine.rs DenyReason) - and the bridge copies it onto the row
+        // (v4_bridge.rs:694). Read the code, not the sentence: the sentence is
+        // English in every locale, and a rewording of it would silently take
+        // this line away without failing anything.
         //
-        // Narrow on purpose: only the timeout reason is translated. A real
-        // refusal ("Permission denied: denied by user") is the user's own
-        // decision and is left exactly as the engine wrote it.
+        // An engine old enough to send no code keeps the fallback the bridge
+        // itself documents, narrowed to the timeout's own words. The code is
+        // what separates the three ways a prompt can end, and only the expiry
+        // gets the app's own sentence: a refusal the user made is his own
+        // decision and a stopped turn is his too, so both keep the engine's
+        // words rather than being relabelled as something nobody decided.
         final rawError = raw['error'];
         final errorMessage = rawError is Map ? '${rawError['message'] ?? ''}' : '';
-        final timedOut = errorMessage.trim() == 'Permission denied: no answer';
+        final errorCode = rawError is Map ? rawError['code'] : null;
+        final timedOut = errorCode == 'permission.timeout' ||
+            ((errorCode == null || errorCode == 'tool.failed') &&
+                errorMessage.trim() == 'Permission denied: no answer');
         final call = tc.ToolCallRow.fromJson(<String, Object?>{
           ...Map<String, Object?>.from(raw),
           if (timedOut)
             'error': <String, Object?>{
               if (rawError is Map && rawError['code'] != null)
                 'code': rawError['code'],
-              'message': ctx.r.chatElicitationNoAnswerProvided,
+              'message': ctx.r.chatPermissionTimeoutNoAnswer,
             },
         });
         final tctx = tc.ToolContext(
@@ -997,12 +1004,13 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
           // The collapsed card says only "Failed", and the prompt that
           // expired is gone from the dock by the time the denial lands. So the
           // reason has to be visible without expanding, in the user's language,
-          // and worded as an absence rather than as a fault in the tool.
+          // and worded as what it is: a prompt nobody answered and a call that
+          // did not run, not a decision the user made.
           extras.add(Padding(
             key: const ValueKey('permission-timeout-note'),
             padding: const EdgeInsetsDirectional.only(start: 4, top: 2),
             child: Text(
-              ctx.r.chatElicitationNoAnswerProvided,
+              ctx.r.chatPermissionTimeoutNoAnswer,
               style: ctx.typography.sm
                   .copyWith(color: ctx.colors.foregroundSubtle),
             ),

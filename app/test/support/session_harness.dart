@@ -152,6 +152,11 @@ Row userRow({String turnId = 't1', String text = 'run it', int rowId = 2}) =>
 
 /// A shell tool call. [workId] is what the output pane joins on, so a row
 /// without one is the case where no output action may be offered.
+///
+/// [errorCode] is the engine's own code for a refusal it produced
+/// (`permission.timeout`, `permission.denied`, `permission.cancelled`), which
+/// the bridge copies onto the row's error object; `tool.failed` is what every
+/// other failure carries, and what an engine that sent no code is given.
 Row bashRow({
   required String toolCallId,
   String? workId,
@@ -160,6 +165,7 @@ Row bashRow({
   int rowId = 3,
   String turnId = 't1',
   String? error,
+  String errorCode = 'tool.failed',
 }) =>
     {
       'rowId': rowId,
@@ -168,7 +174,7 @@ Row bashRow({
       'toolName': 'Bash',
       'status': error != null ? 'error' : status,
       'input': {'command': command},
-      if (error != null) 'error': {'code': 'tool.failed', 'message': error},
+      if (error != null) 'error': {'code': errorCode, 'message': error},
       if (workId != null) 'workId': workId,
       'turnId': turnId,
     };

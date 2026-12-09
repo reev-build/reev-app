@@ -20949,6 +20949,10 @@ class ReevL10nEn extends ReevL10n {
       'Approval did not complete. Please retry.';
 
   @override
+  String get chatPermissionTimeoutNoAnswer =>
+      'The permission prompt expired with no answer, so this did not run.';
+
+  @override
   String get chatPermissionFullAccess => 'Full access';
 
   @override

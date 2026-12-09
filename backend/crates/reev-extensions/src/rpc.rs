@@ -116,7 +116,13 @@ impl Env {
         // One row per name: the same skill can exist in more than one scope (a user copy of a bundled
         // skill, two plugins shipping one name). The winner is chosen by scope precedence and carries
         // the scopes it shadows, so the page and the mention popup agree on what one row is.
-        skills::collapse_by_name(skills::list_skills(&self.skill_roots(ws), &self.disabled_skills()))
+        let roots = self.skill_roots(ws);
+        // The catalog view: a system skill ships always-on with no switch, so it is not offered here
+        // (the model's per-turn list and the Skill tool still see it - `skills::mark_system`).
+        skills::collapse_by_name(skills::without_system(
+            skills::list_skills(&roots, &self.disabled_skills()),
+            &skills::system_skill_ids_in(&roots),
+        ))
     }
     pub fn agents(&self, ws: Option<&Path>) -> (Vec<Value>, Vec<Value>) {
         // Mention-catalog view: canonical profiles only (no runtime aliases).

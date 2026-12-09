@@ -389,3 +389,132 @@ mod tests {
         assert!(out.iter().all(|s| s.shadowed.is_empty()));
     }
 }
+
+// ---------------------------------------------------------------------------
+// System skills: shipped in the bundle, always on, not in the catalog
+// ---------------------------------------------------------------------------
+
+/// The manifest beside `index.json` that names the bundle's system skills.
+pub const SYSTEM_SKILLS_MANIFEST: &str = "system_skills.json";
+
+/// Ids the shipped bundle declares as system skills. A system skill ships with the app and is
+/// always on: the model's per-turn skill list and the Skill tool see it, while the Skills page,
+/// `skills/catalog`, the mention popup and slash resolution do not offer it, because there is no
+/// switch to offer and nothing to uninstall. An absent or unreadable manifest means none - the
+/// bundle is still a valid catalog without one.
+pub fn system_skill_ids(bundle: &Path) -> HashSet<String> {
+    let Ok(text) = fs::read_to_string(bundle.join(SYSTEM_SKILLS_MANIFEST)) else {
+        return HashSet::new();
+    };
+    let Ok(v) = serde_json::from_str::<Value>(&text) else {
+        return HashSet::new();
+    };
+    v.get("skills")
+        .and_then(Value::as_array)
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|r| r.get("id").and_then(Value::as_str))
+                .map(|s| s.trim().to_lowercase())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The ids the manifest names, gathered from whichever roots are the shipped bundle (`builtin`).
+pub fn system_skill_ids_in(roots: &[(String, PathBuf)]) -> HashSet<String> {
+    roots
+        .iter()
+        .filter(|(scope, _)| scope == "builtin")
+        .flat_map(|(_, root)| system_skill_ids(root))
+        .collect()
+}
+
+/// Whether this row is one the manifest names: by the skill's name, or by the directory it was found
+/// in, because frontmatter may spell the name differently from the directory.
+fn is_system_row(s: &Skill, ids: &HashSet<String>) -> bool {
+    if ids.is_empty() {
+        return false;
+    }
+    if ids.contains(&s.name.trim().to_lowercase()) {
+        return true;
+    }
+    s.path
+        .parent()
+        .and_then(|p| p.file_name())
+        .map(|d| ids.contains(&d.to_string_lossy().to_lowercase()))
+        .unwrap_or(false)
+}
+
+/// Mark the manifest's rows as scope `system`. The model's readers keep them; the id and scope say
+/// where they came from, so a reader can tell them from an ordinary builtin row that has a switch.
+pub fn mark_system(mut list: Vec<Skill>, ids: &HashSet<String>) -> Vec<Skill> {
+    for s in list.iter_mut() {
+        if is_system_row(s, ids) {
+            s.scope = "system".to_string();
+            s.id = format!("system:{}", s.name.to_lowercase());
+        }
+    }
+    list
+}
+
+/// Drop the manifest's rows: a catalog that offers a skill nobody can switch off is a lie about what
+/// the user controls.
+pub fn without_system(list: Vec<Skill>, ids: &HashSet<String>) -> Vec<Skill> {
+    if ids.is_empty() {
+        return list;
+    }
+    list.into_iter().filter(|s| !is_system_row(s, ids)).collect()
+}
+
+#[cfg(test)]
+mod system_skill_tests {
+    use super::*;
+
+    fn bundle_with(manifest: Option<&str>) -> (tempfile::TempDir, PathBuf) {
+        let d = tempfile::tempdir().unwrap();
+        let bundle = d.path().join("builtin_skills");
+        for name in ["ordinary", "dynamic-workflows"] {
+            let dir = bundle.join(name);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("SKILL.md"), format!("---\nname: {name}\ndescription: d\n---\nbody")).unwrap();
+        }
+        fs::write(bundle.join("index.json"), r#"{"schemaVersion":1,"skills":[{"id":"ordinary"}]}"#).unwrap();
+        if let Some(m) = manifest {
+            fs::write(bundle.join(SYSTEM_SKILLS_MANIFEST), m).unwrap();
+        }
+        (d, bundle)
+    }
+
+    #[test]
+    fn the_manifest_names_the_system_skills_and_its_absence_names_none() {
+        let (_d, bundle) = bundle_with(Some(r#"{"schemaVersion":1,"skills":[{"id":"dynamic-workflows","requiredFiles":["SKILL.md"]}]}"#));
+        let ids = system_skill_ids(&bundle);
+        assert_eq!(ids.len(), 1);
+        assert!(ids.contains("dynamic-workflows"));
+        let (_d2, bare) = bundle_with(None);
+        assert!(system_skill_ids(&bare).is_empty(), "no manifest is no system skills, not an error");
+        // a manifest that does not parse is also none: the bundle still catalogs fine
+        let (_d3, broken) = bundle_with(Some("{ not json"));
+        assert!(system_skill_ids(&broken).is_empty());
+    }
+
+    #[test]
+    fn a_system_row_is_marked_for_the_model_and_dropped_from_the_catalog() {
+        let (_d, bundle) = bundle_with(Some(r#"{"schemaVersion":1,"skills":[{"id":"dynamic-workflows"}]}"#));
+        let roots = vec![("builtin".to_string(), bundle.clone())];
+        let ids = system_skill_ids_in(&roots);
+        let list = list_skills(&roots, &HashSet::new());
+        assert_eq!(list.len(), 2);
+
+        let kept = mark_system(list.clone(), &ids);
+        let row = kept.iter().find(|s| s.name == "dynamic-workflows").unwrap();
+        assert_eq!(row.scope, "system");
+        assert_eq!(row.id, "system:dynamic-workflows");
+        assert_eq!(kept.iter().find(|s| s.name == "ordinary").unwrap().scope, "builtin");
+
+        let dropped = without_system(list, &ids);
+        assert_eq!(dropped.len(), 1);
+        assert_eq!(dropped[0].name, "ordinary");
+    }
+}

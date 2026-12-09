@@ -70,6 +70,45 @@ String? breakdownShareLabel(int tokens, int total) {
   return percentRun(p);
 }
 
+/// The denominator every share in the panel and every width in
+/// [ContextBreakdownBar] is divided by: every source the hub measured, including
+/// `system` and `tools`, which the engine marks outsideEstimate for compaction
+/// (engine.rs:3717-3718). That is a choice, not something the wire states: it is
+/// the reference's denominator (all of its segments) and it makes the shares sum
+/// to 100, which is the one thing a reader can check by eye. Do not "fix" this
+/// to outsideEstimate: the five rows would then add up to less than the whole and
+/// the two largest sources would lose their share.
+int contextBreakdownTotal(List<ContextBreakdownRowView> rows) =>
+    rows.fold<int>(0, (sum, r) => sum + (r.tokens ?? 0));
+
+/// One coloured stretch of [ContextBreakdownBar]: a source the hub measured,
+/// with its share of [contextBreakdownTotal]. A row with no number is not a
+/// segment, because a width for it would be a zero nobody measured.
+class ContextUsageSegment {
+  const ContextUsageSegment(this.key, this.tokens, this.share);
+
+  /// The source's wire key; the bar's per-segment key and the panel's row key
+  /// are built from it, so a wrong share is traceable to a named source.
+  final String key;
+  final int tokens;
+
+  /// `tokens / total`, 0..1. The bar multiplies this by the used width and the
+  /// panel prints the same number as a percentage, so the drawn share and the
+  /// printed share cannot drift apart.
+  final double share;
+}
+
+List<ContextUsageSegment> contextUsageSegments(
+    List<ContextBreakdownRowView> rows) {
+  final total = contextBreakdownTotal(rows);
+  if (total <= 0) return const [];
+  return [
+    for (final r in rows)
+      if ((r.tokens ?? 0) > 0)
+        ContextUsageSegment(r.key, r.tokens!, r.tokens! / total),
+  ];
+}
+
 /// The breakdown under the context ring, in the reference's order and shape
 /// (contextUsage.tsx:1022-1058): a tone swatch, the source's name, and its
 /// share of the breakdown, right-aligned.
@@ -130,14 +169,7 @@ class ContextBreakdownPanel extends StatelessWidget {
           style: subtle.copyWith(color: colors.foregroundSubtle));
     }
     final tones = tonesFor(context);
-    // The denominator is every source the hub measured, including `system` and
-    // `tools`, which the engine marks outsideEstimate for compaction
-    // (engine.rs:3717-3718). That is a choice, not something the wire states: it
-    // is the reference's denominator (all of its segments) and it makes the
-    // shares sum to 100, which is the one thing a reader can check by eye. Do
-    // not "fix" this to outsideEstimate: the five rows would then add up to less
-    // than the whole and the two largest sources would lose their share.
-    final total = rows.fold<int>(0, (sum, r) => sum + (r.tokens ?? 0));
+    final total = contextBreakdownTotal(rows);
     return Column(
       key: const ValueKey('context-breakdown'),
       mainAxisSize: MainAxisSize.min,
@@ -202,27 +234,123 @@ class ContextBreakdownPanel extends StatelessWidget {
   }
 }
 
-/// The one-line wiring surface: give it a loader, get a widget back. It fetches
-/// when the popup opens (this is built inside the popup entry, so opening the
-/// popup is what triggers it) and never at build time of the toolbar - a
-/// breakdown cached from build time would be a stale number shown as a fresh
-/// one.
-class ContextBreakdownSlot extends StatefulWidget {
-  const ContextBreakdownSlot({
+/// The usage bar the popup draws above the description, divided by source.
+///
+/// The reference draws one Progress whose `segments` are the breakdown's own
+/// shares (contextUsage.tsx:884-891 buildContextUsageProgressSegments,
+/// :1004-1020 the bar), so the colours in the bar and the swatches beside the
+/// rows are the same source in the same order. With nothing measured it stays
+/// the plain fraction bar it has always been: an unsegmented bar is honest when
+/// there is nothing to divide by, and a single segment coloured as if it were a
+/// source would not be.
+class ContextBreakdownBar extends StatelessWidget {
+  const ContextBreakdownBar({
     super.key,
-    required this.load,
-    required this.unavailableLabel,
-    required this.failedLabel,
-    required this.estimateLabel,
+    required this.rows,
+    required this.fraction,
   });
-  final ContextBreakdownLoad? load;
-  final String unavailableLabel, failedLabel, estimateLabel;
+
+  /// The same rows the panel lists, from the same read. Never a second fetch.
+  final List<ContextBreakdownRowView> rows;
+
+  /// Used / window. Non-null: a fraction of an unknown window is not a
+  /// measurement, so the caller draws no bar at all.
+  final double fraction;
+
+  static const double height = 6;
+
+  /// A thousandth of the used width: the flex unit the segments and the
+  /// remaining track are both measured in. Proportions come from the shares
+  /// without asking the layout for a pixel width, because a popup measures its
+  /// entry by intrinsic width and LayoutBuilder cannot answer that question.
+  static const int _unit = 1000;
 
   @override
-  State<ContextBreakdownSlot> createState() => _ContextBreakdownSlotState();
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final segs = contextUsageSegments(rows);
+    final filledUnits = (fraction.clamp(0.0, 1.0) * _unit).round();
+    final tones = ContextBreakdownPanel.tonesFor(context);
+    int unitsOf(double share) {
+      final u = (share * filledUnits).round();
+      return u < 1 ? 1 : u;
+    }
+
+    return ClipRRect(
+      borderRadius: context.shape.fullRadius,
+      child: SizedBox(
+        height: height,
+        child: Row(children: [
+          if (segs.isEmpty) ...[
+            // Nothing measured: the plain fraction bar, as before row 131.
+            if (filledUnits > 0)
+              Expanded(
+                flex: filledUnits,
+                child: ColoredBox(
+                  key: const ValueKey('context-bar-filled'),
+                  color: colors.brand,
+                ),
+              ),
+          ] else
+            for (var i = 0; i < segs.length; i++)
+              Expanded(
+                flex: unitsOf(segs[i].share),
+                child: ColoredBox(
+                  key: ValueKey('context-segment-${segs[i].key}'),
+                  color: tones[i % tones.length],
+                ),
+              ),
+          Expanded(
+            // A full window still keeps a hairline of track, because a flex of
+            // zero draws nothing and would read as a bar that ended early.
+            flex: filledUnits >= _unit ? 1 : _unit - filledUnits,
+            child: ColoredBox(color: colors.border),
+          ),
+        ]),
+      ),
+    );
+  }
 }
 
-class _ContextBreakdownSlotState extends State<ContextBreakdownSlot> {
+/// What a breakdown read produced, in the one place both the bar and the list
+/// read it from.
+class ContextBreakdownState {
+  const ContextBreakdownState({
+    required this.rows,
+    required this.loading,
+    required this.failed,
+  });
+
+  /// Null until the read answers, and still null when it failed.
+  final List<ContextBreakdownRowView>? rows;
+  final bool loading;
+  final bool failed;
+}
+
+/// Loads the breakdown once and hands it to [builder].
+///
+/// This exists so the bar and the rows under it cannot be drawn from two
+/// different reads: one fetch, one list, one total. It fetches when the popup
+/// opens (it is built inside the popup entry, so opening the popup is what
+/// triggers it) and never at build time of the toolbar - a breakdown cached
+/// from build time would be a stale number shown as a fresh one.
+class ContextBreakdownBuilder extends StatefulWidget {
+  const ContextBreakdownBuilder({
+    super.key,
+    required this.load,
+    required this.builder,
+  });
+
+  final ContextBreakdownLoad? load;
+  final Widget Function(BuildContext context, ContextBreakdownState state)
+      builder;
+
+  @override
+  State<ContextBreakdownBuilder> createState() =>
+      _ContextBreakdownBuilderState();
+}
+
+class _ContextBreakdownBuilderState extends State<ContextBreakdownBuilder> {
   List<ContextBreakdownRowView>? _rows;
   bool _failed = false;
   bool _loading = true;
@@ -253,12 +381,36 @@ class _ContextBreakdownSlotState extends State<ContextBreakdownSlot> {
   }
 
   @override
-  Widget build(BuildContext context) => ContextBreakdownPanel(
-        rows: _rows ?? const [],
-        unavailableLabel: widget.unavailableLabel,
-        failedLabel: widget.failedLabel,
-        estimateLabel: widget.estimateLabel,
-        loading: _loading,
-        failed: _failed,
+  Widget build(BuildContext context) => widget.builder(
+        context,
+        ContextBreakdownState(rows: _rows, loading: _loading, failed: _failed),
+      );
+}
+
+/// The panel on its own, for a caller that wants nothing above it. The popup
+/// uses [ContextBreakdownBuilder] directly so its bar and its rows share a read.
+class ContextBreakdownSlot extends StatelessWidget {
+  const ContextBreakdownSlot({
+    super.key,
+    required this.load,
+    required this.unavailableLabel,
+    required this.failedLabel,
+    required this.estimateLabel,
+  });
+
+  final ContextBreakdownLoad? load;
+  final String unavailableLabel, failedLabel, estimateLabel;
+
+  @override
+  Widget build(BuildContext context) => ContextBreakdownBuilder(
+        load: load,
+        builder: (ctx, b) => ContextBreakdownPanel(
+          rows: b.rows ?? const [],
+          unavailableLabel: unavailableLabel,
+          failedLabel: failedLabel,
+          estimateLabel: estimateLabel,
+          loading: b.loading,
+          failed: b.failed,
+        ),
       );
 }

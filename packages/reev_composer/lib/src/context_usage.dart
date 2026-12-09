@@ -295,6 +295,16 @@ class _UsageEntry extends PopupMenuEntry<void> {
 class _UsageEntryState extends State<_UsageEntry> {
   @override
   Widget build(BuildContext context) {
+    // The bar and the rows under it are one read, not two: the builder owns the
+    // fetch and both are drawn from what it answers (ContextBreakdownBuilder in
+    // context_breakdown_panel.dart).
+    final load = widget.load;
+    if (load == null) return _body(context, null);
+    return ContextBreakdownBuilder(
+        load: load, builder: (ctx, b) => _body(ctx, b));
+  }
+
+  Widget _body(BuildContext context, ContextBreakdownState? breakdown) {
     final colors = context.colors;
     final type = context.typography;
     return ReevFakeGlass(
@@ -327,14 +337,13 @@ class _UsageEntryState extends State<_UsageEntry> {
           // The bar is a fraction of the window. With no window there is no fraction, and an empty bar
           // would read as "0% used", which is a measurement nobody made.
           if (widget.fraction != null) ...[
-            ClipRRect(
-              borderRadius: context.shape.fullRadius,
-              child: LinearProgressIndicator(
-                value: widget.fraction!,
-                minHeight: 6,
-                color: colors.brand,
-                backgroundColor: colors.border,
-              ),
+            // Divided by source, from the rows below (row 131). The reference
+            // segments this bar with the breakdown's own shares
+            // (contextUsage.tsx:884-891, :1004-1020), so the colour in the bar is
+            // the colour of the swatch beside the row that explains it.
+            ContextBreakdownBar(
+              rows: breakdown?.rows ?? const [],
+              fraction: widget.fraction!,
             ),
             const SizedBox(height: ReevSpacing.s2),
           ],
@@ -343,16 +352,18 @@ class _UsageEntryState extends State<_UsageEntry> {
           // the cache row: the reference draws it in that place
           // (contextUsage.tsx:1022-1058), and it fetches when the popup opens
           // because this entry only builds then.
-          if (widget.load != null) ...[
+          if (widget.load != null && breakdown != null) ...[
             const SizedBox(height: ReevSpacing.s2),
             ConstrainedBox(
               constraints: BoxConstraints(maxHeight: widget.panelMax),
               child: SingleChildScrollView(
-                child: ContextBreakdownSlot(
-                  load: widget.load,
+                child: ContextBreakdownPanel(
+                  rows: breakdown.rows ?? const [],
                   unavailableLabel: widget.unavailableLabel,
                   failedLabel: widget.failedLabel,
                   estimateLabel: widget.estimateLabel,
+                  loading: breakdown.loading,
+                  failed: breakdown.failed,
                 ),
               ),
             ),

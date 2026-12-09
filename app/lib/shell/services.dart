@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -130,6 +131,28 @@ final hookReviewGateProvider = StateProvider<bool>((_) => false);
 /// sendMessage, control commands, and the typed push stream (live tokens,
 /// permission/userInput requests). Null until a connection exists.
 final zcodeSessionApiProvider = Provider<ZcodeSessionApi?>((_) => null);
+
+/// Live highspeed-card service client (`host/highspeed-card/*`). Null until a
+/// connection exists, the same as the session client above, so demo mode draws
+/// no card.
+final highspeedCardApiProvider = Provider<HighspeedCardApi?>((_) => null);
+
+/// The session's one highspeed controller, created on first read and kept for
+/// as long as the composer watches it. Nothing in the app used to create one,
+/// which is why the card could never appear even when the host held it.
+///
+/// `load()` runs once here, on open and before a send is possible, and is never
+/// re-issued: it adopts the snapshot's card unconditionally, so an answer that
+/// landed after a send had adopted a fresher card would clobber it with the
+/// older one. The empty key is the home composer, which has no session yet.
+final highspeedCardControllerProvider = Provider.autoDispose
+    .family<HighspeedCardController?, String>((ref, sessionId) {
+  final api = ref.watch(highspeedCardApiProvider);
+  if (api == null) return null;
+  final controller = HighspeedCardController(api: api);
+  unawaited(controller.load());
+  return controller;
+});
 
 /// Bumped when the hub's file-watcher reports changes under the active
 /// workspace; the explorer tree and the git pane refresh on it.

@@ -1114,6 +1114,9 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         cardStyle: conversationComposerCardStyle(context),
         composerKey: ComposerKey(base.workspace, base.scope, widget.sessionId),
         labels: labels,
+        // Rows 28/29: the session's card, so the toolbar can draw one the host
+        // already holds. Created and loaded once per session by the provider.
+        highspeed: ref.watch(highspeedCardControllerProvider(widget.sessionId)),
         onAttach: () => pickComposerAttachment(context, ref,
             ComposerKey(base.workspace, base.scope, widget.sessionId)),
         // A pasted image arrives as bytes, not as a picked file; it becomes an

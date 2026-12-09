@@ -13,6 +13,7 @@ import 'package:reev_screens/reev_screens.dart';
 import '../l10n/app_localization.dart';
 import '../shell/attach.dart';
 import '../shell/client_actions.dart';
+import '../shell/services.dart';
 import '../widgets/suggested_prompts.dart';
 
 /// Original mobile home: greeting, composer card, suggestion chips. Draft
@@ -123,6 +124,9 @@ class HomeScreen extends StatelessWidget {
             builder: (context, ref, _) => ReevComposerView(
               composerKey: composerKey,
               labels: composerLabels(r),
+              // Rows 28/29: a card the host already holds draws on the home
+              // composer too; the empty key is "no session yet".
+              highspeed: ref.watch(highspeedCardControllerProvider('')),
               onAttach: () =>
                   pickComposerAttachment(context, ref, composerKey),
               onContentInserted: (content) =>

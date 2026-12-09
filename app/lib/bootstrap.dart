@@ -79,6 +79,9 @@ EnvFactory wsEnvFactory(WsConnector connector) => (c) {
             workspaceId: () => _activeWorkspaceId,
           ),
           zcodeSessionApiProvider.overrideWithValue(ZcodeSessionApi(client)),
+          // The highspeed card's three calls ride the same socket; without this
+          // the provider stays null and no card can ever be drawn.
+          highspeedCardApiProvider.overrideWithValue(HighspeedCardApi(client)),
           // Hub-backed sessions index (conversation wire, sessions-index topic);
           // demo mode overrides this with DemoSessionsIndex instead.
           sessionsIndexTransportProvider

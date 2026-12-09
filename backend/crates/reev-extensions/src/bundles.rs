@@ -275,6 +275,15 @@ fn mcp_spec(root: &Path, spec: &Value) -> serde_json::Map<String, Value> {
     }
 }
 
+/// `userConfig.<key>.default` values (mcp.ts:177-183): what `${user_config.key}` falls back to when
+/// the port has no option values to offer.
+pub(crate) fn manifest_user_config_defaults(root: &Path) -> serde_json::Map<String, Value> {
+    manifest_value(root)
+        .and_then(|m| m.get("userConfig").and_then(|u| u.as_object()).cloned())
+        .map(|u| u.into_iter().filter_map(|(k, o)| o.get("default").filter(|d| d.is_string() || d.is_number() || d.is_boolean()).map(|d| (k, d.clone()))).collect())
+        .unwrap_or_default()
+}
+
 /// The manifest as JSON, from the first of the manifest paths that exists (`read_manifest` order).
 fn manifest_value(root: &Path) -> Option<Value> {
     MANIFESTS.iter().find_map(|m| fs::read_to_string(root.join(m)).ok()).and_then(|t| serde_json::from_str(&t).ok())
@@ -385,13 +394,17 @@ impl Registry {
     /// surfaces them must be able to tell two plugins' servers apart instead of merging them into one
     /// map keyed by bare server name.
     pub fn approved_mcp_by_plugin(&self) -> Vec<(String, serde_json::Map<String, Value>)> {
+        self.approved_mcp_with_root().into_iter().map(|(id, _, m)| (id, m)).collect()
+    }
+    /// Same, with each plugin's install root: the root is what `${ZCODE_PLUGIN_ROOT}` expands to.
+    pub fn approved_mcp_with_root(&self) -> Vec<(String, PathBuf, serde_json::Map<String, Value>)> {
         self.load()
             .iter()
             .filter(|p| Self::allowed(p, "mcp"))
             .filter_map(|p| {
                 let id = p["id"].as_str()?.to_string();
                 let root = Path::new(p["installPath"].as_str()?);
-                Some((id, bundle_mcp(root)))
+                Some((id, root.to_path_buf(), bundle_mcp(root)))
             })
             .collect()
     }

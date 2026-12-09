@@ -147,3 +147,64 @@ fn manifest_mcp_shapes_follow_the_reference() {
     assert_eq!(keys, ["a", "b", "c"]);
     assert_eq!(got["a"]["command"], "from-manifest");
 }
+
+/// office-tools' args are `${ZCODE_PLUGIN_ROOT}/dist/server.cjs` and its cwd `${ZCODE_PROJECT_DIR}`.
+/// Reference: adapters/src/plugins/mcp.ts:243-252 (command, args, cwd resolved), :223-239 (env
+/// defaults, plugin id written last), :397-407 (the variables), :437-453 (the rest).
+#[test]
+fn plugin_variables_expand_to_the_install_path_and_the_workspace() {
+    let home = tempfile::tempdir().unwrap();
+    let ws = tempfile::tempdir().unwrap();
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/builtin_plugins");
+    reev_extensions::plugins_seed::seed(&home.path().join(".zcode"), &assets);
+    let id = "office-tools@zcode-plugins-official";
+    reev_extensions::bundles::Registry { root: home.path().join(".zcode/plugins") }.set_allow(id, "mcp", true).unwrap();
+
+    let got = effective_servers(home.path(), Some(ws.path()));
+    let row = got.iter().find(|r| r.name == format!("{id}:office-tools")).expect("office-tools server");
+    let root = home.path().join(".zcode/plugins/cache/zcode-plugins-official/office-tools/0.1.0");
+    let w = ws.path().to_string_lossy().to_string();
+    assert_eq!(row.config["args"], json!([format!("{}/dist/server.cjs", root.display())]));
+    assert_eq!(row.config["cwd"], json!(w));
+    assert_eq!(row.config["env"]["ZCODE_WORKSPACE_ROOT"], json!(w));
+    assert_eq!(row.config["env"]["ZCODE_PLUGIN_ROOT"], json!(root.to_string_lossy()));
+    assert_eq!(row.config["env"]["ZCODE_PLUGIN_ID"], json!(id));
+    assert_eq!(
+        row.config["env"]["ZCODE_PLUGIN_DATA"],
+        json!(home.path().join(".zcode/plugins/data").join(id).to_string_lossy())
+    );
+
+    // no session workspace (the status screen): the project dir is left as written, the root still expands
+    let got = effective_servers(home.path(), None);
+    let row = got.iter().find(|r| r.name == format!("{id}:office-tools")).unwrap();
+    assert_eq!(row.config["cwd"], json!("${ZCODE_PROJECT_DIR}"));
+    assert_eq!(row.config["args"][0], json!(format!("{}/dist/server.cjs", root.display())));
+}
+
+/// mcp.ts:408-416, 437-453: a session or skill variable disables the server, an unset ZCODE_ env
+/// variable disables it, an unknown name outside a secret field is left as written.
+#[test]
+fn unresolvable_variables_follow_the_reference() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join("plug/p");
+    write(
+        &dir.join(".mcp.json"),
+        json!({"mcpServers": {
+            "ok": {"command": "c", "args": ["${SOMETHING_ELSE}", "${ZCODE_PLUGIN_ROOT}"]},
+            "sess": {"command": "c", "args": ["${ZCODE_SESSION_ID}"]},
+            "skill": {"command": "c", "args": ["${CLAUDE_SKILL_DIR}"]},
+            "env": {"command": "c", "args": ["${ZCODE_REEV_TEST_UNSET_VAR}"]}
+        }}),
+    );
+    write(
+        &home.path().join(".zcode/plugins/installed_plugins.json"),
+        json!({"plugins": [{
+            "id": "p@inline", "marketplace": "inline", "version": "1", "installPath": dir.to_string_lossy(),
+            "enabled": true, "review": {"allow": {"hooks": false, "mcp": true, "scripts": false}, "reviewed": true}
+        }]}),
+    );
+    let got = effective_servers(home.path(), None);
+    let names: Vec<_> = got.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, ["p@inline:ok"], "{got:?}");
+    assert_eq!(got[0].config["args"], json!(["${SOMETHING_ELSE}", dir.to_string_lossy()]));
+}

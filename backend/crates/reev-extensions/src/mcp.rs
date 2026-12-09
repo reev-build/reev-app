@@ -150,7 +150,15 @@ pub fn effective_servers(home: &Path, workspace: Option<&Path>) -> Vec<Record> {
     // nothing here - its servers do not appear at all, rather than appearing disabled.
     let plugin_root = crate::plugins::plugin_storage_root(home, &crate::plugins::read_plugin_config(home));
     let mut plugin_seen: HashSet<String> = HashSet::new();
-    for (plugin_id, servers) in (crate::bundles::Registry { root: plugin_root }).approved_mcp_by_plugin() {
+    let data_root = plugin_root.join("data");
+    for (plugin_id, install_root, servers) in (crate::bundles::Registry { root: plugin_root }).approved_mcp_with_root() {
+        let ctx = TemplateCtx {
+            plugin_id: &plugin_id,
+            root: &install_root,
+            data: data_root.join(sanitize_plugin_id(&plugin_id)),
+            working_dir: workspace,
+            user_config_defaults: crate::bundles::manifest_user_config_defaults(&install_root),
+        };
         for (name, cfg) in servers {
             let bare = name.trim().to_lowercase();
             // A server the user declared wins on the bare name: the plugin's is shadowed, not renamed
@@ -164,6 +172,9 @@ pub fn effective_servers(home: &Path, workspace: Option<&Path>) -> Vec<Record> {
             if !plugin_seen.insert(qualified.to_lowercase()) {
                 continue;
             }
+            // A server whose variables cannot be resolved is not offered (reference mcp.ts:53-70
+            // records an error diagnostic and omits it).
+            let Ok(cfg) = resolve_server_config(&cfg, &ctx) else { continue };
             let config = normalize_enabled(&cfg);
             out.push(Record {
                 name: qualified,
@@ -423,4 +434,150 @@ pub fn config_error(src: Source, home: &Path, workspace: Option<&Path>) -> Optio
         Ok(_) => Some(format!("{}: not a JSON object", path.display())),
         Err(e) => Some(format!("{}: {e}", path.display())),
     }
+}
+
+// ---- plugin MCP variable expansion -------------------------------------------------------------
+// Mirrors apps/zcode-cli/packages/adapters/src/plugins/mcp.ts:185-303 (resolveMcpServerConfig) and
+// :392-454 (resolveTemplate); data path from adapters/src/plugins/index.ts:141,181; id sanitising
+// from helpers.ts:14-16.
+
+/// helpers.ts:14-16 `sanitizePluginId`.
+pub fn sanitize_plugin_id(id: &str) -> String {
+    id.chars().map(|c| if c.is_ascii_alphanumeric() || "_.@-".contains(c) { c } else { '-' }).collect()
+}
+
+struct TemplateCtx<'a> {
+    plugin_id: &'a str,
+    root: &'a Path,
+    data: PathBuf,
+    /// The session workspace. The reference always has one (mcp.ts:48-50); a caller with no session
+    /// (the status screen) has none, and `${ZCODE_PROJECT_DIR}` is then left as written.
+    working_dir: Option<&'a Path>,
+    user_config_defaults: Map<String, Value>,
+}
+
+/// mcp.ts:397-453. `Err` is the reference's PluginVariableError.
+fn resolve_template(v: &str, c: &TemplateCtx, allow_sensitive: bool) -> Result<String, String> {
+    let mut out = String::new();
+    let mut rest = v;
+    while let Some(i) = rest.find("${") {
+        let after = &rest[i + 2..];
+        // TEMPLATE_PATTERN = /\$\{([^}]+)\}/g: a name is one or more non-`}` chars then `}`.
+        let Some(j) = after.find('}').filter(|j| *j > 0) else {
+            out.push_str(&rest[..i + 2]);
+            rest = after;
+            continue;
+        };
+        let name = &after[..j];
+        out.push_str(&rest[..i]);
+        let whole = &rest[i..i + 2 + j + 1];
+        match name {
+            "CLAUDE_PLUGIN_ROOT" | "ZCODE_PLUGIN_ROOT" => out.push_str(&c.root.to_string_lossy()),
+            "CLAUDE_PLUGIN_DATA" | "ZCODE_PLUGIN_DATA" => out.push_str(&c.data.to_string_lossy()),
+            "CLAUDE_PROJECT_DIR" | "ZCODE_PROJECT_DIR" => match c.working_dir {
+                Some(w) => out.push_str(&w.to_string_lossy()),
+                None => out.push_str(whole),
+            },
+            "CLAUDE_CODE_SESSION_ID" | "CLAUDE_SESSION_ID" | "ZCODE_SESSION_ID" => {
+                return Err(format!("Plugin variable requires a runtime session context: {name}"))
+            }
+            "CLAUDE_SKILL_DIR" | "ZCODE_SKILL_DIR" => {
+                return Err(format!("Plugin variable requires a skill context: {name}"))
+            }
+            _ if name.starts_with("user_config.") => {
+                let key = &name["user_config.".len()..];
+                match c.user_config_defaults.get(key) {
+                    Some(Value::String(s)) => out.push_str(s),
+                    Some(x) if !x.is_null() && !x.is_object() && !x.is_array() => out.push_str(&x.to_string()),
+                    _ => return Err(format!("Missing plugin user_config value: {key}")),
+                }
+            }
+            _ if name.starts_with("ZCODE_") => match std::env::var(name) {
+                Ok(e) => out.push_str(&e),
+                Err(_) => return Err(format!("Missing environment variable: {name}")),
+            },
+            _ if allow_sensitive && is_env_name(name) => match std::env::var(name) {
+                Ok(e) => out.push_str(&e),
+                Err(_) => return Err(format!("Missing environment variable: {name}")),
+            },
+            _ => out.push_str(whole),
+        }
+        rest = &rest[i + 2 + j + 1..];
+    }
+    out.push_str(rest);
+    Ok(out)
+}
+
+fn is_env_name(n: &str) -> bool {
+    let mut ch = n.chars();
+    matches!(ch.next(), Some(c) if c.is_ascii_alphabetic() || c == '_') && ch.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// mcp.ts:215-262 for stdio (env defaults :223-235, plugin id :239, command/args/cwd :243-252) and
+/// :296-301 for the remote transports (url and headers; oauth is not carried by this port).
+fn resolve_server_config(server: &Value, c: &TemplateCtx) -> Result<Value, String> {
+    let mut o = server.as_object().cloned().ok_or("MCP server config must be an object")?;
+    let ty = match o.get("type").and_then(Value::as_str) {
+        Some(t) => t.to_string(),
+        None => if o.get("command").map_or(false, Value::is_string) { "stdio".into() } else { "http".into() },
+    };
+    if !["stdio", "http", "sse"].contains(&ty.as_str()) {
+        return Err(format!("Unsupported MCP transport: {ty}"));
+    }
+    let s = |v: &str, sensitive: bool| resolve_template(v, c, sensitive);
+    if ty == "stdio" {
+        let command = o.get("command").and_then(Value::as_str).filter(|x| !x.is_empty()).ok_or("stdio MCP server requires command")?.to_string();
+        let wd = c.working_dir.map(|w| w.to_string_lossy().to_string());
+        let mut env: Vec<(String, Value)> = vec![];
+        let mut put = |k: &str, v: Value| {
+            env.retain(|(x, _)| x != k);
+            env.push((k.to_string(), v));
+        };
+        let root = c.root.to_string_lossy().to_string();
+        let data = c.data.to_string_lossy().to_string();
+        if let Some(w) = &wd {
+            put("CLAUDE_PROJECT_DIR", json!(w));
+            put("ZCODE_PROJECT_DIR", json!(w));
+        }
+        put("ZCODE_PLUGIN_DATA", json!(data));
+        put("ZCODE_PLUGIN_ROOT", json!(root));
+        put("CLAUDE_PLUGIN_DATA", json!(data));
+        put("CLAUDE_PLUGIN_ROOT", json!(root));
+        if let Some(e) = o.get("env").and_then(Value::as_object) {
+            for (k, v) in e {
+                if v.is_string() {
+                    put(k, v.clone());
+                }
+            }
+        }
+        let mut resolved = Map::new();
+        for (k, v) in env {
+            resolved.insert(k, json!(s(v.as_str().unwrap_or(""), true)?));
+        }
+        // mcp.ts:239 - the plugin's identity is written last, so the manifest cannot override it.
+        resolved.insert("ZCODE_PLUGIN_ID".into(), json!(c.plugin_id));
+        o.insert("command".into(), json!(s(&command, false)?));
+        if let Some(a) = o.get("args").and_then(Value::as_array) {
+            let args: Result<Vec<Value>, String> = a.iter().filter_map(Value::as_str).map(|x| s(x, false).map(Value::from)).collect();
+            o.insert("args".into(), Value::Array(args?));
+        }
+        if let Some(cwd) = o.get("cwd").and_then(Value::as_str) {
+            let r = s(cwd, false)?;
+            o.insert("cwd".into(), json!(r));
+        }
+        o.insert("env".into(), Value::Object(resolved));
+    } else {
+        let url = o.get("url").and_then(Value::as_str).filter(|x| !x.is_empty()).ok_or(format!("{ty} MCP server requires url"))?.to_string();
+        o.insert("url".into(), json!(s(&url, false)?));
+        if let Some(h) = o.get("headers").and_then(Value::as_object) {
+            let mut r = Map::new();
+            for (k, v) in h {
+                if let Some(x) = v.as_str() {
+                    r.insert(k.clone(), json!(s(x, true)?));
+                }
+            }
+            o.insert("headers".into(), Value::Object(r));
+        }
+    }
+    Ok(Value::Object(o))
 }

@@ -78,8 +78,7 @@ abstract class ScreensL10n {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -87,9 +86,7 @@ abstract class ScreensL10n {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
     delegate,
-    GlobalMaterialLocalizations.delegate,
-    GlobalCupertinoLocalizations.delegate,
-    GlobalWidgetsLocalizations.delegate,
+    ...GlobalMaterialLocalizations.delegates,
   ];
 
   /// A list of this localizations delegate's supported locales.
@@ -1568,11 +1565,11 @@ abstract class ScreensL10n {
   /// **'Interactive local shell. The agent\'\'s command runs appear in the chat, not here.'**
   String get terminalLocalShellHint;
 
-  /// No description provided for @terminalExited.
+  /// No description provided for @terminalExitedWithCode.
   ///
   /// In en, this message translates to:
   /// **'Process exited (code {code})'**
-  String terminalExited(String code);
+  String terminalExitedWithCode(String code);
 
   /// No description provided for @terminalRun.
   ///

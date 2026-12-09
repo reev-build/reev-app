@@ -253,7 +253,7 @@ class _TerminalViewState extends ConsumerState<TerminalView> {
             padding:
                 const EdgeInsetsDirectional.only(bottom: ReevSpacing.s2),
             child: Text(
-              ScreensL10n.of(context).terminalExited('$_exit'),
+              ScreensL10n.of(context).terminalExitedWithCode('$_exit'),
               style: context.typography.sm
                   .copyWith(color: colors.foregroundSubtle),
             ),

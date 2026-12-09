@@ -61,11 +61,11 @@ class ScreensL10nAr extends ScreensL10n {
   String get rewindEmptyTitle => 'لا شيء للتراجع عنه';
 
   @override
-  String get rewindErrorTitle => 'تعذّر تحميل الجولات';
+  String get rewindErrorTitle => 'تعذّر تحميل الدورات';
 
   @override
   String rewindTurn(int n) {
-    return 'الجولة $n';
+    return 'الدورة $n';
   }
 
   @override
@@ -163,7 +163,7 @@ class ScreensL10nAr extends ScreensL10n {
   String get usageChartDailyCost => 'التكلفة اليومية';
 
   @override
-  String get usageStatTokens => 'التوكنات';
+  String get usageStatTokens => 'الرموز';
 
   @override
   String get usageStatCost => 'التكلفة';
@@ -440,7 +440,7 @@ class ScreensL10nAr extends ScreensL10n {
 
   @override
   String stopConfirmBody(String runName) {
-    return 'ستتوقف «⁨$runName⁩» الآن ولن تستأنف من حيث توقفت.';
+    return 'يتوقف «⁨$runName⁩» الآن، ولا يمكن استئنافه من حيث توقف.';
   }
 
   @override
@@ -453,7 +453,7 @@ class ScreensL10nAr extends ScreensL10n {
   String get subagentsPageContextUsed => 'السياق المستخدم';
 
   @override
-  String get subagentsPageTokens => 'التوكنات';
+  String get subagentsPageTokens => 'الرموز';
 
   @override
   String get subagentsPageOverThreshold => 'تجاوز الحد';
@@ -501,7 +501,7 @@ class ScreensL10nAr extends ScreensL10n {
   String get reviewCiNone => 'لا توجد فحوصات';
 
   @override
-  String get reviewCiPending => 'في الانتظار';
+  String get reviewCiPending => 'معلّق';
 
   @override
   String get reviewCiPassing => 'ناجح';
@@ -852,7 +852,7 @@ class ScreensL10nAr extends ScreensL10n {
       'طرفية محلية تفاعلية. تظهر عمليات تشغيل أوامر الوكيل في المحادثة وليس هنا.';
 
   @override
-  String terminalExited(String code) {
+  String terminalExitedWithCode(String code) {
     return 'انتهت العملية (الرمز ⁨$code⁩)';
   }
 

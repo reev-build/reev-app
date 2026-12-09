@@ -75,8 +75,13 @@ class ReevBadge extends StatelessWidget {
             Icon(icon, size: 12, color: legibleFg),
             const SizedBox(width: ReevSpacing.s1),
             Flexible(
+              // A badge is one line. Given less room than the label needs it
+              // truncates; wrapping it or letting it push the row's other
+              // children off the edge are both worse than "Sta…".
               child: Text(
                 label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: typography.sm.copyWith(color: legibleFg),
               ),
             ),

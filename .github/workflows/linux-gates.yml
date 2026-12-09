@@ -1504,7 +1504,7 @@ jobs:
             fi
           done
           runtime=""
-          for f in StealthOverrides.kt PrivateAddressPolicy.kt WorkspacePreviewServer.kt; do
+          for f in StealthOverrides.kt PrivateAddressPolicy.kt WorkspacePreviewServer.kt BrowserPermissionStore.kt BrowserPermissionPrompt.kt; do
             if [ -f "$rdir/$f" ]; then runtime="$runtime $rdir/$f"; fi
           done
           # Named, not globbed. "Android-free" cannot be detected by grepping for imports:

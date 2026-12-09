@@ -349,3 +349,63 @@ tasks.register("checkAbiSelection") {
         println("ok: ABI selection matches the table for ${table.size} target-platform shapes")
     }
 }
+
+// A cargo-ndk run the kernel kills leaves the previous libreev_android.so sitting in
+// src/main/jniLibs, and this build packages whatever is in there without ever looking at a
+// mtime. Measured on 2026-12-10 on a 1 CPU / 1993 MB box: a SIGKILLed rustc leaves target/
+// byte-identical and cargo exits 101, so the build that died is loud; the APK build after it is
+// not, and nothing between the two asks whether the .so it packages came from this tree's
+// source. scripts/artifact-fresh.sh makes that assertion where build-native.sh stages the .so.
+// This task makes it where the APK is assembled, so a lane that never runs build-native at all
+// is covered too.
+//
+// Not declared as an input on purpose: it reads mtimes. "The artifact is newer than its source"
+// is the same question cargo and gradle ask to decide up-to-date, asked at the place the
+// artifact is read. A rebuild that changed nothing passes, because the .so is already newer than
+// the sources; a build that died after a source changed does not.
+val checkJniLibsFresh = tasks.register("checkJniLibsFresh") {
+    group = "verification"
+    description = "Refuse to package a jniLibs .so older than the Rust source it was built from."
+    doLast {
+        val jni = project.file("src/main/jniLibs")
+        val sos = if (jni.isDirectory) {
+            jni.walkTopDown().filter { it.isFile && it.name.endsWith(".so") }.toList()
+        } else {
+            emptyList()
+        }
+        if (sos.isEmpty()) {
+            logger.lifecycle(
+                "checkJniLibsFresh: no .so under $jni, nothing to compare - this build carries no Rust engine",
+            )
+            return@doLast
+        }
+        val roots = listOf(
+            project.file("../../../backend/crates"),
+            project.file("../../../backend/Cargo.lock"),
+        )
+        val newestSource = roots.filter { it.exists() }
+            .flatMap { r -> if (r.isDirectory) r.walkTopDown().filter { it.isFile }.toList() else listOf(r) }
+            .maxByOrNull { it.lastModified() }
+            ?: throw GradleException(
+                "checkJniLibsFresh: no Rust source under $roots, so the freshness of ${sos.size} .so file(s) cannot be asserted",
+            )
+        val stale = sos.filter { it.lastModified() < newestSource.lastModified() }
+        if (stale.isNotEmpty()) {
+            val oldest = stale.minByOrNull { it.lastModified() }!!
+            throw GradleException(
+                "checkJniLibsFresh: ${oldest.relativeTo(project.projectDir)} is older than " +
+                    "${newestSource.relativeTo(project.projectDir)}. A killed cargo-ndk build leaves the " +
+                    "previous .so there, and this APK would ship Rust that was never compiled. Rebuild the " +
+                    "engine (scripts/build-native.sh) before packaging.",
+            )
+        }
+        logger.lifecycle(
+            "checkJniLibsFresh: ${sos.size} .so file(s) newer than the newest Rust source " +
+                "(${newestSource.relativeTo(project.projectDir)})",
+        )
+    }
+}
+
+// Wired into preBuild so a bare `flutter build apk` runs it: the point is the lane that never
+// calls build-native.sh, and a task nobody invokes is the note this change exists to replace.
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(checkJniLibsFresh) }

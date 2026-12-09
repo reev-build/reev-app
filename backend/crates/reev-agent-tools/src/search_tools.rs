@@ -49,6 +49,18 @@ fn root_of(ctx: &ToolCtx, input: &Value) -> PathBuf {
     }
 }
 
+/// The path a model reads. Relative to the session's working directory when it lands inside it, absolute
+/// when it does not - the same rule the reference formats Grep output by (`toDisplayPath`,
+/// apps/zcode-cli/packages/core/src/tool/handlers/grep.ts:249-255). Absolute paths in every Grep result
+/// cost the workspace prefix on every line the model reads, which is context paid for nothing.
+fn display_path(ctx: &ToolCtx, p: &Path) -> String {
+    let base = ctx.cwd();
+    match p.strip_prefix(&base) {
+        Ok(rel) if !rel.as_os_str().is_empty() => rel.to_string_lossy().replace('\\', "/"),
+        _ => p.to_string_lossy().to_string(),
+    }
+}
+
 pub(crate) fn walker(root: &Path) -> ignore::WalkBuilder {
     let mut b = ignore::WalkBuilder::new(root);
     b.require_git(false).sort_by_file_path(|a, b| a.cmp(b));
@@ -253,7 +265,7 @@ impl Tool for Grep {
                 continue;
             }
             let text = String::from_utf8_lossy(&bytes);
-            let shown = f.to_string_lossy().to_string();
+            let shown = display_path(ctx, &f);
             match mode.as_str() {
                 "files_with_matches" => {
                     if re.is_match(&text) {
@@ -674,14 +686,15 @@ mod tests {
         for (repo, want_ignored) in [(true, false), (false, true)] {
             let (d, ctx, r) = selection_fixture(repo);
             let out = r.execute(&ctx, "Grep", json!({"pattern":"NEEDLE","output_mode":"content"}));
-            let hits: Vec<String> =
-                out.text.lines().map(|l| l.replace(d.path().to_string_lossy().as_ref(), "")).collect();
+            // Paths are shown relative to the working directory, as the reference formats them.
+            let hits: Vec<String> = out.text.lines().map(str::to_string).collect();
             let has = |f: &str| hits.iter().any(|h| h.starts_with(f));
-            assert!(has("/.dotfile:"), "repo={repo}: a dotfile is searched: {hits:?}");
-            assert!(has("/.github/workflows/ci.yml:"), "repo={repo}: a dot-directory's file is searched: {hits:?}");
-            assert!(has("/src/a.rs:"), "repo={repo}: {hits:?}");
+            assert!(has(".dotfile:"), "repo={repo}: a dotfile is searched: {hits:?}");
+            assert!(has(".github/workflows/ci.yml:"), "repo={repo}: a dot-directory's file is searched: {hits:?}");
+            assert!(has("src/a.rs:"), "repo={repo}: {hits:?}");
+            assert!(!hits.iter().any(|h| h.starts_with('/')), "repo={repo}: no absolute paths: {hits:?}");
             assert!(!hits.iter().any(|h| h.contains(".git/")), "repo={repo}: nothing from .git is walked: {hits:?}");
-            assert_eq!(has("/ignored.txt:"), want_ignored, "repo={repo}: gitignore applies only inside a repo: {hits:?}");
+            assert_eq!(has("ignored.txt:"), want_ignored, "repo={repo}: gitignore applies only inside a repo: {hits:?}");
         }
     }
 
@@ -714,6 +727,29 @@ mod tests {
         assert!(o.text.starts_with("No matches found") && o.text.contains("case-insensitively") && o.text.contains("b.rs"), "{}", o.text);
         let o = r.execute(&ctx, "Grep", json!({"pattern":"zzzznotthere"}));
         assert_eq!(o.text, "No matches found");
+    }
+
+        #[test]
+    fn grep_paths_are_relative_to_the_working_directory() {
+        let dir = std::env::temp_dir().join(format!("reev-grep-rel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("pkg")).unwrap();
+        std::fs::create_dir_all(dir.join(".git")).unwrap();
+        std::fs::write(dir.join("pkg/a.rs"), "let needle = 1;\n").unwrap();
+        std::fs::write(dir.join(".hidden.rs"), "let needle = 2;\n").unwrap();
+        std::fs::write(dir.join(".git/config.rs"), "needle in a vcs dir\n").unwrap();
+        std::fs::write(dir.join("ignored.rs"), "needle ignored\n").unwrap();
+        std::fs::write(dir.join(".gitignore"), "ignored.rs\n").unwrap();
+        let ctx = crate::ctx_for_tests(&dir);
+        let reg = crate::Registry::with_builtin();
+        let out = reg.execute(&ctx, "Grep", json!({"pattern":"needle","output_mode":"files_with_matches"}));
+        let lines: Vec<&str> = out.text.lines().collect();
+        assert!(lines.contains(&"pkg/a.rs"), "a nested match is shown relative to the working directory: {}", out.text);
+        assert!(lines.contains(&".hidden.rs"), "a hidden file is found: {}", out.text);
+        assert!(!lines.iter().any(|l| l.starts_with('/')), "no absolute paths: {}", out.text);
+        assert!(!lines.iter().any(|l| l.contains(".git/config.rs")), "a VCS dir is not searched: {}", out.text);
+        assert!(!lines.iter().any(|l| l.contains("ignored.rs")), "a gitignored file is not searched: {}", out.text);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

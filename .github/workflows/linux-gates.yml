@@ -1184,10 +1184,14 @@ jobs:
           # line does not match.
           ignore='Global[A-Za-z]*Localizations'
           # Untracked counts too: a generator that adds a file is drift.
-          untracked=$(git ls-files --others --exclude-standard -- packages/reev_l10n/lib/gen)
-          drift=$(git --no-pager diff --ignore-matching-lines="$ignore" -- packages/reev_l10n/lib/gen)
+          # gen-l10n also writes tool/untranslated.json (untranslated-messages-file in
+          # l10n.yaml). It is checked in and nothing compared it: this step compared one
+          # directory and the pseudo step compared the other.
+          paths="packages/reev_l10n/lib/gen packages/reev_l10n/tool/untranslated.json"
+          untracked=$(git ls-files --others --exclude-standard -- $paths)
+          drift=$(git --no-pager diff --ignore-matching-lines="$ignore" -- $paths)
           if [ -n "$untracked" ] || [ -n "$drift" ]; then
-            echo "L10N GEN DRIFT: the committed lib/gen is not what the generator produces."
+            echo "L10N GEN DRIFT: the committed lib/gen or tool/untranslated.json is not what the generator produces."
             if [ -n "$untracked" ]; then
               echo "Files the generator adds that are not committed:"
               echo "$untracked"
@@ -1199,7 +1203,7 @@ jobs:
             echo "Regenerate with flutter 3.50.2 (packages/reev_l10n: flutter pub get && flutter gen-l10n) and commit the output."
             exit 1
           fi
-          echo "lib/gen matches the generator output (scaffolding-only hunks aside)."
+          echo "lib/gen and tool/untranslated.json match the generator output (scaffolding-only hunks aside)."
       - name: regenerate the pseudo package's ARBs and its lib/gen, and require no diff
         # dev/pseudo_pkg is invisible to every other job: dart-test and the APK
         # jobs walk packages/*, which does not descend into dev/, and check_i18n

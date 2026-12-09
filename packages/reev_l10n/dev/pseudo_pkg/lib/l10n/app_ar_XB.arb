@@ -6218,7 +6218,12 @@
  },
  "subagentDirectoryQueued": "{count} ظقجقجث",
  "@subagentDirectoryQueued": {
-  "description": "Source key: subagentDirectory.queued"
+  "description": "Source key: subagentDirectory.queued",
+  "placeholders": {
+   "count": {
+    "type": "int"
+   }
+  }
  },
  "subagentDirectoryStatusRunning": "عقصصذصخ",
  "@subagentDirectoryStatusRunning": {
@@ -34994,7 +34999,14 @@
  "terminalUnavailable": "فجعشذصاس قصاكاذسابسج",
  "terminalLocalShellHint": "ذصفجعاتفذكج سضتاس غدجسس. فدج اخجصف''غ تضششاصث عقصغ اططجاع ذص فدج تداف, صضف دجعج.",
  "terminalRun": "عقص",
- "tableSaved": "غاكجث {name}",
+ "tableSaved": "غاكجث ⁨{name}⁩",
+ "@tableSaved": {
+  "placeholders": {
+   "name": {
+    "type": "String"
+   }
+  }
+ },
  "userInputHint": "فنطج نضقع اصغلجع",
  "userInputSkip": "غزذط",
  "userInputOther": "ضفدجع",

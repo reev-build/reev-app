@@ -6218,7 +6218,12 @@
  },
  "subagentDirectoryQueued": "[{count} qüéüéđ··]",
  "@subagentDirectoryQueued": {
-  "description": "Source key: subagentDirectory.queued"
+  "description": "Source key: subagentDirectory.queued",
+  "placeholders": {
+   "count": {
+    "type": "int"
+   }
+  }
  },
  "subagentDirectoryStatusRunning": "[Rüññîñg··]",
  "@subagentDirectoryStatusRunning": {
@@ -34995,6 +35000,13 @@
  "terminalLocalShellHint": "[Îñŧéràçŧîvé łõçàł šhéłł. Ŧhé àgéñŧ····~~~~~~''š çõmmàñđ rüñš àppéàr îñ ŧhé çhàŧ, ñõŧ héré.····~~~~~~~]",
  "terminalRun": "[Rüñ·]",
  "tableSaved": "[Šàvéđ ·{name}]",
+ "@tableSaved": {
+  "placeholders": {
+   "name": {
+    "type": "String"
+   }
+  }
+ },
  "userInputHint": "[Ŧýpé ýõür àñšwér····]",
  "userInputSkip": "[Škîp·]",
  "userInputOther": "[Õŧhér·]",

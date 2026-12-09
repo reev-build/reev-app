@@ -431,7 +431,16 @@ pub fn register_app_tools(reg: &mut reev_agent_tools::Registry, deps: &AppToolDe
         // The catalog AmendWorkflow resolves a requested subagent model against: the same live port
         // ListModels serves, built by the same function. Without it the tool refuses every requested
         // model with workflow_subagent_model_unresolved and carries only an inherited one.
-        wf.register_tools(reg, None, Some(crate::model_catalog::live_catalog(&deps.directory)));
+        // The workflow authoring gate's probe (TS `context.hasLoadedSkill`): a session may author a
+        // script only after a successful `Skill(dynamic-workflows)` call is still in its visible
+        // history, and a compaction that pushes the manual out closes the gate again. `wf_engine`
+        // is filled once the engine is built, and a session id that has not resolved answers false,
+        // which closes the gate rather than opening it.
+        let probe_engine = wf_engine.clone();
+        let skill_probe: reev_agent_tools::workflow_support::SkillProbe = Arc::new(move |skill: &str, session_id: &str| {
+            probe_engine.get().map(|e| e.session_loaded_skill(session_id, skill)).unwrap_or(false)
+        });
+        wf.register_tools(reg, Some(skill_probe), Some(crate::model_catalog::live_catalog(&deps.directory)));
         let ctl = Arc::new(ActorToolPorts::new(registry));
         reg.register(Arc::new(reev_agent_tools::workflow_ctl::SubmitResult { port: ctl.clone() }));
         reg.register(Arc::new(reev_agent_tools::workflow_ctl::Escalate { port: ctl.clone() }));

@@ -46,6 +46,7 @@ class SessionPane extends StatelessWidget {
     this.genUiWorkspacePath,
     this.genUiSessionId,
     this.memoryKey,
+    this.selectionActions,
   });
   final RowBuilder? rowBuilder;
 
@@ -58,6 +59,11 @@ class SessionPane extends StatelessWidget {
   /// pane state carries no session id. Null means the timeline always opens on
   /// the newest row, as it did before.
   final String? memoryKey;
+
+  /// What a selection in the transcript can be turned into. Null leaves the
+  /// platform selection menu in place; the pane owns no draft, so the host
+  /// supplies this and decides where the reference lands.
+  final TimelineSelectionActions? selectionActions;
   final ComposerBuilder? composerBuilder;
 
   /// Session status card above the composer dock (reference
@@ -123,6 +129,7 @@ class SessionPane extends StatelessWidget {
         builder: (context, st, _) => _Body(
             controller: controller,
             st: st,
+            selectionActions: selectionActions,
             chipSource: chipSource,
             composerBuilder: composerBuilder,
             statusPanelBuilder: statusPanelBuilder,
@@ -145,6 +152,7 @@ class _Body extends StatefulWidget {
   const _Body(
       {required this.controller,
       required this.st,
+      this.selectionActions,
       this.chipSource,
       this.composerBuilder,
       this.statusPanelBuilder,
@@ -170,6 +178,10 @@ class _Body extends StatefulWidget {
   final void Function(String boardId)? onWhiteboardMentionSelected;
   final ValueListenable<String?>? revealRow;
   final String? memoryKey;
+
+  /// Passed through to the timeline: the pane renders the rows, the host owns
+  /// the draft a selection lands in.
+  final TimelineSelectionActions? selectionActions;
   final SessionPaneController controller;
   final SessionPaneState st;
   final ChipSource? chipSource;
@@ -320,6 +332,7 @@ class _BodyState extends State<_Body> {
                             )
                           : TimelineView(
                               memoryKey: widget.memoryKey,
+                              selectionActions: widget.selectionActions,
                               // A turn in flight rings the jump button
                               // (report row 91).
                               running: st.capabilities.canStop,

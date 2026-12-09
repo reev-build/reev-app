@@ -146,6 +146,48 @@ void main() {
     expect(e.c.read(composerFlowProvider(e.key)).submitting, isFalse);
   });
 
+  test('a quoted passage rides the same request as the text', () async {
+    final e = Env();
+    await e.live();
+    e.draftN.update((d) => d.copyWith(text: 'why did it fail?'));
+    e.flow.addQuote(const ComposerQuote(
+        id: 'q1', text: 'the refresh token was stale'));
+    await e.flow.submit();
+
+    // One request, so the text and the block cannot drift apart.
+    expect(e.port.sent, hasLength(1));
+    expect(
+      e.port.sent.single.text,
+      'why did it fail?\n\n# userselect:\n```userselect\n'
+      '[{"text":"the refresh token was stale"}]\n```',
+    );
+  });
+
+  test('a quote removed before the send leaves no block on the wire', () async {
+    final e = Env();
+    await e.live();
+    e.draftN.update((d) => d.copyWith(text: 'why did it fail?'));
+    e.flow.addQuote(const ComposerQuote(
+        id: 'q1', text: 'the refresh token was stale'));
+    e.flow.removeQuote('q1');
+    await e.flow.submit();
+
+    expect(e.port.sent.single.text, 'why did it fail?');
+    expect(e.port.sent.single.text, isNot(contains('userselect')));
+  });
+
+  test('an accepted send clears the quotes with the draft', () async {
+    final e = Env();
+    await e.live();
+    e.draftN.update((d) => d.copyWith(text: 'why did it fail?'));
+    e.flow.addQuote(const ComposerQuote(
+        id: 'q1', text: 'the refresh token was stale'));
+    await e.flow.submit();
+
+    expect(e.flow.quotes, isEmpty,
+        reason: 'a quote left behind would ride the next message');
+  });
+
   test('a plan picked on a draft reaches the wire as build plus planEnabled', () async {
     final e = Env();
     await e.live();

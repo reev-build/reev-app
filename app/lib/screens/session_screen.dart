@@ -71,6 +71,29 @@ import '../shell/client_actions.dart';
 /// full-screen session route; embedded panes never touch it.
 final activeSessionIdProvider = StateProvider<String?>((_) => null);
 
+
+/// The draft quote a transcript selection becomes.
+///
+/// The passage and, when it came from a file, its path: that is all the prompt
+/// block carries, so nothing about the sender or the row travels with it
+/// (packages/shared/src/conversationSelection.ts:24-36 @ REEV archive
+/// 2026-12-01 (copy c7735821, 26,141 files)).
+ComposerQuote composerQuoteFromSelection(ConversationSelectionReference s) =>
+    ComposerQuote(id: s.id, text: s.text, path: s.path);
+
+/// Puts one transcript selection on the draft the composer holds. The screen is
+/// the only place that knows both the pane's reference and the composer's key,
+/// so the mapping lives here rather than in either package.
+void addSelectionQuoteToDraft(
+  WidgetRef ref,
+  ComposerKey key,
+  ConversationSelectionReference selection,
+) {
+  ref
+      .read(composerFlowProvider(key).notifier)
+      .addQuote(composerQuoteFromSelection(selection));
+}
+
 class SessionScreen extends ConsumerStatefulWidget {
   const SessionScreen({
     super.key,
@@ -1650,8 +1673,22 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
     // Read once per build: the probe inside has a side effect, and both the
     // pane host and the row builder need the same answer.
     final retryTarget = _retryStrongerRowId(st);
+    // A selection in the transcript lands in this session's draft. The pane
+    // owns no draft, so the screen supplies the seam and the destination.
+    final selectionBase = ref.read(activeComposerBaseProvider);
+    final selectionActions = selectionBase == null
+        ? null
+        : TimelineSelectionActions(
+            sessionId: widget.sessionId ?? '',
+            onAdd: (selection) {
+              final key = ComposerKey(
+                  selectionBase.workspace, selectionBase.scope, widget.sessionId);
+              addSelectionQuoteToDraft(ref, key, selection);
+            },
+          );
     return SessionPane(
       controller: _c,
+      selectionActions: selectionActions,
       // Per-session reading position for the timeline (row 88): the session id
       // is the key, so leaving and reopening this conversation comes back to
       // the row he was reading instead of the newest one.

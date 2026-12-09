@@ -61,7 +61,9 @@ pub fn skills_live(home: &Path, cwd: &str) -> Vec<String> {
 pub fn skills_list(home: &Path, ws: Option<&Path>, include_disabled: bool) -> serde_json::Value {
     let env = reev_extensions::rpc::Env { home: home.to_path_buf() };
     let roots = env.skill_roots(ws);
-    let mut all = skills::list_skills(&roots, &env.disabled_skills());
+    // System skills ship always-on with no switch, so this page, `skills list` and the mention popup
+    // must not offer them. `skills_live` above still tells the model about them.
+    let mut all = skills::without_system(skills::list_skills(&roots, &env.disabled_skills()), &skills::system_skill_ids_in(&roots));
     // Alphabetical by the plain name, so a plugin prefix does not move a row; ties on one name keep the
     // user's own row first, as the reference prints them.
     all.sort_by(|x, y| {
@@ -330,4 +332,30 @@ mod tests {
             assert!(from_tool.iter().any(|n| n == "pdf"), "a bundled skill must be invocable: {from_tool:?}");
         }
     }
+    /// A system skill is in the model's per-turn list and absent from the page, `skills list` and the
+    /// mention popup. That pair is the whole point of the manifest: the model needs the manual, the
+    /// user has no switch for it.
+    #[test]
+    fn a_system_skill_reaches_the_model_and_not_the_page() {
+        if std::env::var("REEV_BUILTIN_SKILLS_BUNDLE").is_ok() {
+            // The bundle resolver prefers that variable, so this fixture's bundle would be ignored.
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("home");
+        let ws = d.path().join("ws");
+        let bundle = home.join(".zcode").join("assets").join("builtin_skills");
+        for name in ["ordinary", "dynamic-workflows"] {
+            std::fs::create_dir_all(bundle.join(name)).unwrap();
+            std::fs::write(bundle.join(name).join("SKILL.md"), format!("---\nname: {name}\ndescription: d\n---\nbody")).unwrap();
+        }
+        std::fs::write(bundle.join("index.json"), r#"{"schemaVersion":1,"skills":[{"id":"ordinary"}]}"#).unwrap();
+        std::fs::write(bundle.join("system_skills.json"), r#"{"schemaVersion":1,"skills":[{"id":"dynamic-workflows"}]}"#).unwrap();
+        let live = skills_live(&home, ws.to_str().unwrap());
+        assert!(live.contains(&"dynamic-workflows".to_string()), "the model is told about it: {live:?}");
+        let page = skills_list(&home, Some(ws.as_path()), false);
+        assert!(!page.to_string().contains("dynamic-workflows"), "the page must not offer it: {page}");
+        assert!(page.to_string().contains("ordinary"), "and still lists the catalog: {page}");
+    }
+
 }

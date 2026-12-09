@@ -50,7 +50,13 @@ impl SkillTool {
         Self::new(r)
     }
     pub fn available(&self) -> Vec<skills::Skill> {
-        skills::list_skills(&self.roots, &self.disabled).into_iter().filter(|s| s.enabled).collect()
+        // A system skill is always on and has no switch, so it is not in the catalog - but it is in
+        // this list, marked `system`, because the model has to be able to load it.
+        let ids = skills::system_skill_ids_in(&self.roots);
+        skills::mark_system(skills::list_skills(&self.roots, &self.disabled), &ids)
+            .into_iter()
+            .filter(|s| s.enabled)
+            .collect()
     }
 }
 
@@ -148,6 +154,25 @@ mod tests {
         let o = r.execute(&ctx, "Skill", json!({"name":"nope"}));
         assert!(o.is_error, "an undeclared argument is refused: {}", o.text);
         assert!(o.text.contains("unknown argument") && o.text.contains("name"), "the refusal names the property: {}", o.text);
+    }
+
+    #[test]
+    fn a_system_skill_is_listed_for_the_model_with_its_own_scope() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("builtin_skills");
+        for name in ["ordinary", "dynamic-workflows"] {
+            std::fs::create_dir_all(root.join(name)).unwrap();
+            std::fs::write(root.join(name).join("SKILL.md"), format!("---\nname: {name}\ndescription: d\n---\nbody")).unwrap();
+        }
+        std::fs::write(root.join("index.json"), r#"{"schemaVersion":1,"skills":[{"id":"ordinary"}]}"#).unwrap();
+        std::fs::write(root.join("system_skills.json"), r#"{"schemaVersion":1,"skills":[{"id":"dynamic-workflows"}]}"#).unwrap();
+        let st = SkillTool::new(vec![("builtin".into(), root)]);
+        let rows = st.available();
+        let row = rows.iter().find(|s| s.name == "dynamic-workflows").expect("a system skill is in the model's list");
+        assert_eq!(row.scope, "system");
+        assert_eq!(row.id, "system:dynamic-workflows");
+        assert!(st.description().contains("dynamic-workflows"), "and in the list the model reads: {}", st.description());
+        assert_eq!(rows.iter().find(|s| s.name == "ordinary").unwrap().scope, "builtin");
     }
 
     #[test]

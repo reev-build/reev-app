@@ -40,7 +40,7 @@ import '../shell/skills_hub.dart';
 import '../shell/subagent_defs_hub.dart';
 import '../shell/session_migration.dart' show sessionMigrationWireProvider;
 import '../shell/settings_prefs.dart';
-import '../shell/ask_auto_resolve_sync.dart';
+import '../shell/ask_auto_resolve_hub.dart';
 import '../shell/subagent_limits.dart';
 import '../shell/budget_hub.dart';
 import '../shell/usage_hub.dart';
@@ -58,6 +58,7 @@ SettingsEnv settingsEnvFor(TargetPlatform platform,
     String? workspacePath,
     PowerSettingsWire? powerWire,
     PermissionTimeoutWire? permissionTimeoutWire,
+    AskAutoResolutionWire? askAutoResolutionWire,
     DbPoolIdleWire? dbPoolIdleWire,
     SessionMigrationWire? sessionMigration}) {
   final desktop = !isWeb &&
@@ -71,6 +72,7 @@ SettingsEnv settingsEnvFor(TargetPlatform platform,
     isMac: platform == TargetPlatform.macOS,
     powerWire: powerWire,
     permissionTimeoutWire: permissionTimeoutWire,
+    askAutoResolutionWire: askAutoResolutionWire,
     dbPoolIdleWire: dbPoolIdleWire,
     workspacePath: workspacePath,
     sessionMigration: sessionMigration,
@@ -908,8 +910,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       kv.setItem(AppearanceKeys.locale, _c.locale == SettingsLocalePref.en ? 'en' : 'ar');
       kv.setItem(followupModeKey, followup);
       saveSettingsPrefs(kv, _c);
-      // The switch also reaches the running engine, not just this device's preferences.
-      unawaited(pushAskAutoResolve(ref, _c.askAutoResolve));
     }
     // "system" keeps the Arabic default of this build.
     ref.read(localeProvider.notifier).state =
@@ -1200,6 +1200,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 ? null
                 : (seconds) =>
                     permissionTimeout(ref.read(hubHttpProvider), seconds),
+            // Reads on mount, writes on toggle; the row refills from the route's answer so the file
+            // stays the truth. Same rule as the permission-timeout row beside it.
+            askAutoResolutionWire: kIsWeb
+                ? null
+                : (enabled) =>
+                    askAutoResolution(ref.read(hubHttpProvider), enabled),
             // The 2P pool's idle window: read on mount, written on save, and the
             // row refills from the route's answer so the file stays the truth.
             dbPoolIdleWire: kIsWeb

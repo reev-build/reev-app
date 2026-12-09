@@ -2,6 +2,7 @@
 library;
 
 export 'src/nav/settings_section.dart';
+export 'src/state/ask_auto_resolution_wire.dart';
 export 'src/state/db_pool_idle_wire.dart';
 export 'src/state/permission_timeout_wire.dart';
 export 'src/state/session_migration_wire.dart';
@@ -11,6 +12,7 @@ export 'src/sections/budget_text.dart' show budgetExceededText;
 export 'src/sections/db_profile_text.dart'
     show dbTestFailureText, isDbCertificateFailure;
 export 'src/page/settings_page.dart';
+export 'src/sections/ask_auto_resolution_section.dart' show AskAutoResolutionRow;
 export 'src/sections/appearance_section.dart'
     show
         codeLightThemeOptions,

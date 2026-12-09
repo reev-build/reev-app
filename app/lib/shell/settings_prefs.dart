@@ -100,7 +100,6 @@ Map<String, Object?> settingsToPrefs(SettingsController c) => {
       'powerMode': c.powerMode.name,
       'powerTurnNotifications': c.powerTurnNotifications,
       'nativeSearchEnhancements': c.nativeSearchEnhancements,
-      'askAutoResolve': c.askAutoResolve,
       'showReasoning': c.showReasoning,
       'showTodos': c.showTodos,
       'groupExplore': c.groupExplore,
@@ -166,7 +165,6 @@ void applySettingsPrefs(SettingsController c, String? raw) {
   c.autoInstallUpdates = b('autoInstallUpdates') ?? c.autoInstallUpdates;
   c.nativeSearchEnhancements =
       b('nativeSearchEnhancements') ?? c.nativeSearchEnhancements;
-  c.askAutoResolve = b('askAutoResolve') ?? c.askAutoResolve;
   c.showReasoning = b('showReasoning') ?? c.showReasoning;
   c.showTodos = b('showTodos') ?? c.showTodos;
   c.groupExplore = b('groupExplore') ?? c.groupExplore;

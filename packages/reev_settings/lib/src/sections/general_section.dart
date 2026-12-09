@@ -3,6 +3,7 @@ import 'package:reev_design/reev_design.dart';
 
 import '../state/settings_state.dart';
 import '../widgets/parts.dart';
+import 'ask_auto_resolution_section.dart';
 import 'common.dart';
 import 'db_pool_idle_section.dart';
 import 'db_profile_section.dart';
@@ -263,15 +264,11 @@ class GeneralSection extends StatelessWidget {
                 onChanged: (v) => c.update((s) => s.interactionBehavior = v),
               ),
             ),
-            SettingsRow(
-              label: l.settingsAskUserQuestionAutoResolution,
-              description: l.settingsAskUserQuestionAutoResolutionDescription,
-              control: switchControl(
-                l.settingsAskUserQuestionAutoResolution,
-                c.askAutoResolve,
-                (v) => c.update((s) => s.askAutoResolve = v),
-              ),
-            ),
+            // The switch reads and writes the settings file the engine boots from, through the hub
+            // route, and is gated on the wire like the permission-timeout row below: with no route
+            // there is nothing to read and nothing to write, so there is no row.
+            if (env.askAutoResolutionWire != null)
+              AskAutoResolutionRow(scope: scope),
             // The "Keep complete model I/O" switch used to sit here. It was removed on purpose, not
             // lost: the reference (zcode.cjs, writeModelIODebugRecord) does have a
             // modelIoFullRetentionEnabled flag, but it governs a debug model-io dump and it never

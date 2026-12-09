@@ -1554,7 +1554,6 @@ class SettingsController extends ChangeNotifier {
     this.interactionBehavior = InteractionBehavior.queue,
     this.powerMode = PowerMode.balanced,
     this.powerTurnNotifications = true,
-    this.askAutoResolve = true,
     this.showReasoning = true,
     this.showTodos = true,
     this.groupExplore = true,
@@ -1611,7 +1610,6 @@ class SettingsController extends ChangeNotifier {
   ToolSearchMode toolSearchMode;
   bool nativeSearchEnhancements;
   InteractionBehavior interactionBehavior;
-  bool askAutoResolve;
 
   PowerMode powerMode;
   bool powerTurnNotifications;

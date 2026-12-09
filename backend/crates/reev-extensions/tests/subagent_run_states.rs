@@ -8,6 +8,7 @@ use reev_extensions::rpc::{Env, SubagentRunsSvc};
 use reev_extensions::subagent_runs::{self, Liveness, RunLiveness};
 use reev_protocol::services::Service;
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 struct Probe;
@@ -21,10 +22,28 @@ impl RunLiveness for Probe {
     }
 }
 
+/// A fixture directory this call owns, and the only one it ever touches.
+///
+/// The name used to be pid plus nanoseconds, which is a name the next test can compute too: on a machine whose
+/// realtime clock ticks at a millisecond (a virtualised clocksource, a container), all three tests in this binary
+/// got the same directory, and the `remove_dir_all` that followed deleted the directory another test was writing
+/// into. That is linux-gates 48370600837: `proto.invalidPayload` / "No such file or directory" out of the store's
+/// atomic write, at the `feed` unwrap in this file. A per-process counter cannot repeat, and creating with `create_dir`
+/// instead of removing first means a name that is somehow already taken is skipped rather than deleted.
+fn owned_temp_dir(prefix: &str) -> std::path::PathBuf {
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    loop {
+        let d = std::env::temp_dir().join(format!("{prefix}-{}-{}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
+        match std::fs::create_dir(&d) {
+            Ok(()) => return d,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => panic!("the fixture cannot create {}: {e}", d.display()),
+        }
+    }
+}
+
 fn svc() -> (SubagentRunsSvc, std::path::PathBuf) {
-    let d = std::env::temp_dir().join(format!("reev-ext-runs-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
+    let d = owned_temp_dir("reev-ext-runs");
     (SubagentRunsSvc(Env { home: d.clone() }, Default::default()), d)
 }
 

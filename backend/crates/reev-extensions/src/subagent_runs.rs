@@ -390,18 +390,36 @@ impl Store {
     }
 }
 
+/// A fixture directory this call owns, and the only one it ever touches.
+///
+/// The name used to be pid plus nanoseconds, and a clock is not a source of uniqueness: on a machine whose realtime
+/// clock ticks at a millisecond (a virtualised clocksource, a container) two tests in this binary get the same name,
+/// and the `remove_dir_all` that followed deleted the directory the other test was writing into - or handed both
+/// tests one store, which is the same bug wearing its other face. linux-gates 48370600837 is the integration-test
+/// form of it, and these unit tests failed the same way at a 1 ms clock. A per-process counter cannot repeat, and
+/// creating with `create_dir` instead of removing first means a name that is somehow already taken is skipped
+/// rather than deleted.
+#[cfg(test)]
+fn owned_temp_dir(prefix: &str) -> PathBuf {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    loop {
+        let d = std::env::temp_dir().join(format!("{prefix}-{}-{}", std::process::id(), SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        match fs::create_dir(&d) {
+            Ok(()) => return d,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => panic!("the fixture cannot create {}: {e}", d.display()),
+        }
+    }
+}
+
 #[cfg(test)]
 mod run_identity_tests {
     use super::*;
 
     fn store() -> (Store, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("reev-subagent-runs-test-{}-{}", std::process::id(), now_uniq()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = owned_temp_dir("reev-subagent-runs-test");
         (Store::new(&dir), dir)
     }
-
-    fn now_uniq() -> u128 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0) }
 
     fn feed(st: &Store, extra: Value) {
         let mut ev = Events::default();
@@ -496,13 +514,9 @@ mod write_throttle_tests {
     use super::*;
 
     fn store() -> (Store, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("reev-runs-throttle-{}-{}", std::process::id(), uniq()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = owned_temp_dir("reev-runs-throttle");
         (Store::new(&dir), dir)
     }
-
-    fn uniq() -> u128 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0) }
 
     fn feed(st: &Store, extra: Value) {
         let mut ev = Events::default();

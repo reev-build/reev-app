@@ -3,6 +3,7 @@ import 'dart:async';
 import '../conversation/conversation_repository.dart';
 import '../conversation/file_rewind.dart';
 import '../conversation/models.dart';
+import '../conversation/row_target.dart';
 import '../conversation/transport.dart';
 import '../core/errors.dart';
 import '../core/scheduler.dart';
@@ -212,7 +213,7 @@ class ReevWsConversationTransport
     try {
       final res = await _call('v4/conversation/fileRewindPreview', {
         'sessionId': sessionId,
-        'target': {'rowId': rowId, 'entityId': entityId},
+        'target': rowTarget(rowId, entityId),
         'baseRevision': baseRevision,
         'baseLogEpoch': epoch,
       });
@@ -234,7 +235,7 @@ class ReevWsConversationTransport
         type: 'applyFileRewind',
         sessionId: sessionId,
         payload: {
-          'target': {'rowId': rowId, 'entityId': entityId},
+          'target': rowTarget(rowId, entityId),
         },
         baseRevision: baseRevision,
       );

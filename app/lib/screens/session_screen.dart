@@ -14,6 +14,7 @@ import 'package:reev_design/reev_design.dart'
 import 'package:reev_markdown/reev_markdown.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 import 'package:reev_state/reev_state.dart' as rs;
+import 'package:reev_state/reev_state.dart' show rowTarget;
 import 'package:reev_timeline_rows/reev_timeline_rows.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart' as tc;
 

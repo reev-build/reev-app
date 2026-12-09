@@ -12,7 +12,7 @@ import 'package:reev_session_pane/reev_session_pane.dart' as pane;
 import 'package:reev_settings/reev_settings.dart' show BudgetExceeded;
 import 'package:reev_state/reev_state.dart' as rs;
 import 'package:reev_state/reev_state.dart'
-    show FileRewindPreview, FileRewindRefused, FileRewindRefusal;
+    show FileRewindPreview, FileRewindRefused, FileRewindRefusal, rowTarget;
 import 'package:reev_timeline_rows/reev_timeline_rows.dart'
     show expandBotGroupRows, isBotGroupBatchRow, sessionPlanItems;
 
@@ -2979,15 +2979,6 @@ bool editUserCanSubmit(
   required List<Map<String, dynamic>> conversationQuotes,
 }) =>
     text.trim().isNotEmpty || attachments.isNotEmpty || conversationQuotes.isNotEmpty;
-
-/// The target block every row-addressed command sends.
-///
-/// The host resolves a target by the NUMERIC row id and refuses anything else before the engine sees
-/// the command (`target.rowId` must be a u64: reev-protocol/src/command.rs, and the refusal surfaces
-/// as proto.invalidPayload). The projection keys rows by the string form of that id, so the conversion
-/// belongs here, once, instead of in each command that addresses a row.
-Map<String, dynamic> rowTarget(int rowId, String entityId) =>
-    {'rowId': rowId, 'entityId': entityId};
 
 /// The editUserQuery payload.
 ///

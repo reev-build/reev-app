@@ -162,6 +162,9 @@ pub struct HubConfig {
     /// Host source for `v4/conversation/fileChanges`: `(sessionId, row)` -> the result object.
     /// None = `fault.fileChanges.unsupported`.
     pub file_changes: Option<FileChangesFn>,
+    /// Host source for `v4/conversation/fileRewindPreview`. Read-only by contract: answered from a
+    /// preview path with no write in it, never from the apply command.
+    pub file_rewind_preview: Option<FileRewindPreviewFn>,
     /// Host source for `v4/conversation/turnChanges`: `(sessionId, turnId?)` -> the result object,
     /// one turn's changes or the session summary. None = `fault.turnChanges.unsupported`.
     pub turn_changes: Option<TurnChangesFn>,
@@ -199,6 +202,14 @@ fn chk_path(dir: &std::path::Path, sid: &str) -> std::path::PathBuf {
 }
 
 pub type FileChangesFn = Arc<dyn Fn(&str, &crate::frame::Row) -> Result<Value, (String, String)> + Send + Sync>;
+
+/// Host source for `v4/conversation/fileRewindPreview`: `(sessionId, row)` -> what a rewind of that
+/// row's turn would do, and nothing else. None = `fault.fileRewindPreview.unsupported`.
+///
+/// A second callback rather than a flag or a mode on `file_changes`, and not routed through any
+/// command: a preview that can reach an apply is the defect this query exists to remove, so the two
+/// must not share an entry point.
+pub type FileRewindPreviewFn = Arc<dyn Fn(&str, &crate::frame::Row) -> Result<Value, (String, String)> + Send + Sync>;
 
 /// Host source for `v4/conversation/turnChanges`: `(sessionId, turnId?)` -> the result object.
 /// None = `fault.turnChanges.unsupported`.
@@ -270,6 +281,7 @@ impl HubConfig {
             keepalive_ping_ms: crate::limits::WS_PING_INTERVAL_MS,
             pong_timeout_ms: crate::limits::WS_PONG_TIMEOUT_MS,
             file_changes: None,
+            file_rewind_preview: None,
             turn_changes: None,
             devices: None,
             on_session_write: None,
@@ -1790,7 +1802,7 @@ impl Hub {
             .iter()
             .find(|r| r.row_id == rid && r.entity_id.as_deref() == Some(eid))
             .cloned();
-        if m == "v4/conversation/fileChanges" {
+        if m == "v4/conversation/fileChanges" || m == "v4/conversation/fileRewindPreview" {
             let rev = o.get("baseRevision").and_then(Value::as_u64).ok_or_else(|| invalid("baseRevision"))?;
             let epoch = o.get("baseLogEpoch").and_then(Value::as_str).ok_or_else(|| invalid("baseLogEpoch"))?;
             if epoch != pubr.log_epoch() {
@@ -1801,6 +1813,10 @@ impl Hub {
             }
             let row = row.ok_or_else(|| err("proto.targetNotFound", "row target not found"))?;
             drop(st);
+            if m == "v4/conversation/fileRewindPreview" {
+                let f = self.cfg.file_rewind_preview.as_ref().ok_or_else(|| err("fault.fileRewindPreview.unsupported", "file rewind preview unavailable"))?;
+                return f(sid, &row);
+            }
             let f = self.cfg.file_changes.as_ref().ok_or_else(|| err("fault.fileChanges.unsupported", "file changes unavailable"))?;
             return f(sid, &row);
         }
@@ -2080,6 +2096,7 @@ pub fn viewer_allows(m: &str) -> bool {
             | "v4/conversation/unsubscribe"
             | "v4/conversation/rowsRange"
             | "v4/conversation/fileChanges"
+            | "v4/conversation/fileRewindPreview"
             | "v4/conversation/turnChanges"
             | "v4/conversation/attachmentRead"
             | "v4/conversation/attachmentStat"
@@ -2117,6 +2134,7 @@ impl Handler for ConnHandler {
         if matches!(
             m,
             "v4/conversation/fileChanges"
+                | "v4/conversation/fileRewindPreview"
                 | "v4/conversation/turnChanges"
                 | "v4/conversation/attachmentRead"
                 | "v4/conversation/attachmentStat"

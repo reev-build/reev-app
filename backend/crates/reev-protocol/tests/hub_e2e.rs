@@ -31,6 +31,12 @@ async fn start(roots: Vec<std::path::PathBuf>) -> T {
 }
 
 async fn start_cfg(f: impl FnOnce(&mut HubConfig)) -> T {
+    start_cfg_with(f, true).await
+}
+
+/// Same, but `handshake: false` leaves the connection unready, so a test can ask what a query does
+/// before v4/hello and v4/initialize have run.
+async fn start_cfg_with(f: impl FnOnce(&mut HubConfig), handshake: bool) -> T {
     let (l, addr) = bind_loopback().await.unwrap();
     let server = ServerConfig {
         token: Arc::new(TOKEN.into()),
@@ -55,7 +61,9 @@ async fn start_cfg(f: impl FnOnce(&mut HubConfig)) -> T {
         id: 0,
         events: vec![],
     };
-    t.handshake().await;
+    if handshake {
+        t.handshake().await;
+    }
     t
 }
 
@@ -1468,4 +1476,109 @@ async fn command_that_emits_from_the_engine_does_not_deadlock_the_hub() {
         .await
         .expect("v4/ping stopped answering after a command that emits");
     assert!(p.is_ok(), "{p:?}");
+}
+
+/// The preview query answers from its own callback, and never from `file_changes`: with only the
+/// sibling wired it must fault, not borrow. Both directions of the viewer allowlist are checked here
+/// too, because a narrowing proved only forward is indistinguishable from a check that was turned off.
+#[test]
+fn viewer_allowlist_permits_the_preview_and_refuses_every_mutation() {
+    use reev_protocol::hub::viewer_allows;
+    // permitted: the read-only queries, including the new one
+    assert!(viewer_allows("v4/conversation/fileRewindPreview"), "a viewer may preview a rewind");
+    assert!(viewer_allows("v4/conversation/fileChanges"), "control: the sibling query stays permitted");
+    assert!(viewer_allows("v4/conversation/rowsRange"), "control: reads stay permitted");
+    // refused: the apply it previews, and the mutation channel generally
+    assert!(!viewer_allows("v4/commands/execute"), "a viewer may not run a command");
+    assert!(!viewer_allows("host/session/applyFileRewind"), "a viewer may not apply a rewind");
+    assert!(!viewer_allows("v4/attachment/begin"), "a viewer may not upload");
+    assert!(!viewer_allows(""), "the empty method is not permitted by accident");
+}
+
+#[tokio::test]
+async fn file_rewind_preview_answers_from_its_own_callback_only() {
+    use reev_protocol::frame::{Row, RowKind};
+    let seed = || {
+        Arc::new(|id: &str| {
+            let mut s = reev_protocol::publisher::SessionSeed::empty(id);
+            let mut rest = serde_json::Map::new();
+            rest.insert("text".into(), json!("hi"));
+            s.rows.push(Row { row_id: 1, entity_id: Some("e1".into()), kind: RowKind::UserInput, rest });
+            Some(s)
+        })
+    };
+    let target = json!({"rowId": 1, "entityId": "e1"});
+
+    // A: only the sibling is wired. The preview must fault rather than borrow file_changes.
+    let mut t = start_cfg(|c| {
+        c.provider = seed();
+        c.file_changes = Some(Arc::new(|_sid, row| Ok(json!({"files": 0, "row": row.row_id}))));
+    })
+    .await;
+    let r = t.call("v4/conversation/subscribe", sub("conversation/s1")).await.unwrap();
+    let ack = r["ack"].clone();
+    let ep = ack["logEpoch"].as_str().expect("logEpoch in the subscribe ack").to_string();
+    let rev = ack["seq"].as_u64().or_else(|| ack["resumeSeq"].as_u64()).unwrap_or(0);
+    let q = json!({"sessionId": "s1", "target": target, "baseRevision": rev, "baseLogEpoch": ep});
+    assert_eq!(
+        t.call("v4/conversation/fileRewindPreview", q.clone()).await.unwrap_err().0,
+        "fault.fileRewindPreview.unsupported",
+        "the preview must not be served by file_changes"
+    );
+    // ...and the sibling still answers from its own callback, so the fault above is about the
+    // preview's callback and not about the query plumbing being dead.
+    assert_eq!(t.call("v4/conversation/fileChanges", q).await.unwrap()["row"], 1);
+
+    // B: the preview callback is wired, and it is what answers.
+    let mut t = start_cfg(|c| {
+        c.provider = seed();
+        c.file_rewind_preview = Some(Arc::new(|_sid, row| {
+            Ok(json!({"canApply": true, "safeFiles": [{"path": "a.txt", "action": "restore", "operationCount": 1, "toolNames": []}],
+                      "unsafeFiles": [], "ignoredFiles": [], "row": row.row_id}))
+        }));
+    })
+    .await;
+    let r = t.call("v4/conversation/subscribe", sub("conversation/s1")).await.unwrap();
+    let ack = r["ack"].clone();
+    let ep = ack["logEpoch"].as_str().expect("logEpoch in the subscribe ack").to_string();
+    let rev = ack["seq"].as_u64().or_else(|| ack["resumeSeq"].as_u64()).unwrap_or(0);
+    let q = json!({"sessionId": "s1", "target": target, "baseRevision": rev, "baseLogEpoch": ep});
+    let r = t.call("v4/conversation/fileRewindPreview", q).await.unwrap();
+    assert_eq!(r["canApply"], true, "{r}");
+    assert_eq!(r["safeFiles"][0]["path"], "a.txt", "{r}");
+}
+
+/// The ready gate, exercised rather than named: on a connection that has not handshaked the query is
+/// refused, and the same connection is served once the handshake completes. The second half is what
+/// makes the first half mean something - without it, a query that was always refused would pass.
+#[tokio::test]
+async fn file_rewind_preview_is_refused_until_the_handshake_completes() {
+    use reev_protocol::frame::{Row, RowKind};
+    let mut t = start_cfg_with(
+        |c| {
+            c.provider = Arc::new(|id: &str| {
+                let mut s = reev_protocol::publisher::SessionSeed::empty(id);
+                let mut rest = serde_json::Map::new();
+                rest.insert("text".into(), json!("hi"));
+                s.rows.push(Row { row_id: 1, entity_id: Some("e1".into()), kind: RowKind::UserInput, rest });
+                Some(s)
+            });
+            c.file_rewind_preview = Some(Arc::new(|_sid, row| {
+                Ok(json!({"canApply": true, "safeFiles": [], "unsafeFiles": [], "ignoredFiles": [], "row": row.row_id}))
+            }));
+        },
+        false,
+    )
+    .await;
+    let q = json!({"sessionId": "s1", "target": {"rowId": 1, "entityId": "e1"}, "baseRevision": 0, "baseLogEpoch": "epoch-1"});
+    assert_eq!(
+        t.call("v4/conversation/fileRewindPreview", q).await.unwrap_err().0,
+        "fault.connection.handshakeRequired",
+        "an unready connection must be refused before the query is served"
+    );
+    t.handshake().await;
+    let r = t.call("v4/conversation/subscribe", sub("conversation/s1")).await.unwrap();
+    let ep = r["ack"]["logEpoch"].as_str().expect("logEpoch in the subscribe ack").to_string();
+    let q = json!({"sessionId": "s1", "target": {"rowId": 1, "entityId": "e1"}, "baseRevision": 0, "baseLogEpoch": ep});
+    assert_eq!(t.call("v4/conversation/fileRewindPreview", q).await.unwrap()["canApply"], true);
 }

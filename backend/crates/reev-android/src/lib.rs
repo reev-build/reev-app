@@ -749,6 +749,13 @@ impl HubRuntime {
             // read of a run row can happen. A build that skips this leaves a crashed child on screen
             // as running, because the store then makes no claim.
             reev_hub::subagent_liveness::install(eng.clone());
+            // The AskUserQuestion switch's live path: a `setting/update` over the hub reaches this engine, not
+            // only the file the next boot reads. Every in-process path lands here (model-backed and production
+            // builds alike), and it is the same `set_enabled` the HTTP route calls.
+            {
+                let e = eng.clone();
+                services.set_ask_auto_resolution(std::sync::Arc::new(move |on: bool| e.auto_resolution().set_enabled(on)));
+            }
             let core = a.core().clone();
             let r = reev_hub::build_registry_with_agent_shared(boot(a.clone()), core, Some(services.clone()));
             inproc_agent = Some(a);

@@ -60,6 +60,10 @@ pub struct Services {
     pub oauth: OAuthService,
     gen_ui: Option<GenUiService>,
     gen_ui_output_root: Option<std::path::PathBuf>,
+    /// Applies the AskUserQuestion auto-resolution switch to the running engine: `(enabled) -> how many
+    /// live countdowns it snoozed`. Set by the host that owns the engine; absent, the setting is stored
+    /// and the engine keeps whatever it had, which is the state this hook exists to end.
+    ask_auto_resolution: std::sync::OnceLock<Arc<dyn Fn(bool) -> usize + Send + Sync>>,
 }
 
 fn arg(a: &[Value], i: usize) -> ServiceResult<&Value> {
@@ -103,6 +107,7 @@ impl Services {
             credentials,
             gen_ui: None,
             gen_ui_output_root: None,
+            ask_auto_resolution: std::sync::OnceLock::new(),
         }
     }
 
@@ -154,12 +159,25 @@ impl Services {
     pub fn emit_event(&self, channel: &str, event: &str, data: Value) {
         self.emit(channel, event, data);
     }
+    /// Give the settings channel a way to reach the running engine. One-shot: the first host to own an
+    /// engine sets it, and a second set is ignored rather than quietly replacing a live one.
+    pub fn set_ask_auto_resolution(&self, f: Arc<dyn Fn(bool) -> usize + Send + Sync>) {
+        let _ = self.ask_auto_resolution.set(f);
+    }
+
     /// Dispatch, then publish the matching change events after a successful mutation.
     pub fn call(&self, channel: &str, method: &str, a: &[Value]) -> ServiceResult<Value> {
         let r = self.dispatch(channel, method, a)?;
         match (channel, method) {
             ("setting", "update") => {
                 if let Ok(v) = self.settings.get() {
+                    // The switch reaches the engine that is running, not only the file the next boot reads:
+                    // without this a person turns auto-resolution off and the countdown answers anyway.
+                    if let Some(on) = v.get("askUserQuestionAutoResolutionEnabled").and_then(Value::as_bool) {
+                        if let Some(apply) = self.ask_auto_resolution.get() {
+                            apply(on);
+                        }
+                    }
                     self.emit("setting", "onDidChange", v);
                 }
             }

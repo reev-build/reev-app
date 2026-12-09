@@ -1,6 +1,11 @@
-// GenUiCard: content / error / offline states against a fake host and a
-// fake WebView (no platform WebView in tests), plus the row projection of
-// pending/invalid directives and the confirm sheets.
+// GenUiCard: content / error / offline states against a fake host and a fake
+// WebView (no platform WebView in tests), the projection a host builder calls
+// (genUiAssistantParts), and the expanded-state memo across a remount.
+//
+// The pane's own row used to be exercised here too (RowView(AssistantTextRow)),
+// which was the wire-row arm: that case went with the arm, and the surface it
+// pinned is now pinned where it runs - the app's reply builder, in
+// app/test/gen_ui_reply_card_test.dart.
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
@@ -102,48 +107,6 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Workspace is offline. Reconnect and retry'), findsOneWidget);
     expect(find.byKey(const Key('fake-webview')), findsNothing);
-  });
-
-  testWidgets('row projection: pending and invalid notices, real card', (t) async {
-    final host = _FakeHost();
-    Widget pane(String markdown, {bool streaming = false}) => MaterialApp(
-          debugShowCheckedModeBanner: false,
-          theme: ReevTheme.zaiLight(),
-          localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
-          home: Scaffold(
-            body: RowRenderContext(
-              genUiHost: host,
-              genUiWorkspacePath: '/w',
-              genUiSessionId: 's1',
-              child: RowView(AssistantTextRow('r1',
-                  markdown: markdown,
-                  streaming: streaming,
-                  timeLabel: '12:00')),
-            ),
-          ),
-        );
-    Future<void> pumpN() async {
-      for (var i = 0; i < 5; i++) {
-        await t.pump(const Duration(milliseconds: 50));
-      }
-    }
-
-    // Pending: unclosed directive while streaming (the caret animates, so no
-    // pumpAndSettle).
-    await t.pumpWidget(pane('intro\n\n::visualize{', streaming: true));
-    await pumpN();
-    expect(find.byKey(const Key('gen-ui-pending')), findsOneWidget);
-    // Invalid: bad path after completion.
-    await t.pumpWidget(pane('::visualize{"path":""}'));
-    await pumpN();
-    expect(find.byKey(const Key('gen-ui-invalid')), findsOneWidget);
-    // Valid: card mounts.
-    await t.pumpWidget(
-        pane('text before\n\n::visualize{"path":"/w/chart.html","title":"Chart"}'));
-    await pumpN();
-    // RowRenderContext does not carry a factory: the card mounts with the
-    // default platform factory, which reports an error frame on the test VM.
-    expect(find.byType(GenUiCard), findsOneWidget);
   });
 
   testWidgets('a host builder gets the same projection', (t) async {

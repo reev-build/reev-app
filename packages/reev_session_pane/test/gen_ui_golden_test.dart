@@ -1,6 +1,16 @@
-// Goldens: GenUiCard content / pending / invalid states, en + ar, phone
-// viewports only (390x844, 412x915, 430x932). Fake WebView: no platform
-// WebView on the test VM; platform sandbox behavior is device-verified.
+// Goldens: the GenUiCard itself - content state - en + ar, phone viewports only
+// (390x844, 412x915, 430x932). Fake WebView: no platform WebView on the test VM;
+// platform sandbox behavior is device-verified.
+//
+// The scene used to carry two RowView(AssistantTextRow) rows under the card
+// (one invalid reference, one unclosed directive while streaming), which made
+// this the golden of the pane's own row as well as of the card. Those rows are
+// the wire-row arm and they are gone; the card is the same widget whether it
+// sits inside a RowView or on its own, and the row chrome was all the arm rows
+// added. The pending and invalid notices they drew are pinned by key in
+// gen_ui_card_test.dart and, on the path that ships, in
+// app/test/gen_ui_reply_card_test.dart. This is a scene change, not a behaviour
+// change: the card's own pixels in each of the six masters are unchanged.
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
@@ -75,17 +85,6 @@ Widget _scene({required bool rtl}) => MaterialApp(
                         required onNavigationBlocked}) =>
                     _FakeWebView(),
               ),
-              const RowView(AssistantTextRow(
-                'a1',
-                markdown:
-                    'Here is the chart.\n\n::visualize{"path":""}\n\nAnd one note after.',
-                timeLabel: '12:00',
-              )),
-              const RowView(AssistantTextRow(
-                'a2',
-                markdown: 'Working on it\n\n::visualize{',
-                streaming: true,
-              )),
             ],
           ),
         ),

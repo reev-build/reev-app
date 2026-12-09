@@ -371,6 +371,7 @@ void main() {
         onCloseOthers: (id) => log?.add('others:$id'),
         onCloseAll: () => log?.add('all'),
         onAdd: () => log?.add('add'),
+        onReorder: (id, over) => log?.add('re:$id->$over'),
       ),
       theme: lightTheme(), width: w,
     );
@@ -390,6 +391,57 @@ void main() {
       await t.tap(find.byTooltip(en.tabAdd));
       expect(log, ['act:fm', 'close:cv', 'add']);
     });
+    testWidgets('drag a tab to the far end, and back', (t) async {
+      // Row 114: the strip reorders by dragging the tab itself, no handle.
+      final log = <String>[];
+      await t.pumpWidget(bar(log: log));
+      final fm = find.text(en.fileManagerTitle);
+      final df = find.text('patch.diff');
+      await t.drag(fm, Offset(t.getCenter(df).dx - t.getCenter(fm).dx, 0));
+      await t.pumpAndSettle();
+      expect(log, ['re:fm->df'], reason: 'dropped on the last tab');
+
+      await t.drag(df, Offset(t.getCenter(fm).dx - t.getCenter(df).dx, 0));
+      await t.pumpAndSettle();
+      expect(log, ['re:fm->df', 're:df->fm']);
+    });
+
+    testWidgets('a single-tab strip has nothing to reorder', (t) async {
+      final log = <String>[];
+      await t.pumpWidget(host(
+        SidePaneTabBar(
+          tabs: [const SidePaneTab(id: 'fm', type: SidePaneTabType.fileManager, title: '')],
+          activeId: 'fm',
+          strings: en,
+          onActivate: (_) {},
+          onClose: (_) {},
+          onReorder: (id, over) => log.add('re:$id->$over'),
+        ),
+        theme: lightTheme(),
+        width: 420,
+      ));
+      await t.drag(find.text(en.fileManagerTitle), const Offset(300, 0));
+      await t.pumpAndSettle();
+      expect(log, isEmpty, reason: 'no crash, no reorder, no activation');
+    });
+
+    testWidgets('a drag abandoned below the threshold leaves the long-press menu working', (t) async {
+      // The whole risk of a threshold instead of a handle: a finger that drifts
+      // a pixel before a long-press must still get the menu.
+      final log = <String>[];
+      await t.pumpWidget(bar(log: log));
+      final fm = find.text(en.fileManagerTitle);
+      final g = await t.startGesture(t.getCenter(fm));
+      await g.moveBy(const Offset(2, 0));
+      await g.up();
+      await t.pumpAndSettle();
+      expect(log.where((e) => e.startsWith('re:')), isEmpty,
+          reason: 'a 2px drift is not a drag');
+      await t.longPress(fm);
+      await t.pumpAndSettle();
+      expect(find.text(en.tabClose), findsOneWidget, reason: 'the tab menu still opens');
+    });
+
     testWidgets('context menu offers close/others/all', (t) async {
       final log = <String>[];
       await t.pumpWidget(bar(log: log));

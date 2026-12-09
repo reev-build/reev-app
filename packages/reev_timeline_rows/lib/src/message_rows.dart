@@ -25,8 +25,6 @@ class ReevMessageActions extends StatelessWidget {
     this.speaking = false,
     this.alignment = MainAxisAlignment.start,
     this.compact = false,
-    this.showAnchor = false,
-    this.onAnchor,
     this.timeText,
     this.showEdit = false,
     this.feedback,
@@ -46,11 +44,6 @@ class ReevMessageActions extends StatelessWidget {
   /// supplies [onEdit].
   final bool showEdit;
 
-  /// Assistant bar (old app): copy, anchor, timestamp. The anchor is always
-  /// drawn when [showAnchor] (measured spacing) and disabled until the host
-  /// supplies [onAnchor].
-  final bool showAnchor;
-  final VoidCallback? onAnchor;
   final String? timeText;
 
   /// Old-app spacing: the bar lays out 33dp tall (icon centred) instead of
@@ -111,8 +104,6 @@ class ReevMessageActions extends StatelessWidget {
             icon: Icons.trending_up,
             label: t('chat.message.retryStronger'),
             onTap: onRetryStronger),
-      if (showAnchor)
-        _GhostAction(compact: compact, icon: Icons.anchor, label: t('chat.message.anchor'), onTap: onAnchor),
       if (timeText != null)
         Padding(
           padding: EdgeInsetsDirectional.only(start: compact ? 3.7 : 4),
@@ -444,11 +435,13 @@ class ReevAssistantTextRow extends StatelessWidget {
         // message in the middle of one turn.
         if (view.state == 'complete' && !view.hideActions)
           ReevMessageActions(
+              // The anchor glyph used to be how tests found a reply's bar.
+              // The reference has no anchor, so the bar says what it is.
+              key: const ValueKey('reply-actions'),
               copyText: view.copyText ?? view.text,
               onFork: onFork,
               onSpeak: onSpeak,
               speaking: speaking,
-              showAnchor: true,
               compact: true,
               feedback: view.feedback,
               onFeedback: onFeedback,

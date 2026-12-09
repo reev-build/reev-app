@@ -88,27 +88,23 @@ void main() {
           reason: 'sheet popped');
     });
 
-    testWidgets('long-press assistant row: sheet with copy + fork + anchor ($tag)',
+    testWidgets('long-press assistant row: sheet with copy + fork ($tag)',
         (t) async {
       _phone(t);
       var forked = '';
-      var anchored = '';
       await t.pumpWidget(_app(_fixture(),
           rtl: rtl,
           host: SessionPaneHost(
             onForkMessage: (id) => forked = id,
-            onAnchorMessage: (id) => anchored = id,
           )));
       await t.longPress(find.text('md body'));
       await t.pump(const Duration(milliseconds: 300));
       expect(find.byKey(const Key('row-action-copy')), findsOneWidget);
       expect(find.byKey(const Key('row-action-fork')), findsOneWidget);
-      expect(find.byKey(const Key('row-action-anchor')), findsOneWidget);
       expect(find.byKey(const Key('row-action-edit')), findsNothing);
       await t.tap(find.byKey(const Key('row-action-fork')));
       await t.pumpAndSettle();
       expect(forked, 'a1');
-      expect(anchored, isEmpty);
     });
 
     testWidgets('long-press sheet omits unavailable host actions ($tag)',
@@ -119,6 +115,8 @@ void main() {
       await t.pump(const Duration(milliseconds: 300));
       expect(find.byKey(const Key('row-action-copy')), findsOneWidget);
       expect(find.byKey(const Key('row-action-fork')), findsNothing);
+      // The reference's row has no anchor entry (ConversationRowView.tsx:
+      // copy, fork, hook details, timestamp, bot delivery).
       expect(find.byKey(const Key('row-action-anchor')), findsNothing);
       await t.tap(find.byKey(const Key('row-action-copy')));
       await t.pumpAndSettle();

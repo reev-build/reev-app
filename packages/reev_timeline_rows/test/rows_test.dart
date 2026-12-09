@@ -263,11 +263,14 @@ void main() {
     // if this ships to real users.
     await t.pumpWidget(app(const ReevMessageActions(copyText: 'x', compact: true), rtl: false));
     expect(t.getSize(find.byType(ReevMessageActions)).height, 33);
-    // Video pitch: glyph centres 28.3pt apart (copy to anchor).
-    await t.pumpWidget(app(const ReevMessageActions(copyText: 'x', compact: true, showAnchor: true), rtl: false));
+    // The video's 28.3pt pitch was measured copy to anchor, and the reference
+    // has no anchor, so that number no longer describes this bar: the pair
+    // that survives measures 38.15. Kept as our own measurement, not carried
+    // over as if it were still the video's.
+    await t.pumpWidget(app(ReevMessageActions(copyText: 'x', compact: true, onFork: () {}), rtl: false));
     final c = t.getCenter(find.byIcon(Icons.content_copy)).dx;
-    final a = t.getCenter(find.byIcon(Icons.anchor)).dx;
-    expect((a - c).abs(), closeTo(28.3, 0.5));
+    final a = t.getCenter(find.byIcon(Icons.call_split)).dx;
+    expect((a - c).abs(), closeTo(38.15, 0.5));
     // Inset: the compact bar is pulled 11.8pt toward its edge (video: outer
     // glyph 13.2pt from the screen edge).
     expect(c, closeTo(14.15 - 11.8 + (t.getTopLeft(find.byType(ReevMessageActions)).dx), 0.6));

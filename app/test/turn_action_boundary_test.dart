@@ -1,6 +1,6 @@
-// One assistant turn is one message group: the action row (copy, fork, anchor,
-// timestamp) belongs at the end of the turn's answer, never between two blocks
-// of the same turn.
+// One assistant turn is one message group: the action row (copy, fork, hook
+// details, timestamp) belongs at the end of the turn's answer, never between
+// two blocks of the same turn.
 //
 // The 2:49 build drew it mid-turn: intro text, then copy/anchor/2:49 PM, then
 // Explore and Terminal of the same turn continuing below it. The engine
@@ -17,11 +17,10 @@ import 'package:reev_session_pane/reev_session_pane.dart';
 import 'support/frame_transport.dart';
 import 'support/session_harness.dart';
 
-/// Every assistant action bar in the tree, counted by the anchor glyph the
-/// assistant bar always draws (message_rows.dart ReevMessageActions: copy,
-/// fork, anchor, timestamp). A user bubble's bar has no anchor, so this counts
-/// assistant replies and nothing else.
-final Finder actionBars = find.byIcon(Icons.anchor);
+/// Every assistant action bar in the tree, counted by the bar's own key. It
+/// used to be counted by the anchor glyph, which the assistant bar always drew;
+/// the reference has no anchor, so the bar carries a key instead.
+final Finder actionBars = find.byKey(const ValueKey('reply-actions'));
 
 Row textRow(int rowId, String text, {String turnId = 't1'}) => {
       'rowId': rowId,

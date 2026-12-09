@@ -219,16 +219,6 @@ class RowView extends StatelessWidget {
             s.t('fork'),
             () => rc.host.onForkMessage!(r.id),
           ),
-        // Measured row: copy, anchor, timestamp. Anchor is always drawn (the
-        // spacing is part of the measured layout); disabled while the host
-        // exposes nothing behind it.
-        _MiniIcon(
-          Icons.anchor,
-          s.t('anchor'),
-          rc.host.onAnchorMessage == null
-              ? null
-              : () => rc.host.onAnchorMessage!(r.id),
-        ),
         if (rc.host.onRetryStronger != null &&
             rc.host.retryStrongerRowId == r.id)
           _MiniIcon(
@@ -409,9 +399,6 @@ class RowView extends StatelessWidget {
             if (rc.host.onForkMessage != null)
               _RowAction('fork', Icons.call_split, s.t('fork'),
                   () => rc.host.onForkMessage!(r.id)),
-            if (rc.host.onAnchorMessage != null)
-              _RowAction('anchor', Icons.anchor, s.t('anchor'),
-                  () => rc.host.onAnchorMessage!(r.id)),
           ]),
           child: Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(9, 17, 9, 6),

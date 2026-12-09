@@ -235,13 +235,15 @@ pub fn trim_tool_output(text: &str, max_tokens: usize, head_frac: f64) -> String
 }
 
 /// Collapse runs of identical lines: `a  [x3]`.
-pub fn collapse_repeats(text: &str) -> String {
+pub fn collapse_repeats(text: &str) -> (String, usize) {
     let mut out: Vec<String> = vec![];
     let mut prev: Option<&str> = None;
     let mut n = 0usize;
+    let mut collapsed = 0usize;
     for l in text.lines() {
         if Some(l) == prev {
             n += 1;
+            collapsed += 1;
             continue;
         }
         if n > 0 {
@@ -256,7 +258,7 @@ pub fn collapse_repeats(text: &str) -> String {
         let last = out.last_mut().unwrap();
         last.push_str(&format!("  [x{}]", n + 1));
     }
-    out.join("\n")
+    (out.join("\n"), collapsed)
 }
 
 fn strip_ansi(s: &str) -> String {
@@ -290,6 +292,16 @@ fn strip_ansi(s: &str) -> String {
 
 /// Strip ANSI, keep the last frame of `\r` progress lines, collapse repeats.
 pub fn clean_terminal(text: &str) -> String {
+    clean_terminal_counted(text).0
+}
+
+/// `clean_terminal`, and how many lines the repeat collapse removed.
+///
+/// A caller that tells its reader whether the text was cut has to take the count from here. The
+/// collapse is a stage that loses text and leaves nothing else behind: the string it returns is
+/// shorter, and no later stage can tell how much of the difference was the collapse. A flag computed
+/// on either side of this function cannot see the loss.
+pub fn clean_terminal_counted(text: &str) -> (String, usize) {
     let t = strip_ansi(text).replace("\r\n", "\n");
     let t: Vec<&str> = t.split('\n').map(|l| l.rsplit('\r').next().unwrap_or(l)).collect();
     collapse_repeats(&t.join("\n"))

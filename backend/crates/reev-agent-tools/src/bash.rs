@@ -783,7 +783,8 @@ impl Tool for Bash {
                 }
             }
         }
-        let mut out = reev_context::clean_terminal(&body);
+        // The count, not just the text: the collapse below is a loss no later stage can see.
+        let (mut out, collapsed) = reev_context::clean_terminal_counted(&body);
         out.push_str(&note);
         match status {
             "timed_out" => out.push_str(&format!("\n[command timed out after {}ms and was killed]", timeout.as_millis())),
@@ -806,14 +807,14 @@ impl Tool for Bash {
             }
         }
         // `stdoutBytes` is what the command produced, not what we kept; `stdoutTruncated` says the
-        // model is not seeing all of it, whether the capture dropped the middle or the output budget
-        // dropped lines further down the pipeline.
+        // model is not seeing all of it, and it is computed from every stage that can lose text: the
+        // capture's middle, the repeat collapse in clean_terminal, and the output budget's lines.
         let over_budget = reev_context::trim_command_output(&out, self.max_output_tokens().unwrap_or(8000)) != out;
         // `executionEnv` is the environment this command actually ran in, not the one the profile
         // asked for: a failed guest probe leaves every command in the built-in shell, and a result
         // that cannot say so is how a user ends up debugging his own code for an hour.
         let meta = json!({"stdout":out,"stderr":"","status":status,"exitCode":code,"timedOut":status=="timed_out","cancelled":status=="cancelled",
-            "stdoutTruncated":omitted>0||over_budget,"stdoutBytes":produced,"interrupted":status=="cancelled"||status=="timed_out","executionEnv":exec_env});
+            "stdoutTruncated":omitted>0||collapsed>0||over_budget,"stdoutBytes":produced,"interrupted":status=="cancelled"||status=="timed_out","executionEnv":exec_env});
         let mut o = ToolOutput::ok(if out.is_empty() { "(no output)".to_string() } else { out }).with_meta(meta);
         o.is_error = status != "completed";
         Ok(o)
@@ -968,6 +969,24 @@ mod tests {
         r.register(Arc::new(bash));
         (r, jobs)
     }
+    /// The flag that exists to say "you are not seeing all of it" has to be computed after the last
+    /// stage that can lose text. Bash collapses runs of identical lines in clean_terminal, and both
+    /// fields that report a cut were computed on either side of it: `omitted` from the capture (0 at
+    /// 200 KB, far under the 10 MB cap) and `over_budget` from the trim, which runs on the text the
+    /// collapse had already shortened. So 100,000 identical lines reached the model as 12 bytes with
+    /// `stdoutTruncated: false` beside `stdoutBytes: 200000`.
+    #[test]
+    fn a_collapsed_repeat_run_is_reported_as_truncated() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = ctx_for_tests(d.path());
+        let r = Registry::with_builtin();
+        let o = r.execute(&ctx, "Bash", json!({"command":"yes x | head -n 100000"}));
+        eprintln!("observed: text={:?} stdoutBytes={:?} stdoutTruncated={:?}", o.text, o.meta.get("stdoutBytes"), o.meta.get("stdoutTruncated"));
+        assert_eq!(o.text, "x  [x100000]", "the collapse and its marker are the reference's rendering and stay: {}", o.text);
+        assert_eq!(o.meta["stdoutBytes"], json!(200_000), "the command did produce that much, and that field is honest");
+        assert_eq!(o.meta["stdoutTruncated"], json!(true), "the model saw 12 bytes of 200,000 and the flag said otherwise: {}", o.text);
+    }
+
     #[test]
     fn a_blocked_read_that_times_out_says_it_is_still_running_not_finished() {
         let d = tempfile::tempdir().unwrap();

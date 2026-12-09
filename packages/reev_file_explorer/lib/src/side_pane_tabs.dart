@@ -159,9 +159,29 @@ class _ScrollableStrip extends StatefulWidget {
   State<_ScrollableStrip> createState() => _ScrollableStripState();
 }
 
-class _ScrollableStripState extends State<_ScrollableStrip> {
+/// How long a tab takes to slide into its new place, and on what curve. The
+/// copy's sortable item carries `transition: 200ms ease`
+/// (SidePaneTabTrigger.tsx:91 @ REEV archive 2026-12-01, copy c7735821), so the
+/// tabs a dragged tab passes slide instead of jumping. There is no drop
+/// animation to match: the overlay sets `dropAnimation={null}`
+/// (AnimatedSidePanePanel.tsx:1158 @ the same copy).
+const sidePaneTabSettleDuration = Duration(milliseconds: 200);
+const sidePaneTabSettleCurve = Curves.ease;
+
+class _ScrollableStripState extends State<_ScrollableStrip>
+    with SingleTickerProviderStateMixin {
   final _controller = ScrollController();
   final _keys = <String, GlobalKey>{};
+  late final AnimationController _settle = AnimationController(
+    vsync: this,
+    duration: sidePaneTabSettleDuration,
+    value: 1,
+  );
+  // Where each tab is sliding from and to. A change of landing target starts a
+  // new slide from wherever the tabs are at that moment, so a drag that passes
+  // several tabs keeps moving instead of snapping back to rest on each change.
+  Map<String, double> _offsetFrom = const {};
+  Map<String, double> _offsetTo = const {};
 
   // The tab being dragged, how far it has moved, and the tab it would land on.
   // Rects come from the per-tab keys the strip already keeps, so nothing has to
@@ -199,18 +219,24 @@ class _ScrollableStripState extends State<_ScrollableStrip> {
     return best;
   }
 
-  void _dragStart(String id) => setState(() {
-        _dragId = id;
-        _dragDx = 0;
-        _overId = id;
-        _dragWidth = _rectOf(id)?.width ?? 0;
-      });
+  void _dragStart(String id) {
+    setState(() {
+      _dragId = id;
+      _dragDx = 0;
+      _overId = id;
+      _dragWidth = _rectOf(id)?.width ?? 0;
+    });
+    _retarget();
+  }
 
-  void _dragUpdate(String id, double dx, double globalX) => setState(() {
-        _dragId = id;
-        _dragDx = dx;
-        _overId = _tabAt(globalX);
-      });
+  void _dragUpdate(String id, double dx, double globalX) {
+    setState(() {
+      _dragId = id;
+      _dragDx = dx;
+      _overId = _tabAt(globalX);
+    });
+    _retarget();
+  }
 
   void _dragEnd(String id) {
     final over = _overId;
@@ -219,16 +245,20 @@ class _ScrollableStripState extends State<_ScrollableStrip> {
       _dragDx = 0;
       _overId = null;
     });
+    _retarget();
     // Nothing to say when the tab landed on itself: the copy returns the same
     // state for a same-id or unknown-id move (workspaceSidePane.ts:2404-2412).
     if (over != null && over != id) widget.onReorder?.call(id, over);
   }
 
-  void _dragCancel() => setState(() {
-        _dragId = null;
-        _dragDx = 0;
-        _overId = null;
-      });
+  void _dragCancel() {
+    setState(() {
+      _dragId = null;
+      _dragDx = 0;
+      _overId = null;
+    });
+    _retarget();
+  }
 
   /// The tab's own drag surface. The copy puts its sortable listeners on the tab
   /// itself, so there is no handle (SidePaneTabTrigger.tsx:77-84, :110-140 @
@@ -269,13 +299,12 @@ class _ScrollableStripState extends State<_ScrollableStrip> {
     );
   }
 
-  /// How far tab [i] sits from its resting place: the dragged tab follows the
-  /// pointer, and the tabs it is passing step aside by its width so the gap it
-  /// will land in is visible before the release (the copy's sortable transforms).
-  double _offsetFor(int i) {
+  /// Where tab [id] belongs: the dragged tab follows the pointer, and the tabs
+  /// it is passing step aside by its width so the gap it will land in is visible
+  /// before the release (the copy's sortable transforms).
+  double _targetFor(String id) {
     final from = _dragId;
     if (from == null) return 0;
-    final id = widget.tabs[i].id;
     if (id == from) return 0;
     final over = _overId;
     if (over == null || over == from) return 0;
@@ -283,15 +312,52 @@ class _ScrollableStripState extends State<_ScrollableStrip> {
     final toI = widget.tabs.indexWhere((t) => t.id == over);
     if (fromI < 0 || toI < 0 || fromI == toI) return 0;
     final width = _dragWidth + 2;
+    final i = widget.tabs.indexWhere((t) => t.id == id);
+    if (i < 0) return 0;
     if (fromI < toI && i > fromI && i <= toI) return -width;
     if (fromI > toI && i >= toI && i < fromI) return width;
     return 0;
+  }
+
+  /// Where tab [id] is drawn right now, between the offset it started from and
+  /// the one it is heading to, on the copy's curve.
+  double _renderedOffset(String id) {
+    final from = _offsetFrom[id] ?? 0;
+    final to = _offsetTo[id] ?? 0;
+    if (from == to) return to;
+    final p = sidePaneTabSettleCurve.transform(_settle.value.clamp(0.0, 1.0));
+    return from + (to - from) * p;
+  }
+
+  /// Point every tab at its new resting offset and slide it there, starting
+  /// from wherever it is drawn at this instant.
+  void _retarget() {
+    final to = <String, double>{};
+    final from = <String, double>{};
+    var moving = false;
+    for (final t in widget.tabs) {
+      to[t.id] = _targetFor(t.id);
+      from[t.id] = _renderedOffset(t.id);
+      if ((to[t.id]! - from[t.id]!).abs() > 0.01) moving = true;
+    }
+    setState(() {
+      _offsetFrom = from;
+      _offsetTo = to;
+    });
+    if (moving) {
+      _settle.forward(from: 0);
+    } else {
+      _settle.value = 1;
+    }
   }
 
   @override
   void initState() {
     super.initState();
     _controller.addListener(() => setState(() {}));
+    _settle.addListener(() {
+      if (mounted) setState(() {});
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
   }
 
@@ -311,6 +377,7 @@ class _ScrollableStripState extends State<_ScrollableStrip> {
   @override
   void dispose() {
     _controller.dispose();
+    _settle.dispose();
     super.dispose();
   }
 
@@ -328,8 +395,12 @@ class _ScrollableStripState extends State<_ScrollableStrip> {
         final id = widget.tabs[i].id;
         return KeyedSubtree(
           key: _keys.putIfAbsent(id, GlobalKey.new),
-          child: Transform.translate(
-            offset: Offset(_offsetFor(i), 0),
+          child: AnimatedBuilder(
+            animation: _settle,
+            builder: (_, child) => Transform.translate(
+              offset: Offset(_renderedOffset(id), 0),
+              child: child,
+            ),
             // The dragged tab is drawn once, floating above the strip (see the
             // overlay below), so the list's own copy must not paint under the
             // tabs it is passing.

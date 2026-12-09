@@ -1235,6 +1235,33 @@ jobs:
             exit 1
           fi
           echo "dev/pseudo_pkg matches tool/pseudo.py and gen-l10n (scaffolding-only hunks aside)."
+      - name: regenerate reev_screens lib/gen from its ARB, and require no diff
+        # packages/reev_screens/lib/gen is the second committed gen-l10n output (class
+        # ScreensL10n, l10n.yaml beside it). Every job that compiles it regenerates it
+        # first through pub get (flutter generate: true), so a stale or hand-edited copy
+        # was compiled by nobody and compared by nothing. Same pinned 3.50.2, same rules
+        # as lib/gen above: untracked files count, a hunk made only of delegate
+        # scaffolding is skipped, everything else fails. pubspec.lock is outside lib/gen.
+        run: |
+          set -e
+          ( cd packages/reev_screens && flutter pub get && flutter gen-l10n )
+          ignore='Global[A-Za-z]*Localizations'
+          untracked=$(git ls-files --others --exclude-standard -- packages/reev_screens/lib/gen)
+          drift=$(git --no-pager diff --ignore-matching-lines="$ignore" -- packages/reev_screens/lib/gen)
+          if [ -n "$untracked" ] || [ -n "$drift" ]; then
+            echo "SCREENS L10N GEN DRIFT: the committed reev_screens lib/gen is not what the generator produces."
+            if [ -n "$untracked" ]; then
+              echo "Files the generator adds that are not committed:"
+              echo "$untracked"
+            fi
+            if [ -n "$drift" ]; then
+              echo "Hunks that differ (a hunk made only of generator scaffolding is ignored):"
+              echo "$drift"
+            fi
+            echo "Regenerate with flutter 3.50.2 (packages/reev_screens: flutter pub get && flutter gen-l10n) and commit the output."
+            exit 1
+          fi
+          echo "reev_screens lib/gen matches the generator output (scaffolding-only hunks aside)."
   generated-drift:
     if: github.repository == 'reev-build/reev-app'
     # app/test/support/host_channels.dart is generated from the Rust that decides each
@@ -1275,6 +1302,39 @@ jobs:
             exit 1
           fi
           echo "$committed matches what the generator produces."
+      - name: regenerate the design tokens, and require the same tokens
+        # packages/reev_design/tool/gen_dart.py writes three ThemeExtension files from
+        # assets/tokens.resolved.json (0.05s). The committed copies were passed through
+        # dart format, which wraps lines and adds trailing commas, so a byte comparison is
+        # red on a correct tree. This compares the generator's output with the committed
+        # file with all whitespace and trailing commas removed: a changed token, field or
+        # class still differs, a re-wrapped line does not. Nothing is formatted and nothing
+        # is written back; the working-tree files the generator overwrites are not committed.
+        run: |
+          set -e
+          cd packages/reev_design
+          python3 tool/gen_dart.py
+          python3 - <<'PY'
+          import re, subprocess, sys
+          bad = 0
+          norm = lambda t: re.sub(r',(?=[)\]}])', '', re.sub(r'\s+', '', t))
+          for name in ('reev_colors', 'reev_domain_colors', 'reev_terminal_colors'):
+              path = f'lib/src/tokens/{name}.dart'
+              generated = norm(open(path).read())
+              committed = norm(subprocess.check_output(['git', 'show', f'HEAD:./{path}']).decode())
+              if generated != committed:
+                  bad += 1
+                  i = next((k for k, (x, y) in enumerate(zip(generated, committed)) if x != y), min(len(generated), len(committed)))
+                  print(f'DESIGN TOKEN DRIFT: packages/reev_design/{path} is not what tool/gen_dart.py produces.')
+                  print('  first difference at normalized offset', i)
+                  print('  generated: ...' + generated[max(0, i - 60):i + 60])
+                  print('  committed: ...' + committed[max(0, i - 60):i + 60])
+              else:
+                  print(f'{path} matches tool/gen_dart.py (whitespace and trailing commas aside).')
+          if bad:
+              print('Regenerate: cd packages/reev_design && python3 tool/gen_dart.py, then format the files as the committed ones are.')
+              sys.exit(1)
+          PY
   # Screens on a runner emulator. Revyl minutes are finite and per project, and
   # what goes wrong most often is visual: a screen that is missing, or a section
   # that never rendered. This boots a headless x86_64 emulator on the runner,

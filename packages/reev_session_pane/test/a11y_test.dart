@@ -1,3 +1,8 @@
+// Left on the pane's own row for now: wired to the shipped row, this file's
+// tap-target check fails on that row's Copy control (28.3x33 against the 44
+// this file requires). That is a defect in the shipped row, not in the pane,
+// so the wire-up waits for it rather than loosening the standard.
+
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

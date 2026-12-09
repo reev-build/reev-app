@@ -5,12 +5,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 
+import 'support/shipped_rows.dart';
+
 Widget _app(SessionPaneController c) => MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: ReevTheme.zaiDark(),
       supportedLocales: const [Locale('en')],
       localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
-      home: SessionPane(controller: c),
+      home: SessionPane(rowBuilder: shippedRowBuilder(), controller: c),
     );
 
 FixtureController _rows(int n) => FixtureController(SessionPaneState(
@@ -59,15 +61,17 @@ void main() {
     }
   });
 
-  testWidgets('45 tiny rows that FIT still hug the top (no row-count jump)',
+  // A row count under the 60-row threshold that also fits the viewport still
+  // hugs the top. 7 is the largest count that fits at 360x800 now that a row is
+  // the shipped one: at 8 the list starts to overflow and at 10 the first row
+  // is no longer built. The old fixture said 45 because its turn headers drew
+  // nothing; a header is a drawn line in the shipped row, so that count could
+  // never fit and the test described a world without height.
+  testWidgets('rows that FIT still hug the top (no row-count jump)',
       (t) async {
     phone(t);
-    final c = FixtureController(SessionPaneState(title: 'r', modelLabel: 'm', rows: [
-      const UserInputRow('first', text: 'first message'),
-      for (var i = 0; i < 45; i++) TurnHeaderRow('h$i', turnIndex: i),
-    ]));
-    await t.pumpWidget(_app(c));
+    await t.pumpWidget(_app(_rows(7)));
     await t.pumpAndSettle();
-    expect(t.getTopLeft(find.text('first message')).dy, lessThan(200));
+    expect(t.getTopLeft(find.text('message number 0')).dy, lessThan(200));
   });
 }

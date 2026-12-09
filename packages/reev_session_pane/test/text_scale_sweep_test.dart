@@ -1,5 +1,9 @@
 // Text-scale / high-contrast overflow sweep. Any RenderFlex overflow or build error
 // surfaces as a test exception. Reusable pattern: copy sweep() into other packages.
+// Left on the pane's own row for now: wired to the shipped row, its tool card
+// overflows by 47px at 2x and 3x text scale. That is a defect in the shipped
+// row, so the wire-up waits for it.
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';

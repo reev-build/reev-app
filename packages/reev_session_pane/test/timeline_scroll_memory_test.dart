@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
+
+import 'support/shipped_rows.dart';
 import 'package:reev_session_pane/src/widgets/timeline_scroll_memory.dart';
 
 // Row 88: returning to a conversation after reading another one. The reference
@@ -89,7 +91,7 @@ void main() {
     await t.pumpWidget(MaterialApp(
       theme: ReevTheme.zaiDark(),
       localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
-      home: SessionPane(controller: c, memoryKey: 'session-a'),
+      home: SessionPane(rowBuilder: shippedRowBuilder(), controller: c, memoryKey: 'session-a'),
     ));
     await t.pump(const Duration(milliseconds: 200));
     expect(t.widget<TimelineView>(find.byType(TimelineView)).memoryKey,

@@ -2,6 +2,9 @@
 // its own, with no "Worked for" header. The failed card is drawn outside the
 // group, so a header would open onto an empty body. This pins the gate in
 // row_view.dart (`toolItems.isNotEmpty || showThoughts`) and the reason for it.
+// Left on the pane's own row for now: one assertion reads the pane's tool family
+// label ('Terminal'), which the shipped row does not draw (it names the tool).
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';

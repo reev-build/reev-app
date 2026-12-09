@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 
+import 'support/shipped_rows.dart';
+
 Widget _app(Widget child, {bool rtl = false, double scale = 1.0}) => MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: ReevTheme.zaiDark(),
@@ -30,7 +32,7 @@ void main() {
       subscriptionError: _error,
       rows: [UserInputRow('u1', text: 'the message that was here')],
     ));
-    await t.pumpWidget(_app(SessionPane(controller: c)));
+    await t.pumpWidget(_app(SessionPane(rowBuilder: shippedRowBuilder(), controller: c)));
     await t.pump(const Duration(milliseconds: 300));
 
     expect(find.byKey(const Key('subscription-error-panel')), findsOneWidget);
@@ -54,7 +56,7 @@ void main() {
       title: 'Fix login bug',
       rows: [UserInputRow('u1', text: 'hello')],
     ));
-    await t.pumpWidget(_app(SessionPane(controller: c)));
+    await t.pumpWidget(_app(SessionPane(rowBuilder: shippedRowBuilder(), controller: c)));
     await t.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const Key('subscription-error-panel')), findsNothing);
     expect(find.text('hello'), findsOneWidget);
@@ -69,7 +71,7 @@ void main() {
       subscriptionError:
           'fault.websocket.connectionClosed: closed by the remote host while reconnecting to the workspace gateway',
     ));
-    await t.pumpWidget(_app(SessionPane(controller: c), rtl: true, scale: 2.0));
+    await t.pumpWidget(_app(SessionPane(rowBuilder: shippedRowBuilder(), controller: c), rtl: true, scale: 2.0));
     await t.pump(const Duration(milliseconds: 300));
     expect(t.takeException(), isNull);
     expect(find.byKey(const Key('subscription-error-panel')), findsOneWidget);

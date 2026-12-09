@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 
+import 'support/shipped_rows.dart';
+
 Widget _app(bool rtl) => MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: ReevTheme.zaiLight(),
@@ -12,7 +14,7 @@ Widget _app(bool rtl) => MaterialApp(
       supportedLocales: const [Locale('en'), Locale('ar')],
       localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
       builder: (ctx, child) => Directionality(textDirection: rtl ? TextDirection.rtl : TextDirection.ltr, child: child!),
-      home: SessionPane(controller: FixtureController(const SessionPaneState(title: 't', modelLabel: 'm'))),
+      home: SessionPane(rowBuilder: shippedRowBuilder(), controller: FixtureController(const SessionPaneState(title: 't', modelLabel: 'm'))),
     );
 
 String _txt(SemanticsNode n) => '${n.label} ${n.tooltip} ${n.value}'.trim();

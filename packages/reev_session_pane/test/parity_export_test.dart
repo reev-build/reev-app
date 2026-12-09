@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 
+import 'support/shipped_rows.dart';
+
 void main() {
   final out = Platform.environment['PARITY_OUT'];
   if (out == null) return;
@@ -30,8 +32,7 @@ void main() {
           theme: th == 'dark' ? ReevTheme.zaiDark() : ReevTheme.zaiLight(),
           supportedLocales: const [Locale('en'), Locale('ar')],
           localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
-          home: SessionPane(
-            controller: FixtureController(st),
+          home: SessionPane(rowBuilder: shippedRowBuilder(), controller: FixtureController(st),
             markdownBuilder: fixtureMarkdown,
             host: SessionPaneHost(onToggleSidebar: () {}, onNewTask: () {}, onToggleTerminal: () {}, onToggleSidePane: () {}, onOpenWorkspace: () {}, onForkMessage: (_) {}, onAnchorMessage: (_) {}, onEditUserMessage: (_) {}),
           ),

@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 
+import 'support/shipped_rows.dart';
+
 void scrollOffTests() {
   testWidgets('group completing below the viewport does not shift what is read',
       (t) async {
@@ -33,7 +35,7 @@ void scrollOffTests() {
     await t.pumpWidget(MaterialApp(
       theme: ReevTheme.zaiDark(),
       localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
-      home: SessionPane(controller: c),
+      home: SessionPane(rowBuilder: shippedRowBuilder(), controller: c),
     ));
     await t.pump(const Duration(milliseconds: 400));
     // Scroll up (away from the bottom) so the group is below the viewport.

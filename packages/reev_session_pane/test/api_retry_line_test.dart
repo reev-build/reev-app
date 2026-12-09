@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 
+import 'support/shipped_rows.dart';
+
 SessionPaneState pane({ApiRetryInfo? retry}) => SessionPaneState(
       title: 'Fix login bug',
       modelLabel: 'GLM 4.6',
@@ -22,7 +24,7 @@ Widget app(SessionPaneController c, {bool ar = false}) => MaterialApp(
       theme: ReevTheme.zaiLight(),
       supportedLocales: const [Locale('en'), Locale('ar')],
       localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
-      home: SessionPane(controller: c, markdownBuilder: fixtureMarkdown),
+      home: SessionPane(rowBuilder: shippedRowBuilder(), controller: c, markdownBuilder: fixtureMarkdown),
     );
 
 void main() {

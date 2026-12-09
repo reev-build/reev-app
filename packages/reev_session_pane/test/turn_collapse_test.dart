@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 
+import 'support/shipped_rows.dart';
+
 import 'scroll_off_tests.dart';
 
 SessionPaneState _st({required bool running}) => SessionPaneState(
@@ -29,7 +31,7 @@ void main() {
     await t.pumpWidget(MaterialApp(
       theme: ReevTheme.zaiDark(),
       localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
-      home: SessionPane(controller: c),
+      home: SessionPane(rowBuilder: shippedRowBuilder(), controller: c),
     ));
     await t.pump(const Duration(milliseconds: 400));
     expect(find.textContaining('Working for'), findsOneWidget);
@@ -69,18 +71,18 @@ void main() {
     await t.pumpWidget(MaterialApp(
       theme: ReevTheme.zaiDark(),
       localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
-      home: SessionPane(controller: c),
+      home: SessionPane(rowBuilder: shippedRowBuilder(), controller: c),
     ));
     await t.pump(const Duration(milliseconds: 400));
     expect(find.textContaining('Worked for'), findsOneWidget);
     expect(find.text('Read'), findsNothing, reason: 'collapsed on completion');
-    expect(find.text('Terminal'), findsNothing, reason: 'nothing to act on yet');
+    expect(find.text('Bash'), findsNothing, reason: 'nothing to act on yet');
 
     // Same call, now failed or waiting on the user.
     (c.state as ValueNotifier<SessionPaneState>).value = st(needsAction: true);
     await t.pump(const Duration(milliseconds: 400));
     expect(find.textContaining('Worked for'), findsOneWidget);
-    expect(find.text('Terminal'), findsOneWidget,
+    expect(find.text('Bash'), findsOneWidget,
         reason: 'an action item must not hide behind the collapse');
     expect(find.text('Read'), findsNothing,
         reason: 'ordinary rows stay collapsed');
@@ -88,7 +90,7 @@ void main() {
     await t.tap(find.textContaining('Worked for'));
     await t.pump(const Duration(milliseconds: 600));
     expect(find.text('Read'), findsOneWidget, reason: 'tap expands');
-    expect(find.text('Terminal'), findsOneWidget);
+    expect(find.text('Bash'), findsOneWidget);
   });
 }
 

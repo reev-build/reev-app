@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 
+import 'support/shipped_rows.dart';
+
 Future<void> _pump(WidgetTester t,
     {required AssistantTextRow row, SessionPaneHost host = const SessionPaneHost()}) async {
   t.view.physicalSize = const Size(360, 800);
@@ -17,7 +19,7 @@ Future<void> _pump(WidgetTester t,
   await t.pumpWidget(MaterialApp(
     theme: ReevTheme.zaiDark(),
     localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
-    home: SessionPane(controller: c, host: host),
+    home: SessionPane(rowBuilder: shippedRowBuilder(), controller: c, host: host),
   ));
   await t.pump(const Duration(milliseconds: 300));
 }

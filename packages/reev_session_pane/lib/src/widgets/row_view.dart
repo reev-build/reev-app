@@ -1,3 +1,28 @@
+/// Where the pane's own row is still the production row.
+///
+/// The app draws the transcript through a host rowBuilder, so it would be easy
+/// to read this file as test-only scaffolding. It is not. The split production
+/// runs is: a row with a wire payload goes to the shipped row
+/// (reev_timeline_rows' ReevConversationRowView); a row the controller invents
+/// has no payload, the host builder answers null, and the pane's own row here
+/// draws it.
+///
+/// Three places implement that split, and none of them is optional:
+///
+/// - state_session_controller.dart:2155 (app) synthesizes the rows with no wire
+///   twin: the workedFor group (`worked:<turn>`), queued input, workflow runs.
+/// - session_screen.dart:750-752 (app) returns null from the rowBuilder when the
+///   row has no raw payload.
+/// - this file: :173 `rc.rowBuilder?.call(...) ?? def` draws the fallback, and
+///   :815-830 composes a worked group and hands each item back to the host
+///   builder, so a group's shell is the pane's while its leaves are the
+///   shipped row.
+///
+/// So the pane owns the invented rows and the group shell; the shipped row owns
+/// everything that came off the wire. Deleting this file deletes the row those
+/// three call sites depend on.
+library;
+
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/services.dart';

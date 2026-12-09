@@ -4,6 +4,8 @@ import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 
+import 'support/shipped_rows.dart';
+
 void main() {
   setUpAll(loadReevTestFonts);
 
@@ -100,7 +102,7 @@ void main() {
     await t.pumpWidget(MaterialApp(
       theme: ReevTheme.zaiDark(),
       localizationsDelegates: const [...GlobalMaterialLocalizations.delegates],
-      home: SessionPane(controller: c),
+      home: SessionPane(rowBuilder: shippedRowBuilder(), controller: c),
     ));
     await t.pump(const Duration(milliseconds: 200));
     expect(find.textContaining('system-reminder'), findsNothing);

@@ -26,8 +26,20 @@ String formatWorkDuration(Duration d, {String lang = 'en'}) {
 
 enum TurnState { working, worked, workedNoDuration, stopped, interrupted }
 
-/// Port of AssistantHistoryStatus: "Worked for 1s >" row with bottom border at
-/// 50% alpha, chevron (rotates 90deg when open), body below with pt-5.
+/// Port of AssistantHistoryStatus: "Worked for 1s >" row with a bottom border
+/// at 50% alpha, a chevron that turns 90 degrees when open, and the body below.
+///
+/// Two deliberate departures, so neither reads as parity:
+/// - The chevron is always drawn and the row always toggles. The reference
+///   draws the chevron only when the group does not open by default, because in
+///   that case it forces the collapsible open (`open = defaultOpen ? true :
+///   historyOpen`, with `onOpenChange` undefined) and drops the toggle with it.
+///   A reader who can close a group that opened by default is better than one
+///   who cannot, so we keep the toggle and the chevron that advertises it. The
+///   pane carries that interaction: _userTouched in row_view.dart makes the
+///   reader's choice win over the automatic collapse at the end of the turn.
+/// - The tap target is 44px minimum height, where the reference is an inline
+///   button the size of its text. An accessibility choice, not an omission.
 class TurnGroupHeader extends StatefulWidget {
   final TurnState state;
   final Duration? duration;
@@ -106,6 +118,13 @@ class _TurnGroupHeaderState extends State<TurnGroupHeader> {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Container(
         padding: const EdgeInsets.only(bottom: 4),
+        // AssistantHistoryStatus draws border-b on --color-border/50 under the
+        // status row. It was described here and not drawn until now.
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(color: c.border.withValues(alpha: 0.5)),
+          ),
+        ),
         child: Align(
           alignment: AlignmentDirectional.centerStart,
           child: Semantics(

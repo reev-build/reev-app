@@ -109,7 +109,7 @@ fn view_indices(all: &[Message]) -> Vec<usize> {
 
 const MIN_INPUT_CHARS: usize = 800;
 
-fn is_cleared(s: &str) -> bool {
+pub(crate) fn is_cleared(s: &str) -> bool {
     s.starts_with("[cleared ")
 }
 

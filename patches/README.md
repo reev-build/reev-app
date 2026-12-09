@@ -74,6 +74,37 @@ everybody, and a thing that cannot be reconstructed later.
    the later files. Never run `target/debug/deps/<binary>` or a `.dill` by hand to
    get a result: that is the one path to a stale green.
 
+   An empty result is a question about the reader, not an answer about the
+   thing. `Declared-Files` may be a multi-line list, the label on its own line
+   with the paths indented underneath, and a parser that reads only the
+   same-line remainder reports zero files for a patch that declared eleven. The
+   verdict that follows is about the parser, and it nearly sent a good patch
+   back on 2026-12-09. The shape is not specific to trailers: a tool that does
+   not return a field hands back nothing, and nothing written down as a value
+   erases the real one; a summary that says an approval exists when no message
+   does. Before an empty result becomes a finding, read the thing that owns the
+   value.
+
+   A field the app does not read is not a dead field. The app is one reader of
+   a payload; the wire encoder, the client and the tests read it too, and a
+   field can be the only thing keeping a fix alive. A step's `contextWindow` is
+   read by no app code, and deleting it would have deleted the stop-reason fix
+   that pins that payload to the live window, which a test guards. It was
+   called dead three times on 2026-12-09 and was load-bearing every time.
+   Before a field is deleted, check the wire and the tests that read it, not
+   the app's call sites alone.
+
+   A golden re-cut states every band it absorbed, measured, or it does not
+   land. A re-cut image can carry more than the change that prompted it: if a
+   row left the surface since the master was cut, the new image silently
+   includes that shift as well, and a message that describes only the change
+   in front of it leaves the second band unaccounted for. Name each band with
+   its measured extent and the reason, so the picture and the message can be
+   checked against each other. In `db_profile_ar_dark_390.png` the retention
+   row leaving moved 658 pixels across rows 66-87 in 8821249e, and the switch
+   default moving moved 218 pixels across rows 66-72 in f599d56d, one band
+   each, measured band against band.
+
 3. **Apply it with `git am`**, which keeps the author and the commit message:
 
        git am /downloads/change.patch
@@ -147,6 +178,15 @@ report any sha as gated, confirm a run exists on that exact sha, by workflow nam
 and that its conclusion is not `cancelled`. When a rerun has been overtaken by a
 newer tip, cancel it before pushing, not after: cancelling the stale run frees the
 group, and the push then gets its own run.
+
+Cancelling frees the group only once the job inside the cancelled run has stopped
+executing. Measured on 2026-12-09: a cancel was accepted with `202` while
+`dart-packages` was still running, the run stayed `in_progress`, and the next
+push's run sat `pending` with no jobs started behind it. So a cancel stops a wrong
+verdict from being reported; it does not start the next run sooner. Expect the
+next run to wait for whichever job was executing at the moment of the cancel, and
+choose that moment accordingly - cancelling during a long job buys a queued
+successor and nothing else.
 
 A cancelled run is not a verdict, in either direction. It does not say the sha is
 bad and it does not say the red before it was spurious; it says nothing ran.

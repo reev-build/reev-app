@@ -354,7 +354,10 @@ mod tests {
         let live = skills_live(&home, ws.to_str().unwrap());
         assert!(live.contains(&"dynamic-workflows".to_string()), "the model is told about it: {live:?}");
         let page = skills_list(&home, Some(ws.as_path()), false);
-        assert!(!page.to_string().contains("dynamic-workflows"), "the page must not offer it: {page}");
+        assert!(
+            !page.to_string().contains("dynamic-workflows"),
+            "dynamic-workflows appeared in the catalog. It ships always-on with no switch, so the Skills page, `skills list` and the mention popup must not list it: {page}"
+        );
         assert!(page.to_string().contains("ordinary"), "and still lists the catalog: {page}");
     }
 

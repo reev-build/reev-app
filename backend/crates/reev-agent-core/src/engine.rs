@@ -1726,7 +1726,9 @@ impl Engine {
                 // Background compactor: poll before each step; apply only when due and ready.
                 // The window is resolved live from the session's current model first (a mid-session
                 // switch compacts against the new window, not the build-time one), then the
-                // configured default, then DEFAULT_WINDOW - the same chain the usage badge uses.
+                // configured default, then DEFAULT_WINDOW. The badge shares the first two steps and
+                // stops there on purpose: with no window it draws the count and no arc rather than a
+                // share of a number nobody knows, which is why it does not take the fallback.
                 let meta = MetaLite::of(s);
                 // Compaction has to act on a number even when no window is known, so it keeps a
                 // fallback - named here, never presented as the model's window.
@@ -3790,14 +3792,15 @@ impl Engine {
         let tools = s.tool_snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
         let tools_tok = serde_json::to_string(&tools.iter().map(|t| json!({"name": t.name, "description": t.description, "input_schema": t.input_schema})).collect::<Vec<_>>()).map(|x| x.chars().count() / 3).unwrap_or(0);
         let est = estimate_tokens(&view);
-        let meta = MetaLite::of(&s);
-        let win = self.0.cfg.model.context_window(meta.model.as_deref(), meta.model_selection.as_ref())
-            .map(|w| w as usize)
-            .or(self.0.cfg.context_window)
-            .unwrap_or(DEFAULT_WINDOW);
-        let thr = crate::compact_prompt::auto_compact_threshold(win, None, Some(self.0.cfg.compact_threshold_pct));
+        // The popup answers "how full is the context", and it may only print a share of a window that is
+        // known. The badge refuses to invent a denominator when the host cannot resolve one; the popup
+        // inherits that refusal rather than resolving 200k and printing a share of it. Compaction still
+        // has to act on a number, so the threshold it reports keeps its fallback, named here.
+        let win = self.live_context_window(&s).map(|w| w as usize);
+        let thr = crate::compact_prompt::auto_compact_threshold(win.unwrap_or(DEFAULT_WINDOW), None, Some(self.0.cfg.compact_threshold_pct));
         Ok(json!({
-            "estimatedTokens": est, "contextWindow": win, "usedPct": (est * 100).checked_div(win).unwrap_or(0),
+            "estimatedTokens": est, "contextWindow": win.unwrap_or(0),
+            "usedPct": win.filter(|w| *w > 0).map(|w| est * 100 / w),
             "compactThresholdPct": self.0.cfg.compact_threshold_pct, "compactAtTokens": thr,
             "breakdown": {"summary": summary, "memoryInstructions": instr, "messages": msgs, "system": system, "tools": tools_tok},
             "countedInEstimate": ["summary", "memoryInstructions", "messages"],

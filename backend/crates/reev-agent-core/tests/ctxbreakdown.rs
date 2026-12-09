@@ -93,3 +93,23 @@ fn breakdown_total_equals_the_trigger_estimate() {
     assert_eq!(r["compactAtTokens"], 166_000);
     assert!(b["system"].as_u64().unwrap() >= 3);
 }
+
+/// A window nobody knows is not a share of 200k. The badge already refuses to invent a denominator when
+/// the host cannot resolve the window; the popup used to resolve DEFAULT_WINDOW and print a percentage
+/// of it. What this breaks to fail: the old answer, `contextWindow: 200000, usedPct: <n>`, for a session
+/// whose model has no declared window.
+#[test]
+fn an_unknown_window_reports_no_percentage() {
+    let m = Arc::new(ScriptedModel::new(vec![vec![ModelEvent::Text("a1".into())]]));
+    let mut cfg = EngineConfig::new(Arc::new(MemStore::new()), m, Arc::new(FakeTools));
+    cfg.context_window = None;
+    let e = Engine::new(cfg);
+    let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    e.handle("session/send", json!({"sessionId": id, "text": "u1"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let r = e.handle("session/contextBreakdown", json!({"sessionId": id})).unwrap();
+    assert_eq!(r["contextWindow"], json!(0), "no window, no denominator: {r}");
+    assert!(r["usedPct"].is_null(), "and no percentage of one: {r}");
+    assert!(r["compactAtTokens"].as_u64().unwrap() > 0, "compaction still acts on a number, named as a fallback: {r}");
+    assert!(r["estimatedTokens"].as_u64().unwrap() > 0, "the estimate itself is still reported: {r}");
+}

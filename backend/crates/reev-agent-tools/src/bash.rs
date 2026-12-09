@@ -878,6 +878,11 @@ impl Tool for TaskOutput {
         s.read_upto = s.end();
         let (body, _) = split_marker(&new);
         let body = if dropped > 0 { format!("[{dropped} earlier bytes dropped]\n{body}") } else { body };
+        // The same rule as the foreground reply: a flag that says "you are not seeing all of it" has to be
+        // computed after the last stage that loses text, and this reply loses it in three places - the ring
+        // (bytes that fell out before this read), the log cap, and the repeat collapse this call applies
+        // below. `truncated` used to see only the second one.
+        let (text, collapsed) = reev_context::clean_terminal_counted(&body);
         let status = match s.exit {
             Some(0) => "completed".to_string(),
             Some(c) => format!("failed (exit {c})"),
@@ -886,7 +891,7 @@ impl Tool for TaskOutput {
         let mut meta = json!({
             "task_id": id, "status": status, "exitCode": s.exit, "untrusted": true, "origin": "agent",
             "output": s.log.as_ref().map(|l| String::from_utf8_lossy(&l.head).into_owned()).unwrap_or_default(),
-            "truncated": s.log.as_ref().map(|l| l.truncated).unwrap_or(false),
+            "truncated": s.log.as_ref().map(|l| l.truncated).unwrap_or(false) || collapsed > 0 || dropped > 0,
             "droppedBytes": s.log.as_ref().map(|l| l.dropped).unwrap_or(0),
         });
         // the path is real or absent: no log, no invented location
@@ -900,7 +905,7 @@ impl Tool for TaskOutput {
         } else {
             format!("[{status}] {}", s.command)
         };
-        Ok(ToolOutput::ok(format!("{head}\n{}", reev_context::clean_terminal(&body))).with_meta(meta))
+        Ok(ToolOutput::ok(format!("{head}\n{text}")).with_meta(meta))
     }
 }
 
@@ -977,6 +982,22 @@ mod tests {
         r.register(Arc::new(bash));
         (r, jobs)
     }
+    /// The same collapse, on the background-job path, measured before anything is fixed: a job printing
+    /// 100,000 identical lines, read back through TaskOutput, against what the text actually delivers.
+    #[test]
+    fn measure_a_background_job_that_collapses_its_tail() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = ctx_for_tests(d.path());
+        let (r, _jobs) = owned_registry();
+        let o = r.execute(&ctx, "Bash", json!({"command":"yes x | head -n 100000", "run_in_background": true}));
+        assert!(!o.is_error, "{}", o.text);
+        let id = o.meta.get("backgroundTaskId").and_then(Value::as_str).unwrap_or_default().to_string();
+        let o = r.execute(&ctx, "TaskOutput", json!({"task_id": id, "block": true, "timeout": 5000}));
+        eprintln!("observed job read: text_bytes={} text={:?} meta={}", o.text.len(), o.text, serde_json::to_string(&o.meta).unwrap_or_default());
+        assert_eq!(o.meta["truncated"], json!(true), "the model is seeing {} bytes of 200,000 and TaskOutput said this was not truncated", o.text.len());
+        let _ = r.execute(&ctx, "TaskStop", json!({"task_id": id}));
+    }
+
     /// The flag that exists to say "you are not seeing all of it" has to be computed after the last
     /// stage that can lose text. Bash collapses runs of identical lines in clean_terminal, and both
     /// fields that report a cut were computed on either side of it: `omitted` from the capture (0 at

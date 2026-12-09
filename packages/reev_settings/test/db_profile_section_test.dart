@@ -53,7 +53,14 @@ Future<void> open(
       section: SettingsSectionId.general,
       controller: c,
       rtl: rtl,
-      env: const SettingsEnv(),
+      // The auto-resolution row draws only when the route exists (a control with nowhere to write is
+      // not a control), and this page has to be the page a person with a hub sees. Without the stub
+      // the General section is one row shorter, `dragUntilVisible` below lands at a different offset,
+      // and the master's header edge moves by a couple of pixels - which is not the screen.
+      env: SettingsEnv(
+        askAutoResolutionWire: (enabled) async =>
+            const AskAutoResolutionValue(enabled: true, isDefault: false),
+      ),
     ),
     size,
   );

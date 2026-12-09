@@ -24847,7 +24847,7 @@ class ReevL10nAr extends ReevL10n {
       few: '$count ملاحظات',
       two: 'ملاحظتان',
       one: 'ملاحظة واحدة',
-      zero: '$count ملاحظة',
+      zero: 'لا ملاحظات',
     );
     return '$_temp0';
   }

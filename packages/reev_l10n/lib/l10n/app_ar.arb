@@ -7184,7 +7184,7 @@
   "chatToolCallChangesGroupFile": "{count, plural, zero{{count} ملف} one{ملف واحد} two{ملفان} few{{count} ملفات} many{{count} ملف} other{{count} ملف}}",
   "chatToolCallChangesGroupTool": "{count, plural, zero{{count} أداة} one{أداة واحدة} two{أداتان} few{{count} أدوات} many{{count} أداةً} other{{count} أداة}}",
   "chatToolCallExecuteGroupCommand": "{count, plural, zero{{count} أمر} one{أمر واحد} two{أمران} few{{count} أوامر} many{{count} أمر} other{{count} أمر}}",
-  "chatToolCallWorkflowFeedbackCount": "{count, plural, zero{{count} ملاحظة} one{ملاحظة واحدة} two{ملاحظتان} few{{count} ملاحظات} many{{count} ملاحظة} other{{count} ملاحظة}}",
+  "chatToolCallWorkflowFeedbackCount": "{count, plural, zero{لا ملاحظات} one{ملاحظة واحدة} two{ملاحظتان} few{{count} ملاحظات} many{{count} ملاحظة} other{{count} ملاحظة}}",
   "chatToolCallWorkflowListCount": "{count, plural, zero{{count} مسار عمل} one{مسار عمل واحد} two{مساران للعمل} few{{count} مسارات عمل} many{{count} مسار عمل} other{{count} مسار عمل}}",
   "chatToolCallWorkflowModelsCount": "{count, plural, zero{{count} نموذج} one{نموذج واحد} two{نموذجان} few{{count} نماذج} many{{count} نموذج} other{{count} نموذج}}",
   "chatToolCallWorkflowGetRunPhaseRounds": "{count, plural, zero{{count} جولة} one{جولة واحدة} two{جولتان} few{{count} جولات} many{{count} جولة} other{{count} جولة}}",

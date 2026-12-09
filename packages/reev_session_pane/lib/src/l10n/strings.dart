@@ -58,7 +58,7 @@ const Map<String, Map<String, String>> _pluralsEn = {
 
 const Map<String, Map<String, String>> _pluralsAr = {
   'chatToolCallWorkflowFeedbackCount': {
-    'zero': '{count} ملاحظة',
+    'zero': 'لا ملاحظات',
     'one': 'ملاحظة واحدة',
     'two': 'ملاحظتان',
     'few': '{count} ملاحظات',

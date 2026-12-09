@@ -10,6 +10,14 @@ on:
         type: choice
         options: [universal, android-arm64]
         default: universal
+      size:
+        # Off by default on purpose: a debug dispatch must not be able to produce a
+        # release-mode artifact. The size job below is kept, not retired - a size
+        # baseline measured from a real release APK is a thing this project wants -
+        # but it is only ever built when someone asks for it by name.
+        description: "true = also build the release APK and report its size (apk-release-size). Leave false for a debug dispatch."
+        type: boolean
+        default: false
 concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
@@ -130,6 +138,21 @@ jobs:
           echo "- run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
           echo '- `#artifacts` at the bottom of the run page' >> "$GITHUB_STEP_SUMMARY"
   apk-release-size:
+    # Dispatch-only, and now opt-in: `size: true` on the dispatch. It ran on every
+    # dispatch before this, so a dispatch that existed to prove the debug packaging
+    # path also built a release-mode APK and uploaded it as reev-release-<abi> - a
+    # release artifact, with "release" in its name, in a run that was not a release
+    # run. Nothing was published and nothing left the run, which is why it went
+    # unnoticed; the next person reading the run would still have concluded that
+    # release builds happen on dispatch.
+    #
+    # The job itself is kept deliberately. A size number measured from the release
+    # APK - the way the app actually ships, with the rootfs confirmed inside - is the
+    # only honest answer to "how big is this", and the numbers quoted before it came
+    # from a single-ABI x64 build and a universal debug build, neither of which
+    # describes what ships. Deleting it would trade one wrong answer for no answer.
+    # So it stays, behind a condition nobody trips by accident.
+    if: inputs.size == true
     # The size baseline this project does not have. Every number we have quoted for
     # APK size so far came from a different artifact class - a single-ABI x64 release
     # from before the rootfs requirement existed, and a universal debug build that

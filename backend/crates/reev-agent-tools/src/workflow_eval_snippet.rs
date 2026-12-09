@@ -386,7 +386,7 @@ impl Tool for EvalWorkflowSnippet {
 
     fn resolve_input(&self, ctx: &ToolCtx, input: &Value) -> Result<Value, HandlerFailure> {
         // The skill gate runs before the `path` read.
-        if let Some(refused) = require_dynamic_workflow_skill(self.skill_probe.as_ref(), EVAL_WORKFLOW_SNIPPET_TOOL_NAME) {
+        if let Some(refused) = require_dynamic_workflow_skill(self.skill_probe.as_ref(), EVAL_WORKFLOW_SNIPPET_TOOL_NAME, &call_info(ctx).session_id) {
             return Err(refused);
         }
         resolve_eval_workflow_snippet_input(input, &ctx.cwd())
@@ -659,13 +659,13 @@ mod tests {
     fn skill_gate_runs_before_the_path_read() {
         let dir = tempfile::tempdir().unwrap();
         let ctx = ctx_for_tests(dir.path());
-        let probe: SkillProbe = Arc::new(|_| false);
+        let probe: SkillProbe = Arc::new(|_, _| false);
         let t = EvalWorkflowSnippet::new().with_skill_probe(probe);
         // the file does not exist, yet the refusal is the skill gate's
         let f = t.resolve_input(&ctx, &json!({"path": "nope.ts"})).unwrap_err();
         assert_eq!(f.error_code, 428);
         assert!(f.message.starts_with("EvalWorkflowSnippet needs the `dynamic-workflows` skill loaded"), "{}", f.message);
-        let loaded: SkillProbe = Arc::new(|n| n == "dynamic-workflows");
+        let loaded: SkillProbe = Arc::new(|n, _| n == "dynamic-workflows");
         let t = EvalWorkflowSnippet::new().with_skill_probe(loaded);
         assert!(t.resolve_input(&ctx, &json!({"code": "1"})).is_ok());
     }

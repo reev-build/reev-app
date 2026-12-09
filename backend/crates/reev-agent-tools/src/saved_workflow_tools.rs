@@ -8,7 +8,7 @@
 //! answers through [`SaveFailure::Unsupported`] instead of pretending to save.
 
 use crate::contract;
-use crate::messaging::{budget_tokens, parse_input};
+use crate::messaging::{budget_tokens, call_info, parse_input};
 use crate::workflow_support::{
     read_workflow_script_file, require_dynamic_workflow_skill, SavedWorkflowDraft, SavedWorkflowFiles,
     SkillProbe,
@@ -96,7 +96,7 @@ impl Tool for SaveWorkflow {
         parse_input(c, &input)?;
         // The skill carries the file format and the argument rules; saving without it is refused
         // exactly as CreateWorkflow refuses an unanalysed script.
-        if let Some(f) = require_dynamic_workflow_skill(self.skill_probe.as_ref(), "SaveWorkflow") {
+        if let Some(f) = require_dynamic_workflow_skill(self.skill_probe.as_ref(), "SaveWorkflow", &call_info(ctx).session_id) {
             return Err(ToolError::Failed(f.message));
         }
         let obj = input.as_object().cloned().unwrap_or_default();

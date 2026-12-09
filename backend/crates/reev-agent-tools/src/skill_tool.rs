@@ -6,7 +6,26 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-pub const MAX_SKILL_CHARS: usize = 30_000;
+/// Byte cap on the body a Skill call returns (TS `MAX_SKILL_BYTES`). Bytes, not chars, because
+/// that is the reference's measure and what the model is billed for.
+pub const MAX_SKILL_BYTES: usize = 100_000;
+
+/// `dynamic-workflows` keeps its own, larger cap (TS `WORKFLOW_SKILL_MAX_BYTES`): it is the authoring
+/// manual for the workflow tools, 91,699 bytes of SKILL.md alone. The reference widened it on
+/// 2026-09-30 after that skill sat pinned at the general cap, where every new feature cost an equal
+/// deletion. A cap below a skill's own size is worse than no cap: the workflow gate would open on a
+/// truncated manual, and the model would author against a third of the contract in false confidence.
+pub const WORKFLOW_SKILL_MAX_BYTES: usize = 200_000;
+
+/// TS `skillMaxBytes`: the requested skill's name is the discriminator, the same name the workflow
+/// authoring gate uses.
+pub fn max_skill_bytes(name: &str) -> usize {
+    if name == crate::workflow_support::DYNAMIC_WORKFLOW_SKILL_NAME {
+        WORKFLOW_SKILL_MAX_BYTES
+    } else {
+        MAX_SKILL_BYTES
+    }
+}
 
 pub struct SkillTool {
     /// `(scope, root)` in priority order (workspace, user, plugin...).
@@ -81,10 +100,17 @@ impl Tool for SkillTool {
         };
         let args = input.get("args").and_then(Value::as_str).unwrap_or("");
         let base = s.path.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
+        let cap = max_skill_bytes(&s.name);
         let mut body = s.body.clone();
-        let truncated = body.chars().count() > MAX_SKILL_CHARS;
+        let truncated = body.len() > cap;
         if truncated {
-            body = body.chars().take(MAX_SKILL_CHARS).collect();
+            // Cut on a char boundary: the cap is in bytes, and a cut inside a character would hand
+            // the model invalid UTF-8 rather than a shorter manual.
+            let mut cut = cap;
+            while cut > 0 && !body.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            body.truncate(cut);
         }
         let mut text = format!("Base directory for this skill: {base}\n\n{body}");
         if !args.is_empty() {
@@ -122,5 +148,33 @@ mod tests {
         let o = r.execute(&ctx, "Skill", json!({"name":"nope"}));
         assert!(o.is_error, "an undeclared argument is refused: {}", o.text);
         assert!(o.text.contains("unknown argument") && o.text.contains("name"), "the refusal names the property: {}", o.text);
+    }
+
+    #[test]
+    fn a_skill_under_the_cap_comes_back_whole_and_the_manual_keeps_its_own() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("skills");
+        let write = |name: &str, body: String| {
+            std::fs::create_dir_all(root.join(name)).unwrap();
+            std::fs::write(root.join(name).join("SKILL.md"), format!("---\nname: {name}\ndescription: d\n---\n{body}")).unwrap();
+        };
+        // 40 000 chars: past the old 30 000-char cap, under the general byte cap.
+        write("big", "x".repeat(40_000));
+        // The authoring manual: past the general cap, under its own.
+        write("dynamic-workflows", "y".repeat(150_000));
+        // Past every cap: truncated.
+        write("over", "z".repeat(150_000));
+        let mut r = Registry::with_builtin();
+        r.register(Arc::new(SkillTool::new(vec![("user".into(), root)])));
+        let ctx = ctx_for_tests(d.path());
+        let o = r.execute(&ctx, "Skill", json!({"skill":"big"}));
+        assert_eq!(o.meta["truncated"], json!(false), "40 000 chars is under the general cap");
+        assert_eq!(o.meta["content"].as_str().unwrap().matches('x').count(), 40_000);
+        let o = r.execute(&ctx, "Skill", json!({"skill":"dynamic-workflows"}));
+        assert_eq!(o.meta["truncated"], json!(false), "the manual keeps its own, larger cap");
+        assert_eq!(o.meta["content"].as_str().unwrap().matches('y').count(), 150_000);
+        let o = r.execute(&ctx, "Skill", json!({"skill":"over"}));
+        assert_eq!(o.meta["truncated"], json!(true), "past the general cap, a normal skill is cut");
+        assert_eq!(o.meta["content"].as_str().unwrap().matches('z').count(), MAX_SKILL_BYTES);
     }
 }

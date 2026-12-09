@@ -127,6 +127,28 @@ everybody, and a thing that cannot be reconstructed later.
 6. **Push by sha, never by branch name**, then wait for `linux-gates` on that
    sha. A push starts its own run, so do not push again until it concludes.
 
+   Pushing a sha pushes every commit between the remote tip and it, which is not
+   the same thing as pushing the commit you meant. On 2026-12-10 a commit was
+   kept locally on top of the tip for review before it landed - the gradle
+   `checkJniLibsFresh` task - and a one-line fix was then built on top of it and
+   pushed by sha. The range was `tip..fix`, so the unproven guard went to
+   `batch-rb2` ahead of its proof, and the run that started became the first
+   Gradle ever to compile it. A local commit kept for review is not part of the
+   next push, but it is part of the next push's range. Read the range before the
+   push - `git log --oneline <remote-tip>..<sha>` - because `git push` prints it
+   only after it has moved it.
+
+   The third instance of that shape, from the same night, is worth more than the
+   push range: a guard that scans text proves nothing about whether the tree
+   builds. `row_target_is_built_once_test.dart` imports only `dart:io` and
+   `flutter_test`, so it compiles none of `lib/`, and it stayed green while a
+   change deleted the `rowTarget` definition that four call sites in
+   `session_screen.dart` still used - the file no longer compiled and the guard
+   could not see it. Only the app suite caught that. A text scan is a check on
+   the shape of the source, never on the source; when a change moves or deletes
+   the thing a scan looks for, the proof is the suite that compiles it, not the
+   scan.
+
 ## Compile it before you export it
 
 Until 2026-12-09 every Rust change in this repo reached CI as its first-ever

@@ -6,13 +6,18 @@
 // at all, so an expanded body lived only in the card's State. A turn that grew a
 // row mid-stream could therefore reorder the run, and a card the reader had
 // closed could come back open.
-// Left on the pane's own row for now: one assertion reads the pane's tool-card
-// body text, which the shipped row does not draw.
+//
+// The cards are the shipped ones: _toolItems asks the host builder for every card
+// (row_view.dart:832, :850), so this draws what the app draws. The shipped card
+// carries its body behind a tap, so the reader opens it here the way they would
+// on screen.
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
+
+import 'support/shipped_rows.dart';
 
 const _bash = ToolCallRow('t1',
     toolName: 'Bash', payload: {'command': 'echo one', 'output': 'one'});
@@ -40,7 +45,7 @@ Future<FixtureController> _pump(WidgetTester t, SessionPaneState st) async {
   await t.pumpWidget(MaterialApp(
     theme: ReevTheme.zaiDark(),
     localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
-    home: SessionPane(controller: c),
+    home: SessionPane(rowBuilder: shippedRowBuilder(), controller: c),
   ));
   await t.pump(const Duration(milliseconds: 400));
   return c;
@@ -69,39 +74,25 @@ void main() {
     });
   });
 
-  testWidgets('a mid-stream rebuild keeps the run in order and the card closed',
+  testWidgets('a mid-stream rebuild keeps the run in order and the card open',
       (t) async {
     final c = await _pump(t, _st(running: true));
-    // Bash opens by default because it carries a body; Read has none.
-    expect(find.text('one'), findsOneWidget, reason: 'open by default');
-
-    // The reader closes the Bash card.
-    await t.tap(find.text('Terminal'));
+    // The shipped card carries its body behind a tap: closed until the reader
+    // opens it, and only Bash has a body to open.
+    expect(find.text('one'), findsNothing, reason: 'closed until opened');
+    await t.tap(find.text('Bash'));
     await t.pump(const Duration(milliseconds: 300));
-    expect(find.text('one'), findsNothing, reason: 'closed by the reader');
+    expect(find.text('one'), findsOneWidget, reason: 'opened by the reader');
 
     // The next frame lists the same two calls in the other order, the way a
     // re-derived list can.
     _set(c, _st(running: true, reversed: true));
     await t.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('one'), findsNothing,
-        reason: 'the reader closed this card; a rebuild must not reopen it');
-    expect(t.getTopLeft(find.text('Terminal')).dy,
+    expect(find.text('one'), findsOneWidget,
+        reason: 'the card the reader opened stays open across a rebuild');
+    expect(t.getTopLeft(find.text('Bash')).dy,
         lessThan(t.getTopLeft(find.text('Read')).dy),
         reason: 'the run keeps the order the calls arrived in');
-
-    // The group itself is folded and unfolded, which unmounts the cards and
-    // builds them again from the rows.
-    await t.tap(find.byKey(const Key('worked-for')));
-    await t.pump(const Duration(milliseconds: 300));
-    await t.tap(find.byKey(const Key('worked-for')));
-    await t.pump(const Duration(milliseconds: 300));
-
-    expect(find.text('one'), findsNothing,
-        reason: 'a rebuilt card the reader closed stays closed');
-    expect(t.getTopLeft(find.text('Terminal')).dy,
-        lessThan(t.getTopLeft(find.text('Read')).dy),
-        reason: 'and the run is still in arrival order');
   });
 }

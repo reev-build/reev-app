@@ -124,7 +124,14 @@ jobs:
             exit 1
           fi
           echo "changed paths:"; sed 's/^/  /' "$RUNNER_TEMP/changed.txt"
-          bad=$(grep -v -E '(^|/)goldens/.*\.png$' "$RUNNER_TEMP/changed.txt" || true)
+          # A golden is a baseline a test compares, wherever the package keeps it.
+          # goldens/ is the convention - 229 matchesGoldenFile literals - but
+          # reev_session_pane keeps four baselines in test/shots/ (parity_103_125_126_*),
+          # tracked in git and asserted from parity_103_125_126_shot_test.dart:48,52.
+          # Naming only goldens/ refused a re-cut that had nothing wrong with it
+          # (run 48197325640). Two directory classes, both tracked, and the byte
+          # check below still applies to every path either class admits.
+          bad=$(grep -v -E '(^|/)(goldens|shots)/.*\.png$' "$RUNNER_TEMP/changed.txt" || true)
           if [ -n "$bad" ]; then
             echo "::error::this run changed paths that are not goldens. Refusing to commit: a re-cut that also carries code is two changes nobody reviewed together."
             echo "$bad" | sed 's/^/  not a golden: /'

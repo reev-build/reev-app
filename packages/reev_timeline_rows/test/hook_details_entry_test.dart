@@ -49,12 +49,14 @@ Widget app(Widget child) => hostApp(
       home: Scaffold(body: child),
     );
 
-Map<String, Object?> reply(String state) => {
+Map<String, Object?> reply(String state, {bool midTurn = false}) => {
       'rowId': 7,
       'kind': 'assistantText',
       'turnId': 't1',
       'text': 'the answer',
       'state': state,
+      // The host marks every segment of a turn but the last one.
+      if (midTurn) 'hideActions': true,
     };
 
 void main() {
@@ -98,15 +100,47 @@ void main() {
         reason: 'admitted but never started is not something that happened');
   });
 
-  testWidgets('a reply that is not complete draws no entry', (t) async {
+  testWidgets('a mid-turn segment draws no entry', (t) async {
+    // The turn's hooks belong to the turn, not to every segment of it: the
+    // reference draws the entry where the turn ends, and the host marks the
+    // other segments with hideActions.
     await t.pumpWidget(app(ReevConversationRowView(
-      row: reply('streaming'),
+      row: reply('streaming', midTurn: true),
       hookInvocations: [hook('PreToolUse', [execution()])],
       hookTurnId: 't1',
     )));
     await t.pump(const Duration(milliseconds: 200));
-    expect(find.byKey(const ValueKey('hook-details-trigger-t1')), findsNothing,
-        reason: 'a streaming reply has no action bar at all');
+    expect(find.byKey(const ValueKey('hook-details-trigger-t1')), findsNothing);
+  });
+
+  testWidgets('a turn with hooks and no reply bar still offers the entry',
+      (t) async {
+    // The reference's second mount (ConversationTurnGroup): hooks ran, the
+    // reply never completed, so there is no action bar - and the entry is the
+    // only way to find out a hook blocked or failed.
+    await t.pumpWidget(app(ReevConversationRowView(
+      row: reply('interrupted'),
+      hookInvocations: [
+        hook('PreToolUse', [
+          execution(outcome: 'blocked', blockReason: 'denied by policy')
+        ])
+      ],
+      hookTurnId: 't1',
+    )));
+    await t.pump(const Duration(milliseconds: 200));
+    expect(find.byKey(const ValueKey('hook-details-trigger-t1')), findsOneWidget,
+        reason: 'no reply bar, but the turn still has hooks');
+    expect(find.byKey(const ValueKey('reply-actions')), findsNothing,
+        reason: 'and the copy/fork bar is still absent');
+  });
+
+  testWidgets('a turn with no hooks and no reply bar draws nothing', (t) async {
+    await t.pumpWidget(app(ReevConversationRowView(
+      row: reply('interrupted'),
+      hookTurnId: 't1',
+    )));
+    await t.pump(const Duration(milliseconds: 200));
+    expect(find.byKey(const ValueKey('hook-details-trigger-t1')), findsNothing);
   });
 
   test('durations follow the reference at its boundaries', () {

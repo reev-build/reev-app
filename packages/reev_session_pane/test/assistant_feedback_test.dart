@@ -10,6 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 
+import 'support/shipped_rows.dart';
+
 Widget _app(SessionPaneController c,
     {bool rtl = false, SessionPaneHost? host}) {
   return MaterialApp(
@@ -18,7 +20,7 @@ Widget _app(SessionPaneController c,
     locale: Locale(rtl ? 'ar' : 'en'),
     supportedLocales: const [Locale('en'), Locale('ar')],
     localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
-    home: SessionPane(controller: c, host: host ?? const SessionPaneHost()),
+    home: SessionPane(rowBuilder: shippedRowBuilder(), controller: c, host: host ?? const SessionPaneHost()),
   );
 }
 
@@ -166,7 +168,7 @@ void main() {
     expect(find.byTooltip('عدم إعجاب'), findsOneWidget);
     await t.tap(find.byTooltip('إعجاب'));
     await t.pumpAndSettle();
-    expect(find.byTooltip('تم الإعجاب'), findsOneWidget);
+    expect(find.byTooltip('أعجبني'), findsOneWidget);
     expect(sink.calls, [('a1', AssistantFeedback.like)]);
   });
 

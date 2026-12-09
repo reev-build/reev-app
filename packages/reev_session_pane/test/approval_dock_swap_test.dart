@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 
+import 'support/shipped_rows.dart';
+
 /// Run-9 device state: a live turn, the host composer in the slot with Stop,
 /// then a permission request arrives mid-turn. The dock has to take the slot in
 /// the same frame the composer leaves it, with real height on screen - the
@@ -34,8 +36,7 @@ void main() {
 
   Widget host(SessionPaneController c) => MaterialApp(
         theme: ReevTheme.zaiLight(),
-        home: SessionPane(
-          controller: c,
+        home: SessionPane(rowBuilder: shippedRowBuilder(), controller: c,
           composerBuilder: (ctx, slot) => Column(
             mainAxisSize: MainAxisSize.min,
             children: [

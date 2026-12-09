@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 
+import 'support/shipped_rows.dart';
+
 Widget host(SessionPaneController c, {Locale locale = const Locale('en')}) {
   return MaterialApp(
     debugShowCheckedModeBanner: false,
@@ -15,7 +17,7 @@ Widget host(SessionPaneController c, {Locale locale = const Locale('en')}) {
     locale: locale,
     supportedLocales: const [Locale('en'), Locale('ar')],
     localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
-    home: SessionPane(controller: c),
+    home: SessionPane(rowBuilder: shippedRowBuilder(), controller: c),
   );
 }
 

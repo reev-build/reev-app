@@ -1,4 +1,7 @@
 // Error / retry / offline states: goldens (en + ar, 3 phone sizes) and behavior.
+// Left on the pane's own row for now: its 48 masters in goldens/states are cut
+// on the gate image, so they move with a gate recut, not with this row.
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -51,8 +54,7 @@ Widget _app(FixtureController c, bool ar,
       localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
       home: RepaintBoundary(
         key: const Key('shot'),
-        child: SessionPane(
-            controller: c,
+        child: SessionPane(controller: c,
             chipSource: src,
             mentionSource: mentionSrc,
             slashSource: slashSrc,

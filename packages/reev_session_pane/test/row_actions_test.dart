@@ -1,5 +1,10 @@
 // Row actions: copy 1200ms check state, disabled-empty copy, and the
 // INFERRED long-press bottom sheet (same items as the inline row).
+// Left on the pane's own row for now: the shipped row has no long-press sheet
+// (no onLongPress anywhere in reev_timeline_rows) and no row-action-* keys, so
+// the sheet this file asserts is a pane-only affordance. Wiring it would test
+// a control the app does not draw.
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';

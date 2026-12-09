@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 
+import 'support/shipped_rows.dart';
+
 SessionPaneState _st({required bool running, bool extraTool = false}) =>
     SessionPaneState(
       title: 't',
@@ -29,7 +31,7 @@ Future<FixtureController> _pump(WidgetTester t, SessionPaneState st) async {
   await t.pumpWidget(MaterialApp(
     theme: ReevTheme.zaiDark(),
     localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
-    home: SessionPane(controller: c),
+    home: SessionPane(rowBuilder: shippedRowBuilder(), controller: c),
   ));
   await t.pump(const Duration(milliseconds: 400));
   return c;

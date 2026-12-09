@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 
+import 'support/shipped_rows.dart';
+
 Widget _host(SessionPaneController c, {double scale = 1.0, TextDirection dir = TextDirection.ltr}) =>
     MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -13,7 +15,7 @@ Widget _host(SessionPaneController c, {double scale = 1.0, TextDirection dir = T
       builder: (ctx, child) => MediaQuery(
           data: MediaQuery.of(ctx).copyWith(textScaler: TextScaler.linear(scale)),
           child: child!),
-      home: SessionPane(controller: c),
+      home: SessionPane(rowBuilder: shippedRowBuilder(), controller: c),
     );
 
 PermissionPrompt _prompt({bool allowEnabled = true}) => PermissionPrompt(

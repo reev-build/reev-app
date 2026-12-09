@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 
+import 'support/shipped_rows.dart';
+
 import 'scroll_off_tests.dart';
 
 Future<void> _pump(WidgetTester t, {required bool blocked}) async {
@@ -29,7 +31,7 @@ Future<void> _pump(WidgetTester t, {required bool blocked}) async {
   await t.pumpWidget(MaterialApp(
     theme: ReevTheme.zaiDark(),
     localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
-    home: SessionPane(controller: c),
+    home: SessionPane(rowBuilder: shippedRowBuilder(), controller: c),
   ));
   await t.pump(const Duration(milliseconds: 400));
 }

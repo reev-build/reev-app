@@ -1,5 +1,7 @@
 // Visual record for rows 103, 125 and 126: the header's three affordances
 // (folder, title, ellipsis) and the task list expanded in place, LTR and RTL.
+// Left on the pane's own row for now: its 2 shot masters are cut on the gate.
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
@@ -12,8 +14,7 @@ Widget app(SessionPaneController c, Locale locale, SessionPaneHost h) =>
       locale: locale,
       supportedLocales: const [Locale('en'), Locale('ar')],
       localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
-      home: SessionPane(
-        controller: c,
+      home: SessionPane(controller: c,
         host: h,
         headerStyle: const PaneHeaderStyle(centerTitleGroup: true),
       ),

@@ -6,6 +6,9 @@
 // at all, so an expanded body lived only in the card's State. A turn that grew a
 // row mid-stream could therefore reorder the run, and a card the reader had
 // closed could come back open.
+// Left on the pane's own row for now: one assertion reads the pane's tool-card
+// body text, which the shipped row does not draw.
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';

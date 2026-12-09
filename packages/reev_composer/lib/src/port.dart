@@ -44,6 +44,7 @@ class SendTextRequest {
     required this.text,
     this.mention,
     this.modelSelection,
+    this.modelExecution,
     this.mode,
     this.planEnabled,
     this.attachmentRefs = const [],
@@ -56,6 +57,12 @@ class SendTextRequest {
   final String text;
   final Map<String, dynamic>? mention;
   final Map<String, dynamic>? modelSelection;
+
+  /// The execution the accelerated turn runs on: the card's credentials and the
+  /// rules that let the same turn continue on the session's own selection when
+  /// the card is refused (reference buildHighspeedRuntimeOverride,
+  /// highspeedSend.ts:59-85 @82a618d4). Null on an ordinary send.
+  final Map<String, dynamic>? modelExecution;
   /// The submission's execution mode, frozen from the draft at submit
   /// (reference ComposerSubmissionConfig.mode). Plan travels as `build`.
   final String? mode;

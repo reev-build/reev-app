@@ -596,6 +596,136 @@ void main() {
     expect((u.status, u.ref), (UploadStatus.done, 'ref-a1'));
   });
 
+  group('highspeed send (rows 28/29)', () {
+    HighspeedPrepareResult accelerated() => HighspeedPrepareResult(
+          kind: 'accelerated',
+          card: HighspeedCard(
+            cardId: 'c1',
+            taskId: 's1',
+            provider: 'account:zai-highspeed-card',
+            model: 'glm-x',
+            issuedAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+            expiresAt: DateTime.fromMillisecondsSinceEpoch(600000, isUtc: true),
+          ),
+          execution: const {
+            'modelSelection': {
+              'providerId': 'account:zai-highspeed-card',
+              'modelId': 'glm-x',
+            },
+            'requestAuth': {'scheme': 'card', 'token': 't0k'},
+            'selectionFallback': {'mode': 'session'},
+          },
+        );
+
+    test('an accelerated send carries the card execution beside the selection', () async {
+      // The far end of the seam: what the port receives, not what submit was
+      // handed. The execution must ride beside the selection, in the shape the
+      // copy builds (highspeedSend.ts:59-85 @82a618d4), and the draw must be
+      // asked for this session on the submit selection.
+      final api = FakeHighspeedApi(accelerated());
+      final e = Env(snap: levelled(thought: 'high'));
+      await e.live();
+      e.draftN.setText('ship it');
+      expect(await e.flow.submit(highspeed: HighspeedCardController(api: api)),
+          SubmitResult.sent);
+      final r = e.port.sent.single;
+      expect(r.modelExecution, {
+        'selectionScope': 'execution',
+        'requestAuth': {'scheme': 'card', 'token': 't0k'},
+        'selectionFallback': {'mode': 'session'},
+      });
+      expect(r.modelSelection,
+          {'providerId': 'account:zai-highspeed-card', 'modelId': 'glm-x'});
+      expect(r.text, 'ship it');
+      expect(api.prepares.single, {
+        'taskId': 's1',
+        'providerId': 'zai',
+        'model': 'glm',
+        'reasoningLevel': 'high',
+        'waitBudgetMs': HighspeedCardController.sendWaitBudgetMs,
+      });
+    });
+
+    test('a fallback send goes out on the session selection, with no execution', () async {
+      final api = FakeHighspeedApi(
+          const HighspeedPrepareResult(kind: 'fallback', reason: 'cooldown'));
+      final e = Env(snap: levelled(thought: 'high'));
+      await e.live();
+      e.draftN.setText('still send');
+      expect(await e.flow.submit(highspeed: HighspeedCardController(api: api)),
+          SubmitResult.sent);
+      final r = e.port.sent.single;
+      expect(r.modelExecution, isNull);
+      expect(r.modelSelection!['modelId'], 'glm');
+      expect(r.modelSelection!['options'], {'reasoningLevel': 'high'});
+      expect(r.text, 'still send');
+    });
+
+    test('a throw during the draw leaves the send running and the draft sent', () async {
+      // A card problem must never cost the user their message: the turn goes
+      // out on the session's own selection, exactly as if no card existed.
+      final api = FakeHighspeedApi.throwing();
+      final e = Env(snap: levelled(thought: 'high'));
+      await e.live();
+      e.draftN.setText('send anyway');
+      expect(await e.flow.submit(highspeed: HighspeedCardController(api: api)),
+          SubmitResult.sent);
+      final r = e.port.sent.single;
+      expect(r.modelExecution, isNull);
+      expect(r.modelSelection!['modelId'], 'glm');
+      expect(r.text, 'send anyway');
+      expect(e.draft.text, isEmpty);
+    });
+
+    test('an accelerated answer with no execution material sends no execution', () async {
+      // The mock draw: accelerated, card and all, but nothing to execute with
+      // (highspeedSend.ts:59-88 @82a618d4). The turn must run on the session's
+      // own selection - an execution with no credentials claims an accelerated
+      // turn the engine cannot run.
+      final api = FakeHighspeedApi(HighspeedPrepareResult(
+        kind: 'accelerated',
+        card: HighspeedCard(
+          cardId: 'c1',
+          taskId: 's1',
+          provider: 'account:zai-highspeed-card',
+          model: 'glm-x',
+          issuedAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+          expiresAt: DateTime.fromMillisecondsSinceEpoch(600000, isUtc: true),
+        ),
+        execution: const {},
+      ));
+      final e = Env(snap: levelled(thought: 'high'));
+      await e.live();
+      e.draftN.setText('mock draw');
+      expect(await e.flow.submit(highspeed: HighspeedCardController(api: api)),
+          SubmitResult.sent);
+      final r = e.port.sent.single;
+      expect(r.modelExecution, isNull);
+      expect(r.modelSelection!['modelId'], 'glm');
+      expect(r.modelSelection!['options'], {'reasoningLevel': 'high'});
+    });
+
+    test('a mention and an attachment carry the same execution', () async {
+      // The three branches (plain, mentions, attachments) are one submit path,
+      // but only this one proves the bag survives the extra context.
+      final api = FakeHighspeedApi(accelerated());
+      final e = Env(snap: levelled(thought: 'high'));
+      await e.live();
+      e.draftN.update((d) => d.copyWith(
+            text: 'check @readme',
+            mention: {'kind': 'file', 'path': 'README.md', 'label': 'README.md'},
+          ));
+      await e.flow.addAttachment('a1', 'ok.png');
+      expect(await e.flow.submit(highspeed: HighspeedCardController(api: api)),
+          SubmitResult.sent);
+      final r = e.port.sent.single;
+      expect(r.mention, isNotNull);
+      expect(r.attachmentRefs, ['ref-a1']);
+      expect(r.modelExecution!['selectionScope'], 'execution');
+      expect(r.modelExecution!['requestAuth'], {'scheme': 'card', 'token': 't0k'});
+    });
+  });
+
   test('stop shows only when canStop and nothing to submit; calls port', () async {
     final e = Env(snap: snapshotWith(canStop: true, mode: 'enqueue'));
     await e.live();
@@ -800,4 +930,42 @@ void draftPromotionTests() {
       expect(e.port.sent.single.text, 'look at this');
     });
   });
+}
+
+/// A highspeed service that answers with whatever the test recorded.
+class FakeHighspeedApi implements HighspeedCardApi {
+  FakeHighspeedApi(this.answer);
+  FakeHighspeedApi.throwing() : answer = null;
+  final HighspeedPrepareResult? answer;
+  final List<Map<String, Object?>> prepares = [];
+
+  @override
+  Future<HighspeedSnapshot> snapshot() async => const HighspeedSnapshot();
+
+  @override
+  Future<HighspeedPrepareResult> prepareTurn({
+    required String taskId,
+    required String providerId,
+    required String model,
+    String? reasoningLevel,
+    int? waitBudgetMs,
+    String? automationId,
+  }) async {
+    prepares.add({
+      'taskId': taskId,
+      'providerId': providerId,
+      'model': model,
+      'reasoningLevel': reasoningLevel,
+      'waitBudgetMs': waitBudgetMs,
+    });
+    final a = answer;
+    if (a == null) throw StateError('service down');
+    return a;
+  }
+
+  @override
+  Future<bool> invalidateCard(String cardId) async => true;
+
+  @override
+  Future<HighspeedHealth?> healthy(String cardId) async => null;
 }

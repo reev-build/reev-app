@@ -106,4 +106,59 @@ void main() {
     expect(first['mode'], 'build');
     expect(first['planEnabled'], isTrue);
   });
+
+  test('the accelerated execution rides sendText and createSession.firstInput', () async {
+    // Rows 28/29: the composer forwards the card's execution beside the
+    // selection on the request, and both payload branches have to carry it -
+    // a draft's first send builds firstInput, every later one builds payload -
+    // or an accelerated turn silently runs unaccelerated on one of them.
+    final commands = <Map<String, dynamic>>[];
+    final client = ReevWsClient(
+        ReevWsConfig(uri: Uri.parse('ws://x/ws'), token: 't', clientId: 'cid'),
+        connector: (u, h) async => _Ch((ch, m) {
+              if (m['method'] == 'v4/hello') ch.push({'id': m['id'], 'result': _hello()});
+              if (m['method'] == 'v4/initialize') {
+                ch.push({'id': m['id'], 'result': {'ok': true, 'clientId': 'cid', 'protocolVersion': 3}});
+              }
+              if (m['method'] == 'v4/command') {
+                final env = (m['params'] as Map).cast<String, dynamic>();
+                commands.add(env);
+                ch.push({'id': m['id'], 'result': {
+                  'commandId': env['commandId'], 'status': 'accepted', 'revisionAtDecision': 1,
+                  'sessionId': 's-new',
+                }});
+              }
+            }));
+    final cmds = ReevComposerCommands(ReevWsConversationTransport(client),
+        attachments: (id) => throw StateError('no uploads in this test'));
+    const selection = {
+      'providerId': 'account:zai-highspeed-card',
+      'modelId': 'glm-x',
+    };
+    const execution = {
+      'selectionScope': 'execution',
+      'requestAuth': {'scheme': 'card', 'token': 't0k'},
+      'selectionFallback': {'mode': 'session'},
+    };
+    try {
+      await cmds.sendText(
+          commandId: 'c-acc', sessionId: 's1', text: 'go',
+          modelSelection: selection, modelExecution: execution);
+      await cmds.sendText(commandId: 'c-none', sessionId: 's1', text: 'plain');
+      await cmds.sendText(
+          commandId: 'c-new', sessionId: null, workspaceId: '/w', text: 'first',
+          modelSelection: selection, modelExecution: execution);
+    } finally {
+      await client.dispose();
+    }
+    final sent = (commands[0]['payload'] as Map).cast<String, dynamic>();
+    expect(sent['modelExecution'], execution);
+    expect(sent['modelSelection'], selection);
+    final bare = (commands[1]['payload'] as Map).cast<String, dynamic>();
+    expect(bare.containsKey('modelExecution'), isFalse,
+        reason: 'an ordinary send carries no execution at all');
+    final first = ((commands[2]['payload'] as Map)['firstInput'] as Map).cast<String, dynamic>();
+    expect(first['modelExecution'], execution);
+    expect(first['modelSelection'], selection);
+  });
 }

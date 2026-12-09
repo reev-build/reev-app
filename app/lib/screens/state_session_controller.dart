@@ -1420,6 +1420,7 @@ class StateSessionController implements pane.SessionPaneController {
           permOptionLabelFn?.call(kind, name) ?? name;
       final wfRequest = resolveContentFn != null &&
               i.detail is Map &&
+              !isSaveWorkflowPermissionToolName(i.toolName) &&
               isWorkflowPermissionToolName(i.toolName)
           ? i
           : null;
@@ -1460,7 +1461,16 @@ class StateSessionController implements pane.SessionPaneController {
               i.toolName ??
               '',
           detail: dockDetail(d is String ? d : reasonDetail),
-          header: wfRequest == null
+          header: isSaveWorkflowPermissionToolName(i.toolName) && d is Map
+              // SaveWorkflow is a write to disk: its own block (location,
+              // metadata, script), never the run-confirm one. No settings
+              // draft, so nothing to gate the allow options on.
+              ? pane.SaveWorkflowPermissionBlock(
+                  key: ValueKey('wf-save-${i.interactionId}'),
+                  input: d,
+                  resetKey: i.interactionId,
+                )
+              : wfRequest == null
               ? null
               : WorkflowPermissionHeader(
                   key: ValueKey('wf-perm-${i.interactionId}'),

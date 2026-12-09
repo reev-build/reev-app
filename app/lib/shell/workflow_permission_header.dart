@@ -8,10 +8,20 @@ const _workflowToolNames = {
   'createworkflow',
   'amendworkflow',
   'fillworkflowhole',
-  'saveworkflow',
 };
 
-/// True when [toolName] is one of the workflow tools whose permission ask the
+/// True for SaveWorkflow. The reference classifies it by tool name FIRST
+/// (PermissionDialog.tsx:286-291 @ REEV archive 2026-12-01, copy c7735821),
+/// because the workflow family would give a write to disk the run-confirm
+/// block (graph plus Refine), "entirely the wrong language". Same name
+/// tolerance as [isWorkflowPermissionToolName].
+bool isSaveWorkflowPermissionToolName(String? toolName) {
+  if (toolName == null) return false;
+  final n = toolName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+  return n.endsWith('saveworkflow');
+}
+
+/// True when [toolName] is one of the run-confirm workflow tools whose permission ask the
 /// pane's WorkflowPermissionBlock renders (the original's
 /// matchesWorkflowToolName: case and separators ignored, any `mcp__x__` style
 /// prefix tolerated).

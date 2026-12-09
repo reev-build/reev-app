@@ -37,10 +37,10 @@ StateSessionController _c({
 
 void main() {
   test('workflow tool names match with case, separators and prefixes ignored', () {
-    for (final n in ['CreateWorkflow', 'amend_workflow', 'mcp__zcode__FillWorkflowHole', 'save-workflow']) {
+    for (final n in ['CreateWorkflow', 'amend_workflow', 'mcp__zcode__FillWorkflowHole']) {
       expect(isWorkflowPermissionToolName(n), isTrue, reason: n);
     }
-    for (final n in ['Bash', 'Workflow', null, '']) {
+    for (final n in ['Bash', 'Workflow', null, '', 'SaveWorkflow']) {
       expect(isWorkflowPermissionToolName(n), isFalse, reason: '$n');
     }
   });
@@ -55,6 +55,25 @@ void main() {
     expect(h.request.kind, 'CreateWorkflow');
     expect(h.request.title, 'Run workflow');
     expect((h.request.input as Map)['max_concurrency'], 2);
+  });
+
+  test('SaveWorkflow gets its own block, never the run-confirm header', () {
+    for (final n in ['SaveWorkflow', 'save_workflow', 'mcp__zcode__SaveWorkflow']) {
+      expect(isSaveWorkflowPermissionToolName(n), isTrue, reason: n);
+      final h = _c().permissionPrompt([
+        _ask(tool: n, detail: {'name': 'deploy', 'path': '.reev/workflows/deploy.js', 'script': 'x'})
+      ])!.header;
+      expect(h, isA<pane.SaveWorkflowPermissionBlock>(), reason: n);
+      expect(h, isNot(isA<WorkflowPermissionHeader>()), reason: n);
+      expect((h as pane.SaveWorkflowPermissionBlock).input, containsPair('name', 'deploy'));
+    }
+    expect(isSaveWorkflowPermissionToolName('CreateWorkflow'), isFalse);
+    // No Map detail: nothing to draw, no header (as for the other tools).
+    expect(_c().permissionPrompt([_ask(tool: 'SaveWorkflow', detail: 'text')])!.header, isNull);
+    // Even unwired (no resolveContentFn) the block is a plain widget with no
+    // host dependency, so it still mounts.
+    expect(_c(wired: false).permissionPrompt([_ask(tool: 'SaveWorkflow')])!.header,
+        isA<pane.SaveWorkflowPermissionBlock>());
   });
 
   test('blocked gates allowOnce and allowAlways only; deny stays enabled', () {

@@ -276,6 +276,7 @@ pub const CLI_METHODS: &[(&str, &str)] = &[
     ("setAssistantFeedback", "session/setAssistantFeedback"),
     ("setHighspeedMetrics", "session/setHighspeedMetrics"),
     ("applyFileRewind", "session/applyFileRewind"),
+    ("previewFileRewind", "session/previewFileRewind"),
     // memory approval (engine memwrite.rs): the proposal flow has no CLI counterpart
     ("proposeMemory", "memory/propose"),
     ("approveMemory", "memory/approve"),
@@ -637,6 +638,7 @@ impl Service for ZCodeSessionService {
             "undoMemory",
             "pendingMemory",
             "applyFileRewind",
+            "previewFileRewind",
         ]
     }
 

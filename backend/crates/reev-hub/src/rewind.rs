@@ -5,7 +5,7 @@ use reev_agent_core::FileRewinder;
 use reev_snapshots::{Filter, RestoreOpts, SnapshotStore};
 use serde_json::{json, Value};
 use std::collections::HashSet;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 pub struct SnapshotRewinder {
     pub store: Mutex<SnapshotStore>,
@@ -46,6 +46,43 @@ impl SnapshotRewinder {
     pub fn new(store: SnapshotStore) -> Self {
         Self { store: Mutex::new(store) }
     }
+}
+
+/// `v4/conversation/fileRewindPreview` over the engine's read-only preview.
+///
+/// The row already names its turn: the v4 bridge stamps `turnId` on every row it builds (the row
+/// base in `v4_bridge.rs`, `"turnId": tid`), and the apply path reads that same field, so this needs
+/// no row-to-message alignment and no conversation publisher. What goes to the engine is the row's
+/// own turn and nothing else, and what comes back is the preview half of the split: the restore loop
+/// in `rewind()` is not reachable from `session/previewFileRewind`.
+///
+/// A row with no turn is refused rather than answered. `turnId` absent, empty, or the bridge's `t0`
+/// placeholder (a row outside any turn) would otherwise produce an empty preview, which reads as
+/// "nothing to rewind" when the truth is "this row has no turn".
+pub fn preview_callback(services: reev_protocol::services::ServiceRegistry) -> reev_protocol::hub::FileRewindPreviewFn {
+    Arc::new(move |sid: &str, row: &reev_protocol::frame::Row| {
+        let turn = row
+            .rest
+            .get("turnId")
+            .and_then(Value::as_str)
+            .filter(|t| !t.is_empty() && *t != "t0")
+            .ok_or_else(|| {
+                ("fault.fileRewindPreview.unresolved".to_string(), "the target row names no turn".to_string())
+            })?;
+        let unserved = || {
+            ("fault.fileRewindPreview.unsupported".to_string(), "previewFileRewind is not served".to_string())
+        };
+        match services.dispatch("host/zcode-session/previewFileRewind", json!({"sessionId": sid, "turnId": turn})) {
+            Some(Ok(v)) => Ok(v),
+            // A registry that does not serve the command answers with the internal channel name. That
+            // is a hub wiring fact, not something the app can act on, so it becomes the preview's own
+            // fault. Every other error is the engine's and passes through: a running turn is refused
+            // there ("Cannot preview a file rewind while a prompt is running"), and the app needs it.
+            Some(Err((c, _))) if c.starts_with("fault.service.unknown") => Err(unserved()),
+            Some(Err(e)) => Err(e),
+            None => Err(unserved()),
+        }
+    })
 }
 
 /// What a rewind would do, computed without touching a single file.
@@ -174,5 +211,78 @@ impl SnapshotRewinder {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         let (store, rec) = SnapshotStore::open_recovering(dir, reev_snapshots::Config::default()).map_err(|e| e.to_string())?;
         Ok((Self::new(store), RewindRecovery::from_store_recovery(&rec)))
+    }
+}
+
+#[cfg(test)]
+mod wire_tests {
+    use super::*;
+    use reev_protocol::frame::{Row, RowKind};
+    use reev_protocol::services::{Service, ServiceRegistry, SvcResult};
+
+    struct Stub {
+        seen: Mutex<Vec<Value>>,
+    }
+
+    impl Service for Stub {
+        fn channel(&self) -> &'static str {
+            "zcode-session"
+        }
+        fn commands(&self) -> &'static [&'static str] {
+            &["previewFileRewind"]
+        }
+        fn call(&self, _cmd: &str, p: Value) -> SvcResult {
+            self.seen.lock().unwrap().push(p);
+            Ok(json!({"applied": false, "preview": {"canApply": true, "safeFiles": [{"path": "a.txt"}], "unsafeFiles": [], "ignoredFiles": []}}))
+        }
+    }
+
+    fn row(turn: Option<&str>) -> Row {
+        let mut rest = serde_json::Map::new();
+        rest.insert("origin".into(), json!("realUser"));
+        if let Some(t) = turn {
+            rest.insert("turnId".into(), json!(t));
+        }
+        Row { row_id: 1, entity_id: Some("e1".into()), kind: RowKind::UserInput, rest }
+    }
+
+    fn registry() -> (ServiceRegistry, Arc<Stub>) {
+        let stub = Arc::new(Stub { seen: Mutex::new(vec![]) });
+        let mut r = ServiceRegistry::new();
+        r.register(stub.clone());
+        (r, stub)
+    }
+
+    /// The query sends the row's own turn and nothing else. That is the whole of what the engine needs,
+    /// and it is the same field the apply path reads, so there is no second alignment to disagree with.
+    #[test]
+    fn the_query_forwards_the_rows_own_turn_and_nothing_else() {
+        let (r, stub) = registry();
+        let f = preview_callback(r);
+        let out = f("s1", &row(Some("t7"))).expect("the preview answers");
+        assert_eq!(out["preview"]["canApply"], true, "{out}");
+        assert_eq!(*stub.seen.lock().unwrap(), vec![json!({"sessionId": "s1", "turnId": "t7"})]);
+    }
+
+    /// No turn on the row: refused, not answered. An empty preview would read as "nothing to rewind"
+    /// when the truth is that the row names no turn, and `t0` is the bridge's placeholder for a row
+    /// outside any turn.
+    #[test]
+    fn a_row_without_a_turn_is_refused_rather_than_answered() {
+        let (r, stub) = registry();
+        let f = preview_callback(r);
+        for absent in [None, Some(""), Some("t0")] {
+            let e = f("s1", &row(absent)).expect_err("no turn is not an answer");
+            assert_eq!(e.0, "fault.fileRewindPreview.unresolved", "turnId={absent:?}");
+        }
+        assert!(stub.seen.lock().unwrap().is_empty(), "nothing reached the engine: {:?}", stub.seen.lock().unwrap());
+    }
+
+    /// A registry that does not serve the command says so instead of returning a preview-shaped object.
+    #[test]
+    fn an_unserved_command_faults_instead_of_inventing_a_preview() {
+        let f = preview_callback(ServiceRegistry::new());
+        let e = f("s1", &row(Some("t7"))).expect_err("unserved is not an answer");
+        assert_eq!(e.0, "fault.fileRewindPreview.unsupported");
     }
 }

@@ -981,6 +981,10 @@ impl HubRuntime {
                                 .map_err(|e| ("fault.turnChanges.encode".to_string(), e))
                         }));
                     }
+                    // `v4/conversation/fileRewindPreview`: the row's own turn, forwarded to the engine's
+                    // read-only preview (`session/previewFileRewind`). The callback reads the turn id the
+                    // row already carries and can reach no restore, so a preview cannot become an apply.
+                    hc.file_rewind_preview = Some(reev_hub::rewind::preview_callback(hc.services.clone()));
                     let hc = hc.with_engine_executor();
                     let hub = Hub::new(hc);
                     reev_hub::share_svc::bind_hub(&hub);

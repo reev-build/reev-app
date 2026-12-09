@@ -337,7 +337,14 @@ fn fork_assistant_and_row_targets_resolve_to_messages() {
     let mut bad = hs.clone();
     bad["regularTps"] = json!(0);
     assert_ne!(run("setHighspeedMetrics", users[1], bad).status, AckStatus::Accepted);
-    assert_eq!(run("snoozeInteractionAutoResolution", users[1], json!({"interactionId": "i1"})).status, AckStatus::Accepted);
+    // This assertion used to require Accepted, and that is what pinned the defect in place: the
+    // handler answered accepted with an empty vec and read nothing, so a snooze that paused no
+    // countdown was reported as a success. "i1" is not a waiting question, so the honest answer is a
+    // refusal that says so - and the state still rides the ack for whatever is drawing it.
+    let sn = run("snoozeInteractionAutoResolution", users[1], json!({"interactionId": "i1"}));
+    assert_ne!(sn.status, AckStatus::Accepted, "a prompt that is not waiting cannot be snoozed");
+    assert_eq!(sn.reason_code.as_deref(), Some("fault.session.interactionNotSnoozable"));
+    assert_eq!(sn.result.as_ref().and_then(|v| v.get("snoozed")).and_then(|v| v.as_bool()), Some(false));
     // unknown row
     assert_eq!(run("forkAssistant", 9999, json!({})).reason_code.as_deref(), Some("fault.command.executionFailed"));
 }

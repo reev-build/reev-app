@@ -719,8 +719,27 @@ impl CommandExecutor for EngineExecutor {
             }
             CommandType::ApplyFileRewind => self.apply_file_rewind(&sid, session, env),
             CommandType::SetHighspeedMetrics => self.set_highspeed(&sid, session, env),
-            // No auto-resolution countdown exists in the engine: idempotent no-op like the original.
-            CommandType::SnoozeInteractionAutoResolution => ExecResult::accepted(vec![]),
+            // The countdown lives in the engine, so this is a real answer: accepted with what the
+            // badge draws, or a refusal naming why nothing was paused. It used to answer accepted
+            // with an empty vec and read nothing, which told the app a snooze had happened when none
+            // had - the same shape as any other surface that reports success it never performed.
+            CommandType::SnoozeInteractionAutoResolution => {
+                let p = Self::with(env, &sid, &["requestId", "interactionId"]);
+                let mut r = self.call_res("snoozeInteractionAutoResolution", p);
+                if r.status == crate::command::AckStatus::Accepted
+                    && !r.result.as_ref().and_then(|v| v.get("snoozed")).and_then(Value::as_bool).unwrap_or(false)
+                {
+                    // Nothing was paused. Keep the state the engine reported - the badge still has to
+                    // draw what it is looking at - and refuse instead of claiming a snooze.
+                    let mut f = Self::fail(
+                        "fault.session.interactionNotSnoozable",
+                        "nothing to snooze: that prompt is not waiting (already snoozed, not the head of its queue, answered, expired, or a permission)",
+                    );
+                    f.result = r.result.take();
+                    r = f;
+                }
+                r
+            }
             CommandType::RespondWorkspaceHookReview
             | CommandType::ToggleWorkspaceHookReviewItem
             | CommandType::RevokeWorkspaceHookTrust

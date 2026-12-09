@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
+import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_state/reev_state.dart'
     show Json, ResourceArg, TransportError, WorkspaceKey, savedWorkflowsProvider;
 
@@ -123,10 +124,7 @@ class SavedWorkflowsSection extends ConsumerWidget {
                 ),
                 Align(
                   alignment: AlignmentDirectional.centerStart,
-                  child: Text('${w['reason']}',
-                      textDirection: TextDirection.ltr,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(context).colorScheme.error)),
+                  child: _invalidReasonText(context, r, w),
                 ),
               ]),
             ),
@@ -273,4 +271,25 @@ class _Arg extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The line under a file the hub could not read.
+///
+/// The host sends a code for what went wrong (`parse_error`, `read_error`) and the English prose it
+/// also sends. The sentence comes from the code, so the reason reads in the app's own language; the
+/// prose is the fallback for a code this build has no sentence for, never the other way round.
+/// The prose is English and keeps its left-to-right direction, because an RTL paragraph reorders a
+/// path like `/w/.zcode/workflows/broken.dwf.ts` around its slashes.
+Widget _invalidReasonText(BuildContext context, ReevL10n r, Json w) {
+  final sentence = switch (w['code']) {
+    'parse_error' => r.workflowsHubReasonParseError,
+    'read_error' => r.workflowsHubReasonReadError,
+    _ => null,
+  };
+  return Text(
+    sentence ?? '${w['reason']}',
+    textDirection: sentence == null ? TextDirection.ltr : null,
+    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+        color: Theme.of(context).colorScheme.error),
+  );
 }

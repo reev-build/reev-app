@@ -74,9 +74,11 @@ class SavedWorkflowsHubRepository extends ResourceRepository<Json> {
             'description': '',
             'scope': '',
             'path': '${e['path'] ?? ''}',
-            // The host's words, not a code: saved_workflow_store.rs:199/215 build these as
-            // sentences ("it could not be read: ...", "<reason>: <detail>"), so there is no
-            // enum to localize here without changing the wire.
+            // The code the host put beside the prose (workflow_support.rs CODE_PARSE_ERROR /
+            // CODE_READ_ERROR): the pane picks its own sentence from it, so the reason reads in the
+            // app's language. The prose still travels, for logs and as the fallback when a code has
+            // no sentence here yet.
+            'code': e['code'] is String ? e['code'] as String : null,
             'reason': '${e['reason'] ?? ''}',
             'invalid': true,
           },

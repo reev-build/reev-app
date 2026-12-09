@@ -428,7 +428,9 @@ impl WorkflowRuntime {
                     "invalid": list
                         .invalid
                         .iter()
-                        .map(|b| json!({"path": b.path, "reason": b.reason}))
+                        // The code beside the prose: the pane picks its own localized sentence
+                        // from it, and the prose stays for logs and as the fallback.
+                        .map(|b| json!({"path": b.path, "reason": b.reason, "code": b.code}))
                         .collect::<Vec<_>>(),
                 }))
             }
@@ -1016,6 +1018,26 @@ mod tests {
             .call("start", &json!({"name": "nope", "cwd": dir.to_string_lossy()}))
             .unwrap_err();
         assert!(err.contains("No saved workflow named 'nope'"), "{err}");
+    }
+
+    /// What this breaks to fail: the `code` field on an invalid entry. The store has carried one
+    /// since `an_invalid_saved_workflow_carries_a_code_a_surface_can_branch_on`, but the RPC used
+    /// to send only the prose, so the pane had to show English in an Arabic UI or drop the reason.
+    #[test]
+    fn saved_carries_the_invalid_code_the_pane_branches_on() {
+        let (rt, _ev, dir) = rt();
+        let project = dir.join(".zcode/workflows");
+        std::fs::create_dir_all(&project).unwrap();
+        // Reads, does not parse: no sentinel block.
+        std::fs::write(project.join("broken.dwf.ts"), "not a workflow file\n").unwrap();
+        let listed = rt.call("saved", &json!({"cwd": dir.to_string_lossy()})).unwrap();
+        let bad = &listed["invalid"][0];
+        assert_eq!(bad["code"], json!("parse_error"), "{listed}");
+        assert!(
+            !bad["reason"].as_str().unwrap_or_default().is_empty(),
+            "the prose survives beside the code: {listed}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// ListWorkflowRuns serves the app's reduced state, newest first. The reducer appends a run and

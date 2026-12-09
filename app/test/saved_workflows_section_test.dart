@@ -143,6 +143,47 @@ void main() {
     expect(find.text('nightly'), findsOneWidget);
   });
 
+  testWidgets('a code with a sentence shows this app\'s words, not the host\'s prose',
+      (t) async {
+    // What this breaks to fail: the `code` field on an invalid entry. If the hub stops carrying
+    // it, the fallback prose renders and both assertions below go red - a test that only asked
+    // for "some reason on screen" would pass either way, which is why it asks for the sentence.
+    final hub = _Hub(() async => {
+          'workflows': <Object>[],
+          'invalid': [
+            {
+              'path': '/w/.zcode/workflows/broken.dwf.ts',
+              'reason': 'it could not be read: permission denied',
+              'code': 'read_error',
+            },
+          ],
+        });
+    await t.pumpWidget(_app(hub));
+    await t.pumpAndSettle();
+
+    expect(find.text('File could not be read'), findsOneWidget);
+    expect(find.text('it could not be read: permission denied'), findsNothing);
+  });
+
+  testWidgets('a code with no sentence here falls back to the host\'s prose',
+      (t) async {
+    final hub = _Hub(() async => {
+          'workflows': <Object>[],
+          'invalid': [
+            {
+              'path': '/w/.zcode/workflows/odd.dwf.ts',
+              'reason': 'something a newer host knows about',
+              'code': 'a_code_this_build_has_no_sentence_for',
+            },
+          ],
+        });
+    await t.pumpWidget(_app(hub));
+    await t.pumpAndSettle();
+
+    // Not a blank line and not a key name: the prose the host sent.
+    expect(find.text('something a newer host knows about'), findsOneWidget);
+  });
+
   testWidgets('an empty archive says so, and is not an error', (t) async {
     final hub = _Hub(() async => {'workflows': <Object>[], 'invalid': <Object>[]});
     await t.pumpWidget(_app(hub));

@@ -7,12 +7,21 @@ use std::sync::Mutex;
 /// Replays scripted steps; each `stream` call pops the next step. Records requests.
 pub struct ScriptedModel {
     steps: Mutex<std::collections::VecDeque<Vec<ModelEvent>>>,
+    /// One entry per step: the error that step fails with after streaming its events, if any. Kept
+    /// beside `steps` so a script can say "content, then a stall", which is the shape stream recovery
+    /// exists for and which a plain step list cannot express.
+    failures: Mutex<std::collections::VecDeque<Option<ModelError>>>,
     pub requests: Mutex<Vec<ModelRequest>>,
     pub delay_ms: u64,
 }
 impl ScriptedModel {
     pub fn new(steps: Vec<Vec<ModelEvent>>) -> Self {
-        Self { steps: Mutex::new(steps.into()), requests: Mutex::default(), delay_ms: 0 }
+        Self { steps: Mutex::new(steps.into()), failures: Mutex::default(), requests: Mutex::default(), delay_ms: 0 }
+    }
+    /// Steps that stream their events and then fail with the paired error.
+    pub fn new_failing_after(steps: Vec<(Vec<ModelEvent>, Option<ModelError>)>) -> Self {
+        let (s, f): (Vec<_>, Vec<_>) = steps.into_iter().unzip();
+        Self { steps: Mutex::new(s.into()), failures: Mutex::new(f.into()), requests: Mutex::default(), delay_ms: 0 }
     }
 }
 impl ModelClient for ScriptedModel {
@@ -37,6 +46,9 @@ impl ModelClient for ScriptedModel {
                 tool = true;
             }
             emit(ev);
+        }
+        if let Some(Some(e)) = self.failures.lock().unwrap().pop_front() {
+            return Err(e);
         }
         Ok(if tool { StopReason::ToolUse } else { StopReason::EndTurn })
     }

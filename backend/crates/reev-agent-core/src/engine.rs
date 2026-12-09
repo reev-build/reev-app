@@ -1585,6 +1585,9 @@ impl Engine {
         // One compaction-and-retry per turn: a provider that overflows again after the context was
         // compacted is not recoverable by trying a third time.
         let mut overflow_retried = false;
+        // Stream recoveries spent this turn: the reference budget, STREAM_RECOVERY_MAX_RETRIES
+        // (streaming-recovery.ts:14).
+        let mut stream_recoveries: u32 = 0;
         let mut err_kind: Option<(String, bool)> = None;
         let mut first = true;
         s.tainted.store(false, Ordering::SeqCst); // taint is per user turn (threat model P0-2)
@@ -2002,6 +2005,30 @@ impl Engine {
             // is the loop's own signal that there is nothing to wait for - the goal continuation reads it
             // at the end of the turn instead of re-queueing and waiting for a timer to notice.
             produced |= !text_buf.is_empty() || !calls.is_empty();
+            // A stream that failed after it had already shown the user text used to end the turn with the
+            // partial on screen: the app drew "half an ans", the recovered answer followed it, and nothing
+            // said which was real. The reference recovers in place (streaming-recovery.ts:154-198): discard
+            // the partial, anchor at the last committed tool result, re-issue the step. Budget is its 10
+            // (:14, :48), and a rate-limited or quota-walled attempt ends recovery at once - the same check
+            // the client makes for its own loop (client.rs:382).
+            if let Err(e) = &res {
+                const STREAM_RECOVERY_MAX: u32 = 10;
+                fn recovery_refused(kind: &str) -> bool {
+                    matches!(kind, "rate_limited" | "quota" | "quota_exceeded" | "circuit_open")
+                }
+                let text_chars = text_buf.chars().count();
+                let reason_chars = reason_buf.chars().count();
+                if text_chars + reason_chars > 0 && stream_recoveries < STREAM_RECOVERY_MAX && !recovery_refused(&e.kind) {
+                    stream_recoveries += 1;
+                    self.emit(s, "message.discarded", json!({"turnId": turn_id, "messageId": step_msg_id,
+                        "discardedChars": text_chars, "discardedReasoningChars": reason_chars,
+                        "reason": e.kind, "attempt": stream_recoveries, "max": STREAM_RECOVERY_MAX}));
+                    self.emit(s, "model.retry", json!({"turnId": turn_id, "messageId": step_msg_id,
+                        "reason": e.kind, "attempt": stream_recoveries, "max": STREAM_RECOVERY_MAX}));
+                    continue;
+                }
+            }
+
             // persist assistant message (even partial)
             let mut parts = vec![];
             if !reason_buf.is_empty() {

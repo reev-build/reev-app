@@ -506,6 +506,14 @@ impl V4Bridge {
                 let turn = d.get("turnId").and_then(|v| v.as_str()).filter(|t| !t.is_empty()).unwrap_or(st.turn.as_str());
                 out.push(control("running", true, st.last_error.clone(), &st.works, &st.api_retry, turn));
             }
+            "message.discarded" => {
+                // Stream recovery dropped a partial answer before re-issuing the step (engine.rs): the rows
+                // it was drawn in leave with it, so the recovered answer is the only one on screen.
+                let from = [st.open_text.take(), st.open_reasoning.take()].into_iter().flatten().min();
+                if let Some(from_row_id) = from {
+                    out.push(Delta::RowRemoved { from_row_id });
+                }
+            }
             "text.delta" | "reasoning.delta" => {
                 // Content from the next attempt: the wait it described is over, and a notice left behind
                 // would keep showing a retry that already happened.

@@ -725,7 +725,7 @@ impl WireConv {
                 // memwrite.rs emits {proposal, undoable}: the written proposal and whether undo applies.
                 self.push(ev.ts, "memory.updated", json!({"proposal": ev.data["proposal"], "undoable": ev.data["undoable"]}), &mut fresh);
             }
-            "todos.updated" | "goal.updated" | "context.cleared" | "history.context" | "compact.started" | "compact.completed" | "compact.failed" | "queue.updated" | "input.steered" | "input.blocked" | "input.dropped" | "hook.result" | "model.error" | "mcp-apps.toolResult" | "session.historyImported" | "instructions.changed" | "skills.live" | "subagent.directive" | "subagent.reportFailed" | "subagent.handoffFailed" | "tool.argsInvalid" | "model.switchQueued" | "model.switchApplied" | "model.switchFailed" | "model.switchCancelled" | "model.switchSuperseded" | "subagent.started" | "subagent.progress" | "subagent.finished" | "turn.notice" => {
+            "todos.updated" | "goal.updated" | "context.cleared" | "history.context" | "compact.started" | "compact.completed" | "compact.failed" | "queue.updated" | "input.steered" | "input.blocked" | "input.dropped" | "hook.result" | "model.error" | "mcp-apps.toolResult" | "session.historyImported" | "instructions.changed" | "skills.live" | "subagent.directive" | "subagent.reportFailed" | "subagent.handoffFailed" | "tool.argsInvalid" | "model.switchQueued" | "model.switchApplied" | "model.switchFailed" | "model.switchCancelled" | "model.switchSuperseded" | "subagent.started" | "subagent.progress" | "subagent.finished" | "message.discarded" | "turn.notice" => {
                 let kind = ev.kind.replace('.', "_");
                 self.push(ev.ts, "session.updated", json!({"kind": kind, "detail": ev.data}), &mut fresh);
             }
@@ -1102,6 +1102,21 @@ mod routing_tests {
         let mut w = WireConv::new("s1");
         let out = w.feed_auto(&ev("compact.started", json!({"turnId": "t1"})), false);
         assert!(out.iter().any(|v| v["type"] == "session.updated" && v["payload"]["kind"] == "compact_started"), "{out:?}");
+    }
+
+    #[test]
+    fn a_discarded_stream_reaches_the_client() {
+        // Stream recovery drops a partial answer before re-issuing the step (engine.rs). The client has to
+        // hear it: the row it is drawing is removed by the bridge, and without the route the partial would
+        // stay on screen and the recovered answer would appear after it.
+        let mut w = WireConv::new("s1");
+        let out = w.feed_auto(&ev("message.discarded", json!({"messageId": "m1", "discardedChars": 11})), false);
+        assert!(
+            out.iter().any(|v| v["type"] == "session.updated"
+                && v["payload"]["kind"] == "message_discarded"
+                && v["payload"]["detail"]["messageId"] == "m1"),
+            "{out:?}"
+        );
     }
 
     #[test]

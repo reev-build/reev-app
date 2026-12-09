@@ -242,6 +242,50 @@ fn model_error_ends_turn_with_error_and_session_recovers() {
 }
 
 #[test]
+fn a_stalled_stream_after_content_recovers_instead_of_ending_the_turn() {
+    // A stream that emits text and then fails retryably is what a stalled model stream looks like from
+    // here: the client reports StreamEvent::Stalled and returns Network (reev-agent-models/src/client.rs
+    // :447-454). The turn must re-issue the step, drop the partial row and show the retry line, instead of
+    // leaving a truncated answer with an error under it.
+    let steps = vec![
+        (vec![ModelEvent::Text("half an ans".into())], Some(ModelError { kind: "network".into(), message: "stream stalled".into(), retryable: true })),
+        (vec![ModelEvent::Text("the whole answer".into())], None),
+    ];
+    let m = Arc::new(ScriptedModel::new_failing_after(steps));
+    let e = Engine::new(EngineConfig::new(Arc::new(MemStore::new()), m.clone(), Arc::new(FakeTools)));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let k = kinds(&e, &id);
+    assert!(k.contains(&"message.discarded".to_string()), "the partial row has to be discarded: {k:?}");
+    assert!(k.contains(&"model.retry".to_string()), "the retry line has to show: {k:?}");
+    assert!(!k.contains(&"turn.error".to_string()), "a recovered stream must not end the turn in an error: {k:?}");
+    assert_eq!(m.requests.lock().unwrap().len(), 2, "the step is re-issued, not the turn");
+    let msgs = e.handle("session/messages", json!({"sessionId": id})).unwrap();
+    let text: String = msgs["messages"].as_array().unwrap().iter()
+        .filter(|x| x["role"] == "assistant")
+        .map(|x| x["parts"][0]["text"].as_str().unwrap_or("").to_string())
+        .collect();
+    assert!(text.contains("the whole answer"), "the recovered text is what is stored: {msgs}");
+    assert!(!text.contains("half an ans"), "the discarded tail must not be stored: {msgs}");
+}
+
+#[test]
+fn a_rate_limited_failure_is_not_recovered() {
+    // A provider that is rate-limiting us answers the next attempt the same way, so the remaining budget
+    // is not spent on it: the turn ends with the error the app already words, after one request.
+    let steps = vec![(vec![ModelEvent::Text("half".into())], Some(ModelError { kind: "rate_limited".into(), message: "429".into(), retryable: true }))];
+    let m = Arc::new(ScriptedModel::new_failing_after(steps));
+    let e = Engine::new(EngineConfig::new(Arc::new(MemStore::new()), m.clone(), Arc::new(FakeTools)));
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "go"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    let k = kinds(&e, &id);
+    assert!(!k.contains(&"message.discarded".to_string()), "no recovery for a rate limit: {k:?}");
+    assert_eq!(m.requests.lock().unwrap().len(), 1, "no second request is spent on a rate limit");
+}
+
+#[test]
 fn an_empty_model_step_adds_no_assistant_row_and_no_completion() {
     // A step that emits nothing must leave no assistant row and no message.completed: an empty row is a
     // blank bubble in the app and a completion for a message that does not exist. The turn ends here.

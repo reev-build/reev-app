@@ -217,17 +217,40 @@ fn duplicate_done_markers_and_trailing_junk_after_the_end_are_ignored() {
 }
 
 #[test]
-fn premature_eof_is_a_stream_error_keeps_what_was_shown_and_is_not_replayed() {
+fn a_cut_stream_after_the_first_token_is_retried_and_continued_not_restarted() {
+    // A transport drop after the first token used to end the turn with zero retries while the
+    // policy allows eleven, and the reference continues the cut answer instead of starting it
+    // over. Both halves are asserted here: the retry happens (two requests), and the answer the
+    // user already saw is not shown a second time.
     for t in targets() {
         let full = render(&(t.frames)(Variant::Plain), "\n", false);
-        // cut right after the text has streamed (before the tool call completes)
+        // cut right after the text has streamed (before the tool call is announced)
         let cut = full.find("tu1").or_else(|| full.find("\"id\":\"c1\"")).or_else(|| full.find("\"call_id\":\"c1\"")).unwrap();
         let (url, seen) = serve(vec![ok(full[..cut].to_string()), ok(full.clone())]);
-        let o = run(&client(&url, &t));
+        let c = client(&url, &t).with_sleeper(Arc::new(NoSleep));
+        let o = run(&c);
+        assert_eq!(seen.lock().unwrap().len(), 2, "{}: a cut stream is retried instead of failing on the first attempt", t.label);
+        check_full(t.label, t.api, "after a cut stream", &o);
+        assert_eq!(o.text, AR, "{}: the answer is continued, not shown twice", t.label);
+        assert_eq!(o.tools, vec![want_tool()], "{}: the call is delivered exactly once", t.label);
+    }
+}
+
+#[test]
+fn a_cut_stream_that_already_announced_a_tool_call_is_not_retried() {
+    // The boundary of the resume above: once a tool call is on the wire, a replay could run it
+    // twice, so the cut stays a clean stream error instead of a retry.
+    for t in targets() {
+        let full = render(&(t.frames)(Variant::Plain), "\n", false);
+        let start = ["\"tool_calls\"", "\"tool_use\"", "\"function_call\""].iter().find_map(|m| full.find(m)).unwrap();
+        let cut = start + full[start..].find("\n\n").unwrap() + 2;
+        let (url, seen) = serve(vec![ok(full[..cut].to_string()), ok(full.clone())]);
+        let c = client(&url, &t).with_sleeper(Arc::new(NoSleep));
+        let o = run(&c);
+        assert_eq!(seen.lock().unwrap().len(), 1, "{}: a replay could run the tool twice", t.label);
         assert!(matches!(o.res, Err(ModelError::Stream(_))), "{}: {:?}", t.label, o.res.as_ref().err());
         assert_eq!(o.text, AR, "{}: text shown once", t.label);
         assert!(o.tools.is_empty(), "{}", t.label);
-        assert_eq!(seen.lock().unwrap().len(), 1, "{}: output already reached the UI, so no replay", t.label);
     }
 }
 
@@ -257,7 +280,9 @@ fn truncated_sse_stream_still_counts_as_received() {
         (None, json!({"id":"c","choices":[{"index":0,"delta":{"role":"assistant","content":"مرحباً"},"finish_reason":null}]}).to_string()),
     ];
     let (url, _seen) = serve(vec![ok(render(&frames, "\n", false))]);
-    let c = client(&url, &t);
+    // One attempt on purpose: this test is about what a truncated body delivers before it fails,
+    // not about the retry policy that now continues such a stream.
+    let c = client(&url, &t).with_retry(reev_agent_models::retry::RetryPolicy::none());
     let out = run(&c);
     assert_eq!(out.text, "مرحباً", "partial deltas must be emitted before the error");
     match out.res {

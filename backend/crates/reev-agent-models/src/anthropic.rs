@@ -150,14 +150,10 @@ impl Decoder for AnthropicDecoder {
                     }
                 };
                 match d["type"].as_str().unwrap_or("") {
-                    "text_delta" => {
-                        let t = d["text"].as_str().unwrap_or("");
-                        if let Block::Text(s) = &mut self.a.blocks[k] { s.push_str(t); self.a.emitted = true; if !t.is_empty() { sink(StreamEvent::TextDelta(t.into())); } }
-                    }
-                    "thinking_delta" => {
-                        let t = d["thinking"].as_str().unwrap_or("");
-                        if let Block::Thinking { text, .. } = &mut self.a.blocks[k] { text.push_str(t); self.a.emitted = true; if !t.is_empty() { sink(StreamEvent::ThinkingDelta(t.into())); } }
-                    }
+                    // Through the assembler, not straight into the block: a continuation of a cut
+                    // stream has to match what was already shown before it delivers anything.
+                    "text_delta" => self.a.text_into(k, d["text"].as_str().unwrap_or(""), sink),
+                    "thinking_delta" => self.a.thinking_into(k, d["thinking"].as_str().unwrap_or(""), sink),
                     "signature_delta" => {
                         let sig = d["signature"].as_str().unwrap_or("");
                         if let Block::Thinking { signature, .. } = &mut self.a.blocks[k] { signature.push_str(sig); }
@@ -213,6 +209,9 @@ impl Decoder for AnthropicDecoder {
     }
     fn emitted(&self) -> bool { self.a.emitted }
     fn truncated_tool(&self) -> Option<(String, String, String)> { self.trunc.clone() }
+    fn resume_prefix(&self) -> Option<(String, String)> { self.a.resume_prefix() }
+    fn seed_resume(&mut self, thinking: &str, text: &str) { self.a.seed_resume(thinking, text); }
+    fn resume_mismatch(&self) -> bool { self.a.resume_mismatch }
 }
 
 #[cfg(test)]

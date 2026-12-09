@@ -18,6 +18,14 @@ pub trait Decoder: Send {
     /// A seeded continuation stream answered with a different or additional tool call instead of
     /// the rest of the seeded one: the provider did not continue.
     fn continuation_mismatch(&self) -> bool { false }
+    /// What a cut stream already showed, when it can be continued: the thinking and the text
+    /// delivered so far. `None` once a tool call was announced - replaying one could run it twice.
+    fn resume_prefix(&self) -> Option<(String, String)> { None }
+    /// Continue a cut stream: the retry answers the same request from the start, so its thinking
+    /// and text are matched against what was already shown and only the rest reaches the sink.
+    fn seed_resume(&mut self, _thinking: &str, _text: &str) {}
+    /// The retry did not answer with the same beginning: the cut answer cannot be continued.
+    fn resume_mismatch(&self) -> bool { false }
 }
 
 #[derive(Debug, Clone)]
@@ -34,25 +42,86 @@ pub(crate) struct Assembler {
     pub usage: Usage,
     pub stop: Option<StopReason>,
     pub emitted: bool,
+    /// Thinking already shown before the stream was cut: matched against the retry, not shown again.
+    pub resume_thinking: String,
+    /// Text already shown before the stream was cut: matched against the retry, not shown again.
+    pub resume_text: String,
+    /// The retry began a different answer than the one that was cut.
+    pub resume_mismatch: bool,
 }
 impl Assembler {
+    /// Continue a cut stream: `thinking` and `text` are what it already showed. The retry restarts
+    /// the answer, so those bytes are matched here and only what comes after them is delivered.
+    pub fn seed_resume(&mut self, thinking: &str, text: &str) {
+        self.resume_thinking = thinking.to_string();
+        self.resume_text = text.to_string();
+    }
+    /// Thinking and text delivered so far, when they are all that was: the shape a continuation
+    /// resumes. `None` once a tool call was announced, because replaying one could run it twice.
+    pub fn resume_prefix(&self) -> Option<(String, String)> {
+        let (mut th, mut tx) = (String::new(), String::new());
+        for b in &self.blocks {
+            match b {
+                Block::Text(t) => tx.push_str(t),
+                Block::Thinking { text, .. } => th.push_str(text),
+                _ => return None,
+            }
+        }
+        (!th.is_empty() || !tx.is_empty()).then_some((th, tx))
+    }
+    /// The retry answered from the start of the answer, so the part already shown is dropped. A
+    /// retry that answers from a DIFFERENT start cannot be continued: it is flagged, not shown.
+    fn after_resumed(buf: &mut String, t: &str, mismatch: &mut bool) -> String {
+        if buf.is_empty() { return t.to_string(); }
+        let n = t.len().min(buf.len());
+        if t.as_bytes()[..n] != buf.as_bytes()[..n] {
+            *mismatch = true;
+            buf.clear();
+            return String::new();
+        }
+        buf.drain(..n);
+        String::from_utf8_lossy(&t.as_bytes()[n..]).into_owned()
+    }
     pub fn text(&mut self, t: &str, sink: &mut dyn FnMut(StreamEvent)) {
         if t.is_empty() { return; }
+        let t = Self::after_resumed(&mut self.resume_text, t, &mut self.resume_mismatch);
+        if t.is_empty() { return; }
         match self.blocks.last_mut() {
-            Some(Block::Text(s)) => s.push_str(t),
-            _ => self.blocks.push(Block::Text(t.into())),
+            Some(Block::Text(s)) => s.push_str(&t),
+            _ => self.blocks.push(Block::Text(t.clone())),
         }
         self.emitted = true;
-        sink(StreamEvent::TextDelta(t.into()));
+        sink(StreamEvent::TextDelta(t));
+    }
+    /// Text into an existing block (a decoder that addresses blocks by index), with the same
+    /// continuation filter: the part already shown is matched, not delivered again.
+    pub fn text_into(&mut self, idx: usize, t: &str, sink: &mut dyn FnMut(StreamEvent)) {
+        if t.is_empty() { return; }
+        let t = Self::after_resumed(&mut self.resume_text, t, &mut self.resume_mismatch);
+        if t.is_empty() { return; }
+        if let Some(Block::Text(s)) = self.blocks.get_mut(idx) { s.push_str(&t); }
+        self.emitted = true;
+        sink(StreamEvent::TextDelta(t));
+    }
+    /// Thinking into an existing block, with the same continuation filter.
+    pub fn thinking_into(&mut self, idx: usize, t: &str, sink: &mut dyn FnMut(StreamEvent)) {
+        if t.is_empty() { return; }
+        let t = Self::after_resumed(&mut self.resume_thinking, t, &mut self.resume_mismatch);
+        if t.is_empty() { return; }
+        if let Some(Block::Thinking { text, .. }) = self.blocks.get_mut(idx) { text.push_str(&t); }
+        self.emitted = true;
+        sink(StreamEvent::ThinkingDelta(t));
     }
     pub fn thinking(&mut self, t: &str, sink: &mut dyn FnMut(StreamEvent)) {
         if t.is_empty() { return; }
+        let t = Self::after_resumed(&mut self.resume_thinking, t, &mut self.resume_mismatch);
+        if t.is_empty() { return; }
         match self.blocks.last_mut() {
-            Some(Block::Thinking { text, .. }) => text.push_str(t),
-            _ => self.blocks.push(Block::Thinking { text: t.into(), signature: String::new() }),
+            Some(Block::Thinking { text, .. }) => text.push_str(&t),
+            _ => self.blocks.push(Block::Thinking { text: t.clone(), signature: String::new() }),
         }
         self.emitted = true;
-        sink(StreamEvent::ThinkingDelta(t.into()));
+        sink(StreamEvent::ThinkingDelta(t));
     }
     pub fn tool_start(&mut self, id: &str, name: &str, sink: &mut dyn FnMut(StreamEvent)) -> usize {
         self.blocks.push(Block::Tool { id: id.into(), name: name.into(), args: String::new(), done: false });
@@ -124,6 +193,39 @@ pub fn args_error(input: &Value) -> Option<&str> { input.get(ARGS_ERROR_KEY).and
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_resumed_stream_continues_instead_of_repeating_the_shown_prefix() {
+        let mut a = Assembler::default();
+        let mut seen = String::new();
+        let mut sink = |e: StreamEvent| if let StreamEvent::TextDelta(t) = e { seen.push_str(&t) };
+        a.text("مرحبا", &mut sink);
+        a.seed_resume("", "مرحبا");
+        a.text("مرح", &mut sink);
+        a.text("با يا أحمد", &mut sink);
+        assert_eq!(seen, "مرحبا يا أحمد", "the shown prefix is not shown twice");
+        assert!(!a.resume_mismatch);
+        assert_eq!(a.into_result().text(), "مرحبا يا أحمد");
+    }
+    #[test]
+    fn a_retry_that_starts_a_different_answer_is_flagged_not_shown() {
+        let mut a = Assembler::default();
+        let mut seen = String::new();
+        let mut sink = |e: StreamEvent| if let StreamEvent::TextDelta(t) = e { seen.push_str(&t) };
+        a.text("مرحبا", &mut sink);
+        a.seed_resume("", "مرحبا");
+        a.text("أهلا بك", &mut sink);
+        assert!(a.resume_mismatch);
+        assert_eq!(seen, "مرحبا", "a divergent retry adds nothing");
+    }
+    #[test]
+    fn a_stream_that_announced_a_tool_call_is_not_resumable() {
+        let mut a = Assembler::default();
+        let mut sink = |_e: StreamEvent| {};
+        a.text("مرحبا", &mut sink);
+        assert_eq!(a.resume_prefix(), Some((String::new(), "مرحبا".into())));
+        a.tool_start("c1", "read", &mut sink);
+        assert_eq!(a.resume_prefix(), None, "a replayed call could run twice");
+    }
     #[test]
     fn truncated_args_are_errors_not_repaired() {
         assert_eq!(parse_args(r#"{"path":"a","content":"hello"}"#)["content"], "hello");

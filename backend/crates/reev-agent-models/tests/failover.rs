@@ -189,14 +189,16 @@ fn drop_before_any_content_is_retried_transparently() {
 }
 
 #[test]
-fn drop_after_content_keeps_the_partial_text_and_never_replays_it() {
+fn drop_after_content_continues_the_answer_instead_of_replaying_it() {
+    // A drop after the first token is retried (the budget allows it) and the answer is continued:
+    // the text the user already saw is matched against the retry, not shown a second time.
     let full = anthropic_stream();
     let cut = full[..full.find("event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"يا").unwrap()].to_string();
     let (c, _, seen) = setup(vec![ok(cut), ok(full)], Default::default());
     let (r, text, retries) = run(&c);
-    assert!(matches!(r.unwrap_err(), ModelError::Stream(_)));
-    assert_eq!(text, "مرحبا ", "the UI keeps what it already showed, once");
-    assert_eq!((retries, seen.lock().unwrap().len()), (0, 1));
+    assert_eq!(r.unwrap().text(), "مرحبا يا أحمد", "the cut answer is continued to the end");
+    assert_eq!(text, "مرحبا يا أحمد", "and shown once, not twice");
+    assert_eq!((retries, seen.lock().unwrap().len()), (1, 2));
 }
 
 #[test]

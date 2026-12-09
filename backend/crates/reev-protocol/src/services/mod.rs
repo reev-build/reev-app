@@ -219,6 +219,12 @@ pub trait SessionBackend: Send + Sync {
     fn resolve_interaction(&self, _params: Value) -> SvcResult {
         Err(svc_err("fault.session.unsupported", "resolveInteraction"))
     }
+    /// Pause one waiting question's countdown (`snoozeInteractionAutoResolution`). A prompt that is
+    /// not waiting answers with `snoozed: false` and its state, which is an answer rather than an
+    /// error - the caller decides whether to draw that as a refusal.
+    fn snooze_interaction_auto_resolution(&self, _params: Value) -> SvcResult {
+        Err(svc_err("fault.session.unsupported", "snoozeInteractionAutoResolution"))
+    }
 }
 
 /// session-service command -> CLI protocol method (`zcodeProtocolMethods`).
@@ -350,6 +356,18 @@ impl AgentBackend {
 }
 
 impl SessionBackend for AgentBackend {
+    /// `{requestId}`, or `{interactionId}` which is what the client sends today -> the engine's
+    /// `interaction/snoozeAutoResolution`, the surface that owns the countdown.
+    fn snooze_interaction_auto_resolution(&self, p: Value) -> SvcResult {
+        let rid = p
+            .get("requestId")
+            .or_else(|| p.get("interactionId"))
+            .and_then(Value::as_str)
+            .ok_or_else(|| invalid("requestId"))?
+            .to_string();
+        self.forward("interaction/snoozeAutoResolution", json!({"requestId": rid}))
+    }
+
     fn forward(&self, method: &str, params: Value) -> SvcResult {
         use reev_agent_core::AgentError;
         self.agent.request(method, params).map_err(|e| match e {
@@ -583,6 +601,7 @@ impl Service for ZCodeSessionService {
             "setMode",
             "respondProviderRuntimeHeaders",
             "resolveInteraction",
+            "snoozeInteractionAutoResolution",
             "sendMessage",
             "stopSession",
             "compactSession",
@@ -632,6 +651,12 @@ impl Service for ZCodeSessionService {
             return match &self.backend {
                 Some(b) => b.resolve_interaction(p),
                 None => Err(svc_err("fault.session.unsupported", "resolveInteraction")),
+            };
+        }
+        if cmd == "snoozeInteractionAutoResolution" {
+            return match &self.backend {
+                Some(b) => b.snooze_interaction_auto_resolution(p),
+                None => Err(svc_err("fault.session.unsupported", "snoozeInteractionAutoResolution")),
             };
         }
         if let (Some(b), Some(m)) = (&self.backend, cli_method_for(cmd)) {
@@ -974,7 +999,11 @@ mod tests {
         // 2539f6ae "feat(session): an import route that is idempotent on the source, not a second
         // create" together with the client that calls it. That commit left the census at 186; the
         // number and this line move here rather than in a re-cut of a commit already pushed.
-        assert_eq!(methods.len(), 187);
+        // 188 is 187 plus the snooze command snoozeInteractionAutoResolution, the badge tap's
+        // request: the client sends it, the session service routes it to the engine's
+        // interaction/snoozeAutoResolution, and the countdown registry answers. Both ends of the
+        // wire land in one series, which is what this census is here to notice.
+        assert_eq!(methods.len(), 188);
         for m in [
             "host/file/readdir",
             "host/git/getRepositorySummary",

@@ -28580,4 +28580,241 @@ class ReevL10nAr extends ReevL10n {
   String settingsPluginsReviewAllowed(String kinds) {
     return 'المسموح: ⁨$kinds⁩';
   }
+
+  @override
+  String get sessionPaneRewindTitle => 'الرجوع للخلف';
+
+  @override
+  String get sessionPaneRewindHere => 'الرجوع إلى هنا';
+
+  @override
+  String get sessionPaneRewindSwipeHint => 'اسحب للرجوع إلى هذه الرسالة';
+
+  @override
+  String get sessionPaneRewindActions => 'خيارات الرجوع';
+
+  @override
+  String get sessionPaneActRestoreAll => 'استعادة الكود والمحادثة';
+
+  @override
+  String get sessionPaneActRestoreAllHint =>
+      'تعود الملفات والمحادثة إلى هذه النقطة';
+
+  @override
+  String get sessionPaneActConversation => 'استعادة المحادثة فقط';
+
+  @override
+  String get sessionPaneActConversationHint =>
+      'تعود المحادثة وتبقى الملفات كما هي';
+
+  @override
+  String get sessionPaneActCode => 'استعادة الكود فقط';
+
+  @override
+  String get sessionPaneActCodeHint => 'تعود الملفات وتبقى المحادثة كما هي';
+
+  @override
+  String get sessionPaneActSummarize => 'تلخيص من هنا';
+
+  @override
+  String get sessionPaneActSummarizeHint =>
+      'استبدال الرسائل اللاحقة بملخص قصير';
+
+  @override
+  String get sessionPaneDryRun => 'الملفات التي ستتغير';
+
+  @override
+  String get sessionPaneDryRunNone => 'لن يتغير أي ملف';
+
+  @override
+  String get sessionPaneDryRunLoading => 'جارٍ فحص الملفات';
+
+  @override
+  String get sessionPaneConfirmRewind => 'رجوع';
+
+  @override
+  String get sessionPaneConfirmSummarize => 'تلخيص';
+
+  @override
+  String get sessionPaneChooseConflict => 'اختر طريقة التعامل مع التعارضات';
+
+  @override
+  String get sessionPaneTurnDone => 'مكتملة';
+
+  @override
+  String get sessionPaneTurnUpcoming => 'لم تُنفذ';
+
+  @override
+  String sessionPaneFilesSelected(String n, String total) {
+    return 'تم تحديد $n من $total ملفات';
+  }
+
+  @override
+  String get sessionPaneSession => 'هذه الجلسة';
+
+  @override
+  String get sessionPaneCacheHit => 'إصابة الذاكرة المؤقتة';
+
+  @override
+  String get sessionPaneModels => 'حسب النموذج';
+
+  @override
+  String get sessionPaneBudgets => 'الميزانيات';
+
+  @override
+  String sessionPaneBudgetOf(String spent, String limit) {
+    return '$spent من $limit';
+  }
+
+  @override
+  String get sessionPaneOverBudget => 'تجاوزت الميزانية';
+
+  @override
+  String get sessionPaneNearBudget => 'قريب من الحد';
+
+  @override
+  String get sessionPaneMobileData => 'بيانات الجوال';
+
+  @override
+  String get sessionPaneWifiOnly => 'واي فاي فقط';
+
+  @override
+  String get sessionPaneWifiOnlyHint =>
+      'إيقاف التحويلات الكبيرة على بيانات الجوال';
+
+  @override
+  String get sessionPaneDataThisMonth => 'المستخدم هذا الشهر';
+
+  @override
+  String get sessionPaneRecorder => 'المسجّل';
+
+  @override
+  String sessionPaneShare(String pct) {
+    return '⁨$pct%⁩ من التكلفة';
+  }
+
+  @override
+  String get sessionPaneSubError => 'تعذّر تحميل الوكلاء الفرعيين';
+
+  @override
+  String sessionPaneSubSummary(String running, String done, String failed) {
+    return '$running يعمل، $done مكتمل، $failed فشل';
+  }
+
+  @override
+  String get sessionPaneTabInbox => 'الوارد';
+
+  @override
+  String get sessionPaneInboxEmpty => 'الوارد فارغ';
+
+  @override
+  String sessionPaneInboxUnread(String n) {
+    return '$n غير مقروء';
+  }
+
+  @override
+  String get sessionPaneNewAuto => 'أتمتة جديدة';
+
+  @override
+  String get sessionPaneTemplates => 'القوالب';
+
+  @override
+  String get sessionPaneEditAuto => 'تعديل الأتمتة';
+
+  @override
+  String get sessionPanePrompt => 'ماذا يجب أن تفعل؟';
+
+  @override
+  String get sessionPaneBudget => 'الميزانية لكل تشغيل (دولار)';
+
+  @override
+  String get sessionPaneDeleteAuto => 'حذف الأتمتة';
+
+  @override
+  String get sessionPaneDeleteAutoBody =>
+      'سيؤدي هذا إلى إزالة الأتمتة وسجل تشغيلها.';
+
+  @override
+  String get sessionPaneProfile => 'الملف';
+
+  @override
+  String get sessionPaneWeekdays => 'أيام العمل';
+
+  @override
+  String get sessionPaneCronExpr => 'تعبير cron';
+
+  @override
+  String get sessionPaneCronInvalid => 'استخدم 5 حقول، مثل ⁨0 9 * * 1-5⁩';
+
+  @override
+  String get sessionPaneOnce => 'مرة واحدة';
+
+  @override
+  String sessionPaneEveryN(String n) {
+    return 'كل $n دقيقة';
+  }
+
+  @override
+  String get sessionPaneEveryOne => 'كل دقيقة';
+
+  @override
+  String get sessionPaneEveryTwo => 'كل دقيقتين';
+
+  @override
+  String get sessionPanePaused => 'متوقفة';
+
+  @override
+  String sessionPaneNextAt(String when) {
+    return 'التالي: $when';
+  }
+
+  @override
+  String sessionPaneLastAt(String when) {
+    return 'الأخير: $when';
+  }
+
+  @override
+  String get sessionPaneNeverRun => 'لم تعمل بعد';
+
+  @override
+  String sessionPaneMissed(String n) {
+    return 'فائت $n';
+  }
+
+  @override
+  String sessionPaneMissedHint(String n) {
+    return 'فاتت $n تشغيلات بينما كان الجهاز مغلقا';
+  }
+
+  @override
+  String get sessionPaneApprovalNeeded => 'تحتاج موافقة';
+
+  @override
+  String get sessionPaneExactCommand => 'الأمر كما هو';
+
+  @override
+  String get sessionPaneExactDiff => 'التغيير كما هو';
+
+  @override
+  String get sessionPaneRunFailed => 'فشل التشغيل';
+
+  @override
+  String get sessionPanePromptRequired => 'صف ما يجب أن تفعله';
+
+  @override
+  String get sessionPaneBudgetInvalid => 'أدخل رقما';
+
+  @override
+  String get sessionPaneUseTemplate => 'استخدام القالب';
+
+  @override
+  String sessionPaneFromAuto(String name) {
+    return 'من $name';
+  }
+
+  @override
+  String get sessionPaneHourly => 'كل ساعة';
+
+  @override
+  String get sessionPaneAt => 'عند';
 }

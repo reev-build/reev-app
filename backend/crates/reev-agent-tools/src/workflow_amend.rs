@@ -985,7 +985,7 @@ impl Tool for AmendWorkflow {
     fn resolve_input(&self, ctx: &ToolCtx, input: &Value) -> Result<Value, HandlerFailure> {
         // The skill gate runs before the predecessor lookup; a settings-only call passes it.
         if amend_workflow_needs_skill(input) {
-            if let Some(refused) = require_dynamic_workflow_skill(self.skill_probe.as_ref(), AMEND_WORKFLOW_TOOL_NAME) {
+            if let Some(refused) = require_dynamic_workflow_skill(self.skill_probe.as_ref(), AMEND_WORKFLOW_TOOL_NAME, &call_info(ctx).session_id) {
                 return Err(refused);
             }
         }

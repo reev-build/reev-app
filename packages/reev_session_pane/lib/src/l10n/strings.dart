@@ -173,6 +173,12 @@ class PaneStrings {
     'hint': 'Ask for follow-up changes',
     'workedFor': 'Worked for {n} s',
     'copy': 'Copy',
+    // chat.selections.addToTask / chat.selections.limit.single, same text as
+    // the reference catalog (packages/ui/src/i18n/locales/en-US.ts:1650,1660
+    // @ REEV archive 2026-12-01 (copy c7735821, 26,141 files)).
+    'selectionAddToChat': 'Add to chat',
+    'selectionLimitSingle':
+        'A selection can contain at most 8,000 characters.',
     // Values from the shipped catalog: chat.message.like / liked / dislike /
     // disliked (app_localizations_en.dart:17244-17253).
     'like': 'Like',
@@ -846,6 +852,8 @@ class PaneStrings {
     'hint': 'اطلب تعديلات إضافية',
     'workedFor': 'عمل لمدة {n} ث',
     'copy': 'نسخ',
+    'selectionAddToChat': 'إضافة إلى المحادثة',
+    'selectionLimitSingle': 'لا يمكن أن يتجاوز التحديد 8,000 حرف.',
     // Values from the shipped catalog (app_localizations_ar.dart:17222-17231).
     'like': 'إعجاب',
     'liked': 'تم الإعجاب',

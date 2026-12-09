@@ -3,11 +3,14 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart'
     show ValueListenable, visibleForTesting;
+import 'package:flutter/rendering.dart' show SelectedContent;
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
 import '../l10n/strings.dart';
+import '../logic/conversation_selection.dart';
 import '../model/rows.dart';
+import 'conversation_selection_menu.dart';
 import 'group_open_memo.dart';
 import 'row_view.dart';
 import 'timeline_scroll_memory.dart';
@@ -49,6 +52,30 @@ bool shouldLoadOlderAt({
   return pixels >= maxScrollExtent - historyPrefetchTriggerPx(viewportHeight);
 }
 
+/// The seam a host passes to let a passage in the transcript be quoted into
+/// the draft it owns. Mirrors the reference's `selectionActions` prop: the
+/// timeline decides what is eligible and hands over one reference, and the host
+/// decides where it lands.
+class TimelineSelectionActions {
+  const TimelineSelectionActions({
+    required this.sessionId,
+    required this.onAdd,
+    this.enabled = true,
+  });
+
+  /// Session the selection came from, carried on the reference so a draft that
+  /// outlives a session switch still says where the passage was read.
+  final String sessionId;
+
+  /// Adds one eligible selection. Called once per action, never for a refused
+  /// selection.
+  final void Function(ConversationSelectionReference reference) onAdd;
+
+  /// The reference's `enabled` input to the guard: a host can keep the action
+  /// off (for example while the draft is read-only) without unmounting it.
+  final bool enabled;
+}
+
 /// Reverse list so growth at the bottom never shifts scroll (perf report).
 /// Stable keys + RepaintBoundary per row. Rows are given oldest-first; the
 /// list reverses them internally.
@@ -66,6 +93,7 @@ class TimelineView extends StatefulWidget {
     this.running = false,
     this.memoryKey,
     this.scrollMemory,
+    this.selectionActions,
   });
 
   /// Ask the list to scroll a row into view. Find sets this to the active
@@ -93,6 +121,14 @@ class TimelineView extends StatefulWidget {
 
   /// Store the positions live in; defaults to [TimelineScrollMemory.shared].
   final TimelineScrollMemory? scrollMemory;
+
+  /// What a selection in the transcript can be turned into. Null leaves the
+  /// platform's own selection menu in place, which is what a host that has no
+  /// draft to add to wants (the reference does the same: the tooltip is mounted
+  /// only when `selectionActions` is passed,
+  /// v4/ConversationTimeline.tsx:2004-2013 @ REEV archive 2026-12-01 (copy
+  /// c7735821, 26,141 files)).
+  final TimelineSelectionActions? selectionActions;
 
   final EdgeInsets padding;
   final List<ConversationRow> rows;
@@ -132,6 +168,11 @@ class _TimelineViewState extends State<TimelineView> {
   // Turn navigator (query map): keys per mounted row, the query at the reading
   // position, and a memoised item list.
   final _rowKeys = <String, GlobalKey>{};
+
+  /// Plain text of the live selection, from the SelectionArea's own callback.
+  /// Flutter's [SelectedContent] carries only text, so the row a selection came
+  /// from is resolved from the selection's anchors instead.
+  String? _selectedText;
 
   /// A GlobalKey is only useful while its row exists. Entries are added for
   /// every row ever laid out and were never removed, so a long session kept one
@@ -509,6 +550,89 @@ class _TimelineViewState extends State<TimelineView> {
     });
   }
 
+  void _onSelectionChanged(SelectedContent? content) {
+    _selectedText = content?.plainText;
+  }
+
+  /// The row both ends of the selection sit in, or null when the selection
+  /// spans rows or falls outside them. The reference compares the two DOM
+  /// nodes (`startRow === endRow`, ConversationSelectionTooltip.tsx:87-98); the
+  /// anchors are what Flutter exposes, so the same question is asked by
+  /// hit-testing them against the rows the list has laid out.
+  ConversationRow? _rowUnderSelection(TextSelectionToolbarAnchors anchors) {
+    final start = _rowAtPoint(anchors.primaryAnchor);
+    if (start == null) return null;
+    final secondary = anchors.secondaryAnchor;
+    if (secondary == null) return start;
+    final end = _rowAtPoint(secondary);
+    return identical(start, end) ? start : null;
+  }
+
+  ConversationRow? _rowAtPoint(Offset global) {
+    for (final row in _rows) {
+      final box = _rowKeys[row.id]?.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.attached || !box.hasSize) continue;
+      final rect = box.localToGlobal(Offset.zero) & box.size;
+      if (rect.contains(global)) return row;
+    }
+    return null;
+  }
+
+  /// The reference's selection menu, or the platform's own when the guard
+  /// refuses the passage: copy and select-all stay reachable either way.
+  Widget _selectionMenu(BuildContext context, SelectableRegionState state) {
+    if (widget.selectionActions == null) {
+      return AdaptiveTextSelectionToolbar.selectableRegion(
+        selectableRegionState: state,
+      );
+    }
+    final s = PaneStrings.of(context);
+    final anchors = state.contextMenuAnchors;
+    final text = (_selectedText ?? '').trim();
+    final row = _rowUnderSelection(anchors);
+    final contentType = row == null ? null : selectionContentTypeFor(row);
+    final guard = conversationSelectionGuard(
+      enabled: widget.selectionActions?.enabled ?? false,
+      sameRow: row != null,
+      insideTimeline: row != null,
+      // Rows carry no selectable controls, so no endpoint can land inside one.
+      excludedEndpoint: false,
+      // One SelectionArea holds the whole transcript: a selection always shares
+      // its registrar.
+      sameSelectableRegion: true,
+      supportedContent: contentType != null,
+      text: text,
+      hasLayout: anchors.primaryAnchor != Offset.zero,
+    );
+    if (guard == ConversationSelectionGuardResult.ineligible) {
+      return AdaptiveTextSelectionToolbar.selectableRegion(
+        selectableRegionState: state,
+      );
+    }
+    if (guard == ConversationSelectionGuardResult.singleLimit) {
+      return ConversationSelectionMenu(limitLine: s.t('selectionLimitSingle'));
+    }
+    return ConversationSelectionMenu(
+      actionLabel: s.t('selectionAddToChat'),
+      onAction: () {
+        final host = widget.selectionActions;
+        final target = _rowUnderSelection(anchors);
+        final kind = target == null ? null : selectionContentTypeFor(target);
+        if (host == null || target == null || kind == null) return;
+        state.hideToolbar();
+        host.onAdd(
+          ConversationSelectionReference(
+            id: newConversationSelectionId(),
+            sourceSessionId: host.sessionId,
+            sourceRowId: target.id,
+            contentType: kind,
+            text: text,
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = PaneStrings.of(context);
@@ -594,6 +718,11 @@ class _TimelineViewState extends State<TimelineView> {
         child: Stack(
           children: [
             SelectionArea(
+              onSelectionChanged: _onSelectionChanged,
+              // Always a builder: a null one crashes the SDK's toolbar path
+              // (selectable_region.dart:1396 null-checks it). With no host
+              // action the builder returns the platform menu itself.
+              contextMenuBuilder: _selectionMenu,
               child: KeyedSubtree(
                 key: const Key('timeline'),
                 child: ListView.builder(

@@ -1,5 +1,6 @@
 library;
 
+export 'src/logic/conversation_selection.dart';
 export 'src/logic/mention_markdown.dart';
 export 'src/logic/mention_routing.dart';
 export 'src/logic/mention_search.dart';
@@ -12,6 +13,7 @@ export 'src/model/state.dart';
 export 'src/interfaces/controller.dart';
 export 'src/l10n/strings.dart';
 export 'src/widgets/session_pane.dart';
+export 'src/widgets/conversation_selection_menu.dart';
 export 'src/widgets/timeline.dart';
 // TimelineView's public constructor takes a TimelineScrollMemory, so the type
 // has to be nameable from outside the package.

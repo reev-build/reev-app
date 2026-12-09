@@ -26,6 +26,7 @@ use crate::publisher::{
 use crate::rpc::{self, method, Message};
 use crate::ws::{check_upgrade_dev, dispatch, Handler, ServerConfig, Tier};
 use futures_util::{SinkExt, StreamExt};
+use reev_index::{AutoResolution, PendingFact, PendingKind};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -578,8 +579,46 @@ fn index_sync(st: &Arc<Mutex<State>>, cfg: &Arc<HubConfig>, sid: &str, read: &Va
 
 /// [`index_sync`] under the hub lock; returns whether the sessions index changed.
 /// `read` is the engine's readSession result (workspace key, created time), `Null` when unavailable.
+/// The index's pending fact carries the same clock the pane draws. The items come from the v4 snapshot the
+/// bridge writes, so this reads the field out of that array instead of rebuilding it: `AutoResolution`
+/// (reev-index/src/types.rs:63-87) is the union the sidebar reads, tagged on `state`, and it is deserialized
+/// rather than hand-built so the two shapes cannot drift.
+///
+/// Absent stays absent. A missing or unreadable clock is `None`, which `types.rs:93` skips serializing, so the
+/// key is left out of the index - not written as an empty map, which the sidebar would read as a countdown with
+/// no `deadlineAt` and ring from null.
+/// Which session events rebuild the sidebar's index row. The index is not refreshed for every event, so a field
+/// that only ever changes on an event missing from this list reaches the index once and then freezes - which is
+/// exactly how the dock behaved before the refresh arm existed. `userInput.autoResolution` is the event that
+/// carries a clock moving hiddenGrace -> visibleCountdown -> snoozed, so it belongs here beside the two
+/// userInput.requested/resolved arms that create and clear the item.
+fn refreshes_index_on(ty: &str) -> bool {
+    matches!(ty, "session.titleUpdated" | "permission.requested" | "permission.resolved"
+        | "userInput.requested" | "userInput.resolved" | "userInput.autoResolution")
+}
+
+fn pending_auto_resolution(item: &Value) -> Option<AutoResolution> {
+    let clock = item.get("autoResolution")?;
+    if clock.is_null() {
+        return None;
+    }
+    serde_json::from_value(clock.clone()).ok()
+}
+
+fn pending_facts(state: &Map<String, Value>) -> Vec<PendingFact> {
+    state.get("pendingInteractions").and_then(Value::as_array).map(|a| a.iter().filter_map(|i| {
+        Some(PendingFact {
+            interaction_id: i["interactionId"].as_str()?.to_string(),
+            kind: if i["kind"] == "userInput" { PendingKind::UserInput } else { PendingKind::Permission },
+            tool_name: i["payload"]["toolName"].as_str().map(str::to_string),
+            has_payload: true,
+            auto_resolution: pending_auto_resolution(i),
+        })
+    }).collect()).unwrap_or_default()
+}
+
 fn index_sync_locked(st: &Arc<Mutex<State>>, cfg: &Arc<HubConfig>, sid: &str, read: &Value) -> bool {
-    use reev_index::{ConversationFacts, PendingFact, PendingKind, SessionPhase, SummaryExtra, TitleSource};
+    use reev_index::{ConversationFacts, SessionPhase, SummaryExtra, TitleSource};
     let mut g = st.lock().unwrap_or_else(|e| e.into_inner());
     let ws = match g.session_ws.get(sid) {
         Some(w) => w.clone(),
@@ -632,15 +671,7 @@ fn index_sync_locked(st: &Arc<Mutex<State>>, cfg: &Arc<HubConfig>, sid: &str, re
         Some("generated") => TitleSource::Generated,
         _ => TitleSource::Default,
     };
-    let pending: Vec<PendingFact> = state["pendingInteractions"].as_array().map(|a| a.iter().filter_map(|i| {
-        Some(PendingFact {
-            interaction_id: i["interactionId"].as_str()?.to_string(),
-            kind: if i["kind"] == "userInput" { PendingKind::UserInput } else { PendingKind::Permission },
-            tool_name: i["payload"]["toolName"].as_str().map(str::to_string),
-            has_payload: true,
-            auto_resolution: None,
-        })
-    }).collect()).unwrap_or_default();
+    let pending = pending_facts(state);
     // Empty drafts (prewarmed per launch, never used) stay out of the sidebar index; real sessions are untouched.
     if p.rows().is_empty() && matches!(phase, SessionPhase::Draft | SessionPhase::Prewarming) && pending.is_empty() {
         let removed = g.index.get_mut(&ws).map(|i| i.remove_session(sid)).unwrap_or(false);
@@ -1183,7 +1214,7 @@ impl Hub {
                     }
                     // background jobs live in the engine projection: refresh after tool results / turn end
                     let ty = ev["type"].as_str().unwrap_or("");
-                    let index_ty = matches!(ty, "session.titleUpdated" | "permission.requested" | "permission.resolved" | "userInput.requested" | "userInput.resolved");
+                    let index_ty = refreshes_index_on(ty);
                     let bg_ty = (ty == "tool.updated" && ev["payload"]["kind"] == "result") || ty.starts_with("turn.");
                     if bg_ty || index_ty || ty == "turn.started" {
                         let (st2, cfg2, br2, sid2) = (st.clone(), cfg.clone(), bridge.clone(), sid.clone());
@@ -2643,5 +2674,79 @@ mod turn_changes_params_tests {
         assert_eq!(turn_changes_params(&json!({"sessionId": "s1", "turnId": 7})).unwrap_err().0, "proto.invalidPayload");
         assert_eq!(turn_changes_params(&json!({"turnId": "t1"})).unwrap_err().0, "proto.invalidPayload");
         assert_eq!(turn_changes_params(&json!({"sessionId": "", "turnId": "t1"})).unwrap_err().0, "proto.invalidPayload");
+    }
+}
+
+#[cfg(test)]
+mod pending_fact_tests {
+    use super::*;
+    use serde_json::json;
+
+    // Shaped like the v4 snapshot the bridge writes: the same array hub.rs reads, not a PendingFact built by
+    // hand - a hand-built fact would pass while the field is still dropped on the real path.
+    fn v4_state(items: Value) -> Map<String, Value> {
+        json!({ "pendingInteractions": items }).as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn the_index_fact_carries_the_clock_out_of_the_v4_array() {
+        let state = v4_state(json!([{
+            "interactionId": "i-1",
+            "kind": "permission",
+            "payload": { "toolName": "Bash" },
+            "autoResolution": { "state": "visibleCountdown", "startedAt": 1_000.0, "visibleAt": 4_000.0, "deadlineAt": 94_000.0 }
+        }]));
+        let facts = pending_facts(&state);
+        assert_eq!(facts.len(), 1);
+        let clock = facts[0].auto_resolution.as_ref().expect("the clock the bridge wrote reached the index");
+        let wire = serde_json::to_value(clock).unwrap();
+        assert_eq!(wire["state"], "visibleCountdown");
+        assert_eq!(wire["deadlineAt"], 94_000.0);
+        assert_eq!(wire["startedAt"], 1_000.0);
+        assert_eq!(wire["visibleAt"], 4_000.0);
+    }
+
+    #[test]
+    fn a_snoozed_clock_keeps_its_own_two_times() {
+        let state = v4_state(json!([{
+            "interactionId": "i-2",
+            "kind": "userInput",
+            "payload": { "toolName": "AskUser" },
+            "autoResolution": { "state": "snoozed", "startedAt": 1_000.0, "snoozedAt": 9_000.0 }
+        }]));
+        let wire = serde_json::to_value(pending_facts(&state)[0].auto_resolution.as_ref().unwrap()).unwrap();
+        assert_eq!(wire["state"], "snoozed");
+        assert_eq!(wire["snoozedAt"], 9_000.0);
+        assert!(wire.get("deadlineAt").is_none());
+    }
+
+    #[test]
+    fn the_clock_event_refreshes_the_index_row() {
+        // Arriving once is not the claim; arriving again when the clock moves is. The index is gated by type,
+        // so the event that carries a phase change has to be in the gate or the badge freezes.
+        assert!(refreshes_index_on("userInput.autoResolution"));
+        assert!(refreshes_index_on("userInput.requested"));
+        assert!(refreshes_index_on("userInput.resolved"));
+        assert!(!refreshes_index_on("tool.updated"), "the gate is a list, not a pass-through");
+    }
+
+    #[test]
+    fn an_item_without_a_clock_leaves_the_key_absent() {
+        for item in [
+            json!({ "interactionId": "i-3", "kind": "permission", "payload": { "toolName": "Bash" } }),
+            json!({ "interactionId": "i-3", "kind": "permission", "payload": { "toolName": "Bash" }, "autoResolution": null }),
+        ] {
+            let facts = pending_facts(&v4_state(json!([item])));
+            assert_eq!(facts.len(), 1);
+            assert!(facts[0].auto_resolution.is_none(), "no clock in, no clock out");
+            let head = reev_index::PendingInteractionHead {
+                interaction_id: facts[0].interaction_id.clone(),
+                kind: reev_index::InteractionKind::Permission,
+                tool_name: facts[0].tool_name.clone(),
+                auto_resolution: facts[0].auto_resolution.clone(),
+            };
+            let wire = serde_json::to_value(&head).unwrap();
+            assert!(wire.get("autoResolution").is_none(), "the key is left out, not written as an empty map: {wire}");
+        }
     }
 }

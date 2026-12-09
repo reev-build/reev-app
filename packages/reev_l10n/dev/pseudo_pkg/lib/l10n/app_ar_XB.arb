@@ -31961,10 +31961,6 @@
    }
   }
  },
- "chatHighspeedModelLocked": "شضثجس ذغ سضتزجث لدذسج دذخدغطججث ذغ اتفذكج",
- "@chatHighspeedModelLocked": {
-  "description": "Source key: chat.highspeed.modelLocked"
- },
  "chatHighspeedOriginalModel": "ضعذخذصاس شضثجس: ⁨{model}⁩",
  "@chatHighspeedOriginalModel": {
   "description": "Source key: chat.highspeed.originalModel",

@@ -105,7 +105,6 @@ ComposerLabels composerLabelsFrom(
       // translated already; leaving them unpassed showed the composer's English
       // stand-ins in an Arabic toolbar.
       highspeedLabel: l.chatHighspeedLabel,
-      highspeedModelLocked: l.chatHighspeedModelLocked,
       highspeedOriginalModel: l.chatHighspeedOriginalModel,
       highspeedExpiresAt: l.chatHighspeedExpiresAt,
       highspeedRemainingTime: l.chatHighspeedRemainingTime,

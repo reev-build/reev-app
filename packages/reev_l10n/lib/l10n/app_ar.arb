@@ -2696,7 +2696,6 @@
   "chatToolCallCuaDefault": "استخدام الحاسوب",
   "chatHighspeedLabel": "Highspeed",
   "chatHighspeedExpiresAt": "تنتهي بطاقة Highspeed في ⁨{time}⁩",
-  "chatHighspeedModelLocked": "النموذج مقفل أثناء تفعيل Highspeed",
   "chatHighspeedOriginalModel": "النموذج الأصلي: ⁨{model}⁩",
   "chatHighspeedRemainingTime": "الوقت المتبقي: ⁨{time}⁩",
   "chatHighspeedGeneratedBy": "أُنشئ بواسطة Highspeed",

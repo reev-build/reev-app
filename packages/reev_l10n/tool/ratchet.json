@@ -896,7 +896,6 @@
 "chatHighspeedExpiresAt",
 "chatHighspeedGeneratedBy",
 "chatHighspeedLabel",
-"chatHighspeedModelLocked",
 "chatHighspeedOriginalModel",
 "chatHighspeedRemainingTime",
 "chatHighspeedRequestFailedFallback",

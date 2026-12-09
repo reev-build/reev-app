@@ -24102,8 +24102,6 @@ class ReevL10nAr extends ReevL10n {
     return 'تنتهي بطاقة Highspeed في ⁨$time⁩';
   }
 
-  @override
-  String get chatHighspeedModelLocked => 'النموذج مقفل أثناء تفعيل Highspeed';
 
   @override
   String chatHighspeedOriginalModel(String model) {

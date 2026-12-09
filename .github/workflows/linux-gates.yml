@@ -1649,6 +1649,32 @@ jobs:
         working-directory: app/android
         run: ./gradlew :app:checkAbiSelection
 
+      - name: the app module's JVM unit tests (approval notification buttons)
+        # The only place a Kotlin unit test under app/android/app/src/test is executed. Without this
+        # step those tests exist and nothing runs them, which is the shape d329 closed for the Rust
+        # auth tests: a test the gate never runs is not a guard. The task's wall time is printed by
+        # the step itself, so the cost of keeping it is a log line rather than an estimate.
+        working-directory: app/android
+        run: |
+          set -o pipefail
+          start=$(date +%s)
+          rc=0
+          ./gradlew :app:testDebugUnitTest --console=plain 2>&1 | tail -40 || rc=$?
+          end=$(date +%s)
+          echo "unit-test task wall: $((end-start))s (gradle exit $rc)"
+          total=0
+          for f in $(find app/build/test-results/testDebugUnitTest -name '*.xml' 2>/dev/null); do
+            n=$(sed -n 's/.*tests="\([0-9]*\)".*/\1/p' "$f" | head -1)
+            total=$((total + ${n:-0}))
+            echo "  $(basename "$f"): ${n:-0} tests"
+          done
+          echo "unit tests executed: $total"
+          if [ "$rc" -ne 0 ]; then echo "unit tests FAILED (exit $rc)"; exit "$rc"; fi
+          if [ "$total" -eq 0 ]; then
+            echo "HARNESS: the unit-test task ran and executed zero tests - that is its own outcome, not a pass"
+            exit 3
+          fi
+
   emu-demo-apks:
     needs: changes
     # Off unless a dispatch asks for it. Ahmed: no build until the work is

@@ -1,12 +1,11 @@
 # The shape a patch has to arrive in
 
 These are the rules a patch has to satisfy to be placeable on this tree. They
-were written for `scripts/verify_patch.py`, which checked them automatically from
-2026-12 to 2026-12-09 and was then deleted with the `patch-guard` job: the job
-passed by having nothing to check, and the checker required a `Base-Commit:` line
-and a `Declared-Files:` block that no patch we ship carries, so it would have
-refused every one of them. The rules are still true and still what a bad patch
-gets caught by; the commands below are the ones we actually run.
+are checked by `scripts/verify_patch.py`, which the placer runs by hand on every
+patch before it is placed. A `patch-guard` job in `linux-gates` used to drive it;
+that job was retired on 2026-12-09 because it passed by having nothing to check.
+The tool stayed, because these rules are what a bad patch actually gets caught
+by, and the commands below are the ones we actually run.
 
 ## Preamble, above the first diff header
 

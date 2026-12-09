@@ -19,6 +19,17 @@ this directory.
    A failure names the file and the hunk. Report it to whoever cut the patch.
    Do not resolve it by hand unless they ask you to, and never skip a hunk.
 
+   Then run the checker in the same worktree, at the same base:
+
+       python3 scripts/verify_patch.py /downloads/change.patch
+
+   It reads the patch's `Base-Commit:` and `Declared-Files:` block, refuses a
+   patch that declares fewer files than it touches or touches a file it did not
+   declare, and requires every hunk's pre-image to be verbatim in the tree. It
+   runs because a person runs it. Nothing in CI does: the job that used to try
+   was retired for passing on an empty directory, so an unchecked patch is a
+   patch nobody ran the checker on, not a patch that passed it.
+
 3. **Apply it with `git am`**, which keeps the author and the commit message:
 
        git am /downloads/change.patch
@@ -43,15 +54,17 @@ this directory.
 
 ## What used to be here, and why it is not
 
-`scripts/verify_patch.py` and a `patch-guard` job in `linux-gates` used to check
-patches parked in this directory. The job was retired on 2026-12-09 on a
-measurement: this directory held nothing but this README, so the job exited
-through its "no patches parked" branch and passed by having nothing to check,
-while lane patches reached CI as commits. The checker required a `Base-Commit:`
-line and a `Declared-Files:` block that no patch we ship carries, so it would
-have refused every one of them at its first check - the documented procedure and
-the real one had diverged that far.
+A `patch-guard` job in `linux-gates` used to check patches parked in this
+directory. The job was retired on 2026-12-09 on a measurement: this directory
+held nothing but this README, so the job exited through its "no patches parked"
+branch and passed by having nothing to check, while lane patches reached CI as
+commits. A self-test for a tool nothing invokes is a green check on something
+that cannot affect the tree.
 
-Both were deleted rather than restored. A self-test for a tool nothing invokes is
-a green check on something that cannot affect the tree, and the placement that
-actually happens is the six steps above.
+The checker itself was never the problem, and it is still the tool the placer
+runs by hand before every placement. It lives in the tree at
+`scripts/verify_patch.py`, with its self-test beside it at
+`scripts/verify_patch_selftest.sh`. It is in step 2 above because that is where
+it is run, and nowhere else: a reader who meets "the checker was deleted" in the
+history and this paragraph should come away knowing there are two copies of that
+story - a retired job and a live tool - rather than that one of them is a lie.

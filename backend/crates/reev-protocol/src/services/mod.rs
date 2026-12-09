@@ -1005,7 +1005,12 @@ mod tests {
         // request: the client sends it, the session service routes it to the engine's
         // interaction/snoozeAutoResolution, and the countdown registry answers. Both ends of the
         // wire land in one series, which is what this census is here to notice.
-        assert_eq!(methods.len(), 188);
+        // 189 is 188 plus the file rewind preview previewFileRewind (session/previewFileRewind), the
+        // read-only query beside fileChanges: the client asks what a rewind of a row's turn would do,
+        // and the host forwards the row's own turn to the engine's preview half. Added by f3b33c87
+        // "rewind: the preview query answers on a real session", which left the census at 188; the
+        // number and this line move here rather than in a re-cut of a commit already pushed.
+        assert_eq!(methods.len(), 189);
         for m in [
             "host/file/readdir",
             "host/git/getRepositorySummary",
@@ -1017,6 +1022,7 @@ mod tests {
             "host/onboarding-record/shouldOnboard",
             "host/feedback/getDeviceSnapshot",
             "host/git-checkpoint/listCheckpoints",
+            "host/zcode-session/previewFileRewind",
         ] {
             assert!(methods.contains(&m), "missing {m}");
         }

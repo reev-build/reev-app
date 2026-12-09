@@ -129,11 +129,16 @@ pub(crate) fn transport_of(r: &Record) -> &'static str {
 
 /// Is `command` runnable on this device: absolute/relative path that exists,
 /// or a name found on PATH (with the platform default when PATH is unset).
-fn command_available(command: &str) -> bool {
+/// `search_path` is the PATH to search; `None` is the process's own (production). A caller that wants
+/// to model a device without a runtime passes a directory instead of editing the process environment.
+fn command_available(command: &str, search_path: Option<&std::ffi::OsStr>) -> bool {
     if command.contains('/') || command.contains('\\') {
         return Path::new(command).is_file();
     }
-    let path = std::env::var_os("PATH").unwrap_or_else(|| std::ffi::OsString::from(DEFAULT_PATH));
+    let path = search_path
+        .map(std::ffi::OsString::from)
+        .or_else(|| std::env::var_os("PATH"))
+        .unwrap_or_else(|| std::ffi::OsString::from(DEFAULT_PATH));
     std::env::split_paths(&path).any(|dir| dir.join(command).is_file())
 }
 
@@ -234,11 +239,19 @@ impl reev_protocol::services::Service for McpStatusSvc {
 /// `mcp/list` extension handler. Holds the user-config root (`files_dir`).
 pub struct McpStatus {
     files_dir: PathBuf,
+    /// Overrides the PATH searched for a stdio command (tests); `None` uses the process's.
+    search_path: Option<std::ffi::OsString>,
 }
 
 impl McpStatus {
     pub fn new(files_dir: &Path) -> Self {
-        Self { files_dir: files_dir.to_path_buf() }
+        Self { files_dir: files_dir.to_path_buf(), search_path: None }
+    }
+
+    /// Same, searching `path` for stdio commands instead of the process PATH.
+    #[cfg(test)]
+    fn with_search_path(files_dir: &Path, path: &Path) -> Self {
+        Self { files_dir: files_dir.to_path_buf(), search_path: Some(path.as_os_str().to_owned()) }
     }
 
     /// Extension dispatch entry: `Some` only for `mcp/list`.
@@ -315,7 +328,7 @@ impl McpStatus {
             // Fail fast on a stdio server whose runtime the device lacks
             // (no Node.js on Android): never leave the UI on "connecting".
             if let Some(cmd) = r.config.get("command").and_then(Value::as_str) {
-                if !command_available(cmd) {
+                if !command_available(cmd, self.search_path.as_deref()) {
                     let snap = Snap {
                         fp,
                         ..Snap::failed(
@@ -384,6 +397,34 @@ mod tests {
         ms.handle("mcp/list", &json!({"mcpServers": servers, "mode": mode}))
             .expect("handled")
             .expect("ok")
+    }
+
+    /// The end-to-end reading for the plugin the store ships: with the user's approval recorded and
+    /// no `node` on the device (the Local profile), host/mcp/list names office-tools and says it
+    /// failed with runtime_unavailable. Before the manifest loader, `statuses` was empty: the server
+    /// was neither healthy nor failed, it was not there. Reference for the declaration and the
+    /// variables: adapters/src/plugins/mcp.ts:23-30, :185-303. The device is modelled by an empty
+    /// search directory handed to McpStatus; the process PATH is never touched.
+    #[test]
+    fn an_approved_office_tools_without_node_reports_failed_runtime_unavailable() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/builtin_plugins");
+        let seeded = reev_extensions::plugins_seed::seed(&home.join(".zcode"), &assets);
+        assert!(seeded.seeded.iter().any(|(n, _)| n == "office-tools"), "{seeded:?}");
+        let id = "office-tools@zcode-plugins-official";
+        reev_extensions::bundles::Registry { root: home.join(".zcode/plugins") }.set_allow(id, "mcp", true).unwrap();
+
+        let empty = tmp.path().join("empty-bin");
+        std::fs::create_dir_all(&empty).unwrap();
+        let r = McpStatus::with_search_path(home, &empty)
+            .handle("mcp/list", &json!({"mode": "connect"}))
+            .expect("handled")
+            .expect("ok");
+        let s = &r["statuses"][format!("{id}:office-tools")];
+        assert_eq!(s["status"], "failed", "{r}");
+        assert_eq!(s["failureKind"], "runtime_unavailable", "{r}");
+        assert_eq!(s["transport"], "stdio");
     }
 
     #[test]

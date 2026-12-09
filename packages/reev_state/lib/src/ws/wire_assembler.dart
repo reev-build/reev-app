@@ -447,7 +447,7 @@ const _stateKeys = {
   'runtimeInitialization', 'revision', 'control', 'sharedContextImport', 'availability',
   'inputRouting', 'meta', 'config', 'modelTransition', 'usage', 'queue', 'pendingInteractions',
   'pendingCommands', 'backgroundWorks', 'subagents', 'workflowRuns', 'goal', 'plan',
-  'workspaceHookAdmission',
+  'workspaceHookAdmission', 'resolvedInteraction',
 };
 
 /// Client-side logical frame validator (mirrors the Rust `is_valid_conversation_frame` checks

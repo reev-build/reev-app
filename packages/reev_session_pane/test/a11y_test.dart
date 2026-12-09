@@ -1,14 +1,11 @@
-// Left on the pane's own row for now: wired to the shipped row, this file's
-// tap-target check fails on that row's Copy control (28.3x33 against the 44
-// this file requires). That is a defect in the shipped row, not in the pane,
-// so the wire-up waits for it rather than loosening the standard.
-
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
+
+import 'support/shipped_rows.dart';
 
 Widget _host(SessionPaneState st, {TextDirection dir = TextDirection.ltr, double scale = 1, bool reduce = false}) {
   return MaterialApp(
@@ -21,7 +18,7 @@ Widget _host(SessionPaneState st, {TextDirection dir = TextDirection.ltr, double
       data: MediaQuery.of(ctx).copyWith(textScaler: TextScaler.linear(scale), disableAnimations: reduce),
       child: Directionality(textDirection: dir, child: child!),
     ),
-    home: SessionPane(controller: FixtureController(st)),
+    home: SessionPane(rowBuilder: shippedRowBuilder(), controller: FixtureController(st)),
   );
 }
 

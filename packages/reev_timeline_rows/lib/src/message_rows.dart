@@ -166,18 +166,24 @@ class _GhostAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Semantics(
-      button: true,
-      label: label,
-      child: InkWell(
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-              minWidth: compact ? 28.3 : ReevSpacing.minTouchTarget,
-              minHeight: compact ? 33 : ReevSpacing.minTouchTarget),
-          child: Tooltip(
-            message: label,
-            child: Icon(icon, size: 14, color: color ?? colors.foregroundSubtle),
+    // The compact bar is 33dp tall with a 28.3pt glyph pitch, both measured off
+    // the reference video, so its own box is under the 44pt tap floor. The
+    // visuals stay as measured and the hit and semantics rects do not: a
+    // control a thumb misses is not a design decision, it is a miss.
+    return MinHitTarget(
+      child: Semantics(
+        button: true,
+        label: label,
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+                minWidth: compact ? 28.3 : ReevSpacing.minTouchTarget,
+                minHeight: compact ? 33 : ReevSpacing.minTouchTarget),
+            child: Tooltip(
+              message: label,
+              child: Icon(icon, size: 14, color: color ?? colors.foregroundSubtle),
+            ),
           ),
         ),
       ),

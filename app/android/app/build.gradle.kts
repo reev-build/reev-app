@@ -188,9 +188,14 @@ abstract class SyncBuiltinPlugins : DefaultTask() {
     @TaskAction
     fun run() {
         val src = sourceDir.get().asFile
-        // A tree counts only when it carries its manifest: a directory of loose files with no
-        // .zcode-plugin/plugin.json is not a plugin and the Rust seeder would skip it.
-        val trees = src.listFiles()?.filter { it.isDirectory && it.resolve(".zcode-plugin/plugin.json").isFile } ?: emptyList()
+        // A tree counts only when it carries its manifest in one of the two places it can be: the
+        // canonical `.zcode-plugin/plugin.json`, or the visible `zcode-plugin/plugin.json` mirror the
+        // reference's mobile staging writes (scripts/build-mobile-runtime.mjs:521-525). A directory of
+        // loose files with neither is not a plugin and the Rust seeder would skip it.
+        val trees = src.listFiles()?.filter {
+            it.isDirectory &&
+                (it.resolve(".zcode-plugin/plugin.json").isFile || it.resolve("zcode-plugin/plugin.json").isFile)
+        } ?: emptyList()
         if (trees.isEmpty()) {
             throw GradleException("bundled plugin trees missing: expected <name>-plugin/.zcode-plugin/plugin.json in $src")
         }
@@ -198,6 +203,19 @@ abstract class SyncBuiltinPlugins : DefaultTask() {
         out.deleteRecursively()
         val dest = out.resolve("builtin_plugins")
         src.copyRecursively(dest, overwrite = true)
+        // Android's asset packager drops hidden directories - `.*` is in the ignore pattern AGP
+        // applies by default - so `.zcode-plugin/` does not reach the device even though it is in
+        // this output directory. The visible mirror is what survives, and the Rust seeder reads it
+        // (backend/crates/reev-extensions/src/plugins_seed.rs, manifest_path). Write it here when a
+        // tree does not carry one, the same way the reference stages its mobile bundle.
+        for (tree in dest.listFiles().orEmpty()) {
+            if (!tree.isDirectory) continue
+            val hidden = tree.resolve(".zcode-plugin")
+            val visible = tree.resolve("zcode-plugin")
+            if (hidden.resolve("plugin.json").isFile && !visible.resolve("plugin.json").isFile) {
+                hidden.copyRecursively(visible, overwrite = true)
+            }
+        }
     }
 }
 

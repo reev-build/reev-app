@@ -83,6 +83,7 @@ ComposerLabels composerLabelsFrom(
         plugins: l.chatMentionPluginsTitle,
         files: l.chatMentionFilesTitle,
         sessions: l.chatMentionSessionsTitle,
+        boards: l.chatMentionWhiteboardsTitle,
       ),
       contextTitle: l.chatContextUsageTitle,
       contextDescription: l.chatContextUsageDescription,

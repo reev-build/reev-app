@@ -90,8 +90,8 @@ class MentionEntry {
 
 /// App-provided candidates the wire config does not carry.
 class MentionCatalog {
-  const MentionCatalog({this.plugins = const [], this.sessions = const [], this.subagents = const []});
-  final List<MentionEntry> plugins, sessions, subagents;
+  const MentionCatalog({this.plugins = const [], this.sessions = const [], this.subagents = const [], this.boards = const []});
+  final List<MentionEntry> plugins, sessions, subagents, boards;
 }
 
 final mentionCatalogProvider = Provider<MentionCatalog>((_) => const MentionCatalog());
@@ -105,8 +105,9 @@ class SuggestionTitles {
       required this.skills,
       required this.plugins,
       required this.files,
-      required this.sessions});
-  final String commands, agents, skills, plugins, files, sessions;
+      required this.sessions,
+      this.boards = 'Boards'});
+  final String commands, agents, skills, plugins, files, sessions, boards;
 }
 
 List<MentionEntry> _filterEntries(List<MentionEntry> all, String query, {bool describe = true}) {
@@ -240,6 +241,7 @@ class ComposerSuggestionSource {
           group: titles.files,
         ),
       ..._entries(_filterEntries(c.sessions, query), ReevChipKind.session, titles.sessions, preview),
+      ..._entries(_filterEntries(c.boards, query), ReevChipKind.session, titles.boards, preview),
     ];
   }
 

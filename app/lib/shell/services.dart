@@ -8,6 +8,7 @@ import '../screens/active_composer_base.dart';
 import 'host_services.dart';
 import 'mention_hub.dart';
 import 'network_state.dart';
+import 'whiteboard_store.dart';
 
 /// Picked-file registry. The composer port only passes (id, name); the app
 /// registers bytes under the upload id at file-pick time and the WS upload
@@ -182,5 +183,25 @@ Future<String> prewarmDraftSession(WidgetRef ref, String workspaceId,
         workspaceId: workspaceId, sessionId: sessionId, commandId: commandId);
 
 /// `@` catalog: hub-backed sessions/plugins/subagents (see mention_hub.dart,
-/// A1/B1/B3). Kept under the historical name for the bootstrap override.
-final sessionMentionCatalogProvider = hubMentionCatalogProvider;
+/// A1/B1/B3), plus the device-local whiteboards. Boards have no hub on
+/// purpose (mention_hub.dart:37, whiteboard_store.dart), so they are read
+/// from the workspace's local store and offered beside the sessions, which is
+/// what the reference's mention panel does with them
+/// (packages/ui/src/mentions/providers/whiteboardMentionProvider.ts:7-50
+/// @ REEV archive 2026-12-01 (copy c7735821, 26,141 files)). Kept under the
+/// historical name for the bootstrap override.
+final sessionMentionCatalogProvider = Provider<MentionCatalog>((ref) {
+  final hub = ref.watch(hubMentionCatalogProvider);
+  final base = ref.watch(activeComposerBaseProvider);
+  final boards = base == null
+      ? const <WhiteboardBoard>[]
+      : ref.watch(
+          whiteboardBoardsProvider(whiteboardWorkspaceKey(base.workspace)));
+  if (boards.isEmpty) return hub;
+  return MentionCatalog(
+    plugins: hub.plugins,
+    sessions: hub.sessions,
+    subagents: hub.subagents,
+    boards: [for (final b in boards) MentionEntry(b.id, b.name)],
+  );
+});

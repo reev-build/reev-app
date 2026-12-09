@@ -1123,10 +1123,12 @@ def gone_declarations(lines):
 
 
 def tree_references(symbol, skip_lines):
-    """Files (and counts) that still name `symbol`, outside skip_lines[file] ranges.
+    """Dart files (and counts) that still name `symbol`, outside skip_lines[file] ranges.
 
     A plain word-boundary search with comments and string literals removed. It is
-    deliberately not scope-aware: a false positive costs a lane one grep.
+    deliberately not scope-aware: a false positive costs a lane one grep. It IS
+    language-aware, because the declaration it looks for came out of a .dart file:
+    see the extension filter below.
     """
     pattern = re.compile(r"\b" + re.escape(symbol) + r"\b")
     root = repo_root()
@@ -1135,6 +1137,14 @@ def tree_references(symbol, skip_lines):
         dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
         for fn in filenames:
             if os.path.splitext(fn)[1].lower() in SKIP_EXT:
+                continue
+            # A declaration this check can fire on is read out of Dart source
+            # (declaration_name), so a reference to it is Dart source too. The
+            # word in a README sentence or a Python comment is not a call site:
+            # counting prose made `populated` fail on a pdf plugin's SKILL.md and
+            # on an xlsx.py, and the only way through was --allow-live-references,
+            # which is a check nobody reads.
+            if not fn.endswith(".dart"):
                 continue
             full = os.path.join(dirpath, fn)
             rel = os.path.relpath(full, root).replace(os.sep, "/")

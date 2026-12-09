@@ -694,6 +694,45 @@ else
   bad "counted a same-named private declaration in another library (output: $out)"
 fi
 
+# 11e. A reference is Dart source. The same word in prose or in another language
+# is not a call site, and counting it made `populated` fail on a pdf plugin's
+# SKILL.md and an xlsx.py comment - the false positive that teaches a lane to pass
+# --allow-live-references by habit.
+printf 'class Gadget2 {\n  const Gadget2();\n}\nvoid keep3() {}\n' > app/gadget2.dart
+printf 'The Gadget2 row is populated from the wire.\n' > notes.md
+printf 'def g():\n    Gadget2 = None\n    return Gadget2\n' > helper.py
+git add -A && git commit -qm gadget2
+{
+  echo "Declared-Files:"; echo "app/gadget2.dart"; echo "Base-Commit: $(git rev-parse HEAD)"; echo
+  cat <<'PATCH'
+diff --git a/app/gadget2.dart b/app/gadget2.dart
+--- a/app/gadget2.dart
++++ b/app/gadget2.dart
+@@ -1,4 +1,1 @@
+-class Gadget2 {
+-  const Gadget2();
+-}
+ void keep3() {}
+PATCH
+} > "$work/prose-only.patch"
+out="$(python3 "$guard" "$work/prose-only.patch" 2>&1)"
+if [ $? -eq 0 ]; then
+  ok "a name in prose or in another language is not a surviving Dart reference"
+else
+  bad "counted prose as a reference (output: $out)"
+fi
+
+# 11f. ...and the same name in a Dart file is still a failure. The narrowing above
+# must not have widened into "no references are ever found".
+printf 'void b2() { print(Gadget2()); }\n' > app/uses_gadget2.dart
+git add -A && git commit -qm uses-gadget2
+out="$(python3 "$guard" "$work/prose-only.patch" 2>&1)"
+if [ $? -ne 0 ] && printf '%s' "$out" | grep -q 'uses_gadget2.dart'; then
+  ok "a surviving reference in Dart source still fails, and names the file"
+else
+  bad "a Dart reference went unfound after the scope narrowing (output: $out)"
+fi
+
 # --- the built commit message, not the patch it came from --------------------
 # 976cfd22 landed with its whole Declared-Files block inside its subject line: the
 # preamble was inserted before the blank line that ends the Subject block, and the

@@ -1296,6 +1296,13 @@ jobs:
             exit 1
           fi
           echo "$committed matches what the generator produces."
+      - name: the design tokens are what gen_dart.py produces
+        # gen_dart.py writes the three token classes from assets/tokens.resolved.json, and the
+        # committed form is its output after `dart format`, so a raw diff reds on line wrapping.
+        # The checker compares the tokens and names each one with both values: a red that says
+        # "ReevColors.zaiLight.accent: committed 0xFFEBF4FF, gen_dart.py produces 0xFF112233"
+        # is one nobody can silence by regenerating. 13ms measured on 2026-12-10.
+        run: python3 packages/reev_design/tool/check_tokens.py .
   # Screens on a runner emulator. Revyl minutes are finite and per project, and
   # what goes wrong most often is visual: a screen that is missing, or a section
   # that never rendered. This boots a headless x86_64 emulator on the runner,

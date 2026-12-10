@@ -198,8 +198,16 @@ Map<String, Object?>? _wire(
       payloadByWire[wireRowId(r.id)] = r.payload;
       return map('toolCall', {
         'toolName': r.toolName,
+        // The wire's own six statuses, which is what the card parses
+        // (reev_tool_cards model.dart: ToolRowStatus is documented as "six wire
+        // statuses of a V4 ToolCallRow"): inputStreaming, pendingApproval,
+        // running, success, error, cancelled. 'complete' and 'failed' were
+        // invented here, and an invented value is not a cosmetic key: that
+        // parser has no case for it and falls through to
+        // ToolRowStatus.pendingApproval, so a finished tool was read as one
+        // waiting on the user, which the app's card draws as its pending state.
         'status':
-            r.running ? 'running' : (r.needsAction ? 'failed' : 'complete'),
+            r.running ? 'running' : (r.needsAction ? 'error' : 'success'),
         'toolCallId': r.id,
         // The pane hands the tool payload straight to the card builder, so the
         // wire row's display line comes from the payload's own summary keys.

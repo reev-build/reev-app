@@ -46,6 +46,11 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  # The app-path gen-ui golden swaps the WebView platform in the test VM
+  # (app/test/support/fake_webview_platform.dart); this is the package whose
+  # `WebViewPlatform.instance` that seam belongs to, already resolved
+  # transitively through webview_flutter at the same version.
+  webview_flutter_platform_interface: ^2.15.1
   reev_test_support:
     path: ../packages/reev_test_support
   flutter_lints: any

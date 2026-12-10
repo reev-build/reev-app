@@ -8,8 +8,13 @@
 // would otherwise be built and unreachable.
 //
 // The card's own content needs a WebView, which the test VM has none of, so the
-// card lands in its error state. That is the assertion's point: the card is
-// mounted where the marker was, and the marker is gone.
+// platform is faked through webview_flutter's own seam
+// (support/fake_webview_platform.dart): `WebViewPlatform.instance`, not a field
+// added to any production type. With it the card mounts in its content state,
+// which is what the golden below is a picture of.
+//
+// The finder cases stay finder cases: the golden is the picture, and a picture
+// alone would not say which widget was mounted or that the marker was gone.
 import 'package:flutter/widgets.dart' hide Row;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,20 +33,32 @@ import 'package:reev_session_pane/reev_session_pane.dart'
     show GenUiCard, TimelineScrollMemory;
 import 'package:reev_state/reev_state.dart';
 import 'package:reev_timeline_rows/reev_timeline_rows.dart' show ReevRowClock;
+import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart'
+    show WebViewPlatform;
 
 import 'support.dart';
+import 'support/fake_webview_platform.dart';
 import 'support/test_sessions_index.dart';
 
 /// The host transport, as far as this test needs one: a non-null HostRpc is
 /// what makes SessionScreen build a GenUiHost at all (session_screen.dart's
 /// _genUiHost returns null without one), and the card asks it for the document
-/// on mount. Nothing here has to answer usefully - the assertion is about what
-/// the reply row draws, not about what the artifact contains - so every method
-/// resolves to null and the card falls back to its error state.
+/// on mount. The answer is the hub's own shape for `host/gen-ui/readDocument`
+/// (app/lib/shell/gen_ui_host.dart: readDocument reads `path` and `html` out of
+/// the result), so the card reaches its content state; every other method
+/// resolves to null, which is what an absent widget state looks like.
 /// One fixed instant, so the reply's time label is the same on every run.
 DateTime _pinnedClock() => DateTime(2026, 1, 1, 21, 33);
 
-HostRpc _hostRpc() => (String method, Map<String, dynamic> params) async => null;
+HostRpc _hostRpc() => (String method, Map<String, dynamic> params) async {
+      if (method == 'host/gen-ui/readDocument') {
+        return <String, Object?>{
+          'path': '/w/chart.html',
+          'html': '<p>Chart</p>',
+        };
+      }
+      return null;
+    };
 
 List<Row> _rows(String reply) => [
       {'rowId': 1, 'kind': 'turnHeader', 'turnIndex': 1, 'turnId': 't1'},
@@ -57,6 +74,10 @@ List<Row> _rows(String reply) => [
 
 void main() {
   setUpAll(loadReevTestFonts);
+  // One fake for the file: webview_flutter refuses a null instance, and the
+  // platform is process-wide, so it is registered once rather than per case.
+  final webView = FakeWebViewPlatform();
+  setUpAll(() => WebViewPlatform.instance = webView);
   setUpAll(() async => initializeDateFormatting());
   setUp(TimelineScrollMemory.shared.clear);
 
@@ -123,6 +144,24 @@ void main() {
         reason: 'the marker is replaced by the card, not left beside it');
     expect(find.textContaining('Here is the chart.'), findsOneWidget,
         reason: 'the text around the reference still renders as the reply');
+  });
+
+  testWidgets('the app path draws the card, and the picture is the proof',
+      (t) async {
+    // The row's closing condition: an image of the card drawn by the real
+    // conversation surface, in its content state. The webview body is the fake's
+    // flat rectangle; everything around it is the app's own reply row.
+    webView.loaded.clear();
+    await mount(t,
+        'Here is the chart.\n\n'
+        '::visualize{"path":"/w/chart.html","title":"Chart"}');
+    expect(webView.loaded, isNotEmpty,
+        reason: 'the card asked the platform for its document, so this is the '
+            'content state and not the error state');
+    await expectLater(
+      find.byType(GenUiCard),
+      matchesGoldenFile('goldens/gen_ui_reply_card_390x844.png'),
+    );
   });
 
   testWidgets('a reference with no usable path draws its status, not the marker',

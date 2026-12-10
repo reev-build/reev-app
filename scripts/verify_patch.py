@@ -162,6 +162,38 @@ def placeholders(lines):
     return hits
 
 
+TRAILER_KEYS = ("Base-Commit:", "Row:", "Declared-Files:")
+
+
+def trailer_position(lines):
+    """Trailer keys that sit below the `---` separator, as (line number, key).
+
+    `git am` keeps the commit message above that line and discards everything
+    under it. A block placed below it is therefore read by every check in this
+    file - the text is right there - while the commit the patch produces carries
+    none of it. That is not hypothetical: on 2026-12-10 four patches were cut
+    with the block under the separator, this checker passed all four, and the
+    commits landed with no Base-Commit, no Row and no Declared-Files. The placer
+    restored the block by hand and said so in each body.
+
+    Read only above the first diff header: `---` also begins every hunk's
+    old-side file line, and only a line that is exactly `---` is the separator.
+    """
+    sep = None
+    hits = []
+    for n, line in enumerate(lines, 1):
+        if line.startswith("diff --git"):
+            break
+        if sep is None:
+            if line.rstrip() == "---":
+                sep = n
+            continue
+        for key in TRAILER_KEYS:
+            if line.startswith(key):
+                hits.append((n, key.rstrip(":")))
+    return hits
+
+
 def declared_files(path, lines):
     """The files the patch says it touches, or None when it says nothing."""
     names = []
@@ -1280,6 +1312,17 @@ def verify(path, allow_stale_base=False, allow_live_refs=False, earlier_files=No
               "regions.")
         return False
 
+    dropped = trailer_position(lines)
+    if dropped:
+        where = ", ".join(f"{key} at patch line {n}" for n, key in dropped)
+        print(f"FAIL {name}: the trailer block sits BELOW the '---' separator ({where}). "
+              "`git am` keeps the message above that line and drops everything under it, so "
+              "the commit this patch produces carries none of those trailers while this "
+              "check reads them and passes. Move the block above '---', directly under the "
+              "body, and re-cut. Four patches cut on 2026-12-10 had their trailers restored "
+              "by hand for exactly this, and nothing in this file said so.")
+        return False
+
     counts = hunk_counts(lines)
     if counts:
         for line_no, path, od, oseen, nd, nseen in counts:
@@ -1655,10 +1698,77 @@ def check_message(path):
     return True
 
 
+SELF_TEST_BLOCK = """Base-Commit: 2222222222222222222222222222222222222222
+Row: todo-SELFTEST
+Declared-Files:
+  a.txt
+"""
+
+SELF_TEST_PATCH = """From 1111111111111111111111111111111111111111 Mon Sep 17 00:00:00 2001
+From: Self Test <self@test.invalid>
+Subject: [PATCH] self test fixture
+
+Body line that carries the finding.
+
+{block}---
+ a.txt | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/a.txt b/a.txt
+index 0000000..1111111 100644
+--- a/a.txt
++++ b/a.txt
+@@ -1 +1 @@
+-a
++b
+"""
+
+
+def self_test():
+    """Two fixtures, one verdict each, for the trailer-position check.
+
+    The pair is the point: a check that only ever sees the bad shape cannot tell
+    a refusal from a check that refuses everything, and a check that only sees
+    the good shape is the one that was already here. The good fixture is a patch
+    this check must leave alone; the bad one is the same patch with the same
+    block moved under the separator, which is what four patches did on
+    2026-12-10.
+    """
+    ok = True
+    good = SELF_TEST_PATCH.format(block=SELF_TEST_BLOCK).splitlines()
+    bad_lines = SELF_TEST_PATCH.format(block="").splitlines()
+    sep = bad_lines.index("---")
+    bad = bad_lines[:sep + 1] + SELF_TEST_BLOCK.splitlines() + bad_lines[sep + 1:]
+
+    good_hits = trailer_position(good)
+    if good_hits:
+        ok = False
+        print(f"FAIL self-test: the block ABOVE '---' was reported as dropped "
+              f"({good_hits}). A check that refuses a correct patch is the failure "
+              "mode this fixture exists for.")
+    else:
+        print("PASS self-test: block above '---' is not reported")
+
+    bad_hits = trailer_position(bad)
+    keys = sorted(key for _, key in bad_hits)
+    if keys != ["Base-Commit", "Declared-Files", "Row"]:
+        ok = False
+        print(f"FAIL self-test: the block BELOW '---' produced {bad_hits or 'no hits'}, "
+              "expected Base-Commit, Declared-Files and Row with their line numbers.")
+    elif any(n <= sep + 1 for n, _ in bad_hits):
+        ok = False
+        print(f"FAIL self-test: a hit was reported above the separator (sep line {sep + 1}): "
+              f"{bad_hits}")
+    else:
+        print(f"PASS self-test: block below '---' is reported at line(s) "
+              f"{', '.join(str(n) for n, _ in bad_hits)}")
+    return 0 if ok else 1
+
+
 def main(argv):
     check_self_age()
     if len(argv) < 2:
-        print("usage: verify_patch.py PATCH [PATCH...] | --message MSGFILE...", file=sys.stderr)
+        print("usage: verify_patch.py PATCH [PATCH...] | --message MSGFILE... | --self-test", file=sys.stderr)
         return 2
     args = argv[1:]
     if "--message" in args:
@@ -1673,6 +1783,8 @@ def main(argv):
                   file=sys.stderr)
             return 2
         return 0 if all(check_message(m) for m in rest) else 1
+    if "--self-test" in args:
+        return self_test()
     if "--triage" in args:
         for a in [x for x in args if x != "--triage"]:
             triage(a)

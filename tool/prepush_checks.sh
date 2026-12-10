@@ -123,6 +123,11 @@ c_toolchain_pin() {
 
 c_i18n() { python3 packages/reev_l10n/tool/check_i18n.py; }
 c_i18n_selftest() { python3 packages/reev_l10n/tool/check_i18n_selftest.py; }
+# The placer's checker is not on the gate's list - linux-gates never runs it - but its
+# self-test is here because a self-test that runs when a person remembers is a test that
+# stops running. Two fixtures, no build, no network: the cost is nothing next to a checker
+# that the next person to edit it can break in silence.
+c_verify_patch_selftest() { python3 scripts/verify_patch.py --self-test; }
 c_skills_bundle() { python3 tool/skills_bundle_check.py; }
 
 c_host_channels() {
@@ -299,6 +304,7 @@ c_package_tests() {
 run_check every-job               toolchain_pin               c_toolchain_pin
 run_check dart-packages            check_i18n                  c_i18n
 run_check dart-packages            check_i18n_selftest         c_i18n_selftest
+run_check every-job               verify_patch_selftest       c_verify_patch_selftest
 run_check builtin-skills-bundle    skills_bundle_check         c_skills_bundle
 run_check generated-drift          host_channels_table         c_host_channels
 run_check generated-drift          design_tokens               c_tokens

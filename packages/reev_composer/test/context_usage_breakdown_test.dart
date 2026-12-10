@@ -18,7 +18,11 @@ Widget host(Widget child) => MaterialApp(
       home: Material(child: Center(child: child)),
     );
 
-const _usage = TaskUsage(used: 42000, size: 200000, cacheHitRate: 0.9);
+// A normal session's count is the provider's, and the wire says so. This fixture
+// used to omit the label, which read as the provider caption only because nothing
+// looked at it; an unlabelled count now reads as an estimate.
+const _usage =
+    TaskUsage(used: 42000, size: 200000, cacheHitRate: 0.9, source: 'provider');
 
 final l = lookupReevL10n(const Locale('en'));
 
@@ -162,6 +166,7 @@ void main() {
         breakdownFailedLabel: labels.contextBreakdownFailed,
         breakdownEstimateLabel: labels.contextBreakdownEstimate,
         providerCaption: labels.contextProviderCaption,
+        estimateCaption: labels.contextEstimateCaption,
         noProviderCountLabel: labels.contextNoProviderCount,
         showEmpty: showEmpty,
         contextBreakdown: () async => [
@@ -267,6 +272,79 @@ void main() {
         find.text(labels.contextBreakdownUnavailable), findsNWidgets(2),
         reason: 'the unmeasured rows say so in Arabic');
     expect(find.textContaining('meta_user_context'), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
+  // The header caption is a claim about where the number came from, so it has to
+  // follow `contextWindow.source` rather than being printed over whatever arrived.
+  // `provider` is the only label that earns the provider sentence; `estimate`,
+  // an unrecognised label and no label at all all read as an estimate, because
+  // the two mistakes are not equal: naming the provider for a local estimate is
+  // a false claim, while calling a provider count an estimate is a weaker claim
+  // about the same number.
+  for (final (what, source, key) in [
+    ('a provider count names the provider', 'provider',
+        'context-provider-caption'),
+    ('a compaction estimate says it is one', 'estimate',
+        'context-estimate-caption'),
+    ('an unrecognised label reads as an estimate', 'somewhere_else',
+        'context-estimate-caption'),
+    ('no label at all reads as an estimate', null, 'context-estimate-caption'),
+  ]) {
+    testWidgets('the provenance line follows the wire label: $what',
+        (t) async {
+      t.view.physicalSize = const Size(412, 915) * 2;
+      t.view.devicePixelRatio = 2;
+      addTearDown(t.view.reset);
+      final en = await ReevL10n.delegate.load(const Locale('en'));
+      final labels = composerLabelsFrom(en);
+      final usage = TaskUsage(
+          used: 42000, size: 200000, cacheHitRate: 0.9, source: source);
+      await t.pumpWidget(host(ring(labels: labels, usage: usage)));
+      await t.tap(find.byKey(const ValueKey('context-usage')));
+      await t.pumpAndSettle();
+
+      expect(find.byKey(ValueKey(key)), findsOneWidget,
+          reason: 'source $source drew the wrong caption');
+      final drawn = t.widget<Text>(find.byKey(ValueKey(key))).data!;
+      expect(drawn,
+          key == 'context-provider-caption'
+              ? labels.contextProviderCaption
+              : labels.contextEstimateCaption);
+      // The other sentence is not on screen: two provenance claims in one popup
+      // would leave the reader to pick one.
+      expect(
+          find.text(key == 'context-provider-caption'
+              ? labels.contextEstimateCaption
+              : labels.contextProviderCaption),
+          findsNothing);
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  testWidgets('an estimate after a compaction says so in Arabic', (t) async {
+    t.view.physicalSize = const Size(412, 915) * 2;
+    t.view.devicePixelRatio = 2;
+    addTearDown(t.view.reset);
+    final ar = await ReevL10n.delegate.load(const Locale('ar'));
+    final labels = composerLabelsFrom(ar);
+    final usage = TaskUsage(
+        used: 42000, size: 200000, cacheHitRate: 0.9, source: 'estimate');
+    await t.pumpWidget(MaterialApp(
+      theme: ReevTheme.zaiDark(),
+      debugShowCheckedModeBanner: false,
+      home: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Material(child: Center(child: ring(labels: labels, usage: usage))),
+      ),
+    ));
+    await t.tap(find.byKey(const ValueKey('context-usage')));
+    await t.pumpAndSettle();
+    final caption =
+        t.widget<Text>(find.byKey(const ValueKey('context-estimate-caption')));
+    expect(RegExp(r'[\u0600-\u06FF]').hasMatch(caption.data!), isTrue,
+        reason: 'estimate caption read "${caption.data}"');
+    expect(caption.data, isNot(labels.contextProviderCaption));
     expect(t.takeException(), isNull);
   });
 }

@@ -94,6 +94,7 @@ ComposerLabels composerLabelsFrom(
       contextBreakdownFailed: l.chatContextUsageBreakdownFailed,
       contextBreakdownEstimate: l.chatContextUsageBreakdownEstimate,
       contextProviderCaption: l.chatContextUsageProviderCaption,
+      contextEstimateCaption: l.chatContextUsageEstimateCaption,
       contextNoProviderCount: l.chatContextUsageNoProviderCount,
       // Already in the catalog and Arabic is translated; the widget's own
       // defaults are English stand-ins, so leaving them unpassed showed

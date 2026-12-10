@@ -15,8 +15,15 @@ class TaskUsage {
       required this.size,
       this.costAmount,
       this.costCurrency,
-      this.cacheHitRate});
+      this.cacheHitRate,
+      this.source});
   final int used, size;
+
+  /// Where [used] came from on the wire: `provider` when the provider counted
+  /// the last request, `estimate` when a compaction replaced that count with
+  /// the engine's own estimate of the rewritten view, null when the host sent
+  /// no label. Anything other than `provider` reads as an estimate downstream.
+  final String? source;
 
   /// Average cache hit rate as a 0..1 ratio, or null when the provider has not
   /// reported cache usage. Null is unknown, not 0%.

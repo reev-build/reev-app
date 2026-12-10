@@ -22754,7 +22754,11 @@
  },
  "chatContextUsageProviderCaption": "قغجث ذص فدج ساغف عجظقجغف, اغ تضقصفجث بن فدج طعضكذثجع (ذصطقف + تاتدج عجاث + تاتدج لعذفج)",
  "@chatContextUsageProviderCaption": {
-  "description": "Caption under the used/total line, naming where that number comes from (engine.rs:1907). New id, no reference source key."
+  "description": "Caption under the used/total line, naming where that number comes from (engine.rs:1951, source=provider). New id, no reference source key."
+ },
+ "chatContextUsageEstimateCaption": "جغفذشافجث احفجع ا تضشطاتفذضص, صضف ا طعضكذثجع تضقصف",
+ "@chatContextUsageEstimateCaption": {
+  "description": "Caption under the used/total line whenever contextWindow.source is not provider: engine.rs:3771 emit_context_estimate after a compaction, applied by v4_bridge.rs:1007. An absent or unrecognised label reads as this, never as the provider caption."
  },
  "chatContextUsageNoProviderCount": "صض طعضكذثجع تضقصف نجف. صضفدذصخ داغ بججص شجاغقعجث ذص فدذغ غجغغذضص",
  "@chatContextUsageNoProviderCount": {

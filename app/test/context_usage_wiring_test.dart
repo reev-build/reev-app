@@ -54,6 +54,37 @@ void main() {
     c.dispose();
   });
 
+  test('the usage label is pushed with the number it describes', () {
+    final labels = <String?>[];
+    final calls = <List<int>>[];
+    final c = StateSessionController(
+      sessionId: 's1',
+      loadOlderFn: () async {},
+      stopFn: () async {},
+      usageFn: (u, s) => calls.add([u, s]),
+      usageSourceFn: labels.add,
+    );
+    // A compaction rewrites the count as an estimate and says so; the provider's
+    // own usage event says provider; a host that sends no label sends null,
+    // which the composer reads as an estimate rather than as a provider count.
+    c.update(withUsage({
+      'contextWindow': {'usedTokens': 10, 'maxTokens': 100, 'source': 'estimate'}
+    }));
+    c.update(withUsage({
+      'contextWindow': {'usedTokens': 20, 'maxTokens': 100, 'source': 'provider'}
+    }));
+    c.update(withUsage({
+      'contextWindow': {'usedTokens': 30, 'maxTokens': 100}
+    }));
+    expect(labels, ['estimate', 'provider', null]);
+    expect(calls, [
+      [10, 100],
+      [20, 100],
+      [30, 100]
+    ]);
+    c.dispose();
+  });
+
   test('a controller without a usage sink still updates', () {
     final c = controller();
     c.update(withUsage({

@@ -126,6 +126,7 @@ class StateSessionController implements pane.SessionPaneController {
     this.showReasoningFn,
     this.usageFn,
     this.usageCacheFn,
+    this.usageSourceFn,
     this.contextBreakdownFn,
     this.hookGateEnabled = false,
     this.pendingLedger,
@@ -149,6 +150,13 @@ class StateSessionController implements pane.SessionPaneController {
   /// reported none: unknown, not 0%. Separate from [usageFn] so its (int, int)
   /// shape stays as it is.
   final void Function(double? hitRate)? usageCacheFn;
+
+  /// `usage.contextWindow.source` from the same snapshot, pushed just before
+  /// [usageFn] so the sink never builds a usage object from a stale label.
+  /// `provider` means the provider counted the last request; `estimate` means a
+  /// compaction rewrote the view and the engine estimated it. Null when the
+  /// host sent no label, which the composer reads as an estimate.
+  final void Function(String? source)? usageSourceFn;
 
   /// Opens the context breakdown popup: the hub call, resolved when the config
   /// was built (never a WidgetRef, which throws once the widget is gone). Null
@@ -1652,6 +1660,11 @@ class StateSessionController implements pane.SessionPaneController {
       rate = d > 1 ? d / 100 : (d < 0 ? 0 : d);
     }
     usageCacheFn?.call(rate);
+    // The label travels with the number it describes. `context.estimate` (a
+    // compaction that rewrote the view) stamps the window `estimate`; the
+    // provider's own usage event stamps it `provider` (v4_bridge.rs:1007-1015).
+    final src = w['source'];
+    usageSourceFn?.call(src is String ? src : null);
     fn(used.toInt(), size.toInt());
   }
 

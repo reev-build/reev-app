@@ -1598,6 +1598,7 @@
   "chatContextUsageBreakdownFailed": "تعذّر تحميل التفصيل",
   "chatContextUsageBreakdownEstimate": "تقدير من الطلب المجمّع، وليس عدًّا من المزوّد",
   "chatContextUsageProviderCaption": "المستخدم في الطلب الأخير بحسب عدّ المزوّد (الإدخال وقراءة الذاكرة المؤقتة وكتابتها)",
+  "chatContextUsageEstimateCaption": "مقدّر محليًا بعد الضغط، وليس عدًّا من المزوّد",
   "chatContextUsageNoProviderCount": "لا يوجد عدّ من المزوّد بعد. لم يُقس شيء في هذه الجلسة",
   "chatContextUsageCompress": "ضغط",
   "chatContextUsageCompressDescription": "أرسل ⁨{command}⁩ لضغط السياق الحالي",

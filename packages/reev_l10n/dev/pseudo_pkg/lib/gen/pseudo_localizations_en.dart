@@ -17445,6 +17445,10 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
       'Used in the last request, as counted by the provider (input + cache read + cache write)';
 
   @override
+  String get chatContextUsageEstimateCaption =>
+      'Estimated after a compaction, not a provider count';
+
+  @override
   String get chatContextUsageNoProviderCount =>
       'No provider count yet. Nothing has been measured in this session';
 
@@ -46261,6 +46265,10 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String get chatContextUsageProviderCaption =>
       '[Üšéđ îñ ŧhé łàšŧ réqüéšŧ, àš çõüñŧéđ bý ŧhé prõvîđér (îñpüŧ + çàçhé réàđ + çàçhé wrîŧé)····~~~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String get chatContextUsageEstimateCaption =>
+      '[Éšŧîmàŧéđ àfŧér à çõmpàçŧîõñ, ñõŧ à prõvîđér çõüñŧ····~~~~~~~~~~]';
 
   @override
   String get chatContextUsageNoProviderCount =>

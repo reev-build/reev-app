@@ -30017,11 +30017,17 @@ abstract class ReevPseudoL10n {
   /// **'Estimated from the assembled request, not a provider count'**
   String get chatContextUsageBreakdownEstimate;
 
-  /// Caption under the used/total line, naming where that number comes from (engine.rs:1907). New id, no reference source key.
+  /// Caption under the used/total line, naming where that number comes from (engine.rs:1951, source=provider). New id, no reference source key.
   ///
   /// In en, this message translates to:
   /// **'Used in the last request, as counted by the provider (input + cache read + cache write)'**
   String get chatContextUsageProviderCaption;
+
+  /// Caption under the used/total line whenever contextWindow.source is not provider: engine.rs:3771 emit_context_estimate after a compaction, applied by v4_bridge.rs:1007. An absent or unrecognised label reads as this, never as the provider caption.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimated after a compaction, not a provider count'**
+  String get chatContextUsageEstimateCaption;
 
   /// Stands in for the used/total line before the first response, when usedTokens is absent rather than zero. New id, no reference source key.
   ///

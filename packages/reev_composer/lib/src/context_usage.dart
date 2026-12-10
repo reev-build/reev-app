@@ -55,6 +55,7 @@ class ComposerContextUsage extends StatelessWidget {
         'Estimated from the assembled request, not a provider count',
     this.providerCaption =
         'Used in the last request, as counted by the provider (input + cache read + cache write)',
+    this.estimateCaption = 'Estimated after a compaction, not a provider count',
     this.noProviderCountLabel =
         'No provider count yet. Nothing has been measured in this session',
   });
@@ -74,6 +75,11 @@ class ComposerContextUsage extends StatelessWidget {
   /// (engine.rs:3706). Two numbers from two sources in one popup read as one
   /// measurement unless the popup says otherwise, so each carries its own line.
   final String providerCaption;
+
+  /// The same line when the count is not the provider's: after a compaction the
+  /// engine replaces `usedTokens` with its own estimate of the rewritten view
+  /// and marks the window `estimate` (engine.rs:3771, v4_bridge.rs:1007).
+  final String estimateCaption;
 
   /// Stands in for the used/total line before the first response of a session,
   /// when the provider has counted nothing yet and usedTokens is absent rather
@@ -154,6 +160,8 @@ class ComposerContextUsage extends StatelessWidget {
           // session where a user most wants to know what is filling the context.
           load: contextBreakdown,
           providerCaption: providerCaption,
+          estimateCaption: estimateCaption,
+          source: usage?.source,
           noProviderCountLabel: noProviderCountLabel,
           panelMax: breakdownPanelMaxFor(context),
           unavailableLabel: breakdownUnavailableLabel,
@@ -214,6 +222,8 @@ class _UsageEntry extends PopupMenuEntry<void> {
       this.load,
       this.panelMax = ComposerContextUsage.kBreakdownPanelMin,
       this.providerCaption = '',
+      this.estimateCaption = '',
+      this.source,
       this.noProviderCountLabel,
       required this.unavailableLabel,
       required this.failedLabel,
@@ -237,7 +247,23 @@ class _UsageEntry extends PopupMenuEntry<void> {
   /// One line under the summary naming where that number came from, and the
   /// line that stands in for it when no provider has counted anything yet.
   final String providerCaption;
+
+  /// The line for every count the provider did not produce, and the label the
+  /// count arrived with. See [_provenanceCaption] for why the default is this
+  /// one and not the provider's.
+  final String estimateCaption;
+  final String? source;
   final String? noProviderCountLabel;
+
+  /// Which caption [summary] gets. Only `provider` lets the screen name the
+  /// provider; `estimate`, an unrecognised label, and no label at all fall to
+  /// [estimateCaption]. The two errors are not equal: claiming the provider for
+  /// a local estimate is a false claim about where a number came from, while
+  /// calling a provider count an estimate is a weaker claim about the same
+  /// number. Fail toward the weaker one - and do not "fix" this default back to
+  /// the provider, which is the mistake this comment exists to prevent.
+  String get _provenanceCaption =>
+      source == 'provider' ? providerCaption : estimateCaption;
   final String unavailableLabel, failedLabel, estimateLabel;
   final String? compressLabel, compressDescription;
   final VoidCallback? onCompress;
@@ -264,8 +290,8 @@ class _UsageEntry extends PopupMenuEntry<void> {
     h += _baseLine + ReevSpacing.s2; // title
     if (summary != null) {
       h += _baseLine; // the measured line
-      if (providerCaption.isNotEmpty) {
-        h += ReevSpacing.s1 + _lines(providerCaption, 5.5) * _xsLine;
+      if (_provenanceCaption.isNotEmpty) {
+        h += ReevSpacing.s1 + _lines(_provenanceCaption, 5.5) * _xsLine;
       }
       h += ReevSpacing.s2;
     } else if (noProviderCountLabel != null) {
@@ -319,10 +345,12 @@ class _UsageEntryState extends State<_UsageEntry> {
           if (widget.summary != null) ...[
             Text(widget.summary!,
                 textDirection: TextDirection.ltr, style: type.base.copyWith(color: colors.foreground)),
-            if (widget.providerCaption.isNotEmpty) ...[
+            if (widget._provenanceCaption.isNotEmpty) ...[
               const SizedBox(height: ReevSpacing.s1),
-              Text(widget.providerCaption,
-                  key: const ValueKey('context-provider-caption'),
+              Text(widget._provenanceCaption,
+                  key: ValueKey(widget.source == 'provider'
+                      ? 'context-provider-caption'
+                      : 'context-estimate-caption'),
                   style: type.xs.copyWith(color: colors.foregroundSubtle)),
             ],
             const SizedBox(height: ReevSpacing.s2),

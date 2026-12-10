@@ -17445,6 +17445,10 @@ class ReevPseudoL10nAr extends ReevPseudoL10n {
       'قغجث ذص فدج ساغف عجظقجغف, اغ تضقصفجث بن فدج طعضكذثجع (ذصطقف + تاتدج عجاث + تاتدج لعذفج)';
 
   @override
+  String get chatContextUsageEstimateCaption =>
+      'جغفذشافجث احفجع ا تضشطاتفذضص, صضف ا طعضكذثجع تضقصف';
+
+  @override
   String get chatContextUsageNoProviderCount =>
       'صض طعضكذثجع تضقصف نجف. صضفدذصخ داغ بججص شجاغقعجث ذص فدذغ غجغغذضص';
 
@@ -46533,6 +46537,10 @@ class ReevPseudoL10nArXb extends ReevPseudoL10nAr {
   @override
   String get chatContextUsageProviderCaption =>
       'قغجث ذص فدج ساغف عجظقجغف, اغ تضقصفجث بن فدج طعضكذثجع (ذصطقف + تاتدج عجاث + تاتدج لعذفج)';
+
+  @override
+  String get chatContextUsageEstimateCaption =>
+      'جغفذشافجث احفجع ا تضشطاتفذضص, صضف ا طعضكذثجع تضقصف';
 
   @override
   String get chatContextUsageNoProviderCount =>

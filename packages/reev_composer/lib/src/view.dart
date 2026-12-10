@@ -199,6 +199,8 @@ class ComposerLabels {
         'Estimated from the assembled request, not a provider count',
     this.contextProviderCaption =
         'Used in the last request, as counted by the provider (input + cache read + cache write)',
+    this.contextEstimateCaption =
+        'Estimated after a compaction, not a provider count',
     this.contextNoProviderCount =
         'No provider count yet. Nothing has been measured in this session',
     this.highspeedLabel = 'Highspeed',
@@ -280,7 +282,9 @@ class ComposerLabels {
 
   /// Where the used/total line comes from, and what the popup says instead of it
   /// before the first response has been counted by the provider.
-  final String contextProviderCaption, contextNoProviderCount;
+  final String contextProviderCaption,
+      contextEstimateCaption,
+      contextNoProviderCount;
 
   /// Row 28: the toolbar during an accelerated turn. [highspeedLabel] is the
   /// catalog's "Highspeed" word, appended to the card's model the way the
@@ -1337,6 +1341,7 @@ class _State extends ConsumerState<ReevComposerView> {
               breakdownFailedLabel: l.contextBreakdownFailed,
               breakdownEstimateLabel: l.contextBreakdownEstimate,
               providerCaption: l.contextProviderCaption,
+              estimateCaption: l.contextEstimateCaption,
               noProviderCountLabel: l.contextNoProviderCount,
               showEmpty: widget.cardStyle?.compactModelGlyph == true,
               compressLabel: popupL10n?.chatContextUsageCompress,

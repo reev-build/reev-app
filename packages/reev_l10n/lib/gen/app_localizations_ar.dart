@@ -17425,6 +17425,10 @@ class ReevL10nAr extends ReevL10n {
       'المستخدم في الطلب الأخير بحسب عدّ المزوّد (الإدخال وقراءة الذاكرة المؤقتة وكتابتها)';
 
   @override
+  String get chatContextUsageEstimateCaption =>
+      'مقدّر محليًا بعد الضغط، وليس عدًّا من المزوّد';
+
+  @override
   String get chatContextUsageNoProviderCount =>
       'لا يوجد عدّ من المزوّد بعد. لم يُقس شيء في هذه الجلسة';
 

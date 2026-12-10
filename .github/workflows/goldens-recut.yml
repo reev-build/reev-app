@@ -177,6 +177,13 @@ jobs:
               while :; do
                 case "$stem" in
                   *_l|*_r|*_en|*_ar|*_rtl|*_ltr|*_[0-9]*x[0-9]*) stem="${stem%_*}" ;;
+                  # A master cut by a loop ends in a bare number or a size word that is not a
+                  # direction token: modelProvider_ar_dark_390 and personalization_ar_dark_lg are
+                  # both constructed as 'goldens/${s.name}_...', so nothing in any test file
+                  # contains either name, and without these two cases the note below claimed "no
+                  # test file names this master" for two masters that are asserted every run.
+                  *_[0-9]*) stem="${stem%_*}" ;;
+                  *_dark|*_light|*_lg|*_md|*_sm|*_phone|*_tablet) stem="${stem%_*}" ;;
                   *) break ;;
                 esac
               done
@@ -185,9 +192,11 @@ jobs:
               # false positive instead of a false negative. Both errors write a wrong fact
               # into the commit, so the fallback only fires on a stem that still looks like
               # a master name.
+              # A stem with no separator is only evidence when it is long enough to be a name
+              # rather than a word: 'personalization' (15) is a master family, 'settings' is not.
               case "$stem" in
                 *_*) [ ${#stem} -ge 10 ] || stem="" ;;
-                *) stem="" ;;
+                *) [ ${#stem} -ge 12 ] || stem="" ;;
               esac
               if [ -n "$stem" ]; then
                 hit=$(grep -rl -- "$stem" "$pkg/test" --include=*.dart 2>/dev/null | head -1 || true)
@@ -195,7 +204,7 @@ jobs:
               fi
             fi
             if [ -z "$hit" ]; then
-              echo "  $base: no test file names this master by name or by stem, so what renders it is unknown" >> "$RUNNER_TEMP/notes.txt"
+              echo "  $base: no test file names this master by name or by a stem specific enough to be evidence, so what renders it is unknown - a path a test builds from an enum or a loop can still render it" >> "$RUNNER_TEMP/notes.txt"
               continue
             fi
             if grep -q "localizationsDelegates" "$hit" && grep -qE "Locale\(|locale:" "$hit"; then

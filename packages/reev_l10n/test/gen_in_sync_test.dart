@@ -56,13 +56,16 @@ void main() {
   //
   // Both counts are exact rather than floors. A floor cannot notice its own coverage collapsing:
   // if a selector change left this matching one string it would still pass. Counted over the
-  // template's 7,704 keys as those whose `@key.placeholders` has two or more entries: 206
-  // multi-placeholder strings, 182 of them without an ICU plural. Adding or removing one moves
+  // template's 7,704 keys as those whose `@key.placeholders` has two or more entries: 207
+  // multi-placeholder strings, 183 of them without an ICU plural. Adding or removing one moves
   // this number on purpose - update it in the same change and name the string. The move to
   // 206/182 was settingsPersonalizationSaveNotLanded ({stored}, {sent}) and
-  // settingsPersonalizationSizeCount ({used}, {limit}), 2026-12-10.
-  const multiPlaceholderStrings = 206;
-  const nonPluralMultiPlaceholderStrings = 182;
+  // settingsPersonalizationSizeCount ({used}, {limit}), 2026-12-10. The move to 207/183 is
+  // settingsProjectsRemoveDescription ({name}, {sessions}), the Projects section's confirm
+  // sentence, same day: linux-gates 48458815873 reported both walks one ahead of both constants
+  // and nothing else, which is what a two-placeholder string with no plural looks like.
+  const multiPlaceholderStrings = 207;
+  const nonPluralMultiPlaceholderStrings = 183;
   final template = jsonDecode(File('lib/l10n/app_en.arb').readAsStringSync())
       as Map<String, dynamic>;
   for (final loc in ['en', 'ar']) {

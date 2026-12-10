@@ -263,12 +263,8 @@ class _ToolCardState extends State<ToolCard> {
     final showWord = s.statusLabel.isNotEmpty &&
         (s.showStatusLabel || s.showFailureStatus) &&
         s.statusLabel != s.kindLabel;
-    Widget statusWord() => Row(mainAxisSize: MainAxisSize.min, children: [
-          if (s.statusIndicator != null) ...[
-            Icon(s.statusIndicator, size: 6, color: c.progress),
-            const SizedBox(width: 6),
-          ],
-          _FailureStatusWord(
+    Widget word({bool ellipsize = false}) => _FailureStatusWord(
+          ellipsize: ellipsize,
               label: s.statusLabel,
               error: s.errorText,
               copyLabel: s.copyErrorLabel,
@@ -278,7 +274,14 @@ class _ToolCardState extends State<ToolCard> {
               // while the call itself succeeded) painted "Task failed" in the
               // success green. The failure flag decides the colour, not the
               // status of the call that carried it.
-              color: s.showFailureStatus ? c.destructive : _statusColor(c)),
+              color: s.showFailureStatus ? c.destructive : _statusColor(c));
+    Widget statusWord({bool loose = false}) =>
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          if (s.statusIndicator != null) ...[
+            Icon(s.statusIndicator, size: 6, color: c.progress),
+            const SizedBox(width: 6),
+          ],
+          if (loose) Flexible(child: word(ellipsize: true)) else word(),
         ]);
     TextStyle mono(Color col, double sz) => TextStyle(
           color: col,
@@ -415,7 +418,101 @@ class _ToolCardState extends State<ToolCard> {
           strong: c.foreground,
           child: Row(mainAxisSize: MainAxisSize.min, children: kids),
         );
-    final row = Row(
+    // Two layouts, not one row restructured. Below the threshold this builds the
+    // row exactly as it was; above it, the header becomes two lines - icon and
+    // title, then the status word, clock and chevron - because at 1.5x and up a
+    // single line cannot hold both halves on a 412pt phone.
+    //
+    // The pieces are copied rather than shared on purpose. The first attempt at
+    // this shared them, and sharing moved the status word 67pt at 1.0 with
+    // nothing else in the frame changed. A copy can drift; a shared builder
+    // already did, on the first try, invisibly.
+    Widget? stackedHeader() {
+      if (MediaQuery.textScalerOf(context).scale(1) <= 1.25) return null;
+      final firstLine = <Widget>[
+        if (s.icon != null && widget.showIcon) ...[
+          Icon(s.icon, size: 16, color: c.subtlest),
+          const SizedBox(width: 8),
+        ],
+        if (!widget.nameOnly &&
+            s.fileChip &&
+            !hasSub &&
+            primaryStr.isNotEmpty) ...[
+          seg(lead),
+          FileExtIcon(name: primaryStr),
+          const SizedBox(width: 6),
+          Flexible(child: seg(tail)),
+        ] else
+          Flexible(child: seg([...lead, ...tail])),
+      ];
+      final secondLine = <Widget>[
+        if (!widget.nameOnly && s.diffCount != null) ...[
+          Text.rich(
+            TextSpan(
+              children: [
+                for (final p in s.diffCount!.split(' '))
+                  TextSpan(
+                    text: p == s.diffCount!.split(' ').first ? p : ' $p',
+                    style: TextStyle(
+                      color: p.startsWith('-') ? c.destructive : c.success,
+                    ),
+                  ),
+              ],
+            ),
+            textDirection: TextDirection.ltr,
+            style: mono(c.success, 12.5),
+          ),
+          const SizedBox(width: 8),
+        ],
+        if (showWord) Flexible(child: statusWord(loose: true)),
+        if (s.isRunning && s.startedAt != null) ...[
+          const SizedBox(width: 6),
+          Flexible(
+              child: _Elapsed(
+                  since: s.startedAt!, color: c.progress, l: widget.l10n)),
+        ],
+      ];
+      final chevron = !s.hasBody
+          ? null
+          : AnimatedRotation(
+              turns: _open
+                  ? (Directionality.of(context) == TextDirection.rtl
+                      ? -0.25
+                      : 0.25)
+                  : 0,
+              duration: context.motion.effective(
+                const Duration(milliseconds: 200),
+              ),
+              child: Icon(Icons.chevron_right, size: 16, color: c.subtlest),
+            );
+      // With no status word to share the line, the chevron rides the title
+      // line; alone on a second line it is an empty row with a glyph in it.
+      if (chevron != null) {
+        if (secondLine.isEmpty) {
+          firstLine.add(const SizedBox(width: 4));
+          firstLine.add(chevron);
+        } else {
+          secondLine.add(const SizedBox(width: 4));
+          secondLine.add(chevron);
+        }
+      }
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(mainAxisSize: MainAxisSize.min, children: firstLine),
+          if (secondLine.isNotEmpty)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: secondLine,
+            ),
+        ],
+      );
+    }
+
+    final row = stackedHeader() ??
+        Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         if (s.icon != null && widget.showIcon) ...[
@@ -612,12 +709,17 @@ class _ToolCardState extends State<ToolCard> {
 /// CopyIcon for CheckIcon for 1500ms (:226-238, chat.toolCall.copyError /
 /// .copyError.copied). The error belongs to the tooltip, never to the word.
 class _FailureStatusWord extends StatefulWidget {
+  /// Cut the word with an ellipsis instead of letting it run past its box.
+  /// Off by default: the single-line header has never cut this word, and at
+  /// normal size it must not start.
+  final bool ellipsize;
   final String label;
   final String? error;
   final String copyLabel;
   final String copiedLabel;
   final Color color;
   const _FailureStatusWord({
+    this.ellipsize = false,
     required this.label,
     this.error,
     required this.copyLabel,
@@ -661,6 +763,7 @@ class _FailureStatusWordState extends State<_FailureStatusWord> {
     final word = Text(
       widget.label,
       maxLines: 1,
+      overflow: widget.ellipsize ? TextOverflow.ellipsis : null,
       style: TextStyle(
         color: widget.color,
         fontSize: 14,

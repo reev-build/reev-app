@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
+import 'package:reev_tool_cards/reev_tool_cards.dart' as tc;
 
 import 'support/shipped_rows.dart';
 
@@ -45,7 +46,10 @@ void main() {
   testWidgets('a running flip never re-opens a group the user closed',
       (t) async {
     final c = await _pump(t, _st(running: true));
-    expect(find.text('Read'), findsOneWidget, reason: 'open while running');
+// Which card is mounted, not only which words: the app's own card, the one
+    // production draws, so a swap back to the shipped row's card fails here.
+    expect(find.byType(tc.ToolCard), findsWidgets);
+        expect(find.text('Read'), findsOneWidget, reason: 'open while running');
 
     // The user closes the group themselves.
     await t.tap(find.byKey(const Key('worked-for')));

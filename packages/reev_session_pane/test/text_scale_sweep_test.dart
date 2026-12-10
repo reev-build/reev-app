@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
+import 'package:reev_tool_cards/reev_tool_cards.dart' as tc;
 
 import 'support/shipped_rows.dart';
 
@@ -73,6 +74,23 @@ void main() {
             await t.pumpWidget(_app(e.value(rtl), rtl: rtl, scale: scale, hc: hc));
             await t.pump(const Duration(milliseconds: 300));
             expect(t.takeException(), isNull);
+            // An assertion about overflow cannot see content disappear. This
+            // header was once made to pass every scale by drawing the status
+            // word alone, with the tool name and the command gone, and the
+            // sweep was green on that frame - so the sweep also says the header
+            // still names the tool and still draws the name.
+            final cards = t.widgetList<tc.ToolCard>(find.byType(tc.ToolCard)).toList();
+            if (e.key == 'tools running') {
+              expect(cards, isNotEmpty,
+                  reason: 'this scene mounts tool cards at every scale');
+            }
+            for (final card in cards) {
+              expect(card.spec.kindLabel.trim(), isNotEmpty,
+                  reason: 'the header still names the tool at x$scale');
+              expect(find.text(card.spec.kindLabel), findsWidgets,
+                  reason: 'the kind label is drawn, not only held in the spec, '
+                      'at x$scale');
+            }
           });
         }
       }

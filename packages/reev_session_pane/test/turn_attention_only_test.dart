@@ -2,15 +2,21 @@
 // its own, with no "Worked for" header. The failed card is drawn outside the
 // group, so a header would open onto an empty body. This pins the gate in
 // row_view.dart (`toolItems.isNotEmpty || showThoughts`) and the reason for it.
-// Left on the pane's own row for now: one assertion reads the pane's tool family
-// label ('Terminal'), which the shipped row does not draw (it names the tool).
+// The card is the app's own: support/shipped_rows.dart passes the app's
+// toolRenderer, so this mounts what production mounts. The assertion below is
+// unchanged - 'Terminal' is the app card's kindLabel for a shell call
+// (reev_tool_cards spec.dart:32) and the reference's own word for it
+// (execute.tsx:351-359). The shipped row's own card reads 'Bash'; this file no
+// longer draws that one.
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
+import 'package:reev_tool_cards/reev_tool_cards.dart' as tc;
 
 import 'scroll_off_tests.dart';
+import 'support/shipped_rows.dart';
 
 void main() {
   scrollOffTests();
@@ -33,9 +39,11 @@ void main() {
     await t.pumpWidget(MaterialApp(
       theme: ReevTheme.zaiDark(),
       localizationsDelegates: [...GlobalMaterialLocalizations.delegates],
-      home: SessionPane(controller: c),
+      home: SessionPane(rowBuilder: shippedRowBuilder(), controller: c),
     ));
     await t.pump(const Duration(milliseconds: 400));
+    expect(find.byType(tc.ToolCard), findsOneWidget,
+        reason: 'the card is the app card, mounted the way production mounts it');
     expect(find.text('Terminal'), findsOneWidget,
         reason: 'the failed card is visible');
     expect(find.byKey(const Key('worked-for')), findsNothing,

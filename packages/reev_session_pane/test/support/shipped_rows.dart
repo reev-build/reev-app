@@ -29,6 +29,7 @@ import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 import 'package:reev_timeline_rows/reev_timeline_rows.dart';
+import 'package:reev_tool_cards/reev_tool_cards.dart' as tc;
 
 /// The instant every shipped row in a pane test reads.
 ///
@@ -62,8 +63,22 @@ RowBuilder shippedRowBuilder({
   Widget Function(BuildContext, String, bool)? markdown,
 }) {
   final paneIdByWire = <int, String>{};
+  final payloadByWire = <int, Map<String, Object?>>{};
+  // The app's own tool card, built the way session_screen.dart builds it
+  // (`_tools.build(call, tctx)`, then a tc.ToolCard at :1096 and :1109). The
+  // shipped row's own card is not what the app draws for a tool row: it labels
+  // a shell call 'Bash' (work_rows.dart:87) where the app's card labels it
+  // 'Terminal' (reev_tool_cards/lib/src/builders.dart:194-196, spec.dart:32).
+  // Both labels are real; this seam mounts the one production mounts.
+  final tools = tc.ToolRendererRegistry();
+  final toolCtx = tc.ToolContext();
+  // The app keeps a card's open state in a store it owns
+  // (session_screen.dart:146, `_toolOpen`), and a card with no store has
+  // nothing to open into. One store per builder instance, the way the screen
+  // keeps one per screen.
+  final toolOpen = tc.OpenStateStore();
   return (context, row, def) {
-    final wire = _wire(row, paneIdByWire);
+    final wire = _wire(row, paneIdByWire, payloadByWire);
     if (wire == null) return null;
     final rc = RowRenderContext.of(context);
     final host = rc.host;
@@ -108,6 +123,33 @@ RowBuilder shippedRowBuilder({
         retryStrongerRowId: host.retryStrongerRowId == null
             ? null
             : wireRowId(host.retryStrongerRowId!),
+        toolRenderer: (ctx, view) {
+          final call = tc.ToolCallRow.fromJson(<String, Object?>{
+            'toolName': view.toolName,
+            'status': view.status,
+            'toolCallId': view.toolCallId ?? '',
+            'inputText': view.inputText,
+            // The pane hands the card the payload itself (row_view.dart's
+            // toolRenderer receives it from the controller), so the card's
+            // builders read the command, path or pattern from the same keys
+            // they read in the app.
+            'input': payloadByWire[view.rowId] ?? const <String, Object?>{},
+            // The card reads its body out of output.text (reev_tool_cards
+            // model.dart fromJson), so the wire row's flat text goes back into
+            // that shape here rather than being handed over as a bare string.
+            if (view.outputText != null)
+              'output': <String, Object?>{'text': view.outputText},
+            if (view.errorMessage != null)
+              'error': <String, Object?>{'message': view.errorMessage},
+          });
+          return tc.ToolCard(
+            key: ValueKey('tool.${view.toolCallId ?? view.toolName}'),
+            id: call.toolCallId,
+            spec: tools.build(call, toolCtx),
+            store: toolOpen,
+            l10n: toolCtx.l10n,
+          );
+        },
       ),
     );
   };
@@ -125,7 +167,9 @@ RowBuilder shippedRowBuilder({
 ///   view reads subagentType / summaryText / displayName / sizeBytes, so a map
 ///   would invent the fields the row draws.
 Map<String, Object?>? _wire(
-    ConversationRow row, Map<int, String> paneIdByWire) {
+    ConversationRow row,
+    Map<int, String> paneIdByWire,
+    Map<int, Map<String, Object?>> payloadByWire) {
   Map<String, Object?>? map(String kind, Map<String, Object?> fields) {
     final id = wireRowId(row.id);
     paneIdByWire[id] = row.id;
@@ -151,6 +195,7 @@ Map<String, Object?>? _wire(
         if (r.durationMs != null) 'durationMs': r.durationMs,
       });
     case ToolCallRow r:
+      payloadByWire[wireRowId(r.id)] = r.payload;
       return map('toolCall', {
         'toolName': r.toolName,
         'status':

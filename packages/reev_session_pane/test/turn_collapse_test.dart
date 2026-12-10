@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
+import 'package:reev_tool_cards/reev_tool_cards.dart' as tc;
 
 import 'support/shipped_rows.dart';
 
@@ -76,24 +77,38 @@ void main() {
     await t.pump(const Duration(milliseconds: 400));
     expect(find.textContaining('Worked for'), findsOneWidget);
     expect(find.text('Read'), findsNothing, reason: 'collapsed on completion');
-    // 'Bash' is the wire row's tool label (work_rows.dart:87); the app's card reads 'Terminal' (spec.dart:32).
-    expect(find.text('Bash'), findsNothing, reason: 'nothing to act on yet');
+    // The card here is the app's own (tc.ToolCard), which labels a shell call
+    // 'Terminal' (reev_tool_cards spec.dart:32). The shipped row's own card
+    // still reads 'Bash' (work_rows.dart:87) and 9cdbe278's note about the two
+    // labels stands: neither is wrong. What changed is which card this file
+    // mounts - the one production mounts.
+    expect(find.text('Terminal'), findsNothing, reason: 'nothing to act on yet');
 
     // Same call, now failed or waiting on the user.
     (c.state as ValueNotifier<SessionPaneState>).value = st(needsAction: true);
     await t.pump(const Duration(milliseconds: 400));
     expect(find.textContaining('Worked for'), findsOneWidget);
-    // 'Bash' is the wire row's tool label (work_rows.dart:87); the app's card reads 'Terminal' (spec.dart:32).
-    expect(find.text('Bash'), findsOneWidget,
+    // The card here is the app's own (tc.ToolCard), which labels a shell call
+    // 'Terminal' (reev_tool_cards spec.dart:32). The shipped row's own card
+    // still reads 'Bash' (work_rows.dart:87) and 9cdbe278's note about the two
+    // labels stands: neither is wrong. What changed is which card this file
+    // mounts - the one production mounts.
+    expect(find.text('Terminal'), findsOneWidget,
         reason: 'an action item must not hide behind the collapse');
+    expect(find.byType(tc.ToolCard), findsOneWidget,
+        reason: 'the card is the app card, not the shipped row own');
     expect(find.text('Read'), findsNothing,
         reason: 'ordinary rows stay collapsed');
 
     await t.tap(find.textContaining('Worked for'));
     await t.pump(const Duration(milliseconds: 600));
     expect(find.text('Read'), findsOneWidget, reason: 'tap expands');
-    // 'Bash' is the wire row's tool label (work_rows.dart:87); the app's card reads 'Terminal' (spec.dart:32).
-    expect(find.text('Bash'), findsOneWidget);
+    // The card here is the app's own (tc.ToolCard), which labels a shell call
+    // 'Terminal' (reev_tool_cards spec.dart:32). The shipped row's own card
+    // still reads 'Bash' (work_rows.dart:87) and 9cdbe278's note about the two
+    // labels stands: neither is wrong. What changed is which card this file
+    // mounts - the one production mounts.
+    expect(find.text('Terminal'), findsOneWidget);
   });
 }
 

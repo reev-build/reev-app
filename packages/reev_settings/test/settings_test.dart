@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart' show Icons;
 import 'package:reev_design/reev_design.dart';
 import 'package:material_ui/material_ui.dart' show Tooltip;
@@ -53,6 +56,41 @@ SettingsController pluginsSeededController() {
     ],
   );
   return c;
+}
+
+/// The most a master may differ from its render, as a fraction of the image's
+/// pixels (what GoldenFileComparator.diffPercent reports: 0.0001 is 0.01%).
+///
+/// The framework default is 0.01, i.e. 1%, and that is wide enough to hide a
+/// real redraw: the composer's effort pill masters sat three days stale behind
+/// a 0.33% chip-row fade and the gate stayed green (docs/evidence/
+/// three-masters-byte-vs-pixel.md). The three section masters asserted at
+/// `ar dark 390` below are the ones that carry the same risk, so they compare
+/// at the pill test's bound and print the number on every compare.
+const double settingsGoldenTolerance = 0.0001;
+
+class _TolerantGolden extends LocalFileComparator {
+  _TolerantGolden(super.testFile);
+
+  static const tolerance = settingsGoldenTolerance;
+
+  @override
+  Future<bool> compare(Uint8List imageBytes, Uri golden) async {
+    final result = await GoldenFileComparator.compareLists(
+        imageBytes, await getGoldenBytes(golden));
+    final ok = result.passed || result.diffPercent <= tolerance;
+    // One line per compare, pass or fail: the gate prints nothing for a pass,
+    // so a master that has drifted inside the bound is invisible otherwise.
+    // ignore: avoid_print
+    print('GOLDEN_DIFF ${golden.pathSegments.last} '
+        'diffPercent=${(result.diffPercent * 100).toStringAsFixed(4)}% '
+        'bound=${(tolerance * 100).toStringAsFixed(2)}% '
+        'passed=${result.passed} accepted=$ok');
+    result.dispose();
+    if (ok) return true;
+    // Let the base class write the failure diff and report the percentage.
+    return super.compare(imageBytes, golden);
+  }
 }
 
 void main() {
@@ -584,6 +622,10 @@ void main() {
       SettingsSectionId.skill,
     ]) {
       testWidgets('${s.name} ar dark 390 pills', (t) async {
+        final previous = goldenFileComparator;
+        goldenFileComparator = _TolerantGolden(
+            Uri.parse('${Directory.current.path}/test/settings_test.dart'));
+        addTearDown(() => goldenFileComparator = previous);
         await pumpAt(t, settingsApp(section: s, rtl: true), phone);
         await expectLater(
           find.byType(SettingsPage),

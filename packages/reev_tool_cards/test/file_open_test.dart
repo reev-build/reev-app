@@ -14,7 +14,7 @@ ToolCallRow _row(String name, Map<String, Object?> input) =>
     ToolCallRow.fromJson({
       'toolCallId': 't1',
       'toolName': name,
-      'status': 'completed',
+      'status': 'success',
       'input': input,
     });
 

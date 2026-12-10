@@ -63,7 +63,7 @@ void main() {
         'kind': 'toolCall',
         'toolCallId': 'tc-rel',
         'toolName': 'Read',
-        'status': 'complete',
+        'status': 'success',
         'input': {'file_path': 'lib/a.dart'},
         'turnId': 't1',
       },

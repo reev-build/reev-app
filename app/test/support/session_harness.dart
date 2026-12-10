@@ -198,7 +198,7 @@ Row planRow({
       'kind': 'toolCall',
       'toolCallId': toolCallId,
       'toolName': 'EnterPlanMode',
-      'status': 'complete',
+      'status': 'success',
       'input': {'plan': markdown},
       'turnId': turnId,
     };
@@ -214,7 +214,7 @@ Row readFileRow({int rowId = 3, String turnId = 't1', String? workId}) => {
       'kind': 'toolCall',
       'toolCallId': 'tc-read',
       'toolName': 'Read',
-      'status': 'complete',
+      'status': 'success',
       'input': {'file_path': '/w/a.txt'},
       if (workId != null) 'workId': workId,
       'turnId': turnId,

@@ -312,7 +312,7 @@ void main() {
       ReevConversationRowView(
           row: base('toolCall', {
         'toolName': 'Bash',
-        'status': 'failed',
+        'status': 'error',
         'inputText': 'make test',
         'error': {'code': 'E', 'message': 'exit code 2\nlong trace tail'},
       })),

@@ -28,6 +28,7 @@ pub mod jobs;
 pub mod offpeak_host;
 pub mod offpeak_runner;
 pub mod maintenance;
+pub mod growth;
 pub mod rewind;
 pub mod search;
 pub mod rows_bridge;

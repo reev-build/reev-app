@@ -135,3 +135,46 @@ in that conversation returns nothing but the last message. One turn crosses the 
 - Snapshot store growth (`reev-snapshots`): the 512 MB cap is inert because `maintenance`/`prune` is
   called only from `reev-android-smoke` (separate finding).
 - Anything about `cacheDir` beyond "this probe wrote 0 bytes there".
+
+## 7. The instrument: what the next build reports on its own
+
+Sections 1-6 measured the writers off the device. None of them could say which path grew on the phone, and
+the answer needed someone to watch Android settings and clear storage by hand. That is not a measurement,
+so the app now takes it.
+
+`crates/reev-hub/src/growth.rs` runs one thread. Every 20 s it sizes each writer root with `stat` only,
+takes the delta against the previous sample, and rewrites `<files>/disk-growth.json`. Every window that
+moved leaves one logcat line:
+
+    REEV_DISK_GROWTH samples=41 window_ms=20003 sample_ms=17 top=sessions peak_bps=1048584 sessions:delta=20971686 rate_bps=1048584 peak_bps=1048584 added=20971686 reclaimed=0
+
+The document carries, per writer (`sessions`, `rows-spill`, `exec`, `search`, `snapshots`, `attachments`,
+`cache`) and for the `files` and `cache` roots: `bytes`, `files`, `delta_bytes`, `rate_bps`,
+`peak_rate_bps`, `added_bytes`, `reclaimed_bytes`, `partial`. `top`/`top_rate_bps` name the fastest grower
+since the loop started; `burst`/`burst_rate_bps` name the fastest one in the last window. A burst that
+lasted a single window is still in the document after it stops, which is the point: a burst that fills a
+phone is over before anyone looks at it.
+
+### What it costs, measured
+
+| what | measured | where |
+| --- | --- | --- |
+| one sample, 1000 files | 4 ms | `the_sample_cost_is_published_rather_than_claimed` |
+| one sample, 5000 files | 17 ms | `a_heavy_users_store_fits_one_row_budget_and_still_costs_milliseconds` |
+| the document | 1288 bytes, fixed shape | `the_document_is_a_fixed_shape_rewritten_in_place` |
+| a 10 MB Bash result through the real store | 20,971,686 bytes attributed to `sessions`, exact to the byte (2.00x the payload) | `tests/disk_growth_attribution.rs` |
+
+At a 20 s interval a 17 ms sample is under 0.1% of one core. The document is rewritten only when a window
+moved, plus a five-minute heartbeat, and its size does not depend on how long the app has run: it carries
+no history.
+
+### What it cannot say, and what to read instead
+
+- It measures the size of a path, not the bytes written to it. A writer that rewrites a file in place shows
+  no growth, and a rolled log shows reclaim rather than the writes that came before it.
+- A window is a delta, not a trace: it names the writer and the bytes, not the calls that produced them.
+- `partial` on a row means the walk hit its budget and the number is a floor. The `files` root row is
+  measured on every thirtieth sample, so a writer nobody named appears there within ten minutes.
+- It does not replace sections 1-6. Those say what the engine writes per turn; this says which path grows
+  on the device. Read together: a `sessions` rate near 1 MB/s per capped tool result is the amplification in
+  section 2, and a `cache` or `rows-spill` rate that high is a writer nobody has capped.

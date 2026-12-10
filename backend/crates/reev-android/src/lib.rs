@@ -876,6 +876,25 @@ impl HubRuntime {
             Ok(_) => log::info!(target: "REEV", "REEV_MAINTENANCE started"),
             Err(e) => log::warn!(target: "REEV", "REEV_MAINTENANCE unavailable: {e}"),
         }
+        // Which writer grows the storage, answered by the app rather than by a person watching Android
+        // settings: every writer root is sized on a short interval, the deltas are published to
+        // `<files>/disk-growth.json`, and every window that moved leaves one logcat line. The loop only
+        // stats, its walks are bounded, and it publishes what a sample cost, so the instrument cannot
+        // itself become the growth it is measuring.
+        match reev_hub::growth::start(
+            reev_hub::growth::GrowthPaths::for_device(&files_root, &cfg.cache_dir),
+            reev_hub::growth::GROWTH_SAMPLE_INTERVAL,
+            Some(Arc::new(|s: &reev_hub::growth::GrowthSnapshot| {
+                if s.burst_rate_bps >= reev_hub::growth::GROWTH_BURST_BPS {
+                    log::warn!(target: "REEV", "REEV_DISK_GROWTH burst writer={} rate_bps={} window_ms={}",
+                        s.burst.as_deref().unwrap_or("-"), s.burst_rate_bps, s.window_ms);
+                }
+                log::info!(target: "REEV", "REEV_DISK_GROWTH {}", s.one_line());
+            })),
+        ) {
+            Ok(_) => log::info!(target: "REEV", "REEV_DISK_GROWTH started"),
+            Err(e) => log::warn!(target: "REEV", "REEV_DISK_GROWTH unavailable: {e}"),
+        }
         let thread = std::thread::Builder::new()
             .name("reev-hub".into())
             .spawn(move || {

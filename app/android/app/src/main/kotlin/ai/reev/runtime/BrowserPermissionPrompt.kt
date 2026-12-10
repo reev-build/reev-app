@@ -8,6 +8,29 @@ package ai.reev.runtime
 // then only to show a dialog and hand the answer back, which is the part that needs a device and
 // cannot be decided here.
 
+/**
+ * The origin a page's request is about, or null when WebView handed over nothing that is one.
+ *
+ * The host's callbacks come straight from WebView, which passes an empty string for a document with
+ * no origin and the four characters `null` for an opaque one (a data: or srcdoc frame). Neither is
+ * an origin, and both reach [BrowserPermissionStore.normalizeOrigin], which throws: inside the
+ * WebView callback that throw has nowhere to go and the page's request is never answered at all.
+ * The guard lives here, next to the normalization it protects, so the JVM harness can hold it.
+ */
+fun browserOriginOrNull(origin: String?): String? {
+    val o = origin?.trim().orEmpty()
+    return if (o.isEmpty() || o == "null") null else o
+}
+
+/**
+ * The words one permission dialog shows, read from res/values/strings.xml by the caller.
+ *
+ * The host cannot read them itself: it typechecks with android.jar and no generated R class, and the
+ * tree's rule is that no user-visible string is a literal in Kotlin. So the text arrives as text,
+ * and [message] keeps its one placeholder, which the host fills with the origin.
+ */
+data class BrowserPromptStrings(val title: String, val message: String, val allow: String, val deny: String)
+
 /** A question the host must put to the user. [id] is what the answer comes back with. */
 data class BrowserPermissionPrompt(val id: String, val origin: String, val capability: BrowserCapability)
 

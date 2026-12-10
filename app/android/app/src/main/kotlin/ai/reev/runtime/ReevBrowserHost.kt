@@ -14,8 +14,10 @@
 //    ref action resolves through that map; a ref from an older snapshot is reported as ref_not_found.
 package ai.reev.runtime
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
@@ -65,6 +67,29 @@ class ReevBrowserHost(
     /** The activity the pane's surface is hosted in. Null until Flutter attaches one. */
     @Volatile private var activity: android.app.Activity? = null
 
+    /** Where the browser's per-origin permission answers live: files/browser_permissions.tsv, beside
+     *  the app's other private state. This is the one place the path is decided - the store's
+     *  loadFrom/saveTo take a File and name nothing themselves. */
+    private val permissionFile = java.io.File(ctx.applicationContext.filesDir, PERMISSION_STORE_FILE)
+
+    /** The user's answers, and the prompt bookkeeping on top of them. One host per process, so one
+     *  copy: a second would answer from a file the first has already moved past. */
+    private val permissionStore: BrowserPermissionStore = loadPermissionStore(permissionFile)
+    private val permissionPrompter = BrowserPermissionPrompter(permissionStore)
+
+    /** One origin's page requests waiting on one open prompt. A page can ask twice while the dialog
+     *  is up; the prompter keeps a single prompt, so both callbacks are answered together. */
+    private class GeoWait(val origin: String, val callbacks: MutableList<GeolocationPermissions.Callback>)
+    private val geoPending = HashMap<String, GeoWait>()
+
+    /** The dialog showing for each open prompt, so an answer or a navigation takes it down instead of
+     *  leaving a question on screen about a page that has already gone. */
+    private val geoDialogs = HashMap<String, android.app.AlertDialog>()
+
+    /** Whether the manifest declares the location permission. Read once from the package, because a
+     *  WebView setting must follow the manifest rather than a second copy of the answer. */
+    @Volatile private var declaredLocation: Boolean? = null
+
     init {
         // The pane attaches this WebView now, and an attached, hardware-accelerated WebView draws
         // through the renderer's surface, so `draw(Canvas)` captures nothing. The capture that
@@ -80,6 +105,10 @@ class ReevBrowserHost(
         // main looper here, and hardened() applies it inline on the UI thread before it builds a
         // WebView, so the ordering above holds whichever path gets there first.
         ui.post { enableWebContentsDebugging() }
+        // Published by ReevPlugin when the activity attached, which is before this host exists: the
+        // runtime service starts from Dart, after the engine and its plugins. Without this a host
+        // created at runtime would have no window for its dialogs until the next configuration change.
+        activity = paneActivity
         current = this
     }
 
@@ -197,7 +226,12 @@ class ReevBrowserHost(
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 javaScriptCanOpenWindowsAutomatically = false
                 setSupportMultipleWindows(false)
-                setGeolocationEnabled(false)
+                // Geolocation follows the manifest: on only when this build declares the location
+                // permission. A WebView that prompts and then cannot deliver is worse than one that
+                // refuses, because the page's failure reads as a bug in the site - see
+                // BrowserPermissionStore, which keeps the platform's own limits in front of the
+                // user's answer for the same reason.
+                setGeolocationEnabled(geolocationDeclared())
                 safeBrowsingEnabled = true
                 domStorageEnabled = true
                 // Autoplay is allowed on purpose. Android's default is `true` (a page may not start
@@ -257,6 +291,14 @@ class ReevBrowserHost(
                 override fun onJsAlert(v: WebView, u: String?, m: String?, r: JsResult): Boolean = jsDialog(m, null, { r.confirm() }, { r.cancel() })
                 override fun onJsConfirm(v: WebView, u: String?, m: String?, r: JsResult): Boolean = jsDialog(m, null, { r.confirm() }, { r.cancel() })
                 override fun onJsPrompt(v: WebView, u: String?, m: String?, d: String?, r: JsPromptResult): Boolean = jsDialog(m, d ?: "", { text -> r.confirm(text ?: "") }, { r.cancel() })
+                // Geolocation: the store answers, the user is asked only when it has no answer.
+                // Camera and microphone stay unwired - onPermissionRequest is still not implemented,
+                // so WebView's own default refuses them before a user is asked anything.
+                override fun onGeolocationPermissionsShowPrompt(origin: String?, callback: GeolocationPermissions.Callback) =
+                    geolocationRequest(origin, callback)
+                override fun onGeolocationPermissionsHidePrompt() {
+                    for (id in geoPending.keys.toList()) answerGeolocation(id, allow = false, remember = false)
+                }
             }
             layout(web)
             w = web
@@ -599,9 +641,10 @@ class ReevBrowserHost(
      * A JS dialog needs a window, so it goes to the activity the pane attached. With no activity the
      * dialog is cancelled rather than swallowed, so the page sees an answer either way.
      *
-     * File chooser (`onShowFileChooser`) and permission prompts (`onPermissionRequest`) are NOT
-     * wired here: both need request plumbing this patch does not add, so WebView's own defaults
-     * still apply to them.
+     * File chooser (`onShowFileChooser`) and camera/microphone prompts (`onPermissionRequest`) are
+     * NOT wired here: both need request plumbing this patch does not add, so WebView's own defaults
+     * still apply to them. Geolocation is not one of these - it arrives on
+     * `onGeolocationPermissionsShowPrompt`, which `geolocationRequest` answers.
      */
     private fun jsDialog(message: String?, defaultValue: String?, onOk: (String?) -> Unit, onCancel: () -> Unit): Boolean {
         val a = activity ?: run { onCancel(); return true }
@@ -616,6 +659,143 @@ class ReevBrowserHost(
                 .show()
         }
         return true
+    }
+
+    /**
+     * One geolocation request from a page.
+     *
+     * The order is the whole point. An origin WebView cannot name is answered before anything else
+     * looks at it: the store throws on a blank or opaque origin, and that throw would land inside
+     * the WebView's callback with no answer for the page. Then the platform's own limits: a build
+     * that does not declare the location permission cannot deliver coordinates however the user
+     * answers, so it refuses and says why in the log rather than asking a question it cannot honour.
+     * Then the app's grant, which WebView's location provider needs as much as the manifest line -
+     * without it the page gets an error after the user has already said yes. Only then does the
+     * store's answer, and the user's, decide.
+     */
+    private fun geolocationRequest(origin: String?, callback: GeolocationPermissions.Callback) {
+        val o = browserOriginOrNull(origin)
+        if (o == null) { callback.invoke(origin.orEmpty(), false, false); return }
+        if (!geolocationDeclared()) {
+            Log.i(TAG, "geolocation refused: this build declares no location permission")
+            callback.invoke(o, false, false)
+            return
+        }
+        if (geolocationGranted()) { answerFromStore(o, callback); return }
+        locationGrantRequester { state ->
+            onUi {
+                if (state == "granted") answerFromStore(o, callback)
+                else {
+                    Log.i(TAG, "geolocation refused: the app's location grant is $state")
+                    callback.invoke(o, false, false)
+                }
+            }
+        }
+    }
+
+    /** The store's answer for one origin, prompting only when it has none. */
+    private fun answerFromStore(o: String, callback: GeolocationPermissions.Callback) {
+        when (val r = permissionPrompter.request(o, BrowserCapability.Geolocation)) {
+            BrowserPromptResult.Granted -> callback.invoke(o, true, false)
+            BrowserPromptResult.Denied -> callback.invoke(o, false, false)
+            is BrowserPromptResult.RefusedByPlatform -> {
+                Log.i(TAG, "geolocation refused by the platform: ${r.reason}")
+                callback.invoke(o, false, false)
+            }
+            is BrowserPromptResult.Show -> showGeolocationPrompt(r.prompt, callback)
+        }
+    }
+
+    /**
+     * Show the dialog for [prompt] and keep every page request waiting on it.
+     *
+     * retain is false on every invoke below: the store is the memory. A WebView that retained would
+     * answer the next request from its own copy, and a forget() in the store would never reach the
+     * page that asks next.
+     */
+    private fun showGeolocationPrompt(prompt: BrowserPermissionPrompt, callback: GeolocationPermissions.Callback) {
+        val wait = geoPending.getOrPut(prompt.id) { GeoWait(prompt.origin, ArrayList()) }
+        wait.callbacks.add(callback)
+        if (wait.callbacks.size > 1) return   // the dialog is already up for this prompt
+        val a = activity
+        val words = promptStrings
+        if (a == null || words == null) {
+            // No window, or no words read from strings.xml yet. The page is answered rather than left
+            // hanging, and the log says which of the two it was.
+            Log.i(TAG, "geolocation prompt not shown: ${if (a == null) "no activity" else "no prompt strings"}")
+            answerGeolocation(prompt.id, allow = false, remember = false)
+            return
+        }
+        a.runOnUiThread {
+            val d = android.app.AlertDialog.Builder(a)
+                .setTitle(words.title)
+                .setMessage(java.lang.String.format(words.message, prompt.origin))
+                .setPositiveButton(words.allow) { _, _ -> answerGeolocation(prompt.id, allow = true, remember = true) }
+                .setNegativeButton(words.deny) { _, _ -> answerGeolocation(prompt.id, allow = false, remember = true) }
+                .setOnCancelListener { answerGeolocation(prompt.id, allow = false, remember = false) }
+                .create()
+            geoDialogs[prompt.id] = d
+            d.show()
+        }
+    }
+
+    /**
+     * Record the user's answer, persist it, and answer every callback waiting on [promptId].
+     *
+     * remember=false (a dismissed dialog, a navigation, a hidden prompt) answers this request only:
+     * the origin is asked again next time, which is what a question that never got an answer means.
+     */
+    private fun answerGeolocation(promptId: String, allow: Boolean, remember: Boolean) {
+        val wait = geoPending.remove(promptId) ?: return
+        geoDialogs.remove(promptId)?.dismiss()
+        val answered = permissionPrompter.answer(promptId, allow, remember)
+        if (answered && remember) savePermissionStore()
+        val grant = answered && allow
+        for (cb in wait.callbacks) cb.invoke(wait.origin, grant, false)
+    }
+
+    /** Write the answers. A failure keeps them for this process and costs the next one a prompt, so
+     *  it is a line in the log, never an exception thrown out of a dialog callback. */
+    private fun savePermissionStore() {
+        try {
+            permissionStore.saveTo(permissionFile)
+        } catch (e: Exception) {
+            Log.w(TAG, "browser permission answers not saved to $permissionFile: ${e.message}")
+        }
+    }
+
+    /**
+     * Whether this build declares the location permission, read from the package's own request list
+     * so the WebView setting follows the manifest rather than a second copy of the answer.
+     */
+    private fun geolocationDeclared(): Boolean = declaredLocation ?: run {
+        val declared = try {
+            ctx.packageManager.getPackageInfo(ctx.packageName, PackageManager.GET_PERMISSIONS)
+                ?.requestedPermissions
+                ?.any { it == Manifest.permission.ACCESS_FINE_LOCATION || it == Manifest.permission.ACCESS_COARSE_LOCATION } == true
+        } catch (e: Exception) { false }
+        declaredLocation = declared
+        declared
+    }
+
+    /** Whether the app holds the grant right now. A manifest line is not a grant: the system asks
+     *  the user, and until they answer WebView's location provider gets nothing at all. */
+    private fun geolocationGranted(): Boolean =
+        ctx.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+        ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * The answers on disk, or an empty store when the file cannot be read.
+     *
+     * The reason and the path go to the log: a store that came back silently empty turns a
+     * remembered deny into a fresh prompt, and the reader of that log is the only one who can tell
+     * a corrupt file from a first run.
+     */
+    private fun loadPermissionStore(file: java.io.File): BrowserPermissionStore = try {
+        BrowserPermissionStore.loadFrom(file)
+    } catch (e: Exception) {
+        Log.w(TAG, "browser permission store $file unreadable, starting with none: ${e.message}")
+        BrowserPermissionStore()
     }
 
     private fun waitFor(key: String, cmd: JSONObject): JSONObject {
@@ -635,6 +815,30 @@ class ReevBrowserHost(
     companion object {
         /** The WebView's own data directory, beside files/ and cache/ in the app root. */
         internal const val WEBVIEW_DATA_DIR = "app_webview"
+
+        /** The browser's permission answers, one line per origin and capability, under filesDir. */
+        internal const val PERMISSION_STORE_FILE = "browser_permissions.tsv"
+
+        /** The activity ReevPlugin has attached, published here rather than pushed to the instance:
+         *  the plugins attach before the runtime service builds this host, so an instance-only hand
+         *  over reaches a host that does not exist yet. Cleared with the plugin's own activity. */
+        @Volatile internal var paneActivity: android.app.Activity? = null
+
+        /** The dialog's words, read from res/values/strings.xml by ReevPlugin, which has the generated
+         *  R class. This file cannot name a resource id itself: it typechecks with android.jar and no
+         *  generated R (linux-gates: android-host-compile), so the words arrive as text. Null until
+         *  the plugin has read them, and a null set refuses the prompt rather than opening a dialog
+         *  with an empty title - a dialog nobody can read is worse than a refusal. */
+        @Volatile internal var promptStrings: BrowserPromptStrings? = null
+
+        /** Asks the app for the Android location grant and says how it went: "granted", "denied",
+         *  "denied_permanent" or "no_activity" - the words ReevPlugin uses for the microphone.
+         *  Installed by ReevPlugin at engine attach and put back to the refusal at detach, so a
+         *  detached plugin never leaves the host asking a dead Activity. A function type rather than
+         *  a call into ReevPlugin because this file typechecks without the Flutter embedding on the
+         *  classpath (linux-gates: android-host-compile). The default refuses, so a host with no
+         *  requester answers the page instead of showing a prompt it cannot deliver. */
+        @Volatile internal var locationGrantRequester: ((String) -> Unit) -> Unit = { cb -> cb("no_activity") }
 
         /** The same ceiling the app's cache prune uses, so the app has one number. */
         internal const val CACHE_CEILING_BYTES = 256L * 1024 * 1024

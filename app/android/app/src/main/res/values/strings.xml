@@ -15,4 +15,10 @@
     <string name="reev_notif_deny">Deny</string>
     <string name="reev_notif_stale_title">Approval no longer valid</string>
     <string name="reev_notif_stale_body">That request has already been answered or the app restarted. Open REEV to check.</string>
+    <!-- Browser permission prompt (ReevBrowserHost geolocation). English only in this cut: the Kotlin-side
+         set has no values-ar counterpart, and Arabic for the whole set is a separate scope question. -->
+    <string name="reev_browser_perm_location_title">Allow location access?</string>
+    <string name="reev_browser_perm_location_message">%1$s wants to know your location.</string>
+    <string name="reev_browser_perm_allow">Allow</string>
+    <string name="reev_browser_perm_deny">Deny</string>
 </resources>

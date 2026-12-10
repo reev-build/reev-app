@@ -3,6 +3,7 @@ import ai.reev.runtime.BrowserDecision
 import ai.reev.runtime.BrowserPermissionPrompter
 import ai.reev.runtime.BrowserPermissionStore
 import ai.reev.runtime.BrowserPromptResult
+import ai.reev.runtime.browserOriginOrNull
 
 // JVM test for the prompt channel's logic: which requests become prompts, which are answered from the
 // store, which the platform refuses outright, and what an answer does to the next request.
@@ -78,6 +79,22 @@ fun main() {
         check("and the answer that arrives late is refused", !p.answer(prompt.id, allow = true))
         val again = p.request("https://a.test", BrowserCapability.Camera)
         check("a new request gets a new prompt", (again as BrowserPromptResult.Show).prompt.id != prompt.id, "$again")
+    }
+
+    // ---- an origin that is not one never reaches the store --------------------------------------
+    run {
+        // WebView passes "" for a document with no origin and "null" for an opaque one. Both throw
+        // inside normalizeOrigin, and the host answers from a callback where a throw answers nothing.
+        check("a null origin is not an origin", browserOriginOrNull(null) == null)
+        check("an empty origin is not an origin", browserOriginOrNull("") == null)
+        check("whitespace is not an origin", browserOriginOrNull("   \t ") == null)
+        check("the string null is not an origin", browserOriginOrNull("null") == null)
+        check("and it survives padding", browserOriginOrNull("  null ") == null)
+        check("a real origin is passed through", browserOriginOrNull("https://example.com/page") == "https://example.com/page")
+        // The guard is only worth having if the thing it guards actually throws.
+        val threw = try { BrowserPermissionPrompter(BrowserPermissionStore()).request("null", BrowserCapability.Geolocation); false }
+                    catch (e: IllegalArgumentException) { true }
+        check("the store throws on the origin the guard refuses", threw)
     }
 
     println("browser permission prompt: $checks checks, $failures failed")

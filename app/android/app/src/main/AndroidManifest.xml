@@ -12,6 +12,13 @@
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <!-- Voice input (MethodChannel reev/speech). Runtime prompt; denial comes back to Dart as a PERMISSION_DENIED error. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- Embedded browser (ReevBrowserHost geolocation). A page asking where it is cannot get coordinates
+         unless the app itself holds the location permission, so without these the prompt would say Allow
+         and the page would still get nothing. Both are declared because on API 31+ a request for FINE on
+         its own is ignored, and a user choosing "Approximate" grants COARSE only. Runtime prompt; until
+         the user answers, the host refuses the page rather than promising a location it cannot deliver. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <application
         android:label="reev_app"
         android:name="${applicationName}"

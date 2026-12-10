@@ -12,10 +12,11 @@ package ai.reev.runtime
 //   microphone   android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE, same call.
 //
 // The platform can refuse independently of the user's choice, and that is the case this file exists
-// to keep visible: the host sets setGeolocationEnabled(false) (ReevBrowserHost.kt:158), so no
-// geolocation prompt is ever shown and a stored "allow" cannot be honoured; and onPermissionRequest
-// is not implemented (ReevBrowserHost.kt:602), so camera and microphone are refused before a user is
-// asked. A store that returned "allowed" there would be telling the page something untrue.
+// to keep visible. Geolocation is wired now (ReevBrowserHost: the WebView setting follows the
+// manifest, and the app's own grant is asked for before the page is answered), so its refusal is
+// named by the caller when the build declares no location permission. Camera and microphone are
+// still refused before a user is asked: onPermissionRequest is not implemented in the host. A store
+// that returned "allowed" there would be telling the page something untrue.
 //
 // No Android imports: this is decided and tested on the JVM.
 

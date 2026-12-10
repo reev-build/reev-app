@@ -41,6 +41,7 @@ import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.Settings
 import android.view.WindowManager
+import dev.reev.reev_app.R
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
@@ -56,12 +57,23 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
     private var binding: ActivityPluginBinding? = null
     private var pendingPerm: MethodChannel.Result? = null
     private var pendingMic: ((String) -> Unit)? = null
+    private var pendingLocation: ((String) -> Unit)? = null
     private val permListener = io.flutter.plugin.common.PluginRegistry.RequestPermissionsResultListener { code, _, res ->
         if (code == PERM_MIC) {
             // RECORD_AUDIO for reev/speech (same listener, second request code). Denial is reported, never swallowed.
             val cb = pendingMic; pendingMic = null
             val granted = res.isNotEmpty() && res[0] == PackageManager.PERMISSION_GRANTED
             val permanent = !granted && activity?.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) == false
+            cb?.invoke(if (granted) "granted" else if (permanent) "denied_permanent" else "denied")
+            return@RequestPermissionsResultListener true
+        }
+        if (code == PERM_LOCATION) {
+            // The embedded browser's location grant (ReevBrowserHost). FINE and COARSE are asked for
+            // together, so "any granted" is the answer: a user who picks Approximate gets COARSE only,
+            // and WebView can use that.
+            val cb = pendingLocation; pendingLocation = null
+            val granted = res.isNotEmpty() && res.any { it == PackageManager.PERMISSION_GRANTED }
+            val permanent = !granted && activity?.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION) == false
             cb?.invoke(if (granted) "granted" else if (permanent) "denied_permanent" else "denied")
             return@RequestPermissionsResultListener true
         }
@@ -120,14 +132,26 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
         b.platformViewRegistry.registerViewFactory("reev/browser_surface", ReevBrowserSurfaceFactory { ReevBrowserHost.current })
         bch = MethodChannel(b.binaryMessenger, "reev/browser"); bch.setMethodCallHandler(BrowserControl())
         current = this
+        // The embedded browser asks the page's location permission through this, because the host's
+        // own file must typecheck without the Flutter embedding on the classpath.
+        ReevBrowserHost.locationGrantRequester = { cb -> requestFineLocation(cb) }
+        // The permission dialog's words, from res/values/strings.xml: the host cannot name a resource
+        // id (it compiles without the generated R) and the tree does not allow a literal in Kotlin.
+        val c0 = b.applicationContext
+        ReevBrowserHost.promptStrings = BrowserPromptStrings(
+            title = c0.getString(R.string.reev_browser_perm_location_title),
+            message = c0.getString(R.string.reev_browser_perm_location_message),
+            allow = c0.getString(R.string.reev_browser_perm_allow),
+            deny = c0.getString(R.string.reev_browser_perm_deny))
     }
-    override fun onDetachedFromEngine(b: FlutterPlugin.FlutterPluginBinding) { ch.setMethodCallHandler(null); bch.setMethodCallHandler(null); if (current === this) current = null }
-    override fun onAttachedToActivity(b: ActivityPluginBinding) { activity = b.activity; binding = b; b.addRequestPermissionsResultListener(permListener); b.addRequestPermissionsResultListener(storageListener); b.addActivityResultListener(resultListener); ReevBrowserHost.current?.attachActivity(b.activity) }
-    override fun onDetachedFromActivity() { failMic(); binding?.removeRequestPermissionsResultListener(permListener); binding?.removeRequestPermissionsResultListener(storageListener); binding?.removeActivityResultListener(resultListener); binding = null; activity = null; ReevBrowserHost.current?.attachActivity(null) }
-    override fun onReattachedToActivityForConfigChanges(b: ActivityPluginBinding) { activity = b.activity; binding = b; b.addRequestPermissionsResultListener(permListener); b.addRequestPermissionsResultListener(storageListener); b.addActivityResultListener(resultListener); ReevBrowserHost.current?.attachActivity(b.activity) }
-    override fun onDetachedFromActivityForConfigChanges() { failMic(); binding?.removeRequestPermissionsResultListener(permListener); binding?.removeRequestPermissionsResultListener(storageListener); binding?.removeActivityResultListener(resultListener); binding = null; activity = null; ReevBrowserHost.current?.attachActivity(null) }
+    override fun onDetachedFromEngine(b: FlutterPlugin.FlutterPluginBinding) { ch.setMethodCallHandler(null); bch.setMethodCallHandler(null); ReevBrowserHost.locationGrantRequester = { cb -> cb("no_activity") }; ReevBrowserHost.promptStrings = null; if (current === this) current = null }
+    override fun onAttachedToActivity(b: ActivityPluginBinding) { activity = b.activity; binding = b; b.addRequestPermissionsResultListener(permListener); b.addRequestPermissionsResultListener(storageListener); b.addActivityResultListener(resultListener); ReevBrowserHost.paneActivity = b.activity; ReevBrowserHost.current?.attachActivity(b.activity) }
+    override fun onDetachedFromActivity() { failMic(); failLocation(); binding?.removeRequestPermissionsResultListener(permListener); binding?.removeRequestPermissionsResultListener(storageListener); binding?.removeActivityResultListener(resultListener); binding = null; activity = null; ReevBrowserHost.paneActivity = null; ReevBrowserHost.current?.attachActivity(null) }
+    override fun onReattachedToActivityForConfigChanges(b: ActivityPluginBinding) { activity = b.activity; binding = b; b.addRequestPermissionsResultListener(permListener); b.addRequestPermissionsResultListener(storageListener); b.addActivityResultListener(resultListener); ReevBrowserHost.paneActivity = b.activity; ReevBrowserHost.current?.attachActivity(b.activity) }
+    override fun onDetachedFromActivityForConfigChanges() { failMic(); failLocation(); binding?.removeRequestPermissionsResultListener(permListener); binding?.removeRequestPermissionsResultListener(storageListener); binding?.removeActivityResultListener(resultListener); binding = null; activity = null; ReevBrowserHost.paneActivity = null; ReevBrowserHost.current?.attachActivity(null) }
 
     private fun failMic() { val cb = pendingMic; pendingMic = null; cb?.invoke("no_activity") }
+    private fun failLocation() { val cb = pendingLocation; pendingLocation = null; cb?.invoke("no_activity") }
     private fun micGranted(): Boolean = (ctx ?: activity)!!.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     /** Result: granted | denied | denied_permanent | no_activity | busy. Always calls back exactly once, on the main thread. */
     private fun requestMic(cb: (String) -> Unit) {
@@ -140,6 +164,26 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
             else -> { pendingMic = cb; a.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), PERM_MIC) }
         }
     }
+    /** Result: granted | denied | denied_permanent | no_activity | busy. Always calls back exactly once, on the main thread. */
+    private fun requestFineLocation(cb: (String) -> Unit) {
+        val a = activity
+        val c = ctx ?: a
+        when {
+            c == null -> cb("no_activity")
+            locationGranted(c) -> cb("granted")
+            a == null -> cb("no_activity")
+            pendingLocation != null -> cb("busy")
+            else -> {
+                pendingLocation = cb
+                // Both, in one request: on API 31+ a request for FINE on its own is ignored, and the
+                // dialog it shows offers "Approximate", which grants COARSE only.
+                a.requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), PERM_LOCATION)
+            }
+        }
+    }
+    private fun locationGranted(c: android.content.Context): Boolean =
+        c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+        c.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     override fun onMethodCall(call: MethodCall, r: MethodChannel.Result) {
         when (call.method) {
@@ -375,7 +419,7 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
         }
     }
 
-    companion object { private const val PERM_REQ = 7301; private const val PERM_STORAGE = 7302; private const val PICK_REQ = 7303; private const val PERM_MIC = 7304
+    companion object { private const val PERM_REQ = 7301; private const val PERM_STORAGE = 7302; private const val PICK_REQ = 7303; private const val PERM_MIC = 7304; private const val PERM_LOCATION = 7305
         /** Mirrors reev_supervisor's BootPaths::rootfs_candidate: <cacheDir>/debian-rootfs.candidate. */
         private const val ROOTFS_CANDIDATE = "debian-rootfs.candidate"
         @Volatile private var current: ReevPlugin? = null

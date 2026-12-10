@@ -1390,7 +1390,9 @@ jobs:
           # embedding (ReevPlugin.kt and the service files) are deliberately not here: this job
           # proves the host's own call sites typecheck, not that the whole app compiles.
           extra=""
-          for f in StealthOverrides.kt PrivateAddressPolicy.kt WorkspacePreviewServer.kt; do
+          # BrowserPermissionStore/Prompt are the host's own decision layer (it calls both from
+          # onGeolocationPermissionsShowPrompt); they are Android-free, so they belong in this closure.
+          for f in StealthOverrides.kt PrivateAddressPolicy.kt WorkspacePreviewServer.kt BrowserPermissionStore.kt BrowserPermissionPrompt.kt; do
             if [ -f "$d/$f" ]; then extra="$extra $d/$f"; fi
           done
           for f in "$d"/cdp/*.kt; do

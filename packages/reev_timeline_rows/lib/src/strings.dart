@@ -174,6 +174,11 @@ const _en = <String, String>{
   'chat.row.state.failed': 'Failed',
   'chat.row.tool.status.inputStreaming': 'Preparing',
   'chat.row.tool.status.pendingApproval': 'Needs approval',
+  // The bridge emits awaitingApproval for a tool parked on a person's answer
+  // (backend/crates/reev-protocol/src/v4_bridge.rs:288), and the app treats it as a
+  // waiting state (app/lib/screens/state_session_controller.dart:2592). The word is
+  // the reference catalog's own chat.permission.awaitingApproval (app_en.arb:27628).
+  'chat.row.tool.status.awaitingApproval': 'Awaiting approval',
   'chat.row.tool.status.running': 'Running',
   'chat.row.tool.status.success': 'Done',
   'chat.row.tool.status.error': 'Error',
@@ -315,6 +320,10 @@ const _ar = <String, String>{
   'chat.row.state.failed': 'فشل',
   'chat.row.tool.status.inputStreaming': 'قيد التجهيز',
   'chat.row.tool.status.pendingApproval': 'بانتظار الموافقة',
+  // Same reference key, Arabic from the approved catalog (app_ar.arb:2476).
+  // Native review: awaitingApproval and pendingApproval share this Arabic while
+  // English distinguishes them.
+  'chat.row.tool.status.awaitingApproval': 'بانتظار الموافقة',
   'chat.row.tool.status.running': 'قيد التشغيل',
   'chat.row.tool.status.success': 'تم',
   'chat.row.tool.status.error': 'خطأ',

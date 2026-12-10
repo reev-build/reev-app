@@ -1,6 +1,20 @@
 // Error / retry / offline states: goldens (en + ar, 3 phone sizes) and behavior.
-// Left on the pane's own row for now: its 48 masters in goldens/states are cut
-// on the gate image, so they move with a gate recut, not with this row.
+//
+// What these 48 masters in goldens/states pin: the pane's own fallback row,
+// lib/src/widgets/row_view.dart, drawing these states. Production reaches that
+// row for the four rows the session controller invents instead of receiving on
+// the wire - WorkedForRow, QueuedInputRow, WorkflowRunRow and UnknownRow - via
+// the null return at row_view.dart:173, so the fallback's drawing is shipped
+// behaviour and not a harness surface. The scenes here are user and assistant
+// rows, so what they say is how the fallback draws, not what a phone shows for
+// a wire row.
+//
+// What covers the other surface: the pane suite, which mounts the app's own
+// rowBuilder through test/support/shipped_rows.dart and draws the shipped row
+// for every wire row. This file stays on the fallback on purpose - it is the
+// largest block of coverage that row has - not because its masters are stale.
+// Re-recording these masters is a gate recut (.github/workflows/goldens-recut.yml),
+// never a local render.
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

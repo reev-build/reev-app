@@ -1,6 +1,17 @@
 // Visual record for rows 103, 125 and 126: the header's three affordances
 // (folder, title, ellipsis) and the task list expanded in place, LTR and RTL.
-// Left on the pane's own row for now: its 2 shot masters are cut on the gate.
+//
+// What these four masters in test/shots/ pin: the pane's own fallback row
+// (lib/src/widgets/row_view.dart) around this header and task list. Production
+// reaches that row for the four controller-invented kinds - WorkedForRow,
+// QueuedInputRow, WorkflowRunRow and UnknownRow - through the null return at
+// row_view.dart:173. The fixture rows here are wire rows, so these frames are
+// the fallback's drawing rather than a record of what a phone shows for them.
+//
+// What covers the other surface: the pane suite, mounting the app's rowBuilder
+// via test/support/shipped_rows.dart. This file stays on the fallback on
+// purpose; its masters move only with a gate recut
+// (.github/workflows/goldens-recut.yml), never a local render.
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';

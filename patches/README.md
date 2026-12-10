@@ -291,13 +291,29 @@ visible-section count from the enum a section change edits.
 Run it on the committed tree, not on a dirty one: the l10n comparison reads
 `git diff`, so an uncommitted regeneration reports itself as drift.
 
-Two rules it cannot check for you:
+Three rules it cannot check for you:
 
 - **The composed head must compile before a gate is dispatched.** The gate
   judges a sha; a sha that does not build spends a full run to say so.
 - **Never push while a `linux-gates` run on `batch-rb2` is in flight**, and give
   every run number with its repo and its ref. A verdict stays attached to the
   commit it judged.
+- **Gate the tip, never an intermediate commit.** `main` can only ever point at
+  the tip, so a verdict on anything else is a verdict nothing will use. On
+  2026-12-10 two checker commits were queued behind one another and the first
+  was about to be gated on its own; the second contains the first, so the tip's
+  run judges both trees that matter and the intermediate's run would have bought
+  a green that reads like progress and decides nothing. The cost is the same
+  either way, which is why the mistake is easy: it looks like more care and it
+  is less.
+
+`package_smoke` among the checks above is a smoke, not a suite: it runs the first 110
+seconds of each package the change touches and reports PARTIAL with the count
+when one does not finish, which is most of them - four packages took 8m49s on
+2026-12-10. It was called `package_suites` and went green while no package
+finished, which is a name promising a verdict its exit code does not carry. The
+budget is deliberately not raised: prepush holds the fast signal, the gate holds
+the verdict.
 
 ## What used to be here, and why it is not
 

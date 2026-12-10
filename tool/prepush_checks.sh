@@ -32,7 +32,7 @@
 # Usage:
 #   tool/prepush_checks.sh          # all checks, summary at the end
 #   tool/prepush_checks.sh -q       # same, but only a failing check's output is shown
-#   tool/prepush_checks.sh --only package_suites   # one check, by name from the summary
+#   tool/prepush_checks.sh --only package_smoke    # one check, by name from the summary
 #
 # Reference screens: scripts/reference_screens.py checks our side of every citation on
 # every run, and the reference side only where REFERENCE_ROOT points at the pinned
@@ -240,6 +240,17 @@ c_apk_abis() { bash app/android/scripts/check_apk_abis_selftest.sh; }
 # Budget: PREPUSH_PACKAGE_TEST_BUDGET seconds per package, default 110. A suite that does not
 # finish inside it is reported as PARTIAL with the number of test files it started and never as
 # a pass: the gate runs the whole suite, and a partial run's verdict is "not finished here".
+#
+# The check is called package_smoke, not package_suites, and the name is the whole interface.
+# It was called package_suites and went green while no package finished: four packages at 110
+# seconds each is 8m49s measured on 2026-12-10, and a full run is tens of minutes. A check
+# whose name promises the suites and whose exit code means "the first 110 seconds of each
+# compiled" is the light that is on and does not mean what its name says - the same shape as a
+# golden comparator with a default tolerance. What it is actually worth is real and does not
+# depend on finishing: a broken import or a compile error is caught here, before it costs a CI
+# cycle. The budget is not raised to make it finish, because prepush that takes tens of
+# minutes is prepush people skip with --no-verify. The gate holds the verdict; this holds the
+# fast signal.
 c_package_tests() {
   local base diff pkgs pkg out rc start end budget started ran failed=0 partial=0
   budget=${PREPUSH_PACKAGE_TEST_BUDGET:-110}
@@ -313,7 +324,7 @@ run_check frontend-coverage        frontend_surfaces           c_frontend_surfac
 run_check reference-screens        reference_screens           c_reference_screens
 run_check android-aarch64          check_apk_abis_selftest     c_apk_abis
 # Last, because it is the only one that compiles anything and the static answers are cheap.
-run_check dart-packages/dart-app   package_suites              c_package_tests
+run_check dart-packages/dart-app   package_smoke               c_package_tests
 
 echo
 echo "===== summary"

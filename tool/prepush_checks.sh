@@ -98,6 +98,39 @@ run_check() {
   results+=("$(printf '%-4s %6sms  %-32s %s' "$status" "$((end - start))" "$name" "gate job: $job")")
 }
 
+# --- docs-only ------------------------------------------------------------------------
+# A change that touches nothing but prose runs every check except the package smoke, and
+# says so on one line. The alternative - skipping it silently - makes "no package_smoke line
+# in the output" mean two different things, and a skip that has to be inferred from an
+# absence is the same failure as a check named after a verdict it does not give.
+#
+# Defined by exclusion rather than by inclusion: any file that is not *.md means a full run,
+# and so does a *.md under a directory that holds code, so a new top-level directory defaults
+# to running rather than to skipping.
+changed_files() {
+  local base
+  base=$(git merge-base HEAD origin/batch-rb2 2>/dev/null || true)
+  { [ -n "$base" ] && git diff --name-only "$base"...HEAD
+    git status --porcelain | awk '{print $2}'
+  } | sort -u
+}
+
+docs_only() {
+  local files f
+  files=$(changed_files)
+  [ -n "$files" ] || return 1
+  while IFS= read -r f; do
+    case "$f" in
+      *.md) ;;
+      *) return 1 ;;
+    esac
+    case "$f" in
+      lib/*|test/*|packages/*/lib/*|backend/*|tool/*) return 1 ;;
+    esac
+  done <<< "$files"
+  return 0
+}
+
 # --- the checks, in the order the gate's jobs run them -------------------------------
 
 # A red, not a warning. The l10n comparison is byte-for-byte against generated files, and a
@@ -324,7 +357,11 @@ run_check frontend-coverage        frontend_surfaces           c_frontend_surfac
 run_check reference-screens        reference_screens           c_reference_screens
 run_check android-aarch64          check_apk_abis_selftest     c_apk_abis
 # Last, because it is the only one that compiles anything and the static answers are cheap.
-run_check dart-packages/dart-app   package_smoke               c_package_tests
+if docs_only; then
+  echo "docs-only: suites skipped, the gate runs the full set"
+else
+  run_check dart-packages/dart-app   package_smoke               c_package_tests
+fi
 
 echo
 echo "===== summary"

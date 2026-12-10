@@ -272,8 +272,25 @@ jobs:
           fi
           echo "gate run $id on $sha: $conclusion"
           echo "https://github.com/${GITHUB_REPOSITORY}/actions/runs/$id" >> "$GITHUB_STEP_SUMMARY"
-          if [ "$conclusion" != "success" ]; then
-            echo "::error::the gate on the re-cut commit $sha is $conclusion. The masters were cut and the pipeline that checks them still fails - read run $id rather than re-cutting again."
-            exit 1
-          fi
-          echo "the gate on $sha is green"
+          # Three outcomes, not two. A cancelled or superseded run is not a verdict, and a
+          # workflow that calls it a failure teaches everyone to ignore recut failures, which
+          # is how a real one gets missed. 2026-12-10: the gate on ae23abe4 was cancelled by a
+          # later push to the same ref and this step reported failure, so the recut looked
+          # broken when its master had already been confirmed by the run that was cancelled
+          # (dart-packages: packages/reev_settings executed=590 passed=590 failed=0).
+          case "$conclusion" in
+            success)
+              echo "the gate on $sha is green"
+              ;;
+            failure|timed_out)
+              echo "::error::the gate on the re-cut commit $sha failed. The masters were cut and the pipeline that checks them still fails - read run $id rather than re-cutting again."
+              exit 1
+              ;;
+            cancelled|skipped|neutral|stale)
+              echo "::warning::no verdict on $sha: the gate run $id is $conclusion, which is not a verdict. The masters are pushed and unverified - re-dispatch linux-gates on $sha, or read the run that was superseded, before trusting them."
+              echo "NO VERDICT: gate run $id on $sha is $conclusion. Re-dispatch the gate on $sha." >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *)
+              echo "::warning::no verdict on $sha: the gate run $id ended '$conclusion', which this step does not recognise as a pass or a failure. Read run $id."
+              ;;
+          esac

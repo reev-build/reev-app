@@ -35832,5 +35832,39 @@
  "sessionPaneAt": "at",
  "@sessionPaneAt": {
   "description": "Session pane at, moved out of the hand-maintained ScreenStrings map."
- }
+ },
+ "settingsPersonalizationTitle": "Personalization",
+ "settingsPersonalizationDescription": "Instructions written here apply to every session on this device. The agent reads this file at the start of each session; a session that is already running keeps the text it started with.",
+ "settingsPersonalizationPlaceholder": "Write your standing instructions for the agent…",
+ "settingsPersonalizationEditorLabel": "Your instructions",
+ "settingsPersonalizationSaved": "Saved",
+ "settingsPersonalizationSaveFailed": "Could not save. Your text is still here; try again.",
+ "settingsPersonalizationLoadFailed": "Could not read your instructions.",
+ "settingsPersonalizationSaveNotLanded": "The save did not land: the file holds {stored} bytes, not {sent}.",
+ "@settingsPersonalizationSaveNotLanded": {
+  "placeholders": {
+   "sent": {
+    "type": "String"
+   },
+   "stored": {
+    "type": "String"
+   }
+  }
+ },
+ "settingsPersonalizationSizeCount": "{used} / {limit}",
+ "@settingsPersonalizationSizeCount": {
+  "placeholders": {
+   "used": {
+    "type": "String"
+   },
+   "limit": {
+    "type": "String"
+   }
+  }
+ },
+ "settingsPersonalizationSizeOverLimit": "Over the limit. Shorten it before saving.",
+ "settingsPersonalizationDirty": "Unsaved changes",
+ "settingsPersonalizationCannotSave": "Cannot save right now.",
+ "settingsPersonalizationLoading": "Reading your instructions…",
+ "settingsPersonalizationLocalOnly": "This editor is available on this device. Your instructions are a file on the machine the agent runs on, so open settings on that device to change them."
 }

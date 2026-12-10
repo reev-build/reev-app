@@ -20,6 +20,18 @@ const MAX_HTML_FILE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_HEAD: usize = 16 * 1024;
 /// Largest request body buffered for the host's JSON routes (`POST`/`PUT`); the pressure route keeps
 /// its own, much smaller bound below.
+///
+/// Audited route by route (2026-12-10) after the instructions route was found answering 413 to a document its own
+/// limit called legal. Every route on this listener that reads a body, and why this bound is enough for it:
+/// - `{seconds}`, `{enabled}`, `{minutes}`, `{powerMode, turnNotifications}`, `{sessionId}` (the handler caps the id
+///   at 128) and `{path, title}` (a filesystem path, so PATH_MAX) - one scalar or one short string each;
+/// - the host's `api` hook (`/api/v1/model-provider/*`, `/api/v1/db-profile*`, `/api/v1/execution-profile*`) - one
+///   settings form each: a base URL, a key, a host/port pair;
+/// - `/api/v1/pair/redeem` never reaches this bound: `pairing.rs` answers it first with its own 4 KiB limit.
+/// The instructions document is the only body that is a whole file a person wrote, which is why it is the only one
+/// with more room than this. If a route is ever added whose legal payload is bigger than a form, it needs its own
+/// arm in the match below and a test that saves its largest legal body over a socket - the instructions route has
+/// exactly that test, and it is the reason this comment exists.
 const MAX_BODY: usize = 64 * 1024;
 /// Largest static file buffered into one response.
 const MAX_STATIC_BYTES: u64 = 64 * 1024 * 1024;
@@ -61,6 +73,11 @@ pub struct HttpOptions {
     /// preserving every other root key. `None` leaves the route answering 503 with a named fault rather than
     /// pretending a setting was stored.
     pub settings_file: Option<PathBuf>,
+    /// `~/.zcode/AGENTS.md`: the user-level instruction file the CLI injects into every session. `GET`/`POST
+    /// /api/mobile/user-instructions` read and write the whole document through `crate::user_instructions`, which
+    /// owns the 100 KiB cap and the private atomic write. `None` leaves the routes answering 503 with a named fault
+    /// rather than handing the editor an empty document it would then save over.
+    pub user_instructions_file: Option<PathBuf>,
     /// Directory of the staged web UI (`index.html` + assets), served for non-API GETs without a credential:
     /// a WebView page navigation cannot carry a bearer, and a 401 there is a blank page. `None` disables it.
     pub static_root: Option<PathBuf>,
@@ -87,6 +104,7 @@ impl Default for HttpOptions {
             api: None,
             static_root: None,
             settings_file: None,
+            user_instructions_file: None,
             spa_fallback: true,
             runtime_ensure: None,
             ask_auto_resolution: None,
@@ -183,7 +201,15 @@ pub async fn try_serve(stream: &mut TcpStream, server: &ServerConfig, opts: &Htt
     let mut body = Vec::new();
     let mut too_large = false;
     if let Some(n) = content_length(&head) {
-        let limit = if head_path(&head) == PRESSURE_PATH { MAX_PRESSURE_BODY } else { MAX_BODY };
+        let limit = match head_path(&head) {
+            p if p == PRESSURE_PATH => MAX_PRESSURE_BODY,
+            // The instructions document is the one route whose body is a whole file the person wrote, so it gets
+            // room for the 100 KiB it may legitimately hold plus JSON escaping. Without this the transport's 64 KiB
+            // bound would answer 413 to a document the editor's counter calls legal, and the named refusal below
+            // would never be reached.
+            p if p == crate::user_instructions::PATH => crate::user_instructions::MAX_BODY,
+            _ => MAX_BODY,
+        };
         if n > limit {
             too_large = true;
         } else {
@@ -408,6 +434,22 @@ pub async fn handle_request(head: &str, body: &[u8], server: &ServerConfig, opts
             Err((code, fault)) => Resp::json(code, fault),
         };
     }
+    // The person's own instructions: one markdown document, saved whole. The cap and the private atomic write live
+    // in `crate::user_instructions`, so a caller that skips this editor still cannot store a file the CLI would
+    // silently truncate, and a refused save leaves the previous document on disk.
+    if method == "POST" && path == crate::user_instructions::PATH {
+        let Some(file) = opts.user_instructions_file.as_ref() else {
+            return Resp::json(503, json!({"ok": false, "fault": "settings.notWired"}));
+        };
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else {
+            return Resp::json(400, json!({"ok": false, "fault": "proto.invalidPayload"}));
+        };
+        let requested = v.get("content").cloned().unwrap_or(serde_json::Value::Null);
+        return match crate::user_instructions::write_user_instructions(file, &requested) {
+            Ok(stored) => Resp::json(200, stored),
+            Err((code, fault)) => Resp::json(code, fault),
+        };
+    }
     if method == "POST" && path == "/api/mobile/notify-visibility" {
         let v: Option<serde_json::Value> = serde_json::from_slice(body).ok();
         let session = v
@@ -463,6 +505,17 @@ pub async fn handle_request(head: &str, body: &[u8], server: &ServerConfig, opts
                 return Resp::json(503, json!({"ok": false, "fault": "settings.notWired"}));
             };
             return Resp::json(200, crate::settings_file::read_pool_idle(file));
+        }
+        // The instructions document, read as it stands: a missing file is an empty document, a read that failed is
+        // a 500 the editor turns into a retry - never an empty baseline it could then save over.
+        crate::user_instructions::PATH => {
+            let Some(file) = opts.user_instructions_file.as_ref() else {
+                return Resp::json(503, json!({"ok": false, "fault": "settings.notWired"}));
+            };
+            return match crate::user_instructions::read_user_instructions(file) {
+                Ok(doc) => Resp::json(200, doc),
+                Err((code, fault)) => Resp::json(code, fault),
+            };
         }
         // Device pressure signal (MainActivity: onTrimMemory RUNNING_LOW/CRITICAL and the thermal listener
         // MODERATE+, throttled to one call per 10 s, bearer attached). Behind the same bearer/Origin gate as

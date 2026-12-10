@@ -28914,6 +28914,58 @@ class ReevPseudoL10nAr extends ReevPseudoL10n {
 
   @override
   String get sessionPaneAt => 'اف';
+
+  @override
+  String get settingsPersonalizationTitle => 'طجعغضصاسذهافذضص';
+
+  @override
+  String get settingsPersonalizationDescription =>
+      'ذصغفعقتفذضصغ لعذففجص دجعج اططسن فض جكجعن غجغغذضص ضص فدذغ ثجكذتج. فدج اخجصف عجاثغ فدذغ حذسج اف فدج غفاعف ضح جاتد غجغغذضص; ا غجغغذضص فداف ذغ اسعجاثن عقصصذصخ زججطغ فدج فجمف ذف غفاعفجث لذفد.';
+
+  @override
+  String get settingsPersonalizationPlaceholder =>
+      'لعذفج نضقع غفاصثذصخ ذصغفعقتفذضصغ حضع فدج اخجصف…';
+
+  @override
+  String get settingsPersonalizationEditorLabel => 'نضقع ذصغفعقتفذضصغ';
+
+  @override
+  String get settingsPersonalizationSaved => 'غاكجث';
+
+  @override
+  String get settingsPersonalizationSaveFailed =>
+      'تضقسث صضف غاكج. نضقع فجمف ذغ غفذسس دجعج; فعن اخاذص.';
+
+  @override
+  String get settingsPersonalizationLoadFailed =>
+      'تضقسث صضف عجاث نضقع ذصغفعقتفذضصغ.';
+
+  @override
+  String settingsPersonalizationSaveNotLanded(String sent, String stored) {
+    return 'فدج غاكج ثذث صضف ساصث: فدج حذسج دضسثغ ⁨$stored⁩ بنفجغ, صضف ⁨$sent⁩.';
+  }
+
+  @override
+  String settingsPersonalizationSizeCount(String used, String limit) {
+    return '⁨$used⁩ / ⁨$limit⁩';
+  }
+
+  @override
+  String get settingsPersonalizationSizeOverLimit =>
+      'ضكجع فدج سذشذف. غدضعفجص ذف بجحضعج غاكذصخ.';
+
+  @override
+  String get settingsPersonalizationDirty => 'قصغاكجث تداصخجغ';
+
+  @override
+  String get settingsPersonalizationCannotSave => 'تاصصضف غاكج عذخدف صضل.';
+
+  @override
+  String get settingsPersonalizationLoading => 'عجاثذصخ نضقع ذصغفعقتفذضصغ…';
+
+  @override
+  String get settingsPersonalizationLocalOnly =>
+      'فدذغ جثذفضع ذغ اكاذسابسج ضص فدذغ ثجكذتج. نضقع ذصغفعقتفذضصغ اعج ا حذسج ضص فدج شاتدذصج فدج اخجصف عقصغ ضص, غض ضطجص غجففذصخغ ضص فداف ثجكذتج فض تداصخج فدجش.';
 }
 
 /// The translations for Arabic (`ar_XB`).
@@ -57826,4 +57878,56 @@ class ReevPseudoL10nArXb extends ReevPseudoL10nAr {
 
   @override
   String get sessionPaneAt => 'اف';
+
+  @override
+  String get settingsPersonalizationTitle => 'طجعغضصاسذهافذضص';
+
+  @override
+  String get settingsPersonalizationDescription =>
+      'ذصغفعقتفذضصغ لعذففجص دجعج اططسن فض جكجعن غجغغذضص ضص فدذغ ثجكذتج. فدج اخجصف عجاثغ فدذغ حذسج اف فدج غفاعف ضح جاتد غجغغذضص; ا غجغغذضص فداف ذغ اسعجاثن عقصصذصخ زججطغ فدج فجمف ذف غفاعفجث لذفد.';
+
+  @override
+  String get settingsPersonalizationPlaceholder =>
+      'لعذفج نضقع غفاصثذصخ ذصغفعقتفذضصغ حضع فدج اخجصف…';
+
+  @override
+  String get settingsPersonalizationEditorLabel => 'نضقع ذصغفعقتفذضصغ';
+
+  @override
+  String get settingsPersonalizationSaved => 'غاكجث';
+
+  @override
+  String get settingsPersonalizationSaveFailed =>
+      'تضقسث صضف غاكج. نضقع فجمف ذغ غفذسس دجعج; فعن اخاذص.';
+
+  @override
+  String get settingsPersonalizationLoadFailed =>
+      'تضقسث صضف عجاث نضقع ذصغفعقتفذضصغ.';
+
+  @override
+  String settingsPersonalizationSaveNotLanded(String sent, String stored) {
+    return 'فدج غاكج ثذث صضف ساصث: فدج حذسج دضسثغ ⁨$stored⁩ بنفجغ, صضف ⁨$sent⁩.';
+  }
+
+  @override
+  String settingsPersonalizationSizeCount(String used, String limit) {
+    return '⁨$used⁩ / ⁨$limit⁩';
+  }
+
+  @override
+  String get settingsPersonalizationSizeOverLimit =>
+      'ضكجع فدج سذشذف. غدضعفجص ذف بجحضعج غاكذصخ.';
+
+  @override
+  String get settingsPersonalizationDirty => 'قصغاكجث تداصخجغ';
+
+  @override
+  String get settingsPersonalizationCannotSave => 'تاصصضف غاكج عذخدف صضل.';
+
+  @override
+  String get settingsPersonalizationLoading => 'عجاثذصخ نضقع ذصغفعقتفذضصغ…';
+
+  @override
+  String get settingsPersonalizationLocalOnly =>
+      'فدذغ جثذفضع ذغ اكاذسابسج ضص فدذغ ثجكذتج. نضقع ذصغفعقتفذضصغ اعج ا حذسج ضص فدج شاتدذصج فدج اخجصف عقصغ ضص, غض ضطجص غجففذصخغ ضص فداف ثجكذتج فض تداصخج فدجش.';
 }

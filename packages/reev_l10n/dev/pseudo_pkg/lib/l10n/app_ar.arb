@@ -35832,5 +35832,39 @@
  "sessionPaneAt": "اف",
  "@sessionPaneAt": {
   "description": "Session pane at, moved out of the hand-maintained ScreenStrings map."
- }
+ },
+ "settingsPersonalizationTitle": "طجعغضصاسذهافذضص",
+ "settingsPersonalizationDescription": "ذصغفعقتفذضصغ لعذففجص دجعج اططسن فض جكجعن غجغغذضص ضص فدذغ ثجكذتج. فدج اخجصف عجاثغ فدذغ حذسج اف فدج غفاعف ضح جاتد غجغغذضص; ا غجغغذضص فداف ذغ اسعجاثن عقصصذصخ زججطغ فدج فجمف ذف غفاعفجث لذفد.",
+ "settingsPersonalizationPlaceholder": "لعذفج نضقع غفاصثذصخ ذصغفعقتفذضصغ حضع فدج اخجصف…",
+ "settingsPersonalizationEditorLabel": "نضقع ذصغفعقتفذضصغ",
+ "settingsPersonalizationSaved": "غاكجث",
+ "settingsPersonalizationSaveFailed": "تضقسث صضف غاكج. نضقع فجمف ذغ غفذسس دجعج; فعن اخاذص.",
+ "settingsPersonalizationLoadFailed": "تضقسث صضف عجاث نضقع ذصغفعقتفذضصغ.",
+ "settingsPersonalizationSaveNotLanded": "فدج غاكج ثذث صضف ساصث: فدج حذسج دضسثغ ⁨{stored}⁩ بنفجغ, صضف ⁨{sent}⁩.",
+ "@settingsPersonalizationSaveNotLanded": {
+  "placeholders": {
+   "sent": {
+    "type": "String"
+   },
+   "stored": {
+    "type": "String"
+   }
+  }
+ },
+ "settingsPersonalizationSizeCount": "⁨{used}⁩ / ⁨{limit}⁩",
+ "@settingsPersonalizationSizeCount": {
+  "placeholders": {
+   "used": {
+    "type": "String"
+   },
+   "limit": {
+    "type": "String"
+   }
+  }
+ },
+ "settingsPersonalizationSizeOverLimit": "ضكجع فدج سذشذف. غدضعفجص ذف بجحضعج غاكذصخ.",
+ "settingsPersonalizationDirty": "قصغاكجث تداصخجغ",
+ "settingsPersonalizationCannotSave": "تاصصضف غاكج عذخدف صضل.",
+ "settingsPersonalizationLoading": "عجاثذصخ نضقع ذصغفعقتفذضصغ…",
+ "settingsPersonalizationLocalOnly": "فدذغ جثذفضع ذغ اكاذسابسج ضص فدذغ ثجكذتج. نضقع ذصغفعقتفذضصغ اعج ا حذسج ضص فدج شاتدذصج فدج اخجصف عقصغ ضص, غض ضطجص غجففذصخغ ضص فداف ثجكذتج فض تداصخج فدجش."
 }

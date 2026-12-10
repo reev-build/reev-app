@@ -40,6 +40,7 @@ import '../shell/plugins_settings_hub.dart';
 import '../shell/resources_hub.dart';
 import '../shell/skills_hub.dart';
 import '../shell/subagent_defs_hub.dart';
+import '../shell/user_instructions_hub.dart';
 import '../shell/session_migration.dart' show sessionMigrationWireProvider;
 import '../shell/settings_prefs.dart';
 import '../shell/ask_auto_resolve_hub.dart';
@@ -63,6 +64,7 @@ SettingsEnv settingsEnvFor(TargetPlatform platform,
     AskAutoResolutionWire? askAutoResolutionWire,
     DbPoolIdleWire? dbPoolIdleWire,
     SessionMigrationWire? sessionMigration,
+    UserInstructionsWire? userInstructionsWire,
     Future<bool> Function()? notificationsPermission,
     Future<bool> Function()? openNotificationSettings}) {
   final desktop = !isWeb &&
@@ -80,6 +82,7 @@ SettingsEnv settingsEnvFor(TargetPlatform platform,
     dbPoolIdleWire: dbPoolIdleWire,
     workspacePath: workspacePath,
     sessionMigration: sessionMigration,
+    userInstructionsWire: userInstructionsWire,
     notificationsPermission: notificationsPermission,
     openNotificationSettings: openNotificationSettings,
   );
@@ -1228,6 +1231,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 ? null
                 : (enabled) =>
                     askAutoResolution(ref.read(hubHttpProvider), enabled),
+            // The personalization document: read on open, written on save, and the wire compares the
+            // route's answer with what was sent so a save that did not land is a failed save.
+            userInstructionsWire: kIsWeb
+                ? null
+                : (content) =>
+                    userInstructions(ref.read(hubHttpProvider), content),
             // The 2P pool's idle window: read on mount, written on save, and the
             // row refills from the route's answer so the file stays the truth.
             dbPoolIdleWire: kIsWeb

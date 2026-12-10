@@ -6,6 +6,7 @@ import '../state/ask_auto_resolution_wire.dart';
 import '../state/db_pool_idle_wire.dart';
 import '../state/permission_timeout_wire.dart';
 import '../state/session_migration_wire.dart';
+import '../state/user_instructions_wire.dart';
 import '../state/settings_state.dart';
 import '../widgets/parts.dart';
 
@@ -33,6 +34,7 @@ class SettingsEnv {
     this.askAutoResolutionWire,
     this.dbPoolIdleWire,
     this.sessionMigration,
+    this.userInstructionsWire,
     this.notificationsPermission,
     this.openNotificationSettings,
   });
@@ -73,6 +75,11 @@ class SettingsEnv {
   /// unavailable state instead of an empty result, because a control with nowhere to go is
   /// not a control and an empty list is a claim.
   final SessionMigrationWire? sessionMigration;
+
+  /// Read or write the personalization document (`<files>/.zcode/AGENTS.md`) through the hub. Null
+  /// when there is no route (web, desktop, a fixture): the section then says where the editor lives
+  /// instead of drawing one that cannot save.
+  final UserInstructionsWire? userInstructionsWire;
 
   /// Reads the OS notification permission. Null where no OS prompt exists
   /// (desktop, web, a fixture): the row is then the plain local preference it

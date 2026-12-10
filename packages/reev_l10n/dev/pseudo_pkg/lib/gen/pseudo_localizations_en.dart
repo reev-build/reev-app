@@ -28205,6 +28205,58 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
 
   @override
   String get sessionPaneAt => 'at';
+
+  @override
+  String get settingsPersonalizationTitle => 'Personalization';
+
+  @override
+  String get settingsPersonalizationDescription =>
+      'Instructions written here apply to every session on this device. The agent reads this file at the start of each session; a session that is already running keeps the text it started with.';
+
+  @override
+  String get settingsPersonalizationPlaceholder =>
+      'Write your standing instructions for the agent…';
+
+  @override
+  String get settingsPersonalizationEditorLabel => 'Your instructions';
+
+  @override
+  String get settingsPersonalizationSaved => 'Saved';
+
+  @override
+  String get settingsPersonalizationSaveFailed =>
+      'Could not save. Your text is still here; try again.';
+
+  @override
+  String get settingsPersonalizationLoadFailed =>
+      'Could not read your instructions.';
+
+  @override
+  String settingsPersonalizationSaveNotLanded(String sent, String stored) {
+    return 'The save did not land: the file holds $stored bytes, not $sent.';
+  }
+
+  @override
+  String settingsPersonalizationSizeCount(String used, String limit) {
+    return '$used / $limit';
+  }
+
+  @override
+  String get settingsPersonalizationSizeOverLimit =>
+      'Over the limit. Shorten it before saving.';
+
+  @override
+  String get settingsPersonalizationDirty => 'Unsaved changes';
+
+  @override
+  String get settingsPersonalizationCannotSave => 'Cannot save right now.';
+
+  @override
+  String get settingsPersonalizationLoading => 'Reading your instructions…';
+
+  @override
+  String get settingsPersonalizationLocalOnly =>
+      'This editor is available on this device. Your instructions are a file on the machine the agent runs on, so open settings on that device to change them.';
 }
 
 /// The translations for English (`en_XA`).
@@ -57044,4 +57096,58 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get sessionPaneAt => '[àŧ·]';
+
+  @override
+  String get settingsPersonalizationTitle => '[Péršõñàłîzàŧîõñ····~]';
+
+  @override
+  String get settingsPersonalizationDescription =>
+      '[Îñšŧrüçŧîõñš wrîŧŧéñ héré àppłý ŧõ évérý šéššîõñ õñ ŧhîš đévîçé. Ŧhé àgéñŧ réàđš ŧhîš fîłé àŧ ŧhé šŧàrŧ õf éàçh šéššîõñ; à šéššîõñ ŧhàŧ îš àłréàđý rüññîñg kéépš ŧhé ŧéxŧ îŧ šŧàrŧéđ wîŧh.····~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String get settingsPersonalizationPlaceholder =>
+      '[Wrîŧé ýõür šŧàñđîñg îñšŧrüçŧîõñš fõr ŧhé àgéñŧ…····~~~~~~~~~~]';
+
+  @override
+  String get settingsPersonalizationEditorLabel => '[Ýõür îñšŧrüçŧîõñš····~]';
+
+  @override
+  String get settingsPersonalizationSaved => '[Šàvéđ·]';
+
+  @override
+  String get settingsPersonalizationSaveFailed =>
+      '[Çõüłđ ñõŧ šàvé. Ýõür ŧéxŧ îš šŧîłł héré; ŧrý àgàîñ.····~~~~~~~~~]';
+
+  @override
+  String get settingsPersonalizationLoadFailed =>
+      '[Çõüłđ ñõŧ réàđ ýõür îñšŧrüçŧîõñš.····~~~~~]';
+
+  @override
+  String settingsPersonalizationSaveNotLanded(String sent, String stored) {
+    return '[Ŧhé šàvé đîđ ñõŧ łàñđ: ŧhé fîłé hõłđš ····~~~~~~$stored býŧéš, ñõŧ ··$sent.·]';
+  }
+
+  @override
+  String settingsPersonalizationSizeCount(String used, String limit) {
+    return '[$used / ·$limit]';
+  }
+
+  @override
+  String get settingsPersonalizationSizeOverLimit =>
+      '[Õvér ŧhé łîmîŧ. Šhõrŧéñ îŧ béfõré šàvîñg.····~~~~~~~]';
+
+  @override
+  String get settingsPersonalizationDirty => '[Üñšàvéđ çhàñgéš····]';
+
+  @override
+  String get settingsPersonalizationCannotSave =>
+      '[Çàññõŧ šàvé rîghŧ ñõw.····~~]';
+
+  @override
+  String get settingsPersonalizationLoading =>
+      '[Réàđîñg ýõür îñšŧrüçŧîõñš…····~~~~]';
+
+  @override
+  String get settingsPersonalizationLocalOnly =>
+      '[Ŧhîš éđîŧõr îš àvàîłàbłé õñ ŧhîš đévîçé. Ýõür îñšŧrüçŧîõñš àré à fîłé õñ ŧhé màçhîñé ŧhé àgéñŧ rüñš õñ, šõ õpéñ šéŧŧîñgš õñ ŧhàŧ đévîçé ŧõ çhàñgé ŧhém.····~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]';
 }

@@ -28205,4 +28205,56 @@ class ReevL10nEn extends ReevL10n {
 
   @override
   String get sessionPaneAt => 'at';
+
+  @override
+  String get settingsPersonalizationTitle => 'Personalization';
+
+  @override
+  String get settingsPersonalizationDescription =>
+      'Instructions written here apply to every session on this device. The agent reads this file at the start of each session; a session that is already running keeps the text it started with.';
+
+  @override
+  String get settingsPersonalizationPlaceholder =>
+      'Write your standing instructions for the agent…';
+
+  @override
+  String get settingsPersonalizationEditorLabel => 'Your instructions';
+
+  @override
+  String get settingsPersonalizationSaved => 'Saved';
+
+  @override
+  String get settingsPersonalizationSaveFailed =>
+      'Could not save. Your text is still here; try again.';
+
+  @override
+  String get settingsPersonalizationLoadFailed =>
+      'Could not read your instructions.';
+
+  @override
+  String settingsPersonalizationSaveNotLanded(String sent, String stored) {
+    return 'The save did not land: the file holds $stored bytes, not $sent.';
+  }
+
+  @override
+  String settingsPersonalizationSizeCount(String used, String limit) {
+    return '$used / $limit';
+  }
+
+  @override
+  String get settingsPersonalizationSizeOverLimit =>
+      'Over the limit. Shorten it before saving.';
+
+  @override
+  String get settingsPersonalizationDirty => 'Unsaved changes';
+
+  @override
+  String get settingsPersonalizationCannotSave => 'Cannot save right now.';
+
+  @override
+  String get settingsPersonalizationLoading => 'Reading your instructions…';
+
+  @override
+  String get settingsPersonalizationLocalOnly =>
+      'This editor is available on this device. Your instructions are a file on the machine the agent runs on, so open settings on that device to change them.';
 }

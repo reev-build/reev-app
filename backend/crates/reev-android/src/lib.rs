@@ -850,6 +850,11 @@ impl HubRuntime {
         // from (inproc.rs:126 / :868). Resolved here, before the hub thread takes its captures, so the hub's HTTP
         // options can carry it without moving `files_dir` out from under the endpoint write below.
         let agent_settings_file = cfg.files_dir.join("agent").join("settings.json");
+        // `<files>/.zcode/AGENTS.md`: the user-level instruction file every session's system prompt already
+        // reads (instr_glue.rs -> reev_extensions::instructions::load_order puts `<storage>/AGENTS.md` first), so
+        // the Personalization editor and the engine cannot disagree about which file holds the person's standing
+        // instructions. Resolved here for the same reason as the settings file: before the hub thread captures.
+        let user_instructions_file = cfg.files_dir.join(".zcode").join("AGENTS.md");
         // The recorder the engine writes through and the hub answers `turnChanges` from are one
         // instance (ChangeRecorder::shared keys one per sessions root). Two would mean the reader holds
         // none of the writer's turns and answers "not observed" for work that happened.
@@ -935,7 +940,7 @@ impl HubRuntime {
                             http_roots.push(std::path::PathBuf::from(h.trim()));
                         }
                     }
-                    let mut http_opts = reev_protocol::http_routes::HttpOptions { roots: http_roots, cache_dir: Some(http_base.join(".zcode")), allow_private_hosts: false, oauth_callback: None, dyn_roots: None, pressure: None, api: None, settings_file: Some(agent_settings_file), ..Default::default() };
+                    let mut http_opts = reev_protocol::http_routes::HttpOptions { roots: http_roots, cache_dir: Some(http_base.join(".zcode")), allow_private_hosts: false, oauth_callback: None, dyn_roots: None, pressure: None, api: None, settings_file: Some(agent_settings_file), user_instructions_file: Some(user_instructions_file), ..Default::default() };
                     // Device pressure (onTrimMemory / thermal): release what the hub itself holds and nothing
                     // that is still running. Finished background jobs are pure cache once they exit - their
                     // rings are up to 1 MiB each - so under pressure the older ones go first and at the

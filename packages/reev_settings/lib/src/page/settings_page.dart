@@ -7,6 +7,7 @@ import '../sections/appearance_section.dart';
 import '../sections/common.dart';
 import '../sections/general_section.dart';
 import '../sections/migration_section.dart';
+import '../sections/personalization_section.dart';
 import '../sections/other_sections.dart';
 import '../sections/resource_sections.dart';
 import '../state/settings_state.dart';
@@ -224,6 +225,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _buildSection(SettingsSectionId id, SectionScope s) => switch (id) {
+    SettingsSectionId.personalization => PersonalizationSection(scope: s),
     SettingsSectionId.general => GeneralSection(scope: s),
     SettingsSectionId.appearance => AppearanceSection(scope: s),
     SettingsSectionId.modelProvider => ModelProviderSection(scope: s),

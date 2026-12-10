@@ -28838,4 +28838,55 @@ class ReevL10nAr extends ReevL10n {
 
   @override
   String get sessionPaneAt => 'عند';
+
+  @override
+  String get settingsPersonalizationTitle => 'التخصيص';
+
+  @override
+  String get settingsPersonalizationDescription =>
+      'تنطبق التعليمات المكتوبة هنا على كل الجلسات على هذا الجهاز. يقرأ الوكيل هذا الملف في بداية كل جلسة، أما الجلسة الجارية فتبقى على النص الذي بدأت به.';
+
+  @override
+  String get settingsPersonalizationPlaceholder =>
+      'اكتب تعليماتك الدائمة للوكيل…';
+
+  @override
+  String get settingsPersonalizationEditorLabel => 'تعليماتك';
+
+  @override
+  String get settingsPersonalizationSaved => 'تم الحفظ';
+
+  @override
+  String get settingsPersonalizationSaveFailed =>
+      'تعذّر الحفظ. نصّك ما زال هنا؛ أعد المحاولة.';
+
+  @override
+  String get settingsPersonalizationLoadFailed => 'تعذّرت قراءة تعليماتك.';
+
+  @override
+  String settingsPersonalizationSaveNotLanded(String sent, String stored) {
+    return 'لم يصل الحفظ: الملف يحتوي $stored بايت بدلًا من $sent.';
+  }
+
+  @override
+  String settingsPersonalizationSizeCount(String used, String limit) {
+    return '$used / $limit';
+  }
+
+  @override
+  String get settingsPersonalizationSizeOverLimit =>
+      'تجاوزت الحد. اختصر النص قبل الحفظ.';
+
+  @override
+  String get settingsPersonalizationDirty => 'تغييرات غير محفوظة';
+
+  @override
+  String get settingsPersonalizationCannotSave => 'لا يمكن الحفظ الآن.';
+
+  @override
+  String get settingsPersonalizationLoading => 'جارٍ قراءة تعليماتك…';
+
+  @override
+  String get settingsPersonalizationLocalOnly =>
+      'هذا المحرّر متاح على هذا الجهاز. تعليماتك ملف على الجهاز الذي يعمل عليه الوكيل، فافتح الإعدادات على ذلك الجهاز لتغييرها.';
 }

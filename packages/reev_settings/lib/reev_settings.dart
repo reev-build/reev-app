@@ -6,6 +6,7 @@ export 'src/state/ask_auto_resolution_wire.dart';
 export 'src/state/db_pool_idle_wire.dart';
 export 'src/state/permission_timeout_wire.dart';
 export 'src/state/session_migration_wire.dart';
+export 'src/state/user_instructions_wire.dart';
 export 'src/state/settings_state.dart';
 export 'src/state/usage_mapper.dart';
 export 'src/sections/budget_text.dart' show budgetExceededText;

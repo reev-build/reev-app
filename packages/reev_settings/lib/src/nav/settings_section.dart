@@ -5,6 +5,7 @@ import 'package:reev_l10n/reev_l10n.dart';
 enum SettingsSectionId {
   general,
   appearance,
+  personalization,
   migration,
   browser,
   modelProvider,
@@ -103,6 +104,15 @@ final List<SettingsSectionDef> _base = [
     icon: Icons.inventory_2_outlined,
     title: (l) => l.settingsModelProviderTitle,
     group: SettingsSectionGroupId.basics,
+  ),
+  // The reference puts Personalization first in the Agent capabilities group, ahead of Memory, and this
+  // follows it: the editor for the file every session reads belongs at the top of the group that holds
+  // what the agent knows.
+  SettingsSectionDef(
+    id: SettingsSectionId.personalization,
+    icon: Icons.person_outline,
+    title: (l) => l.settingsPersonalizationTitle,
+    group: SettingsSectionGroupId.agentCapabilities,
   ),
   SettingsSectionDef(
     id: SettingsSectionId.memory,

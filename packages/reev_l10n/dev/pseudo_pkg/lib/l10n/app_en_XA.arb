@@ -35832,5 +35832,39 @@
  "sessionPaneAt": "[àŧ·]",
  "@sessionPaneAt": {
   "description": "Session pane at, moved out of the hand-maintained ScreenStrings map."
- }
+ },
+ "settingsPersonalizationTitle": "[Péršõñàłîzàŧîõñ····~]",
+ "settingsPersonalizationDescription": "[Îñšŧrüçŧîõñš wrîŧŧéñ héré àppłý ŧõ évérý šéššîõñ õñ ŧhîš đévîçé. Ŧhé àgéñŧ réàđš ŧhîš fîłé àŧ ŧhé šŧàrŧ õf éàçh šéššîõñ; à šéššîõñ ŧhàŧ îš àłréàđý rüññîñg kéépš ŧhé ŧéxŧ îŧ šŧàrŧéđ wîŧh.····~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]",
+ "settingsPersonalizationPlaceholder": "[Wrîŧé ýõür šŧàñđîñg îñšŧrüçŧîõñš fõr ŧhé àgéñŧ…····~~~~~~~~~~]",
+ "settingsPersonalizationEditorLabel": "[Ýõür îñšŧrüçŧîõñš····~]",
+ "settingsPersonalizationSaved": "[Šàvéđ·]",
+ "settingsPersonalizationSaveFailed": "[Çõüłđ ñõŧ šàvé. Ýõür ŧéxŧ îš šŧîłł héré; ŧrý àgàîñ.····~~~~~~~~~]",
+ "settingsPersonalizationLoadFailed": "[Çõüłđ ñõŧ réàđ ýõür îñšŧrüçŧîõñš.····~~~~~]",
+ "settingsPersonalizationSaveNotLanded": "[Ŧhé šàvé đîđ ñõŧ łàñđ: ŧhé fîłé hõłđš ····~~~~~~{stored} býŧéš, ñõŧ ··{sent}.·]",
+ "@settingsPersonalizationSaveNotLanded": {
+  "placeholders": {
+   "sent": {
+    "type": "String"
+   },
+   "stored": {
+    "type": "String"
+   }
+  }
+ },
+ "settingsPersonalizationSizeCount": "[{used} / ·{limit}]",
+ "@settingsPersonalizationSizeCount": {
+  "placeholders": {
+   "used": {
+    "type": "String"
+   },
+   "limit": {
+    "type": "String"
+   }
+  }
+ },
+ "settingsPersonalizationSizeOverLimit": "[Õvér ŧhé łîmîŧ. Šhõrŧéñ îŧ béfõré šàvîñg.····~~~~~~~]",
+ "settingsPersonalizationDirty": "[Üñšàvéđ çhàñgéš····]",
+ "settingsPersonalizationCannotSave": "[Çàññõŧ šàvé rîghŧ ñõw.····~~]",
+ "settingsPersonalizationLoading": "[Réàđîñg ýõür îñšŧrüçŧîõñš…····~~~~]",
+ "settingsPersonalizationLocalOnly": "[Ŧhîš éđîŧõr îš àvàîłàbłé õñ ŧhîš đévîçé. Ýõür îñšŧrüçŧîõñš àré à fîłé õñ ŧhé màçhîñé ŧhé àgéñŧ rüñš õñ, šõ õpéñ šéŧŧîñgš õñ ŧhàŧ đévîçé ŧõ çhàñgé ŧhém.····~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]"
 }

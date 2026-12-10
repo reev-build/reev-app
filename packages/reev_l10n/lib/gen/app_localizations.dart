@@ -46337,6 +46337,90 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'at'**
   String get sessionPaneAt;
+
+  /// No description provided for @settingsPersonalizationTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Personalization'**
+  String get settingsPersonalizationTitle;
+
+  /// No description provided for @settingsPersonalizationDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Instructions written here apply to every session on this device. The agent reads this file at the start of each session; a session that is already running keeps the text it started with.'**
+  String get settingsPersonalizationDescription;
+
+  /// No description provided for @settingsPersonalizationPlaceholder.
+  ///
+  /// In en, this message translates to:
+  /// **'Write your standing instructions for the agent…'**
+  String get settingsPersonalizationPlaceholder;
+
+  /// No description provided for @settingsPersonalizationEditorLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Your instructions'**
+  String get settingsPersonalizationEditorLabel;
+
+  /// No description provided for @settingsPersonalizationSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved'**
+  String get settingsPersonalizationSaved;
+
+  /// No description provided for @settingsPersonalizationSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save. Your text is still here; try again.'**
+  String get settingsPersonalizationSaveFailed;
+
+  /// No description provided for @settingsPersonalizationLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read your instructions.'**
+  String get settingsPersonalizationLoadFailed;
+
+  /// No description provided for @settingsPersonalizationSaveNotLanded.
+  ///
+  /// In en, this message translates to:
+  /// **'The save did not land: the file holds {stored} bytes, not {sent}.'**
+  String settingsPersonalizationSaveNotLanded(String sent, String stored);
+
+  /// No description provided for @settingsPersonalizationSizeCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{used} / {limit}'**
+  String settingsPersonalizationSizeCount(String used, String limit);
+
+  /// No description provided for @settingsPersonalizationSizeOverLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Over the limit. Shorten it before saving.'**
+  String get settingsPersonalizationSizeOverLimit;
+
+  /// No description provided for @settingsPersonalizationDirty.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsaved changes'**
+  String get settingsPersonalizationDirty;
+
+  /// No description provided for @settingsPersonalizationCannotSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot save right now.'**
+  String get settingsPersonalizationCannotSave;
+
+  /// No description provided for @settingsPersonalizationLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading your instructions…'**
+  String get settingsPersonalizationLoading;
+
+  /// No description provided for @settingsPersonalizationLocalOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'This editor is available on this device. Your instructions are a file on the machine the agent runs on, so open settings on that device to change them.'**
+  String get settingsPersonalizationLocalOnly;
 }
 
 class _ReevL10nDelegate extends LocalizationsDelegate<ReevL10n> {

@@ -7734,5 +7734,19 @@
   "sessionPaneUseTemplate": "استخدام القالب",
   "sessionPaneFromAuto": "من {name}",
   "sessionPaneHourly": "كل ساعة",
-  "sessionPaneAt": "عند"
+  "sessionPaneAt": "عند",
+  "settingsPersonalizationTitle": "التخصيص",
+  "settingsPersonalizationDescription": "تنطبق التعليمات المكتوبة هنا على كل الجلسات على هذا الجهاز. يقرأ الوكيل هذا الملف في بداية كل جلسة، أما الجلسة الجارية فتبقى على النص الذي بدأت به.",
+  "settingsPersonalizationPlaceholder": "اكتب تعليماتك الدائمة للوكيل…",
+  "settingsPersonalizationEditorLabel": "تعليماتك",
+  "settingsPersonalizationSaved": "تم الحفظ",
+  "settingsPersonalizationSaveFailed": "تعذّر الحفظ. نصّك ما زال هنا؛ أعد المحاولة.",
+  "settingsPersonalizationLoadFailed": "تعذّرت قراءة تعليماتك.",
+  "settingsPersonalizationSaveNotLanded": "لم يصل الحفظ: الملف يحتوي {stored} بايت بدلًا من {sent}.",
+  "settingsPersonalizationSizeCount": "{used} / {limit}",
+  "settingsPersonalizationSizeOverLimit": "تجاوزت الحد. اختصر النص قبل الحفظ.",
+  "settingsPersonalizationDirty": "تغييرات غير محفوظة",
+  "settingsPersonalizationCannotSave": "لا يمكن الحفظ الآن.",
+  "settingsPersonalizationLoading": "جارٍ قراءة تعليماتك…",
+  "settingsPersonalizationLocalOnly": "هذا المحرّر متاح على هذا الجهاز. تعليماتك ملف على الجهاز الذي يعمل عليه الوكيل، فافتح الإعدادات على ذلك الجهاز لتغييرها."
 }

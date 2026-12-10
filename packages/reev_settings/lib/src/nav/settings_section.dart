@@ -17,6 +17,7 @@ enum SettingsSectionId {
   plugins,
   archives,
   usage,
+  projects,
   subagents,
   commands,
   hooks,
@@ -197,6 +198,16 @@ final List<SettingsSectionDef> _base = [
     id: SettingsSectionId.usage,
     icon: Icons.bar_chart,
     title: (l) => l.settingsUsageTitle,
+    group: SettingsSectionGroupId.dataAndStats,
+  ),
+  // The reference's project management section (`settingsPageConfig.ts:196-201`), between
+  // Usage and Archives in dataAndStats. Its rows come from one readTree and its two changes
+  // are a soft delete and a restore; see projects_section.dart for why the session count is
+  // read at the click.
+  SettingsSectionDef(
+    id: SettingsSectionId.projects,
+    icon: Icons.folder_outlined,
+    title: (l) => l.settingsProjectsNav,
     group: SettingsSectionGroupId.dataAndStats,
   ),
   SettingsSectionDef(

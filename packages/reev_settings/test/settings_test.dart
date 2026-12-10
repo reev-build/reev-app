@@ -195,8 +195,11 @@ void main() {
       // We draw the same section in Settings as well, on purpose, so a user who closed
       // the wizard can still reach it. This list is the reference order plus that one
       // deliberate addition - widening it further is a parity break, not a test edit.
+      // settingsPageConfig.ts:196-201 puts projects between usage and archives, which is where
+      // this one sits too.
       expect(g[2].sections.map((s) => s.id.name), [
         'usage',
+        'projects',
         'archives',
         'migration',
       ]);
@@ -391,7 +394,19 @@ void main() {
   group('goldens (real fonts)', () {
     for (final s in visibleDesktop) {
       testWidgets('${s.name} ar rtl dark lg', (t) async {
-        await pumpAt(t, settingsApp(section: s, rtl: true), lg);
+        // Projects draws rows only when it has a wire; without one the master would be the
+        // section's "managed on the host" line and nothing else.
+        await pumpAt(
+          t,
+          settingsApp(
+            section: s,
+            rtl: true,
+            env: s == SettingsSectionId.projects
+                ? projectsFixtureEnv()
+                : const SettingsEnv(isDesktop: true, isMac: true),
+          ),
+          lg,
+        );
         await expectLater(
           find.byType(SettingsPage),
           matchesGoldenFile('goldens/${s.name}_ar_dark_lg.png'),

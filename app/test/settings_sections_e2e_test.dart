@@ -468,4 +468,62 @@ void main() {
     );
     expect(t.takeException(), isNull);
   });
+
+  // e2e-section: projects
+  testWidgets('projects: removing asks with the count read at the click and sends the delete', (
+    t,
+  ) async {
+    // The tree answers twice on purpose: once for the screen, once for the click. The dialog must
+    // name the second answer, because that is the number the removal is about, and the delete must
+    // carry the project id the click found.
+    var tasks = 2;
+    final hub = _Hub();
+    hub.replies['host/project/readTree'] = (_) => {
+      'projects': [
+        {
+          'id': 'p1',
+          'name': 'reev',
+          'hostId': 'local',
+          'deleted': false,
+          'pinned': false,
+          'createdAt': 1,
+          'updatedAt': 2,
+          'roots': [
+            {'rootPath': '/home/u/reev', 'position': 0, 'isPrimary': true},
+          ],
+        },
+      ],
+      'tasks': [
+        for (var i = 0; i < tasks; i++)
+          {'projectId': 'p1', 'updatedAt': 100 + i},
+      ],
+    };
+    final kv = MemoryKvStore();
+    await mount(t, SettingsSectionId.projects, hub, kv);
+
+    expect(hub.to('host/project/readTree'), hasLength(1));
+    expect(hub.to('host/project/readTree').single.$2['args'], [
+      {'includeDeleted': true},
+    ]);
+    expect(find.text(_en.settingsProjectsSessionsCount(2)), findsOneWidget);
+
+    // The tree moves under the row: two more sessions by the time the person clicks.
+    tasks = 4;
+    await _tap(t, find.text(_en.settingsProjectsRemove).first);
+
+    expect(hub.to('host/project/readTree'), hasLength(2), reason: 'the click re-reads the tree');
+    expect(
+      find.text(
+        _en.settingsProjectsRemoveDescription('reev', _en.settingsProjectsSessionsCount(4)),
+      ),
+      findsOneWidget,
+    );
+
+    await _tap(t, find.widgetWithText(TextButton, _en.settingsProjectsRemove).last);
+
+    final deletes = hub.to('host/project/deleteProject');
+    expect(deletes, hasLength(1));
+    expect(deletes.single.$2['args'], ['p1']);
+    expect(t.takeException(), isNull);
+  });
 }

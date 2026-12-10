@@ -268,7 +268,7 @@
       "plugins",
       "workspaceFileSearch"
     ],
-    "visible_count": 16,
+    "visible_count": 17,
     "covered": [
       {
         "id": "general",
@@ -348,10 +348,16 @@
         "test_file": "app/test/settings_sections_e2e_test.dart",
         "test_name": "migration: the section scans the host it was pointed at",
         "effect": "Scan reads the source directory off the host, lists its workspaces and stats their sessions"
+      },
+      {
+        "id": "projects",
+        "test_file": "app/test/settings_sections_e2e_test.dart",
+        "test_name": "projects: removing asks with the count read at the click and sends the delete",
+        "effect": "the Remove tap re-reads host/project/readTree, the dialog names the count that read found, and answering it sends host/project/deleteProject with the project id"
       }
     ],
     "render_only": [],
-    "note": "Counted apart from the screens on purpose: a section is a page inside Settings, and folding them into a screen count would drown the screens Settings sits in. Visible means openable in a build that exists: 21 declared, 3 hidden by product, 2 that only a desktop host keeps and no desktop target exists, so 16. The 13 covered rows cite app/test/settings_sections_e2e_test.dart, which mounts the real SettingsScreen against a fake host RPC and asserts the exact method and payload each control sends; every one was checked by breaking the section it covers and watching that test, and only that test, go red. The four not_covered rows say why.",
+    "note": "Counted apart from the screens on purpose: a section is a page inside Settings, and folding them into a screen count would drown the screens Settings sits in. Visible means openable in a build that exists: 22 declared, 3 hidden by product, 2 that only a desktop host keeps and no desktop target exists, so 17. The 14 covered rows cite app/test/settings_sections_e2e_test.dart, which mounts the real SettingsScreen against a fake host RPC and asserts the exact method and payload each control sends; every one was checked by breaking the section it covers and watching that test, and only that test, go red. The four not_covered rows say why.",
     "not_covered": [
       {
         "id": "memory",

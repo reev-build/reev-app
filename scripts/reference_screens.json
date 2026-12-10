@@ -79,7 +79,7 @@
       "status": "matched",
       "ours": {
         "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
-        "line": 91,
+        "line": 92,
         "anchor": "id: SettingsSectionId.general,"
       },
       "note": ""
@@ -95,7 +95,7 @@
       "status": "matched",
       "ours": {
         "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
-        "line": 97,
+        "line": 98,
         "anchor": "id: SettingsSectionId.appearance,"
       },
       "note": ""
@@ -111,7 +111,7 @@
       "status": "matched",
       "ours": {
         "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
-        "line": 103,
+        "line": 104,
         "anchor": "id: SettingsSectionId.modelProvider,"
       },
       "note": ""
@@ -127,7 +127,7 @@
       "status": "matched",
       "ours": {
         "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
-        "line": 112,
+        "line": 113,
         "anchor": "id: SettingsSectionId.personalization,"
       },
       "note": "the section edits the user instruction file as one document: read and write through /api/mobile/user-instructions (reev-protocol/src/user_instructions.rs), 100 KiB cap enforced on the server, atomic 0600 write, and a failed read shows retry rather than an empty document. The path is <files>/.zcode/AGENTS.md, not the reference's $HOME/.zcode/AGENTS.md, because that is the file our engine puts first in every session's system prompt (instr_glue.rs -> reev_extensions::instructions::load_order)"
@@ -159,7 +159,7 @@
       "status": "matched",
       "ours": {
         "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
-        "line": 118,
+        "line": 119,
         "anchor": "id: SettingsSectionId.memory,"
       },
       "note": ""
@@ -175,7 +175,7 @@
       "status": "matched",
       "ours": {
         "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
-        "line": 124,
+        "line": 125,
         "anchor": "id: SettingsSectionId.subagents,"
       },
       "note": ""
@@ -191,7 +191,7 @@
       "status": "matched",
       "ours": {
         "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
-        "line": 130,
+        "line": 131,
         "anchor": "id: SettingsSectionId.plugin,"
       },
       "note": ""
@@ -207,7 +207,7 @@
       "status": "matched",
       "ours": {
         "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
-        "line": 136,
+        "line": 137,
         "anchor": "id: SettingsSectionId.mcp,"
       },
       "note": ""
@@ -223,7 +223,7 @@
       "status": "matched",
       "ours": {
         "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
-        "line": 142,
+        "line": 143,
         "anchor": "id: SettingsSectionId.skill,"
       },
       "note": ""
@@ -239,7 +239,7 @@
       "status": "matched",
       "ours": {
         "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
-        "line": 148,
+        "line": 149,
         "anchor": "id: SettingsSectionId.commands,"
       },
       "note": ""
@@ -255,7 +255,7 @@
       "status": "matched",
       "ours": {
         "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
-        "line": 161,
+        "line": 162,
         "anchor": "id: SettingsSectionId.hooks,"
       },
       "note": ""
@@ -271,7 +271,7 @@
       "status": "matched",
       "ours": {
         "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
-        "line": 167,
+        "line": 168,
         "anchor": "id: SettingsSectionId.browser,"
       },
       "note": ""
@@ -287,7 +287,7 @@
       "status": "matched",
       "ours": {
         "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
-        "line": 179,
+        "line": 180,
         "anchor": "id: SettingsSectionId.computerUse,"
       },
       "note": ""
@@ -303,7 +303,7 @@
       "status": "matched",
       "ours": {
         "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
-        "line": 185,
+        "line": 186,
         "anchor": "id: SettingsSectionId.shortcuts,"
       },
       "note": ""
@@ -319,7 +319,7 @@
       "status": "matched",
       "ours": {
         "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
-        "line": 197,
+        "line": 198,
         "anchor": "id: SettingsSectionId.usage,"
       },
       "note": ""
@@ -332,9 +332,13 @@
         "line": 199,
         "anchor": "id: \"projects\","
       },
-      "status": "absent",
-      "ours": null,
-      "note": "absent: the reference manages projects here; our sidebar project tree and folder picker select a project but there is no project management screen"
+      "status": "matched",
+      "ours": {
+        "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
+        "line": 208,
+        "anchor": "id: SettingsSectionId.projects,"
+      },
+      "note": "the section is a list of projects from one readTree, with a search over name and root paths, the reference's three orders, a soft delete behind a confirm dialog whose session count is re-read at the click, and a removed list with restore. Not ported: the \"also delete the project's data\" checkbox (no checkbox and no placeholder for one), remote-entry removal, the unused/missing/idle filter and its suggestion banner, multi-select, and 50-row paging"
     },
     {
       "id": "settings.archives",
@@ -347,7 +351,7 @@
       "status": "matched",
       "ours": {
         "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
-        "line": 203,
+        "line": 214,
         "anchor": "id: SettingsSectionId.archives,"
       },
       "note": ""

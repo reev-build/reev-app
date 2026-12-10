@@ -35866,5 +35866,86 @@
  "settingsPersonalizationDirty": "[Üñšàvéđ çhàñgéš····]",
  "settingsPersonalizationCannotSave": "[Çàññõŧ šàvé rîghŧ ñõw.····~~]",
  "settingsPersonalizationLoading": "[Réàđîñg ýõür îñšŧrüçŧîõñš…····~~~~]",
- "settingsPersonalizationLocalOnly": "[Ŧhîš éđîŧõr îš àvàîłàbłé õñ ŧhîš đévîçé. Ýõür îñšŧrüçŧîõñš àré à fîłé õñ ŧhé màçhîñé ŧhé àgéñŧ rüñš õñ, šõ õpéñ šéŧŧîñgš õñ ŧhàŧ đévîçé ŧõ çhàñgé ŧhém.····~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]"
+ "settingsPersonalizationLocalOnly": "[Ŧhîš éđîŧõr îš àvàîłàbłé õñ ŧhîš đévîçé. Ýõür îñšŧrüçŧîõñš àré à fîłé õñ ŧhé màçhîñé ŧhé àgéñŧ rüñš õñ, šõ õpéñ šéŧŧîñgš õñ ŧhàŧ đévîçé ŧõ çhàñgé ŧhém.····~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]",
+ "settingsProjectsNav": "[Prõjéçŧš··]",
+ "settingsProjectsTitle": "[Prõjéçŧš··]",
+ "settingsProjectsDescription": "[Prõjéçŧš grõüp šéššîõñš bý fõłđér. Rémõvîñg à prõjéçŧ rémõvéš ŧhé grõüpîñg õñłý: îŧš šéššîõñš kéép ŧhéîr fîłéš àñđ šŧàý îñ hîšŧõrý.····~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]",
+ "settingsProjectsSearchHint": "[Šéàrçh prõjéçŧš····]",
+ "settingsProjectsClearSearch": "[Çłéàr šéàrçh···]",
+ "settingsProjectsSortLabel": "[Šõrŧ·]",
+ "settingsProjectsSortLastActive": "[Łàšŧ àçŧîvé···]",
+ "settingsProjectsSortName": "[Ñàmé·]",
+ "settingsProjectsSortSessions": "[Šéššîõñš··]",
+ "settingsProjectsSessionsCount": "{count, plural, one{{count} šéššîõñ··} other{{count} šéššîõñš··}}",
+ "@settingsProjectsSessionsCount": {
+  "placeholders": {
+   "count": {
+    "type": "int"
+   }
+  },
+  "description": "Projects section: SessionsCount"
+ },
+ "settingsProjectsRootsCount": "{count, plural, one{{count} fõłđér··} other{{count} fõłđérš··}}",
+ "@settingsProjectsRootsCount": {
+  "placeholders": {
+   "count": {
+    "type": "int"
+   }
+  },
+  "description": "Projects section: RootsCount"
+ },
+ "settingsProjectsNoRoot": "[Ñõ fõłđér··]",
+ "settingsProjectsRemove": "[Rémõvé··]",
+ "settingsProjectsRemoveTitle": "[Rémõvé prõjéçŧ?····]",
+ "settingsProjectsRemoveDescription": "[Rémõvîñg ··{name} rémõvéš ŧhé prõjéçŧ, ñõŧ îŧš šéššîõñš. ····~~~~~~{sessions} kéép ŧhéîr fîłéš àñđ šŧàý îñ hîšŧõrý.····~~~~~~]",
+ "@settingsProjectsRemoveDescription": {
+  "placeholders": {
+   "name": {
+    "type": "String"
+   },
+   "sessions": {
+    "type": "String"
+   }
+  },
+  "description": "Projects section: RemoveDescription"
+ },
+ "settingsProjectsRemoveFailed": "[Çõüłđ ñõŧ rémõvé ŧhé prõjéçŧ.····~~~~]",
+ "settingsProjectsRemoved": "[Rémõvéđ ··{name}.·]",
+ "@settingsProjectsRemoved": {
+  "placeholders": {
+   "name": {
+    "type": "String"
+   }
+  },
+  "description": "Projects section: Removed"
+ },
+ "settingsProjectsUndo": "[Üñđõ·]",
+ "settingsProjectsRestore": "[Réšŧõré··]",
+ "settingsProjectsRestored": "[Réšŧõréđ ··{name}.·]",
+ "@settingsProjectsRestored": {
+  "placeholders": {
+   "name": {
+    "type": "String"
+   }
+  },
+  "description": "Projects section: Restored"
+ },
+ "settingsProjectsRestoreFailed": "[Çõüłđ ñõŧ réšŧõré ŧhé prõjéçŧ.····~~~~]",
+ "settingsProjectsRemovalUnavailable": "[Rémõvàł îš üñàvàîłàbłé: ŧhé prõjéçŧ łîšŧ çõüłđ ñõŧ bé réàđ.····~~~~~~~~~~~~]",
+ "settingsProjectsAlreadyGone": "[Ŧhàŧ prõjéçŧ îš ñõ łõñgér îñ ŧhé łîšŧ.····~~~~~~]",
+ "settingsProjectsRemovedSection": "[Rémõvéđ (··{count})·]",
+ "@settingsProjectsRemovedSection": {
+  "placeholders": {
+   "count": {
+    "type": "int"
+   }
+  },
+  "description": "Projects section: RemovedSection"
+ },
+ "settingsProjectsRemovedTitle": "[Rémõvéđ prõjéçŧš····~]",
+ "settingsProjectsLoadFailed": "[Çõüłđ ñõŧ réàđ ýõür prõjéçŧš.····~~~~]",
+ "settingsProjectsLoading": "[Réàđîñg ýõür prõjéçŧš…····~~]",
+ "settingsProjectsEmpty": "[Ñõ prõjéçŧš ýéŧ.····]",
+ "settingsProjectsEmptySearch": "[Ñõ prõjéçŧ màŧçhéš ŧhàŧ šéàrçh.····~~~~~]",
+ "settingsProjectsLocalOnly": "[Prõjéçŧš àré màñàgéđ õñ ŧhé đévîçé ŧhàŧ hõšŧš ŧhém, šõ õpéñ šéŧŧîñgš õñ ŧhàŧ đévîçé.····~~~~~~~~~~~~~~~~~~~]"
 }

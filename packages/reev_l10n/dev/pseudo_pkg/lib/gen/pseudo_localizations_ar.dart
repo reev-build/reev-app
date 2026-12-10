@@ -28966,6 +28966,132 @@ class ReevPseudoL10nAr extends ReevPseudoL10n {
   @override
   String get settingsPersonalizationLocalOnly =>
       'فدذغ جثذفضع ذغ اكاذسابسج ضص فدذغ ثجكذتج. نضقع ذصغفعقتفذضصغ اعج ا حذسج ضص فدج شاتدذصج فدج اخجصف عقصغ ضص, غض ضطجص غجففذصخغ ضص فداف ثجكذتج فض تداصخج فدجش.';
+
+  @override
+  String get settingsProjectsNav => 'طعضرجتفغ';
+
+  @override
+  String get settingsProjectsTitle => 'طعضرجتفغ';
+
+  @override
+  String get settingsProjectsDescription =>
+      'طعضرجتفغ خعضقط غجغغذضصغ بن حضسثجع. عجشضكذصخ ا طعضرجتف عجشضكجغ فدج خعضقطذصخ ضصسن: ذفغ غجغغذضصغ زججط فدجذع حذسجغ اصث غفان ذص دذغفضعن.';
+
+  @override
+  String get settingsProjectsSearchHint => 'غجاعتد طعضرجتفغ';
+
+  @override
+  String get settingsProjectsClearSearch => 'تسجاع غجاعتد';
+
+  @override
+  String get settingsProjectsSortLabel => 'غضعف';
+
+  @override
+  String get settingsProjectsSortLastActive => 'ساغف اتفذكج';
+
+  @override
+  String get settingsProjectsSortName => 'صاشج';
+
+  @override
+  String get settingsProjectsSortSessions => 'غجغغذضصغ';
+
+  @override
+  String settingsProjectsSessionsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count غجغغذضصغ',
+      many: '$count غجغغذضصغ',
+      few: '$count غجغغذضصغ',
+      two: '$count غجغغذضصغ',
+      one: '$count غجغغذضص',
+      zero: '$count غجغغذضصغ',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsProjectsRootsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count حضسثجعغ',
+      many: '$count حضسثجعغ',
+      few: '$count حضسثجعغ',
+      two: '$count حضسثجعغ',
+      one: '$count حضسثجع',
+      zero: '$count حضسثجعغ',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get settingsProjectsNoRoot => 'صض حضسثجع';
+
+  @override
+  String get settingsProjectsRemove => 'عجشضكج';
+
+  @override
+  String get settingsProjectsRemoveTitle => 'عجشضكج طعضرجتف?';
+
+  @override
+  String settingsProjectsRemoveDescription(String name, String sessions) {
+    return 'عجشضكذصخ ⁨$name⁩ عجشضكجغ فدج طعضرجتف, صضف ذفغ غجغغذضصغ. ⁨$sessions⁩ زججط فدجذع حذسجغ اصث غفان ذص دذغفضعن.';
+  }
+
+  @override
+  String get settingsProjectsRemoveFailed => 'تضقسث صضف عجشضكج فدج طعضرجتف.';
+
+  @override
+  String settingsProjectsRemoved(String name) {
+    return 'عجشضكجث ⁨$name⁩.';
+  }
+
+  @override
+  String get settingsProjectsUndo => 'قصثض';
+
+  @override
+  String get settingsProjectsRestore => 'عجغفضعج';
+
+  @override
+  String settingsProjectsRestored(String name) {
+    return 'عجغفضعجث ⁨$name⁩.';
+  }
+
+  @override
+  String get settingsProjectsRestoreFailed => 'تضقسث صضف عجغفضعج فدج طعضرجتف.';
+
+  @override
+  String get settingsProjectsRemovalUnavailable =>
+      'عجشضكاس ذغ قصاكاذسابسج: فدج طعضرجتف سذغف تضقسث صضف بج عجاث.';
+
+  @override
+  String get settingsProjectsAlreadyGone =>
+      'فداف طعضرجتف ذغ صض سضصخجع ذص فدج سذغف.';
+
+  @override
+  String settingsProjectsRemovedSection(int count) {
+    return 'عجشضكجث ($count)';
+  }
+
+  @override
+  String get settingsProjectsRemovedTitle => 'عجشضكجث طعضرجتفغ';
+
+  @override
+  String get settingsProjectsLoadFailed => 'تضقسث صضف عجاث نضقع طعضرجتفغ.';
+
+  @override
+  String get settingsProjectsLoading => 'عجاثذصخ نضقع طعضرجتفغ…';
+
+  @override
+  String get settingsProjectsEmpty => 'صض طعضرجتفغ نجف.';
+
+  @override
+  String get settingsProjectsEmptySearch => 'صض طعضرجتف شافتدجغ فداف غجاعتد.';
+
+  @override
+  String get settingsProjectsLocalOnly =>
+      'طعضرجتفغ اعج شاصاخجث ضص فدج ثجكذتج فداف دضغفغ فدجش, غض ضطجص غجففذصخغ ضص فداف ثجكذتج.';
 }
 
 /// The translations for Arabic (`ar_XB`).
@@ -57930,4 +58056,130 @@ class ReevPseudoL10nArXb extends ReevPseudoL10nAr {
   @override
   String get settingsPersonalizationLocalOnly =>
       'فدذغ جثذفضع ذغ اكاذسابسج ضص فدذغ ثجكذتج. نضقع ذصغفعقتفذضصغ اعج ا حذسج ضص فدج شاتدذصج فدج اخجصف عقصغ ضص, غض ضطجص غجففذصخغ ضص فداف ثجكذتج فض تداصخج فدجش.';
+
+  @override
+  String get settingsProjectsNav => 'طعضرجتفغ';
+
+  @override
+  String get settingsProjectsTitle => 'طعضرجتفغ';
+
+  @override
+  String get settingsProjectsDescription =>
+      'طعضرجتفغ خعضقط غجغغذضصغ بن حضسثجع. عجشضكذصخ ا طعضرجتف عجشضكجغ فدج خعضقطذصخ ضصسن: ذفغ غجغغذضصغ زججط فدجذع حذسجغ اصث غفان ذص دذغفضعن.';
+
+  @override
+  String get settingsProjectsSearchHint => 'غجاعتد طعضرجتفغ';
+
+  @override
+  String get settingsProjectsClearSearch => 'تسجاع غجاعتد';
+
+  @override
+  String get settingsProjectsSortLabel => 'غضعف';
+
+  @override
+  String get settingsProjectsSortLastActive => 'ساغف اتفذكج';
+
+  @override
+  String get settingsProjectsSortName => 'صاشج';
+
+  @override
+  String get settingsProjectsSortSessions => 'غجغغذضصغ';
+
+  @override
+  String settingsProjectsSessionsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count غجغغذضصغ',
+      many: '$count غجغغذضصغ',
+      few: '$count غجغغذضصغ',
+      two: '$count غجغغذضصغ',
+      one: '$count غجغغذضص',
+      zero: '$count غجغغذضصغ',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsProjectsRootsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count حضسثجعغ',
+      many: '$count حضسثجعغ',
+      few: '$count حضسثجعغ',
+      two: '$count حضسثجعغ',
+      one: '$count حضسثجع',
+      zero: '$count حضسثجعغ',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get settingsProjectsNoRoot => 'صض حضسثجع';
+
+  @override
+  String get settingsProjectsRemove => 'عجشضكج';
+
+  @override
+  String get settingsProjectsRemoveTitle => 'عجشضكج طعضرجتف?';
+
+  @override
+  String settingsProjectsRemoveDescription(String name, String sessions) {
+    return 'عجشضكذصخ ⁨$name⁩ عجشضكجغ فدج طعضرجتف, صضف ذفغ غجغغذضصغ. ⁨$sessions⁩ زججط فدجذع حذسجغ اصث غفان ذص دذغفضعن.';
+  }
+
+  @override
+  String get settingsProjectsRemoveFailed => 'تضقسث صضف عجشضكج فدج طعضرجتف.';
+
+  @override
+  String settingsProjectsRemoved(String name) {
+    return 'عجشضكجث ⁨$name⁩.';
+  }
+
+  @override
+  String get settingsProjectsUndo => 'قصثض';
+
+  @override
+  String get settingsProjectsRestore => 'عجغفضعج';
+
+  @override
+  String settingsProjectsRestored(String name) {
+    return 'عجغفضعجث ⁨$name⁩.';
+  }
+
+  @override
+  String get settingsProjectsRestoreFailed => 'تضقسث صضف عجغفضعج فدج طعضرجتف.';
+
+  @override
+  String get settingsProjectsRemovalUnavailable =>
+      'عجشضكاس ذغ قصاكاذسابسج: فدج طعضرجتف سذغف تضقسث صضف بج عجاث.';
+
+  @override
+  String get settingsProjectsAlreadyGone =>
+      'فداف طعضرجتف ذغ صض سضصخجع ذص فدج سذغف.';
+
+  @override
+  String settingsProjectsRemovedSection(int count) {
+    return 'عجشضكجث ($count)';
+  }
+
+  @override
+  String get settingsProjectsRemovedTitle => 'عجشضكجث طعضرجتفغ';
+
+  @override
+  String get settingsProjectsLoadFailed => 'تضقسث صضف عجاث نضقع طعضرجتفغ.';
+
+  @override
+  String get settingsProjectsLoading => 'عجاثذصخ نضقع طعضرجتفغ…';
+
+  @override
+  String get settingsProjectsEmpty => 'صض طعضرجتفغ نجف.';
+
+  @override
+  String get settingsProjectsEmptySearch => 'صض طعضرجتف شافتدجغ فداف غجاعتد.';
+
+  @override
+  String get settingsProjectsLocalOnly =>
+      'طعضرجتفغ اعج شاصاخجث ضص فدج ثجكذتج فداف دضغفغ فدجش, غض ضطجص غجففذصخغ ضص فداف ثجكذتج.';
 }

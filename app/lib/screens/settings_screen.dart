@@ -41,6 +41,7 @@ import '../shell/resources_hub.dart';
 import '../shell/skills_hub.dart';
 import '../shell/subagent_defs_hub.dart';
 import '../shell/user_instructions_hub.dart';
+import '../shell/project_management_hub.dart';
 import '../shell/session_migration.dart' show sessionMigrationWireProvider;
 import '../shell/settings_prefs.dart';
 import '../shell/ask_auto_resolve_hub.dart';
@@ -65,6 +66,7 @@ SettingsEnv settingsEnvFor(TargetPlatform platform,
     DbPoolIdleWire? dbPoolIdleWire,
     SessionMigrationWire? sessionMigration,
     UserInstructionsWire? userInstructionsWire,
+    ProjectManagementWire? projectManagementWire,
     Future<bool> Function()? notificationsPermission,
     Future<bool> Function()? openNotificationSettings}) {
   final desktop = !isWeb &&
@@ -83,6 +85,7 @@ SettingsEnv settingsEnvFor(TargetPlatform platform,
     workspacePath: workspacePath,
     sessionMigration: sessionMigration,
     userInstructionsWire: userInstructionsWire,
+    projectManagementWire: projectManagementWire,
     notificationsPermission: notificationsPermission,
     openNotificationSettings: openNotificationSettings,
   );
@@ -1237,6 +1240,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 ? null
                 : (content) =>
                     userInstructions(ref.read(hubHttpProvider), content),
+            // The project tree: read once per open, read again at each removal click so the dialog's
+            // session count is the count at that moment, and the repository's soft delete plus its
+            // restore behind the two buttons. Null with no RPC, so the section says where projects
+            // are managed rather than drawing a list it cannot act on.
+            projectManagementWire: switch (ref.read(hostRpcProvider)) {
+              final rpc? => HubProjectManagementWire(rpc),
+              _ => null,
+            },
             // The 2P pool's idle window: read on mount, written on save, and the
             // row refills from the route's answer so the file stays the truth.
             dbPoolIdleWire: kIsWeb

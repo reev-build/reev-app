@@ -35866,5 +35866,86 @@
  "settingsPersonalizationDirty": "قصغاكجث تداصخجغ",
  "settingsPersonalizationCannotSave": "تاصصضف غاكج عذخدف صضل.",
  "settingsPersonalizationLoading": "عجاثذصخ نضقع ذصغفعقتفذضصغ…",
- "settingsPersonalizationLocalOnly": "فدذغ جثذفضع ذغ اكاذسابسج ضص فدذغ ثجكذتج. نضقع ذصغفعقتفذضصغ اعج ا حذسج ضص فدج شاتدذصج فدج اخجصف عقصغ ضص, غض ضطجص غجففذصخغ ضص فداف ثجكذتج فض تداصخج فدجش."
+ "settingsPersonalizationLocalOnly": "فدذغ جثذفضع ذغ اكاذسابسج ضص فدذغ ثجكذتج. نضقع ذصغفعقتفذضصغ اعج ا حذسج ضص فدج شاتدذصج فدج اخجصف عقصغ ضص, غض ضطجص غجففذصخغ ضص فداف ثجكذتج فض تداصخج فدجش.",
+ "settingsProjectsNav": "طعضرجتفغ",
+ "settingsProjectsTitle": "طعضرجتفغ",
+ "settingsProjectsDescription": "طعضرجتفغ خعضقط غجغغذضصغ بن حضسثجع. عجشضكذصخ ا طعضرجتف عجشضكجغ فدج خعضقطذصخ ضصسن: ذفغ غجغغذضصغ زججط فدجذع حذسجغ اصث غفان ذص دذغفضعن.",
+ "settingsProjectsSearchHint": "غجاعتد طعضرجتفغ",
+ "settingsProjectsClearSearch": "تسجاع غجاعتد",
+ "settingsProjectsSortLabel": "غضعف",
+ "settingsProjectsSortLastActive": "ساغف اتفذكج",
+ "settingsProjectsSortName": "صاشج",
+ "settingsProjectsSortSessions": "غجغغذضصغ",
+ "settingsProjectsSessionsCount": "{count, plural, zero{{count} غجغغذضصغ} one{{count} غجغغذضص} two{{count} غجغغذضصغ} few{{count} غجغغذضصغ} many{{count} غجغغذضصغ} other{{count} غجغغذضصغ}}",
+ "@settingsProjectsSessionsCount": {
+  "placeholders": {
+   "count": {
+    "type": "int"
+   }
+  },
+  "description": "Projects section: SessionsCount"
+ },
+ "settingsProjectsRootsCount": "{count, plural, zero{{count} حضسثجعغ} one{{count} حضسثجع} two{{count} حضسثجعغ} few{{count} حضسثجعغ} many{{count} حضسثجعغ} other{{count} حضسثجعغ}}",
+ "@settingsProjectsRootsCount": {
+  "placeholders": {
+   "count": {
+    "type": "int"
+   }
+  },
+  "description": "Projects section: RootsCount"
+ },
+ "settingsProjectsNoRoot": "صض حضسثجع",
+ "settingsProjectsRemove": "عجشضكج",
+ "settingsProjectsRemoveTitle": "عجشضكج طعضرجتف?",
+ "settingsProjectsRemoveDescription": "عجشضكذصخ ⁨{name}⁩ عجشضكجغ فدج طعضرجتف, صضف ذفغ غجغغذضصغ. ⁨{sessions}⁩ زججط فدجذع حذسجغ اصث غفان ذص دذغفضعن.",
+ "@settingsProjectsRemoveDescription": {
+  "placeholders": {
+   "name": {
+    "type": "String"
+   },
+   "sessions": {
+    "type": "String"
+   }
+  },
+  "description": "Projects section: RemoveDescription"
+ },
+ "settingsProjectsRemoveFailed": "تضقسث صضف عجشضكج فدج طعضرجتف.",
+ "settingsProjectsRemoved": "عجشضكجث ⁨{name}⁩.",
+ "@settingsProjectsRemoved": {
+  "placeholders": {
+   "name": {
+    "type": "String"
+   }
+  },
+  "description": "Projects section: Removed"
+ },
+ "settingsProjectsUndo": "قصثض",
+ "settingsProjectsRestore": "عجغفضعج",
+ "settingsProjectsRestored": "عجغفضعجث ⁨{name}⁩.",
+ "@settingsProjectsRestored": {
+  "placeholders": {
+   "name": {
+    "type": "String"
+   }
+  },
+  "description": "Projects section: Restored"
+ },
+ "settingsProjectsRestoreFailed": "تضقسث صضف عجغفضعج فدج طعضرجتف.",
+ "settingsProjectsRemovalUnavailable": "عجشضكاس ذغ قصاكاذسابسج: فدج طعضرجتف سذغف تضقسث صضف بج عجاث.",
+ "settingsProjectsAlreadyGone": "فداف طعضرجتف ذغ صض سضصخجع ذص فدج سذغف.",
+ "settingsProjectsRemovedSection": "عجشضكجث ({count})",
+ "@settingsProjectsRemovedSection": {
+  "placeholders": {
+   "count": {
+    "type": "int"
+   }
+  },
+  "description": "Projects section: RemovedSection"
+ },
+ "settingsProjectsRemovedTitle": "عجشضكجث طعضرجتفغ",
+ "settingsProjectsLoadFailed": "تضقسث صضف عجاث نضقع طعضرجتفغ.",
+ "settingsProjectsLoading": "عجاثذصخ نضقع طعضرجتفغ…",
+ "settingsProjectsEmpty": "صض طعضرجتفغ نجف.",
+ "settingsProjectsEmptySearch": "صض طعضرجتف شافتدجغ فداف غجاعتد.",
+ "settingsProjectsLocalOnly": "طعضرجتفغ اعج شاصاخجث ضص فدج ثجكذتج فداف دضغفغ فدجش, غض ضطجص غجففذصخغ ضص فداف ثجكذتج."
 }

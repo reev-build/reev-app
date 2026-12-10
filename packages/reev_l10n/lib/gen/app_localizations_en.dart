@@ -28257,4 +28257,122 @@ class ReevL10nEn extends ReevL10n {
   @override
   String get settingsPersonalizationLocalOnly =>
       'This editor is available on this device. Your instructions are a file on the machine the agent runs on, so open settings on that device to change them.';
+
+  @override
+  String get settingsProjectsNav => 'Projects';
+
+  @override
+  String get settingsProjectsTitle => 'Projects';
+
+  @override
+  String get settingsProjectsDescription =>
+      'Projects group sessions by folder. Removing a project removes the grouping only: its sessions keep their files and stay in history.';
+
+  @override
+  String get settingsProjectsSearchHint => 'Search projects';
+
+  @override
+  String get settingsProjectsClearSearch => 'Clear search';
+
+  @override
+  String get settingsProjectsSortLabel => 'Sort';
+
+  @override
+  String get settingsProjectsSortLastActive => 'Last active';
+
+  @override
+  String get settingsProjectsSortName => 'Name';
+
+  @override
+  String get settingsProjectsSortSessions => 'Sessions';
+
+  @override
+  String settingsProjectsSessionsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count sessions',
+      one: '$count session',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsProjectsRootsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count folders',
+      one: '$count folder',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get settingsProjectsNoRoot => 'No folder';
+
+  @override
+  String get settingsProjectsRemove => 'Remove';
+
+  @override
+  String get settingsProjectsRemoveTitle => 'Remove project?';
+
+  @override
+  String settingsProjectsRemoveDescription(String name, String sessions) {
+    return 'Removing $name removes the project, not its sessions. $sessions keep their files and stay in history.';
+  }
+
+  @override
+  String get settingsProjectsRemoveFailed => 'Could not remove the project.';
+
+  @override
+  String settingsProjectsRemoved(String name) {
+    return 'Removed $name.';
+  }
+
+  @override
+  String get settingsProjectsUndo => 'Undo';
+
+  @override
+  String get settingsProjectsRestore => 'Restore';
+
+  @override
+  String settingsProjectsRestored(String name) {
+    return 'Restored $name.';
+  }
+
+  @override
+  String get settingsProjectsRestoreFailed => 'Could not restore the project.';
+
+  @override
+  String get settingsProjectsRemovalUnavailable =>
+      'Removal is unavailable: the project list could not be read.';
+
+  @override
+  String get settingsProjectsAlreadyGone =>
+      'That project is no longer in the list.';
+
+  @override
+  String settingsProjectsRemovedSection(int count) {
+    return 'Removed ($count)';
+  }
+
+  @override
+  String get settingsProjectsRemovedTitle => 'Removed projects';
+
+  @override
+  String get settingsProjectsLoadFailed => 'Could not read your projects.';
+
+  @override
+  String get settingsProjectsLoading => 'Reading your projects…';
+
+  @override
+  String get settingsProjectsEmpty => 'No projects yet.';
+
+  @override
+  String get settingsProjectsEmptySearch => 'No project matches that search.';
+
+  @override
+  String get settingsProjectsLocalOnly =>
+      'Projects are managed on the device that hosts them, so open settings on that device.';
 }

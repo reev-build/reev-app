@@ -62,3 +62,45 @@ Object? realException(WidgetTester t) {
   }
   return null;
 }
+
+/// A Projects wire for the passes that draw the section rather than drive it: the Arabic scan and
+/// the golden. Without a wire the section renders only its "managed on the host" line, so neither an
+/// English literal nor a row layout would ever be seen by either pass.
+class ProjectsFixtureWire implements ProjectManagementWire {
+  static const _row = ManagedProject(
+    id: 'p1',
+    name: 'reev',
+    roots: ['/home/u/reev'],
+    sessions: 2,
+    lastActiveAt: 0,
+    createdAt: 0,
+    pinned: false,
+    deleted: false,
+  );
+  static const _gone = ManagedProject(
+    id: 'p0',
+    name: 'reev',
+    roots: ['/home/u/reev'],
+    sessions: 0,
+    lastActiveAt: null,
+    createdAt: 0,
+    pinned: false,
+    deleted: true,
+  );
+
+  @override
+  Future<ProjectTreeSnapshot> read() async =>
+      const ProjectTreeSnapshot(projects: [_row], removed: [_gone]);
+  @override
+  Future<void> remove(String projectId) async {}
+  @override
+  Future<void> restore(ManagedProject project) async {}
+}
+
+/// The env the Arabic scan and the golden use for Projects: the desktop env they already pass,
+/// plus the wire that makes the section draw rows.
+SettingsEnv projectsFixtureEnv() => SettingsEnv(
+  isDesktop: true,
+  isMac: true,
+  projectManagementWire: ProjectsFixtureWire(),
+);

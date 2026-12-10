@@ -46421,6 +46421,186 @@ abstract class ReevL10n {
   /// In en, this message translates to:
   /// **'This editor is available on this device. Your instructions are a file on the machine the agent runs on, so open settings on that device to change them.'**
   String get settingsPersonalizationLocalOnly;
+
+  /// No description provided for @settingsProjectsNav.
+  ///
+  /// In en, this message translates to:
+  /// **'Projects'**
+  String get settingsProjectsNav;
+
+  /// No description provided for @settingsProjectsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Projects'**
+  String get settingsProjectsTitle;
+
+  /// No description provided for @settingsProjectsDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Projects group sessions by folder. Removing a project removes the grouping only: its sessions keep their files and stay in history.'**
+  String get settingsProjectsDescription;
+
+  /// No description provided for @settingsProjectsSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search projects'**
+  String get settingsProjectsSearchHint;
+
+  /// No description provided for @settingsProjectsClearSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear search'**
+  String get settingsProjectsClearSearch;
+
+  /// No description provided for @settingsProjectsSortLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Sort'**
+  String get settingsProjectsSortLabel;
+
+  /// No description provided for @settingsProjectsSortLastActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Last active'**
+  String get settingsProjectsSortLastActive;
+
+  /// No description provided for @settingsProjectsSortName.
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get settingsProjectsSortName;
+
+  /// No description provided for @settingsProjectsSortSessions.
+  ///
+  /// In en, this message translates to:
+  /// **'Sessions'**
+  String get settingsProjectsSortSessions;
+
+  /// Projects section: SessionsCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} session} other{{count} sessions}}'**
+  String settingsProjectsSessionsCount(int count);
+
+  /// Projects section: RootsCount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} folder} other{{count} folders}}'**
+  String settingsProjectsRootsCount(int count);
+
+  /// No description provided for @settingsProjectsNoRoot.
+  ///
+  /// In en, this message translates to:
+  /// **'No folder'**
+  String get settingsProjectsNoRoot;
+
+  /// No description provided for @settingsProjectsRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get settingsProjectsRemove;
+
+  /// No description provided for @settingsProjectsRemoveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove project?'**
+  String get settingsProjectsRemoveTitle;
+
+  /// Projects section: RemoveDescription
+  ///
+  /// In en, this message translates to:
+  /// **'Removing {name} removes the project, not its sessions. {sessions} keep their files and stay in history.'**
+  String settingsProjectsRemoveDescription(String name, String sessions);
+
+  /// No description provided for @settingsProjectsRemoveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not remove the project.'**
+  String get settingsProjectsRemoveFailed;
+
+  /// Projects section: Removed
+  ///
+  /// In en, this message translates to:
+  /// **'Removed {name}.'**
+  String settingsProjectsRemoved(String name);
+
+  /// No description provided for @settingsProjectsUndo.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get settingsProjectsUndo;
+
+  /// No description provided for @settingsProjectsRestore.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore'**
+  String get settingsProjectsRestore;
+
+  /// Projects section: Restored
+  ///
+  /// In en, this message translates to:
+  /// **'Restored {name}.'**
+  String settingsProjectsRestored(String name);
+
+  /// No description provided for @settingsProjectsRestoreFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not restore the project.'**
+  String get settingsProjectsRestoreFailed;
+
+  /// No description provided for @settingsProjectsRemovalUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Removal is unavailable: the project list could not be read.'**
+  String get settingsProjectsRemovalUnavailable;
+
+  /// No description provided for @settingsProjectsAlreadyGone.
+  ///
+  /// In en, this message translates to:
+  /// **'That project is no longer in the list.'**
+  String get settingsProjectsAlreadyGone;
+
+  /// Projects section: RemovedSection
+  ///
+  /// In en, this message translates to:
+  /// **'Removed ({count})'**
+  String settingsProjectsRemovedSection(int count);
+
+  /// No description provided for @settingsProjectsRemovedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Removed projects'**
+  String get settingsProjectsRemovedTitle;
+
+  /// No description provided for @settingsProjectsLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read your projects.'**
+  String get settingsProjectsLoadFailed;
+
+  /// No description provided for @settingsProjectsLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading your projects…'**
+  String get settingsProjectsLoading;
+
+  /// No description provided for @settingsProjectsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No projects yet.'**
+  String get settingsProjectsEmpty;
+
+  /// No description provided for @settingsProjectsEmptySearch.
+  ///
+  /// In en, this message translates to:
+  /// **'No project matches that search.'**
+  String get settingsProjectsEmptySearch;
+
+  /// No description provided for @settingsProjectsLocalOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Projects are managed on the device that hosts them, so open settings on that device.'**
+  String get settingsProjectsLocalOnly;
 }
 
 class _ReevL10nDelegate extends LocalizationsDelegate<ReevL10n> {

@@ -7,6 +7,7 @@ import '../state/db_pool_idle_wire.dart';
 import '../state/permission_timeout_wire.dart';
 import '../state/session_migration_wire.dart';
 import '../state/user_instructions_wire.dart';
+import '../state/project_management_wire.dart';
 import '../state/settings_state.dart';
 import '../widgets/parts.dart';
 
@@ -35,6 +36,7 @@ class SettingsEnv {
     this.dbPoolIdleWire,
     this.sessionMigration,
     this.userInstructionsWire,
+    this.projectManagementWire,
     this.notificationsPermission,
     this.openNotificationSettings,
   });
@@ -80,6 +82,11 @@ class SettingsEnv {
   /// when there is no route (web, desktop, a fixture): the section then says where the editor lives
   /// instead of drawing one that cannot save.
   final UserInstructionsWire? userInstructionsWire;
+
+  /// Read and change the project tree through the hub. Null when there is no route (web, desktop, a
+  /// fixture): the Projects section then says where projects are managed instead of drawing a list
+  /// it cannot act on.
+  final ProjectManagementWire? projectManagementWire;
 
   /// Reads the OS notification permission. Null where no OS prompt exists
   /// (desktop, web, a fixture): the row is then the plain local preference it

@@ -73,14 +73,23 @@ const _sectionData = <SettingsSectionId, Set<String>>{
   SettingsSectionId.shortcuts: {
     'Ctrl', 'New', 'Open', 'Toggle', 'session', 'settings', 'sidebar',
   },
+  // A project's name and its folder paths: the user's own words and their own
+  // disk, spelled the way they are.
+  SettingsSectionId.projects: {'home', 'u', 'reev'},
 };
+
+SettingsEnv _envFor(SettingsSectionId section) => section == SettingsSectionId.projects
+    ? projectsFixtureEnv()
+    : const SettingsEnv(isDesktop: true, isMac: true);
 
 void main() {
   for (final section in SettingsSectionId.values) {
     testWidgets('${section.name}: the Arabic section draws no English prose',
         (t) async {
       await pumpAt(
-          t, settingsApp(section: section, rtl: true), const Size(390, 844));
+          t,
+          settingsApp(section: section, rtl: true, env: _envFor(section)),
+          const Size(390, 844));
       expectNoLatinProse(
         t,
         subject: find.byType(MaterialApp),

@@ -28257,6 +28257,124 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   @override
   String get settingsPersonalizationLocalOnly =>
       'This editor is available on this device. Your instructions are a file on the machine the agent runs on, so open settings on that device to change them.';
+
+  @override
+  String get settingsProjectsNav => 'Projects';
+
+  @override
+  String get settingsProjectsTitle => 'Projects';
+
+  @override
+  String get settingsProjectsDescription =>
+      'Projects group sessions by folder. Removing a project removes the grouping only: its sessions keep their files and stay in history.';
+
+  @override
+  String get settingsProjectsSearchHint => 'Search projects';
+
+  @override
+  String get settingsProjectsClearSearch => 'Clear search';
+
+  @override
+  String get settingsProjectsSortLabel => 'Sort';
+
+  @override
+  String get settingsProjectsSortLastActive => 'Last active';
+
+  @override
+  String get settingsProjectsSortName => 'Name';
+
+  @override
+  String get settingsProjectsSortSessions => 'Sessions';
+
+  @override
+  String settingsProjectsSessionsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count sessions',
+      one: '$count session',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsProjectsRootsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count folders',
+      one: '$count folder',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get settingsProjectsNoRoot => 'No folder';
+
+  @override
+  String get settingsProjectsRemove => 'Remove';
+
+  @override
+  String get settingsProjectsRemoveTitle => 'Remove project?';
+
+  @override
+  String settingsProjectsRemoveDescription(String name, String sessions) {
+    return 'Removing $name removes the project, not its sessions. $sessions keep their files and stay in history.';
+  }
+
+  @override
+  String get settingsProjectsRemoveFailed => 'Could not remove the project.';
+
+  @override
+  String settingsProjectsRemoved(String name) {
+    return 'Removed $name.';
+  }
+
+  @override
+  String get settingsProjectsUndo => 'Undo';
+
+  @override
+  String get settingsProjectsRestore => 'Restore';
+
+  @override
+  String settingsProjectsRestored(String name) {
+    return 'Restored $name.';
+  }
+
+  @override
+  String get settingsProjectsRestoreFailed => 'Could not restore the project.';
+
+  @override
+  String get settingsProjectsRemovalUnavailable =>
+      'Removal is unavailable: the project list could not be read.';
+
+  @override
+  String get settingsProjectsAlreadyGone =>
+      'That project is no longer in the list.';
+
+  @override
+  String settingsProjectsRemovedSection(int count) {
+    return 'Removed ($count)';
+  }
+
+  @override
+  String get settingsProjectsRemovedTitle => 'Removed projects';
+
+  @override
+  String get settingsProjectsLoadFailed => 'Could not read your projects.';
+
+  @override
+  String get settingsProjectsLoading => 'Reading your projects…';
+
+  @override
+  String get settingsProjectsEmpty => 'No projects yet.';
+
+  @override
+  String get settingsProjectsEmptySearch => 'No project matches that search.';
+
+  @override
+  String get settingsProjectsLocalOnly =>
+      'Projects are managed on the device that hosts them, so open settings on that device.';
 }
 
 /// The translations for English (`en_XA`).
@@ -57150,4 +57268,126 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
   @override
   String get settingsPersonalizationLocalOnly =>
       '[Ŧhîš éđîŧõr îš àvàîłàbłé õñ ŧhîš đévîçé. Ýõür îñšŧrüçŧîõñš àré à fîłé õñ ŧhé màçhîñé ŧhé àgéñŧ rüñš õñ, šõ õpéñ šéŧŧîñgš õñ ŧhàŧ đévîçé ŧõ çhàñgé ŧhém.····~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String get settingsProjectsNav => '[Prõjéçŧš··]';
+
+  @override
+  String get settingsProjectsTitle => '[Prõjéçŧš··]';
+
+  @override
+  String get settingsProjectsDescription =>
+      '[Prõjéçŧš grõüp šéššîõñš bý fõłđér. Rémõvîñg à prõjéçŧ rémõvéš ŧhé grõüpîñg õñłý: îŧš šéššîõñš kéép ŧhéîr fîłéš àñđ šŧàý îñ hîšŧõrý.····~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String get settingsProjectsSearchHint => '[Šéàrçh prõjéçŧš····]';
+
+  @override
+  String get settingsProjectsClearSearch => '[Çłéàr šéàrçh···]';
+
+  @override
+  String get settingsProjectsSortLabel => '[Šõrŧ·]';
+
+  @override
+  String get settingsProjectsSortLastActive => '[Łàšŧ àçŧîvé···]';
+
+  @override
+  String get settingsProjectsSortName => '[Ñàmé·]';
+
+  @override
+  String get settingsProjectsSortSessions => '[Šéššîõñš··]';
+
+  @override
+  String settingsProjectsSessionsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count šéššîõñš··',
+      one: '$count šéššîõñ··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsProjectsRootsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count fõłđérš··',
+      one: '$count fõłđér··',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get settingsProjectsNoRoot => '[Ñõ fõłđér··]';
+
+  @override
+  String get settingsProjectsRemove => '[Rémõvé··]';
+
+  @override
+  String get settingsProjectsRemoveTitle => '[Rémõvé prõjéçŧ?····]';
+
+  @override
+  String settingsProjectsRemoveDescription(String name, String sessions) {
+    return '[Rémõvîñg ··$name rémõvéš ŧhé prõjéçŧ, ñõŧ îŧš šéššîõñš. ····~~~~~~$sessions kéép ŧhéîr fîłéš àñđ šŧàý îñ hîšŧõrý.····~~~~~~]';
+  }
+
+  @override
+  String get settingsProjectsRemoveFailed =>
+      '[Çõüłđ ñõŧ rémõvé ŧhé prõjéçŧ.····~~~~]';
+
+  @override
+  String settingsProjectsRemoved(String name) {
+    return '[Rémõvéđ ··$name.·]';
+  }
+
+  @override
+  String get settingsProjectsUndo => '[Üñđõ·]';
+
+  @override
+  String get settingsProjectsRestore => '[Réšŧõré··]';
+
+  @override
+  String settingsProjectsRestored(String name) {
+    return '[Réšŧõréđ ··$name.·]';
+  }
+
+  @override
+  String get settingsProjectsRestoreFailed =>
+      '[Çõüłđ ñõŧ réšŧõré ŧhé prõjéçŧ.····~~~~]';
+
+  @override
+  String get settingsProjectsRemovalUnavailable =>
+      '[Rémõvàł îš üñàvàîłàbłé: ŧhé prõjéçŧ łîšŧ çõüłđ ñõŧ bé réàđ.····~~~~~~~~~~~~]';
+
+  @override
+  String get settingsProjectsAlreadyGone =>
+      '[Ŧhàŧ prõjéçŧ îš ñõ łõñgér îñ ŧhé łîšŧ.····~~~~~~]';
+
+  @override
+  String settingsProjectsRemovedSection(int count) {
+    return '[Rémõvéđ (··$count)·]';
+  }
+
+  @override
+  String get settingsProjectsRemovedTitle => '[Rémõvéđ prõjéçŧš····~]';
+
+  @override
+  String get settingsProjectsLoadFailed =>
+      '[Çõüłđ ñõŧ réàđ ýõür prõjéçŧš.····~~~~]';
+
+  @override
+  String get settingsProjectsLoading => '[Réàđîñg ýõür prõjéçŧš…····~~]';
+
+  @override
+  String get settingsProjectsEmpty => '[Ñõ prõjéçŧš ýéŧ.····]';
+
+  @override
+  String get settingsProjectsEmptySearch =>
+      '[Ñõ prõjéçŧ màŧçhéš ŧhàŧ šéàrçh.····~~~~~]';
+
+  @override
+  String get settingsProjectsLocalOnly =>
+      '[Prõjéçŧš àré màñàgéđ õñ ŧhé đévîçé ŧhàŧ hõšŧš ŧhém, šõ õpéñ šéŧŧîñgš õñ ŧhàŧ đévîçé.····~~~~~~~~~~~~~~~~~~~]';
 }

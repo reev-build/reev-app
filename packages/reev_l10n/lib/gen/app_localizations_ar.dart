@@ -28889,4 +28889,129 @@ class ReevL10nAr extends ReevL10n {
   @override
   String get settingsPersonalizationLocalOnly =>
       'هذا المحرّر متاح على هذا الجهاز. تعليماتك ملف على الجهاز الذي يعمل عليه الوكيل، فافتح الإعدادات على ذلك الجهاز لتغييرها.';
+
+  @override
+  String get settingsProjectsNav => 'المشاريع';
+
+  @override
+  String get settingsProjectsTitle => 'المشاريع';
+
+  @override
+  String get settingsProjectsDescription =>
+      'تجمع المشاريع الجلسات حسب المجلد. إزالة مشروع تزيل التجميع فقط: جلساته تحتفظ بملفاتها وتبقى في السجل.';
+
+  @override
+  String get settingsProjectsSearchHint => 'ابحث في المشاريع';
+
+  @override
+  String get settingsProjectsClearSearch => 'مسح البحث';
+
+  @override
+  String get settingsProjectsSortLabel => 'الترتيب';
+
+  @override
+  String get settingsProjectsSortLastActive => 'آخر نشاط';
+
+  @override
+  String get settingsProjectsSortName => 'الاسم';
+
+  @override
+  String get settingsProjectsSortSessions => 'الجلسات';
+
+  @override
+  String settingsProjectsSessionsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count جلسة',
+      many: '$count جلسة',
+      few: '$count جلسات',
+      two: 'جلستان',
+      one: 'جلسة واحدة',
+      zero: 'لا جلسات',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String settingsProjectsRootsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count مجلد',
+      many: '$count مجلدًا',
+      few: '$count مجلدات',
+      two: 'مجلدان',
+      one: 'مجلد واحد',
+      zero: 'لا مجلدات',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get settingsProjectsNoRoot => 'بلا مجلد';
+
+  @override
+  String get settingsProjectsRemove => 'إزالة';
+
+  @override
+  String get settingsProjectsRemoveTitle => 'إزالة المشروع؟';
+
+  @override
+  String settingsProjectsRemoveDescription(String name, String sessions) {
+    return 'إزالة $name تزيل المشروع لا جلساته. $sessions تحتفظ بملفاتها وتبقى في السجل.';
+  }
+
+  @override
+  String get settingsProjectsRemoveFailed => 'تعذّرت إزالة المشروع.';
+
+  @override
+  String settingsProjectsRemoved(String name) {
+    return 'تمت إزالة $name.';
+  }
+
+  @override
+  String get settingsProjectsUndo => 'تراجع';
+
+  @override
+  String get settingsProjectsRestore => 'استعادة';
+
+  @override
+  String settingsProjectsRestored(String name) {
+    return 'تمت استعادة $name.';
+  }
+
+  @override
+  String get settingsProjectsRestoreFailed => 'تعذّرت استعادة المشروع.';
+
+  @override
+  String get settingsProjectsRemovalUnavailable =>
+      'الإزالة غير متاحة: تعذّرت قراءة قائمة المشاريع.';
+
+  @override
+  String get settingsProjectsAlreadyGone => 'هذا المشروع لم يعد في القائمة.';
+
+  @override
+  String settingsProjectsRemovedSection(int count) {
+    return 'المُزالة ($count)';
+  }
+
+  @override
+  String get settingsProjectsRemovedTitle => 'المشاريع المُزالة';
+
+  @override
+  String get settingsProjectsLoadFailed => 'تعذّرت قراءة مشاريعك.';
+
+  @override
+  String get settingsProjectsLoading => 'جارٍ قراءة مشاريعك…';
+
+  @override
+  String get settingsProjectsEmpty => 'لا مشاريع بعد.';
+
+  @override
+  String get settingsProjectsEmptySearch => 'لا مشروع يطابق هذا البحث.';
+
+  @override
+  String get settingsProjectsLocalOnly =>
+      'تُدار المشاريع على الجهاز الذي يستضيفها، فافتح الإعدادات على ذلك الجهاز.';
 }

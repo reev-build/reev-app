@@ -8,6 +8,7 @@ import '../sections/common.dart';
 import '../sections/general_section.dart';
 import '../sections/migration_section.dart';
 import '../sections/personalization_section.dart';
+import '../sections/projects_section.dart';
 import '../sections/other_sections.dart';
 import '../sections/resource_sections.dart';
 import '../state/settings_state.dart';
@@ -242,6 +243,7 @@ class _SettingsPageState extends State<SettingsPage> {
     SettingsSectionId.computerUse => ComputerUseSection(scope: s),
     SettingsSectionId.shortcuts => ShortcutsSection(scope: s),
     SettingsSectionId.usage => UsageSection(scope: s),
+    SettingsSectionId.projects => ProjectsSection(scope: s),
     SettingsSectionId.archives => ArchivesSection(scope: s),
     SettingsSectionId.migration => MigrationSection(scope: s),
     _ => const SizedBox.shrink(),

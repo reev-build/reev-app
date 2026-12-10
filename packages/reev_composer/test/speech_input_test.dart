@@ -127,6 +127,27 @@ void main() {
     final f = got[2] as SpeechFailure;
     expect(f.code, 'NO_MATCH');
     expect(f.message, 'no speech');
+    // A cause with no flag is not a permanent one.
+    expect(f.permanent, isFalse);
+  });
+
+  test('a blocked microphone keeps the bridge distinction', () async {
+    final gw = ChannelSpeechInputGateway();
+    addTearDown(gw.dispose);
+    final got = <SpeechEvent>[];
+    final sub = gw.events.listen(got.add);
+    addTearDown(sub.cancel);
+
+    // ReevSpeechPlugin.kt sends "denied" and "denied_permanent" as the same
+    // code with different details. The sentence differs, so the flag travels.
+    await nativeCall('error',
+        {'code': 'PERMISSION_DENIED', 'message': 'blocked', 'permanent': true});
+    await Future<void>.delayed(Duration.zero);
+
+    expect(got, hasLength(1));
+    final f = got.single as SpeechFailure;
+    expect(f.code, 'PERMISSION_DENIED');
+    expect(f.permanent, isTrue);
   });
 
   test('the dictation tag follows the app locale, never a fixed language', () {

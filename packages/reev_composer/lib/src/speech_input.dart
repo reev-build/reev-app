@@ -84,9 +84,16 @@ class SpeechFinal extends SpeechEvent {
 /// The session failed (`NO_MATCH`, `NETWORK`, `PERMISSION`, ...). [message] is
 /// the engine's own text: for logs, never shown raw to the user.
 class SpeechFailure extends SpeechEvent {
-  const SpeechFailure(this.code, [this.message]);
+  const SpeechFailure(this.code, [this.message, this.permanent = false]);
   final String code;
   final String? message;
+
+  /// The bridge's own distinction for a denied microphone (ReevSpeechPlugin.kt:
+  /// "denied" vs "denied_permanent"): a permission the user can grant when the
+  /// system asks, or one blocked for the app that only system settings can
+  /// undo. The two need different sentences, so the flag travels with the
+  /// failure instead of being flattened into the code.
+  final bool permanent;
 }
 
 /// On-device backend: MethodChannel `reev/speech`, served by the Android
@@ -164,6 +171,7 @@ class ChannelSpeechInputGateway implements SpeechInputGateway {
         _events.add(SpeechFailure(
           '${m['code'] ?? ''}'.trim(),
           m['message']?.toString(),
+          m['permanent'] == true,
         ));
       // Anything else is a newer native side talking: ignored on purpose.
     }

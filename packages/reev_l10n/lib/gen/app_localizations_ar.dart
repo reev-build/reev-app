@@ -28057,6 +28057,45 @@ class ReevL10nAr extends ReevL10n {
   String get composerSpeechFailed => 'تعذّر الإدخال الصوتي.';
 
   @override
+  String composerSpeechFailedCode(String code) {
+    return 'تعذّر الإدخال الصوتي (الرمز $code).';
+  }
+
+  @override
+  String get composerSpeechNoMatch => 'لم يُسمع شيء. تحدّث مرة أخرى.';
+
+  @override
+  String get composerSpeechPermission =>
+      'اسمح بالوصول إلى الميكروفون عندما يطلبه النظام.';
+
+  @override
+  String get composerSpeechPermissionBlocked =>
+      'الميكروفون محظور لهذا التطبيق. اسمح به من إعدادات النظام.';
+
+  @override
+  String get composerSpeechNetwork =>
+      'يحتاج الإملاء الصوتي إلى اتصال. تحقّق من الشبكة وحاول مرة أخرى.';
+
+  @override
+  String get composerSpeechLanguage =>
+      'لغة الإملاء غير متاحة على هذا الجهاز. ثبّت حزمة اللغة من إعدادات النظام.';
+
+  @override
+  String get composerSpeechNoEngine =>
+      'لا يوجد محرّك تعرّف صوتي على هذا الجهاز.';
+
+  @override
+  String get composerSpeechOnDevice =>
+      'التعرّف على الجهاز غير متاح لهذه اللغة. أوقف الخيار أو ثبّت حزمة اللغة.';
+
+  @override
+  String get composerSpeechAudio =>
+      'الميكروفون مشغول بتطبيق آخر. أغلقه وحاول مرة أخرى.';
+
+  @override
+  String get composerSpeechBusy => 'التعرّف الصوتي مشغول الآن. حاول بعد لحظة.';
+
+  @override
   String reviewCommentTitleLine(String line) {
     return 'تعليق على السطر ⁨$line⁩';
   }

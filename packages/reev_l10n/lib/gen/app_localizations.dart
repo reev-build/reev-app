@@ -45162,6 +45162,66 @@ abstract class ReevL10n {
   /// **'Voice input failed.'**
   String get composerSpeechFailed;
 
+  /// Last-resort failure line: a sentence plus the recognizer's own number or the bridge code, so an unmapped failure never reads as a bare code. The number is evidence, not the message.
+  ///
+  /// In en, this message translates to:
+  /// **'Voice input failed (code {code}).'**
+  String composerSpeechFailedCode(String code);
+
+  /// No description provided for @composerSpeechNoMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing was heard. Try again.'**
+  String get composerSpeechNoMatch;
+
+  /// No description provided for @composerSpeechPermission.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow microphone access when the system asks.'**
+  String get composerSpeechPermission;
+
+  /// No description provided for @composerSpeechPermissionBlocked.
+  ///
+  /// In en, this message translates to:
+  /// **'The microphone is blocked for this app. Allow it in system settings.'**
+  String get composerSpeechPermissionBlocked;
+
+  /// No description provided for @composerSpeechNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'Voice input needs a connection. Check the network and try again.'**
+  String get composerSpeechNetwork;
+
+  /// No description provided for @composerSpeechLanguage.
+  ///
+  /// In en, this message translates to:
+  /// **'This language is not available for voice input. Install its speech pack in system settings.'**
+  String get composerSpeechLanguage;
+
+  /// No description provided for @composerSpeechNoEngine.
+  ///
+  /// In en, this message translates to:
+  /// **'No speech recognizer on this device.'**
+  String get composerSpeechNoEngine;
+
+  /// No description provided for @composerSpeechOnDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'On-device recognition is not available for this language. Turn it off or install the language pack.'**
+  String get composerSpeechOnDevice;
+
+  /// No description provided for @composerSpeechAudio.
+  ///
+  /// In en, this message translates to:
+  /// **'The microphone is busy in another app. Close it and try again.'**
+  String get composerSpeechAudio;
+
+  /// No description provided for @composerSpeechBusy.
+  ///
+  /// In en, this message translates to:
+  /// **'Voice input is busy. Try again in a moment.'**
+  String get composerSpeechBusy;
+
   /// No description provided for @reviewCommentTitleLine.
   ///
   /// In en, this message translates to:

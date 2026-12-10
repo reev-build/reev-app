@@ -102,6 +102,16 @@ ComposerLabels composerLabelsFrom(
       mic: l.composerMic,
       micStop: l.composerMicStop,
       speechFailed: l.composerSpeechFailed,
+      speechFailedCode: l.composerSpeechFailedCode,
+      speechNoMatch: l.composerSpeechNoMatch,
+      speechPermission: l.composerSpeechPermission,
+      speechPermissionBlocked: l.composerSpeechPermissionBlocked,
+      speechNetwork: l.composerSpeechNetwork,
+      speechLanguage: l.composerSpeechLanguage,
+      speechNoEngine: l.composerSpeechNoEngine,
+      speechOnDevice: l.composerSpeechOnDevice,
+      speechAudio: l.composerSpeechAudio,
+      speechBusy: l.composerSpeechBusy,
       // Rows 28/29: the catalog's own Highspeed keys are generated and
       // translated already; leaving them unpassed showed the composer's English
       // stand-ins in an Arabic toolbar.

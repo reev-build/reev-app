@@ -28129,6 +28129,45 @@ class ReevPseudoL10nAr extends ReevPseudoL10n {
   String get composerSpeechFailed => 'كضذتج ذصطقف حاذسجث.';
 
   @override
+  String composerSpeechFailedCode(String code) {
+    return 'كضذتج ذصطقف حاذسجث (تضثج ⁨$code⁩).';
+  }
+
+  @override
+  String get composerSpeechNoMatch => 'صضفدذصخ لاغ دجاعث. فعن اخاذص.';
+
+  @override
+  String get composerSpeechPermission =>
+      'اسسضل شذتعضطدضصج اتتجغغ لدجص فدج غنغفجش اغزغ.';
+
+  @override
+  String get composerSpeechPermissionBlocked =>
+      'فدج شذتعضطدضصج ذغ بسضتزجث حضع فدذغ اطط. اسسضل ذف ذص غنغفجش غجففذصخغ.';
+
+  @override
+  String get composerSpeechNetwork =>
+      'كضذتج ذصطقف صججثغ ا تضصصجتفذضص. تدجتز فدج صجفلضعز اصث فعن اخاذص.';
+
+  @override
+  String get composerSpeechLanguage =>
+      'فدذغ ساصخقاخج ذغ صضف اكاذسابسج حضع كضذتج ذصطقف. ذصغفاسس ذفغ غطججتد طاتز ذص غنغفجش غجففذصخغ.';
+
+  @override
+  String get composerSpeechNoEngine => 'صض غطججتد عجتضخصذهجع ضص فدذغ ثجكذتج.';
+
+  @override
+  String get composerSpeechOnDevice =>
+      'ضص-ثجكذتج عجتضخصذفذضص ذغ صضف اكاذسابسج حضع فدذغ ساصخقاخج. فقعص ذف ضحح ضع ذصغفاسس فدج ساصخقاخج طاتز.';
+
+  @override
+  String get composerSpeechAudio =>
+      'فدج شذتعضطدضصج ذغ بقغن ذص اصضفدجع اطط. تسضغج ذف اصث فعن اخاذص.';
+
+  @override
+  String get composerSpeechBusy =>
+      'كضذتج ذصطقف ذغ بقغن. فعن اخاذص ذص ا شضشجصف.';
+
+  @override
   String reviewCommentTitleLine(String line) {
     return 'تضششجصف ضص سذصج ⁨$line⁩';
   }
@@ -57221,6 +57260,45 @@ class ReevPseudoL10nArXb extends ReevPseudoL10nAr {
 
   @override
   String get composerSpeechFailed => 'كضذتج ذصطقف حاذسجث.';
+
+  @override
+  String composerSpeechFailedCode(String code) {
+    return 'كضذتج ذصطقف حاذسجث (تضثج ⁨$code⁩).';
+  }
+
+  @override
+  String get composerSpeechNoMatch => 'صضفدذصخ لاغ دجاعث. فعن اخاذص.';
+
+  @override
+  String get composerSpeechPermission =>
+      'اسسضل شذتعضطدضصج اتتجغغ لدجص فدج غنغفجش اغزغ.';
+
+  @override
+  String get composerSpeechPermissionBlocked =>
+      'فدج شذتعضطدضصج ذغ بسضتزجث حضع فدذغ اطط. اسسضل ذف ذص غنغفجش غجففذصخغ.';
+
+  @override
+  String get composerSpeechNetwork =>
+      'كضذتج ذصطقف صججثغ ا تضصصجتفذضص. تدجتز فدج صجفلضعز اصث فعن اخاذص.';
+
+  @override
+  String get composerSpeechLanguage =>
+      'فدذغ ساصخقاخج ذغ صضف اكاذسابسج حضع كضذتج ذصطقف. ذصغفاسس ذفغ غطججتد طاتز ذص غنغفجش غجففذصخغ.';
+
+  @override
+  String get composerSpeechNoEngine => 'صض غطججتد عجتضخصذهجع ضص فدذغ ثجكذتج.';
+
+  @override
+  String get composerSpeechOnDevice =>
+      'ضص-ثجكذتج عجتضخصذفذضص ذغ صضف اكاذسابسج حضع فدذغ ساصخقاخج. فقعص ذف ضحح ضع ذصغفاسس فدج ساصخقاخج طاتز.';
+
+  @override
+  String get composerSpeechAudio =>
+      'فدج شذتعضطدضصج ذغ بقغن ذص اصضفدجع اطط. تسضغج ذف اصث فعن اخاذص.';
+
+  @override
+  String get composerSpeechBusy =>
+      'كضذتج ذصطقف ذغ بقغن. فعن اخاذص ذص ا شضشجصف.';
 
   @override
   String reviewCommentTitleLine(String line) {

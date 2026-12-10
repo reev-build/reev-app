@@ -27448,6 +27448,45 @@ class ReevPseudoL10nEn extends ReevPseudoL10n {
   String get composerSpeechFailed => 'Voice input failed.';
 
   @override
+  String composerSpeechFailedCode(String code) {
+    return 'Voice input failed (code $code).';
+  }
+
+  @override
+  String get composerSpeechNoMatch => 'Nothing was heard. Try again.';
+
+  @override
+  String get composerSpeechPermission =>
+      'Allow microphone access when the system asks.';
+
+  @override
+  String get composerSpeechPermissionBlocked =>
+      'The microphone is blocked for this app. Allow it in system settings.';
+
+  @override
+  String get composerSpeechNetwork =>
+      'Voice input needs a connection. Check the network and try again.';
+
+  @override
+  String get composerSpeechLanguage =>
+      'This language is not available for voice input. Install its speech pack in system settings.';
+
+  @override
+  String get composerSpeechNoEngine => 'No speech recognizer on this device.';
+
+  @override
+  String get composerSpeechOnDevice =>
+      'On-device recognition is not available for this language. Turn it off or install the language pack.';
+
+  @override
+  String get composerSpeechAudio =>
+      'The microphone is busy in another app. Close it and try again.';
+
+  @override
+  String get composerSpeechBusy =>
+      'Voice input is busy. Try again in a moment.';
+
+  @override
   String reviewCommentTitleLine(String line) {
     return 'Comment on line $line';
   }
@@ -56446,6 +56485,46 @@ class ReevPseudoL10nEnXa extends ReevPseudoL10nEn {
 
   @override
   String get composerSpeechFailed => '[Võîçé îñpüŧ fàîłéđ.····~]';
+
+  @override
+  String composerSpeechFailedCode(String code) {
+    return '[Võîçé îñpüŧ fàîłéđ (çõđé ····~~~$code).·]';
+  }
+
+  @override
+  String get composerSpeechNoMatch => '[Ñõŧhîñg wàš héàrđ. Ŧrý àgàîñ.····~~~~]';
+
+  @override
+  String get composerSpeechPermission =>
+      '[Àłłõw mîçrõphõñé àççéšš whéñ ŧhé šýšŧém àškš.····~~~~~~~~~]';
+
+  @override
+  String get composerSpeechPermissionBlocked =>
+      '[Ŧhé mîçrõphõñé îš błõçkéđ fõr ŧhîš àpp. Àłłõw îŧ îñ šýšŧém šéŧŧîñgš.····~~~~~~~~~~~~~~~]';
+
+  @override
+  String get composerSpeechNetwork =>
+      '[Võîçé îñpüŧ ñééđš à çõññéçŧîõñ. Çhéçk ŧhé ñéŧwõrk àñđ ŧrý àgàîñ.····~~~~~~~~~~~~~~]';
+
+  @override
+  String get composerSpeechLanguage =>
+      '[Ŧhîš łàñgüàgé îš ñõŧ àvàîłàbłé fõr võîçé îñpüŧ. Îñšŧàłł îŧš špééçh pàçk îñ šýšŧém šéŧŧîñgš.····~~~~~~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String get composerSpeechNoEngine =>
+      '[Ñõ špééçh réçõgñîzér õñ ŧhîš đévîçé.····~~~~~~]';
+
+  @override
+  String get composerSpeechOnDevice =>
+      '[Õñ-đévîçé réçõgñîŧîõñ îš ñõŧ àvàîłàbłé fõr ŧhîš łàñgüàgé. Ŧürñ îŧ õff õr îñšŧàłł ŧhé łàñgüàgé pàçk.····~~~~~~~~~~~~~~~~~~~~~~~~]';
+
+  @override
+  String get composerSpeechAudio =>
+      '[Ŧhé mîçrõphõñé îš büšý îñ àñõŧhér àpp. Çłõšé îŧ àñđ ŧrý àgàîñ.····~~~~~~~~~~~~~]';
+
+  @override
+  String get composerSpeechBusy =>
+      '[Võîçé îñpüŧ îš büšý. Ŧrý àgàîñ îñ à mõméñŧ.····~~~~~~~]';
 
   @override
   String reviewCommentTitleLine(String line) {

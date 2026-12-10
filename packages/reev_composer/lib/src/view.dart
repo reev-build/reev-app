@@ -146,6 +146,10 @@ String modelRefusedText(ComposerLabels l, String? reasonCode, String? message) {
 /// [composerLabelsFrom]; these keep a composer that has not been wired yet
 /// readable instead of blank.
 String _originalModelLine(String model) => 'Original model: $model';
+
+/// English stand-in for the catalog's "voice input failed (code {code})" line,
+/// by the same precedent as the labels above it: the app passes the catalog's.
+String _speechFailedCodeDefault(String code) => 'Voice input failed (code $code).';
 String _expiresAtLine(String time) => 'Expires at $time';
 String _remainingLine(String time) => 'Time remaining $time';
 
@@ -185,11 +189,18 @@ class ComposerLabels {
     this.mic = 'Dictate',
     this.micStop = 'Stop dictation',
     this.speechFailed = 'Voice input failed.',
-    this.speechNoMatch = "Didn't catch that. Try again.",
-    this.speechPermission = 'Allow microphone access in system settings.',
+    this.speechFailedCode = _speechFailedCodeDefault,
+    this.speechNoMatch = 'Nothing was heard. Try again.',
+    this.speechPermission = 'Allow microphone access when the system asks.',
+    this.speechPermissionBlocked =
+        'The microphone is blocked for this app. Allow it in system settings.',
     this.speechNetwork = 'Voice input needs a connection.',
     this.speechLanguage =
         "This language isn't available for voice input. Install its speech pack in system settings.",
+    this.speechNoEngine = 'No speech recognizer on this device.',
+    this.speechOnDevice =
+        "On-device recognition isn't available for this language. Turn it off or install the language pack.",
+    this.speechAudio = 'The microphone is busy in another app. Close it and try again.',
     this.speechBusy = 'Voice input is busy. Try again in a moment.',
     this.modelRefused = 'Model switch refused.',
     this.contextSourceLabel = contextBreakdownLabel,
@@ -260,9 +271,25 @@ class ComposerLabels {
   /// English stand-ins keep the composer usable until they land.
   final String mic, micStop, speechFailed;
 
-  /// Actionable failure lines per native code family (English until the l10n
-  /// lane adds the catalog keys).
-  final String speechNoMatch, speechPermission, speechNetwork, speechLanguage, speechBusy;
+  /// Actionable failure lines, one per cause the bridge can report: nothing
+  /// heard, permission asked for or blocked, no recognizer, on-device missing
+  /// for this language, the language pack missing, the service unreachable, the
+  /// microphone held by another app, and busy. A single "voice input failed"
+  /// for all of them is the defect this set exists to prevent.
+  final String speechNoMatch,
+      speechPermission,
+      speechPermissionBlocked,
+      speechNetwork,
+      speechLanguage,
+      speechNoEngine,
+      speechOnDevice,
+      speechAudio,
+      speechBusy;
+
+  /// The last resort, for a code no family covers: a sentence plus the
+  /// recognizer's own number, so an unmapped failure is never just "unknown".
+  /// The number is evidence for the person reading it, not the message.
+  final String Function(String code) speechFailedCode;
 
   /// The line a refused model switch shows, before the host's reason. Another
   /// English stand-in like [speechFailed]: the l10n lane owns the real key.
@@ -981,7 +1008,8 @@ class _State extends ConsumerState<ReevComposerView> {
       debugPrint('reev/speech listen failed: $e');
       _endDictation(
           error: e is PlatformException
-              ? _speechErrorText(e.code, e.message)
+              ? _speechErrorText(e.code, e.message,
+                  e.details is Map && e.details['permanent'] == true)
               : _speechErrorText(null, '$e'));
       await _safeCancel();
     } finally {
@@ -999,11 +1027,11 @@ class _State extends ConsumerState<ReevComposerView> {
         // The native side ends the session on `final`; the extra stop is a
         // no-op when it already has, and guarantees the recognizer is free.
         unawaited(_safe(_speech.stop));
-      case SpeechFailure(:final code, :final message):
+      case SpeechFailure(:final code, :final message, :final permanent):
         // Back to the pre-dictation draft, error shown once.
         debugPrint('reev/speech error: $code $message');
         _applyDictation('');
-        _endDictation(error: _speechErrorText(code, message));
+        _endDictation(error: _speechErrorText(code, message, permanent));
         unawaited(_safeCancel());
     }
   }
@@ -1049,10 +1077,17 @@ class _State extends ConsumerState<ReevComposerView> {
     }
   }
 
-  /// Known codes get a line that says what to do; anything else shows the
-  /// native code and message (the recognizer's own integer lives in the
-  /// message), so an unmapped failure is never just "unknown".
-  String _speechErrorText(String? code, [String? message]) {
+  /// One sentence per cause, from the codes the Android bridge can send
+  /// (ReevSpeechPlugin.kt:16 lists them; :186-202 maps the recognizer's own
+  /// integers onto them). A cause with no sentence of its own is the bug this
+  /// mapping exists to prevent: the user's report was "Voice input failed.
+  /// (unknown)", which told him nothing about whether to grant a permission,
+  /// turn off on-device mode or check his connection.
+  ///
+  /// Codes with no family keep the recognizer's own number rather than the word
+  /// unknown: UNKNOWN arrives with "recognizer error 8", and 8 is the evidence
+  /// that makes the next report diagnosable. The number is quoted, not explained.
+  String _speechErrorText(String? code, [String? message, bool permanent = false]) {
     final l = widget.labels;
     final c = (code ?? '').trim().toUpperCase();
     switch (c) {
@@ -1060,22 +1095,34 @@ class _State extends ConsumerState<ReevComposerView> {
       case 'SPEECH_TIMEOUT':
         return l.speechNoMatch;
       case 'PERMISSION_DENIED':
-        return l.speechPermission;
+        return permanent ? l.speechPermissionBlocked : l.speechPermission;
+      case 'UNAVAILABLE':
+        return l.speechNoEngine;
+      case 'ON_DEVICE_UNAVAILABLE':
+        return l.speechOnDevice;
       case 'NETWORK':
       case 'NETWORK_TIMEOUT':
+      case 'SERVER':
+      case 'SERVER_DISCONNECTED':
         return l.speechNetwork;
       case 'LANGUAGE_NOT_SUPPORTED':
       case 'LANGUAGE_UNAVAILABLE':
+      case 'CANNOT_CHECK_SUPPORT':
+      case 'CANNOT_LISTEN_TO_DOWNLOAD_EVENTS':
         return l.speechLanguage;
+      case 'AUDIO':
+        return l.speechAudio;
       case 'BUSY':
       case 'TOO_MANY_REQUESTS':
         return l.speechBusy;
     }
+    // No family: keep what the bridge said. The recognizer's integer lives in
+    // the message, so it is preferred over the code word; with neither, the
+    // bare sentence is still better than an empty line.
     final m = message?.trim() ?? '';
-    final detail = [if (c.isNotEmpty) c, if (m.isNotEmpty) m].join(': ');
-    return detail.isEmpty
-        ? l.speechFailed
-        : '${l.speechFailed} (\u2066$detail\u2069)';
+    final number = RegExp(r'\d+').firstMatch(m)?.group(0);
+    final detail = (number != null && number.isNotEmpty) ? number : c;
+    return detail.isEmpty ? l.speechFailed : l.speechFailedCode(detail);
   }
 
   /// The mic: a fixed 48dp target beside the context ring, sized and coloured

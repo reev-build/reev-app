@@ -1251,6 +1251,87 @@ void main() {
       expect(f.calls.single, 'listen:$expected');
     });
 
+    // A failure has to name its cause. His report was "Voice input failed.
+    // (unknown)": one sentence for every cause, and the word unknown where a
+    // code should have been. Each cause the bridge can report now has its own
+    // line, in the composer's language.
+    for (final (name, event, line) in <(String, SpeechFailure, String Function(ComposerLabels))>[
+      ('nothing heard', const SpeechFailure('NO_MATCH', 'nothing recognized'),
+          (l) => l.speechNoMatch),
+      ('silence timed out', const SpeechFailure('SPEECH_TIMEOUT'),
+          (l) => l.speechNoMatch),
+      ('permission can still be granted',
+          const SpeechFailure('PERMISSION_DENIED', 'denied'),
+          (l) => l.speechPermission),
+      ('permission blocked in settings',
+          const SpeechFailure('PERMISSION_DENIED', 'blocked', true),
+          (l) => l.speechPermissionBlocked),
+      ('no recognizer on the device',
+          const SpeechFailure('UNAVAILABLE', 'no speech recognition service'),
+          (l) => l.speechNoEngine),
+      ('on-device mode unavailable for the language',
+          const SpeechFailure('ON_DEVICE_UNAVAILABLE'),
+          (l) => l.speechOnDevice),
+      ('network unreachable', const SpeechFailure('NETWORK'), (l) => l.speechNetwork),
+      ('server dropped the session',
+          const SpeechFailure('SERVER_DISCONNECTED'), (l) => l.speechNetwork),
+      ('language pack missing', const SpeechFailure('LANGUAGE_UNAVAILABLE'),
+          (l) => l.speechLanguage),
+      ('microphone held by another app', const SpeechFailure('AUDIO'),
+          (l) => l.speechAudio),
+      ('recognizer busy', const SpeechFailure('BUSY'), (l) => l.speechBusy),
+    ]) {
+      testWidgets('a failure names its cause: $name', (tester) async {
+        final f = _FakeSpeech();
+        final h = H(speech: f);
+        await h.mount(tester, dir: TextDirection.rtl, labelsOverride: labels(true));
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('composer-mic')));
+        await tester.pump();
+        f.ctrl.add(event);
+        await tester.pump();
+        final drawn = tester
+            .widget<Text>(find.byKey(const ValueKey('composer-speech-error')))
+            .data!;
+        final l = labels(true);
+        expect(drawn, line(l), reason: 'cause "$name" read "$drawn"');
+        // A sentence in his language, not the English stand-in and not the
+        // generic line every cause used to share.
+        expect(RegExp(r'[\u0600-\u06FF]').hasMatch(drawn), isTrue,
+            reason: 'cause "$name" read "$drawn"');
+        expect(drawn, isNot(l.speechFailed));
+      });
+    }
+
+    testWidgets('a code with no family keeps the recognizer number, never "unknown"',
+        (tester) async {
+      final f = _FakeSpeech();
+      final h = H(speech: f);
+      await h.mount(tester, dir: TextDirection.rtl, labelsOverride: labels(true));
+      await tester.pump();
+      final mic = find.byKey(const ValueKey('composer-mic'));
+      final l = labels(true);
+      String drawn() => tester
+          .widget<Text>(find.byKey(const ValueKey('composer-speech-error')))
+          .data!;
+
+      // UNKNOWN carries the recognizer's integer in its message; that number is
+      // the evidence, so it is what the line shows.
+      await tester.tap(mic);
+      await tester.pump();
+      f.ctrl.add(const SpeechFailure('UNKNOWN', 'recognizer error 8'));
+      await tester.pump();
+      expect(drawn(), l.speechFailedCode('8'));
+
+      // A code with no number and no family still says which code it was.
+      await tester.tap(mic);
+      await tester.pump();
+      f.ctrl.add(const SpeechFailure('CLIENT', 'client error'));
+      await tester.pump();
+      expect(drawn(), l.speechFailedCode('CLIENT'));
+      expect(drawn().toLowerCase(), isNot(contains('unknown')));
+    });
+
     testWidgets('send cancels the recognizer before the text goes out', (tester) async {
       final f = _FakeSpeech();
       final h = H(speech: f);
@@ -1285,8 +1366,13 @@ void main() {
       await tester.pump();
       f.ctrl.add(const SpeechFailure('UNKNOWN', 'recognizer error 99'));
       await tester.pump();
-      expect(line(), contains('recognizer error 99'));
-      expect(line(), isNot(contains('(unknown)')));
+      // The recognizer's own number is what makes the next report diagnosable,
+      // so it is what the line carries. The bridge's English message is not
+      // printed: the line is the app's sentence in the app's language, and an
+      // English fragment inside an Arabic composer was half the defect.
+      expect(line(), contains('99'));
+      expect(line(), isNot(contains('recognizer error')));
+      expect(line().toLowerCase(), isNot(contains('unknown')));
       await tester.tap(mic);
       await tester.pump();
       f.ctrl.add(const SpeechFailure('LANGUAGE_UNAVAILABLE', 'language pack not installed'));

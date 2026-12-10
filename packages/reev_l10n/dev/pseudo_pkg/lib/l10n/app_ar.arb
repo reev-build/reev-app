@@ -34935,6 +34935,24 @@
  "composerMic": "ثذتفافج",
  "composerMicStop": "غفضط ثذتفافذضص",
  "composerSpeechFailed": "كضذتج ذصطقف حاذسجث.",
+ "composerSpeechFailedCode": "كضذتج ذصطقف حاذسجث (تضثج ⁨{code}⁩).",
+ "@composerSpeechFailedCode": {
+  "description": "Last-resort failure line: a sentence plus the recognizer's own number or the bridge code, so an unmapped failure never reads as a bare code. The number is evidence, not the message.",
+  "placeholders": {
+   "code": {
+    "type": "String"
+   }
+  }
+ },
+ "composerSpeechNoMatch": "صضفدذصخ لاغ دجاعث. فعن اخاذص.",
+ "composerSpeechPermission": "اسسضل شذتعضطدضصج اتتجغغ لدجص فدج غنغفجش اغزغ.",
+ "composerSpeechPermissionBlocked": "فدج شذتعضطدضصج ذغ بسضتزجث حضع فدذغ اطط. اسسضل ذف ذص غنغفجش غجففذصخغ.",
+ "composerSpeechNetwork": "كضذتج ذصطقف صججثغ ا تضصصجتفذضص. تدجتز فدج صجفلضعز اصث فعن اخاذص.",
+ "composerSpeechLanguage": "فدذغ ساصخقاخج ذغ صضف اكاذسابسج حضع كضذتج ذصطقف. ذصغفاسس ذفغ غطججتد طاتز ذص غنغفجش غجففذصخغ.",
+ "composerSpeechNoEngine": "صض غطججتد عجتضخصذهجع ضص فدذغ ثجكذتج.",
+ "composerSpeechOnDevice": "ضص-ثجكذتج عجتضخصذفذضص ذغ صضف اكاذسابسج حضع فدذغ ساصخقاخج. فقعص ذف ضحح ضع ذصغفاسس فدج ساصخقاخج طاتز.",
+ "composerSpeechAudio": "فدج شذتعضطدضصج ذغ بقغن ذص اصضفدجع اطط. تسضغج ذف اصث فعن اخاذص.",
+ "composerSpeechBusy": "كضذتج ذصطقف ذغ بقغن. فعن اخاذص ذص ا شضشجصف.",
  "reviewCommentTitleLine": "تضششجصف ضص سذصج ⁨{line}⁩",
  "@reviewCommentTitleLine": {
   "placeholders": {

@@ -34935,6 +34935,24 @@
  "composerMic": "[Đîçŧàŧé··]",
  "composerMicStop": "[Šŧõp đîçŧàŧîõñ····]",
  "composerSpeechFailed": "[Võîçé îñpüŧ fàîłéđ.····~]",
+ "composerSpeechFailedCode": "[Võîçé îñpüŧ fàîłéđ (çõđé ····~~~{code}).·]",
+ "@composerSpeechFailedCode": {
+  "description": "Last-resort failure line: a sentence plus the recognizer's own number or the bridge code, so an unmapped failure never reads as a bare code. The number is evidence, not the message.",
+  "placeholders": {
+   "code": {
+    "type": "String"
+   }
+  }
+ },
+ "composerSpeechNoMatch": "[Ñõŧhîñg wàš héàrđ. Ŧrý àgàîñ.····~~~~]",
+ "composerSpeechPermission": "[Àłłõw mîçrõphõñé àççéšš whéñ ŧhé šýšŧém àškš.····~~~~~~~~~]",
+ "composerSpeechPermissionBlocked": "[Ŧhé mîçrõphõñé îš błõçkéđ fõr ŧhîš àpp. Àłłõw îŧ îñ šýšŧém šéŧŧîñgš.····~~~~~~~~~~~~~~~]",
+ "composerSpeechNetwork": "[Võîçé îñpüŧ ñééđš à çõññéçŧîõñ. Çhéçk ŧhé ñéŧwõrk àñđ ŧrý àgàîñ.····~~~~~~~~~~~~~~]",
+ "composerSpeechLanguage": "[Ŧhîš łàñgüàgé îš ñõŧ àvàîłàbłé fõr võîçé îñpüŧ. Îñšŧàłł îŧš špééçh pàçk îñ šýšŧém šéŧŧîñgš.····~~~~~~~~~~~~~~~~~~~~~~]",
+ "composerSpeechNoEngine": "[Ñõ špééçh réçõgñîzér õñ ŧhîš đévîçé.····~~~~~~]",
+ "composerSpeechOnDevice": "[Õñ-đévîçé réçõgñîŧîõñ îš ñõŧ àvàîłàbłé fõr ŧhîš łàñgüàgé. Ŧürñ îŧ õff õr îñšŧàłł ŧhé łàñgüàgé pàçk.····~~~~~~~~~~~~~~~~~~~~~~~~]",
+ "composerSpeechAudio": "[Ŧhé mîçrõphõñé îš büšý îñ àñõŧhér àpp. Çłõšé îŧ àñđ ŧrý àgàîñ.····~~~~~~~~~~~~~]",
+ "composerSpeechBusy": "[Võîçé îñpüŧ îš büšý. Ŧrý àgàîñ îñ à mõméñŧ.····~~~~~~~]",
  "reviewCommentTitleLine": "[Çõmméñŧ õñ łîñé ····{line}]",
  "@reviewCommentTitleLine": {
   "placeholders": {

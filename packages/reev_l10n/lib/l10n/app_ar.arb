@@ -7548,6 +7548,16 @@
   "composerMic": "إملاء صوتي",
   "composerMicStop": "إيقاف الإملاء",
   "composerSpeechFailed": "تعذّر الإدخال الصوتي.",
+  "composerSpeechFailedCode": "تعذّر الإدخال الصوتي (الرمز {code}).",
+  "composerSpeechNoMatch": "لم يُسمع شيء. تحدّث مرة أخرى.",
+  "composerSpeechPermission": "اسمح بالوصول إلى الميكروفون عندما يطلبه النظام.",
+  "composerSpeechPermissionBlocked": "الميكروفون محظور لهذا التطبيق. اسمح به من إعدادات النظام.",
+  "composerSpeechNetwork": "يحتاج الإملاء الصوتي إلى اتصال. تحقّق من الشبكة وحاول مرة أخرى.",
+  "composerSpeechLanguage": "لغة الإملاء غير متاحة على هذا الجهاز. ثبّت حزمة اللغة من إعدادات النظام.",
+  "composerSpeechNoEngine": "لا يوجد محرّك تعرّف صوتي على هذا الجهاز.",
+  "composerSpeechOnDevice": "التعرّف على الجهاز غير متاح لهذه اللغة. أوقف الخيار أو ثبّت حزمة اللغة.",
+  "composerSpeechAudio": "الميكروفون مشغول بتطبيق آخر. أغلقه وحاول مرة أخرى.",
+  "composerSpeechBusy": "التعرّف الصوتي مشغول الآن. حاول بعد لحظة.",
   "reviewCommentTitleLine": "تعليق على السطر ⁨{line}⁩",
   "@reviewCommentTitleLine": {
     "placeholders": {

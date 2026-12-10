@@ -27448,6 +27448,45 @@ class ReevL10nEn extends ReevL10n {
   String get composerSpeechFailed => 'Voice input failed.';
 
   @override
+  String composerSpeechFailedCode(String code) {
+    return 'Voice input failed (code $code).';
+  }
+
+  @override
+  String get composerSpeechNoMatch => 'Nothing was heard. Try again.';
+
+  @override
+  String get composerSpeechPermission =>
+      'Allow microphone access when the system asks.';
+
+  @override
+  String get composerSpeechPermissionBlocked =>
+      'The microphone is blocked for this app. Allow it in system settings.';
+
+  @override
+  String get composerSpeechNetwork =>
+      'Voice input needs a connection. Check the network and try again.';
+
+  @override
+  String get composerSpeechLanguage =>
+      'This language is not available for voice input. Install its speech pack in system settings.';
+
+  @override
+  String get composerSpeechNoEngine => 'No speech recognizer on this device.';
+
+  @override
+  String get composerSpeechOnDevice =>
+      'On-device recognition is not available for this language. Turn it off or install the language pack.';
+
+  @override
+  String get composerSpeechAudio =>
+      'The microphone is busy in another app. Close it and try again.';
+
+  @override
+  String get composerSpeechBusy =>
+      'Voice input is busy. Try again in a moment.';
+
+  @override
   String reviewCommentTitleLine(String line) {
     return 'Comment on line $line';
   }

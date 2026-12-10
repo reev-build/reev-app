@@ -15,6 +15,9 @@
 //   pickFolder() -> opens the system folder picker and returns {"path": "/storage/emulated/0/..."} or null if cancelled.
 //       Errors: UNSUPPORTED_FOLDER (provider folder with no filesystem path), NO_ACTIVITY, BUSY.
 //   openExternal(path) -> true when the chooser started (ACTION_VIEW via FileProvider content:// URI), false when no app/activity or path unreadable
+//   shareExternal({path, mime?, subject?}) -> true when the share sheet started (ACTION_SEND via the same FileProvider content:// URI), false when
+//     the activity is gone, the file is absent or empty, or nothing can take it. The URI points at the file itself, so what the recipient gets is
+//     the writer's own bytes and never a copy a reader made of them.
 //   startState() -> {state: starting|ready|failed|crashed|interrupted, error?, detail?, stoppedByUser: bool}: why the hub did not start (service records it) or that it died.
 //     "interrupted": the process died mid-boot and left a half-built sandbox behind; the next start redoes that work.
 //     stoppedByUser is true after the notification's Stop until the next start (app start, Retry, share); a crash leaves it false. While it is true
@@ -285,6 +288,32 @@ class ReevPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
                     chooser.clipData = android.content.ClipData.newRawUri(f.name, uri)
                     a.startActivity(chooser)
                     r.success(true)
+                } catch (e: Exception) { r.success(false) }
+            }
+            "shareExternal" -> {
+                val a = activity
+                val path = call.argument<String>("path")
+                if (a == null || path == null) r.success(false)
+                else try {
+                    val f = java.io.File(path)
+                    // Absent and empty are the same answer: a half-written document would reach the recipient as one that
+                    // parses as nothing, and the caller has a sentence for "nothing recorded yet" already.
+                    if (!f.isFile || f.length() <= 0L) r.success(false)
+                    else {
+                        val uri = androidx.core.content.FileProvider.getUriForFile(a, a.packageName + ".reevfiles", f)
+                        val mime = call.argument<String>("mime")
+                            ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase())
+                            ?: "application/octet-stream"
+                        val send = Intent(Intent.ACTION_SEND).setType(mime)
+                            .putExtra(Intent.EXTRA_STREAM, uri)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        call.argument<String>("subject")?.let { send.putExtra(Intent.EXTRA_SUBJECT, it) }
+                        send.clipData = android.content.ClipData.newRawUri(f.name, uri)
+                        val chooser = Intent.createChooser(send, null)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        a.startActivity(chooser)
+                        r.success(true)
+                    }
                 } catch (e: Exception) { r.success(false) }
             }
             "pickFolder" -> {

@@ -12,9 +12,19 @@ import '../shell/storage_usage.dart';
 /// byte counts and how many files each holds. It does not clear anything and
 /// it does not tell anyone what to do about the numbers.
 class StorageUsagePage extends StatefulWidget {
-  const StorageUsagePage({super.key, required this.load});
+  const StorageUsagePage({super.key, required this.load, this.shareGrowth});
 
   final Future<StorageUsage> Function() load;
+
+  /// Hands `<files>/disk-growth.json` to the system share sheet, and says which
+  /// of the three outcomes it got. Null hides the action: a build whose platform
+  /// has no share sheet has nothing to offer, and a button that cannot work is
+  /// worse than no button.
+  ///
+  /// This is how the measurement leaves the phone. The document and the logcat
+  /// line the ledger writes are both unreachable on a stock device, so one tap
+  /// that sends the file itself is the whole delivery path.
+  final Future<DiskGrowthShare> Function()? shareGrowth;
 
   @override
   State<StorageUsagePage> createState() => _StorageUsagePageState();
@@ -24,6 +34,7 @@ class _StorageUsagePageState extends State<StorageUsagePage> {
   StorageUsage? _usage;
   bool _loading = true;
   bool _failed = false;
+  bool _sharing = false;
 
   @override
   void initState() {
@@ -52,6 +63,32 @@ class _StorageUsagePageState extends State<StorageUsagePage> {
     }
   }
 
+  /// Share the growth document. The check and the share both happen here, at the
+  /// tap, rather than against what the page loaded: the ledger writes every
+  /// twenty seconds, so a document that was absent when the page opened may be
+  /// there now, and one the page saw may be mid-rewrite.
+  Future<void> _share() async {
+    final share = widget.shareGrowth;
+    if (share == null || _sharing) return;
+    setState(() => _sharing = true);
+    DiskGrowthShare outcome;
+    try {
+      outcome = await share();
+    } catch (_) {
+      outcome = DiskGrowthShare.failed;
+    }
+    if (!mounted) return;
+    setState(() => _sharing = false);
+    final r = ReevL10n.of(context);
+    final String? said = switch (outcome) {
+      DiskGrowthShare.shared => null,
+      DiskGrowthShare.absent => r.resourceManagerStorageIdle,
+      DiskGrowthShare.failed => r.manualClaimPlanClaimShareActionFailed,
+    };
+    if (said == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(said)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final r = ReevL10n.of(context);
@@ -59,6 +96,17 @@ class _StorageUsagePageState extends State<StorageUsagePage> {
       appBar: AppBar(
         title: Text(r.resourceManagerStorageSummaryTotal),
         actions: [
+          if (!_loading && widget.shareGrowth != null)
+            IconButton(
+              tooltip: r.conversationShareTrigger,
+              icon: _sharing
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.ios_share),
+              onPressed: _sharing ? null : _share,
+            ),
           if (!_loading)
             IconButton(
               tooltip: r.resourceManagerStorageRescan,

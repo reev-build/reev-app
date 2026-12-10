@@ -52,6 +52,7 @@ import '../shell/db_pool_idle_hub.dart';
 import '../shell/permission_timeout_hub.dart';
 import '../shell/storage_io.dart';
 import '../shell/storage_usage.dart';
+import '../shell/runtime_channel.dart' show ReevRuntimeChannel;
 import '../shell/hub_native.dart' show HubNative;
 import 'storage_usage_page.dart';
 
@@ -965,6 +966,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         measureAppRoot: measureAppRootIo);
   }
 
+  /// Send `<files>/disk-growth.json` out. The file is what leaves the device, by
+  /// path and not by content: the ledger's own document is the measurement, and
+  /// a copy re-serialised here would be a reader's account of it.
+  Future<DiskGrowthShare> _shareDiskGrowth() async {
+    final rpc = ref.read(hostRpcProvider);
+    if (rpc == null) return DiskGrowthShare.failed;
+    final d = await HubNative.dirs(
+        getApplicationSupportDirectory, getTemporaryDirectory);
+    return shareDiskGrowth(
+      rpc: rpc,
+      filesDir: d.filesDir,
+      share: (path) =>
+          ReevRuntimeChannel().shareExternal(path, mime: 'application/json'),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final r = context.r;
@@ -1188,7 +1205,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         title: Text(r.resourceManagerStorageSummaryTotal),
         minTileHeight: 48,
         onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-          builder: (_) => StorageUsagePage(load: _loadStorageUsage),
+          builder: (_) => StorageUsagePage(
+              load: _loadStorageUsage, shareGrowth: _shareDiskGrowth),
         )),
       ),
       Expanded(

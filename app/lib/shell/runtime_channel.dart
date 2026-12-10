@@ -300,6 +300,24 @@ class ReevRuntimeChannel {
     }
   }
 
+  /// Puts one file in front of the system share sheet (ACTION_SEND, the same
+  /// content:// URI and read grant as [openExternal]). False when the platform
+  /// cannot take it, the file is absent or empty, or there is no plugin.
+  Future<bool> shareExternal(String path, {String? mime, String? subject}) async {
+    try {
+      return await _ch.invokeMethod<bool>('shareExternal', {
+            'path': path,
+            if (mime != null) 'mime': mime,
+            if (subject != null) 'subject': subject,
+          }) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// System folder picker. Null = cancelled. Throws [PlatformException]
   /// (UNSUPPORTED_FOLDER, BUSY, NO_ACTIVITY) or [MissingPluginException].
   Future<String?> pickFolder() async {

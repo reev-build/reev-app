@@ -49,6 +49,54 @@ typedef AppRootMeasurer = Future<AppRootReadout> Function(String appRoot);
 /// loop has not run on this device, which is a fact and not an error.
 const String maintenanceStatusFile = 'maintenance.json';
 
+/// The growth document the hub's ledger writes, beside [maintenanceStatusFile].
+///
+/// The writer publishes it on its own timer, one window at a time, and a reader
+/// never rebuilds it: the whole value of the document is that its numbers came
+/// from the loop that took them, so what leaves the device is the file itself.
+const String diskGrowthFile = 'disk-growth.json';
+
+/// What happened when the growth document was handed to the share sheet.
+///
+/// Three outcomes, kept apart because the page says a different sentence for
+/// each: nothing recorded yet is a device where the ledger has not written, and
+/// a share that failed is a device that has the document and no way to send it.
+/// Folding them together would tell a person their measurement does not exist
+/// when the only thing missing is a recipient.
+enum DiskGrowthShare { shared, absent, failed }
+
+/// Share the growth document as it is on disk.
+///
+/// [share] receives the path, never the bytes: the platform hands the recipient a
+/// URI at that file, so what leaves the device is the writer's own document.
+///
+/// Absent and empty are one answer on purpose. A file that exists with no bytes
+/// in it is a half-written document, and sharing it would send a reader a
+/// document that parses as nothing; "nothing recorded yet" is the honest answer
+/// for both.
+Future<DiskGrowthShare> shareDiskGrowth({
+  required StorageRpc rpc,
+  required String filesDir,
+  required Future<bool> Function(String path) share,
+}) async {
+  final path = '$filesDir/$diskGrowthFile';
+  var size = 0;
+  try {
+    final st = await rpc('host/file/stat', {'path': path});
+    if (st is Map && st['size'] is num) size = (st['size'] as num).toInt();
+  } catch (_) {
+    // A stat that throws is the answer "not there": the ledger has not written
+    // on this device yet, which is the outcome the page has a sentence for.
+    return DiskGrowthShare.absent;
+  }
+  if (size <= 0) return DiskGrowthShare.absent;
+  try {
+    return await share(path) ? DiskGrowthShare.shared : DiskGrowthShare.failed;
+  } catch (_) {
+    return DiskGrowthShare.failed;
+  }
+}
+
 /// The document version this build reads. The writer bumps it only when a field
 /// changes meaning, never when one is added, so a document from a newer build is
 /// the one case where this reader must say it cannot read it.

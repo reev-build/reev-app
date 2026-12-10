@@ -1,0 +1,150 @@
+// What the app does with a row kind this build does not know, and which of the
+// invented rows reach the pane's fallback.
+//
+// session_screen.dart:840-841 is the routing rule: `final raw =
+// _c.rawRow(row.id); if (raw == null) return null;` - null makes the pane draw
+// row_view.dart, anything else is drawn by the shipped row. For the shipped row
+// the question is the kind: one it does not know used to draw
+// SizedBox.shrink() (row_view.dart:74, `_ => null`), a silent gap where a row
+// existed. shippedRowMap rewrites those to 'unreadable' so ReevUnreadableRow
+// draws the reference's neutral line.
+//
+// The end-to-end test mounts the app, because a test that pumps
+// ReevConversationRowView directly proves the mapping and never the wiring: the
+// screen could go back to passing the raw map and every assertion below it
+// would still pass.
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart' show initializeDateFormatting;
+import 'package:material_ui/material_ui.dart' hide Row;
+import 'package:reev_app/app.dart';
+import 'package:reev_app/router.dart';
+import 'package:reev_app/screens/active_composer_base.dart';
+import 'package:reev_app/screens/session_screen.dart';
+import 'package:reev_app/screens/state_session_controller.dart';
+import 'package:reev_app/shell/app_state.dart';
+import 'package:reev_app/shell/services.dart';
+import 'package:reev_composer/reev_composer.dart';
+import 'package:reev_design/reev_design.dart';
+import 'package:reev_session_pane/reev_session_pane.dart'
+    show TimelineScrollMemory;
+import 'package:reev_state/reev_state.dart';
+import 'package:reev_timeline_rows/reev_timeline_rows.dart'
+    show ReevConversationRowView, ReevRowClock, ReevUnreadableRow;
+
+import 'support.dart';
+import 'support/test_sessions_index.dart';
+
+DateTime _pin() => DateTime(2026, 1, 1, 21, 33);
+
+StateSessionController controller() => StateSessionController(
+      sessionId: 's1',
+      loadOlderFn: () async {},
+      stopFn: () async {},
+    );
+
+ConversationState stateWith(List<Row> rows) => ConversationState(
+      status: ConversationStatus.live,
+      snapshot: ConversationSnapshot(
+        seq: 1,
+        rows: RowsWindow(window: rows, totalCount: rows.length),
+        rest: const {
+          'control': {'canStop': true},
+        },
+      ),
+    );
+
+/// Mounts the real app on the session route and feeds it [rows] through the
+/// transport, which is the only path that reaches session_screen.dart's _row.
+Future<void> mountApp(WidgetTester t, List<Row> rows) async {
+  t.view.physicalSize = const Size(390 * 2, 844 * 2);
+  t.view.devicePixelRatio = 2;
+  addTearDown(t.view.reset);
+  final tr = FakeTransport();
+  await t.pumpWidget(ProviderScope(
+    overrides: [
+      demoSessionsIndexOverride,
+      sessionClockProvider.overrideWithValue(_pin),
+      localeProvider.overrideWith((_) => const Locale('en')),
+      themeModeProvider.overrideWith((_) => ReevThemeMode.zaiLight),
+      conversationTransportProvider.overrideWithValue(tr),
+      composerPortProvider.overrideWithValue(FakePort()),
+      activeComposerBaseProvider.overrideWith((_) => (
+            workspace: const WorkspaceKey('/w'),
+            scope: const ComposerScope('ns', 'host', 'p')
+          )),
+      hookReviewGateProvider.overrideWith((_) => false),
+    ],
+    child: MediaQuery(
+      data: const MediaQueryData(size: Size(390, 844), disableAnimations: true),
+      child: ReevRowClock(
+        now: _pin,
+        child: ReevApp(router: buildRouter(initialLocation: Routes.session('s1'))),
+      ),
+    ),
+  ));
+  for (var i = 0; i < 3; i++) {
+    await t.pump(const Duration(milliseconds: 100));
+  }
+  tr.onFrame!(
+      'sub1',
+      ConversationFrame.snapshot(
+          ConversationSnapshot(
+              seq: 1,
+              rows: RowsWindow(window: rows, totalCount: rows.length, firstRowId: 1),
+              rest: const {
+                'revision': 7,
+                'control': {'canStop': true},
+              }),
+          toSeq: 1));
+  for (var i = 0; i < 6; i++) {
+    await t.pump(const Duration(milliseconds: 150));
+  }
+}
+
+void main() {
+  setUpAll(() async => initializeDateFormatting());
+  setUp(TimelineScrollMemory.shared.clear);
+
+  test('a known kind passes through untouched', () {
+    final raw = <String, dynamic>{'rowId': 1, 'kind': 'assistantText'};
+    expect(shippedRowMap(raw), same(raw));
+  });
+
+  test('an unknown kind becomes unreadable, and keeps its id', () {
+    final mapped =
+        shippedRowMap(<String, dynamic>{'rowId': 7, 'kind': 'mysteryKind'});
+    expect(mapped['kind'], 'unreadable');
+    expect(mapped['rowId'], 7);
+  });
+
+  testWidgets('the app draws the unreadable line for a kind it does not know',
+      (t) async {
+    await mountApp(t, [
+      {'rowId': 1, 'kind': 'turnHeader', 'turnIndex': 1, 'turnId': 't1'},
+      {
+        'rowId': 2,
+        'kind': 'userInput',
+        'origin': 'realUser',
+        'text': 'hello from a known row',
+        'turnId': 't1',
+      },
+      {'rowId': 7, 'kind': 'mysteryKind', 'turnId': 't1'},
+    ]);
+    // Control: the transcript mounted and drew a known row.
+    expect(find.text('hello from a known row'), findsWidgets);
+    // The finding: the unknown kind is a line, not a gap.
+    expect(find.byType(ReevUnreadableRow), findsOneWidget);
+  });
+
+  test('an unrecognised wire kind keeps its wire id, so the shipped row draws it',
+      () {
+    final c = controller();
+    c.update(stateWith([
+      {'rowId': 1, 'kind': 'turnHeader', 'turnId': 't1'},
+      {'rowId': 7, 'kind': 'mysteryKind', 'turnId': 't1'},
+    ]));
+    expect(c.rawRow('7'), isNotNull);
+    c.dispose();
+  });
+}

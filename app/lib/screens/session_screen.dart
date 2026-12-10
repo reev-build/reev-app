@@ -861,7 +861,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
       );
     }
     return ReevConversationRowView(
-      row: raw,
+      row: shippedRowMap(raw),
       // Render-level gate too: a reasoning row that survives the
       // controller filter still respects the setting (default off).
       showReasoning: ref.read(showReasoningProvider),
@@ -2135,3 +2135,23 @@ class _RenderComposerFit extends RenderBox
         child, offset + (child.parentData as BoxParentData).offset);
   }
 }
+
+/// The map the shipped row is built from.
+///
+/// A kind the shipped row knows is passed through untouched. A kind it does not
+/// know - a backend that ships a row kind this build predates - is rewritten to
+/// `unreadable`, so [ReevUnreadableRow] draws its one neutral line instead of
+/// the row vanishing. The reference splits this case in two
+/// (ConversationRowView.tsx:258-281 @82a618d4): a kind the protocol knows and a
+/// build cannot read gets UnreadableRowView, a kind nothing knows returns null.
+/// The controller's default branch cannot tell those apart, so both land here,
+/// and this build chooses the line over the gap: a silent skip reads as a lost
+/// message, and nothing drawn is a claim that there was no row.
+///
+/// The rewrite is a copy, so the controller's raw map - which other code keys on
+/// for behaviour - is never touched, and the row keeps its place in the list
+/// because its rowId is unchanged.
+Map<String, dynamic> shippedRowMap(Map<String, dynamic> raw) =>
+    ReevConversationRowView.kinds.contains('${raw['kind']}')
+        ? raw
+        : {...raw, 'kind': 'unreadable'};

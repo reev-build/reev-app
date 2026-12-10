@@ -27,7 +27,8 @@ import 'package:reev_app/shell/services.dart';
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart'
-    show TimelineScrollMemory;
+    show QueuedInputRow, TimelineScrollMemory, UserInputRow, WorkedForRow,
+        WorkflowRunRow;
 import 'package:reev_state/reev_state.dart';
 import 'package:reev_timeline_rows/reev_timeline_rows.dart'
     show ReevConversationRowView, ReevRowClock, ReevUnreadableRow;
@@ -43,16 +44,27 @@ StateSessionController controller() => StateSessionController(
       stopFn: () async {},
     );
 
-ConversationState stateWith(List<Row> rows) => ConversationState(
+ConversationState stateWith(List<Row> rows,
+        {List<Map<String, dynamic>> queue = const [],
+        Map<String, dynamic>? workflowRuns}) =>
+    ConversationState(
       status: ConversationStatus.live,
       snapshot: ConversationSnapshot(
         seq: 1,
         rows: RowsWindow(window: rows, totalCount: rows.length),
+        queueItems: queue,
+        workflowRuns: workflowRuns,
         rest: const {
           'control': {'canStop': true},
         },
       ),
     );
+
+/// Every row id the pane would draw, with its type, for a failure message that
+/// says which rows the fixture actually produced.
+String describeRows(StateSessionController c) => c.state.value.rows
+    .map((r) => '${r.runtimeType}(${r.id})')
+    .join(', ');
 
 /// Mounts the real app on the session route and feeds it [rows] through the
 /// transport, which is the only path that reaches session_screen.dart's _row.
@@ -145,6 +157,101 @@ void main() {
       {'rowId': 7, 'kind': 'mysteryKind', 'turnId': 't1'},
     ]));
     expect(c.rawRow('7'), isNotNull);
+    c.dispose();
+  });
+
+  // The three kinds the app hands to the pane's fallback, each with a wire
+  // fixture that actually produces the row. The row must exist before its id is
+  // asserted absent: a fixture that produced nothing would make the null check
+  // pass for the wrong reason, which is the vacuity this test exists to avoid.
+  test('a worked group exists in the pane and its id is not a raw row', () {
+    final c = controller();
+    c.update(stateWith([
+      {'rowId': 1, 'kind': 'turnHeader', 'turnIndex': 1, 'turnId': 't1'},
+      {
+        'rowId': 2,
+        'kind': 'toolCall',
+        'toolName': 'Bash',
+        'toolCallId': 'tc1',
+        'status': 'success',
+        'turnId': 't1',
+      },
+    ]));
+    final rows = c.state.value.rows;
+    final worked = rows.whereType<WorkedForRow>().toList();
+    expect(worked, isNotEmpty, reason: 'pane rows: ${describeRows(c)}');
+    expect(c.rawRow(worked.first.id), isNull,
+        reason: 'worked id \${worked.first.id}');
+    c.dispose();
+  });
+
+  test('a queued input exists in the pane and its id is not a raw row', () {
+    final c = controller();
+    c.update(stateWith(
+      [
+        {'rowId': 1, 'kind': 'turnHeader', 'turnIndex': 1, 'turnId': 't1'},
+        {
+          'rowId': 2,
+          'kind': 'userInput',
+          'origin': 'realUser',
+          'text': 'hello',
+          'turnId': 't1'
+        },
+      ],
+      queue: [
+        {'queueItemId': 'q1', 'text': 'queued message one'},
+      ],
+    ));
+    final rows = c.state.value.rows;
+    final queued = rows.whereType<QueuedInputRow>().toList();
+    expect(queued, isNotEmpty, reason: 'pane rows: ${describeRows(c)}');
+    expect(queued.first.id, 'queue:q1');
+    expect(c.rawRow(queued.first.id), isNull);
+    c.dispose();
+  });
+
+  test('a workflow run exists in the pane and its id is not a raw row', () {
+    final c = controller();
+    c.update(stateWith(
+      [
+        {'rowId': 1, 'kind': 'turnHeader', 'turnIndex': 1, 'turnId': 't1'},
+        {
+          'rowId': 2,
+          'kind': 'userInput',
+          'origin': 'realUser',
+          'text': 'hello',
+          'turnId': 't1'
+        },
+      ],
+      workflowRuns: {
+        'runs': [
+          {'runId': 'run-1', 'status': 'running', 'name': 'Nightly digest'},
+        ],
+      },
+    ));
+    final rows = c.state.value.rows;
+    final run = rows.whereType<WorkflowRunRow>().toList();
+    expect(run, isNotEmpty, reason: 'pane rows: ${describeRows(c)}');
+    expect(run.first.id, 'workflow:run-1');
+    expect(c.rawRow(run.first.id), isNull);
+    c.dispose();
+  });
+
+  test('a wire row exists in the pane and IS a raw row (the control)', () {
+    final c = controller();
+    c.update(stateWith([
+      {'rowId': 1, 'kind': 'turnHeader', 'turnIndex': 1, 'turnId': 't1'},
+      {
+        'rowId': 2,
+        'kind': 'userInput',
+        'origin': 'realUser',
+        'text': 'hello',
+        'turnId': 't1'
+      },
+    ]));
+    final user = c.state.value.rows.whereType<UserInputRow>().toList();
+    expect(user, isNotEmpty, reason: 'pane rows: ${describeRows(c)}');
+    expect(c.rawRow(user.first.id), isNotNull);
     c.dispose();
   });
 }

@@ -32,6 +32,7 @@
 # Usage:
 #   tool/prepush_checks.sh          # all checks, summary at the end
 #   tool/prepush_checks.sh -q       # same, but only a failing check's output is shown
+#   tool/prepush_checks.sh --only package_suites   # one check, by name from the summary
 #
 # Reference screens: scripts/reference_screens.py checks our side of every citation on
 # every run, and the reference side only where REFERENCE_ROOT points at the pinned
@@ -48,12 +49,16 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
 
 quiet=0
-for arg in "$@"; do
-  case "$arg" in
+only=""
+while [ $# -gt 0 ]; do
+  case "$1" in
     -q|--quiet) quiet=1 ;;
+    --only) shift; only=${1:-} ;;
+    --only=*) only=${1#--only=} ;;
     -h|--help) sed -n '2,45p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "unknown argument: $arg (try --help)" >&2; exit 2 ;;
+    *) echo "unknown argument: $1 (try --help)" >&2; exit 2 ;;
   esac
+  shift
 done
 
 if ! command -v python3 >/dev/null 2>&1; then
@@ -73,6 +78,7 @@ now_ms() { date +%s%3N; }
 run_check() {
   local job="$1" name="$2" fn="$3"
   local start end status out rc
+  if [ -n "$only" ] && [ "$only" != "$name" ]; then return 0; fi
   printf '\n===== %s   [gate job: %s]\n' "$name" "$job"
   start=$(now_ms)
   out=$(mktemp)
@@ -214,6 +220,80 @@ c_reference_screens() {
 
 c_apk_abis() { bash app/android/scripts/check_apk_abis_selftest.sh; }
 
+# The packages the diff touches get their own Flutter suites run. This exists because three
+# times in one night a lane's local run was a strict subset of the gate, and all three had the
+# same shape: a check that lived in a package nobody's list named. A list of checks is
+# maintained by hand; this one follows the change. The case that produced it: a new ARB key
+# moved reev_l10n's multi-placeholder census, check_i18n.py read the catalogs and passed, and
+# the package's own gen_in_sync tests red on the gate four minutes later.
+#
+# What it runs: every packages/<name> the diff names that has a pubspec.yaml and a test/
+# directory, plus app/ when app/ is touched. It does not walk dependents - a change in
+# reev_l10n does not re-run reev_settings through it, because that would make a one-key ARB
+# edit run the whole tree.
+#
+# Budget: PREPUSH_PACKAGE_TEST_BUDGET seconds per package, default 110. A suite that does not
+# finish inside it is reported as PARTIAL with the number of test files it started and never as
+# a pass: the gate runs the whole suite, and a partial run's verdict is "not finished here".
+c_package_tests() {
+  local base diff pkgs pkg out rc start end budget started ran failed=0 partial=0
+  budget=${PREPUSH_PACKAGE_TEST_BUDGET:-110}
+  base=$(git merge-base HEAD origin/batch-rb2 2>/dev/null || true)
+  diff=$(
+    { [ -n "$base" ] && git diff --name-only "$base"...HEAD
+      git status --porcelain | awk '{print $2}'
+    } | sort -u
+  )
+  if [ -z "$diff" ]; then
+    echo "no changed files against ${base:-nothing}, so no package suite is named"
+    return 0
+  fi
+  pkgs=$(printf '%s\n' "$diff" | sed -n 's#^\(packages/[^/]*\)/.*#\1#p' | sort -u)
+  case "$diff" in *app/*) pkgs=$(printf '%s\napp\n%s' "$pkgs" | sort -u) ;; esac
+  if [ -z "$pkgs" ]; then
+    echo "the diff names no package (changed: $(printf '%s ' $diff | cut -c1-200)), so no suite is named"
+    return 0
+  fi
+  for pkg in $pkgs; do
+    if [ ! -f "$pkg/pubspec.yaml" ] || [ ! -d "$pkg/test" ]; then
+      echo "== $pkg: no pubspec.yaml or no test/ directory, skipped"
+      continue
+    fi
+    echo "== $pkg (budget ${budget}s)"
+    out=$(mktemp)
+    start=$(date +%s)
+    ( cd "$pkg" && timeout "$budget" flutter test --concurrency=2 ) >"$out" 2>&1
+    rc=$?
+    end=$(date +%s)
+    started=$(grep -c '^0[0-9]:[0-9][0-9] +' "$out" || true)
+    ran=$(grep -oE '\+[0-9]+' "$out" | tail -1 | tr -d '+' || true)
+    if [ $rc -eq 0 ]; then
+      echo "   PASS $pkg: ${ran:-0} tests, $((end - start))s"
+    elif [ $rc -eq 124 ]; then
+      partial=$((partial + 1))
+      echo "   PARTIAL $pkg: did not finish in ${budget}s, ${ran:-0} tests done so far."
+      echo "   The gate runs the whole suite; this run's verdict is \"not finished here\", never a pass."
+      echo "   Raise PREPUSH_PACKAGE_TEST_BUDGET if this package is the change's own."
+      tail -3 "$out" | sed 's/^/     /'
+    else
+      failed=$((failed + 1))
+      echo "   FAIL $pkg: ${ran:-0} tests ran before the failure, $((end - start))s"
+      grep -E '^(❌|.*\[E\])|Expected:|Actual:|^  [a-z].*\(failed\)' "$out" | head -20 | sed 's/^/     /'
+      grep -oE '[0-9]+ tests? passed, [0-9]+ failed' "$out" | tail -1 | sed 's/^/     /'
+    fi
+    rm -f "$out"
+  done
+  if [ $failed -gt 0 ]; then
+    echo "$failed package suite(s) failed. The gate runs these too; fix the tree."
+    return 1
+  fi
+  if [ $partial -gt 0 ]; then
+    echo "$partial package suite(s) hit the ${budget}s budget and did not finish: their verdicts are"
+    echo "unfinished, not green. Say which ones in the report and let the gate finish them."
+  fi
+  return 0
+}
+
 # --- run them -----------------------------------------------------------------------
 
 run_check every-job               toolchain_pin               c_toolchain_pin
@@ -226,6 +306,8 @@ run_check l10n-gen-drift           l10n_regen_idempotence      c_l10n_drift
 run_check frontend-coverage        frontend_surfaces           c_frontend_surfaces
 run_check reference-screens        reference_screens           c_reference_screens
 run_check android-aarch64          check_apk_abis_selftest     c_apk_abis
+# Last, because it is the only one that compiles anything and the static answers are cheap.
+run_check dart-packages/dart-app   package_suites              c_package_tests
 
 echo
 echo "===== summary"

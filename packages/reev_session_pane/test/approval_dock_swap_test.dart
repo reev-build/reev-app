@@ -10,6 +10,12 @@ import 'support/shipped_rows.dart';
 /// the same frame the composer leaves it, with real height on screen - the
 /// device run reported the card in the accessibility tree while the composer
 /// was still the thing on screen.
+///
+/// The rows here are one user turn, so no tool card is mounted anywhere in this
+/// scene and there is nothing for a card assertion to point at. The surface
+/// assertions are about the dock itself - its type, not only its key, so a key
+/// re-pointed at another widget fails - which is the surface this file exists
+/// to pin.
 void main() {
   const rows = [
     UserInputRow('u1',
@@ -67,6 +73,7 @@ void main() {
     expect(find.text('HOST-STOP'), findsNothing);
     final dock = find.byKey(const Key('permission-dock'));
     expect(dock, findsOneWidget);
+    expect(find.byType(PermissionDock), findsOneWidget);
     expect(find.text('Allow once'), findsOneWidget);
 
     // Painted, not merely present: real height, inside the viewport.
@@ -85,11 +92,13 @@ void main() {
     final c = FixtureController(running(ask));
     await t.pumpWidget(host(c));
     expect(find.byKey(const Key('permission-dock')), findsOneWidget);
+    expect(find.byType(PermissionDock), findsOneWidget);
 
     (c.state as ValueNotifier<SessionPaneState>).value = running(null);
     await t.pump();
 
     expect(find.byKey(const Key('permission-dock')), findsNothing);
+    expect(find.byType(PermissionDock), findsNothing);
     expect(find.text('HOST-COMPOSER'), findsOneWidget);
   });
 }

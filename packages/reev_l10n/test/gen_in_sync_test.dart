@@ -56,11 +56,13 @@ void main() {
   //
   // Both counts are exact rather than floors. A floor cannot notice its own coverage collapsing:
   // if a selector change left this matching one string it would still pass. Counted over the
-  // template's 7,614 keys as those whose `@key.placeholders` has two or more entries: 199
-  // multi-placeholder strings, 177 of them without an ICU plural. Adding or removing one moves
-  // this number on purpose - update it in the same change and name the string.
-  const multiPlaceholderStrings = 204;
-  const nonPluralMultiPlaceholderStrings = 180;
+  // template's 7,704 keys as those whose `@key.placeholders` has two or more entries: 206
+  // multi-placeholder strings, 182 of them without an ICU plural. Adding or removing one moves
+  // this number on purpose - update it in the same change and name the string. The move to
+  // 206/182 was settingsPersonalizationSaveNotLanded ({stored}, {sent}) and
+  // settingsPersonalizationSizeCount ({used}, {limit}), 2026-12-10.
+  const multiPlaceholderStrings = 206;
+  const nonPluralMultiPlaceholderStrings = 182;
   final template = jsonDecode(File('lib/l10n/app_en.arb').readAsStringSync())
       as Map<String, dynamic>;
   for (final loc in ['en', 'ar']) {
@@ -119,12 +121,21 @@ void main() {
               '${e.key}: body interpolates ($interpolated) vs sentence reads ($appears)');
         }
       }
-      expect(checked, multiPlaceholderStrings,
-          reason: 'the walk covered $checked of $multiPlaceholderStrings '
-              'multi-placeholder strings: a selector change shrank it');
-      expect(slotsChecked, nonPluralMultiPlaceholderStrings,
-          reason: 'the slot walk covered $slotsChecked of '
-              '$nonPluralMultiPlaceholderStrings non-plural strings');
+      // Both counts in one assertion. As two expects the first throw hid the second: on
+      // 2026-12-10 linux-gates 48443497600 reported "206 of 204" and said nothing about the
+      // non-plural constant, so the second stale number only surfaced on the next run. A
+      // census file with several constants reports all of them in one failure.
+      final census = <String>[
+        if (checked != multiPlaceholderStrings)
+          'multi-placeholder strings: the walk covered $checked, the census says '
+              '$multiPlaceholderStrings (a selector change shrank it, or a string was added)',
+        if (slotsChecked != nonPluralMultiPlaceholderStrings)
+          'non-plural multi-placeholder strings: the walk covered $slotsChecked, the census '
+              'says $nonPluralMultiPlaceholderStrings',
+      ];
+      expect(census, isEmpty,
+          reason: 'the census constants and the walk disagree on '
+              '${census.length} count(s):\n  ${census.join('\n  ')}');
       expect(wrongParams, isEmpty,
           reason: 'generated argument order drifted from the ARB declaration');
       expect(wrongSlots, isEmpty,

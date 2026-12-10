@@ -178,6 +178,10 @@ void main() {
         'shortcuts',
       ]);
       expect(g[1].sections.map((s) => s.id.name), [
+        // settingsPageConfig.ts:87-90 puts personalization first in agentCapabilities, ahead of
+        // agentBehavior and memory. Ours has no agentBehavior row (its switches live in
+        // General), so personalization leads the rest of the reference's order.
+        'personalization',
         'memory',
         'subagents',
         'plugin',

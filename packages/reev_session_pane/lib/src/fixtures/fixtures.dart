@@ -198,6 +198,13 @@ SessionPaneState arabicFixture(
             markdown: 'رمز التحديث لا يتم حفظه أبدا.', hideActions: true),
         TimelineMarkerRow('m1',
             type: MarkerType.modelChange, label: modelChangedLabel),
+        // The English fixture carries this row and the Arabic one did not, so
+        // the en frames covered a kind the ar frames never showed: a scene cut
+        // for Arabic drew a transcript with no unrecognised row in it at all.
+        // The line is the shipped table's own Arabic
+        // (reev_timeline_rows strings.dart:203), so the frame reads correctly in
+        // RTL without a fixture string of its own.
+        UnknownRow('x1', 'futureKind'),
       ],
     );
 

@@ -33,6 +33,8 @@ import '../logic/gen_ui_contract.dart';
 import '../logic/gen_ui_references.dart';
 import '../model/rows.dart';
 import 'package:reev_design/reev_design.dart';
+import 'package:reev_timeline_rows/reev_timeline_rows.dart'
+    show ReevUnreadableRow;
 import 'bidi.dart';
 import 'thought_row.dart';
 import '../screens/screen_strings.dart';
@@ -544,7 +546,11 @@ class RowView extends StatelessWidget {
             ),
           ],
         ),
-      UnknownRow() => const SizedBox.shrink(),
+      // The same widget the app draws for a kind it cannot read
+      // (reev_timeline_rows row_view.dart:104, reached through the app's
+      // shippedRowMap). One implementation, so a pane-only host and the
+      // shipped app cannot disagree about an unrecognised kind.
+      UnknownRow() => const ReevUnreadableRow(),
     };
   }
 

@@ -1,5 +1,5 @@
-// The three rows the session controller invents that production draws through
-// the pane's fallback, named.
+// The four rows the session controller invents, or hands back unrecognised,
+// that production draws through the pane's fallback, named.
 //
 // Production splits rows two ways: a row with a wire payload is drawn by the
 // shipped row (app/lib/screens/session_screen.dart:748-1002), a row the
@@ -10,15 +10,23 @@
 // :2271), QueuedInputRow ('queue:${queueItemId}', :1145) and WorkflowRunRow
 // ('workflow:$runId', :2419).
 //
-// UnknownRow is not one of them and is not here. The controller's default branch
-// keeps the wire row's own id (:2582), so the app's rawRow lookup finds it and
-// the shipped row draws it - measured, not traced. The reference settles what
-// that should be: for a kind the protocol knows and a build cannot read it has
-// UnreadableRowView and mounts it (ConversationRowView.tsx:258-281 @82a618d4,
-// quoted at row_view.dart:121-130); for a kind nothing knows it returns null.
-// Our shipped row mirrors both - ReevUnreadableRow for 'unreadable',
-// SizedBox.shrink() for anything else - so UnknownRow is our own invention,
-// reached by nothing, and is removed rather than pictured.
+// UnknownRow is the fourth and reaches it by the other road. The controller's
+// default branch builds one for a wire kind this build cannot read, keeping the
+// wire row's own id (:2581-2582), so in the shipped app the app's rawRow lookup
+// finds that row and the shipped row draws it - which is what 0020 pins. A host
+// that supplies no rowBuilder has no shipped row to fall back to, and the pane
+// draws the row itself.
+//
+// That is why the fourth scene exists and why it asserts a widget type rather
+// than a blank: the pane's UnknownRow arm draws ReevUnreadableRow, the same
+// class the app's arm draws (reev_timeline_rows row_view.dart:104, asserted in
+// app/test/fallback_routing_test.dart). One implementation, two hosts. Before
+// this, the pane's arm drew SizedBox.shrink() and the two hosts disagreed about
+// the same input - a blank row on one, a line on the other. The reference
+// settles which is right: for a kind the protocol knows and a build cannot read
+// it has UnreadableRowView and mounts it (ConversationRowView.tsx:258-281
+// @82a618d4, quoted at row_view.dart:121-130), keeping the row's place so the
+// turns around it do not shift.
 //
 // Each scene asserts the route by type before it asserts a pixel: RowView (the
 // pane's own row widget, row_view.dart:213) is mounted and no
@@ -28,14 +36,14 @@
 // builder answers null for every row.
 //
 // Masters: recorded on the gate by .github/workflows/goldens-recut.yml, never on
-// a developer box. Until that dispatch runs these three fail on a missing golden
-// and nothing else - the route assertions have already passed by then.
+// a developer box. Until that dispatch runs these scenes fail on a missing
+// golden and nothing else - the route assertions have already passed by then.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
 import 'package:reev_timeline_rows/reev_timeline_rows.dart'
-    show ReevConversationRowView, ReevRowClock;
+    show ReevConversationRowView, ReevRowClock, ReevUnreadableRow;
 
 const _size = Size(412, 915);
 final _pin = DateTime(2026, 1, 1, 21, 33);
@@ -122,6 +130,25 @@ void main() {
       'fallback_workflow_run',
       routesToFallback: () =>
           expect(find.textContaining('Nightly digest'), findsWidgets),
+    );
+  });
+
+  testWidgets('UnknownRow reaches the pane row and draws the app\'s line',
+      (t) async {
+    await _scene(
+      t,
+      SessionPaneState(
+        title: 'Fallback kinds',
+        modelLabel: 'GLM 4.6',
+        rows: const [UnknownRow('x1', 'futureKind')],
+      ),
+      'fallback_unknown_kind',
+      routesToFallback: () {
+        // The same widget class the app's arm draws, not a lookalike: a future
+        // divergence between the two hosts fails here instead of looking fine.
+        expect(find.byType(ReevUnreadableRow), findsOneWidget);
+        expect(find.byKey(const Key('unreadable-row')), findsOneWidget);
+      },
     );
   });
 }

@@ -17,6 +17,14 @@ dependencies:
     path: ../reev_tool_cards
   reev_l10n:
     path: ../reev_l10n
+  # The row the app actually draws, and the unreadable line it falls back to for
+  # a kind this build cannot read. Production needs both: the pane's UnknownRow
+  # arm draws that same line (row_view.dart), so a pane-only host and the app
+  # cannot disagree about an unrecognised kind; and a pane golden that rendered
+  # the pane's own default row would show the fixture's fabricated timeLabel,
+  # which production never sets.
+  reev_timeline_rows:
+    path: ../reev_timeline_rows
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -27,11 +35,6 @@ dev_dependencies:
   # flutter_test out of the release build.
   reev_test_support:
     path: ../reev_test_support
-  # The row the app actually draws. A pane golden that renders the pane's own
-  # default row shows the fixture's fabricated timeLabel, which production never
-  # sets; this lets a master show the reply time the app draws.
-  reev_timeline_rows:
-    path: ../reev_timeline_rows
 
 flutter:
   uses-material-design: true

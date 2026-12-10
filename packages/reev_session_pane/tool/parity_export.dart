@@ -47,7 +47,22 @@ void main() {
           File('$out/${name}__${th}__${dir}__1.0__390x844.png').writeAsBytesSync(bd!.buffer.asUint8List());
         });
       }
-      final sc = t.state<ScrollableState>(find.descendant(of: find.byKey(const Key('timeline')), matching: find.byType(Scrollable)));
+      // The timeline's own Scrollable, not "the only Scrollable under the
+      // timeline key". The list is an ancestor of every row, and a row may
+      // carry a scrollable of its own: the fixture's display-math block
+      // scrolls horizontally (pane_markdown.dart _mathBlock), a worktree
+      // output block scrolls vertically (marker_rows.dart). So the
+      // descendants are not one, and asking for the single state throws
+      // "Bad state: Too many elements" - four cells, zero PNGs.
+      // The first descendant is the list's own, because every row is inside it.
+      final sc = t.state<ScrollableState>(find
+          .descendant(
+              of: find.byKey(const Key('timeline')),
+              matching: find.byType(Scrollable))
+          .first);
+      // And it is the vertical list. If a row's scroller were first instead,
+      // the chat-top shot below would be a second copy of chat-bottom.
+      expect(sc.position.axis, Axis.vertical);
       await save('chat-bottom');
       await t.runAsync(() async {
         final b = key.currentContext!.findRenderObject() as RenderRepaintBoundary;

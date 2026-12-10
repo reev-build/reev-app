@@ -3,6 +3,20 @@
 Source: `packages/ui/src/i18n/locales/en-US.ts` (7,147 keys) + `request-security-edition/messages.ts` (2 keys, now in the main ARB).
 Regenerate: `../build.sh <REEV/packages/ui/src>` (needs node + python3), then `flutter gen-l10n`.
 
+## Regenerating: `tool/l10n_regen.sh`, never `gen-l10n` on its own
+
+From the repo root, run `tool/l10n_regen.sh`. It regenerates all four parts - the pseudo ARBs, this
+package's `lib/gen`, `dev/pseudo_pkg/lib/gen` and `reev_screens/lib/gen` - with the pinned Flutter
+(3.50.2). Run `flutter gen-l10n` here on its own and three of the four stay stale: the pseudo package
+is invisible to every other job (`packages/*` does not descend into `dev/`), so nothing but the drift
+job notices. The drift job in `linux-gates.yml` runs that same script and requires no diff, which is
+why a local green and a gate red can disagree on a change that looks like it only touched strings.
+2026-12-10: adding one settings section did exactly that here, and the drift job would have been the
+only thing to say so.
+
+`../build.sh` and `flutter gen-l10n` above are the historical pipeline that produced the catalogs;
+neither is the command to run after editing an ARB.
+
 - `lib/l10n/app_en.arb` template, 7,122 keys; `app_ar.arb` machine-drafted Arabic (214 keys so far, NEEDS NATIVE REVIEW).
 - Keys: dotted -> lowerCamel, `tool/key-map.json` maps old -> new (2 collisions get `Alt2`). `tool/placeholder-renames.json`: `{default}`->`{defaultValue}`, `{when}`->`{whenValue}` (Dart keywords).
 - 36 plural families merged into ICU `plural` (`tool/plural-families.json`); Arabic has all 6 categories. Not merged: 7 category labels named *Other (not plurals), and chat.permission.fileChange.{add,update,mixed}Many, kept as plain keys and suspected dead (no .ts/.tsx call site found; a non-TS reference was not ruled out).

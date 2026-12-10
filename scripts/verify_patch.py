@@ -70,11 +70,15 @@ Usage: verify_patch.py PATCH [PATCH...]
 Exit: 0 every patch passed, 1 any patch failed.
 """
 
+import contextlib
+import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 PLACEHOLDER = re.compile(r"\(\s*unseen\b", re.IGNORECASE)
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
@@ -1118,28 +1122,123 @@ def param_list(line):
     return None
 
 
+def split_params(sig):
+    """[(group, text)] for a parameter list, groups positional/named/optional."""
+    if not sig:
+        return None
+    body = sig.strip()
+    if body.startswith("(") and body.endswith(")"):
+        body = body[1:-1]
+    parts, depth, cur = [], 0, ""
+    for ch in body:
+        if ch in "<({[":
+            depth += 1
+        elif ch in ">)}]":
+            depth -= 1
+        if ch == "," and depth == 0:
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    if cur.strip():
+        parts.append(cur)
+    out, group = [], "positional"
+    for part in parts:
+        t = part.strip()
+        if not t:
+            continue
+        if t.startswith("{"):
+            group, t = "named", t[1:].strip()
+        elif t.startswith("["):
+            group, t = "optional", t[1:].strip()
+        if t.endswith("}"):
+            t = t[:-1].strip()
+        if t.endswith("]"):
+            t = t[:-1].strip()
+        if t:
+            out.append((group, " ".join(t.split())))
+    return out
+
+
+def only_adds_optional(old_sig, new_sig):
+    """True when the new parameter list only ADDS parameters a caller may omit.
+
+    Every old parameter must still be there, in the same group and the same text,
+    and every added one must be optional: inside `{}` (Dart requires named
+    parameters to be optional unless marked `required`), inside `[]`, or carrying
+    a default. Anything else - a reorder, a retype, a removal, a required
+    positional addition - is a change a caller can notice.
+    """
+    old, new = split_params(old_sig), split_params(new_sig)
+    if old is None or new is None or len(new) < len(old):
+        return False
+    for (og, ot), (ng, nt) in zip(old, new):
+        if og != ng or ot != nt:
+            return False
+    for group, text in new[len(old):]:
+        if group == "named":
+            if text.startswith("required "):
+                return False
+        elif group == "optional":
+            continue
+        elif "=" not in text:
+            return False
+    return True
+
+
 def gone_declarations(lines):
     """Names a patch removes outright, and names whose declaration line it changes."""
     removed, added = {}, {}
     current = ""
-    for line in lines:
+
+    def joined(i):
+        """The declaration at lines[i], its parameter list joined across continuations.
+
+        A wrapped signature ends its first line at `(` or `,` and the parameters
+        that follow are exactly the ones a caller sees. Reading only the first
+        line gave param_list None, and None != a real list, so every wrapped
+        signature read as "changed" and could never be recognised as a change a
+        caller cannot notice. Measured on 0021, whose `stateWith` gains two
+        optional parameters across three lines.
+        """
+        sign = lines[i][0]
+        text = lines[i][1:]
+        j = i + 1
+        while (param_list(text) is None and "(" in text and len(text) < 2000
+               and j < len(lines) and lines[j].startswith(sign)):
+            text += " " + lines[j][1:]
+            j += 1
+        return text, j
+
+    i = 0
+    while i < len(lines):
+        line = lines[i]
         if line.startswith("diff --git"):
             current = line.split(" b/")[-1].strip()
+            i += 1
             continue
         if line.startswith("---") or line.startswith("+++"):
             if line.startswith("+++ b/"):
                 current = line[6:].strip()
+            i += 1
             continue
         if line.startswith("-"):
-            name = declaration_name(line[1:], current)
+            text, nxt = joined(i)
+            name = declaration_name(text, current)
             if name:
-                removed.setdefault(name, (line[1:], current))
-        elif line.startswith("+"):
-            name = declaration_name(line[1:], current)
+                removed.setdefault(name, (text, current))
+            i = nxt
+            continue
+        if line.startswith("+"):
+            text, nxt = joined(i)
+            name = declaration_name(text, current)
             if name:
-                added.setdefault(name, (line[1:], current))
+                added.setdefault(name, (text, current))
+            i = nxt
+            continue
+        i += 1
     gone = {n: f for n, (_l, f) in removed.items() if n not in added}
-    changed = {}
+    changed, additive = {}, {}
     for n, (old_line, decl_file) in removed.items():
         if n not in added:
             continue
@@ -1151,14 +1250,144 @@ def gone_declarations(lines):
             continue
         if old_params != new_params:
             changed[n] = decl_file
-    return gone, changed
+            if only_adds_optional(old_params, new_params):
+                additive[n] = (old_line, added[n][0])
+    return gone, changed, additive
 
 
-def tree_references(symbol, skip_lines):
+DART_DIRECTIVE = re.compile(r"""^\s*(import|export|part)\s+['"]([^'"]+)['"]""")
+
+
+def dart_package_roots(root):
+    """package name -> its lib/ directory, for every pubspec in the tree."""
+    roots = {}
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+        if "pubspec.yaml" not in filenames:
+            continue
+        try:
+            with open(os.path.join(dirpath, "pubspec.yaml"), encoding="utf-8",
+                      errors="ignore") as fh:
+                text = fh.read()
+        except OSError:
+            continue
+        m = re.search(r"^name:\s*([A-Za-z_][A-Za-z0-9_]*)", text, re.M)
+        if m:
+            roots.setdefault(m.group(1), os.path.join(dirpath, "lib"))
+    return roots
+
+
+def dart_resolve(uri, src_path, roots):
+    """(repo-relative target or None, ambiguous) for one import/export/part uri."""
+    if uri.startswith("dart:"):
+        return None, False
+    if uri.startswith("package:"):
+        pkg, _, rest = uri[len("package:"):].partition("/")
+        lib = roots.get(pkg)
+        if lib is None:
+            # An external package: nothing in this tree can be resolved through it.
+            return None, False
+        return os.path.normpath(os.path.join(lib, rest)), False
+    target = os.path.normpath(os.path.join(os.path.dirname(src_path), uri))
+    if not os.path.isfile(target):
+        return target, True
+    return target, False
+
+
+def dart_can_see(src_rel, decl_rel, root, roots):
+    """Whether a Dart file could resolve a declaration made in decl_rel.
+
+    A reference only counts against a declaration if the referring file could see
+    it: the same file, a directive naming the declaring file, or a directive
+    naming a file that exports the declaring file (the barrel, followed one
+    level). Anything the resolver cannot decide keeps the reference, because a
+    false positive costs a lane one flag while a false negative lets a real break
+    through.
+
+    Why this exists: `stateWith` is declared in ten separate files under app/test,
+    each with its own copy. Counting every file that says `stateWith` made a
+    patch that changed one copy's parameters fail with 71 survivors, none of which
+    could see the declaration it changed. The check was right about `populated`
+    for a parsing reason and wrong about this one for a structural reason.
+    """
+    if src_rel == decl_rel:
+        return True
+    src = os.path.join(root, src_rel)
+    try:
+        with open(src, encoding="utf-8", errors="ignore") as fh:
+            body = fh.read().split("\n")
+    except OSError:
+        return True
+    named = []
+    for line in body:
+        m = DART_DIRECTIVE.match(line)
+        if not m:
+            continue
+        target, ambiguous = dart_resolve(m.group(2), src, roots)
+        if ambiguous:
+            return True
+        if target is None:
+            continue
+        rel = os.path.relpath(target, root).replace(os.sep, "/")
+        if rel == decl_rel:
+            return True
+        named.append(rel)
+    for rel in named:
+        try:
+            with open(os.path.join(root, rel), encoding="utf-8", errors="ignore") as fh:
+                bbody = fh.read().split("\n")
+        except OSError:
+            return True
+        for line in bbody:
+            m = DART_DIRECTIVE.match(line)
+            if not m or m.group(1) != "export":
+                continue
+            target, ambiguous = dart_resolve(m.group(2), os.path.join(root, rel), roots)
+            if ambiguous:
+                return True
+            if target is None:
+                continue
+            if os.path.relpath(target, root).replace(os.sep, "/") == decl_rel:
+                return True
+    return False
+
+
+def is_call_only(line, symbol, path=""):
+    """Whether every mention of `symbol` on this line is a call.
+
+    A tear-off - `stateWith` passed as a value rather than called - is a
+    reference to the function's type, so adding a parameter breaks it even when
+    every call site compiles. This is the one shape that keeps an
+    additive-optional change firing.
+    """
+    if declaration_name(line, path) == symbol:
+        return False
+    body = strip_noise(line)
+    found = False
+    for m in re.finditer(r"\b" + re.escape(symbol) + r"\b", body):
+        found = True
+        rest = body[m.end():].lstrip()
+        if rest.startswith("<"):
+            depth = 0
+            for i, ch in enumerate(rest):
+                if ch == "<":
+                    depth += 1
+                elif ch == ">":
+                    depth -= 1
+                    if depth == 0:
+                        rest = rest[i + 1:].lstrip()
+                        break
+        if not rest.startswith("("):
+            return False
+    return found
+
+
+def tree_references(symbol, skip_lines, decl_file=None, bare_only=False):
     """Dart files (and counts) that still name `symbol`, outside skip_lines[file] ranges.
 
     A plain word-boundary search with comments and string literals removed. It is
-    deliberately not scope-aware: a false positive costs a lane one grep. It IS
+    not scope-aware - a false positive costs a lane one grep - but it does not
+    count a file that could not see the declaration: see dart_can_see. It IS
     language-aware, because the declaration it looks for came out of a .dart file:
     see the extension filter below.
     """
@@ -1196,15 +1425,32 @@ def tree_references(symbol, skip_lines):
                     continue
                 if any(lo <= n <= hi for lo, hi in ranges):
                     continue
+                if bare_only and is_call_only(text, symbol, rel):
+                    continue
                 count += 1
             if count:
                 hits[rel] = count
+    if decl_file is not None and hits:
+        roots = dart_package_roots(root)
+        kept, dropped = {}, {}
+        for rel, count in hits.items():
+            if dart_can_see(rel, decl_file, root, roots):
+                kept[rel] = count
+            else:
+                dropped[rel] = count
+        if dropped:
+            where = ", ".join(f"{f} ({c})" for f, c in sorted(dropped.items())[:6])
+            print(f"NOTE `{symbol}`: {sum(dropped.values())} reference(s) in "
+                  f"{len(dropped)} file(s) cannot see the declaration in {decl_file} - "
+                  f"their own same-named declarations, no import path to it - and are "
+                  f"not counted: {where}")
+        hits = kept
     return hits
 
 
 def live_reference_check(name, lines, touched, allow):
     """Refuse a patch that deletes or reshapes a declaration something still uses."""
-    gone, changed = gone_declarations(lines)
+    gone, changed, additive = gone_declarations(lines)
     if not gone and not changed:
         return True
     per_file = hunks_by_file(lines)
@@ -1220,7 +1466,26 @@ def live_reference_check(name, lines, touched, allow):
             skip_lines[alt] = ranges
     ok = True
     for symbol, decl_file in list(gone.items()) + list(changed.items()):
-        hits = tree_references(symbol, skip_lines)
+        if symbol in additive:
+            # The change only adds parameters a caller may omit, so a call site
+            # cannot break. A reference that is not a call still can: a tear-off
+            # is the function's type, and its type just moved.
+            torn = tree_references(symbol, skip_lines, decl_file, bare_only=True)
+            if torn:
+                where = ", ".join(f"{f} ({c})" for f, c in sorted(torn.items())[:6])
+                print(f"FAIL {name}: `{symbol}` only gains optional parameters, so its "
+                      f"call sites still compile, but {sum(torn.values())} reference(s) "
+                      f"are not calls and a tear-off of it is a reference to its type: "
+                      f"{where}. A function value passed or stored elsewhere stops "
+                      "type-checking when the signature moves. Carry those references "
+                      "in the patch, or pass --allow-live-references once you have "
+                      "checked them.")
+                ok = False
+                continue
+            print(f"NOTE `{symbol}`: the change only adds optional parameters and every "
+                  "surviving reference is a call, so no caller can notice it")
+            continue
+        hits = tree_references(symbol, skip_lines, decl_file)
         # Dart privacy is per LIBRARY, and a library is a file. A private name
         # (_mount) declared in six test files is six unrelated symbols, so a
         # reference in another file cannot reach the one this patch touches.
@@ -1724,6 +1989,112 @@ index 0000000..1111111 100644
 """
 
 
+REF_SELFTEST_PATCH = """diff --git a/lib/decl.dart b/lib/decl.dart
+--- a/lib/decl.dart
++++ b/lib/decl.dart
+@@ -1,1 +1,1 @@
+-int thing() => 1;
++int thing(int x) => 1;
+"""
+
+WRAPPED_ADDITIVE_SELFTEST_PATCH = """diff --git a/lib/decl.dart b/lib/decl.dart
+--- a/lib/decl.dart
++++ b/lib/decl.dart
+@@ -1,1 +1,2 @@
+-int thing() => 1;
++int thing(
++    {int x = 0}) => 1;
+"""
+
+ADDITIVE_SELFTEST_PATCH = """diff --git a/lib/decl.dart b/lib/decl.dart
+--- a/lib/decl.dart
++++ b/lib/decl.dart
+@@ -1,1 +1,1 @@
+-int thing() => 1;
++int thing({int x = 0}) => 1;
+"""
+
+
+def _selftest_tree(files):
+    """A throwaway Dart package tree for the reference-scan fixtures."""
+    root = tempfile.mkdtemp(prefix="vp-selftest-")
+    for rel, text in files.items():
+        full = os.path.join(root, rel)
+        os.makedirs(os.path.dirname(full) or root, exist_ok=True)
+        with open(full, "w", encoding="utf-8") as fh:
+            fh.write(text)
+    return root
+
+
+def _selftest_visibility():
+    """Three fixtures for the visibility narrowing, one verdict each.
+
+    The pair that decides the narrowing is (a) against (b): the same reference,
+    in a file that can see the declaration and in one that cannot. (c) is the
+    one that proves the narrowing did not open the hole it exists to close - a
+    barrel is a real path to the declaration, and a scan that only matched
+    direct imports would call it invisible and let a break through.
+    """
+    ok = True
+    base = {
+        "pubspec.yaml": "name: demo\n",
+        "lib/decl.dart": "int thing() => 1;\n",
+    }
+    calls = {"test/imports.dart": "import 'package:demo/decl.dart';\n\nint use() => thing();\n"}
+    cases = [
+        # The visibility pair: the same reference, in a file that can see the
+        # declaration and in one that cannot. The patch changes a REQUIRED
+        # parameter, so the visibility filter is the only thing deciding.
+        ("a file that imports the declaring file",
+         dict(calls), REF_SELFTEST_PATCH, False),
+        ("a file that does not import it",
+         {"test/unrelated.dart": "int thing() => 2;\n\nint use() => thing();\n"},
+         REF_SELFTEST_PATCH, True),
+        # The barrel: a real path to the declaration, which a scan matching only
+        # direct imports would call invisible and let a break through.
+        ("a file that reaches it through a barrel",
+         {"lib/barrel.dart": "export 'decl.dart';\n",
+          "test/barrel_imports.dart": "import 'package:demo/barrel.dart';\n\nint use() => thing();\n"},
+         REF_SELFTEST_PATCH, False),
+        # The additive-optional definition, both ways round.
+        ("a signature that only adds an optional parameter, every reference a call",
+         dict(calls), ADDITIVE_SELFTEST_PATCH, True),
+        ("a signature that adds a required parameter",
+         dict(calls), REF_SELFTEST_PATCH, False),
+        # A wrapped signature: the parameter list is on the following lines, and
+        # reading only the first line made it unparseable, which read as a change
+        # no caller could be told apart from. This is 0021's shape.
+        ("a wrapped signature that only adds an optional parameter",
+         dict(calls), WRAPPED_ADDITIVE_SELFTEST_PATCH, True),
+        # The tear-off: the call sites still compile, and the function's type moved.
+        ("an optional parameter added with a bare tear-off surviving",
+         {"test/imports.dart": "import 'package:demo/decl.dart';\n\nint use() => thing();\n"
+                               "final tearOff = thing;\n"},
+         ADDITIVE_SELFTEST_PATCH, False),
+    ]
+    for label, extra, patch, expect_pass in cases:
+        files = dict(base)
+        files.update(extra)
+        root = _selftest_tree(files)
+        cwd = os.getcwd()
+        try:
+            os.chdir(root)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                verdict = live_reference_check("selftest.dart", patch.split("\n"), {}, False)
+        finally:
+            os.chdir(cwd)
+            shutil.rmtree(root, ignore_errors=True)
+        got = "passed" if verdict else "refused"
+        want = "passed" if expect_pass else "refused"
+        if verdict != expect_pass:
+            ok = False
+            print(f"FAIL self-test: {label} was {got}, expected {want}")
+        else:
+            print(f"PASS self-test: {label} is {got}")
+    return ok
+
+
 def self_test():
     """Two fixtures, one verdict each, for the trailer-position check.
 
@@ -1762,6 +2133,9 @@ def self_test():
     else:
         print(f"PASS self-test: block below '---' is reported at line(s) "
               f"{', '.join(str(n) for n, _ in bad_hits)}")
+
+    if not _selftest_visibility():
+        ok = False
     return 0 if ok else 1
 
 

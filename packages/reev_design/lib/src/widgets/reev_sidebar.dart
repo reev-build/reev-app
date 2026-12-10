@@ -10,6 +10,7 @@ import '../theme/reev_theme.dart';
 import '../tokens/reev_bidi_text.dart';
 import '../tokens/reev_spacing.dart';
 import 'reev_focus.dart';
+import 'reev_layout_widgets.dart';
 import 'reev_motion_widgets.dart';
 import '../tokens/reev_legible.dart';
 
@@ -47,6 +48,106 @@ class ReevSidebarHeading extends StatelessWidget {
   }
 }
 
+/// The badge's tap, as a touch target rather than a 16px glyph.
+///
+/// The reference's affordance is discovered by hover (TaskInteractionBadge.tsx:
+/// 147-158 swaps the tag for the stop label under `group-hover`), and a phone
+/// has no hover, so the target has to be findable by size and by press instead:
+/// a [size] square (44 by default, the smallest a thumb hits reliably) around
+/// the glyph, a tooltip carrying the same words the reference shows on hover,
+/// and the ink splash every other control in this sidebar answers a press with.
+///
+/// A second press on the same prompt is dropped until the first settles, and a
+/// refusal or a throw re-arms it - the reference's guard
+/// (TaskInteractionBadge.tsx:117-136), which is what keeps a double tap from
+/// sending two commands. The target is only built when the prompt can be
+/// snoozed, so the tap never exists on a permission.
+class ReevInteractionSnoozeTap extends StatefulWidget {
+  const ReevInteractionSnoozeTap({
+    super.key,
+    required this.interactionId,
+    required this.label,
+    required this.onSnooze,
+    this.child,
+    this.size = 44,
+  });
+
+  /// The prompt this tap stops; the guard is keyed by it.
+  final String interactionId;
+
+  /// The catalog's words for the action (reference `taskList.stopCountdown`).
+  final String label;
+
+  /// True when the engine paused the countdown. False, or a throw, re-arms the
+  /// tap so the row does not keep a stop that never happened.
+  final Future<bool> Function(String interactionId) onSnooze;
+
+  /// What sits inside the target. The row draws its glyph itself and passes
+  /// nothing, so the mark is not drawn twice.
+  final Widget? child;
+
+  final double size;
+
+  @override
+  State<ReevInteractionSnoozeTap> createState() =>
+      _ReevInteractionSnoozeTapState();
+}
+
+class _ReevInteractionSnoozeTapState extends State<ReevInteractionSnoozeTap> {
+  /// Set while a request for this prompt is in flight, and left set once it
+  /// succeeded: an already-snoozed prompt is not snoozed again.
+  bool _requested = false;
+
+  @override
+  void didUpdateWidget(covariant ReevInteractionSnoozeTap old) {
+    super.didUpdateWidget(old);
+    // A new prompt is a new guard. The next question arrives on the same row, so
+    // the State that carried the previous accepted press is reused: without this
+    // reset the tap stays latched and the new prompt cannot be stopped at all,
+    // silently, with not even a refusal to show for it. Comparing the id is what
+    // keeps the latch for the id it belongs to - a rebuild that is not a new
+    // question must not clear it, or one double tap fires twice.
+    if (old.interactionId != widget.interactionId) _requested = false;
+  }
+
+  Future<void> _tap() async {
+    if (_requested) return;
+    setState(() => _requested = true);
+    var accepted = false;
+    try {
+      accepted = await widget.onSnooze(widget.interactionId);
+    } catch (_) {
+      accepted = false;
+    }
+    if (!accepted && mounted) setState(() => _requested = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Semantics(
+      button: true,
+      label: widget.label,
+      onTap: _tap,
+      excludeSemantics: true,
+      child: ReevTooltip(
+        message: widget.label,
+        child: InkWell(
+          onTap: _tap,
+          customBorder: const CircleBorder(),
+          hoverColor: c.menuHover,
+          borderRadius: BorderRadius.circular(widget.size / 2),
+          child: SizedBox(
+            width: widget.size,
+            height: widget.size,
+            child: Center(child: widget.child ?? const SizedBox.shrink()),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Flat sidebar task row: transparent, 8dp radius, status dot, one-line
 /// title, optional pin and trailing time, unread dot. Selected = menuHover fill
 /// plus a short brand rail at the start edge (no border, no pill: the original
@@ -63,8 +164,14 @@ class ReevSidebarTaskRow extends StatelessWidget {
     this.waiting = false,
     this.waitingLabel,
     this.interactionKind = ReevInteractionKind.permission,
+    this.interactionId,
+    this.interactionToolName,
+    this.hasAutoResolution = false,
+    this.autoResolutionState,
     this.countdownVisibleAtMs,
     this.countdownDeadlineAtMs,
+    this.snoozeLabel,
+    this.onSnoozeCountdown,
     this.selected = false,
     this.onTap,
     this.onLongPress,
@@ -102,6 +209,22 @@ class ReevSidebarTaskRow extends StatelessWidget {
   /// the prompt will answer itself (reference TaskInteractionBadge.tsx:48-58).
   final ReevInteractionKind interactionKind;
   final int? countdownVisibleAtMs, countdownDeadlineAtMs;
+
+  /// The prompt's own facts, which decide whether the tap exists at all: its id
+  /// (what the command sends), its toolName and autoResolution (only an
+  /// AskUserQuestion counts down) and the state that says it is already snoozed.
+  final String? interactionId, interactionToolName, autoResolutionState;
+  final bool hasAutoResolution;
+
+  /// The catalog's words for the tap; the design package carries no strings, so
+  /// the app passes its own (same pattern as [waitingLabel]).
+  final String? snoozeLabel;
+
+  /// Stops this prompt's countdown. Null on a row with no transport, which is
+  /// also what makes the glyph a plain mark again (reference
+  /// TaskInteractionBadge.tsx:114).
+  final Future<bool> Function(String interactionId)? onSnoozeCountdown;
+
   final bool selected;
   final VoidCallback? onTap;
 
@@ -128,13 +251,38 @@ class ReevSidebarTaskRow extends StatelessWidget {
         (waiting && waitingLabel != null
             ? '$baseLabel, ${stripBidiControls(waitingLabel!)}'
             : baseLabel);
+    // The reference's canSnooze, and the two reasons it can still be false on a
+    // row that has a prompt: the badge has no handler, or the prompt is a
+    // permission / already snoozed. canSnooze does not depend on the clock -
+    // only the ring does - so nowMs is not read here.
+    final canSnooze = waiting &&
+        interactionId != null &&
+        snoozeLabel != null &&
+        onSnoozeCountdown != null &&
+        (reevInteractionBadgePresentation(
+              kind: interactionKind,
+              toolName: interactionToolName,
+              hasAutoResolution: hasAutoResolution,
+              autoResolutionState: autoResolutionState,
+              visibleAtMs: countdownVisibleAtMs,
+              deadlineAtMs: countdownDeadlineAtMs,
+              nowMs: 0,
+            )?.canSnooze ??
+            false);
     return Semantics(
       button: true,
       selected: selected,
       label: label,
       onTap: onTap,
       excludeSemantics: true,
-
+      // The row is one merged node, so the tap inside it is not a node of its
+      // own: a screen reader reaches the same action through the rotor. This
+      // path is not debounced the way the pointer path is, and does not need to
+      // be - a rotor activation is one deliberate action, and the engine refuses
+      // a second snooze of the same prompt.
+      customSemanticsActions: canSnooze
+          ? {CustomSemanticsAction(label: snoozeLabel!): () => onSnoozeCountdown!(interactionId!)}
+          : null,
       onLongPress: onLongPress,
       child: ReevFocusRing(
         borderRadius: r,
@@ -149,9 +297,12 @@ class ReevSidebarTaskRow extends StatelessWidget {
               constraints: const BoxConstraints(
                 minHeight: ReevSpacing.minTouchTarget,
               ),
-              padding: const EdgeInsetsDirectional.symmetric(
+              // With a tap target the row's height comes from the target, not
+              // from the padding, so the drawn row keeps its 44 either way
+              // (34 + 2*5, or 44 + 0).
+              padding: EdgeInsetsDirectional.symmetric(
                 horizontal: 10,
-                vertical: 5,
+                vertical: canSnooze ? 0 : 5,
               ),
               decoration: BoxDecoration(
                 borderRadius: r,
@@ -186,6 +337,9 @@ class ReevSidebarTaskRow extends StatelessWidget {
                             ? Center(
                                 child: ReevTaskInteractionGlyph(
                                   kind: interactionKind,
+                                  toolName: interactionToolName,
+                                  hasAutoResolution: hasAutoResolution,
+                                  autoResolutionState: autoResolutionState,
                                   visibleAtMs: countdownVisibleAtMs,
                                   deadlineAtMs: countdownDeadlineAtMs,
                                 ),
@@ -284,6 +438,21 @@ class ReevSidebarTaskRow extends StatelessWidget {
                       ],
                     ],
                   ),
+                  // The tap sits over the leading slot rather than inside it: a
+                  // 16px box cannot hold a 44px target, and the row's own width
+                  // and height stay exactly what they were.
+                  if (canSnooze)
+                    PositionedDirectional(
+                      start: 0,
+                      top: 0,
+                      bottom: 0,
+                      width: 44,
+                      child: ReevInteractionSnoozeTap(
+                        interactionId: interactionId!,
+                        label: snoozeLabel!,
+                        onSnooze: onSnoozeCountdown!,
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -314,6 +483,77 @@ double? reevInteractionCountdownProgress(
   return progress < 0 ? 0 : (progress > 1 ? 1 : progress);
 }
 
+/// What the badge draws and whether its tap does anything, or null when the
+/// row has no prompt to show.
+class ReevInteractionBadgePresentation {
+  const ReevInteractionBadgePresentation(
+      {required this.kind, this.countdownProgress, required this.canSnooze});
+  final ReevInteractionKind kind;
+
+  /// Ring fill, 0..1. Null during the hidden grace, which draws no fill.
+  final double? countdownProgress;
+
+  /// The tap stops the countdown. False for a permission, and false once the
+  /// prompt is already snoozed.
+  final bool canSnooze;
+}
+
+/// Port of the reference's `getTaskInteractionBadgePresentation`
+/// (TaskInteractionBadge.tsx:33-59). [kind] null means the row carries no
+/// pending interaction; [legacyPending] is the older summary that only knew a
+/// session was waiting.
+///
+/// Three things the reference is specific about, each of which a plausible
+/// "only with an open countdown" reading gets wrong:
+/// - A `userInput` is an Ask only when its toolName says so or it carries an
+///   autoResolution; an ExitPlanMode prompt is a userInput that draws as a
+///   permission and cannot snooze (:41-43, :72-76 in its own test).
+/// - A known Ask with no autoResolution yet still snoozes: the prompt and the
+///   durable autoResolution event arrive a frame apart (:45-49).
+/// - The hidden grace snoozes too. The tap is about stopping the timer, not
+///   about the ring being drawn yet (:53-55).
+ReevInteractionBadgePresentation? reevInteractionBadgePresentation({
+  required ReevInteractionKind? kind,
+  bool legacyPending = false,
+  String? toolName,
+  bool hasAutoResolution = false,
+  String? autoResolutionState,
+  int? visibleAtMs,
+  int? deadlineAtMs,
+  required int nowMs,
+}) {
+  if (kind == null) {
+    return legacyPending
+        ? const ReevInteractionBadgePresentation(
+            kind: ReevInteractionKind.permission, canSnooze: false)
+        : null;
+  }
+  final isAsk = kind == ReevInteractionKind.userInput &&
+      ((toolName ?? '').trim().toLowerCase() == 'askuserquestion' ||
+          hasAutoResolution);
+  if (!isAsk) {
+    return const ReevInteractionBadgePresentation(
+        kind: ReevInteractionKind.permission, canSnooze: false);
+  }
+  if (!hasAutoResolution) {
+    return const ReevInteractionBadgePresentation(
+        kind: ReevInteractionKind.userInput, canSnooze: true);
+  }
+  if (autoResolutionState == 'snoozed') {
+    return const ReevInteractionBadgePresentation(
+        kind: ReevInteractionKind.userInput, canSnooze: false);
+  }
+  if (visibleAtMs != null && nowMs < visibleAtMs) {
+    return const ReevInteractionBadgePresentation(
+        kind: ReevInteractionKind.userInput, canSnooze: true);
+  }
+  return ReevInteractionBadgePresentation(
+      kind: ReevInteractionKind.userInput,
+      countdownProgress:
+          reevInteractionCountdownProgress(visibleAtMs, deadlineAtMs, nowMs),
+      canSnooze: true);
+}
+
 /// The sidebar's attention glyph: this session is blocked on the user. Amber,
 /// and deliberately none of the other slot states: not the running spinner, not
 /// the blue unread dot, not the destructive error dot.
@@ -328,12 +568,23 @@ class ReevTaskInteractionGlyph extends StatefulWidget {
   const ReevTaskInteractionGlyph({
     super.key,
     this.kind = ReevInteractionKind.permission,
+    this.toolName,
+    this.hasAutoResolution = false,
+    this.autoResolutionState,
     this.visibleAtMs,
     this.deadlineAtMs,
     this.clock,
   });
 
   final ReevInteractionKind kind;
+
+  /// The prompt's tool name and autoResolution, as the hub reports them: an
+  /// AskUserQuestion is the only prompt that counts down and can be stopped, and
+  /// [autoResolutionState] is how a snoozed one reports itself
+  /// (reevInteractionBadgePresentation).
+  final String? toolName;
+  final bool hasAutoResolution;
+  final String? autoResolutionState;
 
   /// Auto-resolution window, epoch millis. Both null = no countdown.
   final int? visibleAtMs, deadlineAtMs;
@@ -372,6 +623,7 @@ class _ReevTaskInteractionGlyphState extends State<ReevTaskInteractionGlyph> {
 
   void _startTicker() {
     if (widget.visibleAtMs == null || widget.deadlineAtMs == null) return;
+    if (widget.autoResolutionState == 'snoozed') return;
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() => _nowMs = _read());
@@ -387,8 +639,25 @@ class _ReevTaskInteractionGlyphState extends State<ReevTaskInteractionGlyph> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final progress = reevInteractionCountdownProgress(
-        widget.visibleAtMs, widget.deadlineAtMs, _nowMs);
+    // One source for both the ring and the mark: a userInput that is not an Ask
+    // (ExitPlanMode) draws as a permission and never counts down, and a snoozed
+    // prompt keeps its mark with no ring (reference TaskInteractionBadge.tsx:41-58).
+    final presentation = reevInteractionBadgePresentation(
+      kind: widget.kind,
+      toolName: widget.toolName,
+      hasAutoResolution: widget.hasAutoResolution,
+      autoResolutionState: widget.autoResolutionState,
+      visibleAtMs: widget.visibleAtMs,
+      deadlineAtMs: widget.deadlineAtMs,
+      nowMs: _nowMs,
+    );
+    final progress = presentation?.countdownProgress;
+    // The mark stays keyed on the hub's kind, which is this port's recorded
+    // simplification: the reference decides Ask identity from toolName and
+    // autoResolution (TaskInteractionBadge.tsx:21-43) and draws an ExitPlanMode
+    // userInput as a permission. Ours draws the question mark for every
+    // userInput; what the presentation changes here is the ring, and the tap,
+    // which is absent for a non-Ask either way.
     final isQuestion = widget.kind == ReevInteractionKind.userInput;
     return SizedBox(
       width: 16,
@@ -911,8 +1180,14 @@ class ReevSidebarTaskData {
     this.waiting = false,
     this.waitingLabel,
     this.interactionKind = ReevInteractionKind.permission,
+    this.interactionId,
+    this.interactionToolName,
+    this.hasAutoResolution = false,
+    this.autoResolutionState,
     this.countdownVisibleAtMs,
     this.countdownDeadlineAtMs,
+    this.snoozeLabel,
+    this.onSnoozeCountdown,
     this.projectName,
   });
   final String id;
@@ -927,6 +1202,13 @@ class ReevSidebarTaskData {
   final String? waitingLabel;
   final ReevInteractionKind interactionKind;
   final int? countdownVisibleAtMs, countdownDeadlineAtMs;
+
+  /// See [ReevSidebarTaskRow.interactionId]: the prompt the badge's tap stops,
+  /// with the facts that decide whether it can.
+  final String? interactionId, interactionToolName, autoResolutionState;
+  final bool hasAutoResolution;
+  final String? snoozeLabel;
+  final Future<bool> Function(String interactionId)? onSnoozeCountdown;
 
   /// Set for rows listed outside their project (search, recents).
   final String? projectName;
@@ -1021,8 +1303,14 @@ class _ReevSidebarGroupedListState extends State<ReevSidebarGroupedList> {
         waiting: t.waiting,
         waitingLabel: t.waitingLabel,
         interactionKind: t.interactionKind,
+        interactionId: t.interactionId,
+        interactionToolName: t.interactionToolName,
+        hasAutoResolution: t.hasAutoResolution,
+        autoResolutionState: t.autoResolutionState,
         countdownVisibleAtMs: t.countdownVisibleAtMs,
         countdownDeadlineAtMs: t.countdownDeadlineAtMs,
+        snoozeLabel: t.snoozeLabel,
+        onSnoozeCountdown: t.onSnoozeCountdown,
         projectName: t.projectName,
         selected: t.id == widget.selectedTaskId,
         dragHandle: dragHandle,

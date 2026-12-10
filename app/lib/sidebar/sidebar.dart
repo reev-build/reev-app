@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
@@ -34,8 +35,13 @@ class SidebarTask {
       this.error = false,
       this.waiting = false,
       this.interactionKind = ReevInteractionKind.permission,
+      this.interactionId,
+      this.interactionToolName,
+      this.autoResolutionState,
       this.countdownVisibleAtMs,
       this.countdownDeadlineAtMs,
+      this.snoozeLabel,
+      this.onSnoozeCountdown,
       this.sessionFilePath,
       this.eventLogPath,
       this.time,
@@ -79,6 +85,19 @@ class SidebarTask {
   /// The prompt's auto-resolution window, epoch millis, when it will answer
   /// itself. Both null = no countdown.
   final int? countdownVisibleAtMs, countdownDeadlineAtMs;
+
+  /// The prompt's id, its toolName and its autoResolution state, as the hub's
+  /// index summary reports them. Together they decide whether the badge's tap
+  /// exists: only an AskUserQuestion counts down, and a snoozed one cannot be
+  /// snoozed again (reevInteractionBadgePresentation).
+  final String? interactionId, interactionToolName, autoResolutionState;
+
+  /// The catalog's words for the tap (`taskList.stopCountdown`).
+  final String? snoozeLabel;
+
+  /// Stops this prompt's countdown. Null when the row has no transport, which
+  /// also leaves the glyph a plain mark.
+  final Future<bool> Function(String interactionId)? onSnoozeCountdown;
 
   /// The session's transcript and event-log files, as the host derives them
   /// (backend/crates/reev-index/src/types.rs:154-166). Null when the summary
@@ -208,8 +227,14 @@ ReevSidebarTaskData _groupTask(SidebarTask t, String waitingLabel) => ReevSideba
       waiting: t.waiting,
       waitingLabel: waitingLabel,
       interactionKind: t.interactionKind,
+      interactionId: t.interactionId,
+      interactionToolName: t.interactionToolName,
+      hasAutoResolution: t.autoResolutionState != null,
+      autoResolutionState: t.autoResolutionState,
       countdownVisibleAtMs: t.countdownVisibleAtMs,
       countdownDeadlineAtMs: t.countdownDeadlineAtMs,
+      snoozeLabel: t.snoozeLabel,
+      onSnoozeCountdown: t.onSnoozeCountdown,
     );
 
 /// Original MobileProjectSidebar composition, top to bottom:
@@ -697,6 +722,24 @@ class _TaskCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    // The badge's tap, decided once and used twice: by the status slot and by
+    // the row's semantics action. Same rule as the grouped row's
+    // (reevInteractionBadgePresentation): only an Ask that is not already
+    // snoozed can be stopped, and only when a transport is behind it.
+    final canSnooze = task.waiting &&
+        task.interactionId != null &&
+        task.snoozeLabel != null &&
+        task.onSnoozeCountdown != null &&
+        (reevInteractionBadgePresentation(
+              kind: task.interactionKind,
+              toolName: task.interactionToolName,
+              hasAutoResolution: task.autoResolutionState != null,
+              autoResolutionState: task.autoResolutionState,
+              visibleAtMs: task.countdownVisibleAtMs,
+              deadlineAtMs: task.countdownDeadlineAtMs,
+              nowMs: 0,
+            )?.canSnooze ??
+            false);
     Widget _remoteGlyph(BuildContext context) => Semantics(
           label: context.r.taskListRemoteConnectionUnknown,
           child: Tooltip(
@@ -714,10 +757,23 @@ class _TaskCard extends StatelessWidget {
       // the row must not hide. The engine clears the status itself when the
       // answer lands, so this glyph needs no timer of its own.
       if (task.waiting) {
-        return ReevTaskInteractionGlyph(
+        final glyph = ReevTaskInteractionGlyph(
           kind: task.interactionKind,
+          toolName: task.interactionToolName,
+          hasAutoResolution: task.autoResolutionState != null,
+          autoResolutionState: task.autoResolutionState,
           visibleAtMs: task.countdownVisibleAtMs,
           deadlineAtMs: task.countdownDeadlineAtMs,
+        );
+        // One badge component in both row variants in the reference too
+        // (task-row.tsx:186 grouped, :391 flat), so the flat card carries the
+        // same tap as the grouped row.
+        if (!canSnooze) return glyph;
+        return ReevInteractionSnoozeTap(
+          interactionId: task.interactionId!,
+          label: task.snoozeLabel!,
+          onSnooze: task.onSnoozeCountdown!,
+          child: glyph,
         );
       }
       if (task.error) {
@@ -752,6 +808,14 @@ class _TaskCard extends StatelessWidget {
       onTap: onTap,
       onLongPress: onLongPress,
       excludeSemantics: true,
+      // The row is one merged node, so the tap inside it is reached through the
+      // rotor; the pointer path is debounced in the tap itself.
+      customSemanticsActions: canSnooze
+          ? {
+              CustomSemanticsAction(label: task.snoozeLabel!):
+                  () => task.onSnoozeCountdown!(task.interactionId!)
+            }
+          : null,
       child: GestureDetector(
         onTap: onTap,
         onLongPress: onLongPress,

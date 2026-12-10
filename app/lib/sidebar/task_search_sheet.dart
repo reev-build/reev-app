@@ -306,6 +306,13 @@ class _TaskSearchSheetState extends State<_TaskSearchSheet> {
       waiting: task?.waiting ?? false,
       waitingLabel: r.taskListWaitingForApproval,
       interactionKind: task?.interactionKind ?? ReevInteractionKind.permission,
+      // The mark reads the prompt's own facts here too, so a snoozed question
+      // draws no ring and an ExitPlanMode prompt draws the permission mark. No
+      // snooze callback: this sheet has no session transport to send it on, so
+      // the badge stays a mark and the tap lives in the list it was searched from.
+      interactionToolName: task?.interactionToolName,
+      hasAutoResolution: task?.autoResolutionState != null,
+      autoResolutionState: task?.autoResolutionState,
       countdownVisibleAtMs: task?.countdownVisibleAtMs,
       countdownDeadlineAtMs: task?.countdownDeadlineAtMs,
       projectName: row.project,

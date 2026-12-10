@@ -128,6 +128,38 @@ class ResolveOutcome {
   }
 }
 
+/// Result of the badge's tap. The engine answers `{snoozed, state}`
+/// (`engine_executor.rs:726-742`), and when nothing was paused it answers with
+/// `fault.session.interactionNotSnoozable` while keeping that state in `result`,
+/// so the badge can keep drawing what the prompt is actually doing instead of a
+/// snooze that did not happen.
+class SnoozeOutcome {
+  const SnoozeOutcome(this.ack);
+  final CommandAckResult ack;
+
+  /// True only when the engine says it paused this question. An admitted ack is
+  /// not enough: the refusal is also an ack, and it carries `snoozed: false`.
+  bool get snoozed {
+    final r = ack.result;
+    return r is Map && r['snoozed'] == true;
+  }
+
+  /// The engine's own discriminator: `hiddenGrace` | `visibleCountdown` |
+  /// `snoozed` (auto_resolution.rs:48-57). Null when the ack carries no state.
+  String? get state {
+    final r = ack.result;
+    if (r is! Map) return null;
+    final s = r['state'];
+    return s is String ? s : null;
+  }
+
+  bool get notSnoozable => ack.reasonCode == 'fault.session.interactionNotSnoozable';
+
+  /// A tap that did not stop anything. The caller must say so: the same shape as
+  /// a snooze that worked is what makes a refusal look like it landed.
+  bool get refused => !snoozed;
+}
+
 class ReevInteractionCommands {
   ReevInteractionCommands(this.transport);
   final ReevWsConversationTransport transport;
@@ -151,6 +183,30 @@ class ReevInteractionCommands {
     if (freeText != null && !i.allowsFreeText) throw ArgumentError('this permission does not accept freeText');
     return _resolve(sessionId, i.interactionId, {'optionId': optionId, if (freeText != null) 'freeText': freeText, if (content != null) 'content': content}, commandId);
   }
+
+  /// The countdown badge's tap: stop this question's auto-answer countdown
+  /// (`snoozeInteractionAutoResolution`, command.rs:26, `engine_executor.rs:726`).
+  ///
+  /// userInput only, by construction: a permission prompt never registers a
+  /// countdown (`auto_resolution.rs:302-306`), so the engine would refuse it and
+  /// the tap must not be offered there. An already-snoozed prompt is refused the
+  /// same way, which is what lets the badge report `canSnooze` false and stop
+  /// drawing the ring (`connected_sidebar.dart:639`).
+  Future<SnoozeOutcome> snoozeAutoResolution(String sessionId, PendingInteraction i,
+      {String? commandId}) {
+    if (i.kind != InteractionKind.userInput) throw ArgumentError('not a userInput interaction');
+    return snoozeInteractionAutoResolution(sessionId, i.interactionId, commandId: commandId);
+  }
+
+  /// The same command by id, for a caller that holds the id the hub reported in
+  /// the index summary rather than the snapshot item.
+  Future<SnoozeOutcome> snoozeInteractionAutoResolution(String sessionId, String interactionId,
+          {String? commandId}) async =>
+      SnoozeOutcome(await transport.sendCommand(
+          type: 'snoozeInteractionAutoResolution',
+          sessionId: sessionId,
+          commandId: commandId,
+          payload: {'interactionId': interactionId}));
 
   /// userInput / elicitation: `action` accept|decline|cancel, `content` e.g.
   /// `{answers: {'Q': 'B'}, annotations: {}}` for AskUserQuestion, or a plain [freeText]/[optionId] reply.

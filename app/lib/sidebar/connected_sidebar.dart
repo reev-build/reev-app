@@ -64,6 +64,7 @@ class ConnectedSidebar extends ConsumerWidget {
               sidebarTasksFromSummaries(idx.ordered, ov, context,
                   nowMs: nowMs,
                   sort: sort,
+                  onSnooze: (sid, id) => sendSnoozeAutoResolution(ref, sid, id),
                   manualOrder: ref.watch(manualOrderProvider(w.workspaceKey)),
                   remoteUnavailable:
                       remoteUnavailableOf(w.workspaceIdentity, w.connectionState)),
@@ -118,6 +119,7 @@ class ConnectedSidebar extends ConsumerWidget {
             sidebarTasksFromSummaries(idx.ordered, ov, context,
                 nowMs: nowMs,
                 sort: sort,
+                onSnooze: (sid, id) => sendSnoozeAutoResolution(ref, sid, id),
                 manualOrder:
                     ref.watch(manualOrderProvider(workspaceKeyOf(flat))),
                 remoteUnavailable: remoteUnavailableOf(
@@ -454,12 +456,13 @@ List<SidebarTask> sidebarTasksFromSummaries(
   bool remoteUnavailable = false,
   SidebarSort sort = SidebarSort.manual,
   List<String> manualOrder = const [],
+  SnoozeSender? onSnooze,
 }) =>
     sortSidebarTasks(
         [
           for (final s in summaries)
             taskOf(withFlagOverrides(overrides, s), context,
-                nowMs: nowMs, remoteUnavailable: remoteUnavailable),
+                nowMs: nowMs, remoteUnavailable: remoteUnavailable, onSnooze: onSnooze),
         ],
         sort,
         manualOrder: manualOrder);
@@ -552,6 +555,25 @@ void markSessionUnread(WidgetRef ref, String sessionId) {
   }).catchError((_) => dropUnreadOverride(ref, sessionId)));
 }
 
+/// Who stops a prompt's countdown: the session it belongs to and the prompt's id.
+typedef SnoozeSender = Future<bool> Function(String sessionId, String interactionId);
+
+/// The badge's tap: stop one question's auto-answer countdown
+/// (`snoozeInteractionAutoResolution`, engine_executor.rs:726).
+///
+/// True only when the engine says it paused this question. A refusal arrives as
+/// an ack with `fault.session.interactionNotSnoozable` and `snoozed: false`, so
+/// a row that treats every admitted ack as a snooze would tell the user it
+/// stopped a countdown that is still running.
+Future<bool> sendSnoozeAutoResolution(
+    WidgetRef ref, String sessionId, String interactionId) async {
+  final t = ref.read(conversationTransportProvider);
+  if (t is! ReevWsConversationTransport) return false;
+  final outcome = await ReevInteractionCommands(t)
+      .snoozeInteractionAutoResolution(sessionId, interactionId);
+  return outcome.snoozed;
+}
+
 /// Sends the command. True when the hub admitted it (or answered noop, which
 /// is the same outcome for a marker that was already where we wanted it).
 Future<bool> sendSessionUnread(WidgetRef ref, String sessionId,
@@ -616,7 +638,7 @@ void _clearUnreadOnOpen(WidgetRef ref, String sessionId) {
 }
 
 SidebarTask taskOf(Map<String, dynamic> s, BuildContext context,
-    {int? nowMs, bool remoteUnavailable = false}) {
+    {int? nowMs, bool remoteUnavailable = false, SnoozeSender? onSnooze}) {
   // The engine reports an unanswered Allow/Deny prompt as waiting_permission on
   // state.updated and flips it back on the same wire line when the answer lands
   // (backend/crates/reev-agent-core/src/wire.rs:900-906). Read it as its own
@@ -637,6 +659,13 @@ SidebarTask taskOf(Map<String, dynamic> s, BuildContext context,
   // snoozed means the countdown is stopped on purpose: no ring, but still a
   // prompt waiting on the user (reference TaskInteractionBadge.tsx:56-58).
   final countdown = autoMap != null && '${autoMap['state']}' != 'snoozed';
+  // The badge's tap needs the prompt itself, not just its window: the id it
+  // sends, the toolName that makes it an Ask, and the state that says it is
+  // already snoozed (reevInteractionBadgePresentation).
+  final autoState = autoMap == null ? null : '${autoMap['state']}';
+  final pendingId = pendingMap?['interactionId'];
+  final pendingTool = pendingMap?['toolName'];
+  final sessionId = '${s['sessionId']}';
   final waiting = status == 'waiting_permission' || pendingMap != null;
   final interactionKind = pendingKind == 'userInput'
       ? ReevInteractionKind.userInput
@@ -647,10 +676,17 @@ SidebarTask taskOf(Map<String, dynamic> s, BuildContext context,
     running: running,
     waiting: waiting,
     interactionKind: interactionKind,
+    interactionId: pendingId is String && pendingId.isNotEmpty ? pendingId : null,
+    interactionToolName: pendingTool is String ? pendingTool : null,
+    autoResolutionState: autoState,
     countdownVisibleAtMs:
         countdown ? (autoMap['visibleAt'] as num?)?.toInt() : null,
     countdownDeadlineAtMs:
         countdown ? (autoMap['deadlineAt'] as num?)?.toInt() : null,
+    // The catalog already carried the reference's own words for this
+    // (taskList.stopCountdown); until now nothing called them.
+    snoozeLabel: context.r.taskListStopCountdown,
+    onSnoozeCountdown: onSnooze == null ? null : (id) => onSnooze(sessionId, id),
     sessionFilePath: s['sessionFilePath'] as String?,
     eventLogPath: s['eventLogPath'] as String?,
     pinned: s['pinned'] == true,

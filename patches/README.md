@@ -85,6 +85,22 @@ everybody, and a thing that cannot be reconstructed later.
    does. Before an empty result becomes a finding, read the thing that owns the
    value.
 
+   An absence is a claim about a container, and it needs the container as its
+   evidence. Before an empty result becomes a finding, name what you searched and
+   list its contents by name. A lane was told to read TaskInteractionBadge.tsx and
+   reported it absent - not in /downloads, no .tsx anywhere in the repo - and it
+   was in the reference tree the whole time, at
+   packages/ui/src/TaskInteractionBadge.tsx. The search had answered a narrower
+   question than the one asked, and its answer read as a finding about the
+   reference. A missing reference file carries the same burden as any other claim
+   about the reference: which container, and what it holds by name.
+
+   The parser above is the same failure in a smaller frame, and it is worth
+   knowing because git does it to you: its trailer parser reads a `Row:` line
+   that a `Declared-Files:` block follows as no trailer at all, so a scan for
+   missing Row lines counted 22 of 107 commits on 2026-12-10 where grepping the
+   body gives 8.
+
    A field the app does not read is not a dead field. The app is one reader of
    a payload; the wire encoder, the client and the tests read it too, and a
    field can be the only thing keeping a fix alive. A step's `contextWindow` is
@@ -119,6 +135,17 @@ everybody, and a thing that cannot be reconstructed later.
    If the patch arrived without one and the row is known, add it to your own
    unpushed commit (`git commit --amend --no-edit --trailer "Row: todo-..."`).
    Never rewrite a message that arrived with the patch.
+
+   A commit that genuinely closes no row says so: `Row: none (re-cut of <sha>)`.
+   A re-cut that is fixing a golden for some row's change names that row, because
+   most have one. An absent line and a line saying none are different claims, and
+   only the second is checkable.
+
+   Historical, and not to be re-cut for a trailer: cd43de62, ecc380e7, 850a7ba0,
+   6418dc97, dfdf4e1e and f7df9231 landed on 2026-12-09 after this rule was
+   written and carry no Row line, and the two golden re-cuts on 2026-12-10,
+   e37f36e3 and ae23abe4, landed before the `Row: none` form existed. All of them
+   are on main and stay there.
 
 5. **Regenerate what the change touches** and require `git status` to be empty
    afterwards. For l10n that is `tool/l10n_regen.sh`, which is the only command

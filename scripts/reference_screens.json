@@ -1,0 +1,352 @@
+{
+  "about": "The screens the reference app shows on a phone, and whether our app has each one. Read by scripts/reference_screens.py; the definition is docs/reference-screen-parity.md. Edit a row only when the tree changes: a status moves for a reason, never by drift.",
+  "reference": {
+    "repo": "zai-org/ZCode",
+    "sha": "82a618d43999f50b22115cfba5d602ec2c6b9e8b",
+    "version": "v4.2.0",
+    "checkout": "git clone --depth 1 https://github.com/zai-org/ZCode.git /tmp/refpin"
+  },
+  "status_meaning": {
+    "matched": "our app has this screen as its own screen: a route in app/lib/router.dart or a section id in packages/reev_settings/lib/src/nav/settings_section.dart",
+    "merged": "the capability exists inside a different screen of ours, cited; not in the headline",
+    "absent": "nothing in our app serves it; the row says what is missing"
+  },
+  "panes": {
+    "counted": false,
+    "reference_kinds": 20,
+    "reference_source": "packages/ui/src/lib/workspaceSidePane.ts, WorkspaceSidePaneTab",
+    "our_kinds": 16,
+    "our_source": "app/lib/shell/side_pane_tabs.dart, paneKindsWithRealContent",
+    "note": "a pane opens inside the session surface and shares its traffic, so counting panes as screens would double-count the session - the same reason frontend_surfaces.json does not put its pane kinds in its fraction"
+  },
+  "screens": [
+    {
+      "id": "chat",
+      "kind": "main_view",
+      "reference": {
+        "file": "packages/ui/src/app-shell/types.ts",
+        "line": 211,
+        "anchor": "export type WorkspaceMainView = \"chat\" | \"automations\" | \"plugin-store\";"
+      },
+      "status": "matched",
+      "ours": {
+        "file": "app/lib/router.dart",
+        "line": 45,
+        "anchor": "static String session(String id) => '/session/$id';"
+      },
+      "note": "the workspace chat view is our session screen; the empty state of it is our home route, which frontend_surfaces.json counts separately"
+    },
+    {
+      "id": "automations",
+      "kind": "main_view",
+      "reference": {
+        "file": "packages/ui/src/app-shell/types.ts",
+        "line": 211,
+        "anchor": "export type WorkspaceMainView = \"chat\" | \"automations\" | \"plugin-store\";"
+      },
+      "status": "matched",
+      "ours": {
+        "file": "app/lib/router.dart",
+        "line": 35,
+        "anchor": "static const automations = '/automations';"
+      },
+      "note": "both hide it as a settings section because it is a main view"
+    },
+    {
+      "id": "plugin-store",
+      "kind": "main_view",
+      "reference": {
+        "file": "packages/ui/src/app-shell/types.ts",
+        "line": 211,
+        "anchor": "export type WorkspaceMainView = \"chat\" | \"automations\" | \"plugin-store\";"
+      },
+      "status": "matched",
+      "ours": {
+        "file": "app/lib/router.dart",
+        "line": 34,
+        "anchor": "static const marketplace = '/marketplace';"
+      },
+      "note": "the reference calls it plugin-store, ours calls it marketplace"
+    },
+    {
+      "id": "settings.general",
+      "kind": "settings_section",
+      "reference": {
+        "file": "packages/ui/src/settings/settingsPageConfig.ts",
+        "line": 67,
+        "anchor": "id: \"general\","
+      },
+      "status": "matched",
+      "ours": {
+        "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
+        "line": 90,
+        "anchor": "id: SettingsSectionId.general,"
+      },
+      "note": ""
+    },
+    {
+      "id": "settings.appearance",
+      "kind": "settings_section",
+      "reference": {
+        "file": "packages/ui/src/settings/settingsPageConfig.ts",
+        "line": 73,
+        "anchor": "id: \"appearance\","
+      },
+      "status": "matched",
+      "ours": {
+        "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
+        "line": 96,
+        "anchor": "id: SettingsSectionId.appearance,"
+      },
+      "note": ""
+    },
+    {
+      "id": "settings.modelProvider",
+      "kind": "settings_section",
+      "reference": {
+        "file": "packages/ui/src/settings/settingsPageConfig.ts",
+        "line": 79,
+        "anchor": "id: \"modelProvider\","
+      },
+      "status": "matched",
+      "ours": {
+        "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
+        "line": 102,
+        "anchor": "id: SettingsSectionId.modelProvider,"
+      },
+      "note": ""
+    },
+    {
+      "id": "settings.personalization",
+      "kind": "settings_section",
+      "reference": {
+        "file": "packages/ui/src/settings/settingsPageConfig.ts",
+        "line": 87,
+        "anchor": "id: \"personalization\","
+      },
+      "status": "absent",
+      "ours": null,
+      "note": "absent: the reference edits ~/.zcode/AGENTS.md here (settings/PersonalizationSection.tsx); our app has no screen that edits it, and a file edit through the workspace is not that screen"
+    },
+    {
+      "id": "settings.agentBehavior",
+      "kind": "settings_section",
+      "reference": {
+        "file": "packages/ui/src/settings/settingsPageConfig.ts",
+        "line": 93,
+        "anchor": "id: \"agentBehavior\","
+      },
+      "status": "merged",
+      "ours": {
+        "file": "packages/reev_settings/lib/src/sections/general_section.dart",
+        "line": 18,
+        "anchor": "class GeneralSection extends StatelessWidget {"
+      },
+      "note": "merged: the reference section holds toolSearchMode, nativeSearchEnhancements, totalTokensReminder, agentAlwaysBackground, messageStreamShowReasoning, messageStreamShowTodos, zcodeInteractionBehavior, askUserQuestionAutoResolution, modelIoFullRetention and replyLanguage (SettingsPage.tsx:1939); our General section carries those switches, so the capability is there under a different name"
+    },
+    {
+      "id": "settings.memory",
+      "kind": "settings_section",
+      "reference": {
+        "file": "packages/ui/src/settings/settingsPageConfig.ts",
+        "line": 99,
+        "anchor": "id: \"memory\","
+      },
+      "status": "matched",
+      "ours": {
+        "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
+        "line": 108,
+        "anchor": "id: SettingsSectionId.memory,"
+      },
+      "note": ""
+    },
+    {
+      "id": "settings.subagents",
+      "kind": "settings_section",
+      "reference": {
+        "file": "packages/ui/src/settings/settingsPageConfig.ts",
+        "line": 105,
+        "anchor": "id: \"subagents\","
+      },
+      "status": "matched",
+      "ours": {
+        "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
+        "line": 114,
+        "anchor": "id: SettingsSectionId.subagents,"
+      },
+      "note": ""
+    },
+    {
+      "id": "settings.plugin",
+      "kind": "settings_section",
+      "reference": {
+        "file": "packages/ui/src/settings/settingsPageConfig.ts",
+        "line": 111,
+        "anchor": "id: \"plugin\","
+      },
+      "status": "matched",
+      "ours": {
+        "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
+        "line": 120,
+        "anchor": "id: SettingsSectionId.plugin,"
+      },
+      "note": ""
+    },
+    {
+      "id": "settings.mcp",
+      "kind": "settings_section",
+      "reference": {
+        "file": "packages/ui/src/settings/settingsPageConfig.ts",
+        "line": 117,
+        "anchor": "id: \"mcp\","
+      },
+      "status": "matched",
+      "ours": {
+        "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
+        "line": 126,
+        "anchor": "id: SettingsSectionId.mcp,"
+      },
+      "note": ""
+    },
+    {
+      "id": "settings.skill",
+      "kind": "settings_section",
+      "reference": {
+        "file": "packages/ui/src/settings/settingsPageConfig.ts",
+        "line": 123,
+        "anchor": "id: \"skill\","
+      },
+      "status": "matched",
+      "ours": {
+        "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
+        "line": 132,
+        "anchor": "id: SettingsSectionId.skill,"
+      },
+      "note": ""
+    },
+    {
+      "id": "settings.commands",
+      "kind": "settings_section",
+      "reference": {
+        "file": "packages/ui/src/settings/settingsPageConfig.ts",
+        "line": 129,
+        "anchor": "id: \"commands\","
+      },
+      "status": "matched",
+      "ours": {
+        "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
+        "line": 138,
+        "anchor": "id: SettingsSectionId.commands,"
+      },
+      "note": ""
+    },
+    {
+      "id": "settings.hooks",
+      "kind": "settings_section",
+      "reference": {
+        "file": "packages/ui/src/settings/settingsPageConfig.ts",
+        "line": 142,
+        "anchor": "id: \"hooks\","
+      },
+      "status": "matched",
+      "ours": {
+        "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
+        "line": 151,
+        "anchor": "id: SettingsSectionId.hooks,"
+      },
+      "note": ""
+    },
+    {
+      "id": "settings.browser",
+      "kind": "settings_section",
+      "reference": {
+        "file": "packages/ui/src/settings/settingsPageConfig.ts",
+        "line": 148,
+        "anchor": "id: \"browser\","
+      },
+      "status": "matched",
+      "ours": {
+        "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
+        "line": 157,
+        "anchor": "id: SettingsSectionId.browser,"
+      },
+      "note": ""
+    },
+    {
+      "id": "settings.computerUse",
+      "kind": "settings_section",
+      "reference": {
+        "file": "packages/ui/src/settings/settingsPageConfig.ts",
+        "line": 156,
+        "anchor": "id: \"computerUse\","
+      },
+      "status": "matched",
+      "ours": {
+        "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
+        "line": 169,
+        "anchor": "id: SettingsSectionId.computerUse,"
+      },
+      "note": ""
+    },
+    {
+      "id": "settings.shortcuts",
+      "kind": "settings_section",
+      "reference": {
+        "file": "packages/ui/src/settings/settingsPageConfig.ts",
+        "line": 171,
+        "anchor": "id: \"shortcuts\","
+      },
+      "status": "matched",
+      "ours": {
+        "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
+        "line": 175,
+        "anchor": "id: SettingsSectionId.shortcuts,"
+      },
+      "note": ""
+    },
+    {
+      "id": "settings.usage",
+      "kind": "settings_section",
+      "reference": {
+        "file": "packages/ui/src/settings/settingsPageConfig.ts",
+        "line": 192,
+        "anchor": "id: \"usage\","
+      },
+      "status": "matched",
+      "ours": {
+        "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
+        "line": 187,
+        "anchor": "id: SettingsSectionId.usage,"
+      },
+      "note": ""
+    },
+    {
+      "id": "settings.projects",
+      "kind": "settings_section",
+      "reference": {
+        "file": "packages/ui/src/settings/settingsPageConfig.ts",
+        "line": 199,
+        "anchor": "id: \"projects\","
+      },
+      "status": "absent",
+      "ours": null,
+      "note": "absent: the reference manages projects here; our sidebar project tree and folder picker select a project but there is no project management screen"
+    },
+    {
+      "id": "settings.archives",
+      "kind": "settings_section",
+      "reference": {
+        "file": "packages/ui/src/settings/settingsPageConfig.ts",
+        "line": 212,
+        "anchor": "id: \"archives\","
+      },
+      "status": "matched",
+      "ours": {
+        "file": "packages/reev_settings/lib/src/nav/settings_section.dart",
+        "line": 193,
+        "anchor": "id: SettingsSectionId.archives,"
+      },
+      "note": ""
+    }
+  ]
+}

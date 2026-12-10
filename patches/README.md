@@ -225,6 +225,53 @@ successor and nothing else.
 A cancelled run is not a verdict, in either direction. It does not say the sha is
 bad and it does not say the red before it was spurious; it says nothing ran.
 
+## What a red proves, and what it does not
+
+Five rules earned on 2026-12-09 and 2026-12-10, each by a lane or a parent
+believing the opposite and being corrected by the run itself.
+
+- **The job name is not the test.** A red in `dart-packages` is expected when
+  that run's own artifact shows the intended change and nothing else, and it is
+  a real failure when the artifact shows anything nobody intended. On
+  2026-12-10 the settings nav gained a row and 30 masters moved; every one of
+  the 30 was diffed against the run's `golden-failures-packages` artifact and
+  the changed pixels sat in the nav column and nowhere else. The same red
+  arrives for both cases, so the artifact is what decides.
+- **An assertion may be edited when its own failure shows the new value is
+  correct** and the change under it is the intended change. It may never be
+  edited so a wrong behaviour stops being visible. When a census file carries
+  several constants, assert all of them and report every mismatch in one
+  failure, rather than the first.
+- **A run that executes zero tests is its own outcome.** It is not a pass and
+  not a fail: it says nothing ran. Read the executed count out of the run, not
+  the job's colour.
+- **A generator that does nothing and a generator that agrees both leave no
+  diff.** A stub `flutter` on PATH made `gen-l10n` a no-op and the drift check
+  passed on a stale tree. The check now requires a file under the gen
+  directories to be newer than the run that started it.
+- **Prove a guard before trusting it**: run the mutation and watch it refuse. A
+  guard nobody has seen fail is a guess about what it covers.
+
+## Every guard the gate runs, in one command
+
+`tool/prepush_checks.sh` runs every python and shell check `linux-gates` runs
+over a change, and names the failures at the end. It exists because twice in one
+night a lane's local run was a strict subset of the gate's and the missing piece
+was a script that reads the files the change touched - once a guard that
+compiled nothing, once `scripts/frontend_surfaces.py`, which derives the
+visible-section count from the enum a section change edits.
+
+Run it on the committed tree, not on a dirty one: the l10n comparison reads
+`git diff`, so an uncommitted regeneration reports itself as drift.
+
+Two rules it cannot check for you:
+
+- **The composed head must compile before a gate is dispatched.** The gate
+  judges a sha; a sha that does not build spends a full run to say so.
+- **Never push while a `linux-gates` run on `batch-rb2` is in flight**, and give
+  every run number with its repo and its ref. A verdict stays attached to the
+  commit it judged.
+
 ## What used to be here, and why it is not
 
 A `patch-guard` job in `linux-gates` used to check patches parked in this

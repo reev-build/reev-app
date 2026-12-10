@@ -68,7 +68,9 @@ String describeRows(StateSessionController c) => c.state.value.rows
 
 /// Mounts the real app on the session route and feeds it [rows] through the
 /// transport, which is the only path that reaches session_screen.dart's _row.
-Future<void> mountApp(WidgetTester t, List<Row> rows) async {
+Future<void> mountApp(WidgetTester t, List<Row> rows,
+    {List<Map<String, dynamic>> queue = const [],
+    Map<String, dynamic>? workflowRuns}) async {
   t.view.physicalSize = const Size(390 * 2, 844 * 2);
   t.view.devicePixelRatio = 2;
   addTearDown(t.view.reset);
@@ -104,6 +106,8 @@ Future<void> mountApp(WidgetTester t, List<Row> rows) async {
           ConversationSnapshot(
               seq: 1,
               rows: RowsWindow(window: rows, totalCount: rows.length, firstRowId: 1),
+              queueItems: queue,
+              workflowRuns: workflowRuns,
               rest: const {
                 'revision': 7,
                 'control': {'canStop': true},
@@ -147,6 +151,81 @@ void main() {
     expect(find.text('hello from a known row'), findsWidgets);
     // The finding: the unknown kind is a line, not a gap.
     expect(find.byType(ReevUnreadableRow), findsOneWidget);
+  });
+
+  // End to end: the same three kinds, mounted through the app, asserting the
+  // fallback's drawing is on screen. The routing tests above prove the id the
+  // app looks up; these prove the screen it lands on.
+  testWidgets('a worked group is drawn by the app for an invented row', (t) async {
+    await mountApp(t, [
+      {'rowId': 1, 'kind': 'turnHeader', 'turnIndex': 1, 'turnId': 't1'},
+      {
+        'rowId': 2,
+        'kind': 'userInput',
+        'origin': 'realUser',
+        'text': 'hello',
+        'turnId': 't1'
+      },
+      {
+        'rowId': 3,
+        'kind': 'toolCall',
+        'toolName': 'Bash',
+        'toolCallId': 'tc1',
+        'status': 'success',
+        'turnId': 't1',
+      },
+    ]);
+    // Control: a wire row in the same transcript reaches the shipped row.
+    expect(find.text('hello'), findsWidgets);
+    // The invented row: the collapsed group header the pane's row draws.
+    expect(find.textContaining('Worked'), findsWidgets);
+  });
+
+  testWidgets('a queued input is drawn by the app for an invented row', (t) async {
+    await mountApp(
+      t,
+      [
+        {'rowId': 1, 'kind': 'turnHeader', 'turnIndex': 1, 'turnId': 't1'},
+        {
+          'rowId': 2,
+          'kind': 'userInput',
+          'origin': 'realUser',
+          'text': 'hello',
+          'turnId': 't1'
+        },
+      ],
+      queue: [
+        {'queueItemId': 'q1', 'text': 'queued message one'},
+      ],
+    );
+    // Control first: the wire row in the same transcript still renders.
+    expect(find.text('hello'), findsWidgets);
+    expect(find.text('queued message one'), findsWidgets);
+  });
+
+  testWidgets('a workflow run is drawn by the app for an invented row', (t) async {
+    await mountApp(
+      t,
+      [
+        {'rowId': 1, 'kind': 'turnHeader', 'turnIndex': 1, 'turnId': 't1'},
+        {
+          'rowId': 2,
+          'kind': 'userInput',
+          'origin': 'realUser',
+          'text': 'hello',
+          'turnId': 't1'
+        },
+      ],
+      workflowRuns: {
+        'runs': [
+          {'runId': 'run-1', 'status': 'running', 'name': 'Nightly digest'},
+        ],
+      },
+    );
+    // Control first: the wire row in the same transcript still renders.
+    expect(find.text('hello'), findsWidgets);
+    // The invented row: the run digest, which names the run by its id.
+    expect(find.textContaining('run-1'), findsWidgets);
   });
 
   test('an unrecognised wire kind keeps its wire id, so the shipped row draws it',

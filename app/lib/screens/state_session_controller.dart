@@ -2811,11 +2811,13 @@ class StateSessionController implements pane.SessionPaneController {
   /// turn's own `fileChanges` for the count and the reverted state, the turn
   /// header's state for a running turn, and whether this build can ask for the
   /// preview. A row with no turn has no reversible files, so it answers noFiles.
-  FileRewindAvailability fileRewindAvailability(String rowId) {
+  FileRewindAvailability? fileRewindAvailability(String rowId) {
     final turn = '${_raw[rowId]?['turnId'] ?? ''}';
     var files = 0;
     var reverted = false;
     var running = false;
+    // The header's own answer, read strictly: absent means no capability claimed.
+    var claimed = false;
     if (turn.isNotEmpty) {
       for (final r in _raw.values) {
         if (r['kind'] != 'turnHeader' || '${r['turnId'] ?? ''}' != turn) {
@@ -2829,14 +2831,16 @@ class StateSessionController implements pane.SessionPaneController {
           reverted = '${fc['state'] ?? ''}' == 'reverted';
         }
         running = '${r['state'] ?? ''}' == 'running';
+        final actions = r['actions'];
+        claimed = actions is Map && actions['canRewindFiles'] == true;
         break;
       }
     }
     return fileRewindAvailabilityFor(
+      claimed: claimed,
       files: files,
       reverted: reverted,
       running: running,
-      served: previewFileRewindFn != null,
     );
   }
 

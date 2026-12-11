@@ -198,6 +198,7 @@ class SessionPaneHost {
     this.onEditUserMessage,
     this.onForkMessage,
     this.onRewindFiles,
+    this.canRewindFiles,
     this.onAssistantFeedback,
     this.onRetryStronger,
     this.retryStrongerRowId,
@@ -228,6 +229,12 @@ class SessionPaneHost {
   /// v4/ConversationFileSummaryPanel.tsx:131-135 gates the button on the host
   /// serving both the preview and the apply).
   final void Function(String rowId)? onRewindFiles;
+
+  /// Whether this row's turn header claims the rewind (`actions.canRewindFiles == true`).
+  /// The summary card draws its entry only when this says so: absence is the normal state
+  /// for a turn with nothing to rewind, and a drawn control that cannot act promises
+  /// something the wire never said. Null is treated as false.
+  final bool Function(String rowId)? canRewindFiles;
 
   /// Persists the rating on a complete assistant answer. Null means the surface
   /// is off and the pair is not rendered. Returns false when the dispatch did

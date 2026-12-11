@@ -7,14 +7,12 @@
 /// (v4/ConversationRowView.tsx:989-994), and the four reason strings are the four
 /// `chat.edit.resetConversationAndFiles.*` entries the catalog already carries.
 ///
-/// One gate differs from the reference and the difference is the wire, not a
-/// choice: the reference also requires `header.actions.canRewindFiles === true`,
-/// and no turn header in this tree carries that field (reev-protocol/src/v4_bridge.rs
-/// stamps kind/origin/state/startedAt/endedAt/durationMs/turnIndex, plus
-/// `fileChanges` when the turn changed something). What stands in for it is
-/// whether this build can ask for the preview at all, and a host that cannot
-/// answers `fault.fileRewindPreview.unsupported`, which the app says out loud
-/// rather than hiding behind a dead button.
+/// The turn header now carries the field the reference gates on:
+/// `actions.canRewindFiles`, written by reev-protocol/src/v4_bridge.rs only when the
+/// turn's fileChanges are still applied and the host's snapshot store opened. It is the
+/// only source for the gate - there is no second probe that could disagree with it - and
+/// it is read with `== true`, so an absent field (the normal state for a turn that changed
+/// nothing) draws nothing rather than a disabled control.
 library;
 
 import 'package:reev_l10n/reev_l10n.dart';
@@ -41,14 +39,18 @@ class FileRewindAvailability {
       };
 }
 
-/// The gate, in the reference's order. [served] is whether this build can ask
-/// for the preview (see the note at the top of the file).
-FileRewindAvailability fileRewindAvailabilityFor({
+/// The gate, in the reference's order. [claimed] is the turn header's own answer
+/// (`actions.canRewindFiles == true`); when it is false the caller draws nothing at all,
+/// which is why this returns null rather than a reason.
+FileRewindAvailability? fileRewindAvailabilityFor({
+  required bool claimed,
   required int files,
   required bool reverted,
   required bool running,
-  required bool served,
 }) {
+  if (!claimed) {
+    return null;
+  }
   if (files <= 0) {
     return const FileRewindAvailability(FileRewindReason.noFiles);
   }
@@ -57,9 +59,6 @@ FileRewindAvailability fileRewindAvailabilityFor({
   }
   if (running) {
     return const FileRewindAvailability(FileRewindReason.running);
-  }
-  if (!served) {
-    return const FileRewindAvailability(FileRewindReason.unavailable);
   }
   return const FileRewindAvailability(FileRewindReason.available);
 }
@@ -81,6 +80,11 @@ String fileRewindRefusalText(ReevL10n r, FileRewindRefusal refusal) =>
       FileRewindRefusal.unresolved =>
         r.chatEditResetConversationAndFilesNoFiles,
       FileRewindRefusal.unsupported =>
+        r.chatChangeSummaryRewindDialogHostUnavailable,
+      // The store never opened: the same sentence the unsupported case uses, because it is
+      // the same thing for the user ("File undo is not available on this device") and the
+      // code that got them here is different only to us.
+      FileRewindRefusal.unavailable =>
         r.chatChangeSummaryRewindDialogHostUnavailable,
       FileRewindRefusal.stale || FileRewindRefusal.other =>
         r.chatChangeSummaryRewindDialogError,

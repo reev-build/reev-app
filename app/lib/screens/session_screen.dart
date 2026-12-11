@@ -853,9 +853,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         // The reference's fourth entry: "Reset chat + files" beside cancel and
         // send, gated on the turn's own fileChanges and offering the reason in its
         // tooltip (v4/ConversationRowView.tsx:1132, :1255-1280).
-        rewind: widget.readOnly || _c.previewFileRewindFn == null
-            ? null
-            : _c.fileRewindAvailability('${row.id}'),
+        rewind: widget.readOnly ? null : _c.fileRewindAvailability('${row.id}'),
         onRewind: (text) => _rewindThenEdit(context, '${row.id}', text),
         rewindBusy: _rewindBusyRowId == '${row.id}',
       );
@@ -2005,6 +2003,9 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               onRewindFiles: _c.previewFileRewindFn == null
                   ? null
                   : (rowId) => _previewAndRewind(context, rowId),
+              // The summary card draws its rewind entry only for a turn whose header
+              // claims it; a turn that changed nothing claims nothing.
+              canRewindFiles: (rowId) => _c.fileRewindAvailability(rowId) != null,
               onRetryStronger: ref.read(hostRpcProvider) == null
                   ? null
                   : (rowId) => _retryStronger(context, rowId),

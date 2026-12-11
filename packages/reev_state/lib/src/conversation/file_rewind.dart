@@ -112,6 +112,12 @@ enum FileRewindRefusal {
   /// (`fault.fileRewindPreview.unsupported`, reev-hub/src/rewind.rs:73-79).
   unsupported,
 
+  /// The host has no rewinder: its snapshot store never opened, so nothing was examined.
+  /// Its own code (`fault.command.blocked.fileRewindUnavailable`,
+  /// reev-protocol/src/engine_executor.rs) and its own sentence, because "some files are
+  /// unsafe" sends the user looking for a file that is fine.
+  unavailable,
+
   /// The client's base revision or log epoch was stale; re-read and retry
   /// (reev-protocol/src/hub.rs:1806-1812).
   stale,
@@ -146,6 +152,9 @@ FileRewindRefusal fileRewindRefusalFor(String code) {
   }
   if (code.contains('fault.fileRewindPreview.unsupported')) {
     return FileRewindRefusal.unsupported;
+  }
+  if (code.contains('fault.command.blocked.fileRewindUnavailable')) {
+    return FileRewindRefusal.unavailable;
   }
   if (code.contains('proto.staleRevision') || code.contains('proto.staleLogEpoch')) {
     return FileRewindRefusal.stale;

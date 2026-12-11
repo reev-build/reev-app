@@ -301,7 +301,8 @@ class RowView extends StatelessWidget {
             // The turn's own rewind entry, where the reference puts it: in the
             // summary card's header, opening the read-only preview
             // (v4/ConversationFileSummaryPanel.tsx:270-284).
-            onRewind: rc.host.onRewindFiles == null
+            onRewind: rc.host.onRewindFiles == null ||
+                    !(rc.host.canRewindFiles?.call(r.id) ?? false)
                 ? null
                 : () => rc.host.onRewindFiles!(r.id),
           ),

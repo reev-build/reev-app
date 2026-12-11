@@ -124,30 +124,33 @@ void main() {
   });
 
   group('the gate', () {
-    FileRewindReason reason(
+    FileRewindReason? reason(
             {int files = 2,
             bool reverted = false,
             bool running = false,
-            bool served = true}) =>
+            bool claimed = true}) =>
         fileRewindAvailabilityFor(
           files: files,
           reverted: reverted,
           running: running,
-          served: served,
-        ).reason;
+          claimed: claimed,
+        )?.reason;
 
     test('answers in the reference order', () {
       // v4/ConversationTurnGroup.tsx:1460-1469.
       expect(reason(files: 0, running: true), FileRewindReason.noFiles);
       expect(reason(reverted: true, running: true), FileRewindReason.reverted);
-      expect(reason(running: true, served: false), FileRewindReason.running);
-      expect(reason(served: false), FileRewindReason.unavailable);
+      expect(reason(running: true), FileRewindReason.running);
+      // The one expectation that moved: a header that does not claim canRewindFiles now
+      // draws nothing at all. It used to be a disabled control carrying the "unavailable"
+      // reason, which is the client-side guess the header field replaces.
+      expect(reason(claimed: false), isNull);
       expect(reason(), FileRewindReason.available);
     });
 
     test('only available enables the entry', () {
-      expect(fileRewindAvailabilityFor(files: 1, reverted: false, running: false, served: true).enabled, isTrue);
-      expect(fileRewindAvailabilityFor(files: 0, reverted: false, running: false, served: true).enabled, isFalse);
+      expect(fileRewindAvailabilityFor(claimed: true, files: 1, reverted: false, running: false)!.enabled, isTrue);
+      expect(fileRewindAvailabilityFor(claimed: true, files: 0, reverted: false, running: false)!.enabled, isFalse);
     });
 
     test('the tooltip carries the reason, and nothing when available', () {

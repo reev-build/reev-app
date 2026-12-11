@@ -467,7 +467,10 @@ impl Engine {
                 // written against the old shape asks for a preview by sending it, and silently
                 // applying would turn a safety request into the destructive action. Fail closed,
                 // and say where the preview went.
-                if p.get("dryRun").is_some() {
+                // The value, not the key: `dryRun: false` is a caller asking to apply, which is
+                // what this call does, so it proceeds to the rewinder. Only `true` is the retired
+                // preview request, and only that gets the fault.
+                if p.get("dryRun").and_then(Value::as_bool) == Some(true) {
                     return Err(RpcError::invalid(
                         "fault.command.blocked.fileRewindPreviewOnly: file rewind previews go through session/previewFileRewind; this call always applies",
                     ));

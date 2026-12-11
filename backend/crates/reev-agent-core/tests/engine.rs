@@ -1612,11 +1612,15 @@ fn a_dry_run_apply_is_refused_and_points_at_the_preview() {
     assert!(msg.contains("fault.command.blocked.fileRewindPreviewOnly"), "{msg}");
     assert!(msg.contains("session/previewFileRewind"), "the fault says where the preview went: {msg}");
 
-    // And the apply path itself is unchanged: the same call without the flag reaches the rewinder
-    // (here: no rewinder installed, so the honest "unavailable" answer) instead of the fault.
-    let plain = e.handle("session/applyFileRewind", json!({"sessionId": id, "turnId": "t1"})).unwrap();
-    assert_eq!(plain["applied"], json!(false));
-    assert!(!format!("{plain:?}").contains("fileRewindPreviewOnly"), "{plain:?}");
+    // And the guard keys on the value, not on the key's presence: `dryRun: false` is a caller
+    // asking to apply, so it reaches the rewinder (here: none installed, so the honest
+    // "unavailable" answer) instead of the fault. Without this line the guard would refuse the
+    // one caller whose request this call already satisfies.
+    for params in [json!({"sessionId": id, "turnId": "t1", "dryRun": false}), json!({"sessionId": id, "turnId": "t1"})] {
+        let plain = e.handle("session/applyFileRewind", params.clone()).unwrap();
+        assert_eq!(plain["applied"], json!(false), "{params}");
+        assert!(!format!("{plain:?}").contains("fileRewindPreviewOnly"), "{params}: {plain:?}");
+    }
 }
 
 // ---------- byte-stable prefix: tool snapshot + effort pinned per turn ----------

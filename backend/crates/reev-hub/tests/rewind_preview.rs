@@ -189,3 +189,57 @@ fn the_query_answers_on_a_real_session_from_the_engine_preview() {
     assert!(safe.iter().any(|f| f["path"] == "a.txt"), "the row's turn has a snapshot to report: {out}");
     assert_eq!(std::fs::read_to_string(&p).unwrap(), "after", "the query wrote the file");
 }
+
+// ---- the flag's two directions, on a real rewinder and real files ----
+//
+// The guard in `rpc.rs` must key on the flag's value, not on the key's presence: a caller that
+// sends `dryRun: false` is asking to apply, which is what this call does. These two tests hold a
+// real `SnapshotRewinder` over real files, so the second one cannot pass unless the apply ran.
+
+fn engine_over_a_recorded_turn(d: &tempfile::TempDir, root: &std::path::Path) -> (Engine, String) {
+    let model = Arc::new(ScriptedModel::new(vec![vec![ModelEvent::Text("done".into())]]));
+    let store = Arc::new(FileStore::new(d.path().join("sessions")).unwrap());
+    let engine = Engine::new(EngineConfig::new(store, model, Arc::new(FakeTools)));
+    let id = engine.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mut snaps = SnapshotStore::open(&d.path().join("snap"), Config::default()).unwrap();
+    record(&mut snaps, root, &id, "t1", "a.txt");
+    engine.set_file_rewinder(Arc::new(SnapshotRewinder::new(snaps)));
+    (engine, id)
+}
+
+#[test]
+fn a_dry_run_true_is_refused_and_the_files_do_not_move() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("ws");
+    std::fs::create_dir_all(&root).unwrap();
+    let (engine, id) = engine_over_a_recorded_turn(&d, &root);
+    let a = root.join("a.txt");
+    let before = std::fs::read_to_string(&a).unwrap();
+    assert_eq!(before, "after a.txt", "the fixture edits the file after the snapshot");
+
+    let err = engine
+        .handle("session/applyFileRewind", json!({"sessionId": id, "turnId": "t1", "dryRun": true}))
+        .expect_err("dryRun: true is a retired preview request and must not apply");
+    let msg = format!("{err:?}");
+    assert!(msg.contains("fault.command.blocked.fileRewindPreviewOnly"), "{msg}");
+    assert!(msg.contains("session/previewFileRewind"), "the fault says where the preview went: {msg}");
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), before, "the refused call rewound a.txt");
+}
+
+#[test]
+fn a_dry_run_false_applies_and_the_files_move() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("ws");
+    std::fs::create_dir_all(&root).unwrap();
+    let (engine, id) = engine_over_a_recorded_turn(&d, &root);
+    let a = root.join("a.txt");
+
+    let out = engine
+        .handle("session/applyFileRewind", json!({"sessionId": id, "turnId": "t1", "dryRun": false}))
+        .expect("dryRun: false asks to apply, which is what this call does");
+    assert_eq!(out["applied"], json!(true), "{out}");
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "before a.txt", "dryRun: false must apply");
+}

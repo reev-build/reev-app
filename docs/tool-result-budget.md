@@ -31,14 +31,16 @@ whatsoever. This is a constant, not a measurement: no input can make the conditi
 falls back to truncate-with-suffix. `Budget::from_contract` (`:42-50`) reads `preview.direction` but not
 `preview.maxBytes`, so a declared preview size is ignored and the preview is whatever survived.
 
-**A kept line longer than 400 characters is cut with no marker** in `trim_command_output`
-(`reev-context/src/lib.rs:144`), and its footer counts lines only. A 1,000,000-character single-line
-result reaches the model as 400 characters followed by `[0 of 1 lines omitted; ...]` - a marker that
-lies about the cut standing next to it. This is Bash-only. The generic trim fills from the edge of the
-line it broke on and says which unit it dropped (`reev-context/src/lib.rs:216-224`: `[... N characters
-omitted (M chars total) ...]` when it filled by character), so a long Grep match is named today; Bash's
-own trim still clips to 400 and reports in lines. Naming the clip at that one call site is the smallest
-fix; the envelope below is where the cut belongs once a file holds the rest.
+**A kept line longer than 400 characters is clipped to fit the budget, and the footer names it.** The
+clip is at `reev-context/src/lib.rs:156` and the footer that counts it at `:170`: a 1,000,000-character
+single-line result reaches the model as 400 characters followed by `[0 of 1 lines omitted; 999600
+characters clipped from 1 long line(s); rerun with a filter such as grep or tail to see more]`. Before
+that fix the same result arrived with a footer that counted lines only, so the marker beside the cut
+said nothing had been lost. This is Bash-only. The generic trim names its own cut by unit
+(`reev-context/src/lib.rs:238-241`: `[... N characters omitted (M chars total) ...]` when it filled by
+character). Both are still footer-level: neither marks the clip inline where it happens, because that
+would change the text of every kept long line, and the envelope below is where the cut belongs once a
+file holds the rest.
 
 ## What the flags cannot see today
 

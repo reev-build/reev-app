@@ -380,6 +380,15 @@ fn a_get_workflow_run_result_over_the_preview_validates_against_its_declared_sch
         .unwrap_or_else(|v| panic!("a stored GetWorkflowRun result violates its declared schema: {v:?}"));
 }
 
+/// Samples that live in their own test function rather than in `samples()`, each with the test that
+/// drives it. `every_artifact_tool_is_driven_or_named_as_undriveable` reads this table, and then
+/// checks it against this file's own source, so a name here without a `fn <name>(` behind it fails.
+const STANDALONE_SAMPLES: &[(&str, &str)] = &[
+    ("WebFetch", "a_webfetch_result_over_the_preview_validates_against_its_declared_schema"),
+    ("GetWorkflowRun", "a_get_workflow_run_result_over_the_preview_validates_against_its_declared_schema"),
+    ("TaskOutput", "a_task_output_result_over_the_preview_validates_against_its_declared_schema"),
+];
+
 /// Every tool the store treats as an artifact tool must be either driven by a sample here or named
 /// below as undriveable with the reason.
 ///
@@ -393,7 +402,22 @@ fn every_artifact_tool_is_driven_or_named_as_undriveable() {
     // Driven inside `samples()`.
     let mut driven: Vec<String> = samples().iter().map(|(n, _)| n.to_string()).collect();
     // Driven by their own test above, because each needs a fixture the shared one cannot build.
-    driven.extend(["WebFetch".to_string(), "GetWorkflowRun".to_string(), "TaskOutput".to_string()]);
+    driven.extend(STANDALONE_SAMPLES.iter().map(|(n, _)| n.to_string()));
+    // The definition, not just the name. A sample renamed or deleted leaves its entry in the table
+    // above and nothing else; this reads this file's own source and fails when the function behind
+    // a name is gone. It is not proof that the body still drives the tool - nothing short of
+    // reflection could be - but it changes the failure mode from "a sample vanishes and the sweep
+    // stays green" to "a sample vanishes and something goes red".
+    let source = include_str!("shape_sweep.rs");
+    let vanished: Vec<&str> = STANDALONE_SAMPLES
+        .iter()
+        .map(|(_, test)| *test)
+        .filter(|test| !source.contains(&format!("fn {test}(")))
+        .collect();
+    assert!(
+        vanished.is_empty(),
+        "these samples are named as drivers of an artifact tool but their test function is not in this file any more: {vanished:?}"
+    );
     // Not driven, and why. Each entry is a fact about what this crate can build, not a preference.
     let undriveable: &[(&str, &str)] = &[
         ("Agent", "needs a provider and a subagent host; the shape is pinned branch by branch in an_agent_result_carrying_artifact_fields_validates_against_every_branch"),

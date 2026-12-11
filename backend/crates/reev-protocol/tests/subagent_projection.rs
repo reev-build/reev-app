@@ -173,7 +173,14 @@ fn a_repeated_progress_event_moves_nothing() {
 /// absent key and an empty one look the same to a strict reader and must not look the same on the wire.
 #[test]
 fn a_child_carries_the_parent_tool_call_it_was_launched_from() {
-    let (e, sid) = engine(vec![vec![ModelEvent::Text("تم".into())]], 800);
+    // Two children, so two steps. The script is a queue, not a map (ScriptedModel::stream pops one and
+    // answers "script exhausted" when it is empty), so a one-step script made this test measure which
+    // child reached the model first: the loser failed its turn, left `running`, and the lookup below
+    // failed on the projection rather than on the scheduler. It passed four gates and failed the fifth
+    // on a loaded runner, which is what a scheduler race looks like from the outside. Both steps carry
+    // the same text on purpose: what is asserted is the parent call id each child was launched with,
+    // which comes from the spawn request and not from the step, so the step's identity cannot matter.
+    let (e, sid) = engine(vec![vec![ModelEvent::Text("تم".into())], vec![ModelEvent::Text("تم".into())]], 800);
     let b = V4Bridge::new();
     let mut p = publisher(&sid);
     let with_parent = e

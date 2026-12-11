@@ -166,10 +166,6 @@ void main() {
           r.chatEditResetConversationAndFilesReverted);
       expect(const FileRewindAvailability(FileRewindReason.running).description(r),
           r.chatEditResetConversationAndFilesRunning);
-      expect(
-          const FileRewindAvailability(FileRewindReason.unavailable)
-              .description(r),
-          r.chatEditResetConversationAndFilesUnavailable);
     });
   });
 

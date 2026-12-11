@@ -18,7 +18,14 @@ library;
 import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_state/reev_state.dart';
 
-enum FileRewindReason { available, noFiles, reverted, running, unavailable }
+/// Why the rewind entry is not offered, when it is offered at all.
+///
+/// There is deliberately no "unavailable" reason: the turn header's `actions.canRewindFiles`
+/// is absent both for a turn that changed nothing and for a host whose snapshot store never
+/// opened, and the gate draws nothing in either case rather than a disabled control with a
+/// reason. The sentence for the second case is the refusal toast's, where the host's own
+/// code (`fault.command.blocked.fileRewindUnavailable`) says which one happened.
+enum FileRewindReason { available, noFiles, reverted, running }
 
 class FileRewindAvailability {
   const FileRewindAvailability(this.reason);
@@ -34,8 +41,6 @@ class FileRewindAvailability {
         FileRewindReason.noFiles => r.chatEditResetConversationAndFilesNoFiles,
         FileRewindReason.reverted => r.chatEditResetConversationAndFilesReverted,
         FileRewindReason.running => r.chatEditResetConversationAndFilesRunning,
-        FileRewindReason.unavailable =>
-          r.chatEditResetConversationAndFilesUnavailable,
       };
 }
 

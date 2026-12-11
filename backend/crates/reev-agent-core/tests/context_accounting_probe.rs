@@ -1,0 +1,162 @@
+//! A probe, not a fix: it prints what each stage reports for the same moment of one real turn,
+//! and asserts only that each stage answered - that both numbers exist and are positive.
+//!
+//! The survey read the stages; this prints their numbers side by side for one scripted turn with a
+//! tool call, so the readings that can be checked are checked. Every disagreement it finds is
+//! printed with a D-number and the word defect beside it, never asserted: a measurement that fails
+//! when the thing it measured is repaired is a contract, and these are not contracts.
+use reev_agent_core::testing::*;
+use reev_agent_core::*;
+use serde_json::{json, Value};
+use std::sync::Arc;
+use std::time::Duration;
+
+/// ScriptedModel with a live context window, as a real adapter reports it.
+struct Windowed {
+    inner: Arc<ScriptedModel>,
+    win: u64,
+}
+impl ModelClient for Windowed {
+    fn stream_timeout_ms(&self) -> Option<u64> {
+        None
+    }
+    fn stream(
+        &self,
+        req: &ModelRequest,
+        cancel: &Cancel,
+        emit: &mut dyn FnMut(ModelEvent),
+    ) -> Result<StopReason, ModelError> {
+        self.inner.stream(req, cancel, emit)
+    }
+    fn context_window(&self, _model: Option<&str>, _selection: Option<&Value>) -> Option<u64> {
+        Some(self.win)
+    }
+}
+
+/// The same mapping `estimate_tokens` uses, so both estimators see the identical text.
+fn part_text(m: &Message) -> String {
+    let mut s = String::new();
+    for p in &m.parts {
+        match p {
+            Part::Text { text } | Part::Reasoning { text, .. } => s.push_str(text),
+            Part::ToolCall { input, name, .. } => {
+                s.push_str(&input.to_string());
+                s.push_str(name);
+            }
+            Part::ToolResult { output, .. } => s.push_str(output),
+            Part::ToolMedia { .. } => {}
+        }
+    }
+    s
+}
+
+#[test]
+fn the_stages_report_different_numbers_for_the_same_moment() {
+    let m = Arc::new(ScriptedModel::new(vec![
+        vec![ModelEvent::ToolCall(ToolCall {
+            id: "c1".into(),
+            name: "read".into(),
+            input: json!({"path": "/w/a.txt"}),
+        })],
+        vec![ModelEvent::Text("done".into())],
+    ]));
+    let mut cfg = EngineConfig::new(
+        Arc::new(MemStore::new()),
+        Arc::new(Windowed { inner: m.clone(), win: 128_000 }),
+        Arc::new(FakeTools),
+    );
+    // what the Android host sets at build time (inproc.rs)
+    cfg.context_window = Some(200_000);
+    let e = Engine::new(cfg);
+    let id = e
+        .handle("session/create", json!({"cwd": "/w"}))
+        .unwrap()["sessionId"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    e.handle("session/send", json!({"sessionId": id, "text": "x".repeat(4_000)}))
+        .unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+
+    let b = e.handle("session/contextBreakdown", json!({"sessionId": id})).unwrap();
+    let snap = e.wire_snapshot(&id).expect("the v4 snapshot");
+    let proj_used = snap["projection"]["contextUsed"].as_u64().unwrap_or(0);
+    let proj_win = snap["projection"]["contextWindow"].as_u64().unwrap_or(0);
+    let rt = snap["runtime"]["contextUsage"].clone();
+
+    let req_text = {
+        let reqs = m.requests.lock().unwrap();
+        let last = reqs.last().expect("the turn sent a request");
+        last.messages.iter().map(part_text).collect::<Vec<_>>().join("\n")
+    };
+    let chars = req_text.chars().count();
+    let chars3 = chars / 3;
+    let est = reev_context::est_tokens(&req_text);
+
+    println!("--- the same moment, four stages ---");
+    println!("request messages: {chars} chars");
+    println!("  chars/3 (engine, trigger + popup + badge estimate): {chars3}");
+    println!("  reev_context::est_tokens (microcompact + clearing):  {est}");
+    println!("  the two differ by {:.1}% of chars/3", (est as f64 - chars3 as f64) * 100.0 / chars3 as f64);
+    println!("popup  session/contextBreakdown: estimatedTokens={} usedPct={:?} contextWindow={} compactAtTokens={}",
+        b["estimatedTokens"], b["usedPct"], b["contextWindow"], b["compactAtTokens"]);
+    println!("  breakdown: {}", b["breakdown"]);
+    println!("  countedInEstimate: {}  outsideEstimate: {}", b["countedInEstimate"], b["outsideEstimate"]);
+    println!("snapshot projection.contextUsed={proj_used} projection.contextWindow={proj_win}");
+    println!("snapshot runtime.contextUsage: {rt}");
+    println!("  used has a source field: {}", rt["used"].get("source").is_some());
+
+    // Print only, from here down. Every line below records a disagreement the survey found, and a
+    // disagreement is a defect: asserting one would turn it into an expectation and red the gate on
+    // the day it is fixed. The assertions that stay are the ones that remain true either way - both
+    // numbers exist and are positive - so this file can only fail if a stage stops reporting at all.
+    assert!(chars3 > 0 && est > 0, "both estimators answer for a non-empty request");
+    let est_popup = b["estimatedTokens"].as_u64().unwrap_or(0);
+    let sys = b["breakdown"]["system"].as_u64().unwrap_or(0);
+    let tools = b["breakdown"]["tools"].as_u64().unwrap_or(0);
+    assert!(est_popup > 0 && proj_used > 0, "both numerators answer: {b} {snap}");
+    println!("D1 (defect): one request, chars/3 {chars3} vs est_tokens {est}");
+    println!("D2 (defect): popup contextWindow {} vs projection.contextWindow {proj_win} for one moment", b["contextWindow"]);
+    println!("D3 (defect): popup estimatedTokens {est_popup} vs projection.contextUsed {proj_used} -> {}",
+        if est_popup == proj_used { "equal here (no compaction in this scenario)" } else { "different for the same moment" });
+    println!("D4 (defect): runtime.contextUsage.used present={} source field present={}",
+        rt.get("used").is_some(), rt["used"].get("source").is_some());
+    println!("D5 (defect): the popup's number {est_popup} excludes its own rows system={sys} tools={tools}; rows plus number = {}",
+        est_popup + sys + tools);
+}
+
+/// D3 asks whether the two numerators part company once the view has been rewritten. A compaction
+/// is the only thing that makes them different, so this runs one: a 1k live window, two turns.
+#[test]
+fn after_a_compaction_the_two_numerators_part_company() {
+    let m = Arc::new(ScriptedModel::new(vec![
+        vec![ModelEvent::Text("a1".into())],
+        vec![ModelEvent::Text("sum".into())],
+        vec![ModelEvent::Text("a2".into())],
+    ]));
+    let mut cfg = EngineConfig::new(
+        Arc::new(MemStore::new()),
+        Arc::new(Windowed { inner: m.clone(), win: 1_000 }),
+        Arc::new(FakeTools),
+    );
+    cfg.context_window = Some(200_000);
+    let e = Engine::new(cfg);
+    let id = e.handle("session/create", json!({"cwd": "/w"})).unwrap()["sessionId"].as_str().unwrap().to_string();
+    e.handle("session/send", json!({"sessionId": id, "text": "u1"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+    e.handle("session/send", json!({"sessionId": id, "text": "x".repeat(3_600)})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(10)));
+
+    let b = e.handle("session/contextBreakdown", json!({"sessionId": id})).unwrap();
+    let snap = e.wire_snapshot(&id).unwrap();
+    let popup = b["estimatedTokens"].as_u64().unwrap_or(0);
+    let proj = snap["projection"]["contextUsed"].as_u64().unwrap_or(0);
+    let used = snap["runtime"]["contextUsage"]["used"].as_u64().unwrap_or(0);
+    println!("--- after a compaction ---");
+    println!("popup estimatedTokens={popup} (model view)");
+    println!("projection.contextUsed={proj} runtime.contextUsage.used={used} (all messages)");
+    println!("popup contextWindow={} projection.contextWindow={}", b["contextWindow"], snap["projection"]["contextWindow"]);
+    // Same rule as the first scenario: the numbers are printed, not pinned.
+    assert!(popup > 0 && proj > 0, "both numerators answer after a compaction");
+    println!("D3 (defect): after a rewrite, popup {popup} vs projection {proj} vs runtime {used}");
+}

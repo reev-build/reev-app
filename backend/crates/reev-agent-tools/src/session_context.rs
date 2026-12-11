@@ -23,7 +23,6 @@ const MAX_CHUNK_CHARS: usize = 28_000;
 const DEFAULT_MAX_TOKENS: u64 = 6_000; // READ_SESSION_CONTEXT_DEFAULT_MAX_TOKENS
 const MAX_TOKENS: u64 = 12_000; // READ_SESSION_CONTEXT_MAX_TOKENS
 const ATTACHMENT_MAX_BYTES: u64 = 20 * 1024 * 1024; // PROTOCOL_V4_LIMITS.attachmentMaxBytes
-const TOKEN_CHAR_DIVISOR: usize = 3; // ESTIMATED_TOKEN_CHAR_DIVISOR
 const NO_RELEVANT_CONTEXT: &str = "NO_RELEVANT_CONTEXT";
 
 const TEXT_PART_PREVIEW_CHARS: usize = 3000;
@@ -80,11 +79,19 @@ fn truncate_text(text: &str, max_chars: usize) -> String {
     format!("{}\n...[truncated]", utf16_head(text, max_chars - 18))
 }
 
-/// TS `estimateTokens`: CJK chars count double, divisor 3.
+/// Token estimate for fitting topic-retrieval records into the model's own token budget.
+///
+/// Deliberate deviation from the reference, recorded here rather than left as a surprise. TS
+/// `estimateTokens` divides every character by 3 and doubles CJK, and knows no Arabic at all.
+/// `maxTokens` is what the model asked for, so the number that fits records into it has to be in
+/// the currency the engine sizes the conversation in (`reev_context::est_tokens`: Arabic ~2.2
+/// chars/token, everything else ~3.6), or the tool promises N tokens and delivers a different
+/// quantity. At the 6,000-token default, 18,000 characters are 5,001 engine tokens in English and
+/// 8,182 in Arabic: English fills 83% of what the model asked for, Arabic 136% of it. The engine's
+/// estimator knows CJK too now, at the reference's own doubling taken as a ratio, so routing here
+/// costs Han nothing.
 fn estimate_tokens(text: &str) -> usize {
-    let chinese = text.chars().filter(|c| ('\u{4e00}'..='\u{9fff}').contains(c)).count();
-    let other = utf16_len(text) - chinese;
-    (chinese * 2 + other).div_ceil(TOKEN_CHAR_DIVISOR)
+    reev_context::est_tokens(text)
 }
 
 /// ms since epoch -> `YYYY-MM-DDTHH:MM:SS.sssZ` (Date#toISOString).
@@ -1448,10 +1455,15 @@ mod tests {
         assert!(out.starts_with(&"أ".repeat(12)));
     }
 
+    /// These pinned the reference's numbers (CJK doubled, divisor 3); they pin the routed call now.
+    /// Han is unchanged at 3 because the shared estimator learned the reference's own CJK ratio;
+    /// Arabic moves from 2 to 3, which is the deviation the function's comment records: one
+    /// estimator that knows no Arabic is the wrong one for this app.
     #[test]
-    fn estimate_tokens_cjk_double() {
-        assert_eq!(estimate_tokens("abc"), 1);
-        assert_eq!(estimate_tokens("你好世界"), 8_usize.div_ceil(3)); // 4 Han * 2 = 8 units
+    fn estimate_tokens_uses_the_engines_script_aware_ratio() {
+        assert_eq!(estimate_tokens("abc"), 1); // 3 / 3.6 -> 1
+        assert_eq!(estimate_tokens("你好世界"), 3); // 4 Han / 1.5 -> 2 + 1, the reference's number too
+        assert_eq!(estimate_tokens("بببببب"), 3); // 6 Arabic / 2.2 -> 2 + 1; the reference said 2
         assert_eq!(estimate_tokens(""), 0);
     }
 

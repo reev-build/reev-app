@@ -19,14 +19,38 @@ fn is_arabic(c: char) -> bool {
     ('\u{0600}'..='\u{06FF}').contains(&c)
 }
 
-/// Conservative token estimate: Arabic ~2.2 chars/token, everything else ~3.6.
+/// Han, kana, hangul and CJK extension A. The reference doubles Han and nothing else; the ranges
+/// are widened here because Japanese and Korean are the same density problem and the app will meet
+/// them, and narrowing them again would be a decision to under-count those scripts.
+fn is_cjk(c: char) -> bool {
+    matches!(c,
+        '\u{4e00}'..='\u{9fff}' | '\u{3400}'..='\u{4dbf}' | '\u{3040}'..='\u{30ff}' | '\u{ac00}'..='\u{d7af}')
+}
+
+/// Conservative token estimate: Arabic ~2.2 chars/token, CJK ~1.5, everything else ~3.6.
+///
+/// None of the three is calibrated against a tokenizer. The Arabic and Latin figures are the ones
+/// this port has used since D1; the CJK figure is the reference's own doubling taken as a ratio
+/// (2 units per Han character against a divisor of 3, so 1.5 characters per token), which is a
+/// convention rather than a measurement. What the single function buys is one vocabulary and no
+/// script left unhandled - not accuracy.
 pub fn est_tokens(s: &str) -> usize {
     if s.is_empty() {
         return 0;
     }
-    let ar = s.chars().filter(|c| is_arabic(*c)).count();
-    let total = s.chars().count();
-    ((ar as f64 / 2.2) + ((total - ar) as f64 / 3.6)) as usize + 1
+    let mut ar = 0usize;
+    let mut cjk = 0usize;
+    let mut other = 0usize;
+    for c in s.chars() {
+        if is_arabic(c) {
+            ar += 1;
+        } else if is_cjk(c) {
+            cjk += 1;
+        } else {
+            other += 1;
+        }
+    }
+    ((ar as f64 / 2.2) + (cjk as f64 / 1.5) + (other as f64 / 3.6)) as usize + 1
 }
 
 pub fn msg_tokens(m: &Value) -> usize {
@@ -944,6 +968,20 @@ mod tests {
     }
     #[test]
     fn arabic_costs_more_per_char() { assert!(est_tokens(&"ا".repeat(100)) > est_tokens(&"a".repeat(100))); }
+
+    /// CJK is the densest of the three: 100 Han characters cost more than 100 Arabic ones, which
+    /// cost more than 100 Latin. Before this the estimator had no CJK case at all, so Han was
+    /// priced as Latin and under-counted by more than twice.
+    #[test]
+    fn cjk_costs_more_than_arabic_which_costs_more_than_latin() {
+        let han = est_tokens(&"你".repeat(100));
+        let arabic = est_tokens(&"ا".repeat(100));
+        let latin = est_tokens(&"a".repeat(100));
+        assert!(han > arabic && arabic > latin, "han {han}, arabic {arabic}, latin {latin}");
+        assert_eq!(han, 67); // 100 / 1.5 -> 66 + 1
+        assert_eq!(arabic, 46); // 100 / 2.2 -> 45 + 1
+        assert_eq!(latin, 28); // 100 / 3.6 -> 27 + 1
+    }
     #[test]
     fn system_prompt_has_arabic_section_and_is_stable() {
         assert!(SYSTEM_PROMPT.contains("# Language and Arabic behavior"));

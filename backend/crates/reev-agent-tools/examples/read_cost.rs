@@ -28,7 +28,8 @@ use std::sync::{Arc, Mutex};
 #[derive(Default)]
 struct Seen {
     requests: Mutex<Vec<usize>>,
-    results: Mutex<Vec<(String, String, usize, bool)>>,
+    tokens: Mutex<Vec<usize>>,
+    results: Mutex<Vec<(String, String, String, bool)>>,
 }
 
 struct Mock {
@@ -36,6 +37,17 @@ struct Mock {
     seen: Arc<Seen>,
     /// Some(path) pages a whole file with offset reads until the footer stops offering one.
     paging: Option<String>,
+}
+
+/// The same part in the engine's own token vocabulary. The table used to print `chars / 3`, which
+/// after D1 is a number in a vocabulary nothing else in the repo uses.
+fn part_tokens(p: &Part) -> usize {
+    match p {
+        Part::Text { text } | Part::Reasoning { text, .. } => reev_context::est_tokens(text),
+        Part::ToolCall { input, name, .. } => reev_context::est_tokens(&format!("{input}{name}")),
+        Part::ToolResult { output, .. } => reev_context::est_tokens(output),
+        Part::ToolMedia { images, .. } => images.len() * 1111,
+    }
 }
 
 fn part_len(p: &Part) -> usize {
@@ -55,19 +67,24 @@ impl ModelClient for Mock {
         emit: &mut dyn FnMut(ModelEvent),
     ) -> Result<StopReason, ModelError> {
         let mut total = req.system.as_deref().map(str::len).unwrap_or(0);
-        total += serde_json::to_string(&req.tools).map(|s| s.len()).unwrap_or(0);
+        let mut tok = req.system.as_deref().map(reev_context::est_tokens).unwrap_or(0);
+        let tools_json = serde_json::to_string(&req.tools).unwrap_or_default();
+        total += tools_json.len();
+        tok += reev_context::est_tokens(&tools_json);
         for m in req.messages.iter() {
             for p in m.parts.iter() {
                 total += part_len(p);
+                tok += part_tokens(p);
                 if let Part::ToolResult { id, name, output, is_error, .. } = p {
                     let mut r = self.seen.results.lock().unwrap();
                     if !r.iter().any(|e| &e.0 == id) {
-                        r.push((id.clone(), name.clone(), output.chars().count(), *is_error));
+                        r.push((id.clone(), name.clone(), output.clone(), *is_error));
                     }
                 }
             }
         }
         self.seen.requests.lock().unwrap().push(total);
+        self.seen.tokens.lock().unwrap().push(tok);
 
         let next = if let Some(path) = self.paging.clone() {
             // Page the file: follow the footer's "pass offset=N" until it stops offering one.
@@ -196,7 +213,7 @@ fn main() {
     println!("big.rs {big_bytes} bytes (50,000 lines), mid.rs {mid_bytes} bytes (3,000 lines)\n");
     println!("{:<5} {:<30} {:<6} {:>10} {:>9}", "call", "what", "tool", "chars", "tokens");
     let results = seen.results.lock().unwrap();
-    for (cid, name, chars, is_error) in results.iter() {
+    for (cid, name, output, is_error) in results.iter() {
         let what = labels
             .iter()
             .find(|(id, _)| id == cid)
@@ -207,23 +224,25 @@ fn main() {
             cid,
             what,
             name,
-            chars,
-            chars / 3,
+            output.chars().count(),
+            reev_context::est_tokens(output),
             if *is_error { "[error]" } else { "" }
         );
     }
     println!();
     let reqs = seen.requests.lock().unwrap();
+    let toks = seen.tokens.lock().unwrap();
     for (n, total) in reqs.iter().enumerate() {
-        println!("request {} total on the wire: {:>9} chars  {:>8} tok", n + 1, total, total / 3);
+        println!("request {} total on the wire: {:>9} chars  {:>8} tok", n + 1, total, toks[n]);
     }
     let sum: usize = reqs.iter().sum();
-    println!("\n{} requests, {} chars / {} tok in total", reqs.len(), sum, sum / 3);
+    let sum_tok: usize = toks.iter().sum();
+    println!("\n{} requests, {} chars / {} tok in total", reqs.len(), sum, sum_tok);
     if paging_mode {
         println!(
             "paging mid.rs to the end took {} reads; the last read returned {} chars",
             results.len(),
-            results.last().map(|r| r.2).unwrap_or(0)
+            results.last().map(|r| r.2.chars().count()).unwrap_or(0)
         );
     }
     let _ = std::fs::remove_dir_all(&dir);

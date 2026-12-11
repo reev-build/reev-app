@@ -342,6 +342,58 @@ impl EngineExecutor {
 }
 
 
+/// The fault a rewind that did not apply produces, or None when there is nothing to block on.
+///
+/// Three shapes come back from `applyFileRewind`: it applied; it had nothing to do (both lists empty,
+/// `canApply` not false); and everything else. That last group used to share one code, so a host whose
+/// snapshot store never opened was reported as `fault.command.blocked.fileRewindUnsafe` and the app
+/// told the user some files were unsafe when nothing had been examined. It has its own code now: a
+/// failure to rewind and a rewind that was unsafe are different things to say, and the second one
+/// sends the user looking for a file that is fine.
+fn rewind_obstacle(v: &Value) -> Option<&'static str> {
+    if v["applied"] == true {
+        return None;
+    }
+    let empty = |k: &str| v["preview"][k].as_array().map_or(false, |a| a.is_empty());
+    if empty("safeFiles") && empty("unsafeFiles") && v["preview"]["canApply"] != false {
+        return None;
+    }
+    if v["preview"]["canApply"] == false && empty("safeFiles") && empty("unsafeFiles") {
+        return Some("fault.command.blocked.fileRewindUnavailable");
+    }
+    Some("fault.command.blocked.fileRewindUnsafe")
+}
+
+#[cfg(test)]
+mod rewind_obstacle_tests {
+    use super::rewind_obstacle;
+    use serde_json::json;
+
+    #[test]
+    fn a_rewinder_that_never_opened_is_not_reported_as_unsafe_files() {
+        // what ops.rs answers when no FileRewinder is installed
+        let unavailable = json!({"applied": false,
+            "preview": {"canApply": false, "safeFiles": [], "unsafeFiles": [], "ignoredFiles": []},
+            "response": "File rewind was not applied because the file-system adapter is unavailable."});
+        // a file that changed under the rewind
+        let unsafe_files = json!({"applied": false,
+            "preview": {"canApply": false, "safeFiles": [], "unsafeFiles": [{"path": "a.txt"}], "ignoredFiles": []},
+            "response": "a.txt changed since the turn"});
+        let nothing_to_do = json!({"applied": false,
+            "preview": {"canApply": true, "safeFiles": [], "unsafeFiles": [], "ignoredFiles": []}});
+        let applied = json!({"applied": true,
+            "preview": {"canApply": true, "safeFiles": [{"path": "a.txt"}], "unsafeFiles": [], "ignoredFiles": []}});
+
+        let a = rewind_obstacle(&unavailable);
+        let b = rewind_obstacle(&unsafe_files);
+        assert_eq!(a, Some("fault.command.blocked.fileRewindUnavailable"), "{a:?}");
+        assert_eq!(b, Some("fault.command.blocked.fileRewindUnsafe"), "{b:?}");
+        assert_ne!(a, b, "two causes, two codes: the app cannot tell the user which one happened if they share one");
+        assert_eq!(rewind_obstacle(&nothing_to_do), None, "a turn with no edits is not an obstacle");
+        assert_eq!(rewind_obstacle(&applied), None);
+    }
+}
+
 /// A conversation row resolved to the transcript message it stands for.
 struct RowTarget {
     is_user: bool,
@@ -422,10 +474,10 @@ impl EngineExecutor {
         };
         let turn = t.turn_id?;
         match self.raw("applyFileRewind", json!({"sessionId": sid, "turnId": turn})) {
-            Ok(v) if v["applied"] == true => None,
-            // nothing recorded for the turn (no edits) is not an obstacle
-            Ok(v) if v["preview"]["safeFiles"].as_array().map_or(false, |a| a.is_empty()) && v["preview"]["unsafeFiles"].as_array().map_or(false, |a| a.is_empty()) && v["preview"]["canApply"] != false => None,
-            Ok(v) => Some(Self::fail("fault.command.blocked.fileRewindUnsafe", v["response"].as_str().unwrap_or("file rewind was not applied"))),
+            Ok(v) => match rewind_obstacle(&v) {
+                None => None,
+                Some(code) => Some(Self::fail(code, v["response"].as_str().unwrap_or("file rewind was not applied"))),
+            },
             Err((c, m)) => Some(Self::fail(&c, &m)),
         }
     }

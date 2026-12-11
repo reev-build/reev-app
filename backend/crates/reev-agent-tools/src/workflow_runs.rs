@@ -244,9 +244,18 @@ impl Tool for GetWorkflowRun {
             format!("pending questions: {}", qs.join(", "))
         });
 
+        // `label` and `labelSource`, not `name`: the reference's run summary names the display
+        // string that way and says where it came from (list-workflow-runs.ts:67-69), and the
+        // Flutter client already reads both (packages/reev_tool_cards/lib/src/workflow_runs.dart:42-43).
+        // `name` was the only field here the client and the reference both lacked.
+        let (label, label_source) = match d.name.as_deref().filter(|n| !n.is_empty()) {
+            Some(n) => (n.to_string(), "name"),
+            None => (d.run_id.clone(), "script"),
+        };
         let output = json!({
             "runId": d.run_id,
-            "name": d.name,
+            "label": label,
+            "labelSource": label_source,
             "status": d.status,
             "stopReason": d.stop_reason,
             "scriptPath": d.script_path,

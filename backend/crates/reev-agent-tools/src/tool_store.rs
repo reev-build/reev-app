@@ -30,8 +30,10 @@ pub const PREVIEW_BYTES: usize = 16 * 1024;
 
 /// The tools that keep their whole output on disk in v1. Glob is out: its head is usually wanted
 /// whole, and a store it does not need is a file nobody reads.
+pub const ARTIFACT_TOOLS: &[&str] = &["Bash", "Grep", "WebFetch", "Agent", "Task", "TaskOutput", "GetWorkflowRun", "js"];
+
 pub fn is_artifact_tool(name: &str) -> bool {
-    matches!(name, "Bash" | "Grep" | "WebFetch" | "Agent" | "Task" | "TaskOutput" | "GetWorkflowRun" | "js")
+    ARTIFACT_TOOLS.contains(&name)
 }
 
 /// What a tool has, beyond the text: whether the text it handed over is the whole of what the

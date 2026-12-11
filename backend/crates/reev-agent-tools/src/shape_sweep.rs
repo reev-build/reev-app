@@ -192,6 +192,12 @@ fn an_agent_result_carrying_artifact_fields_validates_against_every_branch() {
 /// The schema a tool's result must satisfy: the dumped contract when it has one, otherwise our own
 /// harness schema (`output_schemas`). Tools with neither are the invisible ones.
 fn schema_for(name: &str) -> Option<serde_json::Value> {
+    // A schema we wrote ourselves wins: it describes what this handler returns, while the contract
+    // dump describes the reference's object. GetWorkflowRun is the case that forced the order - its
+    // dump entry is the reference's journal-backed run, which this port cannot produce.
+    if let Some(own) = crate::output_schemas::get(name) {
+        return Some(own);
+    }
     if let Some(c) = crate::contract::get(name) {
         if c.output_schema.as_object().map(|o| !o.is_empty()).unwrap_or(false) {
             return Some(c.output_schema.clone());
@@ -287,3 +293,123 @@ fn registered_tools_without_an_output_schema_are_pinned() {
 
 /// Snapshot of the tools the contract dump gives no outputSchema. Update deliberately.
 const WITHOUT_SCHEMA: &[&str] = &[];
+
+/// TaskOutput had no sample, and it is the one tool whose result is both an artifact and a poll:
+/// its output is a task's log, so the pipeline rewrites it after the tool has spoken, and the guard
+/// is the only thing standing between a model and an infinite wait. This drives the real tool over
+/// a real background job, over the preview budget, so the artifact keys are on the meta and the
+/// text the model reads is the preview plus the line.
+#[test]
+fn a_task_output_result_over_the_preview_validates_against_its_declared_schema() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = ctx_for_tests(d.path());
+    let r = Registry::with_builtin();
+    // deterministic output, and more of it than the preview can hold: the same bytes on every run
+    let started = r.execute(&ctx, "Bash", json!({"command": "seq 1 6000", "run_in_background": true}));
+    assert!(!started.is_error, "{}", started.text);
+    let id = started.meta.get("backgroundTaskId").and_then(Value::as_str).unwrap_or_default().to_string();
+    assert!(!id.is_empty(), "the background task has an id: {}", started.text);
+
+    let o = r.execute(&ctx, "TaskOutput", json!({"task_id": id, "block": true, "timeout": 5000}));
+    assert!(!o.is_error, "{}", o.text);
+    // over the preview budget, so the store ran: the four artifact keys, on a stored result
+    assert!(o.meta["artifactBytes"].as_u64().unwrap_or(0) as usize > crate::tool_store::PREVIEW_BYTES, "the sample has to be stored: {}", o.meta);
+    assert_eq!(o.meta["artifactComplete"], json!(true), "a task log is kept whole: {}", o.meta);
+    assert!(o.meta["artifactPath"].is_string(), "a stored result names where it went: {}", o.meta);
+    assert!(o.meta.get("artifactRefused").is_none(), "nothing refused the write: {}", o.meta);
+    assert!(o.text.contains("Read") && o.text.contains("artifactPath") == false, "the line tells the model how to read the rest: {:?}", &o.text[o.text.len().saturating_sub(240)..]);
+    let schema = schema_for("TaskOutput").expect("TaskOutput declares an output schema");
+    crate::contract::validate(&schema, &o.meta)
+        .unwrap_or_else(|v| panic!("a stored TaskOutput result violates TaskOutput's declared schema: {v:?}"));
+    let _ = r.execute(&ctx, "TaskStop", json!({"task_id": id}));
+}
+
+/// GetWorkflowRun is an artifact tool that had no sample either. It is driven here through its own
+/// port rather than the app's, so the run is a fixture and the bytes are the same every run: the
+/// text is the summary the model reads, and the holes are what makes it long enough to be stored.
+#[test]
+fn a_get_workflow_run_result_over_the_preview_validates_against_its_declared_schema() {
+    use crate::workflow_runs::{GetWorkflowRun, WorkflowRunDetail, WorkflowRunsPort};
+    use std::sync::Arc;
+
+    struct One(WorkflowRunDetail);
+    impl WorkflowRunsPort for One {
+        fn list(&self) -> Vec<Value> {
+            vec![]
+        }
+        fn detail(&self, run_id: &str) -> Option<WorkflowRunDetail> {
+            Some(WorkflowRunDetail {
+                run_id: run_id.to_string(),
+                name: self.0.name.clone(),
+                status: self.0.status.clone(),
+                stop_reason: self.0.stop_reason.clone(),
+                script_path: self.0.script_path.clone(),
+                parent_session_id: self.0.parent_session_id.clone(),
+                holes: self.0.holes.clone(),
+                pending_questions: self.0.pending_questions.clone(),
+            })
+        }
+    }
+
+    let holes: Vec<Value> = (0..400)
+        .map(|i| json!({"site_id": format!("hole-{i:03}"), "name": "a hole the run is waiting at".to_string(), "state": "waiting"}))
+        .collect();
+    let port = Arc::new(One(WorkflowRunDetail {
+        run_id: "run-1".into(),
+        name: Some("nightly".into()),
+        status: Some("waiting".into()),
+        stop_reason: None,
+        script_path: Some("scripts/nightly.js".into()),
+        parent_session_id: None,
+        holes,
+        pending_questions: vec![],
+    }));
+    let d = tempfile::tempdir().unwrap();
+    let ctx = ctx_for_tests(d.path());
+    let mut r = Registry::new();
+    r.register(Arc::new(GetWorkflowRun { port }));
+
+    let o = r.execute(&ctx, "GetWorkflowRun", json!({"run_id": "run-1"}));
+    assert!(!o.is_error, "{}", o.text);
+    assert!(o.meta["artifactBytes"].as_u64().unwrap_or(0) as usize > crate::tool_store::PREVIEW_BYTES, "the sample has to be stored: {}", o.meta);
+    assert_eq!(o.meta["artifactComplete"], json!(true), "{}", o.meta);
+    assert!(o.meta["artifactPath"].is_string(), "a stored result names where it went: {}", o.meta);
+    assert!(o.meta.get("artifactRefused").is_none(), "{}", o.meta);
+    let schema = schema_for("GetWorkflowRun").expect("GetWorkflowRun declares an output schema");
+    crate::contract::validate(&schema, &o.meta)
+        .unwrap_or_else(|v| panic!("a stored GetWorkflowRun result violates its declared schema: {v:?}"));
+}
+
+/// Every tool the store treats as an artifact tool must be either driven by a sample here or named
+/// below as undriveable with the reason.
+///
+/// The gap this closes: `is_artifact_tool` is the list of tools whose result the pipeline rewrites
+/// after the tool has spoken, and two of them - GetWorkflowRun and TaskOutput - had never been
+/// driven with a result big enough to be stored. A green sweep said nothing about them, and their
+/// declared schemas rejected the artifact keys on a stored result. Being an artifact tool and a
+/// stranger to the sweep must not be possible at the same time.
+#[test]
+fn every_artifact_tool_is_driven_or_named_as_undriveable() {
+    // Driven inside `samples()`.
+    let mut driven: Vec<String> = samples().iter().map(|(n, _)| n.to_string()).collect();
+    // Driven by their own test above, because each needs a fixture the shared one cannot build.
+    driven.extend(["WebFetch".to_string(), "GetWorkflowRun".to_string(), "TaskOutput".to_string()]);
+    // Not driven, and why. Each entry is a fact about what this crate can build, not a preference.
+    let undriveable: &[(&str, &str)] = &[
+        ("Agent", "needs a provider and a subagent host; the shape is pinned branch by branch in an_agent_result_carrying_artifact_fields_validates_against_every_branch"),
+        ("Task", "same as Agent"),
+        ("js", "only registered with the quickjs feature, which the gate builds without; samples() adds it when the feature is on"),
+    ];
+    let missing: Vec<&str> = crate::tool_store::ARTIFACT_TOOLS
+        .iter()
+        .copied()
+        .filter(|n| !driven.iter().any(|d| d == n) && !undriveable.iter().any(|(u, _)| u == n))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "these tools keep their output on disk and no sample drives them: {missing:?}. Drive them, or name them undriveable with the reason"
+    );
+    // and the reverse: a name here that is no longer an artifact tool is a stale excuse
+    let stale: Vec<&str> = undriveable.iter().map(|(n, _)| *n).filter(|n| !crate::tool_store::is_artifact_tool(n)).collect();
+    assert!(stale.is_empty(), "these are named undriveable but are not artifact tools any more: {stale:?}");
+}

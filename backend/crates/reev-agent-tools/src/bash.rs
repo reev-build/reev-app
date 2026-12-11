@@ -903,7 +903,26 @@ impl Tool for TaskOutput {
         // Reopened by any client that reads it.
         let log_truncated = s.log.as_ref().map(|l| l.truncated).unwrap_or(false);
         let log_dropped = s.log.as_ref().map(|l| l.dropped).unwrap_or(0);
+        // The reference's own shape for this call (task-output.ts:66-82: retrieval_status plus a task
+        // object), because the contract we ship declares it and the model's formatter there reads it.
+        // Our per-read losses below stay alongside it: they name things the reference does not name,
+        // and dropping them to satisfy a schema would delete information rather than shape it.
+        let retrieval_status = match (s.exit.is_some(), block && wait_ms > 0) {
+            (true, _) => "success",
+            (false, true) => "timeout",
+            (false, false) => "not_ready",
+        };
+        let task = json!({
+            "task_id": id,
+            "task_type": "bash",
+            "status": status,
+            "description": s.command,
+            "output": text,
+            "exitCode": s.exit,
+        });
         let mut meta = json!({
+            "retrieval_status": retrieval_status,
+            "task": task,
             "task_id": id, "status": status, "exitCode": s.exit, "untrusted": true, "origin": "agent",
             "output": s.log.as_ref().map(|l| String::from_utf8_lossy(&l.head).into_owned()).unwrap_or_default(),
             "truncated": log_truncated || collapsed > 0 || dropped > 0,

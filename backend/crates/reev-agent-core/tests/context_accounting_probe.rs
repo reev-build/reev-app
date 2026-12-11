@@ -90,14 +90,10 @@ fn the_stages_report_different_numbers_for_the_same_moment() {
         last.messages.iter().map(part_text).collect::<Vec<_>>().join("\n")
     };
     let chars = req_text.chars().count();
-    let chars3 = chars / 3;
     let est = reev_context::est_tokens(&req_text);
 
     println!("--- the same moment, four stages ---");
-    println!("request messages: {chars} chars");
-    println!("  chars/3 (engine, trigger + popup + badge estimate): {chars3}");
-    println!("  reev_context::est_tokens (microcompact + clearing):  {est}");
-    println!("  the two differ by {:.1}% of chars/3", (est as f64 - chars3 as f64) * 100.0 / chars3 as f64);
+    println!("request messages: {chars} chars -> est_tokens {est} (the one estimator, every stage)");
     println!("popup  session/contextBreakdown: estimatedTokens={} usedPct={:?} contextWindow={} compactAtTokens={}",
         b["estimatedTokens"], b["usedPct"], b["contextWindow"], b["compactAtTokens"]);
     println!("  breakdown: {}", b["breakdown"]);
@@ -110,12 +106,16 @@ fn the_stages_report_different_numbers_for_the_same_moment() {
     // disagreement is a defect: asserting one would turn it into an expectation and red the gate on
     // the day it is fixed. The assertions that stay are the ones that remain true either way - both
     // numbers exist and are positive - so this file can only fail if a stage stops reporting at all.
-    assert!(chars3 > 0 && est > 0, "both estimators answer for a non-empty request");
+    assert!(est > 0, "the estimator answers for a non-empty request");
     let est_popup = b["estimatedTokens"].as_u64().unwrap_or(0);
     let sys = b["breakdown"]["system"].as_u64().unwrap_or(0);
     let tools = b["breakdown"]["tools"].as_u64().unwrap_or(0);
     assert!(est_popup > 0 && proj_used > 0, "both numerators answer: {b} {snap}");
-    println!("D1 (defect): one request, chars/3 {chars3} vs est_tokens {est}");
+    // D1 was two estimators. With one, the stages' own numbers and the estimator must agree; the
+    // tolerance is the message-boundary characters this probe's join adds, nothing more.
+    let d1_gap = (est_popup as i64 - est as i64).abs();
+    println!("D1: popup {est_popup} and projection {proj_used} against est_tokens {est} over the same text -> {}",
+        if d1_gap <= 8 { "gone: one estimator, and the stages report it".to_string() } else { format!("STILL THERE: a gap of {d1_gap} tokens") });
     println!("D2 (defect): popup contextWindow {} vs projection.contextWindow {proj_win} for one moment", b["contextWindow"]);
     println!("D3 (defect): popup estimatedTokens {est_popup} vs projection.contextUsed {proj_used} -> {}",
         if est_popup == proj_used { "equal here (no compaction in this scenario)" } else { "different for the same moment" });

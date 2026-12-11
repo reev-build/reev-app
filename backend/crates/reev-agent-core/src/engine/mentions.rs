@@ -82,7 +82,9 @@ impl Engine {
             block.push_str(&format!("<mentioned_file path=\"{}\"{}>\n{}{}\n</mentioned_file>\n", rel.replace('"', "'"), label, shown.replace("</mentioned_file>", "< /mentioned_file>"), note));
             count += 1;
         }
-        let tokens = block.chars().count() / 3;
+        // The same estimator every other stage uses: a reported token count in a second vocabulary
+        // is how two numbers for one block end up disagreeing.
+        let tokens = reev_context::est_tokens(&block);
         (block, json!({"count": count, "tokens": tokens, "truncated": truncated, "skipped": skipped}))
     }
 

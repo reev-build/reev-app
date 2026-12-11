@@ -3790,9 +3790,11 @@ impl Engine {
                 _ => msgs += n,
             }
         }
-        let system = self.system_for(&s).map(|x| x.chars().count() / 3).unwrap_or(0);
+        let system = self.system_for(&s).map(|x| reev_context::est_tokens(&x)).unwrap_or(0);
         let tools = s.tool_snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
-        let tools_tok = serde_json::to_string(&tools.iter().map(|t| json!({"name": t.name, "description": t.description, "input_schema": t.input_schema})).collect::<Vec<_>>()).map(|x| x.chars().count() / 3).unwrap_or(0);
+        let tools_tok = serde_json::to_string(&tools.iter().map(|t| json!({"name": t.name, "description": t.description, "input_schema": t.input_schema})).collect::<Vec<_>>())
+            .map(|x| reev_context::est_tokens(&x))
+            .unwrap_or(0);
         let est = estimate_tokens(&view);
         // The popup answers "how full is the context", and it may only print a share of a window that is
         // known. The badge refuses to invent a denominator when the host cannot resolve one; the popup
@@ -3827,11 +3829,11 @@ impl Engine {
                 msgs += n;
             }
         }
-        let system = self.system_for(s).map(|x| x.chars().count() / 3).unwrap_or(0);
+        let system = self.system_for(s).map(|x| reev_context::est_tokens(&x)).unwrap_or(0);
         let tools = s.tool_snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
         let schema_tokens = |t: &crate::types::ToolSpec| {
             serde_json::to_string(&json!({"name": t.name, "description": t.description, "input_schema": t.input_schema}))
-                .map(|x| x.chars().count() / 3)
+                .map(|x| reev_context::est_tokens(&x))
                 .unwrap_or(0)
         };
         let (mut sys_tools, mut mcp_tools) = (0usize, 0usize);
@@ -4555,21 +4557,36 @@ fn guide_now(s: &Arc<Session>) -> bool {
     s.meta.lock().unwrap_or_else(|e| e.into_inner()).followup_mode != "queue"
 }
 
+/// The one estimator: `reev_context::est_tokens`, which weighs Arabic at 2.2 characters per token
+/// and everything else at 3.6.
+///
+/// This used to be characters / 3, a second formula that ran beside the script-aware one and
+/// disagreed with it by 17% on English source and 24% the other way on Arabic - so the compaction
+/// trigger, the popup and the badge measured one quantity while microcompact and the clearing paths
+/// measured another, and for an Arabic conversation the clearing thresholds acted on a number about a
+/// quarter larger than the trigger that was supposed to fire first. There is one formula now; a
+/// second that still runs is the defect, so chars/3 is deleted rather than kept as a fallback.
+///
+/// An image is not text and keeps its own count: `IMAGE_TOKENS * 4` per image, unchanged here.
 pub fn estimate_tokens(msgs: &[Message]) -> usize {
     msgs.iter()
         .map(|m| {
-            m.parts
-                .iter()
-                .map(|p| match p {
-                    Part::Text { text } | Part::Reasoning { text, .. } => text.chars().count(),
-                    Part::ToolCall { input, name, .. } => input.to_string().chars().count() + name.len(),
-                    Part::ToolResult { output, .. } => output.chars().count(),
-                    Part::ToolMedia { images, .. } => images.len() * crate::media_project::IMAGE_TOKENS * 4,
-                })
-                .sum::<usize>()
+            let mut text = String::new();
+            let mut images = 0usize;
+            for p in &m.parts {
+                match p {
+                    Part::Text { text: t } | Part::Reasoning { text: t, .. } => text.push_str(t),
+                    Part::ToolCall { input, name, .. } => {
+                        text.push_str(&input.to_string());
+                        text.push_str(name);
+                    }
+                    Part::ToolResult { output, .. } => text.push_str(output),
+                    Part::ToolMedia { images: i, .. } => images += i.len(),
+                }
+            }
+            reev_context::est_tokens(&text) + images * crate::media_project::IMAGE_TOKENS * 4
         })
-        .sum::<usize>()
-        / 3
+        .sum()
 }
 
 fn id_key(v: &Value) -> String {

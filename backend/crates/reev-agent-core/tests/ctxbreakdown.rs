@@ -53,8 +53,13 @@ fn a_compacted_block_is_counted_once_at_its_own_size() {
     assert!(chars > 0, "the block has text");
     let r = e.handle("session/contextBreakdown", json!({"sessionId": id})).unwrap();
     let counted = r["breakdown"]["summary"].as_u64().unwrap() as usize;
-    // estimate_tokens is chars/3; counting the block twice lands at twice that, which is the mutation.
-    let expected = chars / 3;
+    // The expected size is the estimator's own answer for the block, not a formula written out again
+    // here: a test that mirrors the engine's arithmetic keeps a second copy of it alive, which is how
+    // this file and the engine ended up with two formulas to disagree with.
+    let expected = reev_context::est_tokens(&block.parts.iter().filter_map(|p| match p {
+        Part::Text { text } => Some(text.as_str()),
+        _ => None,
+    }).collect::<String>());
     assert!(counted + 1 >= expected, "the block is counted at least at its own size: counted {counted} for {chars} chars: {r}");
     assert!(counted <= expected + 1, "counted once, not twice: counted {counted}, once would be {expected}, for {chars} chars: {r}");
     let counted_all = counted + r["breakdown"]["memoryInstructions"].as_u64().unwrap() as usize + r["breakdown"]["messages"].as_u64().unwrap() as usize;
@@ -76,7 +81,9 @@ fn a_compaction_that_removes_content_reports_a_smaller_after_value() {
     let v = e.handle("session/compact", json!({"sessionId": id})).unwrap();
     let before = v["estimatedTokensBefore"].as_u64().unwrap();
     let after = v["estimatedTokensAfter"].as_u64().unwrap();
-    assert!(before > 1300, "the compacted turn is what is being measured (a 4000-char answer is ~1333 tokens): {v}");
+    // 4,000 characters is ~1,111 tokens at the estimator's 3.6 characters per token (it was ~1,333
+    // under the old chars/3). The claim is that the compacted turn dominates the before value.
+    assert!(before > 1000, "the compacted turn is what is being measured (a 4000-char answer is ~1111 tokens): {v}");
     assert!(after < before, "a compaction that removed content must report a smaller after-value: before {before} after {after}");
 }
 
@@ -89,7 +96,10 @@ fn breakdown_total_equals_the_trigger_estimate() {
     // per-message flooring means the parts can be at most one token per message below the whole
     let est = r["estimatedTokens"].as_u64().unwrap();
     assert!(est >= counted && est - counted <= r["messageCount"].as_u64().unwrap(), "{r}");
-    assert!(est >= 300, "{r}");
+    // The two answers are 300 and 600 characters, ~250 tokens at 3.6 characters per token. Asserted
+    // against the estimator rather than against a literal from the old chars/3 formula.
+    let answers = reev_context::est_tokens(&"a".repeat(300).to_string()) + reev_context::est_tokens(&"b".repeat(600).to_string());
+    assert!(est >= answers as u64, "the estimate reaches both answers ({answers}): {r}");
     assert_eq!(r["compactAtTokens"], 166_000);
     assert!(b["system"].as_u64().unwrap() >= 3);
 }

@@ -863,6 +863,9 @@ impl Registry {
                     &scrub::scrub_counted
                 };
                 let (scrubbed, n_text) = policy(&o.text);
+                // What the tool produced, before the pipeline's own two stages run. The tool built
+                // its meta from this text, so it cannot report what the next two lines take away.
+                let produced = scrubbed.len();
                 o.text = if name == "Bash" { reev_context::trim_command_output(&scrubbed, max) } else { trim_output(&scrubbed, max) };
                 // Meta is scrubbed with the same policy (it can reach artifacts and the UI), but the
                 // count the model is told is the count in the text it can see: Read's meta carries a
@@ -873,6 +876,22 @@ impl Registry {
                 // Errors get the budget too: an MCP transport error or a failing command can be
                 // longer than any result, and "it failed" does not need ten thousand bytes of stack.
                 o.text = result_budget::apply(name, &o.text, &result_budget::Budget::for_tool(name));
+                // The cut a tool cannot see. Grep and Glob compute `truncated` from their own match
+                // caps, and every tool builds its meta before the trim and the budget run, so a
+                // result the pipeline shortened still arrives saying it is whole. `truncated` is the
+                // field a reader and the app both use for "not all of it", so it is stamped here,
+                // after the last stage that loses text, with the sizes so the pipeline's cut can be
+                // told from the tool's own.
+                if o.text.len() < produced {
+                    let cut = json!({"producedBytes": produced, "deliveredBytes": o.text.len()});
+                    match o.meta.as_object_mut() {
+                        Some(m) => {
+                            m.insert("truncated".to_string(), json!(true));
+                            m.insert("pipelineCut".to_string(), cut);
+                        }
+                        None => o.meta = json!({"truncated": true, "pipelineCut": cut}),
+                    }
+                }
                 // Say so. A redaction the model cannot see is indistinguishable from a file that
                 // really contains [REDACTED], which is how a Write puts one into source.
                 if n_text > 0 {
@@ -1122,5 +1141,45 @@ mod surface_tests {
         r.register(Arc::new(catalog::ToolSearch::new(Arc::new(Cat))));
         let got = names(r.model_definitions());
         assert!(got.contains("ToolSearch") && !got.contains("SendMessage"), "{got:?}");
+    }
+}
+
+#[cfg(test)]
+mod pipeline_cut_tests {
+    use super::*;
+    use std::fs;
+
+    /// A result the pipeline shortened must say so. The tool builds its meta before the trim and
+    /// the byte budget run, so it cannot see the cut it is about to take; `truncated` is the field a
+    /// reader and the app both read for "not all of it", and before this it stayed absent/false on a
+    /// result the pipeline had cut.
+    #[test]
+    fn a_pipeline_cut_is_reported_on_the_meta_the_reader_gets() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = ctx_for_tests(d.path());
+        let reg = Registry::with_builtin();
+        let out = reg.execute(&ctx, "Bash", json!({"command": "seq 1 20000"}));
+        assert!(!out.is_error, "{}", out.text);
+        assert!(out.text.len() < 30_000, "the pipeline did not cut: {} bytes", out.text.len());
+        assert_eq!(out.meta.get("truncated"), Some(&json!(true)), "meta: {}", out.meta);
+        let cut = out.meta.get("pipelineCut").expect("pipelineCut is on the meta");
+        let produced = cut["producedBytes"].as_u64().unwrap();
+        let delivered = cut["deliveredBytes"].as_u64().unwrap();
+        assert!(delivered < produced, "cut says {delivered} of {produced}");
+        assert!((delivered as i64 - out.text.len() as i64).abs() < 200, "delivered {delivered} does not match the text {}", out.text.len());
+    }
+
+    /// A result the pipeline left alone keeps the tool's own flag, so the stamp cannot be mistaken
+    /// for "every Grep result is truncated".
+    #[test]
+    fn a_result_the_pipeline_left_alone_keeps_its_own_flag() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("a.txt"), "needle once\n").unwrap();
+        let ctx = ctx_for_tests(d.path());
+        let reg = Registry::with_builtin();
+        let out = reg.execute(&ctx, "Grep", json!({"pattern": "needle", "path": d.path().to_string_lossy()}));
+        assert!(!out.is_error, "{}", out.text);
+        assert!(out.meta.get("pipelineCut").is_none(), "meta: {}", out.meta);
+        assert_eq!(out.meta.get("truncated"), Some(&json!(false)), "meta: {}", out.meta);
     }
 }

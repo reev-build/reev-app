@@ -64,6 +64,17 @@ impl Tool for SkillTool {
     fn name(&self) -> &str {
         "Skill"
     }
+    /// The registry's trim ceiling is `max_output_tokens * 3.3` characters, and the reference states
+    /// this tool's cap in bytes only - `MAX_SKILL_BYTES`, `WORKFLOW_SKILL_MAX_BYTES`, and a result
+    /// budget built from the larger of the two. Declaring nothing left the 8,000-token default
+    /// cutting a legal 40,000-character body at 26,400 characters before the budget stage ran, so a
+    /// skill the model was told to read arrived halved while the tool's own `truncated` counted what
+    /// it had produced. Dividing the byte cap by 3 keeps the character ceiling above it (3 is below
+    /// the 3.3 the ceiling multiplies by); the Agent/Task form of dividing by 4 would put the ceiling
+    /// at 168,379 characters and still cut a legal ASCII body.
+    fn max_output_tokens(&self) -> Option<usize> {
+        Some(WORKFLOW_SKILL_MAX_BYTES / 3)
+    }
     fn description(&self) -> String {
         let list: Vec<String> = self.available().iter().map(|s| format!("- {}: {}", s.name, s.description)).collect();
         format!(

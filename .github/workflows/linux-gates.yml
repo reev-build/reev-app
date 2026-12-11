@@ -904,6 +904,42 @@ jobs:
         # true when that assertion was cfg-gated (simple.rs:1070).
         working-directory: backend
         run: cargo test --locked --no-fail-fast -p reev-agent-tools --lib
+      - name: the sweep's samples run, and none of them is ignored
+        if: always()
+        # The sweep's own property fails when a sample is deleted or renamed: it reads this file's
+        # source and looks for `fn <name>(`. It cannot fail when a sample is `#[ignore]`d, because
+        # the function is still there, and it cannot fail when a sample is `#[cfg(any())]`d, because
+        # then nothing is reported at all - not even an ignore. Those two are this step's job, and
+        # they are the two ways a sample stops driving its tool while the sweep stays green.
+        #
+        # It fails on a name and not on a count, because the suite is not zero-ignored and is not
+        # meant to be: 19 tests are ignored at this tip, all benchmarks and scale probes
+        # (cold_start_100k, cold_start_1m, leak_probe, search_bench, tools_latency and the like)
+        # that are run by hand. A count rule would have to be waived for those, and a rule that is
+        # waived on day one is not a rule.
+        #
+        # The filter is `shape_sweep` and the count is what makes the filter safe: a filter on a
+        # name that has moved runs zero tests and exits 0, which is the silent pass the step above
+        # this one warns about. So the number that ran is compared against the `#[test]` attributes
+        # in the file, and zero against eight fails.
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          cargo test --locked -p reev-agent-tools --lib shape_sweep 2>&1 | tee "$RUNNER_TEMP/sweep.log"
+          log=$(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/sweep.log")
+          ignored=$(printf '%s\n' "$log" | sed -n 's/^test \(.*\) \.\.\. ignored$/\1/p' | sort -u)
+          if [ -n "$ignored" ]; then
+            echo "### IGNORED SAMPLE: a sweep sample is ignored, so the tool it names is driven by nothing:"
+            printf '%s\n' "$ignored"
+            exit 1
+          fi
+          declared=$(grep -c '^#\[test\]' crates/reev-agent-tools/src/shape_sweep.rs)
+          ran=$(printf '%s\n' "$log" | sed -n 's/^test \(shape_sweep::[a-zA-Z0-9_:]*\) \.\.\. ok$/\1/p' | sort -u | wc -l)
+          if [ "$ran" -ne "$declared" ]; then
+            echo "### SWEEP COUNT: $declared #[test] in shape_sweep.rs and $ran ran. A test compiled out reports nothing, not an ignore, so the count is the only thing that sees it."
+            exit 1
+          fi
+          echo "sweep samples: $ran ran, $declared declared, 0 ignored"
       - name: cargo test data and safety crates
         if: always()
         # Ordered by what a failure costs. reev-data first: migrations, backup

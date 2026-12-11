@@ -446,7 +446,7 @@ class ChangeSummaryRow extends ConversationRow {
 class WorkflowRunRow extends ConversationRow {
   const WorkflowRunRow(super.id,
       {required this.runId,
-      required this.name,
+      this.name,
       required this.run,
       this.toolCallId,
       this.artifacts = const [],
@@ -458,8 +458,15 @@ class WorkflowRunRow extends ConversationRow {
 
   final String runId;
 
-  /// Workflow display name for the digest header.
-  final String name;
+  /// Workflow display name for the digest header, or null when the run has
+  /// none. Null is the honest value: the run object carries no name of its own
+  /// (the v4 reducer builds it from runId, toolCallId, status, usage, actors,
+  /// nodes, lastEventSequence - backend/crates/reev-services/src/v4_workflow/
+  /// reducer.rs:70-76), so the name comes from the tool call that launched it.
+  /// The card draws the catalog's own word when this is null, which is what the
+  /// reference does (run.name ?? chat.toolCall.workflow.graph.phase.workflow,
+  /// ref-TaskWorkflowRunLines.tsx:83); it never draws the run id.
+  final String? name;
 
   /// The live projection's run (v4 `workflowRuns.runs[i]`).
   final WorkflowRun run;

@@ -76,7 +76,7 @@ class WorkflowRunDigest extends StatefulWidget {
     this.subagentModelProviderName,
   });
 
-  final String name;
+  final String? name;
   final String runId;
 
   /// The run's launching graph (found by the launching toolCallId); absent =
@@ -330,6 +330,14 @@ class _WorkflowRunDigestState extends State<WorkflowRunDigest> {
       );
     }
 
+    // The one resolver: the run's name when it has one, the catalog's own word
+    // when it does not. The run id is never drawn - the reference resolves
+    // exactly this way (run.name ?? chat.toolCall.workflow.graph.phase.workflow,
+    // ref-TaskWorkflowRunLines.tsx:83) and keeps the id in a data attribute.
+    final displayName = (widget.name?.trim().isNotEmpty ?? false)
+        ? widget.name!.trim()
+        : s.t('chatToolCallWorkflowGraphPhaseWorkflow');
+
     final openDetails =
         widget.onOpenRun == null ? null : () => widget.onOpenRun!();
 
@@ -347,7 +355,7 @@ class _WorkflowRunDigestState extends State<WorkflowRunDigest> {
         children: [
           WorkflowCardHeader(
             kind: kind,
-            name: widget.name,
+            name: displayName,
             expanded: _expanded,
             live: live,
             detail: cardDetail?.detail,

@@ -218,14 +218,25 @@ void main() {
       ],
       workflowRuns: {
         'runs': [
-          {'runId': 'run-1', 'status': 'running', 'name': 'Nightly digest'},
+          // No 'name' key: the v4 reducer builds a run from runId, toolCallId,
+          // status, usage, actors, nodes and lastEventSequence and never sets a
+          // run-level name (v4_workflow/reducer.rs:70-76). A fixture that invents
+          // one describes a wire shape production does not send.
+          {'runId': 'run-1', 'status': 'running'},
         ],
       },
     );
     // Control first: the wire row in the same transcript still renders.
     expect(find.text('hello'), findsWidgets);
-    // The invented row: the run digest, which names the run by its id.
-    expect(find.textContaining('run-1'), findsWidgets);
+    // The invented row: the run digest. No launching tool call in this
+    // transcript, so the run has no name and the card draws the catalog's word -
+    // never the run id, which is data (ref-TaskWorkflowRunLines.tsx:160).
+    expect(find.text('Workflow'), findsWidgets);
+    expect(
+        t.widgetList<Text>(find.byType(Text))
+            .map((w) => w.data ?? '')
+            .where((x) => x.contains('run-1')),
+        isEmpty);
   });
 
   test('an unrecognised wire kind keeps its wire id, so the shipped row draws it',
@@ -304,7 +315,11 @@ void main() {
       ],
       workflowRuns: {
         'runs': [
-          {'runId': 'run-1', 'status': 'running', 'name': 'Nightly digest'},
+          // No 'name' key: the v4 reducer builds a run from runId, toolCallId,
+          // status, usage, actors, nodes and lastEventSequence and never sets a
+          // run-level name (v4_workflow/reducer.rs:70-76). A fixture that invents
+          // one describes a wire shape production does not send.
+          {'runId': 'run-1', 'status': 'running'},
         ],
       },
     ));

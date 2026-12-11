@@ -2419,9 +2419,12 @@ class StateSessionController implements pane.SessionPaneController {
       at.putIfAbsent(index, () => []).add(pane.WorkflowRunRow(
             'workflow:$runId',
             runId: runId,
-            name: (toolCallId == null ? null : launchName[toolCallId]) ??
-                _workTitle(raw) ??
-                runId,
+            // One source, as the reference reads one field: the name comes from
+            // the tool call that launched the run, because the run object has no
+            // name of its own (v4_workflow/reducer.rs:70-76). Null when there is
+            // none, and the card draws the catalog's word - never the run id,
+            // which is data and not text (ref-TaskWorkflowRunLines.tsx:160).
+            name: toolCallId == null ? null : launchName[toolCallId],
             run: run,
             toolCallId: toolCallId,
             artifacts: pane.parseWorkflowRunArtifacts(raw['artifacts']),

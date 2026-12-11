@@ -139,9 +139,21 @@ pub fn trim_command_output(text: &str, max_tokens: usize) -> String {
     let mut out = String::new();
     let mut i = 0;
     let mut omitted_total = 0;
+    // A kept line longer than 400 characters is clipped to fit the budget. The clip used to be
+    // silent: a one-million-character line arrived as 400 characters followed by a footer that
+    // counted lines only, so the marker next to it said nothing had been lost. Count the clipped
+    // characters and name them in the footer.
+    let mut clipped_chars = 0usize;
+    let mut clipped_lines = 0usize;
     while i < n {
         if keep[i] {
-            out.push_str(&lines[i].chars().take(400).collect::<String>());
+            let line = lines[i];
+            let width = line.chars().count();
+            if width > 400 {
+                clipped_chars += width - 400;
+                clipped_lines += 1;
+            }
+            out.push_str(&line.chars().take(400).collect::<String>());
             out.push('\n');
             i += 1;
         } else {
@@ -153,7 +165,13 @@ pub fn trim_command_output(text: &str, max_tokens: usize) -> String {
             out.push_str(&format!("[... {} lines omitted ...]\n", i - s));
         }
     }
-    out.push_str(&format!("[{omitted_total} of {n} lines omitted; rerun with a filter such as grep or tail to see more]"));
+    if clipped_chars > 0 {
+        out.push_str(&format!(
+            "[{omitted_total} of {n} lines omitted; {clipped_chars} characters clipped from {clipped_lines} long line(s); rerun with a filter such as grep or tail to see more]"
+        ));
+    } else {
+        out.push_str(&format!("[{omitted_total} of {n} lines omitted; rerun with a filter such as grep or tail to see more]"));
+    }
     out
 }
 
@@ -629,6 +647,32 @@ pub fn context_usage(used: usize, window: usize, cached: usize, reserve_output: 
 #[cfg(test)]
 mod no_reread_after_a_large_edit_tests {
     use super::edit_result;
+
+    /// A kept line longer than 400 characters is clipped to fit the budget. The clip used to be
+    /// silent: a one-million-character line arrived as 400 characters followed by a footer that
+    /// counted lines only, so the marker beside the cut said nothing had been lost and the model
+    /// could not tell a clipped line from a short one.
+    #[test]
+    fn a_clipped_long_line_is_named_in_the_footer() {
+        let text = format!("{}\nsecond line\n", "x".repeat(1_000_000));
+        let out = crate::trim_command_output(&text, 8000);
+        assert!(out.len() < 1_000, "the line was not clipped: {} bytes", out.len());
+        assert!(
+            out.contains("999600 characters clipped from 1 long line"),
+            "footer does not name the clip: {}",
+            &out[out.len().saturating_sub(220)..]
+        );
+    }
+
+    /// A result whose kept lines all fit keeps the footer it had: the clip clause is not noise
+    /// added to every trimmed result.
+    #[test]
+    fn a_trimmed_result_without_a_long_line_keeps_the_plain_footer() {
+        let text: String = (0..20_000).map(|i| format!("line {i}\n")).collect();
+        let out = crate::trim_command_output(&text, 8000);
+        assert!(out.contains("lines omitted; rerun with a filter"), "{out}");
+        assert!(!out.contains("characters clipped"), "{}", &out[out.len().saturating_sub(220)..]);
+    }
 
     /// The over-cap Edit result used to end "Read the file to verify", which on a large file costs a
     /// full re-read to learn what the model already wrote. Pin the receipt instead of the chore.

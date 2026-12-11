@@ -95,6 +95,30 @@ fn sample_value(schema: &Value) -> Value {
     }
 }
 
+/// The pipeline stamps `truncated` and `pipelineCut` on any result it shortened, for every tool, and
+/// no schema in the contract declared `pipelineCut` at all - so every cut result on every tool failed
+/// its own contract, silently, because the sweep only drove small results. Grep is the sample that
+/// proves it: the fixture is pushed over the budget and the result must validate.
+#[test]
+fn a_grep_result_the_pipeline_cut_validates_against_its_declared_schema() {
+    let d = tempfile::tempdir().unwrap();
+    for i in 0..300 {
+        let body: String = (0..40)
+            .map(|j| format!("fn sample_{i}_{j}() {{ /* {} */ }}", "x".repeat(60)))
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(d.path().join(format!("f{i}.rs")), body).unwrap();
+    }
+    let ctx = ctx_for_tests(d.path());
+    let r = Registry::with_builtin();
+    let o = r.execute(&ctx, "Grep", json!({"pattern": "fn sample_", "output_mode": "content"}));
+    assert!(!o.is_error, "{}", o.text);
+    assert_eq!(o.meta["pipelineCut"].is_object(), true, "the sample has to be cut by the pipeline: {:?}", o.meta.get("truncated"));
+    let schema = schema_for("Grep").expect("Grep declares an output schema");
+    crate::contract::validate(&schema, &o.meta)
+        .unwrap_or_else(|v| panic!("a cut Grep result violates Grep's declared schema: {v:?}"));
+}
+
 /// Agent and Task cannot be driven without a provider, so what this pins is the schema itself: a
 /// result carrying the artifact fields validates against every branch of the oneOf. Before this
 /// patch each branch was additionalProperties:false with no artifact key, so the store's own

@@ -46,6 +46,29 @@
     },
     "total_deferred_tools": {
      "type": "number"
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -937,6 +960,29 @@
       }
      },
      "additionalProperties": false
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -1329,6 +1375,29 @@
        ]
       }
      },
+     "additionalProperties": false
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
      "additionalProperties": false
     }
    },
@@ -1757,6 +1826,29 @@
     "artifactRefused": {
      "type": "string",
      "description": "Why no artifact was written, when one was not: store full, too large to store, store unavailable, no session root."
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -1853,6 +1945,25 @@
     },
     "truncated": {
      "type": "boolean"
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -2052,6 +2163,25 @@
     "artifactRefused": {
      "type": "string",
      "description": "Why no artifact was written, when one was not: store full, too large to store, store unavailable, no session root."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -2213,6 +2343,25 @@
     "artifactRefused": {
      "type": "string",
      "description": "Why no artifact was written, when one was not: store full, too large to store, store unavailable, no session root."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -2403,6 +2552,29 @@
       }
      },
      "additionalProperties": false
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -2503,6 +2675,29 @@
       ],
       "additionalProperties": false
      }
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -2707,6 +2902,29 @@
       "pending",
       "inProgress",
       "completed"
+     ],
+     "additionalProperties": false
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
      ],
      "additionalProperties": false
     }
@@ -3029,6 +3247,29 @@
     "message": {
      "type": "string",
      "minLength": 1
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -3269,6 +3510,29 @@
       ],
       "additionalProperties": false
      }
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -3580,6 +3844,29 @@
     "message": {
      "type": "string",
      "minLength": 1
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -3661,6 +3948,29 @@
     "message": {
      "type": "string",
      "minLength": 1
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -3815,6 +4125,29 @@
     "message": {
      "type": "string",
      "minLength": 1
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -3920,6 +4253,29 @@
       ],
       "additionalProperties": false
      }
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -4020,6 +4376,29 @@
     },
     "previousPlanEnabled": {
      "type": "boolean"
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -4188,6 +4567,29 @@
       ],
       "additionalProperties": false
      }
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -4404,6 +4806,29 @@
      "propertyNames": {
       "type": "string"
      }
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -4509,6 +4934,29 @@
     "error": {
      "type": "string",
      "description": "failure message (status=error only)"
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -4599,6 +5047,29 @@
     },
     "error": {
      "type": "string"
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -4715,6 +5186,29 @@
     },
     "error": {
      "type": "string"
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -4820,6 +5314,29 @@
     },
     "error": {
      "type": "string"
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -4903,6 +5420,29 @@
     },
     "error": {
      "type": "string"
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -5014,6 +5554,29 @@
     },
     "error": {
      "type": "string"
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -5110,6 +5673,29 @@
     },
     "error": {
      "type": "string"
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -5212,6 +5798,29 @@
     },
     "error": {
      "type": "string"
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -5317,6 +5926,29 @@
     },
     "message": {
      "type": "string"
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -5387,6 +6019,29 @@
     "status": {
      "type": "string",
      "const": "accepted"
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -5478,6 +6133,29 @@
       "budget_exhausted",
       "no_active_ask"
      ]
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -5636,6 +6314,29 @@
     "artifactRefused": {
      "type": "string",
      "description": "Why no artifact was written, when one was not: store full, too large to store, store unavailable, no session root."
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -5723,6 +6424,29 @@
     },
     "command": {
      "type": "string"
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -5951,6 +6675,25 @@
       ],
       "additionalProperties": false
      }
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -6632,6 +7375,29 @@
     "artifactRefused": {
      "type": "string",
      "description": "Why no artifact was written, when one was not: store full, too large to store, store unavailable, no session root."
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -7270,6 +8036,29 @@
       "name"
      ],
      "additionalProperties": false
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -7894,6 +8683,29 @@
       "name"
      ],
      "additionalProperties": false
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -8102,6 +8914,29 @@
     },
     "overwritten": {
      "type": "boolean"
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -8233,6 +9068,29 @@
     "durationMs": {
      "type": "integer",
      "minimum": 0
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -8399,6 +9257,25 @@
     },
     "truncated": {
      "type": "boolean"
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -9097,6 +9974,29 @@
     "artifactRefused": {
      "type": "string",
      "description": "Why no artifact was written, when one was not: store full, too large to store, store unavailable, no session root."
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -9205,6 +10105,29 @@
     "backgroundTaskId": {
      "type": "string",
      "minLength": 1
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -9298,6 +10221,29 @@
     },
     "response": {
      "type": "string"
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -9897,6 +10843,29 @@
       "name"
      ],
      "additionalProperties": false
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -10057,6 +11026,29 @@
       ],
       "additionalProperties": false
      }
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [
@@ -10164,6 +11156,29 @@
       ],
       "additionalProperties": false
      }
+    },
+    "truncated": {
+     "type": "boolean",
+     "description": "True when the text the model reads is not the whole of what the tool produced, whether the tool cut it or the result pipeline did."
+    },
+    "pipelineCut": {
+     "type": "object",
+     "description": "Present when the result pipeline shortened the text after the tool built its meta: producedBytes and deliveredBytes.",
+     "properties": {
+      "producedBytes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "deliveredBytes": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "producedBytes",
+      "deliveredBytes"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [

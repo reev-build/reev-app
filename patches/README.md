@@ -64,6 +64,16 @@ everybody, and a thing that cannot be reconstructed later.
    you expected. `cargo test <filter>` exits 0 when the filter matches nothing, so
    "exit 0" beside "0 tests run" reads exactly like a green - which is how a run
    that executed nothing gets reported as a pass.
+   An evidence line names the tests it ran, not the filter it used. A filter that
+   matches nothing is the easy case above; the hard case is a filter that matches
+   the wrong tests. `cargo test --lib trim` matched four older trim tests and a
+   plain-footer test while the test just written was named
+   `a_clipped_long_line_is_named_in_the_footer`, which contains no `trim` - so a
+   line reporting "5 passed" was true about a filter and silent about the
+   assertion that had executed zero times. Name them: "cargo test --lib clipped:
+   1 passed (a_clipped_long_line_is_named_in_the_footer)". A reader can check a
+   name against the file; nobody can check a count against a filter they cannot
+   see.
    The two toolchains fail differently. Cargo: a killed rustc exits
    101 and prints `(signal: 9, SIGKILL: kill)`, and cargo does not run tests after
    a failed compile, so checking the code or grepping the log cannot produce a
@@ -73,6 +83,20 @@ everybody, and a thing that cannot be reconstructed later.
    listed, because a run killed during compilation can exit 0 having never reached
    the later files. Never run `target/debug/deps/<binary>` or a `.dill` by hand to
    get a result: that is the one path to a stale green.
+
+   A local suite that times out is not a suite hang, and the gate log settles it
+   in one look. The dart-packages step runs whole packages -
+   `for d in packages/*; do (cd "$d" && timeout "$ceiling" flutter test --no-pub
+   -j 1); done`, with only reev_pdf_preview skipped - so a real hang cannot pass
+   silently: the job reports KILLED with no summary line, which is a red. A local
+   run that sits at 0.7% CPU having written nothing is the first `flutter test`
+   in that package compiling the harness on a cold box, and it was diagnosed as a
+   possible deadlock anyway while the last green gate already had that file
+   passing. Before a local timeout becomes a defect claim, read the gate log for
+   that file and that sha; if it ran and passed there, the timeout is the lane's
+   toolchain and belongs nowhere near the app. The log proves the file ran and
+   passed, not how long it took - the package's per-file timestamps land in the
+   same second.
 
    An empty result is a question about the reader, not an answer about the
    thing. `Declared-Files` may be a multi-line list, the label on its own line
@@ -127,6 +151,32 @@ everybody, and a thing that cannot be reconstructed later.
 
    If `git am` stops, `git am --abort` restores the tree. Do not hand-resolve a
    conflict and do not push the partial state.
+
+   A patch-id mismatch on a patch that carries a binary is expected, and it is not
+   evidence of a different change. The patch file holds the image as a literal
+   block and the commit holds git's binary delta, and patch-id hashes that text,
+   so the two disagree on a correct placement: one patch-id read d3025f17 against
+   the landed 0757f2d0 with an identical file set and diffstat. On a
+   binary-carrying patch the comparison that means something is the file list and
+   the diffstat.
+
+   A cut is not landed until a sha is readable from the repo, and "with the
+   placer" is not a state. Two cuts - e683894d and 0893e881 - were believed landed
+   for two days and existed nowhere: 422 from both repos, and absent from a full
+   clone of the gate repo with every ref fetched. A queue accepting a patch is not
+   the patch landing; `git log` on the landing ref is.
+
+   The same rule governs a sha written into a commit body or a doc: it has to be
+   readable from a repo. Two sentences had to be re-cut because they cited
+   24e76983 and e86bd59f, lane-local commits that nobody reading the repo could
+   check. Cite a path and a line at the base the patch names, or cite a pushed
+   sha; anything else is a claim the reader cannot verify.
+
+   A doc commit's citations must be true at its own commit, which decides the
+   order a doc patch goes in: before the code that moves the lines it cites, not
+   after. A paragraph describing a fix that has not landed reads as documentation
+   of the tree and is not, and nothing in the text lets the next reader tell the
+   difference.
 
 4. **The commit carries the row it closes** as a trailer line:
 

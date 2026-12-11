@@ -232,6 +232,26 @@ pub fn trim_tool_output(text: &str, max_tokens: usize, head_frac: f64) -> String
             char_fill = true;
         }
     }
+    // A side is empty when it has no content of the line the loops broke on, not when it has no
+    // content at all. With a short first line the whole-line loops filled the head with it and left
+    // the long line for the tail, so the tail was filled from the end of that line and its
+    // beginning - the part a reader starts from - was never delivered. Frontmatter is not a head:
+    // give the head the start of the line it broke on, out of the head budget it has left.
+    if !head_s.is_empty() && head.len() < lines.len() {
+        let tail_start = lines.len().saturating_sub(tail.len());
+        if head.len() < tail_start {
+            let room = hb.saturating_sub(head_s.chars().count());
+            if room > 0 {
+                let take: String = lines[head.len()].chars().take(room).collect();
+                if !take.is_empty() {
+                    head_s.push('\n');
+                    head_s.push_str(&take);
+                    char_fill = true;
+                }
+            }
+        }
+    }
+
     let total_chars = text.chars().count();
     let mark = if char_fill {
         let dropped = total_chars - head_s.chars().count() - tail_s.chars().count();
@@ -647,6 +667,51 @@ pub fn context_usage(used: usize, window: usize, cached: usize, reserve_output: 
 #[cfg(test)]
 mod no_reread_after_a_large_edit_tests {
     use super::edit_result;
+
+    /// A short first line must not cost the head of the line after it. The whole-line loops fill
+    /// the head with the frontmatter and leave the long line to the tail, so before this the model
+    /// got the title, the marker and the END of the body - 10,685 characters of a 1,000,000
+    /// character result, with the beginning gone.
+    #[test]
+    fn a_short_first_line_does_not_cost_the_head_of_the_long_line() {
+        let text = format!("frontmatter\n{}", "y".repeat(1_000_000));
+        let out = crate::trim_tool_output(&text, 8000, 0.6);
+        assert!(out.starts_with("frontmatter\n"), "{}", &out[..40.min(out.len())]);
+        let body: String = out.chars().skip("frontmatter\n".len()).take(64).collect();
+        assert!(body.chars().all(|c| c == 'y'), "the head of the long line is not delivered: {body:?}");
+        assert!(out.ends_with('y'), "the tail is still delivered");
+        assert!(out.chars().count() < 27_000, "{}", out.chars().count());
+    }
+
+    /// The lone long line already came back with both ends; the fix must not fill a side twice.
+    #[test]
+    fn a_lone_long_line_still_keeps_both_ends() {
+        let text = "x".repeat(1_000_000);
+        let out = crate::trim_tool_output(&text, 8000, 0.6);
+        assert!(out.starts_with('x') && out.ends_with('x'), "both ends, one line");
+        assert!(out.chars().count() < 27_000, "{}", out.chars().count());
+    }
+
+    /// A body that fits comes back whole, with no marker at all.
+    #[test]
+    fn a_body_that_fits_comes_back_whole() {
+        let text = "frontmatter\nshort body\n";
+        let out = crate::trim_tool_output(text, 8000, 0.6);
+        assert_eq!(out, text);
+    }
+
+    /// Bash's own trim is not this function: it takes the line into its tail set first and clips it
+    /// from the start, so it keeps the head and its footer names the clip. Measured through the
+    /// registry at 524 bytes for a 1,000,000-character line; pinned here so a change to the generic
+    /// trim cannot be copied into this one by reflex.
+    #[test]
+    fn the_shell_trim_still_keeps_the_head_of_a_long_line() {
+        let text = "x".repeat(1_000_000);
+        let out = crate::trim_command_output(&text, 8000);
+        assert!(out.starts_with(&"x".repeat(400)), "the head is kept");
+        assert!(!out.contains(&"x".repeat(401)), "and clipped at 400");
+        assert!(out.contains("999600 characters clipped from 1 long line"), "{}", &out[out.len().saturating_sub(160)..]);
+    }
 
     /// A kept line longer than 400 characters is clipped to fit the budget. The clip used to be
     /// silent: a one-million-character line arrived as 400 characters followed by a footer that

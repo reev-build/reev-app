@@ -71,6 +71,34 @@ Grep's silent prefix and a multiline match that printed its first line and dropp
 failure: the model cannot tell a short answer from a cut one, so it reasons on a fragment as if it were
 the whole.
 
+## The four tools with no capture of their own
+
+The four rows above with no capture - js, WebFetch, Agent, Task - are declared and pre-empted, and three
+of them cannot be reached from `Registry::with_builtin()` at all. That distinction matters more than
+their numbers: a budget declared on a path nothing can reach describes a surface that does not exist
+there.
+
+- **js** ships only with the embedded QuickJS runtime: `#[cfg(feature = "quickjs")]` at `lib.rs:660-662`.
+  In a build without that feature the tool is not registered, and `Registry::execute` answers
+  `Unknown tool: js` with `text_bytes=16, is_error=true` - measured on a harness rebuilt at this commit,
+  so that is the tip tree refusing, not a stale binary.
+- **WebFetch, Agent, Task** are not in `with_builtin()` at all. That registry is the local set - fs,
+  search, repo_map, Bash and its task tools, ApplyPatch, AskUserQuestion, todo. Agent and Task need a
+  model at runtime; WebFetch needs egress. They are reachable only through whatever registry the runtime
+  assembles, which is not the one this file's arithmetic was checked against.
+
+What the arithmetic says, as arithmetic and not as measurement: every one of the four declares a budget
+its trim pre-empts, the way Bash's is pre-empted. Agent and Task override `max_output_tokens` with
+`budget_tokens(contract)` = `max_output_bytes / 4` (`messaging.rs:23-25`), so 120,000 bytes gives 30,000
+tokens and a trim ceiling of 99,000 characters. WebFetch and js declare no override (`web.rs`,
+`jsrepl/tool.rs`), so they take the registry default of 8,000 tokens - a 26,400-character ceiling -
+against declared budgets of 100,000 and 65,536 bytes. No input makes any of those four budgets fire.
+
+Every constant above was read at this commit: the 8,000-token default (`lib.rs:626`), the 3.3
+characters-per-token ceiling (`reev-context/src/lib.rs:95`), `budget_tokens`' division by four
+(`messaging.rs:23-25`), and the four `maxModelBytes` values in `contract/tools.json`. None of the four
+tools could be run, so nothing in this section is a measurement of what the model receives.
+
 **Two vocabularies in one result.** Measured at `9c9833c0` through `Registry::execute_resolved`, so
 everything after input preparation is the real pipeline. Grep, with a stub declaring no
 `max_output_tokens` as the real tool does, was fed 60,060 bytes of Grep-shaped lines. The model received

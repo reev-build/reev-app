@@ -1262,8 +1262,10 @@ pub fn build_production_agent(
             let r = Arc::new(r);
             eng.set_file_rewinder(r.clone());
             eng.set_turn_observer(r);
+            reev_hub::rewind::set_rewinder_available(true);
         }
         Err(e) => {
+            reev_hub::rewind::set_rewinder_available(false);
             log::error!("REEV_HISTORY_RECOVERY store=snapshots action=unavailable err={e}");
             eprintln!("reev: snapshot store unavailable, rewind disabled: {e}");
         }

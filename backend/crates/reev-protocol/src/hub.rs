@@ -165,6 +165,9 @@ pub struct HubConfig {
     /// Host source for `v4/conversation/fileRewindPreview`. Read-only by contract: answered from a
     /// preview path with no write in it, never from the apply command.
     pub file_rewind_preview: Option<FileRewindPreviewFn>,
+    /// Whether a rewind is possible in this process: `actions.canRewindFiles` is written on a turn
+    /// header only when this answers true. None = the store never opened.
+    pub can_rewind_files: Option<CanRewindFilesFn>,
     /// Host source for `v4/conversation/turnChanges`: `(sessionId, turnId?)` -> the result object,
     /// one turn's changes or the session summary. None = `fault.turnChanges.unsupported`.
     pub turn_changes: Option<TurnChangesFn>,
@@ -210,6 +213,10 @@ pub type FileChangesFn = Arc<dyn Fn(&str, &crate::frame::Row) -> Result<Value, (
 /// command: a preview that can reach an apply is the defect this query exists to remove, so the two
 /// must not share an entry point.
 pub type FileRewindPreviewFn = Arc<dyn Fn(&str, &crate::frame::Row) -> Result<Value, (String, String)> + Send + Sync>;
+
+/// Host answer to "can this build rewind files at all": the snapshot store opened at boot. Read when
+/// a turn header is written, for `actions.canRewindFiles`. None = no rewinder.
+pub type CanRewindFilesFn = Arc<dyn Fn() -> bool + Send + Sync>;
 
 /// Host source for `v4/conversation/turnChanges`: `(sessionId, turnId?)` -> the result object.
 /// None = `fault.turnChanges.unsupported`.
@@ -282,6 +289,7 @@ impl HubConfig {
             pong_timeout_ms: crate::limits::WS_PONG_TIMEOUT_MS,
             file_changes: None,
             file_rewind_preview: None,
+            can_rewind_files: None,
             turn_changes: None,
             devices: None,
             on_session_write: None,
@@ -1182,7 +1190,11 @@ impl Hub {
         let cfg = Arc::new(cfg);
         // The row a surface draws and the `turnChanges` method answer from one recorder: both go
         // through the same `turn_changes` hook.
-        let bridge = Arc::new(crate::v4_bridge::V4Bridge::new().with_turn_changes(cfg.turn_changes.clone()));
+        let bridge = Arc::new(
+            crate::v4_bridge::V4Bridge::new()
+                .with_turn_changes(cfg.turn_changes.clone())
+                .with_can_rewind_files(cfg.can_rewind_files.clone()),
+        );
         let hub = Self {
             st: Arc::new(Mutex::new(State {
                 sessions: HashMap::new(),

@@ -48,6 +48,18 @@ impl SnapshotRewinder {
     }
 }
 
+/// Whether this process opened the snapshot store, i.e. whether a rewind is possible at all. Set once
+/// at boot by whoever opens the store, and read when a turn header decides `actions.canRewindFiles`.
+static REWINDER_AVAILABLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_rewinder_available(ok: bool) {
+    REWINDER_AVAILABLE.store(ok, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn rewinder_available() -> bool {
+    REWINDER_AVAILABLE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// `v4/conversation/fileRewindPreview` over the engine's read-only preview.
 ///
 /// The row already names its turn: the v4 bridge stamps `turnId` on every row it builds (the row

@@ -1009,6 +1009,9 @@ impl HubRuntime {
                     // read-only preview (`session/previewFileRewind`). The callback reads the turn id the
                     // row already carries and can reach no restore, so a preview cannot become an apply.
                     hc.file_rewind_preview = Some(reev_hub::rewind::preview_callback(hc.services.clone()));
+                    // `actions.canRewindFiles` on a turn header: true only when the snapshot store opened
+                    // at boot, which is the one fact that decides whether a rewind can happen at all.
+                    hc.can_rewind_files = Some(std::sync::Arc::new(reev_hub::rewind::rewinder_available));
                     let hc = hc.with_engine_executor();
                     let hub = Hub::new(hc);
                     reev_hub::share_svc::bind_hub(&hub);

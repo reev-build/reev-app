@@ -154,6 +154,9 @@ pub struct V4Bridge {
     /// Host source for a turn's change summary, the same hook the hub's `turnChanges` method answers
     /// from. None = rows carry no `fileChanges`, as before.
     turn_changes: Option<crate::hub::TurnChangesFn>,
+    /// Host answer to "can this build rewind files": the snapshot store opened. None = no rewinder,
+    /// and a header then carries no `actions.canRewindFiles`.
+    can_rewind_files: Option<crate::hub::CanRewindFilesFn>,
 }
 
 /// The turn's change summary in the reference's own shape (`transport.ts:632`: `files`, `additions`,
@@ -333,6 +336,11 @@ impl V4Bridge {
     /// `turn_changes`, so a row and the `turnChanges` method answer from one recorder.
     pub fn with_turn_changes(mut self, f: Option<crate::hub::TurnChangesFn>) -> Self {
         self.turn_changes = f;
+        self
+    }
+
+    pub fn with_can_rewind_files(mut self, f: Option<crate::hub::CanRewindFilesFn>) -> Self {
+        self.can_rewind_files = f;
         self
     }
 
@@ -890,6 +898,16 @@ impl V4Bridge {
                     // turn changed nothing or was never observed - see turn_file_changes.
                     if let Some(fc) = turn_file_changes(self.turn_changes.as_ref(), &sid, st.turn.as_str()) {
                         hdr["fileChanges"] = fc;
+                    }
+                    // A finished turn can be rewound when it changed files that are still changed and
+                    // the host's snapshot store opened. The reference computes the same field from
+                    // `row.fileChanges?.state === "active"` and deletes it otherwise
+                    // (product-projection.ts:1332-1338); our recorder's word for "still in effect" is
+                    // "applied", `FileState::Reverted` being the other. Absent rather than false: the
+                    // client's guard reads `=== true`, and a false is a value to draw.
+                    let in_effect = hdr["fileChanges"]["state"].as_str() == Some("applied");
+                    if in_effect && self.can_rewind_files.as_ref().is_some_and(|f| f()) {
+                        hdr["actions"] = json!({"canRewindFiles": true});
                     }
                     out.push(Delta::RowUpserted { row: base(rid, hdr) });
                 }

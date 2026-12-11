@@ -149,3 +149,60 @@ fn a_turn_with_no_edits_carries_no_field_rather_than_zeros() {
     assert_eq!(h.len(), 1, "{d:?}");
     assert!(h[0].1.get("fileChanges").is_none(), "absent, not zeros: {}", h[0].1);
 }
+
+// ---- canRewindFiles: whether the header says a rewind is possible -------------------------------
+
+fn bridge_with_rewind(
+    rec: std::sync::Arc<reev_agent_tools::change_log::ChangeRecorder>,
+    can: bool,
+) -> V4Bridge {
+    let r = rec.clone();
+    let hook: reev_protocol::hub::TurnChangesFn = std::sync::Arc::new(move |sid: &str, t: Option<&str>| {
+        r.turn_changes_payload(sid, t).map_err(|e| ("fault.turnChanges.encode".to_string(), e))
+    });
+    let answer: reev_protocol::hub::CanRewindFilesFn = std::sync::Arc::new(move || can);
+    V4Bridge::new().with_turn_changes(Some(hook)).with_can_rewind_files(Some(answer))
+}
+
+/// A turn that edited one file, closed, with the store answer given by `can`.
+fn closed_header_with_edit(can: bool) -> Value {
+    use reev_agent_tools::ports::FileHistoryPort;
+    let dir = tempfile::tempdir().unwrap();
+    let ws = dir.path().join("ws");
+    std::fs::create_dir_all(&ws).unwrap();
+    let f = ws.join("a.txt");
+    std::fs::write(&f, "one\n").unwrap();
+    let rec = std::sync::Arc::new(reev_agent_tools::change_log::ChangeRecorder::new(dir.path().join("sessions")));
+    FileHistoryPort::before_edit(&*rec, "s1", "t1", &ws, std::slice::from_ref(&f)).unwrap();
+    std::fs::write(&f, "one\ntwo\n").unwrap();
+    FileHistoryPort::after_edit(&*rec, "s1", "t1", &ws, std::slice::from_ref(&f)).unwrap();
+    let b = bridge_with_rewind(rec, can);
+    run(&b, ev("turn.started", 1, 1_000, json!({"turnId": "t1", "input": "hi"})));
+    let d = run(&b, ev("turn.completed", 2, 9_000, json!({"duration": 7_500, "response": "ok"})));
+    headers(&d)[0].1.clone()
+}
+
+#[test]
+fn a_finished_turn_that_changed_files_can_be_rewound_when_the_store_opened() {
+    let h = closed_header_with_edit(true);
+    assert_eq!(h["actions"]["canRewindFiles"], true, "the header claims the capability: {h}");
+    assert_eq!(h["fileChanges"]["state"], "applied", "the state the claim is computed from: {h}");
+}
+
+#[test]
+fn the_same_turn_is_not_rewindable_when_the_store_could_not_open() {
+    let h = closed_header_with_edit(false);
+    assert!(h.get("actions").is_none(), "no capability claimed when the store never opened: {h}");
+    assert!(h.get("fileChanges").is_some(), "and the turn's changes are still reported: {h}");
+}
+
+#[test]
+fn a_turn_that_changed_nothing_is_not_rewindable_even_with_the_store_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let rec = std::sync::Arc::new(reev_agent_tools::change_log::ChangeRecorder::new(dir.path().join("sessions")));
+    let b = bridge_with_rewind(rec, true);
+    run(&b, ev("turn.started", 1, 1_000, json!({"turnId": "t1", "input": "hi"})));
+    let d = run(&b, ev("turn.completed", 2, 9_000, json!({"duration": 7_500})));
+    let h = headers(&d)[0].1.clone();
+    assert!(h.get("actions").is_none(), "nothing to rewind is not a rewindable turn: {h}");
+}

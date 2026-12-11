@@ -71,12 +71,27 @@ Grep's silent prefix and a multiline match that printed its first line and dropp
 failure: the model cannot tell a short answer from a cut one, so it reasons on a fragment as if it were
 the whole.
 
-**Two vocabularies in one result.** Grep's trim ceiling is the same 26,400 characters and its contract
-budget is 20,000 bytes, so a Grep result between those sizes carries the trim's `[... N lines omitted ...]`
-in the middle and `[Tool output truncated by resultBudget: originalBytes=..., maxModelBytes=20000, ...]`
-at the end. That is arithmetic from the two constants, and it is the instance the one-vocabulary rule
-below is written against; the run that confirms it end to end is still owed, so this paragraph is the
-last one to finish.
+**Two vocabularies in one result.** Measured at `9c9833c0` through `Registry::execute_resolved`, so
+everything after input preparation is the real pipeline. Grep, with a stub declaring no
+`max_output_tokens` as the real tool does, was fed 60,060 bytes of Grep-shaped lines. The model received
+20,000 bytes carrying the trim's `[... 432 lines omitted (60060 chars total) ...]` in the middle and the
+resultBudget suffix at the end. The suffix reports `originalBytes=26466`: the trim produced 26,466 bytes
+- 26,400 characters plus the 66-byte marker - and `apply` cut that to 20,000. Two cuts, two vocabularies,
+one result; the count also proves the order, because only a suffix written after the trim can report the
+pre-apply size.
+
+The same run over Bash, with a stub declaring `Some(8000)` as the real tool does, was fed 1,100,035 bytes
+and returned 14,590 bytes with no resultBudget string anywhere: the trim's marker was the only
+vocabulary. That is within 30 bytes of the 14,620 bytes the real Bash tool returned on Dec 9, so the
+pipeline behaves the same on both paths.
+
+Two mutations, each red on the right assertion: deleting the `apply` call fails on the resultBudget
+suffix, and replacing the trim with a pass-through fails on the trim's marker. The numbers are confirmed
+by a failing test, not only by a passing one.
+
+Both constants still stand at `1bb35e3e` - the registry default is 8,000 tokens (`lib.rs:626`), so the
+ceiling is 26,400 characters (`reev-context/src/lib.rs:95`), and Grep's contract budget is 20,000 bytes
+(`contract/tools.json`) - so these numbers carry forward rather than being re-measured here.
 
 ## Bash: a correction, not a deletion
 

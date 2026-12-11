@@ -37,10 +37,16 @@ single-line result reaches the model as 400 characters followed by `[0 of 1 line
 characters clipped from 1 long line(s); rerun with a filter such as grep or tail to see more]`. Before
 that fix the same result arrived with a footer that counted lines only, so the marker beside the cut
 said nothing had been lost. This is Bash-only. The generic trim names its own cut by unit
-(`reev-context/src/lib.rs:238-241`: `[... N characters omitted (M chars total) ...]` when it filled by
+(`reev-context/src/lib.rs:258`: `[... N characters omitted (M chars total) ...]` when it filled by
 character). Both are still footer-level: neither marks the clip inline where it happens, because that
 would change the text of every kept long line, and the envelope below is where the cut belongs once a
 file holds the rest.
+
+**Changed since this paragraph was first written.** The generic trim used to lose the beginning of a
+long line whenever a short line came before it: the head was filled with the frontmatter, the long line
+was left to the tail, and only its end was filled in. Since `0c6290a6` it keeps that beginning too
+(`reev-context/src/lib.rs:235`). A reader who learned the older behaviour from an earlier version of
+this file is holding a fact that has changed.
 
 ## What the flags cannot see today
 

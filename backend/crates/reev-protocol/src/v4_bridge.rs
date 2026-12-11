@@ -207,6 +207,19 @@ fn row(v: Value) -> Row {
 /// the id is the last resort, so a row is never blank while something about it is known. `||` skips an
 /// empty string, so an empty description falls through to the command rather than naming the row nothing.
 fn bg_task_title(j: &Value) -> String {
+    // The `taskId` candidate is dead for every job this tree emits, and it stays.
+    // The only producer of a background job is engine.rs:2960, which sets
+    // `"toolName": "Bash"` and a command unconditionally, so `description` or
+    // `command` always answers first. The other `taskKind` hits under
+    // backend/crates are this file's own reader and two test fixtures - readers
+    // and fixtures, not producers.
+    //
+    // It is kept because the order above is the reference's, not one engine's
+    // habits: background-tasks.ts:840-846 falls back to the task id in the same
+    // place, so a producer outside this tree that reaches it gets the row named
+    // by its id, which is what the reference does in that case too. Do not
+    // "fix" this for our own producer - there is nothing to fix, and a producer
+    // built on the assumption that this line is exercised would land on it.
     ["description", "command", "toolName", "taskId"]
         .iter()
         .find_map(|k| j.get(*k).and_then(Value::as_str).filter(|s| !s.is_empty()))

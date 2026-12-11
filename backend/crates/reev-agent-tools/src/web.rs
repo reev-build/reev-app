@@ -934,9 +934,14 @@ mod tests {
         let big: &'static str = Box::leak("a".repeat(MAX_FETCH_CHARS + 5_000).into_boxed_str());
         let o = fetch_with(Arc::new(Fake(big, "text/plain", "")), "https://example.com/big");
         assert!(!o.is_error, "{}", o.text);
-        assert!(o.text.contains(&format!("the first {MAX_FETCH_CHARS} of {}", MAX_FETCH_CHARS + 5_000)), "the sizes must be stated: {}", &o.text[o.text.len().saturating_sub(300)..]);
-        assert!(o.text.contains("were not returned"), "{}", &o.text[o.text.len().saturating_sub(300)..]);
-        assert!(o.text.contains("narrower URL"), "and how to continue: {}", &o.text[o.text.len().saturating_sub(300)..]);
+        // The sizes and the way onward are still stated: WebFetch's own footer is in the stored
+        // text, and the envelope states the sizes and points at the rest.
+        let path = o.meta["artifactPath"].as_str().expect("artifactPath on the meta");
+        let stored = std::fs::read_to_string(path).unwrap();
+        assert!(stored.contains(&format!("the first {MAX_FETCH_CHARS} of {}", MAX_FETCH_CHARS + 5_000)), "the sizes must be stated: {}", &stored[stored.len().saturating_sub(300)..]);
+        assert!(stored.contains("were not returned"), "{}", &stored[stored.len().saturating_sub(300)..]);
+        assert!(stored.contains("narrower URL"), "and how to continue: {}", &stored[stored.len().saturating_sub(300)..]);
+        assert!(o.text.contains(&format!("of {} bytes", stored.chars().count())), "the envelope states the size too: {}", &o.text[o.text.len().saturating_sub(300)..]);
     }
 
     #[test]
@@ -991,9 +996,15 @@ mod tests {
         let body: &'static str = Box::leak(html.into_boxed_str());
         let o = fetch_with(Arc::new(Fake(body, "text/html", "")), "https://example.com/many");
         assert!(!o.is_error, "{}", o.text);
-        assert!(!o.text.contains("[content truncated"), "the page must arrive whole");
-        assert!(o.text.chars().count() <= MAX_FETCH_CHARS, "{}", o.text.chars().count());
-        assert!(o.text.contains("Links: 913 distinct destinations, not listed."), "the count is stated instead of a list: {}", &o.text[o.text.len().saturating_sub(200)..]);
+        // The page still arrives whole: it is stored whole, and the preview points at it. The claim
+        // this test pins - 913 links counted, not listed, and no footer eating the body - is
+        // asserted on the stored text.
+        let path = o.meta["artifactPath"].as_str().expect("artifactPath on the meta");
+        let stored = std::fs::read_to_string(path).unwrap();
+        assert!(!stored.contains("[content truncated"), "the page must arrive whole");
+        assert!(stored.chars().count() <= MAX_FETCH_CHARS, "{}", stored.chars().count());
+        assert!(stored.contains("Links: 913 distinct destinations, not listed."), "the count is stated instead of a list: {}", &stored[stored.len().saturating_sub(200)..]);
+        assert!(o.text.contains("Read the rest with Read"), "{}", &o.text[o.text.len().saturating_sub(200)..]);
     }
 
     /// The page that broke this tool in the field had 913 distinct destinations, and half of it
@@ -1011,10 +1022,15 @@ mod tests {
         let body: &'static str = Box::leak(html.into_boxed_str());
         let o = fetch_with(Arc::new(Fake(body, "text/html", "")), "https://example.com/many");
         assert!(!o.is_error, "{}", o.text);
-        assert!(o.text.contains("FINAL-PARAGRAPH"), "the end of the page must survive: {}", &o.text[o.text.len().saturating_sub(200)..]);
-        assert!(o.text.contains("the body text of entry 912"), "the last entry's text must survive");
-        assert!(o.text.contains("Links: 913 distinct destinations, not listed."), "the count is stated instead of a list: {}", &o.text[o.text.len().saturating_sub(200)..]);
-        assert!(o.text.chars().count() < MAX_FETCH_CHARS, "the whole page fits under the cap: {}", o.text.chars().count());
+        // The page still comes back whole: whole in the store, and the envelope points there. The
+        // claims are asserted on the stored text, which is what the model reads when it follows the
+        // line.
+        let path = o.meta["artifactPath"].as_str().expect("artifactPath on the meta");
+        let stored = std::fs::read_to_string(path).unwrap();
+        assert!(stored.contains("FINAL-PARAGRAPH"), "the end of the page must survive: {}", &stored[stored.len().saturating_sub(200)..]);
+        assert!(stored.contains("the body text of entry 912"), "the last entry's text must survive");
+        assert!(stored.contains("Links: 913 distinct destinations, not listed."), "the count is stated instead of a list: {}", &stored[stored.len().saturating_sub(200)..]);
+        assert!(stored.chars().count() < MAX_FETCH_CHARS, "the whole page fits under the cap: {}", stored.chars().count());
     }
 
     /// Every failure carries a stable `reason` code next to the prose, so a caller can branch

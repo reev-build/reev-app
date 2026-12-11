@@ -66,6 +66,68 @@ fn samples() -> Vec<(&'static str, Value)> {
     ]
 }
 
+/// A value that satisfies a property schema, for the fields a branch requires: the const or the
+/// first enum member when there is one, otherwise a value of the declared type.
+fn sample_value(schema: &Value) -> Value {
+    if let Some(c) = schema.get("const") {
+        return c.clone();
+    }
+    if let Some(e) = schema.get("enum").and_then(|v| v.as_array()) {
+        if let Some(first) = e.first() {
+            return first.clone();
+        }
+    }
+    match schema.get("type").and_then(|v| v.as_str()) {
+        Some("string") => json!("x"),
+        Some("integer") | Some("number") => json!(1),
+        Some("boolean") => json!(true),
+        Some("array") => json!([sample_value(schema.get("items").unwrap_or(&json!({})))]),
+        Some("object") => {
+            let mut o = serde_json::Map::new();
+            if let Some(p) = schema.get("properties").and_then(|v| v.as_object()) {
+                for (k, v) in p {
+                    o.insert(k.clone(), sample_value(v));
+                }
+            }
+            Value::Object(o)
+        }
+        _ => json!("x"),
+    }
+}
+
+/// Agent and Task cannot be driven without a provider, so what this pins is the schema itself: a
+/// result carrying the artifact fields validates against every branch of the oneOf. Before this
+/// patch each branch was additionalProperties:false with no artifact key, so the store's own
+/// unconditional fields were forbidden by the tool's own contract.
+#[test]
+fn an_agent_result_carrying_artifact_fields_validates_against_every_branch() {
+    for tool in ["Agent", "Task"] {
+        let schema = schema_for(tool).expect("declares an output schema");
+        let branches = schema
+            .get("oneOf")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_else(|| vec![schema.clone()]);
+        assert!(!branches.is_empty(), "{tool} has no branch to check");
+        for (i, br) in branches.iter().enumerate() {
+            let mut m = json!({});
+            let props = br.get("properties").and_then(|v| v.as_object()).cloned().unwrap_or_default();
+            for k in br.get("required").and_then(|v| v.as_array()).cloned().unwrap_or_default() {
+                let k = k.as_str().unwrap_or_default();
+                m[k] = match props.get(k) {
+                    Some(prop) => sample_value(prop),
+                    None => json!("x"),
+                };
+            }
+            m["artifactBytes"] = json!(40_000);
+            m["artifactComplete"] = json!(true);
+            m["artifactPath"] = json!(".reev/tool-results/s/agent-0001.txt");
+            crate::contract::validate(br, &m)
+                .unwrap_or_else(|v| panic!("{tool} branch {i} rejects the artifact fields: {v:?}\n{m}"));
+        }
+    }
+}
+
 /// The schema a tool's result must satisfy: the dumped contract when it has one, otherwise our own
 /// harness schema (`output_schemas`). Tools with neither are the invisible ones.
 fn schema_for(name: &str) -> Option<serde_json::Value> {

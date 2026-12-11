@@ -1740,6 +1740,23 @@
       }
      },
      "additionalProperties": false
+    },
+    "artifactPath": {
+     "type": "string",
+     "description": "Where the whole output is stored, when it was stored. Absent when the result fitted the preview or nothing could be written."
+    },
+    "artifactBytes": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Bytes the tool produced, before the preview."
+    },
+    "artifactComplete": {
+     "type": "boolean",
+     "description": "True only when the stored bytes are the whole of what the tool produced. False for a tool that captures its own output."
+    },
+    "artifactRefused": {
+     "type": "string",
+     "description": "Why no artifact was written, when one was not: store full, too large to store, store unavailable, no session root."
     }
    },
    "required": [
@@ -2018,6 +2035,23 @@
     "appliedOffset": {
      "type": "integer",
      "minimum": 0
+    },
+    "artifactPath": {
+     "type": "string",
+     "description": "Where the whole output is stored, when it was stored. Absent when the result fitted the preview or nothing could be written."
+    },
+    "artifactBytes": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Bytes the tool produced, before the preview."
+    },
+    "artifactComplete": {
+     "type": "boolean",
+     "description": "True only when the stored bytes are the whole of what the tool produced. False for a tool that captures its own output."
+    },
+    "artifactRefused": {
+     "type": "string",
+     "description": "Why no artifact was written, when one was not: store full, too large to store, store unavailable, no session root."
     }
    },
    "required": [
@@ -2166,6 +2200,19 @@
     },
     "truncated": {
      "type": "boolean"
+    },
+    "artifactBytes": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Bytes the tool produced, before the preview."
+    },
+    "artifactComplete": {
+     "type": "boolean",
+     "description": "True only when the stored bytes are the whole of what the tool produced. False for a tool that captures its own output."
+    },
+    "artifactRefused": {
+     "type": "string",
+     "description": "Why no artifact was written, when one was not: store full, too large to store, store unavailable, no session root."
     }
    },
    "required": [
@@ -5572,6 +5619,23 @@
        "type": "null"
       }
      ]
+    },
+    "artifactPath": {
+     "type": "string",
+     "description": "Where the whole output is stored, when it was stored. Absent when the result fitted the preview or nothing could be written."
+    },
+    "artifactBytes": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Bytes the tool produced, before the preview."
+    },
+    "artifactComplete": {
+     "type": "boolean",
+     "description": "True only when the stored bytes are the whole of what the tool produced. False for a tool that captures its own output."
+    },
+    "artifactRefused": {
+     "type": "string",
+     "description": "Why no artifact was written, when one was not: store full, too large to store, store unavailable, no session root."
     }
    },
    "required": [
@@ -6027,6 +6091,23 @@
       "usage": {
        "type": "object",
        "additionalProperties": true
+      },
+      "artifactPath": {
+       "type": "string",
+       "description": "Where the whole output is stored, when it was stored. Absent when the result fitted the preview or nothing could be written."
+      },
+      "artifactBytes": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Bytes the tool produced, before the preview."
+      },
+      "artifactComplete": {
+       "type": "boolean",
+       "description": "True only when the stored bytes are the whole of what the tool produced. False for a tool that captures its own output."
+      },
+      "artifactRefused": {
+       "type": "string",
+       "description": "Why no artifact was written, when one was not: store full, too large to store, store unavailable, no session root."
       }
      },
      "required": [
@@ -6065,6 +6146,23 @@
       "canReadOutputFile": {
        "type": "boolean",
        "description": "Whether the calling agent has Read/Bash tools to check progress"
+      },
+      "artifactPath": {
+       "type": "string",
+       "description": "Where the whole output is stored, when it was stored. Absent when the result fitted the preview or nothing could be written."
+      },
+      "artifactBytes": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Bytes the tool produced, before the preview."
+      },
+      "artifactComplete": {
+       "type": "boolean",
+       "description": "True only when the stored bytes are the whole of what the tool produced. False for a tool that captures its own output."
+      },
+      "artifactRefused": {
+       "type": "string",
+       "description": "Why no artifact was written, when one was not: store full, too large to store, store unavailable, no session root."
       }
      },
      "required": [
@@ -6206,6 +6304,23 @@
       "usage": {
        "type": "object",
        "additionalProperties": true
+      },
+      "artifactPath": {
+       "type": "string",
+       "description": "Where the whole output is stored, when it was stored. Absent when the result fitted the preview or nothing could be written."
+      },
+      "artifactBytes": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Bytes the tool produced, before the preview."
+      },
+      "artifactComplete": {
+       "type": "boolean",
+       "description": "True only when the stored bytes are the whole of what the tool produced. False for a tool that captures its own output."
+      },
+      "artifactRefused": {
+       "type": "string",
+       "description": "Why no artifact was written, when one was not: store full, too large to store, store unavailable, no session root."
       }
      },
      "required": [
@@ -6244,6 +6359,23 @@
       "canReadOutputFile": {
        "type": "boolean",
        "description": "Whether the calling agent has Read/Bash tools to check progress"
+      },
+      "artifactPath": {
+       "type": "string",
+       "description": "Where the whole output is stored, when it was stored. Absent when the result fitted the preview or nothing could be written."
+      },
+      "artifactBytes": {
+       "type": "integer",
+       "minimum": 0,
+       "description": "Bytes the tool produced, before the preview."
+      },
+      "artifactComplete": {
+       "type": "boolean",
+       "description": "True only when the stored bytes are the whole of what the tool produced. False for a tool that captures its own output."
+      },
+      "artifactRefused": {
+       "type": "string",
+       "description": "Why no artifact was written, when one was not: store full, too large to store, store unavailable, no session root."
       }
      },
      "required": [
@@ -6483,6 +6615,23 @@
      "propertyNames": {
       "type": "string"
      }
+    },
+    "artifactPath": {
+     "type": "string",
+     "description": "Where the whole output is stored, when it was stored. Absent when the result fitted the preview or nothing could be written."
+    },
+    "artifactBytes": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Bytes the tool produced, before the preview."
+    },
+    "artifactComplete": {
+     "type": "boolean",
+     "description": "True only when the stored bytes are the whole of what the tool produced. False for a tool that captures its own output."
+    },
+    "artifactRefused": {
+     "type": "string",
+     "description": "Why no artifact was written, when one was not: store full, too large to store, store unavailable, no session root."
     }
    },
    "required": [
@@ -8931,6 +9080,23 @@
       ],
       "additionalProperties": false
      }
+    },
+    "artifactPath": {
+     "type": "string",
+     "description": "Where the whole output is stored, when it was stored. Absent when the result fitted the preview or nothing could be written."
+    },
+    "artifactBytes": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Bytes the tool produced, before the preview."
+    },
+    "artifactComplete": {
+     "type": "boolean",
+     "description": "True only when the stored bytes are the whole of what the tool produced. False for a tool that captures its own output."
+    },
+    "artifactRefused": {
+     "type": "string",
+     "description": "Why no artifact was written, when one was not: store full, too large to store, store unavailable, no session root."
     }
    },
    "required": [

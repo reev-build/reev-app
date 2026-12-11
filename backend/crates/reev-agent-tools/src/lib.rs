@@ -29,6 +29,7 @@ pub mod approval;
 pub mod ask_user;
 pub mod automation;
 pub mod bash;
+pub mod tool_store;
 pub mod change_log;
 pub mod catalog;
 pub mod deferred;
@@ -866,7 +867,28 @@ impl Registry {
                 // What the tool produced, before the pipeline's own two stages run. The tool built
                 // its meta from this text, so it cannot report what the next two lines take away.
                 let produced = scrubbed.len();
-                o.text = if name == "Bash" { reev_context::trim_command_output(&scrubbed, max) } else { trim_output(&scrubbed, max) };
+                // The store sees the scrubbed text and runs before either cut, so an artifact can
+                // never hold a secret and the count is what the tool produced. For an artifact tool
+                // the trim and the result budget are off the path: one cut, one vocabulary, one
+                // place the model reads the rest from.
+                let budget = result_budget::Budget::for_tool(name);
+                let stored = tool_store::serialize(ctx, name, &scrubbed, budget.max_model_bytes);
+                if let Some(env) = &stored {
+                    o.text = env.text.clone();
+                    let add = tool_store::meta_for(env);
+                    match o.meta.as_object_mut() {
+                        Some(m) => {
+                            if let Some(add) = add.as_object() {
+                                for (k, v) in add {
+                                    m.insert(k.clone(), v.clone());
+                                }
+                            }
+                        }
+                        None => o.meta = add,
+                    }
+                } else {
+                    o.text = if name == "Bash" { reev_context::trim_command_output(&scrubbed, max) } else { trim_output(&scrubbed, max) };
+                }
                 // Meta is scrubbed with the same policy (it can reach artifacts and the UI), but the
                 // count the model is told is the count in the text it can see: Read's meta carries a
                 // copy of the file, and reporting both would double every number.
@@ -875,7 +897,9 @@ impl Registry {
                 // (empty placeholder + byte budget with the reference truncation suffix).
                 // Errors get the budget too: an MCP transport error or a failing command can be
                 // longer than any result, and "it failed" does not need ten thousand bytes of stack.
-                o.text = result_budget::apply(name, &o.text, &result_budget::Budget::for_tool(name));
+                if stored.is_none() {
+                    o.text = result_budget::apply(name, &o.text, &budget);
+                }
                 // The cut a tool cannot see. Grep and Glob compute `truncated` from their own match
                 // caps, and every tool builds its meta before the trim and the budget run, so a
                 // result the pipeline shortened still arrives saying it is whole. `truncated` is the

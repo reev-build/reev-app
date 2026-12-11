@@ -1146,10 +1146,14 @@ mod tests {
         let r = Registry::with_builtin();
         let script = "for i in $(seq 1 6000); do echo \"test case_$i ... ok\"; done; echo \"thread 'x' panicked at src/a.rs:1:1: boom\"; for i in $(seq 1 300); do echo \"trailing $i\"; done; echo 'test result: FAILED. 6000 passed; 1 failed'; exit 1";
         let o = r.execute(&ctx, "Bash", json!({"command": script}));
-        assert!(o.text.contains("panicked at src/a.rs:1:1: boom"), "{}", &o.text[..o.text.len().min(400)]);
-        assert!(o.text.contains("test result: FAILED"));
-        assert!(o.text.contains("lines omitted"));
-        assert!(o.text.len() < 40_000, "{}", o.text.len());
+        // The failure lines are still kept - they are in the stored output now, and the line points
+        // there. What moved is where they are read from, not whether they survive.
+        let path = o.meta["artifactPath"].as_str().expect("artifactPath on the meta");
+        let stored = std::fs::read_to_string(path).unwrap();
+        assert!(stored.contains("panicked at src/a.rs:1:1: boom"), "{}", &stored[..stored.len().min(400)]);
+        assert!(stored.contains("test result: FAILED"));
+        assert!(o.text.contains("Read from") && o.text.contains("with Read {"), "{}", &o.text[o.text.len().saturating_sub(240)..]);
+        assert!(o.text.len() <= 16 * 1024 + 1, "{}", o.text.len());
     }
 
     #[test]
@@ -1620,6 +1624,10 @@ mod tests {
         assert!(kept.contains("END"), "the tail survives");
         assert!(kept.contains("bytes omitted from the middle"), "the gap names itself where it is: {} bytes kept", kept.len());
         assert_eq!(o.meta["stdoutTruncated"], json!(true), "the model is not seeing all of it: {}", o.meta);
-        assert!(o.text.contains(&format!("[output capture: {produced} bytes produced")), "the model is told at the end, where its own budget keeps it: {:?}", &o.text[o.text.len().saturating_sub(300)..]);
+        // The envelope moved to the store; the claim did not: the model is told what was produced,
+        // that the store holds the capture, and where to read it.
+        assert!(o.text.contains(" of ") && o.text.contains(" bytes"), "the produced count is stated: {:?}", &o.text[o.text.len().saturating_sub(300)..]);
+        assert!(o.text.contains("the store holds what the command's capture kept"), "the line says the middle is not stored: {:?}", &o.text[o.text.len().saturating_sub(300)..]);
+        assert!(o.meta["artifactPath"].is_string(), "and the artifact is on the meta: {}", o.meta);
     }
 }

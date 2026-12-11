@@ -312,7 +312,7 @@ impl Engine {
         if a.rewind_files {
             let turn = s.messages.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|m| m.id == from_id).and_then(|m| m.turn_id.clone());
             if let Some(t) = turn {
-                let v = self.apply_file_rewind(id, Some(&t), false)?;
+                let v = self.apply_file_rewind(id, Some(&t))?;
                 let none = v["preview"]["safeFiles"].as_array().map_or(false, |x| x.is_empty()) && v["preview"]["unsafeFiles"].as_array().map_or(false, |x| x.is_empty()) && v["preview"]["canApply"] != false;
                 if v["applied"] != true && !none {
                     return Ok(json!({"disposition": "blocked", "sessionId": id, "reasonCode": "workspaceRewindUnsafe", "preview": v["preview"], "response": v["response"]}));

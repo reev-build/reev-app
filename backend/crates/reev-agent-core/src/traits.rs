@@ -414,7 +414,11 @@ pub trait TurnObserver: Send + Sync {
 /// `from_turn_id` and every later turn of the session are rewound, newest first.
 /// Returns `{applied, preview:{canApply, safeFiles, unsafeFiles, ignoredFiles}, response}`.
 pub trait FileRewinder: Send + Sync {
-    fn rewind(&self, session_id: &str, from_turn_id: &str, dry_run: bool) -> Result<serde_json::Value, String>;
+    /// Restore the files edited from `from_turn_id` on. There is no dry-run flag: a preview is
+    /// `preview`, which has no restore loop to reach. The flag was retired once every caller was on
+    /// the preview path, because a boolean that turns an apply into a preview is a safety request
+    /// that reads as a harmless extra argument.
+    fn rewind(&self, session_id: &str, from_turn_id: &str) -> Result<serde_json::Value, String>;
 
     /// What `rewind` would do, without doing any of it.
     ///

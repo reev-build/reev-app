@@ -161,7 +161,7 @@ fn nothing_recorded() -> Value {
 }
 
 impl FileRewinder for SnapshotRewinder {
-    fn rewind(&self, session_id: &str, from_turn_id: &str, dry_run: bool) -> Result<Value, String> {
+    fn rewind(&self, session_id: &str, from_turn_id: &str) -> Result<Value, String> {
         let store = crate::lock_recover(&self.store);
         let plan = plan_rewind(&store, session_id, from_turn_id)?;
         if plan.snapshots.is_empty() {
@@ -169,9 +169,6 @@ impl FileRewinder for SnapshotRewinder {
         }
         if !plan.can_apply() {
             return Ok(json!({"applied": false, "preview": plan.preview, "response": "File rewind was not applied because at least one file is unsafe."}));
-        }
-        if dry_run {
-            return Ok(json!({"applied": false, "preview": plan.preview, "response": "File rewind preview."}));
         }
         for id in &plan.snapshots {
             let r = store.restore(*id, &RestoreOpts::default()).map_err(|e| e.to_string())?;

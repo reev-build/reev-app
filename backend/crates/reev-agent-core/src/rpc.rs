@@ -462,7 +462,18 @@ impl Engine {
             "session/pauseGoal" => self.pause_goal(sid(&p)?),
             "session/resumeGoal" => self.resume_goal(sid(&p)?),
             "session/discardSharedContext" => self.discard_shared_context(sid(&p)?, s(&p, &["contextId"]).ok_or_else(|| RpcError::invalid("contextId required"))?),
-            "session/applyFileRewind" => self.apply_file_rewind(sid(&p)?, s(&p, &["turnId"]), p.get("dryRun").and_then(Value::as_bool).unwrap_or(false)),
+            "session/applyFileRewind" => {
+                // The dry-run flag is retired, and it is rejected rather than ignored: a caller
+                // written against the old shape asks for a preview by sending it, and silently
+                // applying would turn a safety request into the destructive action. Fail closed,
+                // and say where the preview went.
+                if p.get("dryRun").is_some() {
+                    return Err(RpcError::invalid(
+                        "fault.command.blocked.fileRewindPreviewOnly: file rewind previews go through session/previewFileRewind; this call always applies",
+                    ));
+                }
+                self.apply_file_rewind(sid(&p)?, s(&p, &["turnId"]))
+            }
             "session/previewFileRewind" => self.preview_file_rewind(sid(&p)?, s(&p, &["turnId"])),
             "session/setHighspeedMetrics" => self.set_highspeed_metrics(sid(&p)?, target_of(&p).as_deref(), p.get("metrics").cloned().ok_or_else(|| RpcError::invalid("metrics required"))?),
             "session/setAssistantFeedback" => {

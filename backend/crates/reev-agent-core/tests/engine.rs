@@ -1594,6 +1594,31 @@ fn rewind_resets_background_compactor() {
     assert!(e.wait_idle(&id, Duration::from_secs(5)));
 }
 
+#[test]
+fn a_dry_run_apply_is_refused_and_points_at_the_preview() {
+    let m = Arc::new(ScriptedModel::new(vec![vec![ModelEvent::Text("أ".into())]]));
+    let cfg = EngineConfig::new(Arc::new(MemStore::new()), m, Arc::new(FakeTools));
+    let e = Engine::new(cfg);
+    let id = new_session(&e);
+    e.handle("session/send", json!({"sessionId": id, "text": "أول"})).unwrap();
+    assert!(e.wait_idle(&id, Duration::from_secs(5)));
+
+    // The flag is retired and rejected, not ignored: a caller that sends it is asking for a
+    // preview, and answering by applying would turn a safety request into the destructive action.
+    let refused = e
+        .handle("session/applyFileRewind", json!({"sessionId": id, "turnId": "t1", "dryRun": true}))
+        .expect_err("a dry-run request must not be served");
+    let msg = format!("{refused:?}");
+    assert!(msg.contains("fault.command.blocked.fileRewindPreviewOnly"), "{msg}");
+    assert!(msg.contains("session/previewFileRewind"), "the fault says where the preview went: {msg}");
+
+    // And the apply path itself is unchanged: the same call without the flag reaches the rewinder
+    // (here: no rewinder installed, so the honest "unavailable" answer) instead of the fault.
+    let plain = e.handle("session/applyFileRewind", json!({"sessionId": id, "turnId": "t1"})).unwrap();
+    assert_eq!(plain["applied"], json!(false));
+    assert!(!format!("{plain:?}").contains("fileRewindPreviewOnly"), "{plain:?}");
+}
+
 // ---------- byte-stable prefix: tool snapshot + effort pinned per turn ----------
 
 struct GrowingTools {

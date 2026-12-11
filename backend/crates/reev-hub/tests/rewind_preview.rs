@@ -75,7 +75,7 @@ fn preview_writes_nothing_and_the_rewind_after_it_does() {
 
     // The same fixture, applied: the files move, which is what makes the assertions above mean
     // something rather than passing because nothing in this test works.
-    let w = r.rewind("s1", "t1", false).unwrap();
+    let w = r.rewind("s1", "t1").unwrap();
     assert_eq!(w["applied"], true, "{w}");
     assert_eq!(std::fs::read_to_string(&a).unwrap(), "before a.txt");
     assert_eq!(std::fs::read_to_string(&b).unwrap(), "before b.txt");

@@ -268,7 +268,7 @@ impl Engine {
 
     /// `applyFileRewind` / the `workspaceMode: rewind` step of `editUserQuery`: restore the files
     /// edited from `turn_id` on. A running turn is refused so edits cannot race the restore.
-    pub fn apply_file_rewind(&self, id: &str, turn_id: Option<&str>, dry_run: bool) -> Result<Value, RpcError> {
+    pub fn apply_file_rewind(&self, id: &str, turn_id: Option<&str>) -> Result<Value, RpcError> {
         let s = self.get(id)?;
         let turn = turn_id.ok_or_else(|| RpcError::invalid("turnId required"))?;
         if s.queue.lock().unwrap_or_else(|e| e.into_inner()).running {
@@ -279,7 +279,7 @@ impl Engine {
             return Ok(json!({"applied": false, "preview": {"canApply": false, "ignoredFiles": [], "safeFiles": [], "unsafeFiles": []},
                 "response": "File rewind was not applied because the file-system adapter is unavailable."}));
         };
-        r.rewind(id, turn, dry_run).map_err(|e| RpcError::new(RpcError::INTERNAL, e))
+        r.rewind(id, turn).map_err(|e| RpcError::new(RpcError::INTERNAL, e))
     }
 
     /// `previewFileRewind`: what a rewind would do. Read-only by construction - it calls the

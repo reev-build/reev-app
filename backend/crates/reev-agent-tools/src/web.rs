@@ -401,6 +401,7 @@ impl Tool for WebFetch {
         input.get("url").and_then(Value::as_str).map(str::to_string)
     }
     fn call(&self, _ctx: &ToolCtx, input: Value) -> ToolResult {
+        let started = std::time::Instant::now();
         let requested = str_arg(&input, "url")?.trim().to_string();
         let cleaned = without_tracking(&requested);
         if !(cleaned.starts_with("http://") || cleaned.starts_with("https://")) {
@@ -515,21 +516,61 @@ impl Tool for WebFetch {
         let body = format!("{head}{moved}{text}");
         let chars_returned = body.chars().count();
         let bytes_returned = body.len();
+        // The contract's shape, taken from the reference's WebFetchOutput (webfetch.ts:85-98): url,
+        // finalUrl, status, statusText, contentType, bytes, durationMs, result, cacheHit, redirects,
+        // truncated. This meta used to emit different names for the same things and omit five
+        // required fields entirely, so every successful fetch failed its own declared schema.
+        //
+        // Two names are gone rather than kept: `requested` was `url` under a second name, and
+        // `charsReturned` was the length of `result` under a second name. Nothing else was removed.
+        // `reason`, `upgradedFrom`, `timeoutMs`, `chars` and `bytesReturned` stay because they carry
+        // something the contract's fields cannot express, and the schema now declares them.
         Ok(ToolOutput::ok(body).with_meta(json!({
-            "reason": if truncated { "truncated" } else { "ok" },
-            "url":resp.final_url,
+            "url": requested,
+            "finalUrl": resp.final_url,
+            "status": resp.status,
+            "statusText": status_text(resp.status),
+            "contentType": resp.content_type,
+            "bytes": resp.body.len(),
+            "durationMs": started.elapsed().as_millis() as u64,
+            "result": text,
+            "cacheHit": false,
             "redirects": if resp.final_url != url && !resp.final_url.is_empty() { json!([{"from":url,"to":resp.final_url,"status":resp.status}]) } else { json!([]) },
-            "status":resp.status,
-            "contentType":resp.content_type,
-            "requested":requested,
-            "upgradedFrom":upgraded_from,
-            "bytes":resp.body.len(),
-            "truncated":truncated,
-            "chars":total_chars,
-            "charsReturned":chars_returned,
-            "bytesReturned":bytes_returned,
-            "timeoutMs":FETCH_TIMEOUT_MS
+            "truncated": truncated,
+            "reason": if truncated { "truncated" } else { "ok" },
+            "upgradedFrom": upgraded_from,
+            "timeoutMs": FETCH_TIMEOUT_MS,
+            "chars": total_chars,
+            "bytesReturned": bytes_returned
         })))
+    }
+}
+
+/// The reason phrase for a status code. The reference calls `httpStatusText`; a fetch result has to
+/// carry one because the contract requires `statusText`, and a client that shows "200" alone loses
+/// the word the server sent.
+fn status_text(status: u16) -> &'static str {
+    match status {
+        200 => "OK",
+        201 => "Created",
+        204 => "No Content",
+        301 => "Moved Permanently",
+        302 => "Found",
+        304 => "Not Modified",
+        307 => "Temporary Redirect",
+        308 => "Permanent Redirect",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
+        404 => "Not Found",
+        408 => "Request Timeout",
+        410 => "Gone",
+        429 => "Too Many Requests",
+        500 => "Internal Server Error",
+        502 => "Bad Gateway",
+        503 => "Service Unavailable",
+        504 => "Gateway Timeout",
+        _ => "",
     }
 }
 
@@ -973,7 +1014,7 @@ mod tests {
         assert!(!o.is_error, "{}", o.text);
         let got = seen.lock().unwrap().clone();
         assert_eq!(got, vec!["https://example.com/p?id=2#top".to_string()], "tracking params go, everything else stays");
-        assert_eq!(o.meta["requested"], json!("https://example.com/p?utm_source=x&id=2&fbclid=z#top"), "the URL the model asked for is still recorded");
+        assert_eq!(o.meta["url"], json!("https://example.com/p?utm_source=x&id=2&fbclid=z#top"), "the URL the model asked for is `url`, the contract's name for it");
     }
 
     #[test]
@@ -1075,7 +1116,7 @@ mod tests {
         let o = crate::Tool::call(&tool, &ctx_for_tests(std::path::Path::new("/tmp")), json!({"url": "http://example.com/a?utm_source=x"})).expect("the fetch succeeds");
         assert_eq!(*seen.0.lock().unwrap(), vec!["https://example.com/a".to_string()], "the request went out over https, tracking stripped");
         assert_eq!(o.meta["upgradedFrom"], json!("http://example.com/a"), "the result names the http URL that was upgraded, tracking already stripped: {}", o.meta);
-        assert_eq!(o.meta["requested"], json!("http://example.com/a?utm_source=x"), "{}", o.meta);
+        assert_eq!(o.meta["url"], json!("http://example.com/a?utm_source=x"), "{}", o.meta);
         assert!(!o.is_error, "{}", o.text);
     }
 
@@ -1171,7 +1212,7 @@ mod tests {
         assert_eq!(o.text.chars().count(), MAX_FETCH_CHARS, "every character came back");
         assert_eq!(o.text.len(), 2 * MAX_FETCH_CHARS, "two bytes each");
         assert_eq!(o.meta["reason"], json!("ok"), "{}", o.meta);
-        assert_eq!(o.meta["charsReturned"], json!(MAX_FETCH_CHARS), "the character count is stated: {}", o.meta);
+        assert_eq!(o.meta["result"].as_str().unwrap().chars().count(), MAX_FETCH_CHARS, "`result` is the text, so its length is the character count - `charsReturned` was that length under a second name and is gone: {}", o.meta);
         assert_eq!(o.meta["bytesReturned"], json!(2 * MAX_FETCH_CHARS), "the byte count is stated beside it: {}", o.meta);
         let c = crate::contract::all().iter().find(|c| c.name == "WebFetch").expect("WebFetch is in the catalog");
         let declared = c.meta["maxOutputBytes"].as_u64().expect("a byte ceiling");

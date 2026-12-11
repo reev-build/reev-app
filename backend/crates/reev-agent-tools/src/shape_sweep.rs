@@ -119,6 +119,37 @@ fn a_grep_result_the_pipeline_cut_validates_against_its_declared_schema() {
         .unwrap_or_else(|v| panic!("a cut Grep result violates Grep's declared schema: {v:?}"));
 }
 
+/// WebFetch had no sample here, and its result never matched its own declared schema: five required
+/// fields missing (finalUrl, statusText, durationMs, result, cacheHit) and eight undeclared ones
+/// (reason, requested, upgradedFrom, chars, charsReturned, bytesReturned, timeoutMs, pipelineCut).
+/// A green sweep could not have said so. This drives it for real with a fake client and a body over
+/// the preview budget, so the artifact fields are on the meta too.
+#[test]
+fn a_webfetch_result_over_the_preview_validates_against_its_declared_schema() {
+    struct Big;
+    impl crate::web::HttpClient for Big {
+        fn get(&self, url: &str, _max: usize) -> Result<crate::web::HttpResponse, String> {
+            Ok(crate::web::HttpResponse {
+                status: 200,
+                final_url: url.to_string(),
+                content_type: "text/plain".into(),
+                body: vec![b'a'; 40_000],
+                redirect_location: None,
+            })
+        }
+    }
+    let d = tempfile::tempdir().unwrap();
+    let ctx = ctx_for_tests(d.path());
+    let mut r = Registry::new();
+    r.register(std::sync::Arc::new(crate::web::WebFetch { http: std::sync::Arc::new(Big), allow_private: true }));
+    let o = r.execute(&ctx, "WebFetch", json!({"url": "https://example.invalid/big"}));
+    assert!(!o.is_error, "{}", o.text);
+    assert!(o.meta.get("artifactPath").is_some(), "the sample must be over the preview budget: {:?}", o.meta.get("artifactBytes"));
+    let schema = schema_for("WebFetch").expect("WebFetch declares an output schema");
+    crate::contract::validate(&schema, &o.meta)
+        .unwrap_or_else(|v| panic!("WebFetch meta violates its own declared schema: {v:?}"));
+}
+
 /// Agent and Task cannot be driven without a provider, so what this pins is the schema itself: a
 /// result carrying the artifact fields validates against every branch of the oneOf. Before this
 /// patch each branch was additionalProperties:false with no artifact key, so the store's own

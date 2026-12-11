@@ -2362,6 +2362,32 @@
       "deliveredBytes"
      ],
      "additionalProperties": false
+    },
+    "reason": {
+     "type": "string",
+     "description": "Why this result looks the way it does: ok, truncated, empty_page, http_error, cross_host_redirect. Carries the classification the contract's fields cannot."
+    },
+    "upgradedFrom": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "The http URL that was upgraded to https before the request, when there was one."
+    },
+    "timeoutMs": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "The request timeout this fetch ran under."
+    },
+    "chars": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Characters the page held before the cap, as distinct from `bytes`, which counts the response."
+    },
+    "bytesReturned": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Bytes of the returned text, as distinct from `bytes`, which counts the response."
     }
    },
    "required": [

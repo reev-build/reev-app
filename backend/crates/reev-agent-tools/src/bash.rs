@@ -888,11 +888,28 @@ impl Tool for TaskOutput {
             Some(c) => format!("failed (exit {c})"),
             None => "running".to_string(),
         };
+        // Three losses, three fields. `truncated` stays the summary a reader checks first, and each
+        // loss now says which one it is: `droppedBytes` is the log cap's, `ringDroppedBytes` is what
+        // fell out of the ring before this read (the text's own "[N earlier bytes dropped]" prefix
+        // says the same number), and `collapsedLines` is the repeat runs this reply folded away. One
+        // name for three losses told a reader that something was missing and never what.
+        // `output` is the job log's head, and a job log only exists when the host sets a log root
+        // (`set_log_root`, whose one caller is the Android runtime), so on desktop and in tests this
+        // field is empty by construction. The reference fills it with the task's own output and
+        // builds its reply text from it (task-output.ts:191-197, :234-243). Deliberate deviation:
+        // not filled. The reply text is what the model and the app both read, and a second copy here
+        // could disagree with it; nothing reads this field today - the app's task_output card reads
+        // `output` from the display object, not from this meta (reev_tool_cards model.dart:121).
+        // Reopened by any client that reads it.
+        let log_truncated = s.log.as_ref().map(|l| l.truncated).unwrap_or(false);
+        let log_dropped = s.log.as_ref().map(|l| l.dropped).unwrap_or(0);
         let mut meta = json!({
             "task_id": id, "status": status, "exitCode": s.exit, "untrusted": true, "origin": "agent",
             "output": s.log.as_ref().map(|l| String::from_utf8_lossy(&l.head).into_owned()).unwrap_or_default(),
-            "truncated": s.log.as_ref().map(|l| l.truncated).unwrap_or(false) || collapsed > 0 || dropped > 0,
-            "droppedBytes": s.log.as_ref().map(|l| l.dropped).unwrap_or(0),
+            "truncated": log_truncated || collapsed > 0 || dropped > 0,
+            "droppedBytes": log_dropped,
+            "ringDroppedBytes": dropped,
+            "collapsedLines": collapsed,
         });
         // the path is real or absent: no log, no invented location
         if let Some(l) = &s.log {
@@ -995,6 +1012,25 @@ mod tests {
         let o = r.execute(&ctx, "TaskOutput", json!({"task_id": id, "block": true, "timeout": 5000}));
         eprintln!("observed job read: text_bytes={} text={:?} meta={}", o.text.len(), o.text, serde_json::to_string(&o.meta).unwrap_or_default());
         assert_eq!(o.meta["truncated"], json!(true), "the model is seeing {} bytes of 200,000 and TaskOutput said this was not truncated", o.text.len());
+        let _ = r.execute(&ctx, "TaskStop", json!({"task_id": id}));
+    }
+
+    /// `truncated` says a loss happened and not which one. This reply loses text in three places,
+    /// and a reader that wanted to know what the collapse ate had no field for it: the count sat
+    /// inside a single boolean beside a `droppedBytes` that measures a different loss.
+    #[test]
+    fn the_three_losses_are_reported_as_three_fields() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = ctx_for_tests(d.path());
+        let (r, _jobs) = owned_registry();
+        let o = r.execute(&ctx, "Bash", json!({"command":"yes x | head -n 100000", "run_in_background": true}));
+        assert!(!o.is_error, "{}", o.text);
+        let id = o.meta.get("backgroundTaskId").and_then(Value::as_str).unwrap_or_default().to_string();
+        let o = r.execute(&ctx, "TaskOutput", json!({"task_id": id, "block": true, "timeout": 5000}));
+        assert_eq!(o.meta["truncated"], json!(true), "meta: {}", o.meta);
+        assert!(o.meta["collapsedLines"].as_u64().unwrap() > 0, "the collapse count is its own field: {}", o.meta);
+        assert_eq!(o.meta["ringDroppedBytes"], json!(0), "nothing fell out of the ring on the first read: {}", o.meta);
+        assert_eq!(o.meta["droppedBytes"], json!(0), "the log cap did not fire on this job: {}", o.meta);
         let _ = r.execute(&ctx, "TaskStop", json!({"task_id": id}));
     }
 

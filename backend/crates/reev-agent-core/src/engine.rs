@@ -1611,6 +1611,9 @@ impl Engine {
         let mut stop_hook_used = false;
         // delta L: runaway-loop guard (per turn) and parallel-batch counters
         let mut loop_guard = crate::loopguard::LoopGuard::default();
+        // Warnings the guard issued for calls that are allowed to run: the sentence rides the
+        // result of the call it is about, keyed by call id.
+        let mut loop_warnings: Vec<(String, String)> = Vec::new();
         let mut sched = BatchStats::default();
         // Reasoning effort is chosen once per user turn: changing it mid-turn invalidates the message cache.
         let mut turn_thought: Option<Option<String>> = None;
@@ -2153,13 +2156,13 @@ impl Engine {
             let mut batch: Vec<&ToolCall> = vec![];
             for (i, call) in calls.iter().enumerate() {
                 if cancel.load(Ordering::SeqCst) {
-                    self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
+                    self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched, &mut loop_guard, &mut loop_warnings);
                     self.fill_missing_results(s, &calls[i..], "interrupted by user", turn_id);
                     outcome = "interrupted";
                     break 'turn;
                 }
                 if s.pending_tool_names.lock().unwrap_or_else(|e| e.into_inner()).contains(&call.name) {
-                    self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
+                    self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched, &mut loop_guard, &mut loop_warnings);
                     {
                         let ctx_tok = estimate_tokens(&self.view_arc(s)) / 3;
                         let mut h = s.hold.lock().unwrap_or_else(|e| e.into_inner());
@@ -2171,14 +2174,14 @@ impl Engine {
                     continue;
                 }
                 if call.name == crate::trim::GET_TOOL && self.0.cfg.tool_output_trim_tokens.is_some() {
-                    self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
+                    self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched, &mut loop_guard, &mut loop_warnings);
                     let out = self.tool_output_get(s, &call.input);
                     self.record_tool(s, call, out, turn_id, now_ms());
                     continue;
                 }
                 // truncated / unparsable arguments (providers set `_arguments_error`): never execute, tell the model
                 if let Some(msg) = call.input.get("_arguments_error").and_then(Value::as_str) {
-                    self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
+                    self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched, &mut loop_guard, &mut loop_warnings);
                     self.record_tool(s, call, ToolOutput { content: msg.to_string(), is_error: true }, turn_id, now_ms());
                     continue;
                 }
@@ -2191,7 +2194,7 @@ impl Engine {
                     if let Some(schema) = schema {
                         let problems = crate::argcheck::check(&schema, &call.input);
                         if !problems.is_empty() {
-                            self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
+                            self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched, &mut loop_guard, &mut loop_warnings);
                             let attempt = {
                                 let mut m = s.arg_errors.lock().unwrap_or_else(|e| e.into_inner());
                                 let e = m.entry(call.name.clone()).or_insert((0, 0));
@@ -2206,16 +2209,25 @@ impl Engine {
                         }
                     }
                 }
-                // runaway-loop early stop (delta L): refuse the call, keep history valid
-                if let Some(reason) = loop_guard.check(call) {
-                    self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
-                    self.emit(s, "loop_guard.blocked", json!({"turnId": turn_id, "id": call.id, "name": call.name, "reason": reason.clone()}));
-                    self.record_tool(s, call, ToolOutput { content: reason, is_error: true }, turn_id, now_ms());
-                    continue;
+                // runaway-loop early stop (delta L): the guard compares outcomes, so what it acts on
+                // is the call AFTER the identical results it saw. A refused call does not run; a
+                // warned call (a poller under the first threshold) runs with the sentence attached.
+                if let Some(trip) = loop_guard.check(call) {
+                    let (kind, action) = match trip.action {
+                        crate::loopguard::GuardAction::Refuse => ("loop_guard.blocked", "refused"),
+                        crate::loopguard::GuardAction::Warn => ("loop_guard.warned", "warned"),
+                    };
+                    self.emit(s, kind, json!({"turnId": turn_id, "id": call.id, "name": call.name, "reason": trip.why.clone(), "observedCount": trip.observed, "threshold": trip.threshold, "action": action}));
+                    if trip.action == crate::loopguard::GuardAction::Refuse {
+                        self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched, &mut loop_guard, &mut loop_warnings);
+                        self.record_tool(s, call, ToolOutput { content: trip.why, is_error: true }, turn_id, now_ms());
+                        continue;
+                    }
+                    loop_warnings.push((call.id.clone(), trip.why));
                 }
                 let par = self.0.cfg.tools.is_parallel_safe(call);
                 if !par {
-                    self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
+                    self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched, &mut loop_guard, &mut loop_warnings);
                 }
                 let mode = s.meta.lock().unwrap_or_else(|e| e.into_inner()).mode;
                 ctx.mode = mode;
@@ -2223,14 +2235,19 @@ impl Engine {
                 let decision = self.decide(s, call, &ctx, mode, &cancel, turn_id, &mut deny_code);
                 if let Decision::AllowModified(v) = decision {
                     // PermissionRequest hook replaced the input: run it on its own; the stored history keeps the model's call
-                    self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
+                    self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched, &mut loop_guard, &mut loop_warnings);
                     let modified = ToolCall { input: v, ..call.clone() };
                     self.set_phase_loose(s, TurnPhase::ExecutingTools);
                     self.emit(s, "tool.started", json!({"turnId": turn_id, "id": call.id, "name": call.name, "inputModifiedByHook": true}));
                     let t0 = now_ms();
                     let out = self.0.cfg.tools.execute(&modified, &ctx, &cancel);
                     self.maybe_prefetch(&modified, &out, &ctx);
-                    let out = self.fence_untrusted(call, out);
+                    let mut out = self.fence_untrusted(call, out);
+                    loop_guard.observe(call, &out);
+                    if let Some(i) = loop_warnings.iter().position(|(id, _)| id == &call.id) {
+                        let (_, w) = loop_warnings.remove(i);
+                        out.content = format!("{}\n\n{w}", out.content);
+                    }
                     self.record_tool(s, call, out, turn_id, t0);
                     continue;
                 }
@@ -2240,7 +2257,7 @@ impl Engine {
                     Decision::Allow(c) => {
                         // Adjustments take the sequential path (tools that accept them are never
                         // parallel-safe); flush so batch order is preserved when one slips through.
-                        self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
+                        self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched, &mut loop_guard, &mut loop_warnings);
                         self.set_phase_loose(s, TurnPhase::ExecutingTools);
                         self.emit(s, "tool.started", json!({"turnId": turn_id, "id": call.id, "name": call.name}));
                         let t0 = now_ms();
@@ -2249,11 +2266,16 @@ impl Engine {
                             None => self.0.cfg.tools.execute(call, &ctx, &cancel),
                         };
                         self.maybe_prefetch(call, &out, &ctx);
-                        let out = self.fence_untrusted(call, out);
+                        let mut out = self.fence_untrusted(call, out);
+                        loop_guard.observe(call, &out);
+                        if let Some(i) = loop_warnings.iter().position(|(id, _)| id == &call.id) {
+                            let (_, w) = loop_warnings.remove(i);
+                            out.content = format!("{}\n\n{w}", out.content);
+                        }
                         self.record_tool(s, call, out, turn_id, t0);
                     }
                     Decision::Deny(r) => {
-                        self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
+                        self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched, &mut loop_guard, &mut loop_warnings);
                         self.record_tool_with_code(s, call, ToolOutput { content: format!("Permission denied: {r}"), is_error: true }, turn_id, now_ms(), deny_code);
                         // A second user deny this turn aborts the turn: fill the remaining
                         // calls and stop instead of letting the model retry through them.
@@ -2266,7 +2288,7 @@ impl Engine {
                     }
                 }
             }
-            self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched);
+            self.flush_batch(s, &mut batch, &ctx, &cancel, turn_id, &mut sched, &mut loop_guard, &mut loop_warnings);
             self.sync_todos(s);
             self.mailbox_after_tools(s, turn_id);
             self.set_phase_loose(s, TurnPhase::AggregatingResults);
@@ -2400,7 +2422,8 @@ impl Engine {
         }
     }
 
-    fn flush_batch(&self, s: &Arc<Session>, batch: &mut Vec<&ToolCall>, ctx: &ToolContext, cancel: &Cancel, turn_id: &str, sched: &mut BatchStats) {
+    #[allow(clippy::too_many_arguments)]
+    fn flush_batch(&self, s: &Arc<Session>, batch: &mut Vec<&ToolCall>, ctx: &ToolContext, cancel: &Cancel, turn_id: &str, sched: &mut BatchStats, guard: &mut crate::loopguard::LoopGuard, warnings: &mut Vec<(String, String)>) {
         if batch.is_empty() {
             return;
         }
@@ -2425,7 +2448,13 @@ impl Engine {
         };
         for (c, o) in batch.drain(..).zip(outs) {
             self.maybe_prefetch(c, &o, ctx);
-            let o = self.fence_untrusted(c, o);
+            let mut o = self.fence_untrusted(c, o);
+            // the guard compares outcomes, so it learns the result here, before the model does
+            guard.observe(c, &o);
+            if let Some(i) = warnings.iter().position(|(id, _)| id == &c.id) {
+                let (_, w) = warnings.remove(i);
+                o.content = format!("{}\n\n{w}", o.content);
+            }
             self.record_tool(s, c, o, turn_id, bt0);
         }
     }

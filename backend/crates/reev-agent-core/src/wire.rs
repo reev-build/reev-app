@@ -438,6 +438,7 @@ const SILENT_KINDS: &[(&str, &str)] = &[
     ("config.changed", "the snapshot carries model, thought level and mode, and the app reads them there"),
     ("conversation.rewound", "the rewind sheet drives a host RPC and reloads; nothing reads an event"),
     ("loop_guard.blocked", "the stop reaches the client through turn.error; a separate notice is a product call"),
+    ("loop_guard.warned", "a warning rides the call's own result; no client surface reads the trace"),
     ("mailbox.delivered", "the delivered message arrives as message.added"),
     ("mcp.sampling", "answered through the host callback, not the event stream"),
     ("memory.extracted", "bookkeeping behind memory.proposed and memory.updated"),

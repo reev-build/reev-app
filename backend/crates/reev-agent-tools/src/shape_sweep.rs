@@ -36,7 +36,7 @@ fn fixture() -> (tempfile::TempDir, crate::ToolCtx, Registry) {
 
 /// One sample call per tool we can drive without a network, a provider or a session behind it.
 fn samples() -> Vec<(&'static str, Value)> {
-    vec![
+    let mut v = vec![
         ("Read", json!({"file_path": "src/a.rs"})),
         ("Read", json!({"file_path": "src/a.rs", "limit": 2, "offset": 1})),
         ("Read", json!({"file_path": "empty.txt"})),
@@ -62,8 +62,14 @@ fn samples() -> Vec<(&'static str, Value)> {
         ]})),
         ("TodoWrite", json!({"todos": [{"content": "sweep", "status": "pending", "priority": "medium"}]})),
         ("TodoRead", json!({})),
-        ("js", json!({"title": "shape sample", "code": "1 + 1"})),
-    ]
+    ];
+    // `js` ships only with the embedded QuickJS runtime. With the feature off the tool is not
+    // registered, so a sample for it would drive nothing - and that is exactly what it did: the
+    // sweep skipped it on every no-feature run, which is the configuration the gate uses.
+    if cfg!(feature = "quickjs") {
+        v.push(("js", json!({"title": "shape sample", "code": "1 + 1"})));
+    }
+    v
 }
 
 /// A value that satisfies a property schema, for the fields a branch requires: the const or the
@@ -204,9 +210,15 @@ fn every_registered_tool_with_an_output_schema_returns_that_shape() {
     let registered = r.names();
     let mut covered: Vec<&str> = vec![];
     let mut findings: Vec<String> = vec![];
+    // A sample whose tool is not registered drives nothing, and a skip that reads as a pass is how a
+    // green sweep stops meaning anything: the sample keeps its place, the tool it was written for
+    // disappears, and the only sign is a line in a report nobody fails on. It is a failure now, with
+    // the name in the message.
+    let mut unregistered: Vec<String> = vec![];
     for (name, input) in samples() {
         if !registered.iter().any(|n| n == name) {
-            findings.push(format!("{name}: not registered in this crate (sample skipped)"));
+            unregistered.push(name.to_string());
+            findings.push(format!("{name}: not registered in this crate, so this sample proves nothing"));
             continue;
         }
         if !has_output_schema(name) {
@@ -234,6 +246,11 @@ fn every_registered_tool_with_an_output_schema_returns_that_shape() {
     for f in &findings {
         eprintln!("  {f}");
     }
+    assert!(
+        unregistered.is_empty(),
+        "these samples name tools that are not registered in this crate, so they drive nothing and prove nothing: {}",
+        unregistered.join(", ")
+    );
     let mut failing: Vec<String> = vec![];
     for f in &findings {
         let name = f.split(':').next().unwrap_or_default().to_string();

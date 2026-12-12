@@ -48,10 +48,14 @@ jobs:
             ~/.cargo/git
             backend/target
           key: ignored-tests-release-${{ hashFiles('backend/Cargo.lock') }}
+      # The directory is not dot-prefixed on purpose: upload-artifact v4 excludes hidden files by
+      # default, so `.ignored-durations` uploads nothing and says so only in a warning. The first
+      # real run of this job did exactly that - "No files were found with the provided path" - and
+      # the run was green, which is the shape of failure this whole row is about.
       - name: cache the previous durations
         uses: actions/cache@v4
         with:
-          path: .ignored-durations
+          path: ignored-durations
           key: ignored-durations-${{ github.run_id }}
           restore-keys: |
             ignored-durations-
@@ -66,8 +70,8 @@ jobs:
         working-directory: backend
         run: |
           set -euo pipefail
-          mkdir -p "$GITHUB_WORKSPACE/.ignored-durations"
-          out="$GITHUB_WORKSPACE/.ignored-durations/current.txt"
+          mkdir -p "$GITHUB_WORKSPACE/ignored-durations"
+          out="$GITHUB_WORKSPACE/ignored-durations/current.txt"
           : > "$out"
           failed=""
           python3 "$GITHUB_WORKSPACE/tool/ignored_tests.py" list | while IFS='|' read -r crate target test; do
@@ -84,19 +88,19 @@ jobs:
             if [ "$rc" -ne 0 ]; then
               echo "### IGNORED TEST FAILED: $test ($crate, $target) - log follows"
               tail -40 "/tmp/$test.log"
-              echo "$test" >> "$GITHUB_WORKSPACE/.ignored-durations/failed.txt"
+              echo "$test" >> "$GITHUB_WORKSPACE/ignored-durations/failed.txt"
             fi
           done
-          if [ -s "$GITHUB_WORKSPACE/.ignored-durations/failed.txt" ]; then
+          if [ -s "$GITHUB_WORKSPACE/ignored-durations/failed.txt" ]; then
             echo "### RED: these ignored tests failed:"
-            cat "$GITHUB_WORKSPACE/.ignored-durations/failed.txt"
+            cat "$GITHUB_WORKSPACE/ignored-durations/failed.txt"
             exit 1
           fi
           echo "all ignored tests passed"
       - name: what changed since the last run
         run: |
           set -euo pipefail
-          d="$GITHUB_WORKSPACE/.ignored-durations"
+          d="$GITHUB_WORKSPACE/ignored-durations"
           cur="$d/current.txt"
           prev=$(ls -t "$d"/*.txt 2>/dev/null | grep -v -e current.txt -e failed.txt | head -1 || true)
           if [ -z "$prev" ]; then
@@ -111,4 +115,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ignored-durations-${{ github.run_id }}
-          path: .ignored-durations/
+          path: ignored-durations/

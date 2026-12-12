@@ -193,11 +193,20 @@ SessionPaneState arabicFixture(
       rows: [
         TurnHeaderRow('h1', turnIndex: 1),
         UserInputRow('u1', text: 'لماذا يفشل تسجيل الدخول على أندرويد؟'),
-        ToolCallRow('c1', toolName: 'Read'),
+        // The three rows below are prose-free and were simply never added to
+        // this fixture: the group, the second tool call and the payload on the
+        // first. They are here so the two locales draw the same transcript;
+        // ReasoningRow is the one row still missing, because it needs an Arabic
+        // sentence and that is Ahmed's to approve (Arabic strings row).
+        WorkedForRow('w1', seconds: 12, items: [
+          ToolCallRow('c0', toolName: 'Grep'),
+        ]),
+        ToolCallRow('c1', toolName: 'Read', payload: {'path': 'auth.dart'}),
         AssistantTextRow('a1',
             markdown: 'رمز التحديث لا يتم حفظه أبدا.', hideActions: true),
         TimelineMarkerRow('m1',
             type: MarkerType.modelChange, label: modelChangedLabel),
+        ToolCallRow('c2', toolName: 'Bash', running: true),
         // The English fixture carries this row and the Arabic one did not, so
         // the en frames covered a kind the ar frames never showed: a scene cut
         // for Arabic drew a transcript with no unrecognised row in it at all.

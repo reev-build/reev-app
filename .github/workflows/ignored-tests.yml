@@ -71,9 +71,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/ignored-durations"
-          out="$GITHUB_WORKSPACE/ignored-durations/current.txt"
+          d="$GITHUB_WORKSPACE/ignored-durations"
+          out="$d/current.txt"
           : > "$out"
           failed=""
+          # Did a previous run leave durations behind? The comparison step must not call this run
+          # the baseline when one existed and could not be read - that sentence is true once and a
+          # lie every time after.
+          if ls "$d"/*.txt >/dev/null 2>&1; then echo "present" > "$d/baseline.flag"; else echo "absent" > "$d/baseline.flag"; fi
           python3 "$GITHUB_WORKSPACE/tool/ignored_tests.py" list | while IFS='|' read -r crate target test; do
             echo "=== $crate :: $target :: $test"
             start=$(date +%s)
@@ -91,12 +96,21 @@ jobs:
               echo "$test" >> "$GITHUB_WORKSPACE/ignored-durations/failed.txt"
             fi
           done
-          if [ -s "$GITHUB_WORKSPACE/ignored-durations/failed.txt" ]; then
+          if [ -s "$d/failed.txt" ]; then
             echo "### RED: these ignored tests failed:"
-            cat "$GITHUB_WORKSPACE/ignored-durations/failed.txt"
+            cat "$d/failed.txt"
             exit 1
           fi
-          echo "all ignored tests passed"
+          # The evidence this job exists to keep, checked rather than assumed: one duration line per
+          # test it was asked to run. A run that kept none is the failure this row is about, and the
+          # first real run of this job was exactly that - green, with an empty artifact.
+          expected=$(python3 "$GITHUB_WORKSPACE/tool/ignored_tests.py" list | wc -l)
+          kept=$(wc -l < "$out")
+          if [ "$kept" -ne "$expected" ]; then
+            echo "### NO EVIDENCE: $out holds $kept duration line(s) for $expected test(s)"
+            exit 1
+          fi
+          echo "all ignored tests passed, and every one of them left a duration line ($kept/$expected)"
       - name: what changed since the last run
         run: |
           set -euo pipefail
@@ -104,12 +118,25 @@ jobs:
           cur="$d/current.txt"
           prev=$(ls -t "$d"/*.txt 2>/dev/null | grep -v -e current.txt -e failed.txt | head -1 || true)
           if [ -z "$prev" ]; then
+            if [ "$(cat "$d/baseline.flag" 2>/dev/null)" = "present" ]; then
+              echo "### NO BASELINE READ: a previous run left durations in $d and this step could not read one of them"
+              exit 1
+            fi
             echo "no previous durations recorded; this run is the baseline"
           else
             echo "compared against $(basename "$prev")"
             python3 tool/ignored_tests.py durations "$prev" "$cur"
           fi
           cp "$cur" "$d/$(date +%Y%m%d-%H%M%S).txt"
+      - name: there is something to upload before anything claims to upload it
+        run: |
+          set -euo pipefail
+          n=$(cat ignored-durations/*.txt 2>/dev/null | wc -l)
+          if [ "$n" -eq 0 ]; then
+            echo "### NO EVIDENCE: ignored-durations holds no duration lines, so the artifact would be empty"
+            exit 1
+          fi
+          echo "uploading $n duration line(s)"
       - name: keep this run's durations
         if: always()
         uses: actions/upload-artifact@v4

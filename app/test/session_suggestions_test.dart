@@ -16,13 +16,22 @@ import 'package:reev_design/testing.dart';
 import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_state/reev_state.dart';
 import 'package:reev_session_pane/reev_session_pane.dart';
+import 'package:reev_timeline_rows/reev_timeline_rows.dart' show ReevOpeningIndicator;
+import 'support/session_harness.dart' show rowsFrame;
 
 class _Transport implements ConversationTransport {
+  void Function(String, ConversationFrame)? _onFrame;
+
+  /// The snapshot the engine would send. Until it is delivered the session is
+  /// still opening, which is a state this screen now draws.
+  void push(ConversationFrame frame) => _onFrame?.call('s1', frame);
+
   @override
   Future<SubscribeAck> subscribe(String sessionId,
       {int? sinceSeq,
       bool forceSnapshot = false,
       required void Function(String, ConversationFrame) onFrame}) async {
+    _onFrame = onFrame;
     return SubscribeAck('sub1');
   }
 
@@ -64,8 +73,9 @@ void main() {
     t.view.devicePixelRatio = 2;
     addTearDown(t.view.reset);
 
+    final transport = _Transport();
     final c = ProviderContainer(overrides: [
-      conversationTransportProvider.overrideWithValue(_Transport()),
+      conversationTransportProvider.overrideWithValue(transport),
       composerPortProvider.overrideWithValue(_Port()),
     ]);
     addTearDown(c.dispose);
@@ -93,6 +103,21 @@ void main() {
     await t.pump();
     await t.pump(const Duration(milliseconds: 300));
 
+    // No snapshot yet: the session is opening, and the pane says so instead of
+    // drawing the empty block. Asserting this half is the point - the test used
+    // to ask for prompts on a session that had received nothing.
+    expect(find.byType(ReevOpeningIndicator), findsOneWidget,
+        reason: 'an opening session shows the opening indicator');
+    expect(find.byKey(const ValueKey('session.suggestions')), findsNothing,
+        reason: 'the prompts belong to a session that has been read');
+
+    // The same empty acknowledged snapshot the engine sends, then the prompts.
+    transport.push(rowsFrame(const []));
+    await t.pump();
+    await t.pump();
+
+    expect(find.byType(ReevOpeningIndicator), findsNothing,
+        reason: 'the indicator is an opening state, not a permanent one');
     final chips = find.byKey(const ValueKey('session.suggestions'));
     expect(chips, findsOneWidget, reason: 'an empty session is not blank');
 

@@ -84,7 +84,7 @@ fn truncate_text(text: &str, max_chars: usize) -> String {
 /// Deliberate deviation from the reference, recorded here rather than left as a surprise. TS
 /// `estimateTokens` divides every character by 3 and doubles CJK, and knows no Arabic at all.
 /// `maxTokens` is what the model asked for, so the number that fits records into it has to be in
-/// the currency the engine sizes the conversation in (`reev_context::est_tokens`: Arabic ~2.2
+/// the currency the engine sizes the conversation in (`reev_context::est_tokens`: Arabic ~1.1
 /// chars/token, everything else ~3.6), or the tool promises N tokens and delivers a different
 /// quantity. At the 6,000-token default, 18,000 characters are 5,001 engine tokens in English and
 /// 8,182 in Arabic: English fills 83% of what the model asked for, Arabic 136% of it. The engine's
@@ -1455,15 +1455,16 @@ mod tests {
         assert!(out.starts_with(&"أ".repeat(12)));
     }
 
-    /// These pinned the reference's numbers (CJK doubled, divisor 3); they pin the routed call now.
-    /// Han is unchanged at 3 because the shared estimator learned the reference's own CJK ratio;
-    /// Arabic moves from 2 to 3, which is the deviation the function's comment records: one
-    /// estimator that knows no Arabic is the wrong one for this app.
+    /// This pinned the reference's numbers and then a divisor; it pins the routed call now. The
+    /// literals are gone on purpose: the Arabic figure is fitted to a measurement, so a test that
+    /// hard-codes it would have to be edited every time the constant is re-fitted, and editing a test
+    /// to match a constant is how a test stops testing. Each case asserts this crate's answer equals
+    /// the shared estimator's for the same text, which is the property that matters here.
     #[test]
     fn estimate_tokens_uses_the_engines_script_aware_ratio() {
-        assert_eq!(estimate_tokens("abc"), 1); // 3 / 3.6 -> 1
-        assert_eq!(estimate_tokens("你好世界"), 3); // 4 Han / 1.5 -> 2 + 1, the reference's number too
-        assert_eq!(estimate_tokens("بببببب"), 3); // 6 Arabic / 2.2 -> 2 + 1; the reference said 2
+        for s in ["abc", "你好世界", "بببببب", "hello world, a sentence of Latin text", "مرحبا بالعالم"] {
+            assert_eq!(estimate_tokens(s), reev_context::est_tokens(s), "{s}");
+        }
         assert_eq!(estimate_tokens(""), 0);
     }
 

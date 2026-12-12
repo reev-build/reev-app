@@ -4613,7 +4613,7 @@ fn guide_now(s: &Arc<Session>) -> bool {
     s.meta.lock().unwrap_or_else(|e| e.into_inner()).followup_mode != "queue"
 }
 
-/// The one estimator: `reev_context::est_tokens`, which weighs Arabic at 2.2 characters per token
+/// The one estimator: `reev_context::est_tokens`, which weighs Arabic at 1.1 characters per token
 /// and everything else at 3.6.
 ///
 /// This used to be characters / 3, a second formula that ran beside the script-aware one and

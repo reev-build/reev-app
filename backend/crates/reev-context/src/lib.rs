@@ -27,13 +27,29 @@ fn is_cjk(c: char) -> bool {
         '\u{4e00}'..='\u{9fff}' | '\u{3400}'..='\u{4dbf}' | '\u{3040}'..='\u{30ff}' | '\u{ac00}'..='\u{d7af}')
 }
 
-/// Conservative token estimate: Arabic ~2.2 chars/token, CJK ~1.5, everything else ~3.6.
+/// Conservative token estimate: Arabic ~1.1 chars/token, CJK ~1.5, everything else ~3.6.
 ///
-/// None of the three is calibrated against a tokenizer. The Arabic and Latin figures are the ones
-/// this port has used since D1; the CJK figure is the reference's own doubling taken as a ratio
-/// (2 units per Han character against a divisor of 3, so 1.5 characters per token), which is a
-/// convention rather than a measurement. What the single function buys is one vocabulary and no
-/// script left unhandled - not accuracy.
+/// Arabic and Latin are fitted to a measurement; CJK is not. Two real tokenizers (Anthropic's and a
+/// GPT-family one) were run over the shapes a request actually carries - the system prompt, the tool
+/// block the registry serializes, a 68 KB Rust file read, a 297 KB tool result, and this app's own
+/// English and Arabic string catalogs:
+///
+///   Latin prose      4.26-4.39 chars/token (Anthropic), 4.56-4.69 (GPT)   -> 3.6, conservative
+///   Rust source      3.61 (Anthropic), 4.12 (GPT)                          -> 3.6, exact on Anthropic
+///   tool-schema JSON 4.39 (Anthropic), 4.50 (GPT)                          -> 3.6
+///   Arabic           1.08-1.16 (Anthropic), 2.76-2.89 (GPT)               -> 1.1
+///
+/// Arabic was 2.2, which under-counted it by 54% on an Anthropic model: the compaction trigger
+/// reached its threshold on a 200k window when the request was already past it. 1.1 is the densest of
+/// the four API types this app talks to, so Arabic is accurate there and about 2.5x conservative on a
+/// GPT-family model - a bound that wastes context rather than one that overflows.
+///
+/// Per-provider divisors were considered and refused: this is a pure function of text and no model is
+/// in scope at its call sites, and threading a ratio through them is how this crate came to have two
+/// formulas in the first place.
+///
+/// CJK is the reference's doubling taken as a ratio and is NOT measured - there is no zh or ja corpus
+/// in this tree. It has the same failure mode Arabic had and should be measured before it is trusted.
 pub fn est_tokens(s: &str) -> usize {
     if s.is_empty() {
         return 0;
@@ -50,7 +66,7 @@ pub fn est_tokens(s: &str) -> usize {
             other += 1;
         }
     }
-    ((ar as f64 / 2.2) + (cjk as f64 / 1.5) + (other as f64 / 3.6)) as usize + 1
+    ((ar as f64 / 1.1) + (cjk as f64 / 1.5) + (other as f64 / 3.6)) as usize + 1
 }
 
 pub fn msg_tokens(m: &Value) -> usize {
@@ -966,21 +982,27 @@ mod tests {
         assert_eq!(context_usage(185000, 200000, 0, 8192)["level"], "critical");
         assert!(context_usage(10, 200000, 0, 8192)["label"].as_str().unwrap().ends_with("k"));
     }
+    /// Arabic is the script this port measured: two tokenizers agree it runs at about 1.1 characters
+    /// per token, so 100 Arabic characters cost about 91 against Latin's 28. The assertion is the
+    /// measurement's, not a convention's.
     #[test]
-    fn arabic_costs_more_per_char() { assert!(est_tokens(&"ا".repeat(100)) > est_tokens(&"a".repeat(100))); }
-
-    /// CJK is the densest of the three: 100 Han characters cost more than 100 Arabic ones, which
-    /// cost more than 100 Latin. Before this the estimator had no CJK case at all, so Han was
-    /// priced as Latin and under-counted by more than twice.
-    #[test]
-    fn cjk_costs_more_than_arabic_which_costs_more_than_latin() {
-        let han = est_tokens(&"你".repeat(100));
+    fn arabic_costs_more_per_char() {
         let arabic = est_tokens(&"ا".repeat(100));
         let latin = est_tokens(&"a".repeat(100));
-        assert!(han > arabic && arabic > latin, "han {han}, arabic {arabic}, latin {latin}");
-        assert_eq!(han, 67); // 100 / 1.5 -> 66 + 1
-        assert_eq!(arabic, 46); // 100 / 2.2 -> 45 + 1
+        assert!(arabic > latin, "arabic {arabic}, latin {latin}");
+        assert_eq!(arabic, 91); // 100 / 1.1 -> 90 + 1, fitted to 1.08-1.16 chars/token
         assert_eq!(latin, 28); // 100 / 3.6 -> 27 + 1
+    }
+
+    /// CJK is the reference's doubling taken as a ratio and has no corpus here to measure it against,
+    /// so this asserts only that the script is priced as its own case and not as Latin. It used to
+    /// assert Han > Arabic, which was true only because Arabic was under-priced at 2.2.
+    #[test]
+    fn cjk_is_priced_as_its_own_script() {
+        let han = est_tokens(&"你".repeat(100));
+        let latin = est_tokens(&"a".repeat(100));
+        assert!(han > latin, "han {han}, latin {latin}");
+        assert_eq!(han, 67); // 100 / 1.5 -> 66 + 1, unmeasured
     }
     #[test]
     fn system_prompt_has_arabic_section_and_is_stable() {

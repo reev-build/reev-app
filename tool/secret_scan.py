@@ -19,6 +19,13 @@ credential in what this change adds". Both run this file; there is one definitio
 Output: `path:line:class`. The value is never printed, in any mode, including on failure -
 a scanner that echoes what it found is the same bug one layer down.
 
+What it does not look at: binary changes. This check reads added text lines, and a binary file
+produces none, so a commit made only of images or archives scans zero lines. That is reported as
+its own outcome and passes, because refusing it would red every master re-cut this repo makes -
+but it is a limitation, not a clean bill: a keystore, a sqlite file or a zipped config can carry a
+credential and this check will not see it. An empty diff, which has nothing to scan and no binary
+to explain it, still fails.
+
 Classes mirror backend/crates/reev-agent-tools/src/scrub.rs, so what this refuses to
 commit is what the product already refuses to hand a model.
 """
@@ -112,7 +119,16 @@ def git_diff(args):
     return r.stdout
 
 
-def report(rows, where):
+def binary_files(diff_text):
+    """How many files the diff changes as binaries - they contribute no added text lines."""
+    n = 0
+    for line in diff_text.splitlines():
+        if line.startswith("Binary files ") or line.startswith("GIT binary patch"):
+            n += 1
+    return n
+
+
+def report(rows, where, binaries=0):
     findings, allowed, scanned = scan_added(rows)
     for path, lineno, cls in findings:
         print("%s:%d:%s" % (path, lineno, cls))
@@ -125,6 +141,11 @@ def report(rows, where):
         print("    <the line>  # secret-scan: allow test fixture, value is not a credential")
         return 1
     if scanned == 0:
+        if binaries:
+            print("0 added text lines; %d binary file(s) changed, which this check does not scan."
+                  % binaries)
+            print("Not a clean bill: a binary can carry a credential and this check reads text lines.")
+            return 0
         print("Nothing was scanned, so this is not a pass: no added lines were found in")
         print("what is about to be committed.")
         return 1
@@ -210,7 +231,34 @@ def self_test():
     empty = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n"
     if list(added_lines(empty)):
         failures.append("an empty diff produced added lines")
-    # 7. nothing printed by a finding may contain the value
+    # 7. a diff made only of binaries is its own outcome and a pass, and an empty diff is not
+    bin_diff = (
+        "diff --git a/x.png b/x.png\nindex 111..222 100644\n"
+        "Binary files a/x.png and b/x.png differ\n"
+        "diff --git a/y.png b/y.png\nindex 333..444 100644\n"
+        "Binary files a/y.png and b/y.png differ\n"
+    )
+    if binary_files(bin_diff) != 2:
+        failures.append("binary_files counted %d in a two-binary diff" % binary_files(bin_diff))
+    buf = []
+    old_out = sys.stdout
+    try:
+        sys.stdout = type("C", (), {"write": lambda _s, t: buf.append(t), "flush": lambda _s: None})()
+        rc_bin = report(added_lines(bin_diff), "self-test binary", binary_files(bin_diff))
+        rc_empty = report(added_lines(""), "self-test empty", 0)
+    finally:
+        sys.stdout = old_out
+    text = "".join(buf)
+    if rc_bin != 0:
+        failures.append("a binary-only diff was refused (rc %d)" % rc_bin)
+    if "2 binary file(s) changed, which this check does not scan" not in text:
+        failures.append("the binary-only pass did not say what it did not look at")
+    if rc_empty != 1:
+        failures.append("an empty diff passed (rc %d), and it must not" % rc_empty)
+    if "Nothing was scanned, so this is not a pass" not in text:
+        failures.append("the empty diff did not print its own refusal")
+
+    # 8. nothing printed by a finding may contain the value
     buf = []
     old = sys.stdout
     try:
@@ -230,8 +278,9 @@ def self_test():
         print("secret_scan self-test: %d failure(s)" % len(failures))
         return 1
     print("secret_scan self-test: %d classes, %d clean lines, the echoed-command shape, the "
-          "opt-out with and without a reason, hunk line numbers, and a report that prints no "
-          "value - all as expected." % (len(cases), len(clean)))
+          "opt-out with and without a reason, hunk line numbers, a binary-only diff that passes "
+          "and says what it did not scan, an empty diff that still fails, and a report that "
+          "prints no value - all as expected." % (len(cases), len(clean)))
     return 0
 
 
@@ -249,12 +298,12 @@ def main():
         diff = git_diff([a.range])
         if diff is None:
             return 1
-        return report(added_lines(diff), "range %s" % a.range)
+        return report(added_lines(diff), "range %s" % a.range, binary_files(diff))
     # --staged is the default: what is about to be committed.
     diff = git_diff(["--cached"])
     if diff is None:
         return 1
-    return report(added_lines(diff), "staged against HEAD")
+    return report(added_lines(diff), "staged against HEAD", binary_files(diff))
 
 
 if __name__ == "__main__":

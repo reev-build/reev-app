@@ -217,6 +217,45 @@ void main() {
     expect(find.text('Finished run'), findsNothing);
   });
 
+  testWidgets('a titleless run draws the catalog fallback, never its run id',
+      (t) async {
+    // The reference decides "unnamed" by `title == runId`, not by an empty
+    // string (ConversationStatusPanel.tsx:1135): core's workflowTaskSubject
+    // fallback chain ends at the task id, so the wire can hand us a title that
+    // IS the id. The controller must not paper over either shape, and the row
+    // must never print the id as a name.
+    await pump(
+        t,
+        ConversationFrame.snapshot(
+          ConversationSnapshot(
+            seq: 1,
+            rows: RowsWindow(window: rows(), totalCount: 3, firstRowId: 1),
+            workflowRuns: {
+              'runs': [
+                {'runId': 'run-9', 'status': 'running'},
+              ]
+            },
+            rest: {
+              'control': {'phase': 'running', 'canStop': true},
+              'backgroundWorks': [
+                {
+                  'workId': 'run-9',
+                  'kind': 'workflow',
+                  'title': 'run-9',
+                  'status': 'running'
+                },
+                {'workId': 'run-10', 'kind': 'bash', 'status': 'running'},
+              ],
+            },
+          ),
+          toSeq: 1,
+        ));
+    await expandPanel(t);
+    expect(find.text('run-9'), findsNothing);
+    expect(find.text('run-10'), findsNothing);
+    expect(find.text('Workflow script'), findsWidgets);
+  });
+
   testWidgets('a background work row shows the elapsed time the wire carries',
       (t) async {
     // Reference ConversationStatusPanel.tsx:1011: now - work.startedAt. The

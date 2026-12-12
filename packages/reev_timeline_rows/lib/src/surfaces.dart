@@ -1108,6 +1108,22 @@ class ReevStatusCapsule extends StatelessWidget {
 /// Status panel: control phase, goal iteration and the turn's file changes
 /// (+additions / -deletions, diffAdded/diffRemoved tokens), plus the session's
 /// running background works (read-only rows).
+/// The reference's unnamed test for a background row: a title that is empty or
+/// equal to the work's own id means "no name of its own".
+///
+/// The equality half is the load-bearing one. Core's `workflowTaskSubject`
+/// fallback chain ends at the task id (== runId == workId), and the projection
+/// copies a non-empty description into the title verbatim, so a title that
+/// happens to be the id is the only reliable signal that nobody named it
+/// (ConversationStatusPanel model, the `title` field; the resolution itself is
+/// ConversationStatusPanel.tsx:1135). One spelling of the rule for every row in
+/// this panel, so the lists cannot drift apart again.
+bool _rowUnnamed(String title, String id) => title.isEmpty || title == id;
+
+/// The name a row draws: its own title, or the catalog's generic fallback.
+String _rowName(String title, String id, String fallback) =>
+    _rowUnnamed(title, id) ? fallback : title;
+
 class ReevStatusPanel extends StatefulWidget {
   const ReevStatusPanel({
     super.key,
@@ -1515,11 +1531,21 @@ class _ReevStatusPanelState extends State<ReevStatusPanel> {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Text(
-                                        w.title,
+                                        // Same rule as the workflow rows
+                                        // below: an id is never shown to a
+                                        // reader as a name.
+                                        _rowName(
+                                            w.title,
+                                            w.workId,
+                                            t('chat.toolCall.workflow'
+                                                '.fallbackName')),
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
                                         style: sm.copyWith(
-                                            color: colors.foreground),
+                                            color: _rowUnnamed(
+                                                    w.title, w.workId)
+                                                ? colors.foregroundSubtle
+                                                : colors.foreground),
                                       ),
                                       // Reference ConversationStatusPanel.tsx:1011,
                                       // now - work.startedAt, ticking while any
@@ -1665,16 +1691,16 @@ class _ReevStatusPanelState extends State<ReevStatusPanel> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          // `title == runId` is how the projection says "no
-                          // name of its own" (core falls back to the task id);
-                          // an engine id is never shown to a reader.
-                          r.title.isEmpty || r.title == r.runId
-                              ? t('chat.toolCall.workflow.fallbackName')
-                              : r.title,
+                          // Same rule as the works rows above; the equality
+                          // half lives in _rowUnnamed.
+                          _rowName(
+                              r.title,
+                              r.runId,
+                              t('chat.toolCall.workflow.fallbackName')),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: sm.copyWith(
-                            color: r.title.isEmpty || r.title == r.runId
+                            color: _rowUnnamed(r.title, r.runId)
                                 ? colors.foregroundSubtle
                                 : colors.foreground,
                           ),

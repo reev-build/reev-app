@@ -1394,7 +1394,11 @@ class StateSessionController implements pane.SessionPaneController {
         if (runId.isEmpty) continue;
         final w = worksById[runId];
         if (w != null) joined.add(runId);
-        final title = _workTitle(w) ?? _workTitle(r) ?? runId;
+        // An absent title stays absent: the row decides what to draw for an
+        // unnamed work (the reference's `title == workId` test, surfaces.dart
+        // _rowUnnamed). Filling the id in here would erase the only signal the
+        // widget has, and the reader would see a run id where a name goes.
+        final title = _workTitle(w) ?? _workTitle(r) ?? '';
           out.add(pane.BackgroundWorkItem(runId, title,
             kind: w?['kind'] is String ? w!['kind'] as String : 'workflow',
             settled: r['nodesSettled'] is int ? r['nodesSettled'] as int : null,
@@ -1411,7 +1415,7 @@ class StateSessionController implements pane.SessionPaneController {
       final id = '${w['workId'] ?? ''}';
       if (id.isEmpty || joined.contains(id)) continue;
       if ('${w['status'] ?? ''}' != 'running') continue;
-      out.add(pane.BackgroundWorkItem(id, _workTitle(w) ?? id,
+      out.add(pane.BackgroundWorkItem(id, _workTitle(w) ?? '',
           kind: w['kind'] is String ? w['kind'] as String : null,
           cancellable: w['cancellable'] != false,
           startedAt: _workStartedAt(w)));

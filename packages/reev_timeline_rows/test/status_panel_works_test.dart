@@ -36,6 +36,43 @@ Future<void> expandPanel(WidgetTester t) async {
 }
 
 void main() {
+  testWidgets(
+      'a work whose title is its own id draws the fallback name, not the id',
+      (t) async {
+    // The reference's unnamed test is `title == workId`, not isEmpty
+    // (ConversationStatusPanel.tsx:1135, and the model's note on the title
+    // field: core's fallback chain ends at the task id and the projection
+    // copies a description into title verbatim, so title == id is the only
+    // reliable signal). A check that only looked at isEmpty would pass every
+    // other case in this file and still show the reader an engine id.
+    await t.pumpWidget(app(const ReevStatusPanel(running: true, works: [
+      ReevBackgroundWorkItem(workId: 'run-7', title: 'run-7', kind: 'workflow'),
+    ])));
+    await expandPanel(t);
+    expect(find.text('run-7'), findsNothing);
+    expect(find.text('Workflow script'), findsOneWidget);
+  });
+
+  testWidgets('a work with no title at all draws the fallback name too',
+      (t) async {
+    await t.pumpWidget(app(const ReevStatusPanel(running: true, works: [
+      ReevBackgroundWorkItem(workId: 'run-8', title: '', kind: 'bash'),
+    ])));
+    await expandPanel(t);
+    expect(find.text('run-8'), findsNothing);
+    expect(find.text('Workflow script'), findsOneWidget);
+  });
+
+  testWidgets('a named work still draws its own title', (t) async {
+    await t.pumpWidget(app(const ReevStatusPanel(running: true, works: [
+      ReevBackgroundWorkItem(
+          workId: 'run-7', title: 'Migrate settings', kind: 'workflow'),
+    ])));
+    await expandPanel(t);
+    expect(find.text('Migrate settings'), findsOneWidget);
+    expect(find.text('Workflow script'), findsNothing);
+  });
+
   testWidgets('works section is absent when there is no running work', (t) async {
     await t.pumpWidget(app(const ReevStatusPanel(running: true)));
     await expandPanel(t);

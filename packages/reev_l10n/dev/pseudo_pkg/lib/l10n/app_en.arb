@@ -34656,6 +34656,7 @@
  "@reviewHideChanges": {},
  "reviewBinaryNote": "Binary file, no diff to show.",
  "@reviewBinaryNote": {},
+ "reviewBashChangesNotRewindable": "Files changed by a command cannot be previewed or rewound on this device. Files changed with the editor still can.",
  "reviewGitUnavailable": "Git is not available on this device. File review still works, but git operations are disabled.",
  "@reviewGitUnavailable": {},
  "reviewNoHunksNote": "No changes to show.",

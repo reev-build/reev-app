@@ -27667,6 +27667,10 @@ class ReevL10nAr extends ReevL10n {
   String get reviewBinaryNote => 'ملف ثنائي، لا يمكن عرض الفروقات.';
 
   @override
+  String get reviewBashChangesNotRewindable =>
+      'Files changed by a command cannot be previewed or rewound on this device. Files changed with the editor still can.';
+
+  @override
   String get reviewGitUnavailable =>
       'Git غير متاح على هذا الجهاز. تظل مراجعة الملفات متاحة، لكن عمليات Git معطلة.';
 

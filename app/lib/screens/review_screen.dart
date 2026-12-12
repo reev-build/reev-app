@@ -95,6 +95,15 @@ class ReviewScreen extends ConsumerWidget {
             message: r.reviewGitUnavailable,
             dismissTooltip: r.chatElicitationDismiss,
             onDismiss: () {}),
+      // Files changed by a command have no pre-image when the device has no git binary, so they are
+      // listed and cannot be previewed or rewound. The banner above says git operations are disabled,
+      // which is true and adjacent; this one says what it means for the file in front of him.
+      if (s.bashChangesNotRewindable)
+        ReevBanner(
+            kind: ReevBannerKind.info,
+            message: r.reviewBashChangesNotRewindable,
+            dismissTooltip: r.chatElicitationDismiss,
+            onDismiss: () {}),
       if (s.secretsFailed)
         ReevBanner(
             kind: ReevBannerKind.destructive,

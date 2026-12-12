@@ -44520,6 +44520,12 @@ abstract class ReevL10n {
   /// **'Binary file, no diff to show.'**
   String get reviewBinaryNote;
 
+  /// No description provided for @reviewBashChangesNotRewindable.
+  ///
+  /// In en, this message translates to:
+  /// **'Files changed by a command cannot be previewed or rewound on this device. Files changed with the editor still can.'**
+  String get reviewBashChangesNotRewindable;
+
   /// No description provided for @reviewGitUnavailable.
   ///
   /// In en, this message translates to:

@@ -1,4 +1,5 @@
 {
+ "reviewBashChangesNotRewindable": "pending-review",
  "remoteChooseLater": "phase2",
  "remoteConversationUnavailable": "phase2",
  "remoteConversationTasksContinue": "phase2",

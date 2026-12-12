@@ -27736,6 +27736,10 @@ class ReevPseudoL10nAr extends ReevPseudoL10n {
   String get reviewBinaryNote => 'بذصاعن حذسج, صض ثذحح فض غدضل.';
 
   @override
+  String get reviewBashChangesNotRewindable =>
+      'حذسجغ تداصخجث بن ا تضششاصث تاصصضف بج طعجكذجلجث ضع عجلضقصث ضص فدذغ ثجكذتج. حذسجغ تداصخجث لذفد فدج جثذفضع غفذسس تاص.';
+
+  @override
   String get reviewGitUnavailable =>
       'خذف ذغ صضف اكاذسابسج ضص فدذغ ثجكذتج. حذسج عجكذجل غفذسس لضعزغ, بقف خذف ضطجعافذضصغ اعج ثذغابسجث.';
 
@@ -56867,6 +56871,10 @@ class ReevPseudoL10nArXb extends ReevPseudoL10nAr {
 
   @override
   String get reviewBinaryNote => 'بذصاعن حذسج, صض ثذحح فض غدضل.';
+
+  @override
+  String get reviewBashChangesNotRewindable =>
+      'حذسجغ تداصخجث بن ا تضششاصث تاصصضف بج طعجكذجلجث ضع عجلضقصث ضص فدذغ ثجكذتج. حذسجغ تداصخجث لذفد فدج جثذفضع غفذسس تاص.';
 
   @override
   String get reviewGitUnavailable =>

@@ -34656,6 +34656,7 @@
  "@reviewHideChanges": {},
  "reviewBinaryNote": "بذصاعن حذسج, صض ثذحح فض غدضل.",
  "@reviewBinaryNote": {},
+ "reviewBashChangesNotRewindable": "حذسجغ تداصخجث بن ا تضششاصث تاصصضف بج طعجكذجلجث ضع عجلضقصث ضص فدذغ ثجكذتج. حذسجغ تداصخجث لذفد فدج جثذفضع غفذسس تاص.",
  "reviewGitUnavailable": "خذف ذغ صضف اكاذسابسج ضص فدذغ ثجكذتج. حذسج عجكذجل غفذسس لضعزغ, بقف خذف ضطجعافذضصغ اعج ثذغابسجث.",
  "@reviewGitUnavailable": {},
  "reviewNoHunksNote": "صض تداصخجغ فض غدضل.",

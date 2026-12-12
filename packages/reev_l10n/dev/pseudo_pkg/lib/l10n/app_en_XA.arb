@@ -34656,6 +34656,7 @@
  "@reviewHideChanges": {},
  "reviewBinaryNote": "[Bîñàrý fîłé, ñõ đîff ŧõ šhõw.····~~~]",
  "@reviewBinaryNote": {},
+ "reviewBashChangesNotRewindable": "[Fîłéš çhàñgéđ bý à çõmmàñđ çàññõŧ bé prévîéwéđ õr réwõüñđ õñ ŧhîš đévîçé. Fîłéš çhàñgéđ wîŧh ŧhé éđîŧõr šŧîłł çàñ.····~~~~~~~~~~~~~~~~~~~~~~~~~~~~]",
  "reviewGitUnavailable": "[Gîŧ îš ñõŧ àvàîłàbłé õñ ŧhîš đévîçé. Fîłé révîéw šŧîłł wõrkš, büŧ gîŧ õpéràŧîõñš àré đîšàbłéđ.····~~~~~~~~~~~~~~~~~~~~~~]",
  "@reviewGitUnavailable": {},
  "reviewNoHunksNote": "[Ñõ çhàñgéš ŧõ šhõw.····~]",

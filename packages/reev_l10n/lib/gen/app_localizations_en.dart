@@ -27067,6 +27067,10 @@ class ReevL10nEn extends ReevL10n {
   String get reviewBinaryNote => 'Binary file, no diff to show.';
 
   @override
+  String get reviewBashChangesNotRewindable =>
+      'Files changed by a command cannot be previewed or rewound on this device. Files changed with the editor still can.';
+
+  @override
   String get reviewGitUnavailable =>
       'Git is not available on this device. File review still works, but git operations are disabled.';
 

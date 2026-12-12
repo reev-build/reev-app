@@ -97,6 +97,7 @@ class ReviewState {
     this.commitHash,
     this.prUrl,
     this.gitAvailable = true,
+    this.bashDetection = 'none',
     this.notes = const [],
   });
   final bool loading;
@@ -115,6 +116,14 @@ class ReviewState {
   /// When git is unavailable the notes carry the reason; the screen shows a
   /// localized banner (the raw note stays here for diagnostics).
   final bool gitAvailable;
+
+  /// `bashDetection` from turnSummary: "git", "manifest" or "none". Manifest mode is what a device
+  /// without a git binary gets (reev-snapshots review.rs: bash-made changes have no pre-image), so a
+  /// file changed by a command is listed but cannot be previewed or rewound. The banner says that;
+  /// `gitAvailable` only says git operations are disabled, which is adjacent and not the same thing.
+  final String bashDetection;
+  bool get bashChangesNotRewindable => bashDetection == 'manifest';
+
   final List<String> notes;
 
   /// Commit stays disabled until a secrets scan succeeded clean.
@@ -134,6 +143,7 @@ class ReviewState {
     String? commitHash,
     String? prUrl,
     bool? gitAvailable,
+    String? bashDetection,
     List<String>? notes,
   }) =>
       ReviewState(
@@ -150,6 +160,7 @@ class ReviewState {
         commitHash: commitHash ?? this.commitHash,
         prUrl: prUrl ?? this.prUrl,
         gitAvailable: gitAvailable ?? this.gitAvailable,
+        bashDetection: bashDetection ?? this.bashDetection,
         notes: notes ?? this.notes,
       );
 }
@@ -215,6 +226,7 @@ class ReviewController extends FamilyNotifier<ReviewState, (String?, String?)> {
         loading: false,
         files: files,
         gitAvailable: m['noGit'] != true,
+        bashDetection: '${m['bashDetection'] ?? 'none'}',
         notes: [for (final n in _asList(m['notes'])) '$n'],
       );
     } catch (e) {

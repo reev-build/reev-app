@@ -1782,7 +1782,14 @@ class _ReevStatusPanelState extends State<ReevStatusPanel> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          a.title.isEmpty ? a.childSessionId : a.title,
+                          // The reference draws the subagent's own title here
+                          // and nothing else (ConversationStatusPanel.tsx, the
+                          // running-subagent row: `{subagent.title}`). It has
+                          // no id fallback, and a child session id is not a
+                          // name, so an unnamed child draws no name rather than
+                          // an engine id. Its elapsed time and Stop still draw,
+                          // so the row keeps its height and its affordances.
+                          a.title,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: sm.copyWith(color: colors.foreground),

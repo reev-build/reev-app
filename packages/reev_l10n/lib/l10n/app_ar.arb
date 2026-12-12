@@ -5407,7 +5407,6 @@
   "appHeaderCopyLogPath": "نسخ مسار السجل",
   "appHeaderGoToProviderConfig": "الانتقال إلى الإعداد",
   "appHeaderGoToProviderConfigPrefix": "الانتقال إلى إعداد ",
-  "appHeaderGoToProviderConfigSuffix": "",
   "appHeaderOpenProviderConfigWithEditorPrefix": "استخدم ",
   "appHeaderOpenProviderConfigWithEditorMiddle": " لفتح ",
   "appHeaderOpenProviderConfigWithEditorSuffix": " ملف الإعداد",

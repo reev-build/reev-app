@@ -6495,7 +6495,7 @@ class ReevL10nAr extends ReevL10n {
   String get appHeaderGoToProviderConfigPrefix => 'الانتقال إلى إعداد ';
 
   @override
-  String get appHeaderGoToProviderConfigSuffix => '';
+  String get appHeaderGoToProviderConfigSuffix => 'config';
 
   @override
   String get appHeaderOpenProviderConfigWithEditorPrefix => 'استخدم ';

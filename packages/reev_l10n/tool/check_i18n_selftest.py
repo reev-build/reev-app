@@ -69,6 +69,19 @@ def main():
         if not any(want in f for f in fails):
             failures.append(f"known-bad fixture did not report the placeholder comparison; got {fails[:3]}")
 
+        # An empty Arabic value for a key that has English text is a missing translation, not a
+        # translation. This fixture is the failure that shipped: a blank string present in app_ar.arb,
+        # counted as translated by every check that asked whether the key was there.
+        with tempfile.TemporaryDirectory() as tmp:
+            script = build(tmp, "empty-ar")
+            code, out = run(script, cwd)
+        fails = [l for l in out.splitlines() if l.startswith("FAIL ")]
+        want_empty = "selftestEmptyArabic: empty Arabic for a key that has English - remove the entry and mark it pending-review"
+        if code != 1:
+            failures.append(f"empty-ar fixture exited {code}, expected 1")
+        if not any(want_empty in f for f in fails):
+            failures.append(f"empty-ar fixture did not report the empty-Arabic check; got {fails[:3]}")
+
         with tempfile.TemporaryDirectory() as tmp:
             script = build(tmp, "known-good")
             code, out = run(script, cwd)

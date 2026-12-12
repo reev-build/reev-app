@@ -2,6 +2,9 @@
 """CI gate for the REEV i18n pipeline.  usage: check_i18n.py [--strict] [--en-source en.json]
 Fails (exit 1) when:
   - a key in a requiredNamespaces namespace has no Arabic             (always)
+  - a key present in app_ar.arb with an empty value while English has text (always:
+    a blank string is not a translation, and it is invisible to every count
+    that asks whether the key is there)
   - a key listed in ratchet.json lost its Arabic                       (always)
   - an Arabic value's placeholders differ from English                 (always)
   - an Arabic plural lacks any of the 6 CLDR categories                (always)
@@ -73,6 +76,10 @@ def nsof(k):
     return ''
 untranslated=[]; pending=[]; plural_seen=0; exact_seen=0
 pending_review={k for k,v in status.items() if v=='pending-review'}
+# The tracked baseline of keys that are required and not yet written. Loaded before the key loop because
+# the loop needs it: a key on it is recorded debt, not a ratchet failure (see below).
+baseline_path=f'{here}/pending-review-baseline.json'
+baseline=set(json.load(open(baseline_path))) if os.path.exists(baseline_path) else set()
 for k in keys:
     ev=en[k]
     if not balanced(ev): errs.append(f'{k}: en braces unbalanced')
@@ -81,9 +88,21 @@ for k in keys:
         if (all_phases or status.get(k)!='phase2'): untranslated.append(k)
         if k in pending_review: pending.append(k)
         elif nsof(k) in pol['requiredNamespaces']: errs.append(f'{k}: missing Arabic in required namespace {nsof(k)}')
-        if k in ratchet: errs.append(f'{k}: Arabic translation was removed (ratchet)')
+        # The ratchet says a translation that existed must not vanish. A key that is marked
+        # pending-review and sits on the tracked baseline is recorded debt - the run prints it by name -
+        # so it is not also a ratchet failure. Without this, the only way to record a key whose Arabic
+        # was blanked is to leave the blank value in the file, which is the hole this change closes.
+        if k in ratchet and k not in baseline: errs.append(f'{k}: Arabic translation was removed (ratchet)')
         continue
     av=ar[k]
+    # A key present in app_ar.arb with an empty value counted as translated, because every check here
+    # asked whether the key was there rather than what it said. That is how a string ships blank in
+    # Arabic under a green gate: `"key": ""` is present, so the required-namespace check, the
+    # untranslated count and the pending-review baseline all saw it as done. An empty value for a key
+    # that has English text is a missing translation, and the only way to record a missing translation
+    # is to remove the entry and mark the key pending-review.
+    if str(ev).strip() and not str(av).strip():
+        errs.append(f'{k}: empty Arabic for a key that has English - remove the entry and mark it pending-review')
     if not balanced(av): errs.append(f'{k}: ar braces unbalanced')
     if phs(ev)!=phs(av): errs.append(f'{k}: placeholder mismatch en={sorted(phs(ev))} ar={sorted(phs(av))}')
     if ', plural,' in ev:
@@ -132,8 +151,6 @@ if strict and untranslated: errs.append(f'--strict: {len(untranslated)} untransl
 # The list can only shrink by translating the key - adding a marker does not silence
 # it, and a marker left on a key that is translated or gone is itself a failure - so
 # it cannot become a place where new misses get parked.
-baseline_path=f'{here}/pending-review-baseline.json'
-baseline=set(json.load(open(baseline_path))) if os.path.exists(baseline_path) else set()
 pending_by_ns={}
 for k in pending: pending_by_ns.setdefault(nsof(k) or '(no namespace)',[]).append(k)
 for ns,ks in sorted(pending_by_ns.items()):
@@ -222,7 +239,7 @@ for i,a in enumerate(found_pairs):
         diff=[k for k in shared if loaded[a][k]!=loaded[b][k]]
         print(f'arb_pair_value_drift: {a} vs {b}: {len(shared)} shared keys, {len(diff)} disagree')
 deferred=len([1 for v in status.values() if v=='phase2'])
-print(f'keys={len(keys)} translated={len([k for k in keys if k in ar])} untranslated_non_deferred={len(untranslated)} deferred={deferred} pending_review={len(pending)} errors={len(errs)}')
+print(f'keys={len(keys)} translated={len([k for k in keys if k in ar and str(ar[k]).strip()])} untranslated_non_deferred={len(untranslated)} deferred={deferred} pending_review={len(pending)} errors={len(errs)}')
 for e in errs[:50]: print('FAIL',e)
 if len(errs)>50: print(f'FAIL ... {len(errs)-50} more (the summary below is complete)')
 summary=[]

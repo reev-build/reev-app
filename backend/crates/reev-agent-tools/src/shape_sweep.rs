@@ -437,3 +437,39 @@ fn every_artifact_tool_is_driven_or_named_as_undriveable() {
     let stale: Vec<&str> = undriveable.iter().map(|(n, _)| *n).filter(|n| !crate::tool_store::is_artifact_tool(n)).collect();
     assert!(stale.is_empty(), "these are named undriveable but are not artifact tools any more: {stale:?}");
 }
+
+/// Grep is the only witness that a CUT result validates against a schema declaring `truncated` and
+/// `pipelineCut`, and one witness is not coverage. TodoRead is the second, and it is the one the
+/// measurement found: driven with 500 todos its result is 26,451 bytes and the pipeline cuts it.
+///
+/// The measurement, because the obvious candidates do not work: Read caps itself at 25,000 tokens and
+/// Glob caps its own list, so both return their own `truncated` with no `pipelineCut`; LS caps at
+/// 16,166 bytes, RepoMap at 5,374 and CodeSearch at 6,635. Of the tools driven, Grep and TodoRead are
+/// the two that reach the trim, and they reach it by different paths - Grep through the store's
+/// preview, TodoRead through the result budget.
+#[test]
+fn a_todoread_result_the_pipeline_cut_validates_against_its_declared_schema() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = ctx_for_tests(d.path());
+    // deterministic, and over the model budget: 500 identical-width items
+    *ctx.todos.lock().unwrap() = (0..500)
+        .map(|i| crate::TodoItem {
+            content: format!("todo item number {i} with enough text to make the list long"),
+            status: "pending".into(),
+            priority: "medium".into(),
+        })
+        .collect();
+    let r = Registry::with_builtin();
+    let o = r.execute(&ctx, "TodoRead", json!({}));
+    assert!(!o.is_error, "{}", o.text);
+    assert_eq!(
+        o.meta["pipelineCut"].is_object(),
+        true,
+        "the sample has to be cut by the pipeline: {:?} / {} bytes of text",
+        o.meta.get("truncated"),
+        o.text.len()
+    );
+    let schema = schema_for("TodoRead").expect("TodoRead declares an output schema");
+    crate::contract::validate(&schema, &o.meta)
+        .unwrap_or_else(|v| panic!("a cut TodoRead result violates TodoRead's declared schema: {v:?}"));
+}

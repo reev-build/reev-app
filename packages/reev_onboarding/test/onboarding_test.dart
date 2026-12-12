@@ -113,6 +113,64 @@ void main() {
       expect(reason, ReevLoginCompleteReason.apiKey);
     });
 
+    testWidgets('a Save with nowhere to write the key is disabled, not a success',
+        (tester) async {
+      useDesktopSurface(tester);
+      ReevLoginCompleteReason? reason;
+      await tester.pumpWidget(
+        wrap(
+          ReevWelcomeScreen(
+            providers: const [],
+            status: ReevLoginStatus.idle,
+            onStartLogin: (_) {},
+            onCancelLogin: () {},
+            onComplete: (r) => reason = r,
+            // No onSaveApiKey: the form cannot store what the person types.
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use API key'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(ReevTextField), 'sk-test-123');
+      await tester.pumpAndSettle();
+      // A full key field does not make Continue pressable when there is no
+      // route for the key: reporting success here would discard it silently.
+      final continueButton = tester.widget<ReevButton>(
+        find.widgetWithText(ReevButton, 'Continue'),
+      );
+      expect(continueButton.onPressed, isNull);
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(reason, isNull);
+    });
+
+    testWidgets('no sign-in in this build: the reference skip and nothing else',
+        (tester) async {
+      useDesktopSurface(tester);
+      ReevLoginCompleteReason? reason;
+      await tester.pumpWidget(
+        wrap(
+          ReevWelcomeScreen(
+            providers: const [],
+            status: ReevLoginStatus.idle,
+            onStartLogin: (_) {},
+            onCancelLogin: () {},
+            onComplete: (r) => reason = r,
+            signInAvailable: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // No promise of providers "temporarily unavailable", no API-key form with
+      // a Save that cannot work: the reference's own skip, recorded as skip.
+      expect(find.text('Use API key'), findsNothing);
+      expect(find.byType(ReevTextField), findsNothing);
+      await tester.tap(find.text('Skip for now'));
+      await tester.pumpAndSettle();
+      expect(reason, ReevLoginCompleteReason.skip);
+    });
+
     testWidgets('waiting state shows provider name and cancel', (tester) async {
       useDesktopSurface(tester);
       var cancelled = false;

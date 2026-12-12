@@ -1,11 +1,19 @@
 import 'package:flutter/widgets.dart' show Key, SizedBox;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_app/bootstrap.dart';
-import 'package:reev_app/screens/onboarding_gate.dart' show onboardingDoneKey;
+import 'package:reev_app/screens/onboarding_gate.dart'
+    show
+        onboardingDoneKey,
+        onboardingOccupationKey,
+        onboardingWantsMigrationKey,
+        onboardingWelcomeKey;
 import 'package:reev_app/shell/connection.dart';
+import 'package:reev_app/screens/connect_screen.dart';
+import 'package:reev_app/shell/app_state.dart' show AppearanceKeys;
 import 'package:reev_app/shell/connection_store.dart';
 import 'package:reev_app/shell/session_migration.dart'
     show sessionMigrationWireProvider;
+import 'package:reev_onboarding/reev_onboarding.dart';
 import 'package:reev_settings/reev_settings.dart';
 import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/testing.dart';
@@ -89,6 +97,16 @@ EnvFactory _env() =>
       listWorkspaces: () async => _list(_hub),
     );
 
+/// A device that has been through the welcome and occupation steps and whose
+/// occupation answers asked for a migration. The dialog is opt-in, the way the
+/// reference wires it (OccupationOnboarding.tsx:240 requests it only when the
+/// preferences step was not skipped and migration was chosen), so a fixture that
+/// wants the wizard has to say so.
+MemoryKvStore _askedForMigration() => MemoryKvStore()
+  ..setItem(onboardingWelcomeKey, '1')
+  ..setItem(onboardingOccupationKey, '1')
+  ..setItem(onboardingWantsMigrationKey, '1');
+
 Future<void> _settle(WidgetTester t) async {
   for (var i = 0; i < 6; i++) {
     await t.pump(const Duration(milliseconds: 100));
@@ -104,10 +122,114 @@ void main() {
   );
   const dialog = Key('onboarding-dialog');
 
-  testWidgets('a fresh install reaches the sessions step of the wizard', (
+  testWidgets(
+      'an empty install walks welcome, occupation, connect, then the app',
+      (t) async {
+    // The real boundary: the app's own launch path, from an empty store. The
+    // flow has to come before the connect host, or an empty install meets the
+    // connect form first and the flow is unreachable.
+    // English, because the connect host draws the flow in the saved locale and
+    // the default is Arabic - the flow following the person's language is the
+    // behaviour, not a fixture detail, so the test says which language it reads.
+    final kv = MemoryKvStore()..setItem(AppearanceKeys.locale, 'en');
+    final repo = ConnectionRepository(kv);
+    await t.pumpWidget(ReevBootstrap(repo: repo, envFactory: _env()));
+    await _settle(t);
+
+    expect(find.byType(ReevWelcomeScreen), findsOneWidget);
+    expect(find.byType(ConnectScreen), findsNothing);
+
+    await t.tap(find.text('Skip for now'));
+    await _settle(t);
+    expect(find.byType(ReevOccupationOnboarding), findsOneWidget);
+
+    final occupation = t.widget<ReevOccupationOnboarding>(
+        find.byType(ReevOccupationOnboarding));
+    await occupation.onSave(
+      const ReevOnboardingAnswers(
+        occupation: ReevOccupation.developer,
+        mode: ReevInterfaceMode.coding,
+        memory: false,
+        suggestions: false,
+        migration: false,
+      ),
+      false,
+    );
+    await _settle(t);
+
+    // Third: the connect form the flow precedes.
+    expect(find.byType(ConnectScreen), findsOneWidget);
+    expect(find.byType(ReevWelcomeScreen), findsNothing);
+
+    // And connecting still lands in the app, with the flow not asked again.
+    t.widget<ConnectScreen>(find.byType(ConnectScreen)).onConnect(conn);
+    await _settle(t);
+    expect(find.byType(ReevComposerView), findsOneWidget);
+    expect(find.byType(ReevWelcomeScreen), findsNothing);
+  });
+
+  testWidgets(
+      'an install that asked for migration meets the wizard after it connects',
+      (t) async {
+    // The route a real install walks, and the one the fixtures could not see:
+    // the opt-in is recorded during occupation, where there is no host, so the
+    // wizard has to wait for the connection rather than open over the connect
+    // form and throw when somebody presses Scan.
+    final kv = MemoryKvStore()..setItem(AppearanceKeys.locale, 'en');
+    final wire = _FakeMigrationWire();
+    final repo = ConnectionRepository(kv);
+    await t.pumpWidget(
+        ReevBootstrap(repo: repo, envFactory: _envWithWire(wire)));
+    await _settle(t);
+
+    await t.tap(find.text('Skip for now'));
+    await _settle(t);
+    final occupation = t.widget<ReevOccupationOnboarding>(
+        find.byType(ReevOccupationOnboarding));
+    await occupation.onSave(
+      const ReevOnboardingAnswers(
+        occupation: ReevOccupation.developer,
+        mode: ReevInterfaceMode.coding,
+        memory: false,
+        suggestions: false,
+        migration: true,
+      ),
+      false,
+    );
+    await _settle(t);
+
+    // No host yet: the connect form, and no wizard that would scan without one.
+    expect(find.byType(ConnectScreen), findsOneWidget);
+    expect(find.byKey(dialog), findsNothing);
+
+    t.widget<ConnectScreen>(find.byType(ConnectScreen)).onConnect(conn);
+    await _settle(t);
+
+    // Connected: now the wizard, over an app that has the transport it scans with.
+    expect(find.byKey(dialog), findsOneWidget);
+    await t.tap(find.text('Migration Guide'));
+    await t.pump(const Duration(milliseconds: 100));
+    await t.tap(find.text('Scan sessions'));
+    await _settle(t);
+    expect(find.text('Sessions'), findsWidgets);
+    expect(find.text('a'), findsWidgets);
+  });
+
+  testWidgets('a pre-existing saved host bypasses the flow entirely', (t) async {
+    final kv = MemoryKvStore();
+    final repo = ConnectionRepository(kv)..save(conn);
+    await t.pumpWidget(ReevBootstrap(repo: repo, envFactory: _env()));
+    await _settle(t);
+    expect(find.byType(ReevWelcomeScreen), findsNothing);
+    expect(find.byType(ReevOccupationOnboarding), findsNothing);
+    expect(find.byType(ReevComposerView), findsOneWidget);
+  });
+
+  testWidgets(
+      'an install that asked for migration reaches the sessions step', (
     t,
   ) async {
-    final kv = MemoryKvStore();
+    final kv = _askedForMigration();
     final repo = ConnectionRepository(kv)..save(conn);
     await t.pumpWidget(ReevBootstrap(repo: repo, envFactory: _env()));
     await _settle(t);
@@ -127,7 +249,7 @@ void main() {
   testWidgets(
     'Start Reev records the decision, and the next launch asks nothing',
     (t) async {
-      final kv = MemoryKvStore();
+      final kv = _askedForMigration();
       final repo = ConnectionRepository(kv)..save(conn);
       await t.pumpWidget(ReevBootstrap(repo: repo, envFactory: _env()));
       await _settle(t);
@@ -166,7 +288,7 @@ void main() {
     t,
   ) async {
     final wire = _FakeMigrationWire();
-    final kv = MemoryKvStore();
+    final kv = _askedForMigration();
     final repo = ConnectionRepository(kv)..save(conn);
     await t.pumpWidget(
       ReevBootstrap(repo: repo, envFactory: _envWithWire(wire)),

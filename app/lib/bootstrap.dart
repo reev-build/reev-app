@@ -239,6 +239,18 @@ class _ReevBootstrapState extends State<ReevBootstrap> {
             _use(c);
           });
         },
+        // The flow runs before the connect form, not after it. Without this the
+        // connect host returned here was the first thing an empty install saw,
+        // and the flow above the router was only ever reached once a connection
+        // existed - which is also the state the configured-install check reads,
+        // so the flow could skip itself by completing its own third step.
+        wrap: (child) => ProviderScope(
+          overrides: [kvStoreProvider.overrideWithValue(widget.repo.kv)],
+          // No host here, so no migration step: the wizard scans through the
+          // host transport and would throw on Scan. It runs above the router
+          // once this form has connected.
+          child: OnboardingGate(migrationAllowed: false, child: child),
+        ),
       );
     }
     return ProviderScope(
@@ -340,13 +352,18 @@ class _ConnectHost extends StatelessWidget {
       this.startError,
       this.onRetry,
       this.onReset,
-      this.locale});
+      this.locale,
+      this.wrap});
   final String clientId;
   final Locale? locale;
   final void Function(HubConnection) onConnect;
   final String? startError;
   final VoidCallback? onRetry;
   final Future<void> Function()? onReset;
+
+  /// Wraps the connect form, inside this host's own MaterialApp so the flow
+  /// draws with the same theme, locale and delegates as the form it precedes.
+  final Widget Function(Widget child)? wrap;
   @override
   Widget build(BuildContext context) => MaterialApp(
         debugShowCheckedModeBanner: false,
@@ -356,19 +373,33 @@ class _ConnectHost extends StatelessWidget {
         locale: locale ?? AppL10n.defaultLocale,
         supportedLocales: AppL10n.supportedLocales,
         localizationsDelegates: AppL10n.delegates,
-        home: Scaffold(
-            body: Column(children: [
-          if (startError != null && onRetry != null && onReset != null)
-            RuntimeStartFailedPanel(
-                reason: startError!,
-                // The kind, not just the text: the panel turns it into a
-                // sentence in the reader's language and keeps the raw string
-                // behind its disclosure.
-                failure: embeddedStartFailure.value,
-                onRetry: onRetry!,
-                onReset: onReset!),
-          Expanded(child: ConnectScreen(clientId: clientId, onConnect: onConnect)),
-        ])),
+        home: wrap?.call(Scaffold(
+                body: Column(children: [
+              if (startError != null && onRetry != null && onReset != null)
+                RuntimeStartFailedPanel(
+                    reason: startError!,
+                    // The kind, not just the text: the panel turns it into a
+                    // sentence in the reader's language and keeps the raw string
+                    // behind its disclosure.
+                    failure: embeddedStartFailure.value,
+                    onRetry: onRetry!,
+                    onReset: onReset!),
+              Expanded(
+                  child: ConnectScreen(
+                      clientId: clientId, onConnect: onConnect)),
+            ]))) ??
+            Scaffold(
+                body: Column(children: [
+              if (startError != null && onRetry != null && onReset != null)
+                RuntimeStartFailedPanel(
+                    reason: startError!,
+                    failure: embeddedStartFailure.value,
+                    onRetry: onRetry!,
+                    onReset: onReset!),
+              Expanded(
+                  child: ConnectScreen(
+                      clientId: clientId, onConnect: onConnect)),
+            ])),
       );
 }
 

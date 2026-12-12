@@ -46,6 +46,7 @@ class ReevWelcomeScreen extends StatelessWidget {
     this.apiKeyManagementUrl,
     this.onOpenExternal,
     this.logo,
+    this.signInAvailable = true,
   });
 
   final List<ReevOAuthProvider> providers;
@@ -75,6 +76,15 @@ class ReevWelcomeScreen extends StatelessWidget {
   /// placeholder until the brand asset lands).
   final Widget? logo;
 
+  /// False when this build has no sign-in to offer at all: no OAuth providers
+  /// configured and no consumer for an API key. The screen then keeps the
+  /// reference's header and offers its own `login.skip` action, which completes
+  /// with [ReevLoginCompleteReason.skip]. It does not draw the provider list - a
+  /// warning that providers are temporarily unavailable is a promise this build
+  /// cannot keep - and it does not offer the API-key form, because a Save with
+  /// nowhere to write the key would report a success that did not happen.
+  final bool signInAvailable;
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -100,7 +110,8 @@ class ReevWelcomeScreen extends StatelessWidget {
                     border: Border.all(color: colors.popoverBorder),
                     boxShadow: context.elevation.md,
                   ),
-                  child: ReevLoginPanel(
+                  child: signInAvailable
+                      ? ReevLoginPanel(
                     providers: providers,
                     loadingProviders: loadingProviders,
                     status: status,
@@ -114,13 +125,67 @@ class ReevWelcomeScreen extends StatelessWidget {
                     apiKeyManagementUrl: apiKeyManagementUrl,
                     onOpenExternal: onOpenExternal,
                     logo: logo,
-                  ),
+                  )
+                      : _NoSignInPanel(
+                          logo: logo,
+                          onSkip: () =>
+                              onComplete(ReevLoginCompleteReason.skip),
+                        ),
                 ),
               ),
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// What the welcome step shows when this build has no sign-in to offer: the
+/// reference's header and its own skip action, and nothing that would imply a
+/// login this build cannot perform.
+class _NoSignInPanel extends StatelessWidget {
+  const _NoSignInPanel({required this.logo, required this.onSkip});
+
+  final Widget? logo;
+  final VoidCallback onSkip;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = ReevOnboardingStrings.of(context);
+    final colors = context.colors;
+    final typography = context.typography;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Column(
+          children: [
+            ReevBrandLogoShell(
+              size: 64,
+              semanticLabel: 'Reev',
+              child: logo ??
+                  const Icon(Icons.bolt_rounded, color: Colors.white),
+            ),
+            const SizedBox(height: ReevSpacing.s3),
+            Text(
+              s.loginTitle,
+              textAlign: TextAlign.center,
+              style: typography.xl.copyWith(
+                color: colors.foreground,
+                fontWeight: FontWeight.w600,
+                fontSize: 30,
+                height: 36 / 30,
+              ),
+            ),
+            // No subtitle: the reference's line here is "connect your account
+            // to start", and this build has no account to connect. A screen
+            // whose only action is Skip must not open by promising a login.
+          ],
+        ),
+        const SizedBox(height: ReevSpacing.s6),
+        ReevButton(label: s.loginSkip, onPressed: onSkip),
+      ],
     );
   }
 }
@@ -529,11 +594,18 @@ class _ReevLoginApiKeyFormState extends State<ReevLoginApiKeyForm> {
       setState(() => _error = s.loginApiKeyEmptyError);
       return;
     }
+    final save = widget.onSave;
+    if (save == null) {
+      // Nowhere to write the key: reporting success would tell the caller the
+      // key was stored while dropping it. The button is disabled in this case;
+      // this is the guard that keeps the two from drifting apart.
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;
     });
-    final error = await widget.onSave?.call(_choice, apiKey);
+    final error = await save(_choice, apiKey);
     if (!mounted) return;
     setState(() => _saving = false);
     if (error == null) {
@@ -628,7 +700,12 @@ class _ReevLoginApiKeyFormState extends State<ReevLoginApiKeyForm> {
         const SizedBox(height: ReevSpacing.s4),
         ReevButton(
           label: _saving ? s.loading : s.loginApiKeyContinue,
-          onPressed: _keyController.text.trim().isEmpty || _busy ? null : _save,
+          // No onSave is no Save: a control that cannot store the key must not
+          // offer to.
+          onPressed:
+              widget.onSave == null || _keyController.text.trim().isEmpty || _busy
+                  ? null
+                  : _save,
         ),
         const SizedBox(height: ReevSpacing.s2),
         ReevButton(

@@ -1,5 +1,12 @@
-//! Pure-Rust git backend (gitoxide). Used when the `gix` feature is on, so that Android (no git
-//! binary) gets real git-tree captures. Requires rustc >= 1.95 (gix 0.91 MSRV).
+//! Pure-Rust git backend (gitoxide), compiled only when the `gix` feature is on.
+//!
+//! That feature is declared in Cargo.toml and enabled by no build in this repository, and it cannot be
+//! built at the pinned toolchain (gix 0.91 needs rustc 1.95; the project pins 1.90). So in every
+//! artifact this repository produces the git paths run through gitx.rs, and a device with no git binary
+//! falls back to the manifest backend. Android therefore does NOT get git-tree captures today: a file
+//! changed by a bash command is listed in review with no pre-image, so it cannot be previewed or
+//! rewound. This module is the code that would fix that, not evidence that it is fixed.
+//!
 //! Same contract as the CLI plumbing in gitx.rs: never touches the user's index, branches or work tree.
 use crate::gitx::Raw;
 use crate::{Error, Result};

@@ -273,6 +273,15 @@ impl TopicContinuationPorts<String> for Ports {
     }
     fn stop_and_wait(&self, run_id: &str, cancelled: &dyn Fn() -> bool) -> Result<(), String> {
         self.stopped.lock().unwrap().push(run_id.to_string());
+        // The trait says a stopped run is no longer the running run. A port that left it in place
+        // let a drain round that began while this one was submitting stop the same run again, and
+        // the assertion below then depended on which round the second message landed in.
+        {
+            let mut running = self.running.lock().unwrap();
+            if running.as_deref() == Some(run_id) {
+                *running = None;
+            }
+        }
         if *self.stop_gate.lock().unwrap() {
             // wait until cancelled (bounded), like the original racing the cancellation promise
             for _ in 0..400 {
@@ -310,10 +319,15 @@ fn continuation_submit_order_dedupe_and_stop() {
     assert_eq!(flat, ["A", "B"]);
     assert!(ports.failures.lock().unwrap().is_empty());
 
-    // a later round re-reads the run state (still "running") and submits again
+    // a later round re-reads the run state and submits again. The run is re-armed first: with an
+    // honest port the stop above cleared it, so a round with nothing running would stop nothing
+    // and this half would assert less than it looks like it does.
+    *ports.running.lock().unwrap() = Some("run-1".into());
     assert!(c.receive("c".into(), || Ok("C".into())));
     c.settled();
     assert_eq!(ports.submitted.lock().unwrap().concat(), ["A", "B", "C"]);
+    assert_eq!(*ports.stopped.lock().unwrap(), vec!["run-1".to_string(), "run-1".to_string()],
+               "the re-armed run is stopped once by the round that submits C");
 }
 
 #[test]

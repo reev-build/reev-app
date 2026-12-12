@@ -32,6 +32,11 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// Sync counterpart of TopicContinuationPorts. `stop_and_wait` must return promptly once
 /// `cancelled()` reports true (the original races the wait with the cancellation promise).
+///
+/// `stop_and_wait` must also make the run stop being what `read_running_run` returns. The drain
+/// re-reads the run at the start of every round, and a round can begin while a previous round is
+/// still submitting, so without this the same run is stopped once per round. Which of the two
+/// happened is not observable from the outside: both look like a stop that returned Ok.
 pub trait TopicContinuationPorts<T: Send + 'static>: Send + Sync + 'static {
     fn read_running_run(&self) -> Result<Option<String>, String>;
     fn stop_and_wait(&self, run_id: &str, cancelled: &dyn Fn() -> bool) -> Result<(), String>;

@@ -72,13 +72,15 @@ jobs:
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/ignored-durations"
           d="$GITHUB_WORKSPACE/ignored-durations"
+          # Did a previous run leave durations behind? The comparison step must not call this run
+          # the baseline when one existed and could not be read - that sentence is true once and a
+          # lie every time after. Asked BEFORE this run writes anything: the first version asked
+          # after creating current.txt, so its own empty file made every run look like it had a
+          # baseline, and the assert fired on the second real run and named it.
+          if ls "$d"/*.txt >/dev/null 2>&1; then echo "present" > "$d/baseline.flag"; else echo "absent" > "$d/baseline.flag"; fi
           out="$d/current.txt"
           : > "$out"
           failed=""
-          # Did a previous run leave durations behind? The comparison step must not call this run
-          # the baseline when one existed and could not be read - that sentence is true once and a
-          # lie every time after.
-          if ls "$d"/*.txt >/dev/null 2>&1; then echo "present" > "$d/baseline.flag"; else echo "absent" > "$d/baseline.flag"; fi
           python3 "$GITHUB_WORKSPACE/tool/ignored_tests.py" list | while IFS='|' read -r crate target test; do
             echo "=== $crate :: $target :: $test"
             start=$(date +%s)

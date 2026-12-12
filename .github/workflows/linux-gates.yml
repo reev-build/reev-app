@@ -47,6 +47,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
+      - name: no credential in what this change adds
+        run: |
+          set -e
+          python3 tool/secret_scan.py --self-test
+          before="${{ github.event.before }}"
+          if [ -n "$before" ] && [ "$before" != "0000000000000000000000000000000000000000" ]; then
+            range="$before..${{ github.sha }}"
+            echo "range: $range"
+          else
+            # A dispatch carries no before-sha, so the tip commit is the range. The push path
+            # (tool/prepush_checks.sh) scans the whole staged change before it is pushed, so the
+            # earlier commits in a batch are covered there.
+            range="HEAD~1..HEAD"
+            echo "range: $range (no before-sha on a dispatch; the tip commit is the range)"
+          fi
+          python3 tool/secret_scan.py --range "$range"
       - id: f
         run: |
           # Every run on wip-stack runs all three jobs. A path filter let a push

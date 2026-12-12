@@ -1,12 +1,29 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
+import 'package:reev_test_support/testing.dart';
 import 'package:reev_tool_cards/reev_tool_cards.dart';
 import 'test_fonts.dart';
 import 'support/strings.dart';
 
+/// The most a status-card master may differ from its render, as a fraction of
+/// the image's pixels (what GoldenFileComparator.diffPercent reports: 0.0001 is
+/// 0.01%, about 159 of this frame's 1587600 px at 1260x1260; the framework
+/// default of 0.01 would be 15876 of them).
+///
+/// The status word is the whole point of the card: "Failed" against
+/// "Retrieved" is the difference between a person re-running a command and a
+/// person ignoring a broken one, and the session pane lane measured one of these
+/// words moving 67 points at normal text size - a shift the framework default of
+/// 0.01 would have accepted.
+const double statusWordGoldenTolerance = 0.0001;
+
 void main() {
-  setUpAll(loadTestFonts);
+  setUpAll(() {
+    loadTestFonts();
+    useBoundedGolden('test/status_word_golden_test.dart',
+        tolerance: statusWordGoldenTolerance);
+  });
   final reg = ToolRendererRegistry();
   const ctx = ToolContext(workspacePath: '/ws');
 

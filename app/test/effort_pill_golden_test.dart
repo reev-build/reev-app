@@ -7,11 +7,6 @@
 // catalog shaped the way the session snapshot now delivers it - the level id in
 // both value and label, as directory.rs builds {value,label} from the provider
 // string.
-import 'dart:io';
-import 'dart:typed_data';
-
-import 'package:flutter/foundation.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Row;
@@ -25,6 +20,7 @@ import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
 import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_state/reev_state.dart';
+import 'package:reev_test_support/testing.dart';
 
 import 'home_shot_test.dart' show RecordingWsTransport, cmds;
 import 'support.dart';
@@ -42,39 +38,17 @@ const scope = ComposerScope('mobile', 'host', null);
 /// current masters, so the slack is only a hair above zero.
 const double effortPillGoldenTolerance = 0.0001;
 
-/// A golden that tolerates a hair of differing pixels and fails on everything
-/// else. A master that moves is rewritten on purpose, never silently.
-class _TolerantGolden extends LocalFileComparator {
-  _TolerantGolden(super.testFile);
-
-  static const tolerance = effortPillGoldenTolerance;
-
-  @override
-  Future<bool> compare(Uint8List imageBytes, Uri golden) async {
-    final result = await GoldenFileComparator.compareLists(
-        imageBytes, await getGoldenBytes(golden));
-    final ok = result.passed || result.diffPercent <= tolerance;
-    // One line per compare, pass or fail: the gate prints nothing for a pass,
-    // so a master that has drifted inside the bound is invisible. The tolerance
-    // is chosen from this number, not guessed.
-    // ignore: avoid_print
-    print('GOLDEN_DIFF ${golden.pathSegments.last} '
-        'diffPercent=${(result.diffPercent * 100).toStringAsFixed(4)}% '
-        'bound=${(tolerance * 100).toStringAsFixed(2)}% '
-        'passed=${result.passed} accepted=$ok');
-    result.dispose();
-    if (ok) return true;
-    // Let the base class write the failure diff and report the percentage.
-    return super.compare(imageBytes, golden);
-  }
-}
-
+/// The bound is installed once for the file: `BoundedGolden` in reev_test_support
+/// is the one place the bound, the GOLDEN_DIFF line and the failure are written
+/// down.
 void main() {
-  setUpAll(loadReevTestFonts);
+  setUpAll(() {
+    loadReevTestFonts();
+    useBoundedGolden('test/effort_pill_golden_test.dart',
+        tolerance: effortPillGoldenTolerance);
+  });
 
   testWidgets('effort pill shows the level word, not the level id', (t) async {
-    goldenFileComparator = _TolerantGolden(
-        Uri.parse('${Directory.current.path}/test/effort_pill_golden_test.dart'));
     // A wide phone: the row has room for both the model name and the effort
     // word, which is what this image is here to pin. The narrow row (effort
     // word dropped, name kept) is covered by toolbar_fit_test.dart, where the
@@ -152,8 +126,6 @@ void main() {
         find.byKey(const Key('shot')), matchesGoldenFile('goldens/effort_pill_en.png'));
   });
   testWidgets('effort pill shows the Arabic level word', (t) async {
-    goldenFileComparator = _TolerantGolden(
-        Uri.parse('${Directory.current.path}/test/effort_pill_golden_test.dart'));
     // A wide phone: the row has room for both the model name and the effort
     // word, which is what this image is here to pin. The narrow row (effort
     // word dropped, name kept) is covered by toolbar_fit_test.dart, where the

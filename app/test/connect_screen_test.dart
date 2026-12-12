@@ -16,8 +16,21 @@ import 'package:reev_l10n/reev_l10n.dart';
 
 final _en = lookupScreensL10n(const Locale('en'));
 
+/// The most a connect-screen master may differ from its render, as a fraction
+/// of the image's pixels (what GoldenFileComparator.diffPercent reports: 0.0001
+/// is 0.01%).
+///
+/// This is the first screen a person sees, before the app has ever connected:
+/// the server field, the token field and the button that commits them. A
+/// shifted field or a dropped label is the difference between connecting and
+/// giving up, so it compares through the shared `BoundedGolden` rather than at
+/// the framework default of 0.01.
+const double connectGoldenTolerance = 0.0001;
+
 void main() {
   setUpAll(loadReevTestFonts);
+  setUpAll(() => useBoundedGolden('test/connect_screen_test.dart',
+      tolerance: connectGoldenTolerance));
 
   Future<List<HubConnection>> mount(WidgetTester t, String lang,
       {double w = 390, double h = 844, double scale = 1, HubConnection? initial}) async {

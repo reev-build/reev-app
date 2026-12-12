@@ -16,6 +16,7 @@ import 'package:reev_design/testing.dart';
 import 'package:reev_session_pane/reev_session_pane.dart'
     show TimelineScrollMemory;
 import 'package:reev_state/reev_state.dart';
+import 'package:reev_test_support/testing.dart';
 import 'package:reev_timeline_rows/reev_timeline_rows.dart'
     show ReevRowClock;
 
@@ -135,8 +136,22 @@ Map<String, dynamic> _ask() => {
       },
     };
 
+/// The most a transcript master may differ from its render, as a fraction of
+/// the image's pixels (what GoldenFileComparator.diffPercent reports: 0.0001 is
+/// 0.01%, about 33 of a 390x844 frame's 329160).
+///
+/// These are the frames a person reads: the reply body, its markdown, the
+/// permission prompt, and the time label beside each one, in both directions at
+/// three widths. The framework default of 0.01 is 3291 of those pixels, which
+/// is wider than a whole time label, so a word that moved or a glyph that
+/// dropped out would pass. The bound is a hair above the 0 this file's masters
+/// measure at on both the runner and the sandbox, not a margin of comfort.
+const double sessionTranscriptGoldenTolerance = 0.0001;
+
 void main() {
   setUpAll(loadReevTestFonts);
+  setUpAll(() => useBoundedGolden('test/session_transcript_golden_test.dart',
+      tolerance: sessionTranscriptGoldenTolerance));
   // intl raises for a locale whose symbols were never loaded, and the app only
   // loads them in main(), which these tests do not run.
   setUpAll(() async => initializeDateFormatting());

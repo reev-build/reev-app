@@ -15,6 +15,7 @@ import 'package:reev_app/router.dart';
 import 'package:reev_app/shell/app_state.dart';
 import 'package:reev_app/shell/slots.dart';
 import 'package:reev_design/testing.dart';
+import 'package:reev_test_support/testing.dart';
 
 Future<(GoRouter, ProviderContainer)> pump(WidgetTester t,
     {String loc = Routes.home, String lang = 'ar', ReevSlots slots = const ReevSlots()}) async {
@@ -32,8 +33,21 @@ Future<(GoRouter, ProviderContainer)> pump(WidgetTester t,
 
 Finder btn(String k) => find.byKey(ValueKey('hdr.$k'));
 
+/// The most a shell master may differ from its render, as a fraction of the
+/// image's pixels (what GoldenFileComparator.diffPercent reports: 0.0001 is
+/// 0.01%).
+///
+/// This is the home screen and the side pane: the first frame a person sees,
+/// with the composer, the suggestions and the header controls on it. At the
+/// framework default of 0.01 a whole header control could move or vanish and
+/// the compare would still pass, so these compare through the shared
+/// `BoundedGolden` and print their percentage on every compare.
+const double shellGoldenTolerance = 0.0001;
+
 void main() {
   setUpAll(loadReevTestFonts);
+  setUpAll(() => useBoundedGolden('test/shell_test.dart',
+      tolerance: shellGoldenTolerance));
 
   testWidgets('Arabic default, RTL, no tab bar', (t) async {
     await pump(t);

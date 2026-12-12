@@ -1,6 +1,3 @@
-import 'dart:io';
-import 'dart:typed_data';
-
 import 'package:material_ui/material_ui.dart' show Icons;
 import 'package:reev_design/reev_design.dart';
 import 'package:material_ui/material_ui.dart' show Tooltip;
@@ -8,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_settings/reev_settings.dart';
+import 'package:reev_test_support/testing.dart';
 
 import 'harness.dart';
 
@@ -64,36 +62,14 @@ SettingsController pluginsSeededController() {
 /// The framework default is 0.01, i.e. 1%, and that is wide enough to hide a
 /// real redraw: the composer's effort pill masters sat three days stale behind
 /// a 0.33% chip-row fade and the gate stayed green (docs/evidence/
-/// three-masters-byte-vs-pixel.md). The three section masters asserted at
-/// `ar dark 390` below are the ones that carry the same risk, so they compare
-/// at the pill test's bound and print the number on every compare.
+/// three-masters-byte-vs-pixel.md). Every master this file asserts compares at
+/// the pill test's bound, through the shared comparator in reev_test_support,
+/// and prints its percentage on every compare.
 const double settingsGoldenTolerance = 0.0001;
 
-class _TolerantGolden extends LocalFileComparator {
-  _TolerantGolden(super.testFile);
-
-  static const tolerance = settingsGoldenTolerance;
-
-  @override
-  Future<bool> compare(Uint8List imageBytes, Uri golden) async {
-    final result = await GoldenFileComparator.compareLists(
-        imageBytes, await getGoldenBytes(golden));
-    final ok = result.passed || result.diffPercent <= tolerance;
-    // One line per compare, pass or fail: the gate prints nothing for a pass,
-    // so a master that has drifted inside the bound is invisible otherwise.
-    // ignore: avoid_print
-    print('GOLDEN_DIFF ${golden.pathSegments.last} '
-        'diffPercent=${(result.diffPercent * 100).toStringAsFixed(4)}% '
-        'bound=${(tolerance * 100).toStringAsFixed(2)}% '
-        'passed=${result.passed} accepted=$ok');
-    result.dispose();
-    if (ok) return true;
-    // Let the base class write the failure diff and report the percentage.
-    return super.compare(imageBytes, golden);
-  }
-}
-
 void main() {
+  setUp(() => useBoundedGolden('test/settings_test.dart',
+      tolerance: settingsGoldenTolerance));
   testWidgets(
     'Appearance theme picker persists id, switches mode, lists 12+12, ar names, no overflow at 2x',
     (t) async {
@@ -622,10 +598,6 @@ void main() {
       SettingsSectionId.skill,
     ]) {
       testWidgets('${s.name} ar dark 390 pills', (t) async {
-        final previous = goldenFileComparator;
-        goldenFileComparator = _TolerantGolden(
-            Uri.parse('${Directory.current.path}/test/settings_test.dart'));
-        addTearDown(() => goldenFileComparator = previous);
         await pumpAt(t, settingsApp(section: s, rtl: true), phone);
         await expectLater(
           find.byType(SettingsPage),

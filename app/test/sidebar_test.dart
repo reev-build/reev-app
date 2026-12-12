@@ -13,8 +13,20 @@ const _tasks = [
   SidebarTask(id: 'c', title: ''),
 ];
 
+/// The most a sidebar master may differ from its render, as a fraction of the
+/// image's pixels (what GoldenFileComparator.diffPercent reports: 0.0001 is
+/// 0.01%).
+///
+/// The sidebar is how a person finds a session again: the task titles, the
+/// running dot, the project groups. A row that moves or a title that truncates
+/// differently is a defect, not a shape that is roughly right, and at the
+/// framework default of 0.01 it would pass.
+const double sidebarGoldenTolerance = 0.0001;
+
 void main() {
   setUpAll(loadReevTestFonts);
+  setUpAll(() => useBoundedGolden('test/sidebar_test.dart',
+      tolerance: sidebarGoldenTolerance));
 
   Future<List<String>> mount(WidgetTester t, String lang, double w, double h,
       {double scale = 1,

@@ -205,6 +205,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  reev_test_support:
+    dependency: "direct dev"
+    description:
+      path: "../reev_test_support"
+      relative: true
+    source: path
+    version: "0.1.0"
   riverpod:
     dependency: transitive
     description:

@@ -10,6 +10,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reev_design/reev_design.dart';
 
+export 'src/bounded_golden.dart';
+
 /// Guards a golden that is meant to be an Arabic render, and is meant to be
 /// called before the pixel compare.
 ///

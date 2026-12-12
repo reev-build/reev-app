@@ -19,5 +19,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  reev_test_support:
+    path: ../reev_test_support
 flutter:
   uses-material-design: true

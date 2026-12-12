@@ -9,6 +9,7 @@ import 'package:reev_composer/reev_composer.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_l10n/reev_l10n.dart';
 import 'package:reev_state/reev_state.dart';
+import 'package:reev_test_support/testing.dart';
 
 import 'fakes.dart';
 
@@ -212,7 +213,21 @@ class _FakeSpeech implements SpeechInputGateway {
 
 Finder btn(String label) => find.bySemanticsLabel(label);
 
+/// The most a composer master may differ from its render, as a fraction of the
+/// image's pixels (what GoldenFileComparator.diffPercent reports: 0.0001 is
+/// 0.01%).
+///
+/// The composer is the surface a person types into all day: the field, the
+/// attachment strip, the model menu and the send circle, at three widths and
+/// both directions. The effort pill inside it already bounds its own masters at
+/// this number; these are the frames around it, and at the framework default of
+/// 0.01 a control could move or a label could drop out and the compare would
+/// still pass.
+const double composerGoldenTolerance = 0.0001;
+
 void main() {
+  setUpAll(() => useBoundedGolden('test/view_test.dart',
+      tolerance: composerGoldenTolerance));
   testWidgets('typing then Send: optimistic clear, port called, field empty', (tester) async {
     final h = H();
     await h.mount(tester);

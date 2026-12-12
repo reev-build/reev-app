@@ -439,7 +439,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       final ok = await setSubagentEnabled(ref, item, v);
       ref.invalidate(subagentDefsProvider);
       if (!mounted) return null;
-      return ok ? null : hubErrorText(context, 'fault.service.unavailable');
+      if (ok) return null;
+      // Same shape as the browser and computer-use switches above: the row puts
+      // the switch back on a non-null answer, and the toast carries the localized
+      // sentence, because the hub's own reason is English prose and this screen
+      // is drawn in Arabic too.
+      ReevToaster.show(
+        context,
+        message: hubErrorText(context, 'fault.service.unavailable'),
+        kind: ReevToastKind.warning,
+      );
+      return 'fault.service.unavailable';
     };
     _c.onSubagentsRefresh = () async {
       ref.invalidate(subagentDefsProvider);

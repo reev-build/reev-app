@@ -642,30 +642,23 @@ class SubagentsSection extends StatelessWidget {
         .toList();
     final builtIn = scope.c.subagents.where((s) => s.builtIn).toList();
     final plugin = scope.c.subagents.where((s) => s.fromPlugin).toList();
-    Widget plainRow(SubagentItem s, {required bool toggle}) => SettingsResourceRow(
-      title: s.name,
-      subtitle: s.description ?? l.settingsSubagentsNoDescription,
-      badges: [
+    Widget plainRow(SubagentItem s, {required bool toggle}) {
+      final badges = [
         SettingsBadge(
           s.toolsCount == null
               ? l.settingsSubagentsToolsAll
               : l.settingsSubagentsToolsCount(s.toolsCount!),
         ),
-      ],
-      trailing: toggle
-          ? SettingsSwitch(
-              value: s.enabled,
-              label: l.settingsSubagentsToggleAria(s.name),
-              onChanged: (v) {
-                scope.c.update((c) => c.subagents = [
-                      for (final k in c.subagents)
-                        k == s ? k.copyWith(enabled: v) : k
-                    ]);
-                scope.c.onSubagentToggle?.call(s, v);
-              },
-            )
-          : null,
-    );
+      ];
+      if (!toggle) {
+        return SettingsResourceRow(
+          title: s.name,
+          subtitle: s.description ?? l.settingsSubagentsNoDescription,
+          badges: badges,
+        );
+      }
+      return SubagentEnableRow(scope: scope, item: s, badges: badges);
+    }
     Widget row(SubagentItem s, {required bool toggle}) {
       final base = plainRow(s, toggle: toggle);
       final hook = scope.c.onSubagentModelOverride;
@@ -790,6 +783,99 @@ class SubagentsSection extends StatelessWidget {
             ),
         ];
       },
+    );
+  }
+}
+
+/// A user subagent's enable switch. The switch moves, the write goes out, and a
+/// refusal puts it back where it was: a switch that stays on a value the hub
+/// never took is the lie this row existed to tell. The message itself is the
+/// caller's, shown the way the browser and computer-use switches show theirs -
+/// a toast on a localized sentence, because the hub's reason is English prose
+/// and this screen is drawn in Arabic too. Reference: `SubagentsSection.tsx`
+/// `handleToggle`, which reports a failed `setEnabled` and re-reads the list so
+/// the control lands back on the stored value.
+class SubagentEnableRow extends StatefulWidget {
+  const SubagentEnableRow({
+    super.key,
+    required this.scope,
+    required this.item,
+    required this.badges,
+  });
+  final SectionScope scope;
+  final SubagentItem item;
+  final List<Widget> badges;
+  @override
+  State<SubagentEnableRow> createState() => _SubagentEnableRowState();
+}
+
+class _SubagentEnableRowState extends State<SubagentEnableRow> {
+  late bool _enabled = widget.item.enabled;
+  bool _pending = false;
+
+  @override
+  void didUpdateWidget(SubagentEnableRow old) {
+    super.didUpdateWidget(old);
+    // A list reload is the truth, but a reload that lands while the write is
+    // still out must not fight the answer that write is waiting for.
+    if (old.item.enabled != widget.item.enabled && !_pending) {
+      _enabled = widget.item.enabled;
+    }
+  }
+
+  void _commit(bool v) {
+    widget.scope.c.update(
+      (c) => c.subagents = [
+        for (final k in c.subagents)
+          k == widget.item ? k.copyWith(enabled: v) : k,
+      ],
+    );
+  }
+
+  Future<void> _toggle(bool v) async {
+    if (_pending) return;
+    final hook = widget.scope.c.onSubagentToggle;
+    final prev = _enabled;
+    setState(() {
+      _enabled = v;
+      _pending = true;
+    });
+    if (hook == null) {
+      // No hub channel: the controller is the only record (fixtures, demo).
+      _commit(v);
+      if (mounted) setState(() => _pending = false);
+      return;
+    }
+    String? err;
+    try {
+      err = await hook(widget.item, v);
+    } catch (e) {
+      err = '$e';
+    }
+    if (!mounted) return;
+    if (err == null) {
+      _commit(v);
+      setState(() => _pending = false);
+    } else {
+      setState(() {
+        _pending = false;
+        _enabled = prev; // the hub did not take it, so the switch must not say it did
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = widget.scope.l;
+    return SettingsResourceRow(
+      title: widget.item.name,
+      subtitle: widget.item.description ?? l.settingsSubagentsNoDescription,
+      badges: widget.badges,
+      trailing: SettingsSwitch(
+        value: _enabled,
+        label: l.settingsSubagentsToggleAria(widget.item.name),
+        onChanged: _pending ? null : _toggle,
+      ),
     );
   }
 }

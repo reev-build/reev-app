@@ -257,6 +257,49 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  // A refused write reaches a person: the switch goes back to the value the hub
+  // kept and a toast says it did not take. Reference: SubagentsSection.tsx
+  // handleToggle reports a failed setEnabled instead of leaving the switch on a
+  // value the hub never took.
+  testWidgets('subagents: a refused toggle puts the switch back and toasts', (
+    t,
+  ) async {
+    final hub = _Hub();
+    hub.replies['host/subagents/list'] = (_) => {
+      'agents': [
+        {
+          'id': 'agent-reviewer',
+          'name': 'reviewer',
+          'description': 'Reviews diffs',
+          'scope': 'user',
+          'systemPrompt': 'Review.',
+        },
+      ],
+    };
+    hub.replies['host/subagents/setEnabled'] = (_) =>
+        throw StateError('the host refused');
+    final kv = MemoryKvStore();
+    await mount(t, SettingsSectionId.subagents, hub, kv);
+
+    final sw = _switch(_en.settingsSubagentsToggleAria('reviewer'));
+    await _tap(t, sw);
+
+    expect(hub.to('host/subagents/setEnabled'), hasLength(1));
+    expect(
+      find.byType(ReevToast),
+      findsOneWidget,
+      reason: 'the refusal is shown, not swallowed',
+    );
+    expect(
+      t.widget<ReevSwitch>(sw).value,
+      isTrue,
+      reason: 'and the switch is back on the value the hub kept',
+    );
+    // The toast has its own timer; let it expire inside the test.
+    await t.pump(const Duration(seconds: 8));
+    expect(t.takeException(), isNull);
+  });
+
   // e2e-section: commands
   testWidgets('commands: the row switch disables the command file', (t) async {
     final hub = _Hub();

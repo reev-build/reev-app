@@ -1,0 +1,114 @@
+name: ignored-tests
+# The tests nobody runs.
+#
+# Nineteen tests carry `#[ignore]` in this tree. Every one is a deliberate exclusion from a gate that
+# has to stay fast, and until this workflow existed every one of them was an assertion with no
+# verdict: it compiled, it printed "ignored", and nothing anywhere evaluated it. The row that asked
+# for this named the problem better than its own title did - the nineteen were never carrying a
+# broken assertion, they were carrying a cost nobody had measured.
+#
+# Measured on 2026-12-12 in release, all green: cold_start's five 72.5s, fts bench's two 59.2s, fts
+# retrieve's three 18.6s, leak_probe 86.8s, live_persistent 60.2s, snapshot_restore 1.0s, dedupe
+# 0.64s, search_bench 1.68s, tools_latency 1.36s, history_hook 0.01s - about five minutes of test
+# time. In debug the same tests cost ten times the wall clock and several never finish, which is why
+# this job is release and why it is not part of the gate.
+#
+# The list is the source, not a log. tool/ignored_tests.py scans the tree for `#[ignore]` and
+# requires every site to be either run here or excluded here with a reason; a new ignore that is
+# neither fails this job before any test runs. That rule exists because the gate's own ignored count
+# is a count of what a default-feature debug build reports, and it missed bench_20k entirely: in the
+# source, out of the set, behind a feature nothing builds.
+#
+# A red here fails the run and names the test. A duration change is reported and never fails: a
+# bench job that goes red on a percentage is a bench job people learn to skip.
+on:
+  schedule:
+    # Weekly, Monday 04:00 UTC. Slow is a reason not to run on every push; it is not a reason never
+    # to run.
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+jobs:
+  ignored:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h /
+      - name: rust toolchain
+        uses: dtolnay/rust-toolchain@1.90.0
+      - name: cache the release build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            backend/target
+          key: ignored-tests-release-${{ hashFiles('backend/Cargo.lock') }}
+      - name: cache the previous durations
+        uses: actions/cache@v4
+        with:
+          path: .ignored-durations
+          key: ignored-durations-${{ github.run_id }}
+          restore-keys: |
+            ignored-durations-
+      - name: every #[ignore] in the tree is run here or excluded here with a reason
+        run: python3 tool/ignored_tests.py check .
+      - name: build the test binaries in release
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          cargo test --release --locked --no-run -p reev-fts -p reev-snapshots -p reev-agent-core -p reev-agent-tools -p reev-agent-models
+      - name: run every one of them, and record what each cost
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/.ignored-durations"
+          out="$GITHUB_WORKSPACE/.ignored-durations/current.txt"
+          : > "$out"
+          failed=""
+          python3 "$GITHUB_WORKSPACE/tool/ignored_tests.py" list | while IFS='|' read -r crate target test; do
+            echo "=== $crate :: $target :: $test"
+            start=$(date +%s)
+            if cargo test --release --locked -p "$crate" --test "$target" -- --ignored --exact "$test" > "/tmp/$test.log" 2>&1; then
+              rc=0
+            else
+              rc=$?
+            fi
+            dur=$(( $(date +%s) - start ))
+            echo "$crate|$target|$test|$dur|$rc" >> "$out"
+            grep -E "^test .* \.\.\. (ok|FAILED)|^test result:" "/tmp/$test.log" | tail -2 || true
+            if [ "$rc" -ne 0 ]; then
+              echo "### IGNORED TEST FAILED: $test ($crate, $target) - log follows"
+              tail -40 "/tmp/$test.log"
+              echo "$test" >> "$GITHUB_WORKSPACE/.ignored-durations/failed.txt"
+            fi
+          done
+          if [ -s "$GITHUB_WORKSPACE/.ignored-durations/failed.txt" ]; then
+            echo "### RED: these ignored tests failed:"
+            cat "$GITHUB_WORKSPACE/.ignored-durations/failed.txt"
+            exit 1
+          fi
+          echo "all ignored tests passed"
+      - name: what changed since the last run
+        run: |
+          set -euo pipefail
+          d="$GITHUB_WORKSPACE/.ignored-durations"
+          cur="$d/current.txt"
+          prev=$(ls -t "$d"/*.txt 2>/dev/null | grep -v -e current.txt -e failed.txt | head -1 || true)
+          if [ -z "$prev" ]; then
+            echo "no previous durations recorded; this run is the baseline"
+          else
+            echo "compared against $(basename "$prev")"
+            python3 tool/ignored_tests.py durations "$prev" "$cur"
+          fi
+          cp "$cur" "$d/$(date +%Y%m%d-%H%M%S).txt"
+      - name: keep this run's durations
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ignored-durations-${{ github.run_id }}
+          path: .ignored-durations/

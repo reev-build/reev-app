@@ -342,6 +342,17 @@ class _BodyState extends State<_Body> {
                               revealRow: widget.revealRow,
                               emptyState:
                                   widget.emptyStateBuilder?.call(context, st),
+                              // The reference's opening condition, and only
+                              // that: a session that exists and has not received
+                              // its first snapshot yet (SessionPane.tsx:4802,
+                              // `sessionId !== null && snapshot === null`).
+                              // `connecting` is exactly that - it is
+                              // !conversationAcked(snapshot) with the error state
+                              // excluded (state_session_controller.dart:1116,
+                              // hub_boot.dart:28) - and the empty-timeline half
+                              // is the empty branch this is handed to. A
+                              // reconnect is not an opening and must not draw it.
+                              opening: st.connecting,
                               rows: sanitizeRows(st.rows),
                               hasOlder: st.hasOlder,
                               onLoadOlder: c.loadOlder,

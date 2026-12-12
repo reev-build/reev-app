@@ -7,6 +7,9 @@ import 'package:flutter/rendering.dart' show SelectedContent;
 import 'package:material_ui/material_ui.dart';
 import 'package:reev_design/reev_design.dart';
 
+import 'package:reev_timeline_rows/reev_timeline_rows.dart'
+    show ReevOpeningIndicator;
+
 import '../l10n/strings.dart';
 import '../logic/conversation_selection.dart';
 import '../model/rows.dart';
@@ -87,6 +90,7 @@ class TimelineView extends StatefulWidget {
     this.onLoadOlder,
     this.emptyLabel,
     this.emptyState,
+    this.opening = false,
     this.padding = EdgeInsets.zero,
     this.revealRow,
     this.trailing,
@@ -141,6 +145,13 @@ class TimelineView extends StatefulWidget {
   /// ConversationDraftSuggestedPrompts sits in the draft, not in the composer
   /// slot).
   final Widget? emptyState;
+
+  /// A session that is being opened, or reconnected to, with nothing to read
+  /// yet. The reference draws its opening indicator in this slot instead of the
+  /// empty block (ConversationTimeline mounts ConversationOpeningIndicator),
+  /// rotating its own lines - so this replaces the empty content rather than
+  /// sitting above it, and the widget owns its timer.
+  final bool opening;
   @override
   State<TimelineView> createState() => _TimelineViewState();
 }
@@ -641,7 +652,7 @@ class _TimelineViewState extends State<TimelineView> {
         icon: Icons.chat_bubble_outline,
         title: widget.emptyLabel ?? s.t('empty'),
       );
-      final content = widget.emptyState == null
+      Widget content = widget.emptyState == null
           ? label
           : Column(
               mainAxisSize: MainAxisSize.min,
@@ -651,6 +662,9 @@ class _TimelineViewState extends State<TimelineView> {
                 label,
               ],
             );
+      // An opening session replaces the block rather than sitting above it: the
+      // indicator is the whole of what there is to read.
+      if (widget.opening) content = const ReevOpeningIndicator();
       // A retry can be the only thing there is to show (the turn's rows have
       // not arrived yet): the tail slot still draws, under the empty state.
       final withTail = widget.trailing == null

@@ -3,7 +3,7 @@
 //!
 //! Internal events and messages stay flat; this module projects them lazily on read, so there is
 //! one source of truth and no dual bookkeeping.
-use crate::engine::{estimate_tokens, Engine, Session};
+use crate::engine::{Engine, Session};
 use crate::types::*;
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
@@ -332,8 +332,13 @@ pub fn snapshot(e: &Engine, s: &Arc<Session>) -> Value {
     let st = *s.status.lock().unwrap_or_else(|e| e.into_inner());
     let msgs = e.all_messages(s);
     let events = events(s);
-    let window = e.0.cfg.context_window.unwrap_or(200_000);
-    let used = estimate_tokens(&msgs);
+    // The live model window and the model view, the same pair the popup and the compaction trigger use:
+    // a snapshot that measured a different window or a different transcript reported a second number for
+    // one moment. 0 means "nobody knows the window", the popup's own answer, never a fabricated 200k.
+    let window = e.live_context_window(s).unwrap_or(0);
+    let view = e.view_arc(s);
+    let (m, sys, tl) = e.request_parts(s, &view);
+    let used = m + sys + tl;
     let cur_turn = events.iter().rev().find(|x| x["type"] == "turn.started").and_then(|x| x["turnId"].as_str().map(String::from));
     let mut projection = json!({
         "activeToolCalls": [], "backgroundJobs": s.bg.lock().unwrap_or_else(|e| e.into_inner()).clone(), "contextUsed": used, "contextWindow": window, "mode": meta.mode.as_str(),
@@ -364,7 +369,7 @@ pub fn snapshot(e: &Engine, s: &Arc<Session>) -> Value {
         "runtime": {
             "eventSeq": s.wire.lock().unwrap_or_else(|e| e.into_inner()).total(), "pendingRequestIds": [], "goalVerifications": [], "goalVerificationTimeline": [],
             "stateRevision": revision(s),
-            "contextUsage": {"cache": {"inputTokens": meta.usage.input_tokens, "cacheReadTokens": meta.usage.cache_read_tokens, "cacheWriteTokens": meta.usage.cache_creation, "latestHitRate": hit.unwrap_or(0.0), "hitRate": hit.unwrap_or(0.0), "hitRateRequestCount": meta.turn_count, "totalInputTokens": meta.usage.input_tokens, "totalCacheReadTokens": meta.usage.cache_read_tokens, "totalCacheWriteTokens": meta.usage.cache_creation}, "cost": Value::Null, "size": window, "used": used},
+            "contextUsage": {"cache": {"inputTokens": meta.usage.input_tokens, "cacheReadTokens": meta.usage.cache_read_tokens, "cacheWriteTokens": meta.usage.cache_creation, "latestHitRate": hit.unwrap_or(0.0), "hitRate": hit.unwrap_or(0.0), "hitRateRequestCount": meta.turn_count, "totalInputTokens": meta.usage.input_tokens, "totalCacheReadTokens": meta.usage.cache_read_tokens, "totalCacheWriteTokens": meta.usage.cache_creation}, "cost": Value::Null, "size": window, "used": used, "source": "estimate"},
         },
         "session": session_obj(&meta, st),
         "settings": {

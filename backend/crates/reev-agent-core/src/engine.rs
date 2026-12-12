@@ -1737,7 +1737,8 @@ impl Engine {
                 // fallback - named here, never presented as the model's window.
                 let win = self.live_context_window(s).map(|w| w as usize).unwrap_or(DEFAULT_WINDOW);
                 let view = self.view_arc(s);
-                let est = estimate_tokens(&view);
+                let (m, sys, tl) = self.request_parts(s, &view);
+                let est = m + sys + tl;
                 c.note_activity(now_step);
                 {
                     let tools = s.tool_snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
@@ -1758,7 +1759,9 @@ impl Engine {
                 // Compaction has to act on a number even when no window is known, so it keeps a
                 // fallback - named here, never presented as the model's window.
                 let win = self.live_context_window(s).map(|w| w as usize).unwrap_or(DEFAULT_WINDOW);
-                let est = estimate_tokens(&self.view_arc(s));
+                let view = self.view_arc(s);
+                let (m, sys, tl) = self.request_parts(s, &view);
+                let est = m + sys + tl;
                 // Reference policy: reserve output space, then the buffer; percent only scales below 100.
                 let thr = crate::compact_prompt::auto_compact_threshold(win, None, Some(self.0.cfg.compact_threshold_pct));
                 if est >= thr {
@@ -3787,10 +3790,26 @@ impl Engine {
     /// popup prints no percentage, because a share of a window nobody knows is a fabricated number.
     /// Compaction is the one caller that has to act on something, and it names its own fallback where
     /// it uses one.
-    fn live_context_window(&self, s: &Arc<Session>) -> Option<u64> {
+    pub(crate) fn live_context_window(&self, s: &Arc<Session>) -> Option<u64> {
         let meta = MetaLite::of(s);
         self.0.cfg.model.context_window(meta.model.as_deref(), meta.model_selection.as_ref())
             .or_else(|| self.0.cfg.context_window.map(|w| w as u64))
+    }
+
+    /// The whole request as three numbers: the model view, the system prompt and the tool schemas.
+    ///
+    /// All three are sent on every request and fill the same window, so the compaction trigger, the
+    /// popup's headline and the popup's rows are built from this one split. Before this, the trigger
+    /// and the headline counted the messages only while the popup drew system and tools as rows,
+    /// which is how a number and the rows under it came to disagree.
+    pub(crate) fn request_parts(&self, s: &Arc<Session>, view: &[Message]) -> (usize, usize, usize) {
+        let msgs = estimate_tokens(view);
+        let system = self.system_for(s).map(|x| reev_context::est_tokens(&x)).unwrap_or(0);
+        let tools = s.tool_snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
+        let tools_tok = serde_json::to_string(&tools.iter().map(|t| json!({"name": t.name, "description": t.description, "input_schema": t.input_schema})).collect::<Vec<_>>())
+            .map(|x| reev_context::est_tokens(&x))
+            .unwrap_or(0);
+        (msgs, system, tools_tok)
     }
 
     /// After a compaction the view has been rewritten, so the fill the provider last billed describes a
@@ -3805,26 +3824,33 @@ impl Engine {
         }));
     }
 
-    /// Split of the context estimate. `estimatedTokens` is EXACTLY what the compaction trigger compares
-    /// (`estimate_tokens(view)`); `system` and `tools` are sent every request but are outside that estimate.
+    /// Split of the context estimate. `estimatedTokens` is EXACTLY what the compaction trigger compares:
+    /// the model view plus the system prompt and the tool schemas, which are sent on every request and
+    /// fill the same window. The provider's own count, when there is one, rides beside it as
+    /// `providerTokens` - it measures what was billed, not what is there now.
     pub fn context_breakdown(&self, id: &str) -> Result<Value, RpcError> {
         let s = self.get(id)?;
         let view = self.view_arc(&s);
-        let (mut summary, mut instr, mut msgs) = (0usize, 0usize, 0usize);
+        // The summary and instruction blocks are drawn as their own rows; the rest of the view is the
+        // `messages` row. Both halves come from the whole-view estimate the trigger uses, so the rows add
+        // up to exactly the number the trigger compares, not to a per-message sum a few tokens off it.
+        let (mut summary, mut instr) = (0usize, 0usize);
         for m in view.iter() {
             let n = estimate_tokens(std::slice::from_ref(m));
             match m.kind.as_deref() {
                 Some("compactSummary") => summary += n,
                 Some("instructionsNested") | Some("sharedContext") | Some("skillsLive") | Some("hookContext") | Some("historyContext") | Some("agentListing") => instr += n,
-                _ => msgs += n,
+                _ => {}
             }
         }
-        let system = self.system_for(&s).map(|x| reev_context::est_tokens(&x)).unwrap_or(0);
-        let tools = s.tool_snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
-        let tools_tok = serde_json::to_string(&tools.iter().map(|t| json!({"name": t.name, "description": t.description, "input_schema": t.input_schema})).collect::<Vec<_>>())
-            .map(|x| reev_context::est_tokens(&x))
-            .unwrap_or(0);
-        let est = estimate_tokens(&view);
+        let (view_tok, system, tools_tok) = self.request_parts(&s, &view);
+        let msgs = view_tok.saturating_sub(summary + instr);
+        // The headline is the whole request: the rows below decompose it, so it is their sum.
+        let est = msgs + summary + instr + system + tools_tok;
+        // The provider's own count, when it has one, rides as its own line rather than as the headline:
+        // it measures a different thing (what was billed last time) and cannot be forced to agree with
+        // an estimate without lying about one of them.
+        let provider = s.meta.lock().unwrap_or_else(|e| e.into_inner()).usage.input_tokens;
         // The popup answers "how full is the context", and it may only print a share of a window that is
         // known. The badge refuses to invent a denominator when the host cannot resolve one; the popup
         // inherits that refusal rather than resolving 200k and printing a share of it. Compaction still
@@ -3836,16 +3862,17 @@ impl Engine {
             "usedPct": win.filter(|w| *w > 0).map(|w| est * 100 / w),
             "compactThresholdPct": self.0.cfg.compact_threshold_pct, "compactAtTokens": thr,
             "breakdown": {"summary": summary, "memoryInstructions": instr, "messages": msgs, "system": system, "tools": tools_tok},
-            "countedInEstimate": ["summary", "memoryInstructions", "messages"],
-            "outsideEstimate": ["system", "tools"], "messageCount": view.len(),
+            "providerTokens": if provider > 0 { json!(provider) } else { Value::Null },
+            "countedInEstimate": ["summary", "memoryInstructions", "messages", "system", "tools"],
+            "outsideEstimate": [], "messageCount": view.len(),
         }))
     }
 
     /// The context-menu breakdown riding the per-step `usage` event. Fixed source order
     /// (the shell sorts by its BREAKDOWN_SOURCE_ORDER, not by size); sources with no
     /// tokens are omitted rather than emitted as zero rows. `messages` and `skills` use
-    /// the same per-message estimate as the compaction trigger; prompts and schemas use
-    /// the chars/3 approximation, same as `session/contextBreakdown`. This engine has no
+    /// the same estimator as the compaction trigger; prompts and schemas use it too, so this
+    /// breakdown and `session/contextBreakdown` cannot report one block at two sizes. This engine has no
     /// separate meta-user-context or tool-prompt block, so those sources never appear.
     fn usage_breakdown(&self, s: &Arc<Session>) -> Vec<Value> {
         let view = self.view_arc(s);

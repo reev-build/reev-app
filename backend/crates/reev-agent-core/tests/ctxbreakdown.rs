@@ -63,8 +63,12 @@ fn a_compacted_block_is_counted_once_at_its_own_size() {
     assert!(counted + 1 >= expected, "the block is counted at least at its own size: counted {counted} for {chars} chars: {r}");
     assert!(counted <= expected + 1, "counted once, not twice: counted {counted}, once would be {expected}, for {chars} chars: {r}");
     let counted_all = counted + r["breakdown"]["memoryInstructions"].as_u64().unwrap() as usize + r["breakdown"]["messages"].as_u64().unwrap() as usize;
+    // The headline is the whole request, so it covers every row the popup draws - system and tools
+    // included. It used to be the messages alone while the rows still showed the other two, which is
+    // how a number and the rows under it came to differ by their sum.
+    let every_row = counted_all + r["breakdown"]["system"].as_u64().unwrap() as usize + r["breakdown"]["tools"].as_u64().unwrap() as usize;
     let est = r["estimatedTokens"].as_u64().unwrap() as usize;
-    assert!(est >= counted_all && est - counted_all <= r["messageCount"].as_u64().unwrap() as usize, "{r}");
+    assert_eq!(est, every_row, "the number is the sum of its rows: {r}");
 }
 
 #[test]
@@ -92,10 +96,12 @@ fn breakdown_total_equals_the_trigger_estimate() {
     let (e, _m, id) = setup(vec![vec![ModelEvent::Text("a".repeat(300))], vec![ModelEvent::Text("b".repeat(600))]]);
     let r = e.handle("session/contextBreakdown", json!({"sessionId": id})).unwrap();
     let b = &r["breakdown"];
-    let counted = b["summary"].as_u64().unwrap() + b["memoryInstructions"].as_u64().unwrap() + b["messages"].as_u64().unwrap();
-    // per-message flooring means the parts can be at most one token per message below the whole
+    let counted = b["summary"].as_u64().unwrap() + b["memoryInstructions"].as_u64().unwrap() + b["messages"].as_u64().unwrap()
+        + b["system"].as_u64().unwrap() + b["tools"].as_u64().unwrap();
+    // One number over one request: the headline equals the rows, with no per-message slack left to
+    // hide a block in. `messages` is the view's own estimate less the two blocks drawn separately.
     let est = r["estimatedTokens"].as_u64().unwrap();
-    assert!(est >= counted && est - counted <= r["messageCount"].as_u64().unwrap(), "{r}");
+    assert_eq!(est, counted, "the number is the sum of its rows: {r}");
     // The two answers are 300 and 600 characters, ~250 tokens at 3.6 characters per token. Asserted
     // against the estimator rather than against a literal from the old chars/3 formula.
     let answers = reev_context::est_tokens(&"a".repeat(300).to_string()) + reev_context::est_tokens(&"b".repeat(600).to_string());

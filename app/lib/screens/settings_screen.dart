@@ -283,10 +283,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     unawaited(refreshAllFilesAccess(ref));
     // Live skills (host/skills): the row updates locally on tap; the hub
     // command runs here and a failure reloads (reverting the toggle).
+    //
+    // Max concurrent subagents: the engine reads the cap live and does NOT
+    // persist it (subagent_limits.dart), so the app's stored value is the truth
+    // and a push that did not land is retried on the next connect. The value
+    // therefore stays where the person put it - but a push that failed in
+    // silence is a control that cannot be checked, which is what this toast
+    // exists to stop. The reference has no such control at all, so there is no
+    // shape to copy here; the toast is the one this screen already uses.
+    Future<void> pushLimits() async {
+      final ok = await pushSubagentLimits(ref);
+      if (ok || !mounted) return;
+      ReevToaster.show(
+        context,
+        message: hubErrorText(context, 'fault.service.unavailable'),
+        kind: ReevToastKind.warning,
+      );
+    }
     _c.onSubagentMaxConcurrentChanged = (v) {
       ref.read(subagentMaxConcurrentProvider.notifier).state = v;
       _kv()?.setItem(subagentMaxConcurrentKey, '$v');
-      unawaited(pushSubagentLimits(ref));
+      unawaited(pushLimits());
     };
     // Model providers (hub provider-settings): like the reference
     // (useProviderSettingsView.ts), a mutation that returns the authoritative

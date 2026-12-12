@@ -18,6 +18,7 @@ import 'package:reev_app/screens/settings_screen.dart';
 import 'package:reev_app/shell/app_state.dart';
 import 'package:reev_app/shell/host_services.dart';
 import 'package:reev_app/shell/settings_prefs.dart';
+import 'package:reev_app/shell/subagent_limits.dart';
 import 'package:reev_design/reev_design.dart';
 import 'package:reev_design/testing.dart';
 import 'package:reev_l10n/reev_l10n.dart';
@@ -296,6 +297,42 @@ void main() {
       reason: 'and the switch is back on the value the hub kept',
     );
     // The toast has its own timer; let it expire inside the test.
+    await t.pump(const Duration(seconds: 8));
+    expect(t.takeException(), isNull);
+  });
+
+  // The cap the engine reads live is pushed, not stored by the engine
+  // (subagent_limits.dart), so a push that did not land leaves the number on
+  // screen different from the number the engine runs with. The value stays -
+  // it is the person's choice and the app retries on the next connect - but the
+  // failure is said out loud instead of being dropped on the floor. This
+  // control is ours, not a port: the reference has no such row, so there is no
+  // reference shape to copy and the toast is the one this screen already uses.
+  testWidgets('subagents: a failed cap push is shown and the value stays', (
+    t,
+  ) async {
+    final hub = _Hub();
+    hub.replies['host/subagents/list'] = (_) => {'agents': <Object?>[]};
+    hub.replies['host/agent-control/subagentSetLimits'] = (_) =>
+        throw StateError('the host refused');
+    final kv = MemoryKvStore();
+    final c = await mount(t, SettingsSectionId.subagents, hub, kv);
+
+    await _tap(t, find.byTooltip(_en.subagentsPageIncrease));
+
+    final write = hub.to('host/agent-control/subagentSetLimits');
+    expect(write, hasLength(1));
+    expect(write.single.$2, {'maxConcurrent': 5});
+    expect(
+      find.byType(ReevToast),
+      findsOneWidget,
+      reason: 'a push that did not land is shown, not dropped',
+    );
+    expect(
+      c.read(subagentMaxConcurrentProvider),
+      5,
+      reason: 'the app keeps the choice; the next connect retries it',
+    );
     await t.pump(const Duration(seconds: 8));
     expect(t.takeException(), isNull);
   });
